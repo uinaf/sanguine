@@ -68,9 +68,10 @@ export interface ClaimingJournal extends Journal {
   readonly extend: (owners: ReadonlyArray<Owner>) => Promise<ReadonlyArray<Extension>>;
   /**
    * Ends this claim, so that the next server need not wait. It raises the fence, so nothing that is
-   * still on its way counts any more. An owner that is not the newest changes nothing.
+   * still on its way counts any more. An owner that is not the newest changes nothing. With `isFree`
+   * the owner says that no person can still count on a hold, so the next `claim` hears `wasFree` (H5).
    */
-  readonly giveBack: (owner: Owner) => Promise<void>;
+  readonly giveBack: (owner: Owner, isFree: boolean) => Promise<void>;
 }
 
 /** Whom a client id belongs to: a person, or an agent of a person in any of its runs. */
@@ -116,6 +117,12 @@ export type Claim = {
   fence: number;
   head: number;
   earlier: ReadonlyArray<Restore>;
+  /**
+   * True when no person can still count on a hold from before this claim: the canvas is new, or its
+   * last owner gave it back as free. False when it gave it back in another way, when a claim ran out, was taken or was ended by a restore, and in every answer to a
+   * repeated question, because the journal does not remember what was there before (H5).
+   */
+  wasFree: boolean;
 };
 
 /**
@@ -177,14 +184,18 @@ export type Batch = Owner & {
  * the batch, and not in the log, has `undefined` there.
  *
  * An adapter says `too_large` only when a smaller batch could be stored.
+ *
+ * `full` says that the storage has no space left. It changes nothing for the batch: after `failed` it is
+ * not stored, and after `unknown` nobody knows, as without a reason. SQLite says it mostly with `unknown`,
+ * because it writes when it commits.
  */
 export type Answer =
   | { tag: "stored"; head: number }
   | { tag: "fenced"; fence: number }
   | { tag: "conflict"; head: number }
   | { tag: "known"; edits: ReadonlyArray<Known | undefined> }
-  | { tag: "failed"; reason: "unavailable" | "too_large" }
-  | { tag: "unknown" };
+  | { tag: "failed"; reason: "unavailable" | "too_large" | "full" }
+  | { tag: "unknown"; reason?: "full" };
 
 /** While the last position is below `head`, the caller reads on from there. */
 export type Reading =

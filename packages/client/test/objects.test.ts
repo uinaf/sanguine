@@ -239,7 +239,9 @@ test("the picture has what the core shows after each step, and names each differ
     [
       "the end of a card",
       () => {
-        server.tell(entries(3, byBob(3, deleted(object("note", { x: [5, "bob"] })))));
+        server.tell(
+          entries(3, byBob(3, deleted(object("note", { x: [5, "bob"] }, "card", "bob")))),
+        );
       },
       ["note went"],
     ],
@@ -375,7 +377,7 @@ test("another history names exactly what differs", async () => {
 
   again.tell({
     case: "welcome",
-    value: { clientId: "A", historyId: "another", position: 1, you: { id: "ann" } },
+    value: { clientId: "A", historyId: "another", position: 1, you: { id: "ann" }, unreadUpTo: 0 },
   });
   again.tell(
     entries(
@@ -442,7 +444,7 @@ test("two answers before the page hears make one difference", async () => {
 
   takes(load(1, byBob(2, created("pin", { x: 1 }), created("short", { x: 1 }))));
   takes(load(2, byBob(3, fieldSet("note", "x", 6, 5, "bob"))));
-  takes(load(3, byBob(4, deleted(object("short", { x: [1, "bob"] })))));
+  takes(load(3, byBob(4, deleted(object("short", { x: [1, "bob"] }, "card", "bob")))));
   takes(load(4, byBob(5, fieldSet("card", "x", 9, 0, "bob"))));
   takes(load(5, byBob(6, fieldSet("card", "x", 0, 9, "bob"))));
   expect(say(takeDifference())).toBe("note changed, pin appeared");
@@ -459,7 +461,11 @@ const field: WrittenField = {
   ...{ name: "x", value: { kind: { case: "whole", value: 1 } }, writer: { id: "ann" } },
 };
 
-const card: WrittenObject = { id: "card", type: "card", fields: [field] };
+const card: WrittenObject = {
+  ...{ id: "card", type: "card", fields: [field] },
+  ...{ place: { parentId: "", order: Uint8Array.of(128) }, placeWriter: { id: "ann" } },
+  ...{ point: { x: 1, y: 2 }, pointWriter: { id: "ann" } },
+};
 
 const withField = (change: Partial<WrittenField>): WrittenObject => ({
   ...card,
@@ -486,6 +492,10 @@ const pairs: {
     id: [card, { ...card, id: "note" }],
     type: [card, { ...card, type: "note" }],
     fields: [card, { ...card, fields: [field, { ...field, name: "y" }] }],
+    place: [card, { ...card, place: { ...card.place, parentId: "group" } }],
+    placeWriter: [card, { ...card, placeWriter: { id: "bob" } }],
+    point: [card, { ...card, point: { ...card.point, x: 2 } }],
+    pointWriter: [card, { ...card, pointWriter: { id: "bob" } }],
   },
   field: {
     name: [card, withField({ name: "y" })],
@@ -529,6 +539,10 @@ const pairs: {
       withKind({ case: "text", value: "a" }),
       withKind({ case: "text", value: "A" }),
     ],
+    "the order key": [card, { ...card, place: { ...card.place, order: Uint8Array.of(128, 1) } }],
+    "y of the point": [card, { ...card, point: { ...card.point, y: 3 } }],
+    "unknown bytes of a place": [card, { ...card, place: { ...card.place, unknown: bytes(1) } }],
+    "unknown bytes of a point": [card, { ...card, point: { ...card.point, unknown: bytes(1) } }],
     "the second field": [
       { ...card, fields: [field, { ...field, name: "y" }] },
       { ...card, fields: [field, { ...field, name: "z" }] },

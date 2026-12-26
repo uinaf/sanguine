@@ -140,6 +140,7 @@ export async function newServer(
             BENCH_HOW: how,
             BENCH_START: String(starts),
             SANGUINE_CHECKOUT: "bench",
+            SANGUINE_BARE: "on",
             SANGUINE_PORT: String(port),
             SANGUINE_STORAGE: folder,
             SANGUINE_SNAPSHOTS: takesSnapshots ? "on" : "off",

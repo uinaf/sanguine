@@ -4,7 +4,7 @@ import { openCore } from "@sanguine.build/core";
 import module from "@sanguine.build/core/core.wasm";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
-import { type Clock, openRooms, type Rooms } from "@sanguine.build/room";
+import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
 import { instance, is } from "valibot";
 
@@ -16,6 +16,7 @@ import { type AgentState, type Asked, readAsked } from "./asked.ts";
 type Parts = {
   readonly canvases: ReadonlyArray<AnyCanvas>;
   readonly agents: ReadonlyArray<AnyAgent>;
+  readonly objectBytes: number | undefined;
 };
 
 const clock: Clock = {
@@ -40,6 +41,8 @@ const clock: Clock = {
     }),
 };
 
+const { windows, memory, coreBytes } = smallHost;
+
 const newId = () => crypto.randomUUID();
 
 function report(canvas: string, error: Error): void {
@@ -52,9 +55,31 @@ function note(line: string): void {
   console.log(line);
 }
 
-function seat(rooms: Rooms, { canvas, person }: Asked): Response {
+/**
+ * Gives a page its place in a room, or tells it why it gets none. A handler that throws ends the
+ * object. Cloudflare would leave it open, with a room that did only half of something.
+ */
+export function seat(
+  rooms: Pick<Rooms, "join">,
+  end: ObjectState["abort"],
+  { canvas, person }: Asked,
+): Response {
   const { answer, socket } = openSocket();
   const answerText = openQuestions(socket);
+
+  const listen = <Kind extends keyof WebSocketEventMap>(
+    kind: Kind,
+    hear: (event: WebSocketEventMap[Kind]) => void,
+  ): void => {
+    socket.addEventListener(kind, (event) => {
+      try {
+        hear(event);
+      } catch (error) {
+        report(canvas, new Error("a handler broke, so this object ends", { cause: error }));
+        end("a handler broke");
+      }
+    });
+  };
 
   socket.accept();
 
@@ -71,7 +96,7 @@ function seat(rooms: Rooms, { canvas, person }: Asked): Response {
   });
 
   socket.binaryType = "arraybuffer";
-  socket.addEventListener("message", ({ data }) => {
+  listen("message", ({ data }) => {
     if (is(instance(ArrayBuffer), data)) {
       receive(new Uint8Array(data));
 
@@ -85,11 +110,11 @@ function seat(rooms: Rooms, { canvas, person }: Asked): Response {
       socket.close(1008, problem);
     }
   });
-  socket.addEventListener("close", () => {
+  listen("close", () => {
     leave();
     socket.close();
   });
-  socket.addEventListener("error", leave);
+  listen("error", leave);
 
   return answer;
 }
@@ -100,19 +125,22 @@ export type CanvasClass = new (state: ObjectState) => {
 };
 
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
-export function canvasClass({ canvases, agents }: Parts): CanvasClass {
+export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasClass {
   return class Canvas {
     readonly #rooms: Rooms;
     readonly #runs: Runs;
+    readonly #end: ObjectState["abort"];
 
-    constructor({ storage }: ObjectState) {
-      const journal = openObjectJournal(storage, newId);
+    constructor(state: ObjectState) {
+      const { storage } = state;
+      const journal = openObjectJournal(storage, newId, objectBytes);
 
       const rooms = openRooms({
-        claims: keepWithObject({ journal, now: Date.now, newId }),
+        claims: keepWithObject({ journal, storage, now: Date.now, newId }),
         journal,
-        grantsHolds: false,
-        clients: openObjectClients(storage),
+        ...{ windows, memory },
+        grantsHolds: true,
+        clients: openObjectClients(storage, objectBytes),
         clock,
         newId,
         newMark: () => crypto.getRandomValues(new Uint8Array(8)),
@@ -121,13 +149,17 @@ export function canvasClass({ canvases, agents }: Parts): CanvasClass {
           new Promise((resolve) => {
             setTimeout(resolve, 0);
           }),
-        openCore: () => openCore(module),
+        openCore: () => openCore(module, coreBytes),
         report: ({ canvas, error }) => {
           report(canvas, error);
         },
       });
 
       this.#rooms = rooms;
+      this.#end = (reason) => {
+        state.abort(reason);
+      };
+
       this.#runs = openRuns({
         ...{ agents, canvases, note },
         openTab: (canvas, sender) =>
@@ -145,7 +177,7 @@ export function canvasClass({ canvases, agents }: Parts): CanvasClass {
       const asked = readAsked(request.url);
 
       if (asked.agent === undefined && request.headers.get("upgrade") === "websocket") {
-        return seat(this.#rooms, asked);
+        return seat(this.#rooms, this.#end, asked);
       }
 
       const ours = agents.filter(({ canvas }) => canvas.name === asked.canvas);

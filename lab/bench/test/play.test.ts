@@ -11,7 +11,16 @@ import type { World } from "../world.ts";
 
 const create = (objectId: string): Change => ({
   seenUpTo: 0,
-  kind: { case: "create", value: { objectId, type: "card", fields: [] } },
+  kind: {
+    case: "create",
+    value: {
+      objectId,
+      type: "card",
+      fields: [],
+      place: { parentId: "", order: Uint8Array.of(128) },
+      point: { x: 0, y: 0 },
+    },
+  },
 });
 
 const extensions = 7;
@@ -135,8 +144,8 @@ test("a canvas that is not as expected has no numbers", { timeout: 60_000 }, asy
     tag: "wrong",
     where: "wrong, add another one behind its back",
     difference: {
-      expected: "object 2 of 2: card c: ",
-      got: "object 2 of 3: card b: ",
+      expected: "object 2 of 2: card c at 0 0 by visitor: ",
+      got: "object 2 of 3: card b at 0 0 by visitor: ",
     },
   });
 });

@@ -41,6 +41,22 @@ export function fillDevice(more: number): void {
   });
 }
 
+/** Another transaction is in the store from now on and never ends, as in a tab that is frozen. */
+export async function blockDevice(state: string): Promise<void> {
+  for (const { name = "" } of await indexedDB.databases()) {
+    if (name.startsWith(`sanguine ${state} `)) {
+      const store = await ended(indexedDB.open(name));
+      const tabs = store.transaction("tabs", "readwrite").objectStore("tabs");
+
+      const stay = () => {
+        tabs.count().addEventListener("success", stay);
+      };
+
+      stay();
+    }
+  }
+}
+
 /** Throws away what earlier visits of this state left. A tab that is still open keeps its own. */
 export async function forgetVisits(state: string): Promise<void> {
   for (const { name = "" } of await indexedDB.databases()) {

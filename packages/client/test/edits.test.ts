@@ -58,6 +58,7 @@ test("a change shows at once, and is answered when the server saved it", async (
     waiting: 1,
     why: null,
     hasUnreadable: false,
+    isOlder: false,
   });
   saves(plan.server, 1);
   expect(await answered).toEqual({ status: "saved", nodes: [first(plan)] });
@@ -248,8 +249,8 @@ test("the list shows a move that was refused and one that the device has in the 
   await sees(() => plan.canvas.unsaved().length, 2);
   expect(plan.canvas.unsaved().map(({ work }) => work.kind === "changes" && work.changes)).toEqual(
     expect.arrayContaining([
-      [{ kind: "update", node: "one", type: "task", fields: { x: 80, height: 0 } }],
-      [{ kind: "update", node: "one", type: "task", fields: { x: 80 } }],
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80, y: -0.5, height: 0 } }],
+      [{ kind: "update", node: "one", type: "task", fields: { x: 80, y: -0.5 } }],
     ]),
   );
 });
@@ -362,7 +363,13 @@ test.for([
 
   expect(said).toMatchObject({ status: "refused", id: null, code: "too_many_unsaved" });
   expect(plan.canvas.saveState()).toEqual({
-    ...{ state: "saved", waiting: 0, why: "too_many_unsaved", hasUnreadable: false },
+    ...{
+      state: "saved",
+      waiting: 0,
+      why: "too_many_unsaved",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   expect(plan.canvas.unsaved()).toHaveLength(count);
   void plan.canvas.sendAgain("A/1");
@@ -451,7 +458,13 @@ test("after a restore, nobody knows about a sent edit, and an edit that never we
   const unsent = plan.canvas.edit(Task.update(first(plan), { week: 5 }));
 
   await sees(() => plan.canvas.saveState(), {
-    ...{ state: "on_this_device", waiting: 2, why: "offline", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 2,
+      why: "offline",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   plan.clock.pass(10_000);
   greet(await plan.line(1), "B", "another history");
@@ -536,7 +549,13 @@ test("a closed tab that does not fit keeps its work until there is room", async 
   expect(plan.canvas.unsaved()).toHaveLength(300);
   expect(store.records.get("old")).toEqual(old);
   expect(plan.canvas.saveState()).toEqual({
-    ...{ state: "on_this_device", waiting: 1, why: "too_many_unsaved", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 1,
+      why: "too_many_unsaved",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   await Promise.all(own.unseen.slice(0, 100).map((_, at) => plan.canvas.drop(`A/${at + 1}`)));
   await sees(() => {
@@ -623,7 +642,13 @@ test("a page with more edits than may be on their way says that its device is fu
   }
 
   await sees(() => plan.canvas.saveState(), {
-    ...{ state: "on_this_device", waiting: 70, why: "offline", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 70,
+      why: "offline",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   plan.device.isFull = true;
   plan.clock.pass(patience.longestPauseMs);
@@ -648,6 +673,13 @@ test("a page that waits for nothing says why it takes no edit on a full device",
     status: "refused",
   });
   expect(plan.canvas.saveState()).toMatchObject({ state: "saved", why: "device_full" });
+
+  const { asked } = plan.device;
+
+  plan.clock.pass(patience.fullMs);
+  await sees(() => plan.device.asked > asked, true);
+  await settle();
+  expect(plan.canvas.saveState().why, "after one more try").toBe("device_full");
   plan.device.isFull = false;
   plan.clock.pass(patience.fullMs);
   await sees(() => plan.canvas.saveState().why, null);

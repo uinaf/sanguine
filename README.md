@@ -4,12 +4,12 @@
 
 Open-source infrastructure for building collaborative canvases that people and agents edit together.
 
-**Under construction.** There is no installable build yet. Follow the work in [the root issue](https://github.com/uinaf/sanguine/issues/1), and read [the rules](docs/rules.md) for how it keeps everyone's edits safe. Agents write much of the code.
+**Under construction.** There is no installable build yet. Follow the work in [the root issue](https://github.com/uinaf/sanguine/issues/1), and read [the rules](docs/rules.md) for how it keeps everyone's edits safe. [What we promise](docs/promises.md) links each promise to its test and to a mistake that the test caught. Agents write much of the code.
 
 ## Known limits
 
 - **"Send again" can store an edit twice after the device went back to an older copy.** The page can offer it for an edit that is already stored, in two cases: a page that is already open took over a closed tab and has not read the log again yet, or the person tried it before and the device could not keep the new edit. The page then shows "not kept" and does not say that the first one is saved. [#39](https://github.com/uinaf/sanguine/issues/39) has to close this.
-- **Snapshots do not exist yet.** With them, a page that was set back must still learn that its edit is stored. [#40](https://github.com/uinaf/sanguine/issues/40) says what that needs.
+- **A server opens a canvas from a snapshot, and a page still reads the whole log.** When a page opens from one too, it must still learn after it was set back that its edit is stored. [#40](https://github.com/uinaf/sanguine/issues/40) says what that needs.
 
 ## Work on it
 

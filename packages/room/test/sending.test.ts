@@ -3,15 +3,25 @@ import { setImmediate } from "node:timers/promises";
 import { expect, test } from "vite-plus/test";
 
 import { pieceBytes, usualMemory } from "../src/budget.ts";
+import { newLog } from "../src/log.ts";
 import { type Place, sharePieces } from "../src/sending.ts";
 
 const { keptPieceBytes } = usualMemory;
 const start: Place = { position: 0, offset: 0 };
+const noOlder = { at: () => undefined, forget: () => {} };
+
+function logOf(entries: ReadonlyArray<Uint8Array>) {
+  const log = newLog();
+
+  log.push(entries);
+
+  return log;
+}
 
 test("a piece is encoded once while somebody is behind, and forgotten after that", async () => {
   let isBehind = true;
 
-  const pieces = sharePieces([new Uint8Array(100)], () => isBehind, keptPieceBytes);
+  const pieces = sharePieces(logOf([new Uint8Array(100)]), noOlder, () => isBehind, keptPieceBytes);
   const first = pieces.at(start);
 
   pieces.tidy();
@@ -26,7 +36,7 @@ test("a piece is encoded once while somebody is behind, and forgotten after that
 
 test("the room keeps the newest 8 MiB of pieces, and forgets the others", () => {
   const log = Array.from({ length: 5 }, () => new Uint8Array(keptPieceBytes / 4));
-  const pieces = sharePieces(log, () => true, keptPieceBytes);
+  const pieces = sharePieces(logOf(log), noOlder, () => true, keptPieceBytes);
   const seen: Array<{ place: Place; bytes: Uint8Array }> = [];
 
   for (let place = start; !pieces.isEnd(place);) {

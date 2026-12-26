@@ -35,12 +35,18 @@ type State = Item extends infer Each
 type Act = Parameters<typeof changesOf>[0];
 
 const [Ann, Bo] = [{ id: senderOf({}, 1).id }, { id: senderOf({}, 2).id }];
-const claim = { history: "history", fence: 1, head: 0, earlier: [] };
+const claim = { history: "history", fence: 1, head: 0, earlier: [], wasFree: true };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
-const card = (name: string, mark: string, writer = Ann): WrittenObject => ({
-  ...{ id: name, type: "card" },
+const card = (name: string, mark: string, writer = Ann, maker = writer): WrittenObject => ({
+  ...{
+    id: name,
+    type: "card",
+    place: { parentId: "", order: Uint8Array.of(128) },
+    point: { x: 0, y: 0 },
+  },
+  ...{ placeWriter: maker, pointWriter: maker },
   fields: ["mark", "place"].map((field) => ({ name: field, value: text(mark), writer })),
 });
 
@@ -96,7 +102,7 @@ function storedAs(
             case: "fieldSet",
             value: {
               ...kind.value,
-              replaced: old?.value ?? text(""),
+              replaced: old?.value ?? { kind: { case: "nothing", value: {} } },
               replacedWriter: old === undefined ? 0 : placeOf(old.writer),
             },
           },
@@ -106,10 +112,32 @@ function storedAs(
       case "delete": {
         const object = {
           ...{ id: kind.value.objectId, type: "card" },
-          fields: fields.map((field) => ({ ...field, writer: placeOf(field.writer) })),
+          fields: fields
+            .toSorted((one, other) => (one.name < other.name ? -1 : 1))
+            .map((field) => ({ ...field, writer: placeOf(field.writer) })),
+          ...{ place: { parentId: "", order: Uint8Array.of(128) }, point: { x: 0, y: 0 } },
+          placeWriter: placeOf(before?.placeWriter ?? writer),
+          pointWriter: placeOf(before?.pointWriter ?? writer),
         };
 
-        return { kind: { case: "deleted", value: { object } } };
+        return { kind: { case: "deleted", value: { object, ancestors: [] } } };
+      }
+
+      case "move": {
+        const { objectId, place, point } = kind.value;
+
+        return {
+          kind: {
+            case: "moved",
+            value: {
+              ...{ objectId, place, point },
+              replacedPlace: before?.place ?? place,
+              replacedPlaceWriter: placeOf(before?.placeWriter ?? writer),
+              replacedPoint: before?.point ?? point,
+              replacedPointWriter: placeOf(before?.pointWriter ?? writer),
+            },
+          },
+        };
       }
 
       default:
@@ -159,7 +187,7 @@ const mailOf = (kind: ServerMessageKind) => ({
 
 const welcomeTo = (position: number): ServerMessageKind => ({
   case: "welcome",
-  value: { clientId: "id", historyId: "history", position, you: Ann },
+  value: { clientId: "id", historyId: "history", position, you: Ann, unreadUpTo: 0 },
 });
 
 const mapOf = (objects: ReadonlyArray<WrittenObject>): PagePicture["objects"] =>
@@ -183,7 +211,14 @@ function court(authors?: Array<number>) {
     ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
     ...{ runs: [], mayUndo: "yes" },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
-    ...{ whyLate: null, isDeviceFull: false, you: Ann, objects: new Map(), list: [] },
+    ...{
+      whyLate: null,
+      noDevice: null,
+      unreadUpTo: 0,
+      you: Ann,
+      objects: new Map(),
+      list: [],
+    },
   };
 
   let isWithoutCore = false;
@@ -277,7 +312,7 @@ function court(authors?: Array<number>) {
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
     const value = {
-      protocol: 5,
+      protocol: 6,
       clientId: "id",
       historyId: "history",
       position: 0,
@@ -376,6 +411,15 @@ function court(authors?: Array<number>) {
       }
 
       return arrives;
+    },
+    asksAbout: (editNumber: number, madeAt: number) => {
+      const question = { ...editName, editNumber, madeAt, digest: new Uint8Array(32) };
+
+      const bytes = must(
+        encodeClientMessage({ oldestOpenEdit: 9, kind: { case: "question", value: question } }),
+      );
+
+      judge.arrives({ tab: 1, client: 1, line, server, bytes });
     },
     stores: (entry: Uint8Array) => {
       log.push(entry);
@@ -505,7 +549,7 @@ function goesBackToARefusal(now: Court): void {
   now.judge.goesBack(1, old);
   now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
-  now.stores(entryOf(1, "move", { before: card("card 1", "edit 2", Bo) }));
+  now.stores(entryOf(1, "move", { before: card("card 1", "edit 2", Bo, Ann) }));
   now.judge.opens(1);
   now.judge.finds(1, "own", old);
   now.draws({ connection: "hello" });
@@ -513,6 +557,19 @@ function goesBackToARefusal(now: Court): void {
   now.welcomes(2);
   now.gives();
 }
+
+const rowOf = (position: number, act: Act) => ({
+  ...editName,
+  ...{ position, digest: digestOf(changesOf(act, 1, position)) },
+});
+
+const notInLog = (editNumber: number): ServerMessageKind => ({
+  case: "found",
+  value: {
+    ...{ editNumber, random: editName.random },
+    outcome: { case: "notInLog", value: { upTo: 1 } },
+  },
+});
 
 const batch = (fence: number) => ({
   ...{ canvas: "canvas", log: "", history: "history", fence, expectedHead: 0, batchId: "batch" },
@@ -607,7 +664,40 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.asks(1, "create");
     now.sends(1);
     now.log.push(entryOf(1, "create"));
+    now.judge.reached({ ...batch(1), edits: [rowOf(1, "create")] }, 0, { tag: "stored", head: 1 });
+  },
+  "one id for two entries": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.asks(2, "move");
+    now.sends(2);
+    now.log.push(entryOf(1, "create"));
+    now.log.push(entryOf(2, "move", { before: card("card 1", "edit 1") }));
+
+    now.judge.reached({ ...batch(1), edits: [rowOf(1, "create"), rowOf(2, "move")] }, 0, {
+      ...{ tag: "stored", head: 2 },
+    });
+  },
+  "stored without its id": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.log.push(entryOf(1, "create"));
     now.judge.reached(batch(1), 0, { tag: "stored", head: 1 });
+  },
+  "tried to store it again": (now) => {
+    savesOne(now);
+    now.asks(2, "move");
+    now.sends(2);
+
+    now.judge.reached({ ...batch(1), expectedHead: 1, edits: [rowOf(1, "create")] }, 1, {
+      tag: "known",
+      edits: [{ position: 1, digest: rowOf(1, "create").digest }],
+    });
+  },
+  "says that it is not in the log": (now) => {
+    savesOne(now);
+    now.asksAbout(1, 0);
+    now.hears(notInLog(1));
   },
   "turned the newest server away": (now) => {
     now.judge.reached(batch(1), 0, { tag: "fenced", fence: 2 });
@@ -615,6 +705,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "sent after it closed": (now) => {
     now.judge.stops("server");
     now.gives();
+  },
+  "spoke about the canvas of another server": (now) => {
+    now.judge.claims("a newer server", { ...claim, fence: 2 });
+    now.hears({ case: "dragsOver", value: {} });
   },
   "refused but stored": (now) => {
     now.asks(1, "create");
@@ -743,7 +837,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           kind: {
             case: "hello",
             value: {
-              protocol: 5,
+              protocol: 6,
               clientId: "id",
               historyId: "history",
               position: 0,
@@ -796,6 +890,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
   "welcomed to an older canvas": (now) => {
     savesOne(now);
+    now.passes(1);
     now.greets();
     now.welcomes(0);
   },
@@ -859,7 +954,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "went back": (now) => {
     savesOne(now);
     now.getsFromBo(2, "move", card("card 1", "edit 1"));
-    now.draws({ objects: mapOf([card("card 1", "edit 2", Bo)]) });
+    now.draws({ objects: mapOf([card("card 1", "edit 2", Bo, Ann)]) });
     now.draws({ objects: mapOf([card("card 1", "edit 1")]) });
 
     return ["went back"];
@@ -950,7 +1045,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
     found: "refused but stored",
     play: (now) => {
       goesBackToARefusal(now);
-      now.draws({ connection: "live", objects: mapOf([card("card 1", "edit 1")]) });
+      now.draws({ connection: "live", objects: mapOf([card("card 1", "edit 1", Ann, Bo)]) });
     },
   },
   "an edit is refused before one that came earlier": {
@@ -1087,6 +1182,13 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
           ...{ before: card("card 1", "edit 1"), author: Bo, clientId: "other" },
         }),
       );
+    },
+  },
+  "a group is stored inside itself": {
+    found: "stored a wrong edit",
+    play: (now) => {
+      savesOne(now);
+      now.getsFromBo(2, "put into itself", card("card 1", "edit 1"));
     },
   },
   "a server takes another edit under a number that it refused": {
@@ -1236,7 +1338,7 @@ test("a device that went back may call a stored edit refused until its page is l
   goesBackToARefusal(now);
   expect(whats(now)).toEqual([]);
   now.keeps([], []);
-  now.ends(1, saved(2), card("card 1", "edit 1"));
+  now.ends(1, saved(2), card("card 1", "edit 1", Ann, Bo));
   now.draws({ connection: "live" });
   expect(whats(now)).toEqual([]);
 });
@@ -1393,6 +1495,21 @@ test("an object that went may not count as changed", () => {
   now.draws({ objects: new Map() }, { changed: new Set(["card 1"]), went: new Set() });
 
   expect(whats(now)).toContain("hears of other changes");
+});
+
+test.each([
+  ["who placed it", { placeWriter: Bo }],
+  ["who moved it", { pointWriter: Bo }],
+  ["its point", { point: { x: 1, y: 0 } }],
+  ["its order", { place: { parentId: "", order: Uint8Array.of(129) } }],
+  ["its group", { place: { parentId: "card 2", order: Uint8Array.of(128) } }],
+])("the judge finds a card of which only %s is wrong", (_, change) => {
+  const now = court();
+
+  savesOne(now);
+  now.draws({ objects: mapOf([{ ...card("card 1", "edit 1"), ...change }]) });
+
+  expect(whats(now)).toEqual(["shows a wrong canvas"]);
 });
 
 test("a drop that worked counts, also when sending the same edit again failed", () => {
@@ -1838,6 +1955,33 @@ test("a trap counts only when the client has taken the answer", () => {
   now.sends(2);
 
   expect(whats(now)).toEqual([]);
+});
+
+test("an edit with the same random bytes and another place is another edit", () => {
+  const now = court();
+
+  savesOne(now);
+  now.asksAbout(2, 1);
+  now.hears(notInLog(2));
+
+  expect(whats(now)).toEqual([]);
+});
+
+test("a batch may name its edits in any order", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.asks(2, "move");
+  now.sends(2);
+  now.log.push(entryOf(1, "create"));
+  now.log.push(entryOf(2, "move", { before: card("card 1", "edit 1") }));
+
+  now.judge.reached({ ...batch(1), edits: [rowOf(2, "move"), rowOf(1, "create")] }, 0, {
+    ...{ tag: "stored", head: 2 },
+  });
+
+  expect(whats(now)).toEqual(["one id for two entries"]);
 });
 
 test.each([

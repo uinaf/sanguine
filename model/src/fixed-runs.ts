@@ -135,6 +135,17 @@ const deletedObject: ReadonlyArray<Op> = told(({ edit, undo }) => [
   reloaded,
 ]);
 
+const deletedInTheGroup: ReadonlyArray<Op> = told(({ edit, undo }) => [
+  runsOf(bot(1)),
+  each(
+    edit(ann, make("a", ["x"]), make("b", ["x"])),
+    edit(bot(1), set("a", "x", whole(1)), set("b", "x", whole(1))),
+  ),
+  together(edit(ben, remove("b")), undo(ann, 1)),
+  ask,
+  reloaded,
+]);
+
 const createdAndDeleted: ReadonlyArray<Op> = told(({ edit, undo }) => {
   const runs = [1, 2, 3, 4, 5, 6];
 
@@ -342,6 +353,19 @@ const twoRuns = (first: number, second: number): ReadonlyArray<Op> =>
     reloaded,
     ask,
     each(undo(ben, second)),
+    ask,
+    reloaded,
+  ]);
+
+const twoInOneGroup = (first: number, second: number): ReadonlyArray<Op> =>
+  told(({ edit, undo }) => [
+    runsOf(bot(1), bot(2)),
+    each(
+      edit(ann, make("o", ["x", "y"])),
+      edit(bot(1), set("o", "x", whole(1)), set("o", "y", whole(1))),
+      edit(bot(2), set("o", "x", whole(2))),
+    ),
+    together(undo(ann, first), undo(ben, second)),
     ask,
     reloaded,
   ]);
@@ -609,6 +633,7 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "run: somebody sets the same value again": sameValue,
   "run: others with the same agent or the same person": othersAlike,
   "run: an object that somebody deleted": deletedObject,
+  "run: an object that somebody deleted in the group of the undo": deletedInTheGroup,
   "run: it created or deleted an object": createdAndDeleted,
   "run: it is undone while it is open": undoOfAnOpenRun,
   "run: ends, and what comes after them": ends,
@@ -620,6 +645,8 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "run: an undo and a start that are dropped": dropped,
   "run: two of them, the first one undone first": twoRuns(1, 2),
   "run: two of them, the second one undone first": twoRuns(2, 1),
+  "run: two of them undone in one group, the first one first": twoInOneGroup(1, 2),
+  "run: two of them undone in one group, the second one first": twoInOneGroup(2, 1),
   "run: an object that would be above its limit": objectAboveItsLimit,
   "run: what changed after an undo": whatChanged(false),
   "run: what changed after an undo that is loaded": whatChanged(true),

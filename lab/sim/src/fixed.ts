@@ -1,4 +1,5 @@
-import type { Step, Story } from "./story.ts";
+import { damages } from "./snapshots.ts";
+import { type Step, snapshotMoments, type Story } from "./story.ts";
 
 type Name = "Ann" | "Bo" | "Cem";
 
@@ -22,8 +23,59 @@ const noCore = (at: number): Step => ({
 
 export type Fixed = { readonly name: string; readonly rule: string; readonly story: Story };
 
+const fill = (from: number, cards: number, firstId: number): ReadonlyArray<Step> =>
+  Array.from({ length: cards }, (_, index) =>
+    edit(from + index * 200, index % 2 === 0 ? "Ann" : "Bo", firstId + index, "create", 1 + index),
+  );
+
+const killed = (at: number, when: Extract<Step, { do: "kill" }>["when"] = "now"): Step => ({
+  ...{ do: "kill", at, server: 1, when, down: 500, vanishes: false, gently: false },
+});
+
 /** Played before the generated stories: bugs that the simulator once found, and rare moments. */
 export const fixed: ReadonlyArray<Fixed> = [
+  ...(["newest", "all"] as const).flatMap((which) =>
+    damages.map((how) => ({
+      name: `a server that starts again, and of ${which === "all" ? "every checked snapshot" : "the newest checked snapshot"} a part is ${how}`,
+      rule: "P8",
+      story: calm(1, 1, [
+        ...fill(1000, 5, 1),
+        ...[6, 7, 8, 9].map((id) => edit(2000 + id * 200, "Ann", id, "move", id - 5)),
+        { do: "damage", at: 5000, which, how },
+        killed(5100),
+        ...[10, 11, 12, 13].map((id) => edit(5000 + id * 200, "Bo", id, "move", id - 9)),
+      ]),
+    })),
+  ),
+  ...snapshotMoments.map((when) => ({
+    name: `a server that is killed ${when}`,
+    rule: "P2",
+    story: calm(1, 1, [...fill(1000, 5, 1), killed(900, when), edit(6000, "Bo", 6, "move", 2)]),
+  })),
+  {
+    name: "a server that starts again, and an entry of the log stops every core",
+    rule: "R4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1500, "Bo", 2, "create", 2),
+      { do: "unreadable", at: 2500 },
+      { do: "cut", at: 2550, tab: 2, how: "clean" },
+      edit(2600, "Ann", 3, "move", 1),
+      killed(3500),
+      edit(5000, "Ann", 4, "move", 1),
+      edit(5000, "Bo", 5, "move", 2),
+      { do: "cut", at: 9000, tab: 1, how: "clean" },
+    ]),
+  },
+  {
+    name: "a core that stops at a part of a snapshot, while edits are on their way",
+    rule: "R1, P2",
+    story: calm(1, 1, [
+      { do: "trap", at: 900, server: 1, how: "snapshot" },
+      ...fill(1000, 5, 1),
+      ...[6, 7, 8, 9].map((id) => edit(1000 + id * 20, "Ann", id, "move", 1)),
+    ]),
+  },
   {
     name: "a page that crashes right after a refusal never sends that edit again",
     rule: "E4, E5",
@@ -604,6 +656,45 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a server that stood still shows nothing of a canvas that another one took",
+    rule: "O3",
+    story: {
+      ...calm(2, 2, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "still", at: 2000, server: 1, lasts: 10_000 },
+        { do: "route", at: 2100, tab: 2, server: 2 },
+        { do: "cut", at: 2200, tab: 2, how: "clean" },
+        edit(4000, "Bo", 2, "create", 2),
+        edit(11_000, "Ann", 3, "move", 1),
+      ]),
+      lasts: 20_000,
+    },
+  },
+  {
+    name: "a server that stood still goes on when nobody took its canvas",
+    rule: "O2, O3",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "still", at: 2000, server: 1, lasts: 10_000 },
+        edit(9000, "Bo", 2, "create", 2),
+      ]),
+      lasts: 20_000,
+    },
+  },
+  {
+    name: "a page keeps its edit while its only server cannot reach the journal",
+    rule: "O3, O7",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "outage", at: 2000, server: 1, lasts: 58_000 },
+        edit(3000, "Bo", 2, "create", 2),
+      ]),
+      lasts: 70_000,
+    },
+  },
+  {
     name: "a saved edit of a closed tab stays away once the person has seen it",
     rule: "E4",
     story: calm(1, 1, [
@@ -652,6 +743,112 @@ export const fixed: ReadonlyArray<Fixed> = [
         { do: "run", at: 3100, tab: 2, how: "undo", of: 1, id: 4 },
       ]),
       agents: [2, 0],
+    },
+  },
+  {
+    name: "an edit is refused before one of another client that waits for the look",
+    rule: "E3",
+    story: {
+      ...calm(2, 2, [
+        { do: "slow", at: 200, tab: 2, ms: 4838, lasts: 11_396 },
+        edit(1000, "Ann", 18, "create", 5),
+        { do: "journal", at: 2000, server: 1, how: "question unanswered", times: 1 },
+        edit(2000, "Ann", 15, "move", 2),
+        edit(2000, "Bo", 10, "create and delete", 2),
+      ]),
+      ...{ seed: 16_062, lasts: 5000 },
+    },
+  },
+  {
+    name: "an edit that an older server refused is stored after the undo",
+    rule: "E14",
+    story: {
+      ...calm(2, 2, [
+        { do: "run", at: 300, tab: 2, how: "start", of: 2, id: 36 },
+        edit(1000, "Ann", 3, "move", 4),
+        { do: "silence", at: 1000, tab: 1 },
+        edit(2000, "Ann", 12, "create", 4),
+        { do: "run", at: 3000, tab: 1, how: "undo", of: 2, id: 41 },
+      ]),
+      ...{ seed: 3027, agents: [0, 1], lasts: 9000 },
+    },
+  },
+  {
+    name: "a dismissed note stays in the record of a closed tab while the device is full",
+    rule: "E5",
+    story: {
+      ...calm(2, 1, [
+        edit(3000, "Ann", 1, "create", 1),
+        edit(4000, "Ann", 10, "create", 2),
+        edit(4000, "Ann", 12, "move", 3),
+        edit(4000, "Ann", 22, "move", 1),
+        edit(4000, "Ann", 16, "move", 1),
+        edit(5000, "Ann", 15, "move", 4),
+        edit(5000, "Ann", 2, "create", 2),
+        edit(5000, "Ann", 17, "move", 4),
+        edit(6000, "Ann", 5, "create and delete", 5),
+        { do: "cut", at: 7000, tab: 1, how: "clean" },
+        { do: "close", at: 7100, tab: 1, lasts: 578, crashes: false, forGood: true },
+        { do: "full", at: 8600, tab: 1, times: 1, stays: true },
+        { do: "decide", at: 12_000, tab: 1, how: "see", item: 0, id: 31 },
+      ]),
+      ...{ seed: 112, calm: false, tabs: 1, lasts: 12_001 },
+    },
+  },
+  {
+    name: "a person's edit is refused before a change of an agent that waits after a takeover",
+    rule: "H5",
+    story: {
+      ...calm(2, 2, [
+        { do: "run", at: 200, tab: 2, how: "start", of: 2, id: 31 },
+        killed(1600),
+        edit(1700, "Bo", 1, "create", 1),
+        edit(5000, "Ann", 2, "move", 1),
+        edit(9000, "Ann", 3, "move", 1),
+      ]),
+      ...{ seed: 8127, agents: [0, 1] },
+    },
+  },
+  {
+    name: "an edit is refused before one of another client that waits for its turn",
+    rule: "E3",
+    story: {
+      ...calm(2, 1, [
+        edit(200, "Cem", 18, "create", 2),
+        { do: "still", at: 1000, server: 1, lasts: 2348 },
+        edit(1000, "Cem", 12, "spoil good changes", 2),
+        edit(2000, "Cem", 6, "move", 1),
+        edit(2000, "Cem", 15, "create", 1),
+        edit(3000, "Bo", 10, "move", 1),
+      ]),
+      ...{ seed: 249_762_491, calm: false, tabs: 3, lasts: 3856 },
+    },
+  },
+  {
+    name: "a welcome that waited for the claim leaves together with the entry that it does not name",
+    rule: "O3",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Cem", 1, "create", 1),
+        { do: "still", at: 1100, server: 1, lasts: 6629 },
+      ]),
+      ...{ seed: 499_520_124, calm: false, tabs: 3 },
+    },
+  },
+  {
+    name: "an edit that a server without its canvas refused and never answered is stored after the undo",
+    rule: "E14",
+    story: {
+      ...calm(2, 2, [
+        { do: "run", at: 200, tab: 2, how: "start", of: 2, id: 22 },
+        { do: "still", at: 1000, server: 1, lasts: 4681 },
+        edit(1000, "Ann", 6, "move", 5),
+        edit(1000, "Ann", 15, "move", 1),
+        { do: "journal", at: 1000, server: 1, how: "stored, call throws", times: 5 },
+        edit(2000, "Ann", 1, "create", 1),
+        { do: "run", at: 3000, tab: 1, how: "undo", of: 2, id: 26 },
+      ]),
+      ...{ seed: 249_763_765, agents: [0, 1], lasts: 7000 },
     },
   },
 ];

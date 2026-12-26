@@ -9,7 +9,7 @@ import { Unsaved } from "../../../examples/main-demo/page/Unsaved.tsx";
 import { Plan, Task } from "../../../examples/main-demo/plan.ts";
 import "../../../examples/main-demo/page/style.css";
 import { List, listPath, type Setup, shownPath, wirePath } from "../src/shape.ts";
-import { fillDevice, forgetVisits, leaveBehind, refuseDevice } from "./device.ts";
+import { blockDevice, fillDevice, forgetVisits, leaveBehind, refuseDevice } from "./device.ts";
 
 const views = { task: TaskCard };
 const floodCards = 40;
@@ -40,6 +40,8 @@ function Change({ change, changesOnce, device }: Setup) {
       fillDevice(device === "full" ? 1 : 0);
     }
 
+    const isReady = device === "blocked" ? blockDevice(String(chosen)) : Promise.resolve();
+
     const make: Record<Asked, () => Promise<object> | undefined> = {
       move: () => plan.edit(Task.update(first, { week: 20 })),
       wrong: () => plan.edit(Task.update(first, { week: 99 })),
@@ -56,7 +58,7 @@ function Change({ change, changesOnce, device }: Setup) {
       undo: () => run?.undo(),
     };
 
-    make[change]()?.catch(reportError);
+    isReady.then(() => make[change]()).catch(reportError);
   }, [change, device, first, isDue, plan, run]);
 
   return null;
@@ -70,6 +72,36 @@ function Tell({ visit }: { visit: string }) {
   return null;
 }
 
+function newBackend(passes: NonNullable<Setup["passes"]>): () => Promise<string | null> {
+  let isFirst = passes.startsWith("once");
+
+  return async () => {
+    if (isFirst) {
+      isFirst = false;
+
+      return "a pass of the state page";
+    }
+
+    if (passes.endsWith("no access")) {
+      return null;
+    }
+
+    throw new Error("the backend of this state is away");
+  };
+}
+
+function Hand({ hand }: Setup) {
+  const isThere = useNodes(Task).length > 0;
+
+  useEffect(() => {
+    if (hand === "title" && isThere) {
+      document.querySelector<HTMLInputElement>("article input")?.focus();
+    }
+  }, [hand, isThere]);
+
+  return null;
+}
+
 type One = List[number];
 
 const One = ({ name, setup, visit }: One & { visit: string }) => (
@@ -78,12 +110,14 @@ const One = ({ name, setup, visit }: One & { visit: string }) => (
     views={views}
     id={visit}
     url={`${wirePath}${name}/${encodeURIComponent(visit)}`}
+    {...(setup.passes !== undefined && { getPass: newBackend(setup.passes) })}
     {...(setup.isWithoutCore === "yes" && { coreUrl: "/states/no-core.wasm" })}
   >
     <Unsaved />
     <Bar />
     <Tell visit={visit} />
     <Change {...setup} />
+    <Hand {...setup} />
   </LiveCanvas>
 );
 

@@ -72,16 +72,21 @@ export const promises: Array<Promised> = [
   },
   {
     id: "undo-waits-its-turn",
-    promise: "An undo never overtakes an earlier change of the same person",
+    promise:
+      "An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page",
   },
   {
     id: "one-click-counts",
     promise: "A second click on Undo or Stop makes no second edit",
   },
   {
-    id: "removed-means-out",
-    promise: "After a removal, the person receives and saves nothing",
-    alsoIn: ["lab/server.ts"],
+    id: "a-restore-ends-every-run",
+    promise:
+      "After a restore, every page shows the restored canvas. No older run goes on, and its work never counts for another run",
+  },
+  {
+    id: "a-pass-that-is-over-counts-no-more",
+    promise: "When a pass is over, its page hears and saves nothing more, and loses no work",
   },
   {
     id: "everybody-gets-a-turn",
@@ -101,6 +106,16 @@ export const promises: Array<Promised> = [
     promise: "A stored log that does not fit is refused, and nothing of it is loaded",
   },
   {
+    id: "a-snapshot-is-checked-first",
+    promise:
+      "A canvas opens only from a snapshot that was checked, and never empty because one is damaged",
+  },
+  {
+    id: "a-broken-log-can-be-read",
+    promise:
+      "A canvas with an entry that stops the core can still be read, and says that it saves nothing",
+  },
+  {
     id: "a-revision-never-changes",
     promise: "A revision never changes, and its name never finds another one",
   },
@@ -118,6 +133,10 @@ export const promises: Array<Promised> = [
     promise: "The id of a deleted object is never used again",
   },
   {
+    id: "a-card-keeps-its-group",
+    promise: "No object is left without the one in which it lies, and none lies in itself",
+  },
+  {
     id: "packages-work-alone",
     promise: "Every package works in an empty project, with only what it names",
     alsoIn: [
@@ -133,6 +152,7 @@ export const promises: Array<Promised> = [
   {
     id: "only-our-own-page-comes-in",
     promise: "The local server has no login, so it answers only this computer and its own page",
+    alsoIn: ["lab/server.ts"],
   },
   {
     id: "an-empty-list-is-true",
@@ -186,6 +206,11 @@ export const promises: Array<Promised> = [
       "A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round",
   },
   {
+    id: "a-stranger-opens-nothing",
+    promise:
+      "Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature",
+  },
+  {
     id: "a-hand-keeps-its-card",
     promise:
       "No agent takes a card out of your hand. When you let go or your connection ends, the card is free only after your last edits are decided",
@@ -210,7 +235,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "an-agent-stays-below-its-person",
-    promise: "An agent never has more permissions than its person",
+    promise: "A pass never gives an agent more permissions than its person",
   },
   {
     id: "licenses-fit",

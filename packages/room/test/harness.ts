@@ -31,6 +31,7 @@ import {
   decodeServerMessage,
   type Edit,
   encodeClientMessage,
+  type LaterReason,
   encodeEditContent,
   type ReconnectReason,
   RefusalReason,
@@ -43,7 +44,9 @@ import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
+import { newOut, type Out } from "../src/out.ts";
 import {
+  type Claims,
   type Clock,
   type Host,
   keepWithTimer,
@@ -51,6 +54,7 @@ import {
   type Problem,
   type Rooms,
   type SnapshotHost,
+  type Stranger,
 } from "../src/rooms.ts";
 import { takes } from "../../testing/src/takes.ts";
 
@@ -259,6 +263,10 @@ type Find = (really: () => Promise<Finding>) => Promise<Finding>;
 
 export type World = {
   rooms: Rooms;
+  /** Who is shut out of a canvas. */
+  out: Out;
+  /** For a second server on the same journal and the same clocks. */
+  host: (address: string) => Host;
   /** The timer that keeps the claims has a clock of its own, which goes with this one. */
   clock: ReturnType<typeof newClock>;
   journal: ClaimingJournal & Snapshots;
@@ -295,9 +303,16 @@ const reachable: Renew = (really) => really();
 const asIs: Find = (really) => really();
 const honestRead: Read = (from, after, really) => really(from, after);
 
+/** What a test puts around the way in which a server keeps its claims. */
+export type Around = {
+  readonly claims?: (real: Claims) => Claims;
+  readonly extend?: (real: ClaimingJournal["extend"]) => ClaimingJournal["extend"];
+};
+
 export function newWorld(
   changed: Partial<Host> = {},
   snapshots?: (journal: Journal & Snapshots) => SnapshotHost,
+  around: Around = {},
 ): World {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-room-"));
   const database = new DatabaseSync(join(folder, "canvas.db"));
@@ -338,20 +353,24 @@ export function newWorld(
 
   const theirClock = changed.clock === undefined ? timer : changed.clock;
 
-  const rooms = openRooms({
-    claims: keepWithTimer({
-      ...{ clock: theirClock, steady: theirClock.now, address: "this server" },
+  const claimsOf = (address: string): Claims =>
+    keepWithTimer({
+      ...{ clock: theirClock, steady: theirClock.now, address },
       newId: () => `attempt-${(attempts += 1)}`,
       mayLiveAt: () => true,
       journal: {
         ...journal,
+        extend: around.extend?.(journal.extend) ?? journal.extend,
         claim: async (...asked) => {
           await claiming?.();
 
           return journal.claim(...asked);
         },
       },
-    }),
+    });
+
+  const host = (address: string): Host => ({
+    claims: around.claims?.(claimsOf(address)) ?? claimsOf(address),
     journal: {
       ...journal,
       commit: (batch) => {
@@ -391,6 +410,9 @@ export function newWorld(
     ...changed,
   });
 
+  const out = newOut(clock);
+  const rooms = openRooms(host("this server"), out);
+
   const stops = async (): Promise<void> => {
     let isOver = false;
 
@@ -409,13 +431,13 @@ export function newWorld(
   };
 
   return {
-    ...{ rooms, clock, journal, database, batches, problems, clients, stops, looks },
+    ...{ rooms, out, host, clock, journal, database, batches, problems, clients, stops, looks },
     another: async (work) => {
       const { history, fence } = await takes(journal, "canvas");
       const owner = { canvas: "canvas", history, fence };
 
       await work?.(owner);
-      await journal.giveBack(owner);
+      await journal.giveBack(owner, true);
     },
     answer: (next) => {
       commit = next;
@@ -455,6 +477,8 @@ export type Tab = {
   heard: Array<string>;
   /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
   savedAt: Array<string>;
+  /** What each welcome says about saved entries that the server cannot read. */
+  unreadUpTo: Array<number>;
   /** Up to where the log does not have each forgotten edit, such as `A1 up to 3`. */
   forgotten: Array<string>;
   /** A number for each message. Two messages have the same one when they share their bytes. */
@@ -465,6 +489,8 @@ export type Tab = {
   isDeaf: (is: boolean) => void;
   /** Why the server ended the connection, when it said so. */
   reason: () => ReconnectReason | undefined;
+  /** Why its edits wait, each time that the room said it. */
+  whyLater: () => ReadonlyArray<LaterReason>;
   /** How many bytes it got. */
   bytes: () => number;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
@@ -543,6 +569,11 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
 
     case "mark":
       return [];
+    case "rights": {
+      const can = Object.entries(kind.value).filter(([, may]) => may === true);
+
+      return [`rights ${can.map(([name]) => name).join(" ")}`];
+    }
 
     case "holdGranted":
       return [`hold ${kind.value.grab} for ${kind.value.lifeMs}`];
@@ -595,20 +626,27 @@ export function withDigest(edit: Edit): Edit {
   return encoded.ok ? { ...edit, digest: sha256(encoded.bytes) } : edit;
 }
 
-export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
+export function newTab(
+  { rooms }: World,
+  author: string | null = "ann",
+  canvas = "canvas",
+  getPass?: Stranger["getPass"],
+): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
+  const unreadUpTo: Array<number> = [];
   const forgotten: Array<string> = [];
   const blocks: Array<number> = [];
   const marks: Array<Uint8Array> = [];
   let isDeaf = false;
   let reason: ReconnectReason | undefined;
+  const whyLater: Array<LaterReason> = [];
   let received = 0;
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
-    sender: senderOf(author).sender,
+    ...(author === null ? { getPass } : { sender: senderOf(author).sender }),
     send: (bytes) => {
       if (isBroken) {
         isBroken = false;
@@ -631,6 +669,10 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
         ({ reason } = kind.value);
       }
 
+      if (kind.case === "later") {
+        whyLater.push(kind.value.reason);
+      }
+
       if (kind.case === "mark") {
         marks.push(kind.value.bytes);
 
@@ -645,6 +687,10 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
         const { clientId, editNumber, outcome } = kind.value;
 
         forgotten.push(`${clientId}${editNumber} up to ${outcome.value.upTo}`);
+      }
+
+      if (kind.case === "welcome") {
+        unreadUpTo.push(kind.value.unreadUpTo);
       }
 
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
@@ -673,10 +719,12 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   return {
     heard,
     savedAt,
+    unreadUpTo,
     forgotten,
     blocks,
     marks,
     reason: () => reason,
+    whyLater: () => whyLater,
     isDeaf: (is) => {
       isDeaf = is;
     },
@@ -709,7 +757,7 @@ async function arrives(
   tab.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId,
       historyId: position === 0 ? "" : "history",
       position,

@@ -180,9 +180,17 @@ const lists = [
       "LICENSE",
       "README.md",
       "package.json",
-      ...["access", "held", "inside", "limits", "may", "pass", "question", "token"].flatMap(
-        (name) => module(`src/${name}`),
-      ),
+      ...[
+        "access",
+        "held",
+        "inside",
+        "limits",
+        "may",
+        "pass",
+        "printed",
+        "question",
+        "token",
+      ].flatMap((name) => module(`src/${name}`)),
     ],
   },
   {
@@ -643,6 +651,7 @@ test("only its own entry loads what only a browser or only a server has", async 
       "src/browser/budget.js",
       "src/browser/device.js",
       "src/browser/door.js",
+      "src/browser/turns.js",
     ],
   });
   expect(await findLoaded("@sanguine.build/effect", /browser|core\/url$|^react\b|server/u)).toEqual(

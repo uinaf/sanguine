@@ -7,13 +7,13 @@ import { newClock, settle, type TestClock } from "./clock.ts";
 const second = 1000;
 const planner = { sub: "planner", name: "Planner" };
 
-function hold(clock: TestClock = newClock()) {
+function hold(clock: TestClock = newClock(), watches = true) {
   const heard: Array<string> = [];
   const ended = { at: 0 };
 
   const held = holdPass({
-    ...{ clock, endedAt: () => ended.at },
-    at: { secrets: [secret], canvas: "plan", history: "h1" },
+    ...{ clock, watches, endedAt: () => ended.at },
+    at: { secrets: [secret], canvas: "plan" },
     ask: () => {
       heard.push("ask");
     },
@@ -27,6 +27,8 @@ function hold(clock: TestClock = newClock()) {
 
   return { clock, heard, ended, held };
 }
+
+const open = (position = 7) => ({ history: "h1", position: () => position });
 
 const passAt = (
   { now }: TestClock,
@@ -108,8 +110,140 @@ test.each([
   const { clock, heard, held } = hold();
 
   await held.take(passAt(clock, 600));
+  held.enter(open());
   expect(await held.take(passAt(clock, 600, claims))).toBeUndefined();
   expect([held.may("read"), ...heard, clock.sleeping()]).toEqual(["pass_needed", why, 0]);
+});
+
+test.each([
+  ["of an earlier history", { history: "h0" }, "other_history"],
+  ["from a position that the canvas has not reached", { position: 8 }, "ahead"],
+])("a pass %s ends as soon as the canvas is open", async (_name, claims, why) => {
+  const { clock, heard, held } = hold();
+
+  expect(await held.take(passAt(clock, 600, claims))).toBeDefined();
+  expect(held.enter(open())).toBe(false);
+  expect([held.may("read"), ...heard]).toEqual(["pass_needed", why]);
+});
+
+test("without a timer the pass ends as punctually, and the page is asked at the next message", async () => {
+  const { clock, heard, held } = hold(newClock(), false);
+
+  await held.take(passAt(clock, 600));
+  expect(held.enter(open())).toBe(true);
+  expect(clock.sleeping()).toBe(0);
+  await clock.pass(540 * second);
+  expect(heard).toEqual([]);
+  expect([held.may("read"), held.may("read"), ...heard]).toEqual(["yes", "yes", "ask"]);
+  await clock.pass(60 * second);
+  expect([held.may("read"), held.may("read"), ...heard]).toEqual([
+    ...["pass_needed", "pass_needed"],
+    ...["ask", "ended"],
+  ]);
+});
+
+const isGood = ({ clock, held }: ReturnType<typeof hold>): boolean => held.isGood(clock.now());
+
+test("without a timer, the check of each message asks for a new pass and ends the old one in time", async () => {
+  const here = hold(newClock(), false);
+  const { clock, heard, held } = here;
+
+  expect(isGood(here)).toBe(false);
+  await held.take(passAt(clock, 600));
+  held.enter(open());
+  await clock.pass(540 * second - 1);
+  expect([isGood(here), ...heard]).toEqual([true]);
+  await clock.pass(1);
+  expect([isGood(here), isGood(here), ...heard]).toEqual([true, true, "ask"]);
+  await clock.pass(60 * second - 1);
+  expect([isGood(here), ...heard]).toEqual([true, "ask"]);
+  await clock.pass(1);
+  expect([isGood(here), isGood(here), ...heard]).toEqual([false, false, "ask", "ended"]);
+});
+
+test.each<[string, string, (here: ReturnType<typeof hold>) => Promise<void>]>([
+  [
+    "a new pass that ends earlier",
+    "ended",
+    async ({ clock, held }) => {
+      await held.take(passAt(clock, 20));
+      await clock.pass(20 * second);
+    },
+  ],
+  [
+    "a new pass for somebody else",
+    "somebody_else",
+    async ({ clock, held }) => {
+      await held.take(passAt(clock, 600, { sub: "ben" }));
+    },
+  ],
+  [
+    "an entry that ends passes",
+    "outdated",
+    async ({ ended, held }) => {
+      ended.at = 8;
+      held.look();
+    },
+  ],
+  [
+    "the canvas that opens with another history",
+    "other_history",
+    async ({ held }) => {
+      held.enter({ ...open(), history: "h2" });
+    },
+  ],
+  [
+    "the canvas that opens behind the pass",
+    "ahead",
+    async ({ held }) => {
+      held.enter(open(6));
+    },
+  ],
+  [
+    "a page that leaves",
+    "",
+    async ({ held }) => {
+      held.leave();
+    },
+  ],
+  [
+    "a clock that goes back and then on past the end",
+    "ended",
+    async ({ clock, held }) => {
+      clock.jump(-300 * second);
+      held.isGood(clock.now());
+      clock.jump(900 * second);
+    },
+  ],
+])(
+  "%s counts at the next message, also when the last one was just checked",
+  async (_, why, changes) => {
+    const here = hold(newClock(), false);
+
+    await here.held.take(passAt(here.clock, 600));
+    expect(isGood(here)).toBe(true);
+    await changes(here);
+    expect(isGood(here)).toBe(false);
+    expect(here.heard.filter((each) => each !== "ask")).toEqual(why === "" ? [] : [why]);
+  },
+);
+
+test("without a pass nothing is good, whatever the clock says", () => {
+  const { held } = hold();
+
+  held.leave();
+  expect([held.isGood(-1), held.isGood(Number.NaN), held.isGood(0)]).toEqual([false, false, false]);
+});
+
+test("a new pass is asked for in its own time, and not in the one of the old pass", async () => {
+  const here = hold(newClock(), false);
+  const { clock, heard, held } = here;
+
+  await held.take(passAt(clock, 600));
+  expect(isGood(here)).toBe(true);
+  await held.take(passAt(clock, 40));
+  await clock.pass(20 * second);
+  expect([isGood(here), ...heard]).toEqual([true, "ask"]);
 });
 
 test("a pass that somebody else signed is never taken, and neither is a good one after it", async () => {
@@ -227,8 +361,8 @@ test("a server that fails to ask or to end is reported, and the pass still ends"
   const heard: Array<string> = [];
 
   const held = holdPass({
-    ...{ clock, endedAt: () => 0, ask: fail, end: fail },
-    at: { secrets: [secret], canvas: "plan", history: "h1" },
+    ...{ clock, watches: true, endedAt: () => 0, ask: fail, end: fail },
+    at: { secrets: [secret], canvas: "plan" },
     report: ({ cause }) => {
       heard.push(String(cause));
     },
@@ -312,6 +446,9 @@ async function play(seed: number): Promise<void> {
       ended.at += dice(3);
       held.look();
     },
+    async () => {
+      clock.jump((dice(500) - 250) * second);
+    },
   ];
 
   for (let step = 0; step < 12; step += 1) {
@@ -321,9 +458,12 @@ async function play(seed: number): Promise<void> {
 
     known.isOver ||= pass !== undefined && (clock.now() >= pass.until || pass.position < ended.at);
 
-    const isGood = pass !== undefined && !known.isOver;
-    const reading = isGood ? "yes" : "pass_needed";
-    const editing = isGood && !pass.canEdit ? "not_allowed" : reading;
+    const isStillGood = pass !== undefined && !known.isOver;
+
+    expect(held.isGood(clock.now()), `seed ${seed}, step ${step}`).toBe(isStillGood);
+
+    const reading = isStillGood ? "yes" : "pass_needed";
+    const editing = isStillGood && !pass.canEdit ? "not_allowed" : reading;
 
     expect([held.may("read"), held.may("edit")], `seed ${seed}, step ${step}`).toEqual([
       reading,
@@ -332,7 +472,7 @@ async function play(seed: number): Promise<void> {
     expect(heard.filter((each) => each !== "ask").length, `ends of seed ${seed}`).toBe(
       known.isOver ? 1 : 0,
     );
-    expect(clock.sleeping(), `sleepers of seed ${seed}`).toBe(isGood ? 1 : 0);
+    expect(clock.sleeping(), `sleepers of seed ${seed}`).toBe(isStillGood ? 1 : 0);
   }
 }
 

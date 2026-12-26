@@ -8,9 +8,10 @@ import { number, object, parse } from "valibot";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
-import { openSqliteJournal } from "../src/sqlite.ts";
+import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
+import { formatsInUse } from "./formats.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
 import {
   bytes,
@@ -152,6 +153,17 @@ test("a question about edits does not wait for a writer", async () => {
     await journal.find(batch, [{ madeAt: 0, random: new Uint8Array(16) }]).catch(() => "no answer"),
   ).toEqual({ tag: "found", head: 0, start: 1, edits: [undefined] });
   theirs.exec("ROLLBACK");
+});
+
+test("a file that may not grow says that it is full, and stores nothing", async () => {
+  const { journal, batch, database } = await opened();
+  const large = { ...batch, entries: [new Uint8Array(100_000)] };
+
+  database.exec("PRAGMA max_page_count = 1");
+  expect(await journal.commit(large)).toEqual({ tag: "failed", reason: "full" });
+  database.exec("PRAGMA max_page_count = 1000000");
+  expect(await whatItReads(journal, batch)).toBe("");
+  expect(await journal.commit(large)).toEqual({ tag: "stored", head: 1 });
 });
 
 test("an entry above the limit of SQLite is too large", async () => {
@@ -329,12 +341,19 @@ test("a file with tables of another version is refused, and stays as it was", as
   expect(startWith(database), "its own version").toBe("the journal starts");
 
   for (const [change, why] of [
-    ["UPDATE journal SET version = 0", "this file is from an older version"],
     [
-      "UPDATE journal SET version = 5; ALTER TABLE canvas RENAME COLUMN earlier TO past",
-      "have the version 5, and this server needs 4",
+      "UPDATE journal SET version = 7, oldest = 6; ALTER TABLE canvas RENAME COLUMN earlier TO past",
+      "moved the tables of this journal on to the version 7, and they take no server below 6. This one has 5. Start the newer release again",
     ],
-    ["DELETE FROM journal", "this file is from an older version"],
+    [
+      "UPDATE journal SET version = 4, oldest = 4",
+      "its tables have the version 4, and this server needs 5",
+    ],
+    [
+      "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
+      "its tables have the version 4, and this server needs 5",
+    ],
+    ["DELETE FROM journal", "its tables have the version none, and this server needs 5"],
   ] as const) {
     database.exec(change);
 
@@ -345,7 +364,80 @@ test("a file with tables of another version is refused, and stays as it was", as
   }
 });
 
-test("a change of the tables gives them a new version", () => {
+test("a server opens tables that moved on when they still take it, and saves", async () => {
+  const { database, batch } = await opened();
+
+  database.exec(`
+    UPDATE journal SET version = 6;
+    ALTER TABLE canvas ADD COLUMN later TEXT NOT NULL DEFAULT 'new'
+  `);
+
+  const before = tablesOf(database);
+  const journal = openSqliteJournal(database, () => "history");
+
+  expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
+  expect(tablesOf(database)).toEqual(before);
+  expect(database.prepare("SELECT version, oldest FROM journal").get()).toEqual({
+    version: 6,
+    oldest: 5,
+  });
+});
+
+test("a server stores nothing more once another process has moved the tables on", async () => {
+  const { database, batch } = await opened();
+  const journal = openSqliteJournal(database, () => "history");
+  const clients = openSqliteClients(database);
+
+  expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
+  await journal.beginSnapshot(batch, "a", 1);
+
+  const move = (oldest: number) => {
+    database.exec(`UPDATE journal SET version = 6, oldest = ${oldest}`);
+  };
+
+  const rowsOf = (): string =>
+    ["canvas", "log", "entry", "edit", "client", "snapshot", "snapshot_part"]
+      .map((name) => JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()))
+      .join();
+
+  move(6);
+
+  const before = rowsOf();
+  const next = { ...batch, batchId: "next", expectedHead: batch.entries.length, edits: [] };
+  const part = { canvas: "canvas", name: "a", number: 0, bytes: bytes(1) };
+  const failed = { tag: "failed", reason: "unavailable" };
+
+  expect(await journal.commit(next)).toEqual(failed);
+  expect(await journal.writePart(part)).toEqual(failed);
+  expect(await journal.renew(batch)).toBe("lost");
+  expect(await journal.extend([batch]), "so the room ends at once").toEqual(["lost"]);
+  expect(await isTaken(journal.giveBack(batch, true))).toBe(false);
+  expect(await isTaken(clients.remember("canvas", "1", { id: "ann" }))).toBe(false);
+  await expect(journal.claim("canvas", "here", "again")).rejects.toThrow(
+    "Start the newer release again",
+  );
+  expect(rowsOf()).toBe(before);
+
+  database.exec("ALTER TABLE journal ADD COLUMN later TEXT");
+  move(5);
+  expect(await journal.renew(batch)).toBe("held");
+  expect(await journal.extend([batch])).toEqual(["held"]);
+  expect(await journal.commit(next)).toMatchObject({ tag: "stored" });
+});
+
+test("the client ids of an older file are refused in the same words", async () => {
+  const database = newFile()();
+
+  startWith(database);
+  database.exec(
+    "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
+  );
+  await expect(openSqliteClients(database).remember("canvas", "1", { id: "ann" })).rejects.toThrow(
+    "its tables have the version 4, and this server needs 5",
+  );
+});
+
+test("a change of the tables or of a format gives them a new version", async () => {
   const database = newFile()();
 
   startWith(database);
@@ -355,7 +447,9 @@ test("a change of the tables gives them a new version", () => {
     database.prepare("SELECT * FROM journal").get(),
   );
 
-  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("4: d0e4d52936321c41");
+  expect(
+    `${version} for ${await formatsInUse()}: ${digestOf(JSON.stringify(tablesOf(database)))}`,
+  ).toBe("5 for entries of format 5 and snapshots of format 1: 9e65314d903500b8");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

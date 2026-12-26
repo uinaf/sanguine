@@ -66,10 +66,12 @@ export default defineConfig({
         dependsOn: builds,
       },
       "test-rest": {
-        command: "vp test run --exclude 'lab/**' --exclude 'model/**' --exclude 'tools/**'",
+        command:
+          "vp test run --exclude 'lab/**' --exclude 'model/**' --exclude 'tools/**' --exclude '**/*.disk.test.ts'",
         cache: replay,
         dependsOn: builds,
       },
+      "test-disk": { command: "vp test run .disk.test.ts", cache: false, dependsOn: builds },
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
         command: [
@@ -97,7 +99,9 @@ export default defineConfig({
     hookTimeout: 120_000,
     expect: { poll: { timeout: 30_000 } },
   },
-  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml", ...generated] },
+  fmt: {
+    ignorePatterns: [...ignoredByGit, "docs/{promises,rules}.md", "pnpm-lock.yaml", ...generated],
+  },
   lint: {
     extends: [uinaf],
     env,

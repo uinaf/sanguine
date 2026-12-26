@@ -658,6 +658,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [2, {"name":"clientId","wire":2}],
       [3, {"name":"historyId","wire":2}],
       [4, {"name":"position","wire":0}],
+      [5, {"name":"unreadUpTo","wire":0}],
     ]),
   }],
   ["PeerDrag", {

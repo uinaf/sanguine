@@ -1,0 +1,18 @@
+Break: A Durable Object that another one has replaced goes on showing its canvas
+Promise: no-claim-no-sending
+Rule: O6
+Test: packages/cloudflare/test/claims.test.ts > an object that is not the object any more shows nothing and ends its room
+
+diff --git a/packages/cloudflare/src/claims.ts b/packages/cloudflare/src/claims.ts
+index 809683908..99ebbc9be 100644
+--- a/packages/cloudflare/src/claims.ts
++++ b/packages/cloudflare/src/claims.ts
+@@ -66,7 +66,7 @@ export function keepWithObject({ journal, storage, now, newId }: Parts): Claims
+     const isProven = (): boolean => {
+       const age = now() - proven;
+ 
+-      return age >= 0 && age < provenMs;
++      return age >= 0 || age < provenMs;
+     };
+ 
+     async function prove(): Promise<boolean> {

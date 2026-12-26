@@ -22,14 +22,17 @@ import {
   openRooms,
   type Problem,
   type Rooms,
+  type Stranger,
 } from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 
-import { type Access, openAccess } from "./access.ts";
+import { type Access, openLocalAccess } from "./access.ts";
 import { goodbyeMs, mostUnreadBytes, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
+import { openPackedCore } from "./packed-core.ts";
+import { openPasses } from "./passes.ts";
 import { Refusal } from "./refusal.ts";
 import { type AnyAgent, openRuns } from "./runs.ts";
 import { openStorage, type Place } from "./storage.ts";
@@ -94,9 +97,14 @@ function nameCanvases(canvases: ReadonlyArray<AnyCanvas>): ReadonlyMap<string, s
   return paths;
 }
 
-function seat(rooms: Rooms, canvas: string, { name }: Person, connection: WebSocket): void {
+function seat(
+  rooms: Rooms,
+  canvas: string,
+  getPass: Stranger["getPass"],
+  connection: WebSocket,
+): void {
   const { receive, leave } = rooms.join(canvas, {
-    sender: { id: name },
+    getPass,
     send: (message) => {
       connection.send(message);
     },
@@ -188,6 +196,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   const { journal, clients, isAlone } = parts.use(await openStorage(options, options.report));
   const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
   const module = await WebAssembly.compile(await readFile(wasm));
+  const packedCore = openPackedCore(wasm);
   const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
 
   parts.defer(() => sayGoodbye(sockets));
@@ -203,8 +212,10 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     mayLiveAt: () => !isAlone,
   });
 
+  const { passes, passFor } = openPasses(clock.now);
+
   const rooms = openRooms({
-    claims,
+    ...{ claims, passes },
     grantsHolds: true,
     ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
     newMark: () => new Uint8Array(randomBytes(8)),
@@ -228,7 +239,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       openTab: (canvas, sender) =>
         openInnerTab({
           ...{ clock, openCore: () => openCore(module) },
-          join: (peer) => rooms.join(canvas, { ...peer, sender }),
+          join: (peer) => rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
           report: (error) => {
             options.report({ canvas, error });
           },
@@ -241,6 +252,21 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   );
 
   const forPage = createServer();
+
+  function answerPage(page: Page, request: IncomingMessage, response: ServerResponse): void {
+    const coding = packedCore.codingFor(request);
+
+    if (coding === undefined) {
+      page.middlewares(request, response);
+
+      return;
+    }
+
+    packedCore.send(request, response, coding).catch((cause: unknown) => {
+      options.report(new Error("core.wasm goes to the page without compression", { cause }));
+      page.middlewares(request, response);
+    });
+  }
 
   function openDoor(person: Person) {
     const door: { access?: Access } = {};
@@ -281,7 +307,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
           'The server runs, but it has no page. Give it one with the option "page".',
         );
       } else {
-        shown.page.middlewares(request, response);
+        answerPage(shown.page, request, response);
       }
     });
 
@@ -296,7 +322,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
       if (isWelcome && canvas !== undefined) {
         sockets.handleUpgrade(request, socket, head, (connection) => {
-          seat(rooms, canvas, person, connection);
+          seat(rooms, canvas, passFor(canvas, { id: person.name }), connection);
         });
       } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
         socket.end(
@@ -315,7 +341,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     return {
       server,
       letIn: (port: number) => {
-        door.access = openAccess(port);
+        door.access = openLocalAccess(port);
 
         return { name: person.name, url: `http://localhost:${port}` };
       },

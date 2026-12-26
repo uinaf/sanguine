@@ -822,6 +822,9 @@ message Welcome {
   string history_id = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Newest confirmed entry. The client is live once it has it.
   uint64 position = 4;
+  // The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot
+  // read all of them, so a client below it shows an older state.
+  uint64 unread_up_to = 5;
 }
 
 message PeerDrag {

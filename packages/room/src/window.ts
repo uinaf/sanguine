@@ -28,10 +28,10 @@ type Mark = { token: Uint8Array; sent: number; answers: number };
 /** What one connection still gets, and how much of it may be on its way (W1 to W6). */
 export type Reader = {
   /** The first message, and then the log. */
-  readonly begin: (welcome: ServerMessageKind) => void;
+  readonly begin: (welcome: ServerMessageKind, rights?: () => ServerMessageKind) => void;
   /** Sends what fits. The log can be longer than it was. */
   readonly more: () => void;
-  /** Goes out at once, ahead of the entries that wait. */
+  /** Goes out ahead of the entries that wait. */
   readonly answer: (value: Answer) => void;
   /** Goes out when the reader was sent every entry up to this position. */
   readonly answerAfter: (position: number, value: Answer, held?: ReadonlyArray<Held>) => void;
@@ -40,6 +40,8 @@ export type Reader = {
   /** The answer to a question. It goes out at once, and gives the place back like any answer. */
   readonly found: (value: Found) => void;
   readonly pong: () => void;
+  /** Waits for space. A newer one of the same kind takes its place. */
+  readonly note: (kind: "rights" | "passWanted", make: () => ServerMessageKind) => void;
   /** Goes out at once. The room says it every few seconds, and only while edits wait. */
   readonly later: (editNumber: number, reason: LaterReason) => void;
   /**
@@ -69,6 +71,7 @@ type Way = {
   readonly write: (message: Uint8Array) => void;
   readonly isSilent: () => void;
   readonly borrow: () => (() => void) | undefined;
+  readonly mayShow: () => boolean;
 };
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
@@ -92,10 +95,14 @@ const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
 
 export function openReader(
   after: number,
-  { pieces, clock, newMark, windows, write, isSilent, borrow }: Way,
+  { pieces, clock, newMark, windows, write, isSilent, borrow, mayShow }: Way,
 ): Reader {
   const refused: Array<{ after: number; value: Answer; held: ReadonlyArray<Held> }> = [];
+  const saved: Array<Answer> = [];
   const grants = new Map<number, HoldGranted>();
+  const notes = new Map<string, () => ServerMessageKind>();
+  const findings: Array<Found> = [];
+  let first: ServerMessageKind | undefined;
   let marks: ReadonlyArray<Mark> = [];
   let place: Place = { position: after, offset: 0 };
   let isOpen = true;
@@ -105,6 +112,7 @@ export function openReader(
   let [edits, answers, answersAtMark, confirmedAnswers] = [0, 0, 0, 0];
   let stopWaiting: (() => void) | undefined;
 
+  let needed = 0;
   let isOpening = true;
   let giveBack: (() => void) | undefined;
 
@@ -177,10 +185,38 @@ export function openReader(
   const takesRound = (): boolean => isOpen && has(roundNeedsBytes) && pieces.isEnd(place);
 
   const nextRefused = () =>
-    refused[0] !== undefined && refused[0].after <= place.position ? refused.shift() : undefined;
+    refused[0] !== undefined && refused[0].after <= place.position && mayShow()
+      ? refused.shift()
+      : undefined;
+
+  function tellSaved(): void {
+    while (saved[0] !== undefined && mayShow()) {
+      postAnswer(saved[0]);
+      saved.shift();
+    }
+  }
+
+  function tellFound(): void {
+    while (findings[0] !== undefined && first === undefined && mayShow()) {
+      answers += 1;
+      post(encode({ case: "found", value: findings[0] }));
+      findings.shift();
+    }
+  }
 
   function more(): void {
     widen();
+
+    if (first !== undefined && isOpen && mayShow()) {
+      post(encode(first));
+      first = undefined;
+    }
+
+    if (first !== undefined) {
+      return;
+    }
+
+    tellFound();
 
     while (isOpen) {
       for (let next = nextRefused(); next !== undefined; next = nextRefused()) {
@@ -192,39 +228,56 @@ export function openReader(
         post(encode({ case: "pong", value: {} }));
       }
 
-      for (const [grab, value] of has(leastMessageBytes) ? grants : []) {
+      for (const [kind, make] of notes) {
         if (has(leastMessageBytes)) {
+          notes.delete(kind);
+          post(encode(make()));
+        }
+      }
+
+      for (const [grab, value] of has(leastMessageBytes) ? grants : []) {
+        if (has(leastMessageBytes) && mayShow()) {
           grants.delete(grab);
           post(encode({ case: "holdGranted", value }));
         }
       }
 
-      const piece = pieces.at(place);
+      const piece = has(needed) ? pieces.at(place) : undefined;
 
-      if (piece === undefined || !has(costOf(piece.bytes))) {
+      needed = piece === undefined ? needed : costOf(piece.bytes);
+
+      if (piece === undefined || !has(needed) || !mayShow()) {
         break;
       }
 
       place = piece.next;
+      needed = 0;
       post(piece.bytes);
     }
 
+    tellSaved();
     widen();
 
-    if (hasMissedDrags && takesRound()) {
+    if (hasMissedDrags && takesRound() && mayShow()) {
       hasMissedDrags = false;
       post(encode({ case: "dragsOver", value: {} }));
     }
   }
 
   return {
-    begin: (welcome) => {
-      post(encode(welcome));
+    begin: (welcome, rights) => {
+      first = welcome;
+
+      if (rights !== undefined) {
+        notes.set("rights", rights);
+      }
+
       more();
     },
     more,
     answer: (value) => {
-      postAnswer(value);
+      saved.push(value);
+      tellSaved();
     },
     granted: (value) => {
       if (grants.has(value.grab) || grants.size < holdObjects) {
@@ -236,9 +289,13 @@ export function openReader(
     answerAfter: (position, value, held = []) => {
       refused.push({ after: position, value, held });
     },
+    note: (kind, make) => {
+      notes.set(kind, make);
+      more();
+    },
     found: (value) => {
-      answers += 1;
-      post(encode({ case: "found", value }));
+      findings.push(value);
+      tellFound();
     },
     pong: () => {
       hasPing = true;
@@ -251,7 +308,7 @@ export function openReader(
       const takesAll = !hasMissedDrags && takesRound();
 
       return (message) => {
-        if (takesAll) {
+        if (takesAll && mayShow()) {
           post(message);
         } else {
           hasMissedDrags = true;

@@ -1,0 +1,337 @@
+import { ask, type Core } from "@sanguine.build/core";
+import { formatIn } from "@sanguine.build/core/inside";
+import type { Claim, Journal, Snapshot, SnapshotPlace } from "@sanguine.build/journal";
+import { decodeSnapshotPart } from "@sanguine.build/proto/v1";
+
+import { openingAnswerMs, openingTries } from "./budget.ts";
+import { type Clock, later } from "./clock.ts";
+import { explainFormat } from "./format.ts";
+import { inPieces } from "./groups.ts";
+import { addSaved, type Log, newLog, type SavedEdits } from "./log.ts";
+import { Broken } from "./sending.ts";
+import { type SnapshotHost, usualPacker } from "./snapshots.ts";
+
+const snapshotFormat = 1;
+
+export type Opened = {
+  readonly core: Core;
+  readonly log: Log;
+  /** The last entry, also when the snapshot has it already. */
+  readonly newest: Uint8Array | undefined;
+  /** Checked snapshots that the room could not use. The operator has heard of them. */
+  readonly damaged: ReadonlySet<string>;
+  /** The head in the journal, when an entry before it stops the core. Then nobody can save (R4). */
+  readonly unreadUpTo: number | undefined;
+};
+
+type From = {
+  readonly canvas: string;
+  readonly claim: Pick<Claim, "history" | "fence">;
+  readonly core: Core;
+  readonly openCore: () => Promise<Core>;
+  readonly journal: Pick<Journal, "read">;
+  readonly snapshots: SnapshotHost | undefined;
+  readonly clock: Clock;
+  readonly report: (error: Error) => void;
+};
+
+class Elsewhere extends Error {
+  override readonly name = "Elsewhere";
+}
+
+async function answered<Answer>(clock: Clock, answer: Promise<Answer>): Promise<Answer> {
+  const { promise: late, reject } = Promise.withResolvers<never>();
+
+  const stop = later(clock, openingAnswerMs, () => {
+    reject(new Error(`the journal gave no answer in ${openingAnswerMs / 1000} seconds`));
+  });
+
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    stop();
+  }
+}
+
+type Start = {
+  readonly core: Core;
+  readonly position: number;
+  readonly saved: SavedEdits;
+  readonly again: () => Promise<Core>;
+};
+
+type Loaded =
+  | { readonly tag: "loaded"; readonly saved: SavedEdits }
+  | { readonly tag: "damaged" | "gone" | "other_format" }
+  | { readonly tag: "trapped"; readonly cause: unknown };
+
+async function load(
+  core: Core,
+  { journal, packer = usualPacker }: SnapshotHost,
+  place: SnapshotPlace,
+  { name, parts, position }: Snapshot,
+  clock: Clock,
+): Promise<Loaded> {
+  const saved: SavedEdits = new Map();
+
+  for (let number = 0; number < parts; number += 1) {
+    const reading = await answered(clock, journal.readPart(place, name, number));
+
+    if (reading.tag === "other_fence") {
+      throw new Elsewhere();
+    }
+
+    if (reading.tag === "restored") {
+      throw new Broken(`the canvas "${place.canvas}" was restored while it opened`);
+    }
+
+    if (reading.tag !== "part") {
+      return { tag: reading.tag };
+    }
+
+    const plain = await packer.unpack(reading.bytes);
+
+    if (!plain.ok) {
+      return { tag: "damaged" };
+    }
+
+    const format = formatIn(plain.bytes);
+
+    if (format !== undefined && format !== snapshotFormat) {
+      return { tag: "other_format" };
+    }
+
+    const part = decodeSnapshotPart(plain.bytes);
+
+    if (!part.ok || part.value.position !== position || part.value.more !== number + 1 < parts) {
+      return { tag: "damaged" };
+    }
+
+    try {
+      if (ask(core, { case: "loadPart", value: { part: plain.bytes } }).case !== "done") {
+        return { tag: "damaged" };
+      }
+    } catch (cause) {
+      return { tag: "trapped", cause };
+    }
+
+    addSaved(saved, part.value);
+  }
+
+  return { tag: "loaded", saved };
+}
+
+async function findStart(
+  { core: first, openCore, snapshots, clock, report, ...from }: From,
+  damaged: Set<string>,
+): Promise<Start> {
+  const { canvas, claim } = from;
+  const place = { canvas, ...claim };
+  const passed = new Set<string>();
+  let core: Core | undefined = first;
+
+  for (let gone = 0; snapshots !== undefined && gone < openingTries;) {
+    const list = await answered(clock, snapshots.journal.listSnapshots(place));
+
+    if (list.tag === "other_fence") {
+      throw new Elsewhere();
+    }
+
+    if (list.tag === "restored") {
+      throw new Broken(`the canvas "${canvas}" was restored while it opened`);
+    }
+
+    const snapshot = list.snapshots.find(
+      ({ name, state, position }) =>
+        state === "checked" && position >= list.start && !passed.has(name),
+    );
+
+    if (snapshot === undefined) {
+      if (list.start > 1) {
+        throw new Broken(
+          `the canvas "${canvas}" has no snapshot that this server can use, and its log starts at ${list.start} (P8)`,
+        );
+      }
+
+      break;
+    }
+
+    const { name, position } = snapshot;
+
+    core ??= await openCore();
+
+    const loaded = await load(core, snapshots, place, snapshot, clock);
+
+    if (loaded.tag === "loaded") {
+      const again = async (): Promise<Core> => {
+        const other = await openCore();
+        const { tag } = await load(other, snapshots, place, snapshot, clock);
+
+        if (tag !== "loaded") {
+          throw new Broken(`the snapshot "${name}" does not load a second time: ${tag}`);
+        }
+
+        return other;
+      };
+
+      return { core, position, saved: loaded.saved, again };
+    }
+
+    core = undefined;
+
+    if (loaded.tag === "gone") {
+      gone += 1;
+      continue;
+    }
+
+    passed.add(name);
+
+    if (loaded.tag === "damaged") {
+      damaged.add(name);
+      report(new Broken(`the snapshot "${name}" is damaged (P8)`));
+    } else if (loaded.tag === "trapped") {
+      report(new Broken(`a core stopped at the snapshot "${name}"`, { cause: loaded.cause }));
+    }
+  }
+
+  return { core: core ?? (await openCore()), position: 0, saved: new Map(), again: openCore };
+}
+
+function feed(core: Core, canvas: string, after: number, entries: ReadonlyArray<Uint8Array>): void {
+  for (const value of inPieces(after, entries)) {
+    if (ask(core, { case: "load", value }).case !== "done") {
+      throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);
+    }
+  }
+}
+
+function trapIn(act: () => void): Error | undefined {
+  try {
+    act();
+
+    return undefined;
+  } catch (error) {
+    if (Error.isError(error) && error.name === "CoreTrapped") {
+      return error;
+    }
+
+    throw error;
+  }
+}
+
+function findTrap(
+  core: Core,
+  canvas: string,
+  after: number,
+  entries: ReadonlyArray<Uint8Array>,
+): number | undefined {
+  for (const [index, entry] of entries.entries()) {
+    const trap = trapIn(() => {
+      feed(core, canvas, after + index, [entry]);
+    });
+
+    if (trap !== undefined) {
+      return index;
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Loads the newest snapshot that can be used and the entries after it into a core. Gives nothing when
+ * another server has the canvas.
+ */
+export async function openCanvas(from: From): Promise<Opened | undefined> {
+  const { canvas, claim, journal, clock, report } = from;
+  const damaged = new Set<string>();
+  const { signal } = new AbortController();
+
+  try {
+    const { position: base, saved, again, ...start } = await findStart(from, damaged);
+    let { core } = start;
+    const log = newLog(base, saved);
+    let newest: Uint8Array | undefined;
+
+    for (let after = Math.max(0, base - 1); ;) {
+      const reading = await answered(clock, journal.read({ canvas, log: "", ...claim }, after));
+
+      if (reading.tag === "other_fence") {
+        return undefined;
+      }
+
+      if (reading.tag !== "entries") {
+        throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
+      }
+
+      const page = reading.entries.map(({ entry }) => entry);
+      const problem = explainFormat(page);
+
+      if (problem !== null) {
+        throw new Broken(problem);
+      }
+
+      if (after + page.length < base) {
+        throw new Broken(`the log of "${canvas}" ends before its snapshot at ${base}`);
+      }
+
+      const entries = page.slice(Math.max(0, base - after));
+
+      const full = core;
+
+      const cause = trapIn(() => {
+        feed(full, canvas, log.head(), entries);
+      });
+
+      if (cause !== undefined) {
+        const upToHere = async (): Promise<Core> => {
+          const other = await again();
+
+          feed(other, canvas, base, log.after(base));
+
+          return other;
+        };
+
+        core = await upToHere();
+
+        const bad = findTrap(core, canvas, log.head(), entries);
+
+        if (bad !== undefined) {
+          core = await upToHere();
+          feed(core, canvas, log.head(), entries.slice(0, bad));
+          log.push(entries.slice(0, bad));
+          report(
+            new Broken(
+              `entry ${log.head() + 1} of "${canvas}" stops the core, so the canvas can only be read, up to entry ${log.head()} (R4). After the repair, open it again with rooms.reopen("${canvas}")`,
+              { cause },
+            ),
+          );
+
+          return { core, log, newest, damaged, unreadUpTo: reading.head };
+        }
+
+        report(
+          new Broken(`a core stopped while it loaded "${canvas}", and another one did not`, {
+            cause,
+          }),
+        );
+      }
+
+      log.push(entries);
+      newest = page.at(-1) ?? newest;
+      after += page.length;
+
+      if (after >= reading.head) {
+        return { core, log, newest, damaged, unreadUpTo: undefined };
+      }
+
+      await clock.sleep(0, signal);
+    }
+  } catch (error) {
+    if (Error.isError(error) && error.name === "Elsewhere") {
+      return undefined;
+    }
+
+    throw error;
+  }
+}

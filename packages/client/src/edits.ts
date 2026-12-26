@@ -81,8 +81,14 @@ function givenIn(change: Change): object {
     case "create":
     case "update":
       return change.fields;
-    case "move":
-      return change.to;
+    case "move": {
+      const { seen, to } = change;
+
+      return to.x === undefined && to.y === undefined
+        ? to
+        : { ...to, x: to.x ?? seen.x, y: to.y ?? seen.y };
+    }
+
     case "remove":
       return {};
   }
@@ -103,6 +109,9 @@ function idOf({ kind }: SavedChange): string {
   switch (kind.case) {
     case "create":
     case "setField":
+    case "setPoint":
+    case "setOrder":
+    case "move":
     case "delete":
       return kind.value.objectId;
     case "unknown":

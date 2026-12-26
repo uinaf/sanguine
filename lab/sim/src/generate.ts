@@ -7,6 +7,8 @@ import {
   moments,
   pageMoments,
   questionTroubles,
+  snapshotMoments,
+  snapshotTroubles,
   type runActs,
   type Step,
   type Story,
@@ -14,8 +16,21 @@ import {
   tampers,
   troubles,
 } from "./story.ts";
+import { damages } from "./snapshots.ts";
 
-type Fault = Exclude<Step["do"], "edit" | "run" | "old copy" | "decide" | "still">;
+type Fault = Exclude<
+  Step["do"],
+  | "damage"
+  | "unreadable"
+  | "edit"
+  | "run"
+  | "old copy"
+  | "decide"
+  | "still"
+  | "outage"
+  | "hold"
+  | "stall"
+>;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
@@ -187,6 +202,69 @@ function newQuestionFaults(seed: number, lengthMs: number, servers: number): Arr
   ];
 }
 
+function newOutage(seed: number, lengthMs: number, servers: number): Array<Step> {
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `outage ${name}`) * most);
+
+  return luckOf(seed, "outage") < 0.1
+    ? [
+        {
+          ...{ do: "outage", at: upTo(lengthMs, "at"), server: 1 + upTo(servers, "server") },
+          lasts: 1000 + upTo(45_000, "lasts"),
+        },
+      ]
+    : [];
+}
+
+function newSnapshotFaults(
+  seed: number,
+  lengthMs: number,
+  servers: number,
+  isTwo: boolean,
+): Array<Step> {
+  const luck = (name: string) => luckOf(seed, `snapshot ${name}`);
+
+  if (luck("faults") >= 0.4) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luck(name) * most);
+  const at = upTo(lengthMs, "at");
+  const server = 1 + upTo(servers, "server");
+  const how = damages[upTo(damages.length, "damage")] ?? "changed";
+  const canvas = isTwo ? 1 + upTo(2, "canvas") : 1;
+
+  const late = Math.floor(lengthMs * (0.5 + luck("late") / 2));
+
+  const kill: Step = {
+    ...{ do: "kill", at: late + 200, server, when: "now", vanishes: false, gently: false },
+    down: upTo(1000, "down"),
+  };
+
+  switch (upTo(6, "kind")) {
+    case 0:
+      return [{ do: "damage", at: late, canvas, which: "newest", how }, kill];
+    case 1:
+      return [{ do: "damage", at: late, canvas, which: "all", how }, kill];
+    case 2:
+      return [{ do: "trap", at, server, how: "snapshot" }];
+    case 3:
+      return [
+        {
+          ...{ do: "journal", at, server, times: 1 + upTo(2, "times") },
+          how: snapshotTroubles[upTo(snapshotTroubles.length, "how")] ?? "snapshot answer lost",
+        },
+      ];
+    default:
+      return [
+        {
+          ...{ do: "kill", at, server, down: upTo(3000, "down"), vanishes: luck("vanishes") < 0.3 },
+          ...{ gently: luck("gently") < 0.35 },
+          when: snapshotMoments[upTo(snapshotMoments.length, "when")] ?? "before a snapshot step",
+        },
+      ];
+  }
+}
+
 function newClaimFaults(
   seed: number,
   { lengthMs, tabs, servers }: { lengthMs: number; tabs: number; servers: number },
@@ -237,6 +315,30 @@ function newClaimFaults(
     });
 
   return [...steps, ...moves];
+}
+
+function newLogFaults(
+  seed: number,
+  lengthMs: number,
+  servers: number,
+  isTwo: boolean,
+): Array<Step> {
+  if (luckOf(seed, "unreadable entry") >= 0.1) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) =>
+    Math.floor(luckOf(seed, `unreadable ${name}`) * most);
+
+  const at = Math.floor(lengthMs * (0.2 + luckOf(seed, "unreadable at") / 2));
+
+  return [
+    { do: "unreadable", at, canvas: isTwo ? 1 + upTo(2, "canvas") : 1 },
+    {
+      ...{ do: "kill", at: at + upTo(1000, "kill"), server: 1 + upTo(servers, "server") },
+      ...{ when: "now", down: upTo(1000, "down"), vanishes: false, gently: false },
+    },
+  ];
 }
 
 type Around = {
@@ -327,6 +429,33 @@ function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): A
     ),
     steps,
   };
+}
+
+type Act = Extract<Step, { do: "edit" }>["act"];
+
+const inTrees: readonly [Act, ...Array<Act>] = [
+  ...(["put into a group", "put into a group", "put into a group", "drag", "drag"] as const),
+  ...(["take out of a group", "make a group", "change the order"] as const),
+  ...(["swap with its group", "move from anywhere", "put into itself"] as const),
+];
+
+function withGroups(seed: number, act: Act, id: number): Act {
+  const luck = luckOf(seed, `group ${id}`);
+
+  if (luckOf(seed, "groups") >= 0.6 || id <= 2) {
+    return act;
+  }
+
+  switch (act) {
+    case "create":
+      return luck < 0.5 ? "create in a group" : act;
+    case "move":
+      return inTrees[Math.floor((luck / 0.7) * inTrees.length)] ?? act;
+    case "delete":
+      return luck < 0.6 ? "delete a group" : act;
+    default:
+      return act;
+  }
 }
 
 /** The same seed always gives the same story. */
@@ -451,7 +580,7 @@ export function newStory(seed: number, servers: number): Story {
 
     return edit.act === "move" && luckOf(seed, `spoil ${edit.id}`) < 0.1
       ? { ...edit, act: "spoil good changes" }
-      : edit;
+      : { ...edit, act: withGroups(seed, edit.act, edit.id) };
   };
 
   const claimFaults = newClaimFaults(seed, { lengthMs, tabs, servers });
@@ -483,7 +612,10 @@ export function newStory(seed: number, servers: number): Story {
       ...edits.map(spoil),
       ...decided,
       ...newQuestionFaults(seed, lengthMs, servers),
+      ...newOutage(seed, lengthMs, servers),
+      ...newSnapshotFaults(seed, lengthMs, servers, homes !== undefined),
       ...claimFaults,
+      ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };

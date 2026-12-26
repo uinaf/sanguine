@@ -8,7 +8,40 @@ It stores what a canvas and its artifacts have saved. [The rules](../../docs/rul
 | `@sanguine.build/journal/postgres` | A Postgres server of your own  |
 | `@sanguine.build/journal/object`   | A Durable Object of Cloudflare |
 
-All of them also keep snapshots of a canvas. The room takes them, and no canvas opens from one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
+All of them also keep snapshots of a canvas. A room takes them and opens a canvas from the newest one. A page still reads the whole log ([#41](https://github.com/uinaf/sanguine/issues/41)).
+
+## SQLite
+
+```ts
+import { DatabaseSync } from "node:sqlite";
+import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
+
+const database = new DatabaseSync("canvas.db");
+
+database.exec(`
+  PRAGMA locking_mode = EXCLUSIVE;
+  PRAGMA synchronous = FULL;
+  PRAGMA fullfsync = ON;
+  PRAGMA journal_mode = WAL;
+`);
+
+const journal = openSqliteJournal(database, () => crypto.randomUUID());
+```
+
+- **Set `locking_mode = EXCLUSIVE` first, before anything touches the file.** Without it, SQLite in WAL mode keeps a second file, `canvas.db-shm`, in shared memory. After a crash on a full disk it cannot make that file again. On Linux with `ext4` the whole process then dies with SIGBUS, and on a Mac the file does not open. With `EXCLUSIVE` there is no such file. The journal does not check this.
+- **The price:** no other program can open the file while the server runs, also not a backup tool. `packages/server` does the same.
+
+## A full disk
+
+`commit` and the steps of a snapshot then answer with the reason `full`, and the room sends the same batch again. Nothing that was saved is lost. **A quota is not a full disk for SQLite:** where a user may not write more although the disk has space, it reports another error, and the reason is `unavailable`.
+
+| Journal        | Its answer                                                                                                                                                                                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SQLite         | Mostly `unknown`, because it writes when it commits. `failed` when it notices before                                                                                                                                                                                 |
+| Postgres       | `failed`, when the disk of its tables is full. Small saves, claims and reads can still work then. When the disk of its own log (`pg_wal`) is full, [Postgres stops](https://www.postgresql.org/docs/current/continuous-archiving.html), and the answer has no reason |
+| Durable Object | `failed`, and it stops before the object is full: see [below](#durable-object)                                                                                                                                                                                       |
+
+Every other call that finds no space throws an error, `claim` too. Then a canvas that is not open yet does not open before there is space.
 
 ## Postgres
 
@@ -31,7 +64,7 @@ const journal = await openPostgresJournal(
   - Without `connectionTimeoutMillis`, a connection that never opens keeps its place in the pool. When all places are lost, no canvas of this server saves any more, also after the network is back.
   - Without `statement_timeout`, or with 10 seconds or more, a question that the journal has given up can still wait for a lock, and it keeps a connection of the server.
 - **It refuses a database that may lose a confirmed save:** one with `synchronous_commit = off` or `fsync = off`, and a copy of another database. Some hosts, [Neon](https://neon.com/docs/reference/compatibility) for example, turn `fsync` off because their own storage keeps the data. The journal cannot check that, so it refuses them too.
-- **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)).
+- **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)). The tables also say which older servers they still take. So during a later move, a server of the release before can start again beside the new ones, and leaves the functions as they are.
 - **It needs the isolation level `read committed`,** which is what Postgres does when you change nothing.
 
 ### With a standby
@@ -68,6 +101,10 @@ const clients = openObjectClients(ctx.storage);
 
 - **The class of the object needs SQLite:** name it in `new_sqlite_classes`. The tables in it are for the journal alone.
 - **It says `stored` only after `storage.sync()`,** so the disk has the batch.
+- **It stops before the object is full,** because `workerd` starts a full object again at each save, and everybody loses the connection. The default limit is 1 GB, as on the Free plan. On a paid plan [an object has 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/): give both functions `10_000_000_000` as their last value. Too high a number switches this protection off.
+  - **What stops:** entries and parts of a snapshot, a hundredth before the limit, and at least 8 MiB. New client ids go on until half of that is left, so that pages can still open. After that, only a page that was here before comes in. With usual names that takes tens of thousands of new pages.
+  - **What goes on:** reads, claims, `renew`, everything that deletes, and the first batch of a claim for a Stop or a removal, until a quarter is left. Any other batch waits, also one with a Stop in it, because the journal cannot read an entry. Nothing gets worse while that Stop waits: no edit of the agent is saved either.
+  - **What it counts:** `databaseSize`, without free pages, and the bytes of the entries. So deleting makes space at once. SQLite needs more than these bytes: about 2.4 times for small edits, and in our worst case 2.8 MB more for one save. The reserve covers that.
 - **`renew` writes a small value and waits for the disk,** because only a write proves that this instance is still the object. When another one has taken its place, it says `lost`. Every other question asks the platform with `storage.get` first, and throws an error when that fails. That can answer from memory, so an old object may still give old answers. **Show nobody anything from a question before `renew` has said `held`,** and ask it again once per claim lifetime (O6).
 
 ## Test an adapter
