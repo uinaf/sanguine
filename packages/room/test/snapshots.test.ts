@@ -520,6 +520,7 @@ test("a quiet canvas has no timer after a failure, and the next edit goes on", a
   let isDamaged = true;
 
   const here = openWith({
+    host: { keepsUnused: true },
     check: (really) => (from, name, stopped) =>
       isDamaged ? finds({ tag: "damaged" })(from, name, stopped) : really(from, name, stopped),
   });
