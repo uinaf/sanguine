@@ -1,3 +1,4 @@
+import { undoMeaning } from "../src/meaning.ts";
 import type { Edit, Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -491,7 +492,7 @@ test("a closed tab leaves a question about its undo, and its stop goes out", asy
   const store = storeOf({
     one: recordOf("A", {
       edits: [
-        { edit: requestOf("A", 1, "undo"), state: "open" },
+        { edit: requestOf("A", 1, "undo"), state: "open", undoMeans: undoMeaning },
         { edit: requestOf("A", 2, "stop"), state: "open" },
       ],
     }),

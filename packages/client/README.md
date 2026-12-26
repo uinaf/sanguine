@@ -196,6 +196,28 @@ const item = client.picture().list.find((each) => each.key === key);
 
 ### Stop and undo a run
 
+An undo keeps the meaning it had when the person clicked. If the mark is missing or differs from
+[this version](src/meaning.ts), the page asks the server what happened. It never sends that undo,
+even with “send again”. Keep the note visible until the person drops it or the page has proof.
+
+While the answer is uncertain, starts and undos wait. Changes and Stop can still go out.
+“Not in the log” and a new `unknown` leave the wait in place. Even after “saved”, the current
+log and snapshot lack a record that names the original edit (`madeIn`, `madeAt`, `random`) and
+its digest together. The position, digest and run cannot prove which click was saved. The wait
+ends when the person drops the note or the server answers that the edit id belongs to different
+content. A server refusal or an `unknown` already on the device stays final.
+If a closed tab does not fit, its work stays there. The person can still drop the older undo.
+
+The server repeats only the random bytes and edit number in an answer to a question. If two
+different edits share both, the page cannot tell which one the answer names. It keeps both and
+accepts no such answer. The person can drop each one separately. After a
+reconnect the page can ask again if only one remains.
+
+This covers readable records of the same person and canvas. An unreadable record or a tab still
+open in an older version cannot hold up this page. Downgrades are unsupported: an older writer can
+lose the mark and record `unknown` as final. After the next upgrade the page still never sends the
+unmarked undo, but later starts and undos can go ahead of it.
+
 `picture().runs` has every run in the log, newest first: who made it, how much it changed, and if it is open, ended or undone.
 
 ```ts

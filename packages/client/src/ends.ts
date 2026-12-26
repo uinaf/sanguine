@@ -176,6 +176,21 @@ function readRefusal(reason: RefusalReason): End {
   }
 }
 
+/** For a start or an undo that waits for an undo of another version. Its answer comes later. */
+export const readHeldBack = (item: Item): End | undefined =>
+  item.isHeldBack === true && item.state === "waiting"
+    ? {
+        ...undecided(
+          item.step === "sent" ? "unknown" : "never_sent",
+          item.step === "sent"
+            ? "This waits for an older undo that nobody could confirm yet. It may have been done already."
+            : "This waits for an older undo that nobody could confirm yet.",
+          "It goes on when the older undo is confirmed, or when you drop that one. Or drop this one.",
+        ),
+        canSendAgain: false,
+      }
+    : undefined;
+
 /** `undefined` for work that is saved or still waits. */
 export function readEnd(item: Item): End | undefined {
   const { work } = item;
@@ -193,13 +208,32 @@ export function readEnd(item: Item): End | undefined {
       : runIsOver;
   }
 
+  if (item.old === "unproven") {
+    return {
+      ...undecided(
+        "unknown",
+        "This undo was asked for in another version of the app. Nobody knows yet if it was done.",
+        "Look at the run. If you do not need this note any more, drop it. Then what waits for it goes on.",
+      ),
+      canSendAgain: false,
+    };
+  }
+
   const end = readAny(item);
 
-  return end === undefined || item.work.kind === "changes" ? end : readRequest(item, end);
+  if (end === undefined || item.work.kind === "changes") {
+    return end;
+  }
+
+  const request = readRequest(item, end);
+
+  return item.old === "ended"
+    ? { ...request, canSendAgain: false, next: "Look at the run. Then drop this note." }
+    : request;
 }
 
 function readRequest(item: Item, end: End): End {
-  if ("isFromBefore" in item && item.isFromBefore) {
+  if ("isFromBefore" in item && item.isFromBefore && item.old !== "ended") {
     return {
       ...{ ...end, canSendAgain: false },
       next: "Look at the runs that the canvas has now.",
@@ -216,6 +250,10 @@ function readRequest(item: Item, end: End): End {
 
   if (item.state === "refused") {
     switch (item.reason) {
+      case RefusalReason.otherContent:
+        return item.old === "ended"
+          ? { ...end, message: "Another edit has the same id as this undo." }
+          : end;
       case RefusalReason.fieldsOnly:
         return refused(
           "other",

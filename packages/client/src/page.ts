@@ -1,4 +1,12 @@
 import {
+  type HoldBack,
+  identity,
+  isStartOrUndo,
+  isUnresolved,
+  setOldAside,
+  workOf,
+} from "./meaning.ts";
+import {
   type Client,
   type Device,
   type Difference,
@@ -8,6 +16,7 @@ import {
   type Picture,
   personOf,
   type Tab,
+  type UnseenEdit,
 } from "./client.ts";
 import { lookMs } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
@@ -67,6 +76,8 @@ export interface Page {
   readonly close: () => Promise<void>;
 }
 
+type Blocker = { closed: ClosedTab; undo: UnseenEdit };
+
 type Helper = { closed: ClosedTab; client: Client; isEnding: boolean };
 
 const isWaiting = (item: Item): boolean =>
@@ -81,6 +92,14 @@ const itemOfHelper = (item: Item): Item =>
   item.state === "saved"
     ? item
     : { key: item.key, work: item.work, state: "waiting", step: "sent" };
+
+const blockerKey = ({ closed, undo }: Blocker): string =>
+  JSON.stringify([closed.name, identity(undo.edit)]);
+
+const itemOfBlocker = (blocker: Blocker): Item => ({
+  ...{ key: blockerKey(blocker), work: workOf(blocker.undo.edit), state: "unknown" },
+  ...{ isFromBefore: false, old: "unproven" },
+});
 
 const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
   state !== "open" || edit.request?.kind.case === "endRun";
@@ -111,12 +130,19 @@ export async function openPage(
         }),
   };
 
+  let helpers: ReadonlyArray<Helper> = [];
+  let looked: { readonly person: string | undefined } | undefined;
+  let blockers: ReadonlyArray<Blocker> = [];
+  let wasHolding = false;
+  let takingOver: Promise<unknown> = Promise.resolve();
+
   const hear = (difference: Difference) => {
     changed.resolve();
+    noticeHold();
     onChange(difference);
   };
 
-  const own = await openClient({ ...tab, device: ownDevice }, hear, checkUndo).catch(
+  const own = await openClient({ ...tab, device: ownDevice }, hear, checkUndo, holdOwnBack).catch(
     async (error: unknown) => {
       passes?.close();
       await closedTabs.free(Promise.resolve());
@@ -128,14 +154,95 @@ export async function openPage(
   let untouched: ReadonlyArray<ClosedTab> = [];
   let done: ReadonlyArray<ClosedTab> = [];
   let peopleBefore = 0;
-  let helpers: ReadonlyArray<Helper> = [];
   let saved: ReadonlyArray<Item> = [];
   const settled = new Set<string>();
   let hasMore = false;
-  let looked: { readonly person: string | undefined } | undefined;
   let isTooLarge = false;
   let isUnreadable = false;
   let ending = Promise.resolve();
+
+  function hasLooked(): boolean {
+    return looked !== undefined && looked.person !== undefined && looked.person === personNow();
+  }
+
+  function holdOwnBack(): HoldBack {
+    if (blockers.length > 0) {
+      return "for an unresolved undo";
+    }
+
+    return !hasLooked() || (hasMore && !isTooLarge) || closedTabs.areHidden?.() === true
+      ? "until it has looked"
+      : "no";
+  }
+
+  const holdHelperBack = (): HoldBack =>
+    own.isHolding() ? "for an unresolved undo" : holdOwnBack();
+
+  async function goOnAll(): Promise<void> {
+    await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ goOn }) => goOn()));
+  }
+
+  function goOnLater(): void {
+    if (!stopped.signal.aborted) {
+      goOnAll().catch((error: unknown) => {
+        if (!stopped.signal.aborted) {
+          report(new Error("a start or an undo did not go on", { cause: error }));
+        }
+      });
+    }
+  }
+
+  function noticeHold(): void {
+    const isHolding = helpers.length > 0 && own.isHolding();
+
+    if (isHolding !== wasHolding) {
+      wasHolding = isHolding;
+      goOnLater();
+    }
+  }
+
+  function oneByOne<T>(work: () => Promise<T>): Promise<T> {
+    const turn = takingOver.then(work);
+
+    takingOver = turn.catch(() => {});
+
+    return turn;
+  }
+
+  async function findBlockers(): Promise<void> {
+    const found = await Promise.all(
+      untouched.map(async (closed) => {
+        const kept = await closed.device.load();
+
+        const undos =
+          kept?.person !== personNow() || kept === undefined
+            ? []
+            : setOldAside(kept).unseen.filter(isUnresolved);
+
+        return undos.map((undo) => ({ closed, undo }));
+      }),
+    );
+
+    blockers = found.flat().filter(({ closed }) => untouched.includes(closed));
+  }
+
+  async function dropBlocker({ closed, undo }: Blocker): Promise<void> {
+    const kept = await closed.device.load();
+    const target = identity(undo.edit);
+    const isOther = ({ edit }: { edit: OpenEdit["edit"] }) => identity(edit) !== target;
+
+    if (kept === undefined || kept.person !== personNow()) {
+      throw new Error("the closed tab no longer belongs to this page");
+    }
+
+    await closed.device.keep({
+      ...kept,
+      ...{ edits: kept.edits.filter(isOther), unseen: kept.unseen.filter(isOther) },
+    });
+
+    blockers = blockers.filter((each) => each.closed !== closed || isOther(each.undo));
+    own.announce();
+  }
 
   function forgetAll(): void {
     const closing = helpers.map(async ({ client, closed }) => {
@@ -148,6 +255,7 @@ export async function openPage(
     [helpers, saved, hasMore, isTooLarge, isUnreadable] = [[], [], false, false, false];
     looked = undefined;
     settled.clear();
+    blockers = [];
     done = [...done, ...untouched];
     untouched = [];
   }
@@ -168,6 +276,7 @@ export async function openPage(
       ...helpers
         .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
         .filter(({ key }) => !known.has(key) && !settled.has(key)),
+      ...blockers.map(itemOfBlocker).filter(({ key }) => !known.has(key)),
     ];
   }
 
@@ -221,10 +330,15 @@ export async function openPage(
       return "done";
     }
 
-    const client = await openClient({ ...tab, device: closed.device }, () => {
-      own.announce();
-      finishAll().catch(report);
-    });
+    const client = await openClient(
+      { ...tab, device: closed.device },
+      () => {
+        own.announce();
+        finishAll().catch(report);
+      },
+      undefined,
+      holdHelperBack,
+    );
 
     if (!isTheirs()) {
       await client.close();
@@ -242,18 +356,30 @@ export async function openPage(
     person: string,
     isTheirs: () => boolean,
   ): Promise<"done" | "goes on" | "no room"> {
-    const kept = await closed.device.load();
+    const loaded = await closed.device.load();
 
-    if (kept === undefined) {
+    if (loaded === undefined) {
       return "done";
     }
 
+    const kept = setOldAside(loaded);
+
     const { edits, unseen, ...rest } = kept;
-    const sent = edits.filter(isGoingOut);
+    const isHolding = blockers.length > 0 || own.isHolding();
+
+    const waits = (each: OpenEdit): boolean =>
+      isHolding && isStartOrUndo(each) && each.state === "sent";
+
+    const sent = edits.filter((each) => isGoingOut(each) && !waits(each));
 
     const left = edits
-      .filter((each) => !isGoingOut(each))
-      .map(({ edit }) => ({ edit, how: { state: "left" }, historyId: kept.historyId }) as const);
+      .filter((each) => !isGoingOut(each) || waits(each))
+      .map(({ state, ...named }): UnseenEdit => ({
+        ...{ ...named, historyId: kept.historyId },
+        ...(state === "sent"
+          ? { how: { state: "asked" }, goesAfter: true }
+          : { how: { state: "left" } }),
+      }));
 
     const asked = [...unseen, ...left];
 
@@ -294,11 +420,18 @@ export async function openPage(
       }
     }
 
+    await findBlockers();
+
+    if (blockers.length > 0) {
+      await own.goOn();
+    }
+
     for (const closed of untouched) {
       const how = isTheirs() ? await takeOver(closed, person, isTheirs) : "no room";
 
       if (how !== "no room") {
         untouched = untouched.filter((other) => other !== closed);
+        blockers = blockers.filter((other) => other.closed !== closed);
       }
 
       if (how === "done") {
@@ -320,17 +453,25 @@ export async function openPage(
 
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
+    const held = holdOwnBack();
     const before = [hasMore, isTooLarge, isUnreadable, mayUndo()].join();
 
     try {
       hasMore = await lookForMore(person);
 
       if (hasMore && isSecond && person !== undefined) {
-        await takeAll(person);
+        await oneByOne(() => takeAll(person));
         hasMore = await lookForMore(person);
       }
 
+      const had = hasLooked();
+
       looked = { person };
+
+      if (!had || hasMore || held !== holdOwnBack()) {
+        goOnLater();
+      }
+
       await finishAll();
     } catch (error) {
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
@@ -374,13 +515,10 @@ export async function openPage(
       return "no device";
     }
 
-    const hasLooked =
-      looked !== undefined && looked.person !== undefined && looked.person === personNow();
-
     const isSaving = hasMore || helpers.some(({ client }) => client.picture().list.some(isWaiting));
 
     if (!isSaving) {
-      return hasLooked ? "yes" : "not looked";
+      return hasLooked() ? "yes" : "not looked";
     }
 
     return own.picture().isWelcome ? "saving first" : "no connection";
@@ -450,6 +588,21 @@ export async function openPage(
     history: own.history,
     hold: own.hold,
     seen: async (key) => {
+      const blocker = blockers.find((each) => blockerKey(each) === key);
+
+      if (blocker !== undefined) {
+        await oneByOne(async () => {
+          const current = blockers.find((each) => blockerKey(each) === key);
+
+          if (current !== undefined) {
+            await dropBlocker(current);
+          }
+        });
+        await goOnAll();
+
+        return;
+      }
+
       if (helpers.some(({ client }) => client.picture().list.some(isSavedAs(key)))) {
         settled.add(key);
         own.announce();

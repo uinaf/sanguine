@@ -1,3 +1,15 @@
+import {
+  type Named,
+  type HoldBack,
+  identity,
+  isOld,
+  isStartOrUndo,
+  isUnresolved,
+  setOldAside,
+  textOf,
+  undoMeaning,
+  workOf,
+} from "./meaning.ts";
 import { type Core, requireSameVersion, type WrittenObject } from "@sanguine.build/core";
 import {
   type Hold as AskedHold,
@@ -25,7 +37,7 @@ import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy, newReader
 import { type Hold, newHolds } from "./holds.ts";
 import { type Difference, isSame } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
-import { nextToSend } from "./places.ts";
+import { isStop, nextToSend } from "./places.ts";
 import type { Run } from "./runs.ts";
 import type { Grant, Passes } from "./passes.ts";
 import type { Confirmed } from "./seen.ts";
@@ -63,7 +75,7 @@ function whyLateFor(reason: LaterReason): WhyLate {
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
  * the list when its entry loads or when it is refused.
  */
-export type OpenEdit = { edit: Edit; state: "open" | "sent" | "saved" };
+export type OpenEdit = Named & { state: "open" | "sent" | "saved" };
 
 /**
  * Nobody saved it, or nobody can tell. The server has looked for one that is `not saved`. `left` never
@@ -75,8 +87,17 @@ export type Problem =
   | { state: "unknown" }
   | { state: "left" };
 
-/** `historyId` is that of the click, or empty when the page did not know it. A restore changes it. */
-export type UnseenEdit = { edit: Edit; how: Problem; historyId: string };
+/**
+ * `historyId` is that of the click, or empty when the page did not know it. A restore changes it.
+ * `isUnknown`: nobody can tell any more what became of an undo of another version. It stays unresolved.
+ */
+export type UnseenEdit = Named & {
+  how: Problem;
+  historyId: string;
+  isUnknown?: boolean | undefined;
+  /** A start or an undo that goes out once every undo of another version is resolved (E14). */
+  goesAfter?: boolean | undefined;
+};
 
 /** What the device keeps, so that no edit is lost when the page closes. */
 export type Kept = {
@@ -184,7 +205,12 @@ export type Item = { key: string; work: Work } & (
     }
   | { state: "unknown"; isFromBefore: boolean }
   | { state: "left"; isFromBefore: boolean }
-);
+) & {
+    /** It waits for an undo of another version, and the person can drop it. */
+    isHeldBack?: boolean;
+    /** Only for an undo of another version, which nobody sends again. */
+    old?: "unproven" | "ended";
+  };
 
 export type Picture = {
   /** `live` once the picture has every entry that the server had when it said welcome. */
@@ -275,7 +301,10 @@ export interface Client {
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
   readonly announce: () => void;
-  /** Takes over what a closed tab of this person left, in one write with the record of that tab. */
+  /** An undo of another version is unresolved here, so starts and undos wait. */
+  readonly isHolding: () => boolean;
+  /** Looks again at what may go out, after the answer of `holdBack` has changed. */
+  readonly goOn: () => Promise<void>;
   readonly adopt: (
     unseen: ReadonlyArray<UnseenEdit>,
     closed: ClosedRecord,
@@ -299,7 +328,8 @@ type Connection = {
   asked: ReadonlySet<number>;
   isAsking: boolean;
   toAsk: ReadonlyArray<Edit>;
-  readonly questions: Map<string, Edit>;
+  readonly questions: Map<string, Edit | undefined>;
+  readonly notInLog: WeakSet<Edit>;
   unfinished: Unfinished | undefined;
   parts: number;
   later: number;
@@ -339,8 +369,22 @@ export const personOf = ({ id, agent }: Sender): string => agent?.personId ?? id
 
 const keys = new WeakMap<Edit, string>();
 
-const textOf = (random: Uint8Array): string =>
-  Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
+const replyKey = (random: Uint8Array, number: number): string => `${textOf(random)}:${number}`;
+
+function distinguish(existing: ReadonlyArray<Named>, incoming: ReadonlyArray<Named>): void {
+  const known = new Map(existing.map(({ edit }) => [keyOf(edit), edit]));
+
+  for (const { edit } of incoming) {
+    const key = keyOf(edit);
+    const other = known.get(key);
+
+    if (other !== undefined && identity(other) !== identity(edit)) {
+      keys.set(edit, identity(edit));
+    }
+
+    known.set(keyOf(edit), edit);
+  }
+}
 
 /** The edit id. It stays the same on every try, also under another number or client id (E2). */
 export function keyOf(edit: Edit): string {
@@ -395,34 +439,6 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
   }
 }
 
-const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
-  reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
-
-function workOf({ changes, run, request, countsIn }: Edit): Work {
-  const acting = { ...(run !== 0 && { run }), ...(countsIn !== "" && { countsIn }) };
-
-  if (request?.kind.case === "startRun") {
-    const { name, plannedObjects } = request.kind.value;
-
-    return { kind: "start", name, plannedObjects };
-  }
-
-  if (request?.kind.case === "endRun") {
-    const { run: target, reason } = request.kind.value;
-
-    return {
-      ...{ kind: "end", target, reason: reasonOf(reason) },
-      ...{ ...acting, countsIn },
-    };
-  }
-
-  if (request?.kind.case === "undoRun") {
-    return { kind: "undo", target: request.kind.value.run, ...acting, countsIn };
-  }
-
-  return { kind: "changes", changes, ...acting };
-}
-
 const withHistory = (work: Work, runOf: string | undefined): Work =>
   runOf === undefined ||
   runIn(work) === undefined ||
@@ -472,7 +488,11 @@ const named = (edit: Edit): Pick<Item, "key" | "work"> => ({
 });
 
 const worthAsking = (ended: ReadonlyArray<UnseenEdit>): Array<Edit> =>
-  ended.flatMap(({ edit, how }) => (how.state === "unknown" ? [] : [edit]));
+  ended.flatMap(({ edit, how, isUnknown, goesAfter }) =>
+    how.state === "unknown" || isUnknown === true || (goesAfter && how.state === "left")
+      ? []
+      : [edit],
+  );
 
 const itemOf = ({ edit, state }: OpenEdit): Item => ({
   ...named(edit),
@@ -509,10 +529,17 @@ export async function openClient(
   tab: Tab,
   onChange: (difference: Difference) => void,
   checkUndo: () => Promise<void> = async () => {},
+  holdBack: () => HoldBack = () => "no",
 ): Promise<Client> {
   const { openCore, device, connect, digest, random, newName, report, passes, watchSight } = tab;
   const page = newName();
-  const kept = await device.load();
+  const loaded = await device.load();
+  const kept = loaded && setOldAside(loaded);
+
+  if (kept !== undefined) {
+    distinguish([], [...kept.edits, ...kept.unseen]);
+  }
+
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
   const forCopy = {
@@ -804,6 +831,80 @@ export async function openClient(
     connection?.socket?.send(message.bytes);
   }
 
+  const isHolding = (): boolean => unseen.some(isUnresolved);
+  const mustWait = (): boolean => isHolding() || holdBack() === "for an unresolved undo";
+
+  const waitsForUndo = (now: Connection) => (each: OpenEdit) =>
+    isStartOrUndo(each) && each.state !== "saved" && !now.onWay.has(each.edit.number);
+
+  function holdWaiters(now: Connection): void {
+    const held = edits.filter(waitsForUndo(now));
+
+    if (held.length === 0) {
+      return;
+    }
+
+    edits = edits.filter((each) => !held.includes(each));
+    unseen = [
+      ...unseen,
+      ...held.map(({ state, ...rest }): UnseenEdit => ({
+        ...rest,
+        ...{ how: { state: state === "open" ? "left" : "asked" }, historyId, goesAfter: true },
+      })),
+    ];
+    now.toAsk = [
+      ...now.toAsk,
+      ...held.filter(({ state }) => state === "sent").map(({ edit }) => edit),
+    ];
+  }
+
+  function letWaitersGo(now: Connection): void {
+    for (const each of unseen.filter(({ goesAfter }) => goesAfter === true)) {
+      const { how: _, historyId: _its, goesAfter: _after, isUnknown: _not, ...rest } = each;
+
+      if (each.how.state === "asked" && !now.notInLog.has(each.edit)) {
+        return;
+      }
+
+      const edit = { ...each.edit, clientId, number: nextNumber };
+
+      keys.set(edit, keyOf(each.edit));
+      unseen = unseen.filter((other) => other !== each);
+      edits = [...edits, { ...rest, edit, state: "open" }];
+      nextNumber += 1;
+    }
+  }
+
+  async function sortWaiters(now: Connection): Promise<void> {
+    if (connection !== now || now.state !== "live") {
+      return;
+    }
+
+    if (needsNewId || onDevice.clientId !== clientId) {
+      return;
+    }
+
+    const before = { edits, unseen, nextNumber };
+
+    if (mustWait()) {
+      holdWaiters(now);
+    } else if (holdBack() === "no") {
+      letWaitersGo(now);
+    }
+
+    if (unseen === before.unseen) {
+      return;
+    }
+
+    if (await keepIfPossible()) {
+      showKept();
+      askNow(now);
+    } else {
+      ({ edits, unseen, nextNumber } = before);
+      recorded = recordedAnyway();
+    }
+  }
+
   const stillWaiting = (numbers: ReadonlySet<number>): ReadonlySet<number> =>
     new Set(
       edits
@@ -820,12 +921,24 @@ export async function openClient(
       return [];
     }
 
-    const next = nextToSend(edits, now.onWay, sender?.agent !== undefined, now.questions.size);
+    const firstHeld = mustWait() || holdBack() !== "no" ? edits.findIndex(waitsForUndo(now)) : -1;
+
+    const mayGo =
+      firstHeld >= 0
+        ? edits.filter(
+            ({ edit }, index) =>
+              index < firstHeld ||
+              now.onWay.has(edit.number) ||
+              (sender?.agent === undefined && isStop(edit)),
+          )
+        : edits;
+
+    const next = nextToSend(mayGo, now.onWay, sender?.agent !== undefined, now.questions.size);
 
     if (next.length > 0) {
       const marked = new Set(next);
 
-      edits = edits.map((each) => (marked.has(each) ? { edit: each.edit, state: "sent" } : each));
+      edits = edits.map((each) => (marked.has(each) ? { ...each, state: "sent" } : each));
       now.onWay = stillWaiting(now.onWay.union(new Set(next.map(({ edit }) => edit.number))));
     }
 
@@ -879,6 +992,8 @@ export async function openClient(
   }
 
   async function sendNext(now: Connection): Promise<void> {
+    await sortWaiters(now);
+
     const marked = markNext(now);
 
     if (marked.length > 0) {
@@ -964,7 +1079,9 @@ export async function openClient(
   const isAsking = ({ questions }: Connection, upTo: number): boolean =>
     unseen.some(
       ({ edit, how }) =>
-        how.state === "asked" && edit.number <= upTo && questions.has(textOf(edit.random)),
+        how.state === "asked" &&
+        edit.number <= upTo &&
+        questions.get(replyKey(edit.random, edit.number)) === edit,
     );
 
   async function waitForAnswers(now: Connection, numbers: ReadonlySet<number>): Promise<void> {
@@ -1032,11 +1149,16 @@ export async function openClient(
     }
   }
 
-  function end({ edit }: OpenEdit, how: Problem | { state: "saved"; position: number }): void {
+  function end(
+    { state: _, ...open }: OpenEdit,
+    how: Problem | { state: "saved"; position: number },
+  ): void {
+    const { edit } = open;
+
     if (how.state === "saved") {
       saved = [...saved, { ...named(edit), position: how.position }];
     } else {
-      unseen = [...unseen, { edit, how, historyId }];
+      unseen = [...unseen, { ...open, how, historyId }];
     }
 
     edits = edits.filter((other) => other.edit !== edit);
@@ -1057,10 +1179,12 @@ export async function openClient(
   }
 
   function numberAgain(client: string): void {
-    edits = edits.map(({ edit, state }, index) => ({
-      edit: { ...edit, clientId: client, number: index + 1 },
-      state,
-    }));
+    edits = edits.map(({ edit, ...rest }, index) => {
+      const numbered = { ...edit, clientId: client, number: index + 1 };
+      keys.set(numbered, keyOf(edit));
+
+      return { ...rest, edit: numbered };
+    });
     nextNumber = edits.length + 1;
   }
 
@@ -1075,9 +1199,29 @@ export async function openClient(
       return;
     }
 
-    const waiting = new Set(unseen.map(({ edit }) => edit));
+    if (now.toAsk.length === 0 && now.questions.size === 0) {
+      return;
+    }
 
-    now.toAsk = now.toAsk.filter((edit) => waiting.has(edit));
+    const waiting = new Map(now.questions);
+
+    for (const { edit } of unseen) {
+      const key = replyKey(edit.random, edit.number);
+
+      if (waiting.has(key) && waiting.get(key) !== edit) {
+        waiting.set(key, undefined);
+
+        if (now.questions.has(key)) {
+          now.questions.set(key, undefined);
+        }
+      } else {
+        waiting.set(key, edit);
+      }
+    }
+
+    now.toAsk = now.toAsk.filter(
+      (edit) => waiting.get(replyKey(edit.random, edit.number)) === edit,
+    );
 
     const free =
       Math.min(places.questions, places.edits - stillWaiting(now.onWay).size) - now.questions.size;
@@ -1089,7 +1233,7 @@ export async function openClient(
     for (const edit of asked) {
       const { number: editNumber, digest: content, madeIn, madeAt: at, random: bytes } = edit;
 
-      now.questions.set(textOf(bytes), edit);
+      now.questions.set(replyKey(bytes, editNumber), edit);
       send({
         case: "question",
         value: { editNumber, digest: content, madeIn, madeAt: at, random: bytes },
@@ -1097,14 +1241,34 @@ export async function openClient(
     }
   }
 
-  async function hearFound(now: Connection, { random: bytes, outcome }: Found): Promise<void> {
-    const name = textOf(bytes);
+  async function hearFound(
+    now: Connection,
+    { editNumber, random: bytes, outcome }: Found,
+  ): Promise<void> {
+    const name = replyKey(bytes, editNumber);
     const asked = now.questions.get(name);
-    const mine = unseen.find(({ edit }) => edit === asked);
 
     now.questions.delete(name);
 
+    if (asked === undefined) {
+      return;
+    }
+
+    const mine = unseen.find(({ edit }) => edit === asked);
+
     if (mine === undefined) {
+      return;
+    }
+
+    if (isUnresolved(mine)) {
+      await hearOfOld(mine, outcome);
+
+      return;
+    }
+
+    if (mine.goesAfter === true && outcome.case === "notInLog") {
+      now.notInLog.add(mine.edit);
+
       return;
     }
 
@@ -1117,7 +1281,26 @@ export async function openClient(
     if (how.state === "saved") {
       endSaved(mine, how.position);
     } else {
-      unseen = unseen.map((each) => (each === mine ? { ...mine, how } : each));
+      unseen = unseen.map((each) =>
+        each === mine ? { ...mine, how, goesAfter: undefined } : each,
+      );
+    }
+
+    await keepIfPossible();
+    showStates();
+  }
+
+  async function hearOfOld(mine: UnseenEdit, outcome: Found["outcome"]): Promise<void> {
+    const replace = (next: UnseenEdit) => {
+      unseen = unseen.map((each) => (each === mine ? next : each));
+    };
+
+    if (outcome.case === "cannotTell") {
+      replace({ ...mine, isUnknown: true });
+    } else if (outcome.case === "refused" && outcome.value.reason === RefusalReason.otherContent) {
+      replace({ ...mine, how: { state: "refused", reason: outcome.value.reason } });
+    } else {
+      return;
     }
 
     await keepIfPossible();
@@ -1151,6 +1334,7 @@ export async function openClient(
     const known = new Set(clicks.map(({ key }) => key));
 
     const sent = unseen
+      .filter((each) => !isOld(each))
       .filter(({ edit, historyId: its }) => isEnded({ work: workOf(edit), historyId: its }))
       .map(({ edit }) => ({ ...named(edit), position }));
 
@@ -1213,6 +1397,9 @@ export async function openClient(
     if (isOtherHistory) {
       await copy.follow(value.historyId, value.position);
       saved = [];
+      unseen = unseen.map((each) =>
+        each.goesAfter === true ? { ...each, goesAfter: undefined } : each,
+      );
       askForAll();
     }
 
@@ -1250,7 +1437,7 @@ export async function openClient(
   function settle(kind: KnownKind, position: number): void {
     const { clientId: writer, number, digest: stored } = kind.value;
 
-    const ended = unseen.find(({ edit }) => isSame(edit.digest, stored));
+    const ended = unseen.find((each) => !isOld(each) && isSame(each.edit.digest, stored));
 
     if (ended !== undefined) {
       endSaved(ended, position);
@@ -1295,6 +1482,10 @@ export async function openClient(
 
     if (isLoaded) {
       now.loaded.resolve();
+    }
+
+    if (unseen !== before.unseen) {
+      await sendNext(now);
     }
 
     if (needsNewId && connection === now) {
@@ -1342,7 +1533,7 @@ export async function openClient(
     const run = isRequest(work) ? copy.newest().runs.get(work.target) : undefined;
 
     if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
-      edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
+      edits = edits.map((each) => (each === mine ? { ...each, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason === RefusalReason.numberReused) {
       takeNewId(now);
 
@@ -1363,7 +1554,7 @@ export async function openClient(
 
   async function keepNew(
     by: Sender,
-    newest: OpenEdit,
+    newest: OpenEdit | UnseenEdit,
     item: Item,
     replaces: string | undefined,
   ): Promise<void> {
@@ -1372,7 +1563,7 @@ export async function openClient(
     try {
       copy.preview(
         by,
-        [...edits, newest].map(({ edit }) => edit),
+        [...edits, ...("how" in newest ? [] : [newest])].map(({ edit }) => edit),
       );
     } catch (error) {
       if (!copy.isLoading() && Error.isError(error) && error.name === "CoreTrapped") {
@@ -1382,8 +1573,14 @@ export async function openClient(
       throw new Broken("the core does not take the edit", { cause: error });
     }
 
-    edits = [...edits, newest];
     unseen = unseen.filter(({ edit }) => keyOf(edit) !== replaces);
+
+    if ("how" in newest) {
+      unseen = [...unseen, newest];
+    } else {
+      edits = [...edits, newest];
+    }
+
     saved = saved.filter(({ key }) => key !== replaces);
     nextNumber = newest.edit.number + 1;
 
@@ -1703,7 +1900,7 @@ export async function openClient(
       newest: 0,
       loaded: Promise.withResolvers(),
       ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
-      ...{ toAsk: [], questions: new Map() },
+      ...{ toAsk: [], questions: new Map(), notInLog: new WeakSet() },
       ...{ unfinished: undefined, parts: 0, later: 0, whyLate: "too_fast", told: 0 },
       ...{ quiet: new AbortController(), over: new AbortController() },
     };
@@ -1776,11 +1973,27 @@ export async function openClient(
 
     return [
       ...visible.unseen
-        .map(({ edit, how, historyId: its }): Item =>
-          how.state === "asked"
-            ? { ...named(edit), state: "waiting", step: "sent" }
-            : { ...named(edit), ...how, isFromBefore: isFromBefore(its, workOf(edit)) },
-        )
+        .map((each): Item => {
+          const { edit, how, historyId: its } = each;
+          const before = isFromBefore(its, workOf(edit));
+
+          if (each.goesAfter === true && !isOld(each)) {
+            const step = how.state === "asked" ? "sent" : "kept";
+
+            return { ...named(edit), state: "waiting", step, isHeldBack: true };
+          }
+
+          if (how.state !== "asked") {
+            return {
+              ...{ ...named(edit), ...how, isFromBefore: before },
+              ...(isOld(each) && { old: "ended" }),
+            };
+          }
+
+          return isUnresolved(each)
+            ? { ...named(edit), state: "unknown", isFromBefore: before, old: "unproven" }
+            : { ...named(edit), state: "waiting", step: "sent" };
+        })
         .filter(({ key }) => !hidden.has(key)),
       ...notKept
         .filter(({ key }) => keeping.every(({ replaces }) => replaces !== key))
@@ -1824,7 +2037,9 @@ export async function openClient(
   }
 
   async function findDone(item: Item & { work: Request }, replaces: string | undefined) {
-    const same = edits.find(({ edit }) => isSameRequest(workOf(edit), item.work));
+    const waiters = unseen.filter(({ goesAfter }) => goesAfter === true);
+
+    const same = [...edits, ...waiters].find(({ edit }) => isSameRequest(workOf(edit), item.work));
     const position = doneAt(item.work);
 
     if (same === undefined && position === undefined) {
@@ -1863,6 +2078,7 @@ export async function openClient(
 
     const isKnown =
       edits.some(({ edit }) => keyOf(edit) === replaces) ||
+      unseen.some(({ edit, goesAfter }) => goesAfter && keyOf(edit) === replaces) ||
       saved.some((each) => each.key === replaces);
 
     if (replaces !== undefined && isKnown) {
@@ -1901,7 +2117,15 @@ export async function openClient(
 
     const edit = { clientId, number: nextNumber, ...content };
 
-    await keepNew(by, { edit, state: "open" }, item, replaces);
+    const mark = work.kind === "undo" ? { undoMeans: undoMeaning } : {};
+
+    const waits = isStartOrUndo({ edit }) && (mustWait() || unseen.some((each) => each.goesAfter));
+
+    const newest = waits
+      ? ({ edit, ...mark, how: { state: "left" }, historyId, goesAfter: true } as const)
+      : ({ edit, ...mark, state: "open" } as const);
+
+    await keepNew(by, newest, item, replaces);
     await sendNow();
 
     return keyOf(edit);
@@ -1967,6 +2191,10 @@ export async function openClient(
       requireOpen();
       requireHistory();
 
+      if (unseen.some((each) => keyOf(each.edit) === replaces && isOld(each))) {
+        throw new Broken("an undo of another version is never sent again");
+      }
+
       if (isRequest(work)) {
         const old = listAll().find((item) => item.key === replaces);
 
@@ -2027,19 +2255,30 @@ export async function openClient(
       inOpenTurn(async () => {
         if (listAll().some((item) => item.key === key)) {
           await forget(key);
+          await sendNow();
         }
       }),
+    isHolding,
+    goOn: () => inOpenTurn(sendNow),
     adopt: (more, closed, theirs) =>
       inOpenTurn(async () => {
         if (theirs !== person) {
           throw new Broken("somebody else uses this tab now");
         }
 
+        distinguish([...edits, ...unseen], more);
+
         const known = new Set(
           [...edits, ...unseen].map(({ edit }) => keyOf(edit)).concat(saved.map(({ key }) => key)),
         );
 
-        const added = more.filter(({ edit }) => !known.has(keyOf(edit)));
+        const added = more
+          .filter(({ edit }) => !known.has(keyOf(edit)))
+          .map((each) =>
+            each.goesAfter && each.historyId !== historyId
+              ? { ...each, goesAfter: undefined }
+              : each,
+          );
 
         await putAside([...unseen, ...added], closed);
 

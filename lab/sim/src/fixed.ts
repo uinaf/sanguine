@@ -946,6 +946,27 @@ export const fixed: ReadonlyArray<Fixed> = [
       ...{ seed: 249_763_765, agents: [0, 1], lasts: 7000 },
     },
   },
+  {
+    name: "after a crash a change waits for the start while the page checks closed tabs",
+    rule: "E14",
+    story: {
+      ...{ seed: 125, calm: true, tabs: 1, servers: 1, last: 1, agents: [2], lasts: 21_001 },
+      steps: [
+        {
+          do: "kill",
+          at: 13_000,
+          server: 1,
+          down: 2144,
+          vanishes: true,
+          gently: false,
+          when: "now",
+        },
+        { do: "run", at: 13_000, tab: 1, how: "start", of: 1, id: 26 },
+        edit(16_000, "Ann", 7, "move", 3),
+        { do: "close", at: 21_000, tab: 1, crashes: true, lasts: 1163, forGood: false },
+      ],
+    },
+  },
 ];
 
 export type Known = Fixed & {

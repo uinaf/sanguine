@@ -1,5 +1,6 @@
 import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, encodeEdit, RunEnd } from "@sanguine.build/proto/v1";
+import { undoMeaning } from "../../../packages/client/src/meaning.ts";
 
 import type { Setup } from "../src/shape.ts";
 
@@ -98,7 +99,13 @@ function recordOf(person: string, work: Pick<Edit, "changes" | "request">) {
 
   return {
     ...{ id: "", person, clientId: "closed", historyId: "history", nextNumber: 2, unseen: [] },
-    edits: [{ edit: new Uint8Array(edit.bytes), state: "open" }],
+    edits: [
+      {
+        edit: new Uint8Array(edit.bytes),
+        state: "open",
+        ...(work.request?.kind.case === "undoRun" && { undoMeans: undoMeaning }),
+      },
+    ],
   };
 }
 
