@@ -14,6 +14,9 @@ import {
 } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
+const chainOf = (error: unknown): string =>
+  Error.isError(error) ? `${error.message}; ${chainOf(error.cause)}` : "";
+
 const later = edit("A2/x", "ann", [create("other")]);
 
 async function whoAsks({ journal }: World): Promise<string> {
@@ -142,4 +145,46 @@ test("a planned stop without an answer to its last save gives nothing back", asy
   expect(here.clock.now() - before).toBe(patience.answerMs);
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
   expect(await whoAsks(here)).toBe("held by this server");
+});
+
+test.each([
+  ["at once", 0],
+  ["after the room has heard it", claims.everyMs],
+])(
+  "a planned stop ends when another process has moved the tables on, %s",
+  async (_, waitedMs) => {
+    const here = openWorld();
+    const ann = await joined(here, "A");
+
+    ann.edit(card);
+    await hears(ann, "A1 saved");
+    here.database.exec("UPDATE journal SET version = version + 1, oldest = version + 1");
+    await passesMs(here, waitedMs);
+    expect(ann.connection()).toBe(waitedMs === 0 ? "open" : "closed");
+
+    const before = here.clock.now();
+
+    await here.stops();
+    expect(here.clock.now() - before, "how long the stop took").toBeLessThanOrEqual(1000);
+    expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved", "reconnect"]);
+    expect(here.rooms.state("canvas")).toBe("closed");
+    expect(here.problems, "a canvas that is given back too late is no fault").toEqual([]);
+  },
+);
+
+test("a canvas whose tables have moved on does not open again, and the operator hears why", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  here.database.exec("UPDATE journal SET version = version + 1, oldest = version + 1");
+  await passesMs(here, claims.everyMs);
+  await hears(ann, "reconnect");
+
+  const again = newTab(here);
+
+  await passesMs(here, claims.openMs + 1000);
+  await becomes(again.connection, "closed");
+  expect(here.problems.map(({ error }) => chainOf(error))).toEqual([
+    expect.stringContaining("Start the newer release again"),
+  ]);
 });
