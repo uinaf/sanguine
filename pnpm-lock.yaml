@@ -804,6 +804,9 @@ importers:
 
   packages/room:
     dependencies:
+      '@sanguine.build/access':
+        specifier: workspace:*
+        version: link:../access
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../core
@@ -820,6 +823,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@sanguine.build/access':
+        specifier: workspace:*
+        version: link:../access
       '@sanguine.build/checker':
         specifier: workspace:*
         version: link:../checker

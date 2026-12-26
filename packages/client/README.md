@@ -107,6 +107,7 @@ const plan = await openCanvas(Plan, {
 
 - **Give `null` only when this person has no access.** The page closes its connection at once and asks no more until it loads again. `saveState().why` is `no_access`. The canvas stays on the screen, so hide it if they must not see it any longer.
 - **Throw when your backend cannot answer.** The page asks again after 1 second, then after longer and longer pauses of up to a minute. All tabs of the site share these pauses. While the old pass counts, nothing changes. Then `why` is `no_pass`, and the edits wait on the device.
+- **Sign a new pass on each call.** The page counts half of its life from the moment it gets it, so an old one costs an extra connection.
 - **A call has 30 seconds.** After that it counts as failed, but its pass is still taken when it comes.
 - **No edit is refused because a pass ended.** It goes out again under the next one.
 - **`why` is `view_only`** when this person may only look. An edit is then refused with `not_allowed`, and they can send it again when they may edit.
@@ -169,7 +170,7 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`picture().isFull`** says that the canvas has as many people as the server takes. The page goes on trying, and a free place lets it in. With `openOn` this is `saveState().why`, which is `too_many_people`.
 - **At most 64 edits are on their way at once.** The others are at the step `kept`, and a stop goes before them ([W4](../../docs/rules.md)).
 - **`picture().whyLate`** says why the server has edits of this page and does not save them yet. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`.
-- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). No server gives these two reasons yet.
+- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)).
 - **`too_fast`**: the author saves more than everybody can follow. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds.
 
 ### Stop and undo a run

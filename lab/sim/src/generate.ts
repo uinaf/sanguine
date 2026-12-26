@@ -18,7 +18,19 @@ import {
 } from "./story.ts";
 import { damages } from "./snapshots.ts";
 
-type Fault = Exclude<Step["do"], "damage" | "edit" | "run" | "old copy" | "decide" | "still">;
+type Fault = Exclude<
+  Step["do"],
+  | "damage"
+  | "unreadable"
+  | "edit"
+  | "run"
+  | "old copy"
+  | "decide"
+  | "still"
+  | "outage"
+  | "hold"
+  | "stall"
+>;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
@@ -190,6 +202,19 @@ function newQuestionFaults(seed: number, lengthMs: number, servers: number): Arr
   ];
 }
 
+function newOutage(seed: number, lengthMs: number, servers: number): Array<Step> {
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `outage ${name}`) * most);
+
+  return luckOf(seed, "outage") < 0.1
+    ? [
+        {
+          ...{ do: "outage", at: upTo(lengthMs, "at"), server: 1 + upTo(servers, "server") },
+          lasts: 1000 + upTo(45_000, "lasts"),
+        },
+      ]
+    : [];
+}
+
 function newSnapshotFaults(
   seed: number,
   lengthMs: number,
@@ -290,6 +315,30 @@ function newClaimFaults(
     });
 
   return [...steps, ...moves];
+}
+
+function newLogFaults(
+  seed: number,
+  lengthMs: number,
+  servers: number,
+  isTwo: boolean,
+): Array<Step> {
+  if (luckOf(seed, "unreadable entry") >= 0.1) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) =>
+    Math.floor(luckOf(seed, `unreadable ${name}`) * most);
+
+  const at = Math.floor(lengthMs * (0.2 + luckOf(seed, "unreadable at") / 2));
+
+  return [
+    { do: "unreadable", at, canvas: isTwo ? 1 + upTo(2, "canvas") : 1 },
+    {
+      ...{ do: "kill", at: at + upTo(1000, "kill"), server: 1 + upTo(servers, "server") },
+      ...{ when: "now", down: upTo(1000, "down"), vanishes: false, gently: false },
+    },
+  ];
 }
 
 type Around = {
@@ -536,8 +585,10 @@ export function newStory(seed: number, servers: number): Story {
       ...edits.map(spoil),
       ...decided,
       ...newQuestionFaults(seed, lengthMs, servers),
+      ...newOutage(seed, lengthMs, servers),
       ...newSnapshotFaults(seed, lengthMs, servers, homes !== undefined),
       ...claimFaults,
+      ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };

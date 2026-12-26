@@ -53,6 +53,7 @@ export async function store(
   clock: Clock,
   stopped: AbortSignal,
   onState: (state: BatchState) => void,
+  beforeRetry: () => void,
 ): Promise<Outcome> {
   let isUnsure = false;
 
@@ -83,6 +84,7 @@ export async function store(
     }
 
     await pauseAfter(attempt, clock, stopped);
+    beforeRetry();
   }
 
   return { tag: "stepped down" };
@@ -94,6 +96,7 @@ export async function stillOwns(
   owner: Owner,
   clock: Clock,
   stopped: AbortSignal,
+  beforeRetry: () => void,
 ): Promise<boolean> {
   for (let attempt = 1; !stopped.aborted; attempt += 1) {
     const answer = await answerTo(() => journal.renew(owner), clock, stopped);
@@ -103,6 +106,7 @@ export async function stillOwns(
     }
 
     await pauseAfter(attempt, clock, stopped);
+    beforeRetry();
   }
 
   return false;

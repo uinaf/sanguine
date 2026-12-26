@@ -1,0 +1,134 @@
+import type { Permission, Secrets } from "@sanguine.build/access";
+import {
+  type HeldPass,
+  holdPass,
+  type OpenCanvas,
+  type WhyEnded,
+} from "@sanguine.build/access/inside";
+import { ReconnectReason, type Rights, type Sender } from "@sanguine.build/proto/v1";
+
+import type { Clock } from "./clock.ts";
+import { encode } from "./sending.ts";
+
+export type Passes = {
+  readonly secrets: Secrets;
+  /**
+   * With `true`, a timer closes a quiet connection at the end of its pass. A host that sleeps with open
+   * sockets says `false`: every message looks at the pass first, so nothing goes out after its end.
+   */
+  readonly watches: boolean;
+  /** Who can reach this server. */
+  readonly reach: "this_computer" | "network";
+};
+
+/** How far a canvas is. A pass is signed for it. */
+export type Reached = { readonly history: string; readonly position: number };
+
+/** What the room asks and tells the pass of one connection. */
+export type PeerPass = Pick<HeldPass, "isGood" | "may" | "leave" | "endsAt"> & {
+  readonly enter: (
+    canvas: OpenCanvas,
+    room: { readonly wanted: () => void; readonly ended: () => void },
+  ) => boolean;
+  /** `false` when the pass was not taken. Then the connection has ended. */
+  readonly renew: (signed: string) => Promise<boolean>;
+  readonly rights: () => Rights;
+  /** Only when the host signs for its people itself. Then the page is never asked. */
+  readonly sign?: ((at: Reached) => Promise<string>) | undefined;
+};
+
+export type Gate = {
+  /** Checks what needs no open canvas (S14). */
+  readonly read: (signed: string) => Promise<Sender | undefined>;
+  readonly pass: PeerPass;
+};
+
+type Outside = {
+  readonly canvas: string;
+  readonly passes: Passes;
+  readonly sign?: PeerPass["sign"];
+  readonly clock: Clock;
+  readonly send: (message: Uint8Array) => void;
+  readonly turnAway: () => void;
+  readonly tell: (why: WhyEnded) => void;
+  readonly report: (error: Error) => void;
+};
+
+export function openGate(outside: Outside): Gate {
+  const { canvas, passes, sign, clock, send, turnAway, tell, report } = outside;
+  let isWanted = false;
+
+  let room = {
+    wanted: () => {
+      isWanted = true;
+    },
+    ended: turnAway,
+  };
+
+  let can: ReadonlySet<Permission> = new Set();
+
+  const held = holdPass({
+    at: { secrets: passes.secrets, canvas },
+    ...{ clock, watches: passes.watches, report },
+    endedAt: () => 0,
+    ask: () => {
+      room.wanted();
+    },
+    end: (why) => {
+      try {
+        send(encode({ case: "reconnect", value: { reason: ReconnectReason.passNeeded } }));
+      } finally {
+        room.ended();
+        tell(why);
+      }
+    },
+  });
+
+  async function take(signed: string) {
+    const pass = await held.take(signed);
+
+    can = pass?.can ?? can;
+
+    return pass;
+  }
+
+  return {
+    read: async (signed) => {
+      const pass = await take(signed);
+
+      if (pass === undefined) {
+        return undefined;
+      }
+
+      const { person, agent } = pass;
+
+      return agent === undefined
+        ? { id: person.id }
+        : { id: agent.id, agent: { personId: person.id } };
+    },
+    pass: {
+      ...{ isGood: held.isGood, may: held.may, leave: held.leave, endsAt: held.endsAt, sign },
+      enter: (open, next) => {
+        room = next;
+
+        const isGood = held.enter(open);
+
+        if (isGood && isWanted) {
+          next.wanted();
+        }
+
+        return isGood;
+      },
+      renew: async (signed) => (await take(signed)) !== undefined,
+      rights: () => ({
+        canView: can.has("view"),
+        canComment: can.has("comment"),
+        canSuggest: can.has("suggest"),
+        canEdit: can.has("edit"),
+        canApprove: can.has("approve"),
+        canExport: can.has("export"),
+        canAdmin: can.has("admin"),
+      }),
+    },
+  };
+}

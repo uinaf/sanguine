@@ -96,7 +96,7 @@ const answers: Cases<string> = {
   ...allOften(["batch of a dead server: stored", "batch of a dead server: fenced"]),
   ...allOften(["journal said stored", "journal said conflict", "journal said fenced"]),
   ...{ "answer late: fenced": "rare", "answer lost: fenced": "rare" },
-  "answer: fenced": { never: "it needs a second server that lives" },
+  "answer: fenced": "often",
   "answer: conflict": { never: "it needs a second server that lives" },
   ...allOften(["question: held", "claim: claimed", "claim: held", "extend: held", "extend: busy"]),
 };
@@ -104,6 +104,7 @@ const answers: Cases<string> = {
 const others: Cases<string> = allOften([
   ...[
     "batch sent again",
+    ...["journal out of reach", "server says later"],
     "edit of a large group tried alone",
     "connection refused",
     "stranger",
@@ -118,6 +119,9 @@ const others: Cases<string> = allOften([
   ...["answer undone", "done by somebody else", "a second click on a run"],
   ...["undo has to wait: saving first", "undo has to wait: no connection"],
   "refused again on one connection",
+  "refused before an edit that waited for a look",
+  "stored after an undo, because an older server had refused it",
+  "a dismissed note is still on the device",
   ...["message of a silent server", "page left with a silent server"],
   ...["a canvas was given back", "a server stood still"],
   "a planned stop with a save on its way",
@@ -134,6 +138,7 @@ const others: Cases<string> = allOften([
 const snapshots: Cases<string> = {
   ...allOften([
     ...["a canvas opens from a snapshot", "older entries come from the journal"],
+    "a canvas can only be read",
     "canvas not opened, the journal gave no answer",
     ...["snapshot begun: done", "snapshot part written: done", "snapshot published: done"],
     ...["snapshot checked: done", "snapshot removed, replaced: done"],

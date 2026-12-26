@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 
-import { type Core, CoreTrapped, openCore, type Proposal } from "@sanguine.build/core";
+import { type Core, CoreTrapped, openCore, type Proposal, settledIn } from "@sanguine.build/core";
 import { version } from "@sanguine.build/core/inside";
 import { type AwayCore, checkSnapshot } from "@sanguine.build/checker";
 import type { Answer, Batch, Claim, ClaimingJournal } from "@sanguine.build/journal";
@@ -15,6 +15,7 @@ import {
 
 import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
 import { sayError } from "./errors.ts";
+import { hex } from "./books.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage, whenAwake } from "./stage.ts";
@@ -37,6 +38,8 @@ export type Server = {
   readonly kill: (kill: Kill) => void;
   readonly trouble: (how: Trouble, times: number) => void;
   readonly trap: (how: Trap) => void;
+  /** No question reaches the journal for so long. What is on its way still lands. */
+  readonly cutOff: (ms: number) => void;
   readonly visit: (canvas: string) => void;
   /** Everything that it does or hears waits until then. Its clocks go on. */
   readonly standStill: (ms: number) => void;
@@ -61,9 +64,13 @@ export type Setting = {
   readonly lost: (process: Process, quietly: boolean) => void;
   /** The canvases of which the story damaged a snapshot. */
   readonly damaged: ReadonlySet<string>;
+  /** The digests of the edits that no core can load. */
+  readonly unreadable: ReadonlySet<string>;
 };
 
 const graceMs = 3000;
+
+const outOfReachMs = 10_000;
 
 const clocksDifferMs = 10_000;
 
@@ -84,6 +91,14 @@ const tagOf = (answer: Answer): string =>
 
 const isAboutDamage = ({ message }: Error): boolean =>
   message.startsWith("the snapshot ") && message.endsWith(" is damaged (P8)");
+
+const lastReadable = ({ message }: Error): number | undefined => {
+  const position = /^entry (?<position>\d+) of .* stops the core/u.exec(message)?.groups?.[
+    "position"
+  ];
+
+  return position === undefined ? undefined : Number(position) - 1;
+};
 
 const simplePacker: Packer = {
   pack: async (part) => new Uint8Array(gzipSync(part)),
@@ -107,13 +122,15 @@ function coreOf(module: WebAssembly.Module): AwayCore {
 }
 
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judges, judgeOf, module, newId, newMark, digest, lost, damaged } = setting;
+  const { stage, disk, judges, judgeOf, module, newId, newMark, digest, lost } = setting;
+  const { damaged, unreadable } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
   let rooms: Rooms | undefined;
   let planned: Kill | undefined;
   let trap: Trap | undefined;
   let life = 0;
+  let cutOffUntil = 0;
   let standstills = 0;
   let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
@@ -205,6 +222,8 @@ export function newServer(number: number, setting: Setting): Server {
     return at === -1 ? undefined : troubles.splice(at, 1)[0];
   };
 
+  const isCutOff = (): boolean => stage.now() < cutOffUntil;
+
   const isAboutQuestion = (trouble: Trouble): boolean => trouble.startsWith("question ");
 
   const isAboutSnapshot = (trouble: Trouble): boolean => trouble.startsWith("snapshot ");
@@ -257,9 +276,9 @@ export function newServer(number: number, setting: Setting): Server {
 
       const isGroup = batch.entries.length > 1;
 
-      const trouble = takeTrouble(
-        (each) => isAboutCommit(each) && (each !== "group too large" || isGroup),
-      );
+      const trouble = isCutOff()
+        ? "not stored, answer lost"
+        : takeTrouble((each) => isAboutCommit(each) && (each !== "group too large" || isGroup));
 
       if (trouble !== undefined) {
         stage.saw(`journal: ${trouble}`);
@@ -363,6 +382,14 @@ export function newServer(number: number, setting: Setting): Server {
       return true;
     }
 
+    if (decoded.ok && decoded.value.kind.case === "load") {
+      return decoded.value.kind.value.entries.some((entry) => {
+        const saved = settledIn(entry);
+
+        return saved !== undefined && unreadable.has(hex(saved.digest));
+      });
+    }
+
     if (!decoded.ok || decoded.value.kind.case !== "decide") {
       return false;
     }
@@ -414,8 +441,24 @@ export function newServer(number: number, setting: Setting): Server {
     const me: Process = { name: `server ${number}.${(life += 1)}`, isAlive: true };
     const { journal, clients } = disk.open();
 
+    const toJournal = <T>(
+      what: string,
+      act: () => Promise<T>,
+      ms = stage.delay(what),
+    ): Promise<T> => {
+      if (isCutOff()) {
+        stage.saw("journal out of reach");
+
+        return answerLater(stage, me, outOfReachMs, `${what} gets no answer`, () =>
+          Promise.reject(new Planted("the journal is out of reach")),
+        );
+      }
+
+      return answerLater(stage, me, ms, what, act);
+    };
+
     const ask = <T>(what: string, trouble: Trouble, act: () => Promise<T>): Promise<T> =>
-      answerLater(stage, me, stage.delay(what), what, async () => {
+      toJournal(what, async () => {
         if (takeTrouble((each) => each === trouble) !== undefined) {
           stage.saw(`journal: ${trouble}`);
           throw new Planted(trouble);
@@ -433,7 +476,7 @@ export function newServer(number: number, setting: Setting): Server {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
 
-        const asked = { isLost: false, standstills };
+        const asked = { isLost: isCutOff(), standstills };
 
         unheard.set(wanted, asked);
 
@@ -481,34 +524,38 @@ export function newServer(number: number, setting: Setting): Server {
         const ms =
           trouble === "extend slow" ? 1000 + 5000 * stage.luck("slow") : stage.delay("extend");
 
-        return answerLater(stage, me, ms, "extend", async () => {
-          if (trouble === "extend fails") {
-            throw new Planted(trouble);
-          }
-
-          const answers =
-            trouble === "extend busy"
-              ? owners.map(() => "busy" as const)
-              : await journal.extend(owners);
-
-          for (const answer of answers) {
-            stage.saw(`extend: ${answer}`);
-
-            if (
-              answer === "lost" &&
-              me.still !== undefined &&
-              me.still.until > stage.now() - 2000
-            ) {
-              stage.saw("a server that stood still lost its canvas");
+        return toJournal(
+          "extend",
+          async () => {
+            if (trouble === "extend fails") {
+              throw new Planted(trouble);
             }
-          }
 
-          return answers;
-        });
+            const answers =
+              trouble === "extend busy"
+                ? owners.map(() => "busy" as const)
+                : await journal.extend(owners);
+
+            for (const answer of answers) {
+              stage.saw(`extend: ${answer}`);
+
+              if (
+                answer === "lost" &&
+                me.still !== undefined &&
+                me.still.until > stage.now() - 2000
+              ) {
+                stage.saw("a server that stood still lost its canvas");
+              }
+            }
+
+            return answers;
+          },
+          ms,
+        );
       },
       giveBack: (owner) =>
         takeClaimTrouble("give back") === undefined
-          ? answerLater(stage, me, stage.delay("give back"), "give back", async () => {
+          ? toJournal("give back", async () => {
               await journal.giveBack(owner);
               stage.saw("a canvas was given back");
               judgeOf(owner.canvas).givesBack(owner.fence);
@@ -531,11 +578,18 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
-      find: (from, ids) =>
-        answerLater(stage, me, stage.delay("read"), "find", () => journal.find(from, ids)),
+      find: async (from, ids) => {
+        const hears = judgeOf(from.canvas).looks(me.name, ids);
+
+        const finding = await toJournal("find", () => journal.find(from, ids), stage.delay("read"));
+
+        hears();
+
+        return finding;
+      },
       renew: (owner) => {
         const hears = judgeOf(owner.canvas).asksIfOwner(me.name);
-        const trouble = takeTrouble(isAboutQuestion);
+        const trouble = isCutOff() ? "question unanswered" : takeTrouble(isAboutQuestion);
 
         if (trouble !== undefined) {
           stage.saw(`journal: ${trouble}`);
@@ -576,18 +630,22 @@ export function newServer(number: number, setting: Setting): Server {
         stage.saw(`journal: ${trouble}`);
       }
 
-      const answer = answerLater(stage, me, stage.delay("snapshot"), what, async () => {
-        if (trouble === "snapshot step fails") {
-          throw new Planted(trouble);
-        }
+      const answer = toJournal(
+        what,
+        async () => {
+          if (trouble === "snapshot step fails") {
+            throw new Planted(trouble);
+          }
 
-        const said = await act();
+          const said = await act();
 
-        stage.saw(`${what}: ${said.tag}`);
-        dieIf("after a snapshot step");
+          stage.saw(`${what}: ${said.tag}`);
+          dieIf("after a snapshot step");
 
-        return said;
-      });
+          return said;
+        },
+        stage.delay("snapshot"),
+      );
 
       if (trouble === "snapshot answer lost") {
         isAnswerLost = true;
@@ -686,6 +744,9 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw("canvas not opened, another server has it");
         } else if (me.isAlive && damaged.has(canvas) && isAboutDamage(error)) {
           stage.saw("damaged snapshot reported");
+        } else if (me.isAlive && lastReadable(error) !== undefined) {
+          stage.saw("a canvas can only be read");
+          judgeOf(canvas).canOnlyRead(me.name, lastReadable(error) ?? 0, unreadable);
         } else if (me.isAlive && isAnswerLost && sayError(error).includes("gave no answer in")) {
           stage.saw("canvas not opened, the journal gave no answer");
         } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
@@ -718,6 +779,9 @@ export function newServer(number: number, setting: Setting): Server {
     trap: (how) => {
       trap = how;
     },
+    cutOff: (ms) => {
+      cutOffUntil = Math.max(cutOffUntil, stage.now() + ms);
+    },
     visit: (canvas) => {
       whenAwake(stage, process, "news", () => {
         const seat = rooms?.join(canvas, {
@@ -748,6 +812,7 @@ export function newServer(number: number, setting: Setting): Server {
     },
     heal: () => {
       troubles.length = 0;
+      cutOffUntil = 0;
       planned = undefined;
       trap = undefined;
     },

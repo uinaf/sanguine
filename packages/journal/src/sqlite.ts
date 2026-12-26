@@ -8,7 +8,8 @@ import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
 import type { Database, NotStored } from "./sqlite-database.ts";
 import { openClients, openJournal } from "./sqlite-statements.ts";
 
-const full = 2;
+const fullSync = 2;
+const noSpace = 13;
 const tooBig = 18;
 const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 
@@ -23,9 +24,9 @@ function requireDurable(database: DatabaseSync, platform: string): void {
     database.prepare("PRAGMA journal_mode").get(),
   );
 
-  if (synchronous < full) {
+  if (synchronous < fullSync) {
     throw new Error(
-      `SQLite may confirm before the disk has the data: synchronous is ${synchronous}, and it must be FULL (${full}) or more`,
+      `SQLite may confirm before the disk has the data: synchronous is ${synchronous}, and it must be FULL (${fullSync}) or more`,
     );
   }
 
@@ -61,7 +62,13 @@ function requireLimits(database: Partial<Pick<DatabaseSync, "limits">>): void {
   }
 }
 
-const TooBig = object({ errcode: literal(tooBig) });
+const FromSqlite = object({ errcode: number() });
+const NoSpace = object({ errcode: literal(noSpace) });
+
+const reasons = new Map<number, "too_large" | "full">([
+  [tooBig, "too_large"],
+  [noSpace, "full"],
+]);
 
 function databaseOf(database: DatabaseSync): Database {
   function inOneWrite<Done>(work: () => Done): Done | NotStored {
@@ -76,17 +83,19 @@ function databaseOf(database: DatabaseSync): Database {
         database.exec("ROLLBACK");
       }
 
-      return { tag: "failed", reason: is(TooBig, error) ? "too_large" : "unavailable" };
+      const reason = is(FromSqlite, error) ? reasons.get(error.errcode) : undefined;
+
+      return { tag: "failed", reason: reason ?? "unavailable" };
     }
 
     try {
       database.exec("COMMIT");
-    } catch {
+    } catch (error) {
       if (database.isTransaction) {
         database.exec("ROLLBACK");
       }
 
-      return { tag: "unknown" };
+      return is(NoSpace, error) ? { tag: "unknown", reason: "full" } : { tag: "unknown" };
     }
 
     return done;
@@ -125,7 +134,7 @@ function databaseOf(database: DatabaseSync): Database {
     exec: (sql) => {
       database.exec(sql);
     },
-    ...{ inOneWrite, inTransaction, inOneMoment },
+    ...{ inOneWrite, inTransaction, inOneMoment, hasSpaceFor: () => true },
   };
 }
 

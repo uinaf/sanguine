@@ -1,6 +1,6 @@
 import { renewal } from "./limits.ts";
 import { may, type Operation } from "./may.ts";
-import { type NoPass, type Pass, readPass } from "./pass.ts";
+import { type NoPass, type Pass, readPassOfAnyHistory } from "./pass.ts";
 import type { Secrets } from "./token.ts";
 
 export type Clock = {
@@ -11,11 +11,23 @@ export type Clock = {
 };
 
 /** For the operator. The page only hears that a new pass is needed. */
-export type WhyEnded = NoPass | "outdated" | "somebody_else" | "two_at_once";
+export type WhyEnded = NoPass | "outdated" | "ahead" | "somebody_else" | "two_at_once";
+
+/** What only an open canvas knows. */
+export type OpenCanvas = {
+  readonly history: string;
+  /** Of the last entry that is stored. */
+  readonly position: () => number;
+};
 
 export type HoldOptions = {
-  readonly at: { readonly secrets: Secrets; readonly canvas: string; readonly history: string };
+  readonly at: { readonly secrets: Secrets; readonly canvas: string };
   readonly clock: Clock;
+  /**
+   * With `false`, nobody waits for the end of a pass, so a host that sleeps is not woken. Nothing is
+   * allowed after the end in either case, but a quiet connection then stays open until something looks.
+   */
+  readonly watches: boolean;
   /** The position of the last entry that ended passes like this one, or 0. */
   readonly endedAt: (pass: Pass) => number;
   /** Asks the page for a new pass. Once for each pass. */
@@ -29,9 +41,21 @@ export type HoldOptions = {
 export interface HeldPass {
   /** `undefined` when the pass is not taken, and then `end` was called or the connection is gone. */
   readonly take: (signed: string) => Promise<Pass | undefined>;
+  /**
+   * The canvas is open now. It checks what was not known before, and then again for each new pass.
+   * `false` when the pass does not fit, and then `end` was called.
+   */
+  readonly enter: (canvas: OpenCanvas) => boolean;
+  /**
+   * Ask it before every message in both directions. It is the same as `may("read")`, but it only compares
+   * the time with the next moment at which something is due. So call `look` when `endedAt` changes.
+   */
+  readonly isGood: (now: number) => boolean;
   /** Ask it for every operation. */
   readonly may: (operation: Operation) => "yes" | "not_allowed" | "pass_needed";
-  /** After an entry that ends passes, so a quiet connection ends too. */
+  /** When the pass that counts now ends, or 0 without one. */
+  readonly endsAt: () => number;
+  /** Checks everything again. Call it after an entry that ends passes, for each connection. */
   readonly look: () => void;
   /** The connection is gone. */
   readonly leave: () => void;
@@ -39,7 +63,13 @@ export interface HeldPass {
 
 type State =
   | { readonly tag: "empty" }
-  | { readonly tag: "held"; readonly pass: Pass; readonly replaced: AbortController }
+  | {
+      readonly tag: "held";
+      readonly pass: Pass;
+      readonly askAt: number;
+      readonly hasAsked: boolean;
+      readonly replaced: AbortController;
+    }
   | { readonly tag: "ended" };
 
 const isSame = (one: Pass, other: Pass): boolean =>
@@ -49,9 +79,12 @@ const isSame = (one: Pass, other: Pass): boolean =>
  * While a new pass is read, the old one counts. A new pass that is not good ends the connection, also
  * when the old one is: whoever signs may have wanted to take a permission away.
  */
-export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions): HeldPass {
+export function holdPass(options: HoldOptions): HeldPass {
+  const { at, clock, watches, endedAt, ask, end, report } = options;
   let state: State = { tag: "empty" };
+  let open: OpenCanvas | undefined;
   let isReading = false;
+  let quietUntil = -Infinity;
 
   function stop(): boolean {
     if (state.tag === "ended") {
@@ -63,6 +96,7 @@ export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions):
     }
 
     state = { tag: "ended" };
+    quietUntil = -Infinity;
 
     return true;
   }
@@ -92,34 +126,48 @@ export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions):
     }
   }
 
-  async function watch({ endsAt }: Pass, replaced: AbortSignal): Promise<void> {
-    const before = Math.min(renewal.askBefore * 1000, (endsAt - clock.now()) / 2);
+  async function watch(askAt: number, { endsAt }: Pass, replaced: AbortSignal): Promise<void> {
+    for (const time of [askAt, endsAt]) {
+      await sleepUntil(time, replaced);
 
-    await sleepUntil(endsAt - before, replaced);
-
-    if (!replaced.aborted && clock.now() < endsAt) {
-      call(ask);
-      await sleepUntil(endsAt, replaced);
-    }
-
-    if (!replaced.aborted) {
-      finish("ended");
+      if (!replaced.aborted) {
+        look();
+      }
     }
   }
 
   function whyOver(pass: Pass): WhyEnded | undefined {
-    if (answer(pass, "join") === "yes") {
-      return undefined;
+    if (answer(pass, "join") !== "yes") {
+      return clock.now() >= pass.endsAt ? "ended" : "outdated";
     }
 
-    return clock.now() >= pass.endsAt ? "ended" : "outdated";
+    if (open !== undefined && pass.history !== open.history) {
+      return "other_history";
+    }
+
+    return open !== undefined && pass.position > open.position() ? "ahead" : undefined;
   }
 
   function look(): void {
-    const why = state.tag === "held" ? whyOver(state.pass) : undefined;
+    if (state.tag !== "held") {
+      return;
+    }
+
+    const why = whyOver(state.pass);
 
     if (why !== undefined) {
       finish(why);
+
+      return;
+    }
+
+    const isDue = !state.hasAsked && clock.now() >= state.askAt;
+
+    state = { ...state, hasAsked: state.hasAsked || isDue };
+    quietUntil = state.hasAsked ? state.pass.endsAt : state.askAt;
+
+    if (isDue) {
+      call(ask);
     }
   }
 
@@ -140,8 +188,17 @@ export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions):
 
     const replaced = new AbortController();
 
-    state = { tag: "held", pass, replaced };
-    watch(pass, replaced.signal).catch((cause: unknown) => {
+    const left = pass.endsAt - clock.now();
+    const askAt = pass.endsAt - Math.min(renewal.askBefore * 1000, left / 2);
+
+    state = { tag: "held", pass, askAt, hasAsked: false, replaced };
+    quietUntil = -Infinity;
+
+    if (!watches) {
+      return pass;
+    }
+
+    watch(askAt, pass, replaced.signal).catch((cause: unknown) => {
       if (replaced.signal.aborted) {
         return;
       }
@@ -162,18 +219,34 @@ export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions):
       isReading = true;
 
       try {
-        const read = await readPass(signed, { ...at, now: clock.now() });
+        const read = await readPassOfAnyHistory(signed, { ...at, now: clock.now() });
 
         return read.tag === "pass" ? replace(read.pass) : finish(read.why);
       } finally {
         isReading = false;
       }
     },
+    enter: (canvas) => {
+      open = canvas;
+      look();
+
+      return state.tag === "held";
+    },
+    isGood: (now) => {
+      if (now < quietUntil) {
+        return true;
+      }
+
+      look();
+
+      return state.tag === "held";
+    },
     may: (operation) => {
       look();
 
       return state.tag === "held" ? answer(state.pass, operation) : "pass_needed";
     },
+    endsAt: () => (state.tag === "held" ? state.pass.endsAt : 0),
     look,
     leave: stop,
   };
