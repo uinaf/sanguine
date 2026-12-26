@@ -13,7 +13,6 @@ import {
 } from "../../core/test/words.ts";
 import { hears, joined, openWorld, type World } from "./harness.ts";
 
-/** As after a planned stop, so no agent waits for the holds of the last owner (H5). */
 function restore({ database }: World, backTo: number, history = "restored"): void {
   database
     .prepare(

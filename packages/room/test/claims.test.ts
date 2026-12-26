@@ -388,3 +388,17 @@ test("a claim says how long it is still sure, from the question on", async () =>
   server.steady.ms += 4000;
   expect(kept.leftMs()).toBeLessThanOrEqual(0);
 });
+
+test("the wait of the agents counts from the answer, because the last owner went on until then", async () => {
+  const answer = Promise.withResolvers<Asked>();
+  const server = newServer(async () => answer.promise);
+  const opening = server.claims.open("canvas");
+
+  await passes(server, 1000);
+  answer.resolve({ ...claimed, wasFree: false });
+
+  const { kept } = await opening;
+
+  expect(kept.agentsWaitMs()).toBe(5250);
+  expect(kept.leftMs(), "the claim counts from the question").toBe(4000);
+});

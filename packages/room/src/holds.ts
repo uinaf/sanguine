@@ -126,7 +126,7 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
   }
 
   function grant(): void {
-    if (connections.size === 0 || claimMs() <= clockMarginMs) {
+    if (connections.size === 0) {
       return;
     }
 
