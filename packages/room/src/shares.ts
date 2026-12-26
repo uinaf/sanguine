@@ -23,6 +23,7 @@ export function memoryOf(chosen: Partial<Memory> = {}): Memory {
     isWithin(memory.placeBytes, 0, usualMemory.placeBytes) &&
     isWithin(memory.sharedBytes, leastSharedBytes, usualMemory.sharedBytes) &&
     isWithin(memory.keptPieceBytes, 0, usualMemory.keptPieceBytes) &&
+    isWithin(memory.keptLogBytes, 0, usualMemory.keptLogBytes) &&
     isWithin(memory.dragObjects, 1, usualMemory.dragObjects)
   )) {
     throw new RangeError(
