@@ -68,6 +68,7 @@ import { newTimes } from "./times.ts";
 import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 import type { Passes, PeerPass, Reached } from "./gate.ts";
 import { type Line, newTurns } from "./turns.ts";
+import { whenUnused } from "./unused.ts";
 import { openReader, type Reader, windowsOf } from "./window.ts";
 
 export type { Clock } from "./clock.ts";
@@ -122,6 +123,8 @@ export type Host = {
   readonly grantsHolds: boolean;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
+  /** `true` on a host that takes an unused canvas out of the memory itself. Then no room does. */
+  readonly keepsUnused?: boolean;
 };
 
 /** One connection, as the network gives it. `close` can be called more than once. */
@@ -147,6 +150,15 @@ export interface Room {
   readonly state: () => RoomState;
   readonly join: (peer: Peer) => Seat;
   readonly reached: () => Reached;
+  /**
+   * The newest position, once the journal has said that no other server could have stored a newer entry
+   * before this call. It fails when the canvas belongs to another server.
+   */
+  readonly newest: () => Promise<number>;
+  /** The position of the last entry that ended the passes of a person, or 0. */
+  readonly endedAt: (personId: string) => number;
+  /** Somebody used the room without a connection, so its time without use starts again. */
+  readonly isUsed: () => void;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
   readonly stepDown: () => void;
   /**
@@ -302,7 +314,12 @@ function releasedFrom(output: CoreOutputKind): Released {
   return output.value;
 }
 
-type Shared = { readonly traps: Traps; readonly place: Place };
+type Shared = {
+  readonly traps: Traps;
+  readonly place: Place;
+  readonly isAwaited: () => boolean;
+  readonly unused: () => void;
+};
 
 function isDragPlace(bytes: Uint8Array): boolean {
   if (bytes.length > dragBytes) {
@@ -359,6 +376,7 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
       newest: undefined,
       damaged: new Set(),
       unreadUpTo: undefined,
+      ends: new Map(),
     },
   });
 
@@ -377,7 +395,8 @@ type Start = {
   host: Host;
 } & Shared;
 
-function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Room {
+function runRoom(start: Start): Room {
+  const { canvas, claim, kept, opened, host, traps, place } = start;
   const { core, log } = opened;
   const { clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
@@ -552,6 +571,14 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     return false;
   }
 
+  function noteUse(): void {
+    if (connections.size > 0) {
+      unused?.isOver();
+    } else {
+      unused?.begins();
+    }
+  }
+
   function drop(connection: Connection): void {
     const { peer } = connection;
 
@@ -568,6 +595,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     connection.line?.close();
     connection.debtor?.close();
     connections.delete(connection);
+    noteUse();
     waiters.leave(connection);
     forgetRefusals(connection);
 
@@ -634,7 +662,18 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
   const storedUpTo = (): number => Math.max(log.head(), opened.unreadUpTo ?? 0);
 
+  const endedAt = (personId: string): number => opened.ends.get(personId) ?? 0;
+
   const reached = (): Reached => ({ history: claim.history, position: storedUpTo() });
+
+  const newest = async (): Promise<number> => {
+    if (!(await stillOwns(journal, owner, clock, stopped.signal, mayShow))) {
+      void stepDown();
+      throw new Error(`another server can have the canvas "${canvas}"`);
+    }
+
+    return storedUpTo();
+  };
 
   async function signAgain(
     connection: Connection,
@@ -1293,7 +1332,10 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
     saving.add(sent);
 
-    const { tag } = await sent.finally(() => saving.delete(sent));
+    const { tag } = await sent.finally(() => {
+      saving.delete(sent);
+      noteUse();
+    });
 
     if (tag === "stepped down" || tag === "known") {
       void stepDown();
@@ -1894,15 +1936,34 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
           },
         });
 
+  const unused =
+    host.keepsUnused === true
+      ? undefined
+      : whenUnused({
+          ...{ clock, stopped: stopped.signal, end: start.unused },
+          isBusy: () =>
+            isDeciding ||
+            waiting.length + saving.size > 0 ||
+            keeper?.isAtWork() === true ||
+            start.isAwaited(),
+        });
+
+  noteUse();
+
   return {
     state: () => state,
-    ...{ ended, reached },
+    ...{ ended, reached, newest, endedAt },
+    isUsed: noteUse,
     stepDown: () => {
       void stepDown();
     },
     stop: () => (stopping ??= stop()),
     door: {
-      ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
+      ...{ owner, ended: stopped.signal, send: sendSave },
+      renew: async () => {
+        noteUse();
+        await confirmClaim();
+      },
       isOpen: () =>
         stopping === undefined && opened.unreadUpTo === undefined && !stopped.signal.aborted,
     },
@@ -1926,6 +1987,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
           drop(connection);
         });
         connections.add(connection);
+        noteUse();
       }
 
       const line = turns.open(
@@ -1958,7 +2020,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       connection.line = line;
 
       peer.pass?.enter(
-        { history: claim.history, position: storedUpTo },
+        { history: claim.history, position: storedUpTo, endedAt },
         {
           wanted: () => {
             const { pass } = connection.peer;

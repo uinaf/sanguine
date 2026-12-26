@@ -24,10 +24,14 @@ export type Passes = {
 /** How far a canvas is. A pass is signed for it. */
 export type Reached = { readonly history: string; readonly position: number };
 
+type OpenedCanvas = OpenCanvas & {
+  readonly endedAt: (personId: string) => number;
+};
+
 /** What the room asks and tells the pass of one connection. */
 export type PeerPass = Pick<HeldPass, "isGood" | "may" | "leave" | "endsAt"> & {
   readonly enter: (
-    canvas: OpenCanvas,
+    canvas: OpenedCanvas,
     room: { readonly wanted: () => void; readonly ended: () => void },
   ) => boolean;
   /** `false` when the pass was not taken. Then the connection has ended. */
@@ -57,9 +61,12 @@ type Outside = {
   readonly report: (error: Error) => void;
 };
 
+const nobodyEnded: OpenedCanvas["endedAt"] = () => 0;
+
 export function openGate(outside: Outside): Gate {
   const { canvas, passes, isOut, sign, clock, send, turnAway, tell, report } = outside;
   let isWanted = false;
+  let endedAt = nobodyEnded;
 
   let room = {
     wanted: () => {
@@ -73,7 +80,7 @@ export function openGate(outside: Outside): Gate {
   const held = holdPass({
     at: { secrets: passes.secrets, canvas },
     ...{ clock, watches: passes.watches, report },
-    endedAt: ({ person }) => (isOut(person.id) ? Infinity : 0),
+    endedAt: ({ person }) => (isOut(person.id) ? Infinity : endedAt(person.id)),
     ask: () => {
       room.wanted();
     },
@@ -114,6 +121,7 @@ export function openGate(outside: Outside): Gate {
       ...{ isGood: held.isGood, may: held.may, leave: held.leave, endsAt: held.endsAt, sign },
       enter: (open, next) => {
         room = next;
+        ({ endedAt } = open);
 
         const isGood = held.enter(open);
 

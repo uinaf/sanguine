@@ -1,16 +1,16 @@
 {
-  "@sanguine.build/access": 38866,
+  "@sanguine.build/access": 41389,
   "@sanguine.build/artifacts": 58463,
   "@sanguine.build/checker": 22854,
-  "@sanguine.build/client": 210503,
-  "@sanguine.build/cloudflare": 29990,
-  "@sanguine.build/core": 117927,
-  "@sanguine.build/effect": 36644,
-  "@sanguine.build/journal": 135488,
-  "@sanguine.build/react": 35487,
-  "@sanguine.build/room": 226884,
-  "@sanguine.build/server": 67348,
-  "@sanguine.build/testing": 94896,
-  "@sanguine.build/proto": 481256,
-  "@sanguine.build/proto-effect": 46616
+  "@sanguine.build/client": 250642,
+  "@sanguine.build/cloudflare": 46591,
+  "@sanguine.build/core": 125240,
+  "@sanguine.build/effect": 36190,
+  "@sanguine.build/journal": 155105,
+  "@sanguine.build/react": 35689,
+  "@sanguine.build/room": 242089,
+  "@sanguine.build/server": 71029,
+  "@sanguine.build/testing": 97107,
+  "@sanguine.build/proto": 559655,
+  "@sanguine.build/proto-effect": 51915
 }

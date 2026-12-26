@@ -72,11 +72,15 @@ runMain(LocalServer.launch({ canvases: [Plan], agents: [planner] }));
 `/cloudflare` runs each canvas in a Durable Object, as [`cloudflareServer` of `@sanguine.build/cloudflare`](https://github.com/uinaf/sanguine/blob/main/packages/cloudflare/README.md) does. It has the same name, the same settings of the Worker and the same limits. **Read the limits first: that host is not finished.**
 
 ```ts
-import { cloudflareServer, type CanvasNamespace } from "@sanguine.build/effect/cloudflare";
+import { cloudflareServer, type ObjectNamespace } from "@sanguine.build/effect/cloudflare";
 import { env } from "cloudflare:workers";
 import { Context, Effect, Layer } from "effect";
 
-type Env = { readonly CANVAS: CanvasNamespace; readonly TEAM_KEY: string };
+type Env = {
+  readonly CANVAS: ObjectNamespace;
+  readonly CHECKER: ObjectNamespace;
+  readonly TEAM_KEY: string;
+};
 
 class Model extends Context.Service<Model, { ask(text: string): Effect.Effect<string> }>()(
   "Model",
@@ -92,9 +96,11 @@ const app = cloudflareServer({
 });
 
 export const { Canvas } = app;
+export { Checker } from "@sanguine.build/cloudflare/checker";
 export default { fetch: app.fetch };
 ```
 
+- **Install `@sanguine.build/cloudflare` too.** The class `Checker` comes from there. It checks the snapshots of a canvas.
 - **`layer` gives the agents their services.** The type asks for it when an agent needs one. A secret comes from `env` of `cloudflare:workers`, also for an agent of the Promise SDK.
 - **The layer is built for each run, and closed when the run ends,** also after a Stop or an undo. Two canvases can share one isolate, and Cloudflare lets no object use a connection that another one opened. So do not keep one outside of the layer.
 - **When the object dies, nothing is closed.** After a crash or a deploy, the finalizers of a running layer do not run. Let nothing depend on them. Saving and undoing do not.
@@ -142,6 +148,7 @@ const undoNewest = Effect.gen(function* () {
 - **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. That is after each node that an agent changes. So before you replace a button, compare what you show, or it loses the focus and a click on it. `now.you()` is who this page is.
 - **`stop(number)` ends a run for good,** and `undo(number)` puts back what nobody changed later. `state.kept` of the run says what stayed. An undo is final, so tell people before they click.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`. When the same was already done, by anybody, the answer is `saved`.
+- **`whyNoUndo` of a run says why its undo has to wait,** with a `message` and what to do `next`. It is `null` when the run can be undone, and when there is nothing to undo.
 - **Running the same `undo` twice undoes once,** unlike `edit`. Interrupting it ends only the wait. After the scope closes, `stop` and `undo` are a defect, as `edit` is.
 
 An agent of the local server begins with a request from its page. The answer is 202, or 409 while it still works:
