@@ -14,8 +14,17 @@ import {
   set,
   startRun,
 } from "../../core/test/words.ts";
-import { limits } from "../src/budget.ts";
-import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
+import { limits, unusedMs } from "../src/budget.ts";
+import {
+  becomes,
+  hears,
+  joined,
+  openWorld,
+  passesMs,
+  settle,
+  type Tab,
+  type World,
+} from "./harness.ts";
 
 const count = 40;
 const numbers = Array.from({ length: count }, (_, index) => index + 2);
@@ -123,14 +132,35 @@ test("after a short group, the room sends the core only a few edits more than it
   expect(Math.max(...groups.slice(2))).toBe(limits.growth);
 });
 
-test("refusals wait a second at most for the edits behind them", async () => {
+test("single edits that the core takes do not make the next group larger", async () => {
+  const { ann, groups, sends } = await backlog();
+  const later = Array.from({ length: 20 }, (_, index) => count + 5 + index);
+
+  sends(wrong);
+  await becomes(() => answersOf(ann), allRefused);
+
+  for (const number of [count + 2, count + 3, count + 4]) {
+    ann.edit(wrong(number));
+    await hears(ann, `A${number} refused objectMissing`);
+  }
+
+  groups.length = 0;
+  later.forEach((number) => ann.edit(wrong(number)));
+  await becomes(() => answersOf(ann).length, count + 3 + later.length);
+  expect(Math.max(...groups)).toBe(limits.growth);
+});
+
+test.each([
+  ["passes", ({ clock }: World) => clock.pass(limits.roundMs)],
+  ["jumps back", ({ clock }: World) => clock.jump(clock.now() - 5 * limits.roundMs)],
+] as const)("refusals wait a second at most when the clock %s", async (_, moves) => {
   const { here, ann, groups, sends } = await backlog();
 
   let before = 0;
 
   sends(wrong, () => {
     before = groups.length;
-    here.clock.pass(limits.roundMs);
+    moves(here);
   });
   await becomes(() => answersOf(ann).length > 0, true);
   expect(answersOf(ann), "the first answers").toEqual(allRefused.slice(0, before));
@@ -205,6 +235,34 @@ test("a page that leaves between two groups loses no edit that waits", async () 
   again.edit(edit(`A${count + 1}/x`, "ann", [set("card", "x", 7)]));
   await hears(again, `A${count + 1} saved`);
   expect(here.batches, "it is stored once").toHaveLength(2);
+});
+
+test("a canvas that everybody left stays while a room gives others a turn, and leaves after it", async () => {
+  const { here, ann, sends } = await backlog();
+  const last = edit(`A${count + 1}/x`, "ann", [set("card", "x", 7)]);
+  let inTheGap: string | undefined;
+
+  sends(
+    (number) => (number === count + 1 ? last : wrong(number)),
+    async () => {
+      ann.leaves();
+      await passesMs(here, 2 * unusedMs);
+      inTheGap = here.rooms.state("canvas");
+    },
+  );
+  await becomes(() => here.batches.length, 2);
+  expect(inTheGap, "two minutes later, between two groups").toBe("serving");
+  await settle();
+  expect(here.rooms.state("canvas"), "with all edits decided").toBe("serving");
+  await passesMs(here, unusedMs);
+  await becomes(() => here.rooms.state("canvas"), "closed");
+
+  const again = await joined(here, "A");
+
+  again.edit(last);
+  await hears(again, `A${count + 1} saved`);
+  expect(here.batches, "it is stored once").toHaveLength(2);
+  expect(here.problems).toEqual([]);
 });
 
 test("an agent's edit behind the group hears of a hold from between two groups", async () => {
