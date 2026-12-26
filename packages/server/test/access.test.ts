@@ -175,14 +175,10 @@ test("what an error quotes cannot command the terminal, and keeps its lines", ()
   ]);
 });
 
-test("while strangers fill the server, a page with a good pass waits, and then comes in by itself", async () => {
+test("a page that loses its connection while strangers fill the server comes back by itself", async () => {
   const here = openWorld({
     passes: { secrets: [secret], watches: true, reach: "this_computer" },
   });
-
-  const silent = Array.from({ length: strangers.most }, (_, at) =>
-    newTab(here, null, `invented ${at}`),
-  );
 
   const clock = {
     now: () => performance.now(),
@@ -196,7 +192,7 @@ test("while strangers fill the server, a page with a good pass waits, and then c
     reports.push(problem);
   };
 
-  let attempts = 0;
+  const attempts: Array<() => void> = [];
 
   const passes = openPasses({
     ...{ clock, random: Math.random, report },
@@ -212,9 +208,14 @@ test("while strangers fill the server, a page with a good pass waits, and then c
       ...openInnerTab({
         ...{ openCore: newCore, clock, report },
         join: (visitor) => {
-          attempts += 1;
+          const seat = here.rooms.join(canvas, visitor);
 
-          return here.rooms.join(canvas, visitor);
+          attempts.push(() => {
+            seat.leave();
+            visitor.close();
+          });
+
+          return seat;
         },
       }),
       passes,
@@ -227,8 +228,15 @@ test("while strangers fill the server, a page with a good pass waits, and then c
     passes.close();
   });
 
+  await sees(() => page.picture().connection, "live");
+
+  const silent = Array.from({ length: strangers.most }, (_, at) =>
+    newTab(here, null, `invented ${at}`),
+  );
+
+  attempts.at(-1)?.();
   await sees(() => page.picture().isFull, true);
-  await sees(() => attempts > 1, true);
+  await sees(() => attempts.length > 3, true);
   expect(page.picture().connection).not.toBe("live");
   await addTask(page, "made while the server was full");
   here.clock.pass(strangers.helloMs);
