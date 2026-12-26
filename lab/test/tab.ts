@@ -42,6 +42,7 @@ export async function openTab(lab: Lab, device = newDevice(), port = lab.port): 
     {
       ...{ openCore: newCore, device },
       clock: {
+        now: () => performance.now(),
         sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
       },
       connect: (listener) => {
@@ -79,6 +80,7 @@ export async function openTab(lab: Lab, device = newDevice(), port = lab.port): 
       digest: async (content) =>
         new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
       random: () => 0.05,
+      newName: () => crypto.getRandomValues(new Uint8Array(16)),
       report: () => {},
     },
     () => {},

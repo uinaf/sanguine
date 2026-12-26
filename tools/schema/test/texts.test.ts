@@ -7,7 +7,7 @@ import {
 } from "../../../proto/gen/v1.ts";
 import { encode, Writer } from "../../../proto/ts/wire.ts";
 import { inOtherLibrary } from "./schema.ts";
-import { refusalOf } from "./values.ts";
+import { editName, refusalOf } from "./values.ts";
 
 const MOST_BYTES = 65_536;
 
@@ -21,6 +21,7 @@ const editOf = (texts: ReadonlyArray<string>): EditContent => ({
   })),
   run: 0,
   countsIn: "",
+  ...editName,
 });
 
 const inOther = (texts: ReadonlyArray<string>): Buffer => {
@@ -30,7 +31,7 @@ const inOther = (texts: ReadonlyArray<string>): Buffer => {
     setField: { objectId: "o", field: { name: "n", value: { text } } },
   }));
 
-  return Buffer.from(type.encode({ changes }).finish());
+  return Buffer.from(type.encode({ changes, ...editName }).finish());
 };
 
 const isSame = (texts: ReadonlyArray<string>): boolean => {
@@ -122,7 +123,7 @@ const bytesOf = (sets: ReadonlyArray<SetText>): Buffer => {
     setField: { objectId, field: { name, value: { text } } },
   }));
 
-  return Buffer.from(type.encode({ changes }).finish());
+  return Buffer.from(type.encode({ changes, ...editName }).finish());
 };
 
 const written = (sets: ReadonlyArray<SetText>) =>
@@ -136,6 +137,7 @@ const written = (sets: ReadonlyArray<SetText>) =>
     })),
     run: 0,
     countsIn: "",
+    ...editName,
   });
 
 const filler = (length: number): SetText => ({

@@ -1,6 +1,7 @@
 import type { Proposal } from "@sanguine.build/core";
 import { type Edit, itemsInEdit, maxItems } from "@sanguine.build/proto/v1";
 
+import { idOf } from "./look.ts";
 import { limits, maxEntries, maxEntriesBytes, proposalBytes } from "./budget.ts";
 
 export type Waiting = { proposal: Proposal; bytes: number };
@@ -8,24 +9,57 @@ export type Waiting = { proposal: Proposal; bytes: number };
 const itemsOf = (edit: Edit): number =>
   edit.request?.kind.case === "undoRun" ? maxItems.entry : itemsInEdit(edit);
 
-/** Takes the edits of the next group out of the list, in order and at least one. */
-export function takeGroup<T extends Waiting>(waiting: Array<T>): Array<T> {
-  let [count, items, bytes] = [0, 0, 0];
+/**
+ * Takes the edits of the next group out of the list, in order. One that is not ready stays, and so do
+ * the later ones of its client. No edit stands twice in a group (E3).
+ */
+export function takeGroup<T extends Waiting>(
+  waiting: Array<T>,
+  isReady: (next: T) => boolean = () => true,
+): Array<T> {
+  const group: Array<T> = [];
+  const left: Array<T> = [];
+  const late = new Set<string>();
+  const ids = new Set<string>();
+  let [items, bytes] = [0, 0];
 
   for (const next of waiting) {
+    const { clientId } = next.proposal.edit;
+
+    if (late.has(clientId) || !isReady(next)) {
+      late.add(clientId);
+      left.push(next);
+      continue;
+    }
+
+    const id = idOf(next.proposal.edit);
+
     items += 1 + itemsOf(next.proposal.edit);
     bytes += next.bytes + proposalBytes;
 
-    const isFull = count === limits.proposals || items > limits.items || bytes > limits.bytes;
+    const isFull =
+      group.length === limits.proposals ||
+      items > limits.items ||
+      bytes > limits.bytes ||
+      ids.has(id);
 
-    if (count > 0 && isFull) {
+    if (group.length > 0 && isFull) {
       break;
     }
 
-    count += 1;
+    ids.add(id);
+    group.push(next);
   }
 
-  return waiting.splice(0, count);
+  const rest = waiting.splice(group.length + left.length);
+
+  waiting.length = 0;
+
+  for (const each of [...left, ...rest]) {
+    waiting.push(each);
+  }
+
+  return group;
 }
 
 /** Cuts a list of entries into pieces that fit in one message. */

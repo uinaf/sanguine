@@ -19,6 +19,7 @@ const subtract = (before: Work, after: Work): Counts => ({
   "bytes to the tabs": after.traffic.bytesToTabs - before.traffic.bytesToTabs,
   "writes to the devices": after.traffic.deviceWrites - before.traffic.deviceWrites,
   "disk syncs": after.syncs - before.syncs,
+  "database transactions": after.server.transactions - before.server.transactions,
   "database rows written": after.server.rows - before.server.rows,
   [coreCount]: after.server.allocations - before.server.allocations,
   "allocations in the tabs' cores": after.tabs.allocations - before.tabs.allocations,
@@ -31,6 +32,7 @@ const withoutRace = ({ takesSnapshots }: AnyWorkload, counts: Counts): Counts =>
 
 const ofClaims: Counts = {
   "disk syncs": restMs.counted / extendsEveryMs,
+  "database transactions": restMs.counted / extendsEveryMs,
   "database rows written": restMs.counted / extendsEveryMs,
 };
 
