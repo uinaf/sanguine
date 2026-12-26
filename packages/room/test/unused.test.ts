@@ -5,14 +5,15 @@ import { expect, test } from "vite-plus/test";
 import { create, edit, set } from "../../core/test/words.ts";
 import { patience, unusedMs } from "../src/budget.ts";
 import { becomes, hears, joined, newTab, openWorld, passesMs, type World } from "./harness.ts";
-import { finds, openWith } from "./with-snapshots.ts";
+import { filled, openWith } from "./with-snapshots.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 const stateIn = (here: World) => () => here.rooms.state("canvas");
 
-const fenceIn = ({ database }: World): unknown =>
-  database.prepare("SELECT fence FROM canvas").get()?.["fence"];
+/** The journal counts each claim, and each time that a canvas is given back. */
+const claimsIn = ({ database }: World): number =>
+  Number(database.prepare("SELECT fence FROM canvas").get()?.["fence"]);
 
 async function whoAsks({ journal }: World): Promise<string> {
   const asked = await journal.claim("canvas", "the next server", "next");
@@ -69,7 +70,7 @@ test("the minute begins again when somebody was there", async () => {
   expect(stateIn(here)(), "a minute after the first time").toBe("serving");
   await passesMs(here, 1);
   await becomes(stateIn(here), "closed");
-  expect(fenceIn(here), "one room for all of it").toBe(1);
+  expect(claimsIn(here), "one room for all of it, given back once").toBe(2);
 });
 
 test("a canvas with an edit that is not stored yet stays until it is", async () => {
@@ -90,9 +91,9 @@ test("a canvas with an edit that is not stored yet stays until it is", async () 
   await becomes(stateIn(here), "serving");
   await passesMs(here, unusedMs);
   await becomes(stateIn(here), "closed");
-  expect(await here.journal.read({ canvas: "canvas", history: "history", log: "" }, 0)).toMatchObject(
-    { entries: { length: 1 } },
-  );
+  expect(
+    await here.journal.read({ canvas: "canvas", history: "history", log: "" }, 0),
+  ).toMatchObject({ entries: { length: 1 } });
 });
 
 test("a canvas that everybody left while it opened does not stay", async () => {
@@ -180,14 +181,14 @@ test("who comes while the canvas is given back waits for that, and all get one n
     await setImmediate();
   }
 
-  expect(fenceIn(here), "nobody claims before the canvas is given back").toBe(1);
+  expect(claimsIn(here), "nobody claims before the canvas is given back").toBe(1);
   given.resolve(undefined);
 
   for (const tab of await comes) {
     expect(tab.connection()).toBe("open");
   }
 
-  expect(fenceIn(here)).toBe(2);
+  expect(claimsIn(here), "one next room").toBe(3);
 });
 
 test.each(["before", "after"] as const)(
@@ -217,7 +218,7 @@ test.each(["before", "after"] as const)(
 
     tabs[0].edit(move(2));
     await hears(tabs[1], "entry 2 is A2");
-    expect(fenceIn(here)).toBe(2);
+    expect(claimsIn(here), "one next room").toBe(3);
     expect(here.problems).toEqual([]);
   },
 );
@@ -255,11 +256,8 @@ test("a canvas stays while a snapshot of it is checked", async () => {
     },
   });
 
-  const ann = await joined(here, "A");
+  const ann = await filled(here);
 
-  ann.edit(card);
-  ann.edit(move(2));
-  await hears(ann, "A2 saved");
   await becomes(() => checks, 1);
   ann.leaves();
   await passesMs(here, 3 * unusedMs);

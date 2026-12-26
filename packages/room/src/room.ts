@@ -150,6 +150,8 @@ export interface Room {
   readonly state: () => RoomState;
   readonly join: (peer: Peer) => Seat;
   readonly reached: () => Reached;
+  /** Somebody used the room without a connection, so its time without use starts again. */
+  readonly isUsed: () => void;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
   readonly stepDown: () => void;
   /**
@@ -308,9 +310,7 @@ function releasedFrom(output: CoreOutputKind): Released {
 type Shared = {
   readonly traps: Traps;
   readonly place: Place;
-  /** Somebody who is not in the room yet waits for it. */
   readonly isAwaited: () => boolean;
-  /** Nobody has used the room for a while. It has nothing to do, and wants to be stopped. */
   readonly unused: () => void;
 };
 
@@ -1919,11 +1919,8 @@ function runRoom(start: Start): Room {
   return {
     state: () => state,
     ended,
-    reached: () => {
-      noteUse();
-
-      return reached();
-    },
+    reached,
+    isUsed: noteUse,
     stepDown: () => {
       void stepDown();
     },

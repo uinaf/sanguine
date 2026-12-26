@@ -201,7 +201,6 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
     }
   }
 
-  /** Who comes meanwhile waits, and gets the next room. */
   function endRoom(canvas: string, room: Room): Promise<void> {
     const known = ending.get(canvas);
 
@@ -287,6 +286,8 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
       const room = await roomOf(canvas);
 
       if (!closed.signal.aborted && !room.door.ended.aborted) {
+        room.isUsed();
+
         return room;
       }
     }
