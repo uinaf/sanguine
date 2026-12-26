@@ -153,7 +153,7 @@ function lieAbout(edit: Edit, { state, reason, isFromBefore }: Said): string | u
 
 export function watchPeople(stage: Stage, books: Books, devices: Devices): People {
   const { fail, saw } = stage;
-  const { edits, entries, canvases, editsOf, placeOf, donePlacesOf, who, floorOf } = books;
+  const { edits, entries, canvases, editsOf, placeOf, donePlacesOf, who, floorOf, within } = books;
   const { isUsed, saidOf } = devices;
   const pages = new Map<number, Page>();
 
@@ -737,8 +737,25 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       devices.of(tab).readUpTo = 0;
 
       for (const edit of editsOf(tab)) {
-        if (edit.state === "saved" && placeOf(edit) === undefined && !donePlacesOf(edit).length) {
+        const isEnded = edit.state === "waiting" || edit.state === "saved";
+
+        if (!isEnded) {
+          continue;
+        }
+
+        const was = within(page.history, () => placeOf(edit));
+
+        if (was === undefined || edit.task.request !== undefined) {
+          continue;
+        }
+
+        if (placeOf(edit) === undefined) {
           saw("a restore took a saved edit");
+          edit.state = "gone";
+        } else if (edit.state !== "saved") {
+          edit.state = "saved";
+          edit.said = { state: "saved", position: was };
+          edit.isKnownSaved = true;
         }
       }
     }
