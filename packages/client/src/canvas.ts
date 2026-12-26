@@ -17,6 +17,7 @@ export type Code =
   | "canvas_full"
   | "changed"
   | "held"
+  | "not_allowed"
   | "crashed"
   | "unavailable"
   | "too_many_unsaved"

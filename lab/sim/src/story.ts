@@ -20,6 +20,7 @@ import {
 } from "valibot";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
+import { damages } from "./snapshots.ts";
 
 const whole = pipe(number(), integer(), minValue(0), maxValue(2 ** 32));
 const place = pipe(number(), integer(), minValue(1), maxValue(9));
@@ -77,6 +78,11 @@ export const troubles = [
 
 /** What can happen when a server asks the journal if its claim still holds. */
 export const questionTroubles = ["question fails", "question unanswered"] as const;
+
+/** What a server meets while it takes, checks or removes a snapshot. */
+export const snapshotTroubles = ["snapshot step fails", "snapshot answer lost"] as const;
+
+export const snapshotMoments = ["before a snapshot step", "after a snapshot step"] as const;
 
 /** What can happen to the calls with which a server takes a canvas, keeps it and gives it back. */
 export const claimTroubles = [
@@ -153,7 +159,7 @@ const Step = variant("do", [
     do: literal("kill"),
     at: whole,
     server: place,
-    when: picklist(moments),
+    when: picklist([...moments, ...snapshotMoments]),
     down: whole,
     vanishes: boolean(),
     gently: optional(boolean(), false),
@@ -162,13 +168,25 @@ const Step = variant("do", [
     do: literal("journal"),
     at: whole,
     server: place,
-    how: picklist([...troubles, ...questionTroubles, ...claimTroubles]),
+    how: picklist([...troubles, ...questionTroubles, ...snapshotTroubles, ...claimTroubles]),
     times: place,
   }),
   object({ do: literal("still"), at: whole, server: place, lasts: whole }),
   object({ do: literal("route"), at: whole, tab: place, server: place }),
   object({ do: literal("visit"), at: whole, server: place, canvas: optional(place) }),
-  object({ do: literal("trap"), at: whole, server: place, how: picklist(["any", "group"]) }),
+  object({
+    do: literal("trap"),
+    at: whole,
+    server: place,
+    how: picklist(["any", "group", "snapshot"]),
+  }),
+  object({
+    do: literal("damage"),
+    at: whole,
+    canvas: optional(place),
+    which: picklist(["newest", "all"]),
+    how: picklist(damages),
+  }),
   object({
     do: literal("close"),
     at: whole,
@@ -281,7 +299,9 @@ export function senderOf(story: Pick<Story, "authors" | "agents">, tab: number):
   };
 }
 
-const whenKilled: Record<(typeof moments)[number], string> = {
+const whenKilled: Record<(typeof moments | typeof snapshotMoments)[number], string> = {
+  "before a snapshot step": " before its next step of a snapshot",
+  "after a snapshot step": " after its next step of a snapshot is stored, and before it hears that",
   now: "",
   "before the commit": " as it sends its next batch, which never arrives",
   "during the commit": " while its next batch is on its way, and the batch still lands",
@@ -329,7 +349,9 @@ export function inWords(step: Step): string {
     case "visit":
       return `a stranger knocks at server ${step.server}, so it opens ${step.canvas === undefined ? "the canvas" : `"${nameOfCanvas(step.canvas)}"`}`;
     case "trap":
-      return `the core of server ${step.server} stops on the next ${step.how === "any" ? "group" : "group of two or more edits"}`;
+      return `the core of server ${step.server} stops ${{ any: "on the next group", group: "on the next group of two or more edits", snapshot: "at the next part of a snapshot" }[step.how]}`;
+    case "damage":
+      return `${step.which === "all" ? "every checked snapshot" : "the newest checked snapshot"} of "${nameOfCanvas(step.canvas)}" loses a part: ${step.how}`;
     case "close":
       return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}${step.forGood ? ", in a new tab" : ""}`;
     case "old copy":

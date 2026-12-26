@@ -268,7 +268,7 @@
           "disk syncs": 10,
           "database transactions": 10,
           "database rows written": 19,
-          "allocations in the server's core": 227,
+          "allocations in the server's core": 231,
           "allocations in the tabs' cores": 1477
         }
       },
@@ -283,7 +283,7 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 615,
+          "allocations in the server's core": 636,
           "allocations in the tabs' cores": 6098
         }
       },
@@ -298,7 +298,7 @@
           "disk syncs": 13,
           "database transactions": 13,
           "database rows written": 85,
-          "allocations in the server's core": 2648,
+          "allocations in the server's core": 2682,
           "allocations in the tabs' cores": 80908
         }
       },
@@ -320,7 +320,7 @@
       "the whole workload": {
         "why": "each object has a place and a point with their writers, and the core looks at both",
         "counts": {
-          "peak KiB of the server's core": 8384,
+          "peak KiB of the server's core": 8512,
           "peak KiB of the largest tab's core": 12864
         }
       }
@@ -671,7 +671,7 @@
       "the whole workload": {
         "why": "each object has a place and a point with their writers, and the core looks at both",
         "counts": {
-          "peak KiB of the server's core": 5120,
+          "peak KiB of the server's core": 5184,
           "peak KiB of the largest tab's core": 8512
         }
       }
