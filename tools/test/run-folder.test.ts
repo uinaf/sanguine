@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmod,
@@ -67,7 +67,7 @@ test.each([
   const [folder = "", ...others] = await readdir(parent);
 
   expect(others, "one folder for all").toEqual([]);
-  expect(await readdir(join(parent, folder))).toHaveLength(3);
+  expect(await readdir(join(parent, folder))).toHaveLength(4);
 
   const ended = once(child, "exit");
 
@@ -113,7 +113,7 @@ test("two runs at the same time keep a folder each", async () => {
   await expect
     .poll(() => readdir(parent), { message: "only the folder of the first one goes" })
     .toEqual([theirs]);
-  expect(await readdir(join(parent, theirs))).toHaveLength(3);
+  expect(await readdir(join(parent, theirs))).toHaveLength(4);
 
   const secondEnded = once(second, "exit");
 
@@ -122,13 +122,36 @@ test("two runs at the same time keep a folder each", async () => {
   await expect.poll(() => readdir(parent)).toEqual([]);
 });
 
+test("a run that lives for longer than a day keeps its folder until it ends", async () => {
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  const long = await startRun("");
+  const [folder = ""] = await readdir(parent);
+
+  await utimes(join(parent, folder), old, old);
+
+  const short = await startRun("");
+  const shortEnded = once(short, "exit");
+
+  short.send("go on");
+  await shortEnded;
+  expect(await readdir(join(parent, folder))).toHaveLength(4);
+
+  const longEnded = once(long, "exit");
+
+  long.send("go on");
+  await longEnded;
+  await expect.poll(() => readdir(parent)).toEqual([]);
+});
+
 test("a run removes what an older one left a day ago, and nothing else", async () => {
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
   const others = ["notes", "sanguine-blood-store-abcdef", "sanguine-review"];
   const outside = join(parent, "notes");
+  const gone = spawnSync(process.execPath, ["--version"]);
 
   for (const name of ["run", "guard", "blood"].map((each) => `sanguine-${each}-abcdef`)) {
     await mkdir(join(parent, name, "inside"), { recursive: true });
+    await writeFile(join(parent, name, "owner.pid"), `${gone.pid}`);
     await utimes(join(parent, name), old, old);
   }
 

@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 const kind = "sanguine-run-";
 const ours = /^sanguine-(?:run|guard|blood)-[A-Za-z0-9]{6}$/u;
+const ownerFile = "owner.pid";
 const dayMs = 86_400_000;
 
 const cleanUp = `
@@ -24,12 +25,31 @@ function remove(folder: string): void {
   } catch {}
 }
 
+function isInUse(folder: string): boolean {
+  const file = join(folder, ownerFile);
+  const owner = existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+
+  if (!(owner > 0)) {
+    return false;
+  }
+
+  try {
+    return process.kill(owner, 0);
+  } catch {
+    return false;
+  }
+}
+
 function removeOld(parent: string): void {
   for (const name of readdirSync(parent).filter((each) => ours.test(each))) {
     const folder = join(parent, name);
     const found = lstatSync(folder, { throwIfNoEntry: false });
 
-    if (found?.isDirectory() === true && Date.now() - found.mtimeMs > dayMs) {
+    if (
+      found?.isDirectory() === true &&
+      Date.now() - found.mtimeMs > dayMs &&
+      !isInUse(folder)
+    ) {
       remove(folder);
     }
   }
@@ -49,6 +69,8 @@ export default function useRunFolder(): void {
   removeOld(parent);
 
   const folder = mkdtempSync(join(parent, kind));
+
+  writeFileSync(join(folder, ownerFile), `${process.pid}`);
 
   const cleaner = spawn("/bin/sh", ["-c", cleanUp, "sh", folder], {
     ...{ cwd: "/", detached: true },
