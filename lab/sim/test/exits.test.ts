@@ -220,6 +220,17 @@ test.each([
     says: "a page waits for knows for more than 5 seconds",
   },
   {
+    name: "a room never gives up a client id, after the server before it died in a long standstill",
+    code: 3,
+    args: [
+      ...["--break", join(plants, "the-room-waits-for-ever-for-a-client-id.patch"), "--replay"],
+      storyOf(
+        "a server is killed while it stands still, and in the next one a client id answers late",
+      ),
+    ],
+    says: "server 1.2: a page waits for knows for more than 5 seconds",
+  },
+  {
     name: "the product throws",
     code: 3,
     args: planted(join(plants, "the-room-throws.patch")),

@@ -137,7 +137,6 @@ export function newServer(number: number, setting: Setting): Server {
   let life = 0;
   let cutOffUntil = 0;
   let standstills = 0;
-  let stillUntil = -Infinity;
   let waiting: Waits | undefined;
   let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
@@ -458,7 +457,7 @@ export function newServer(number: number, setting: Setting): Server {
     const keptLogBytes = [0, 2000, keepsAll][Math.floor(3 * stage.luck("kept log"))] ?? keepsAll;
 
     const waits = watchWaits({
-      ...{ now: stage.now, saw: stage.saw, stillUntil: () => stillUntil },
+      ...{ now: stage.now, saw: stage.saw, stillUntil: () => me.still?.until ?? -Infinity },
       object: (canvas, error) => {
         judgeOf(canvas).reported(me.name, error);
       },
@@ -904,7 +903,6 @@ export function newServer(number: number, setting: Setting): Server {
           timersFirst: stage.luck("timers first") < 0.5,
         };
         standstills += 1;
-        stillUntil = Math.max(stillUntil, stage.now() + ms);
         stage.saw("a server stood still");
       }
     },

@@ -381,6 +381,29 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "a server is killed while it stands still, and in the next one a client id answers late",
+    rule: "E1, E5",
+    story: calm(1, 1, [
+      ...fill(1000, 2, 1),
+      { do: "still", at: 2000, server: 1, lasts: 20_000 },
+      killed(2100),
+      { do: "journal", at: 2200, server: 1, how: "client id answers late", times: 2 },
+      edit(2300, "Ann", 3, "create", 3),
+    ]),
+  },
+  {
+    name: "a server is killed while it stands still, and the next one stands still for less",
+    rule: "E1, E5",
+    story: calm(1, 1, [
+      ...fill(1000, 2, 1),
+      { do: "still", at: 2000, server: 1, lasts: 20_000 },
+      killed(2100),
+      { do: "journal", at: 2200, server: 1, how: "client id answers late", times: 2 },
+      edit(2300, "Ann", 3, "create", 3),
+      { do: "still", at: 8000, server: 1, lasts: 1500 },
+    ]),
+  },
+  {
     name: "a server that closes while it opens the canvas welcomes nobody",
     rule: "O2",
     story: calm(1, 1, [

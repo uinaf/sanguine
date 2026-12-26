@@ -229,6 +229,14 @@ test.each([
     "a canvas opens late because an answer is lost, and then a client id answers late",
     { "canvas not opened, the journal gave no answer": expect.any(Number), [`${toKnows}`]: 2 },
   ],
+  [
+    "a server is killed while it stands still, and in the next one a client id answers late",
+    { [`${toKnows}`]: 2, [lateAnswer]: 2 },
+  ],
+  [
+    "a server is killed while it stands still, and the next one stands still for less",
+    { [`${toKnows}`]: 2, "a server stood still": 2 },
+  ],
 ])("the story meets what its name says: %s", async (name, expected) => {
   const story = fixed.find((each) => each.name === name)?.story;
 
