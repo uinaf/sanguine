@@ -183,7 +183,17 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       const isOver = sayError(error).includes("before the canvas was restored");
 
       if (isOver && edit.task.countsIn !== people.welcomedIn(edit.tab)) {
-        edit.state = edit.said?.state ?? "gone";
+        if (edit.before === undefined) {
+          edit.state = "gone";
+        } else {
+          const { state, client, number, wasSent, wasLeft, said, isDenied, refusals } = edit.before;
+
+          Object.assign(edit, {
+            ...{ state, client, number, wasSent, wasLeft, said, isDenied },
+            refusals: new Set(refusals),
+            before: undefined,
+          });
+        }
       } else if (isHeldBack) {
         saw("undo turned away at the click");
       } else if (!early.has(id) && !isPlanted(error)) {
