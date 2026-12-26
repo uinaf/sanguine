@@ -42,7 +42,8 @@ export type Copy = {
   readonly follow: (historyId: string, goal: number) => Promise<void>;
   /** Begins again at the first entry. It needs `openCore` before it takes any. */
   readonly restart: (historyId: string) => void;
-  readonly name: (historyId: string) => void;
+  /** A copy that has to open a core for this history first gives a promise. */
+  readonly name: (historyId: string) => Promise<void> | undefined;
   /** Hands over each entry before it reads the next one: the runs are then as that entry left them. */
   readonly load: (entries: Entries, each: (kind: KnownKind, position: number) => void) => void;
   readonly preview: (by: Sender, edits: ReadonlyArray<Edit>) => void;
@@ -50,9 +51,10 @@ export type Copy = {
   readonly changeOver: () => void;
   /** Takes over what changed in the shown core. */
   readonly refresh: () => void;
+  readonly close: () => void;
 };
 
-type Options = {
+export type CopyOptions = {
   readonly core: Core;
   readonly openCore: () => Promise<Core>;
   readonly historyId: string;
@@ -63,7 +65,45 @@ export class Broken extends Error {
   override readonly name = "Broken";
 }
 
-export function newCopy({ core: first, openCore, historyId: its, failed }: Options): Copy {
+export function loadInto(core: Core, { after, entries }: Entries): void {
+  const output = ask(core, { case: "load", value: { after, entries } });
+
+  if (output.case !== "done") {
+    throw new Broken(`the core does not take the entries after ${after}`);
+  }
+}
+
+export function readEntries(
+  { after, entries }: Entries,
+  runs: Runs,
+  each: (kind: KnownKind, position: number) => void,
+): void {
+  for (const [index, bytes] of entries.entries()) {
+    const entry = decodeEntry(bytes);
+    const position = after + index + 1;
+
+    if (!entry.ok || entry.value.kind.case === "unknown") {
+      throw new Broken(`the core took entry ${position}, and this tab cannot read it`);
+    }
+
+    runs.read(entry.value, position);
+    each(entry.value.kind, position);
+  }
+}
+
+export function previewIn(core: Core, by: Sender, edits: ReadonlyArray<Edit>): void {
+  const proposals = edits
+    .toSorted((one, other) => one.number - other.number)
+    .map((edit) => ({ sender: by, oldestOpenEdit: 1, edit }));
+
+  const output = ask(core, { case: "preview", value: { proposals } });
+
+  if (output.case !== "done" && output.case !== "known") {
+    throw new Broken(`the core does not show the open edits: ${output.case}`);
+  }
+}
+
+export function newCopy({ core: first, openCore, historyId: its, failed }: CopyOptions): Copy {
   const objects = newObjects();
   let confirmed: Confirmed = { historyId: "", position: 0 };
   let shown: Filled = { core: first, position: 0, runs: newRuns(), historyId: its };
@@ -105,6 +145,8 @@ export function newCopy({ core: first, openCore, historyId: its, failed }: Optio
     },
     name(historyId) {
       newest().historyId = historyId;
+
+      return undefined;
     },
     load({ after, entries }, each) {
       const copy = newest();
@@ -117,36 +159,12 @@ export function newCopy({ core: first, openCore, historyId: its, failed }: Optio
         throw new Broken("there is no core to take the entries");
       }
 
-      const output = ask(copy.core, { case: "load", value: { after, entries } });
-
-      if (output.case !== "done") {
-        throw new Broken(`the core does not take the entries after ${after}`);
-      }
-
-      for (const [index, bytes] of entries.entries()) {
-        const entry = decodeEntry(bytes);
-        const position = after + index + 1;
-
-        if (!entry.ok || entry.value.kind.case === "unknown") {
-          throw new Broken(`the core took entry ${position}, and this tab cannot read it`);
-        }
-
-        copy.runs.read(entry.value, position);
-        each(entry.value.kind, position);
-      }
-
+      loadInto(copy.core, { after, entries });
+      readEntries({ after, entries }, copy.runs, each);
       copy.position += entries.length;
     },
     preview(by, edits) {
-      const proposals = edits
-        .toSorted((one, other) => one.number - other.number)
-        .map((edit) => ({ sender: by, oldestOpenEdit: 1, edit }));
-
-      const output = ask(shown.core, { case: "preview", value: { proposals } });
-
-      if (output.case !== "done" && output.case !== "known") {
-        throw new Broken(`the core does not show the open edits: ${output.case}`);
-      }
+      previewIn(shown.core, by, edits);
     },
     changeOver() {
       if (next?.core !== undefined && next.position >= next.goal) {
@@ -158,5 +176,6 @@ export function newCopy({ core: first, openCore, historyId: its, failed }: Optio
       objects.follow(shown.core);
       confirmed = { historyId: shown.historyId, position: shown.position };
     },
+    close: () => {},
   };
 }

@@ -12,18 +12,22 @@ import type { WrittenObject } from "./client.ts";
 
 export type Nodes<C extends AnyCanvas> = Pick<OpenCanvas<C>, "get" | "list" | "leftOut"> & {
   readonly find: (id: string) => AnyNodeOf<C> | undefined;
+  readonly read: (object: WrittenObject) => AnyNodeOf<C> | undefined;
   /** Reads these objects again. All answers change together, and only here. */
   readonly follow: (objects: ReadonlyMap<string, WrittenObject>, ids: Iterable<string>) => void;
 };
 
-type Listed = { readonly type: string; readonly nodes: ReadonlyArray<{ readonly type: string }> };
+export type Listed = {
+  readonly type: string;
+  readonly nodes: ReadonlyArray<{ readonly type: string }>;
+};
 
-const isOf = <N extends AnyNode, Node extends { readonly type: string }>(
+export const isOf = <N extends AnyNode, Node extends { readonly type: string }>(
   type: N,
   node: Node,
 ): node is Node & NodeOf<N> => node.type === type.name;
 
-const isListOf = <N extends AnyNode>(
+export const isListOf = <N extends AnyNode>(
   type: N,
   list: Listed,
 ): list is { readonly type: string; readonly nodes: ReadonlyArray<NodeOf<N>> } =>
@@ -38,9 +42,30 @@ const areSame = (one: object, other: object): boolean => {
   );
 };
 
-export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
+/** Several agents get the same nodes when these are shared, so nobody can write into one. */
+export function newNodes<C extends AnyCanvas>(canvas: C, { areShared = false } = {}): Nodes<C> {
   const seen = new Map<string, { object: WrittenObject; node: AnyNodeOf<C> | undefined }>();
   const lists = new Map<string, Listed>();
+  const nodeOf = new WeakMap<WrittenObject, { readonly node: AnyNodeOf<C> | undefined }>();
+
+  function read(object: WrittenObject): AnyNodeOf<C> | undefined {
+    if (!areShared) {
+      return readNode(canvas, object);
+    }
+
+    const known = nodeOf.get(object);
+
+    if (known !== undefined) {
+      return known.node;
+    }
+
+    const node = readNode(canvas, object);
+
+    Object.freeze(node);
+    nodeOf.set(object, { node });
+
+    return node;
+  }
 
   function listAll<N extends NodesIn<C>>(type: N): ReadonlyArray<NodeOf<N>> {
     const known = lists.get(type.name);
@@ -53,7 +78,7 @@ export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
       node !== undefined && isOf(type, node) ? [node] : [],
     );
 
-    lists.set(type.name, { type: type.name, nodes });
+    lists.set(type.name, { type: type.name, nodes: areShared ? Object.freeze(nodes) : nodes });
 
     return nodes;
   }
@@ -71,6 +96,7 @@ export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
           node === undefined && (type === undefined || object.type === type.name),
       ).length,
     find: (id) => seen.get(id)?.node,
+    read,
     follow: (objects, ids) => {
       for (const id of ids) {
         const before = seen.get(id);
@@ -80,14 +106,18 @@ export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
           continue;
         }
 
-        const read = object === undefined ? undefined : readNode(canvas, object);
+        const fresh = object === undefined ? undefined : read(object);
         const old = before?.node;
-        const node = old !== undefined && read !== undefined && areSame(old, read) ? old : read;
+        const node = old !== undefined && fresh !== undefined && areSame(old, fresh) ? old : fresh;
 
         if (object === undefined) {
           seen.delete(id);
         } else {
           seen.set(id, { object, node });
+
+          if (areShared) {
+            nodeOf.set(object, { node });
+          }
         }
 
         for (const changed of [old, node]) {
