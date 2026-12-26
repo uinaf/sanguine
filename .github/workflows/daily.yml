@@ -106,7 +106,9 @@ jobs:
             if [ "$from" = "$to" ]; then
               echo "Nothing to compare: no commit after $from" | tee -a "$GITHUB_STEP_SUMMARY"
             else
-              node lab/bench/time/main.ts "$from" "$to" | tee -a "$GITHUB_STEP_SUMMARY" || worst=$?
+              code=0
+              node lab/bench/time/main.ts "$from" "$to" | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
+              worst=$((code > worst ? code : worst))
             fi
           done
           exit "$worst"
