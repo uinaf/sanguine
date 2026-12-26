@@ -514,6 +514,11 @@ function goesBackToARefusal(now: Court): void {
   now.gives();
 }
 
+const rowOf = (position: number, act: Act) => ({
+  ...editName,
+  ...{ position, digest: digestOf(changesOf(act, 1, position)) },
+});
+
 const batch = (fence: number) => ({
   ...{ canvas: "canvas", log: "", history: "history", fence, expectedHead: 0, batchId: "batch" },
   entries: [new Uint8Array([1])],
@@ -607,7 +612,39 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.asks(1, "create");
     now.sends(1);
     now.log.push(entryOf(1, "create"));
+    now.judge.reached({ ...batch(1), edits: [rowOf(1, "create")] }, 0, { tag: "stored", head: 1 });
+  },
+  "one id for two entries": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.asks(2, "move");
+    now.sends(2);
+    now.log.push(entryOf(1, "create"));
+    now.log.push(entryOf(2, "move", { before: card("card 1", "edit 1") }));
+
+    now.judge.reached({ ...batch(1), edits: [rowOf(1, "create"), rowOf(2, "move")] }, 0, {
+      ...{ tag: "stored", head: 2 },
+    });
+  },
+  "stored without its id": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.log.push(entryOf(1, "create"));
     now.judge.reached(batch(1), 0, { tag: "stored", head: 1 });
+  },
+  "tried to store it again": (now) => {
+    now.judge.reached(batch(1), 0, { tag: "known", edits: [] });
+  },
+  "says that it is not in the log": (now) => {
+    savesOne(now);
+
+    now.hears({
+      case: "found",
+      value: {
+        ...{ editNumber: 1, random: editName.random },
+        outcome: { case: "notInLog", value: { upTo: 1 } },
+      },
+    });
   },
   "turned the newest server away": (now) => {
     now.judge.reached(batch(1), 0, { tag: "fenced", fence: 2 });

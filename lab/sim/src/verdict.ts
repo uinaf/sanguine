@@ -1,5 +1,18 @@
 const findings = {
   "stored twice": ["no-edit-twice", "every edit is stored at most once"],
+  "one id for two entries": ["no-edit-twice", "no two entries have the same edit id (E3)"],
+  "stored without its id": [
+    "no-edit-twice",
+    "the log keeps the id, the position and the digest of each edit with its entry",
+  ],
+  "tried to store it again": [
+    "no-edit-twice",
+    "a server knows from its look that the log has an edit, and never sends it again",
+  ],
+  "says that it is not in the log": [
+    "no-edit-twice",
+    "a server says so only when the log has no such edit up to that position",
+  ],
   "saved but not stored": ["saved-stays-saved", "an edit that is saved is in the log"],
   "left before it was stored": ["saved-stays-saved", "a server sends only what the log holds"],
   "saved for another edit": ["saved-stays-saved", '"saved" is about the edit in the log'],
