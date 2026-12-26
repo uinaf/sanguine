@@ -1,0 +1,24 @@
+Break: A canvas that waits for a snapshot does not tell the page why its changes wait
+Promise: a-page-says-why-it-waits
+Rule: P11
+Test: packages/room/test/length.test.ts > a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 76f6fc68c..8e7d78f09 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -632,13 +632,13 @@ function runRoom(start: Start): Room {
+         if (!isAway) {
+           newest.set(from, Math.max(newest.get(from) ?? 0, proposal.edit.number));
+         }
+       }
+ 
+       for (const [{ reader }, number] of newest) {
+-        reader?.later(number, LaterReason.needsSnapshot);
++        reader?.later(number, LaterReason.quiet);
+       }
+ 
+       keeper?.goOn();
+       await clock.sleep(rate.tellMs, over);
+     }
+ 

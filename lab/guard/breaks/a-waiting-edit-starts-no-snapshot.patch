@@ -1,0 +1,23 @@
+Break: At the limit nothing starts the snapshot for which the edits wait
+Promise: a-canvas-never-outgrows-its-start
+Rule: P11
+Test: packages/room/test/length.test.ts > while no snapshot succeeds, the room tries again each minute, and no edit is stored
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 76f6fc68c..9e3cc8158 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -635,13 +635,12 @@ function runRoom(start: Start): Room {
+       }
+ 
+       for (const [{ reader }, number] of newest) {
+         reader?.later(number, LaterReason.needsSnapshot);
+       }
+ 
+-      keeper?.goOn();
+       await clock.sleep(rate.tellMs, over);
+     }
+ 
+     if (!over.aborted) {
+       tooLong = undefined;
+     }
