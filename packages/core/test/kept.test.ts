@@ -23,7 +23,7 @@ import {
 } from "./words.ts";
 
 const folder = new URL("kept/", import.meta.url);
-const names = (await readdir(folder)).toSorted();
+const names = (await readdir(folder)).filter((name) => name.endsWith(".json")).toSorted();
 
 const Kept = object({
   entries: array(string()),
@@ -83,7 +83,7 @@ const canvas = [
   ],
 ];
 
-test.each(names)("a canvas that was saved as %s opens and can be edited", async (name) => {
+async function checkKept(name: string): Promise<void> {
   const { entries, snapshots } = await readKept(name);
 
   const starts = [{ after: 0, parts: [] }, ...snapshots];
@@ -110,7 +110,9 @@ test.each(names)("a canvas that was saved as %s opens and can be edited", async 
     expect(brief(core, stored(next))).toBe(`A4 saved at ${next}`);
     expect(brief(core, decide(edit("B2/d", "bob", [create("again")])))).toBe("B2 saved at 4");
   }
-});
+}
+
+test.each(names)("a canvas that was saved as %s opens and can be edited", checkKept);
 
 const inHex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
@@ -143,6 +145,7 @@ test("a canvas is kept in the formats of today, and its bytes are still the same
 
   if (!names.includes(name) && process.env["SANGUINE_KEEP"] === "1") {
     await writeFile(new URL(name, folder), text, { flag: "wx" });
+    await checkKept(name);
 
     return;
   }
