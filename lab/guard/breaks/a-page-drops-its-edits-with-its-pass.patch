@@ -1,0 +1,16 @@
+Break: A page gives up its open edits when its pass has ended
+Promise: every-edit-ends
+Rule: S11
+Test: packages/client/test/signed.test.ts > no edit is lost or refused because a pass ended
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1311,6 +1311,7 @@ export async function openClient(
+   function learnWhy({ grant }: Connection, reason: ReconnectReason): void {
+     if (reason === ReconnectReason.passNeeded && grant !== undefined) {
+       passes?.refused(grant);
++      endAll();
+     }
+ 
+     isFull = reason === ReconnectReason.full;

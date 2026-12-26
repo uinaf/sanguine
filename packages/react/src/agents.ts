@@ -50,8 +50,12 @@ async function readList(): Promise<List | null> {
 
 type Why = ReturnType<Opened["saveState"]>["why"];
 
-const isConnected = (why: Why): boolean =>
-  why !== "offline" && why !== "loading" && why !== "page_too_old" && why !== "too_many_people";
+const away: ReadonlySet<Why> = new Set([
+  ...(["offline", "loading", "page_too_old", "too_many_people"] as const),
+  ...(["no_pass", "no_access"] as const),
+]);
+
+const isConnected = (why: Why): boolean => !away.has(why);
 
 function newKnown(open: Opened): Known {
   const listeners = new Set<() => void>();
@@ -166,6 +170,14 @@ function newKnown(open: Opened): Known {
 
       if (why === "too_many_people") {
         return `Too many people are on this canvas, so ${name} cannot start yet.`;
+      }
+
+      if (why === "no_access") {
+        return `You have no access to this canvas, so ${name} cannot start.`;
+      }
+
+      if (why === "no_pass") {
+        return `This page cannot check who you are right now, so ${name} cannot start yet.`;
       }
 
       if (!isConnected(why)) {

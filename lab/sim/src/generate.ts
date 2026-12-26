@@ -7,6 +7,8 @@ import {
   moments,
   pageMoments,
   questionTroubles,
+  snapshotMoments,
+  snapshotTroubles,
   stalls,
   type runActs,
   type Step,
@@ -15,10 +17,11 @@ import {
   tampers,
   troubles,
 } from "./story.ts";
+import { damages } from "./snapshots.ts";
 
 type Fault = Exclude<
   Step["do"],
-  "edit" | "run" | "old copy" | "decide" | "still" | "hold" | "stall"
+  "damage" | "edit" | "run" | "old copy" | "decide" | "still" | "hold" | "stall"
 >;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
@@ -191,6 +194,56 @@ function newQuestionFaults(seed: number, lengthMs: number, servers: number): Arr
   ];
 }
 
+function newSnapshotFaults(
+  seed: number,
+  lengthMs: number,
+  servers: number,
+  isTwo: boolean,
+): Array<Step> {
+  const luck = (name: string) => luckOf(seed, `snapshot ${name}`);
+
+  if (luck("faults") >= 0.4) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luck(name) * most);
+  const at = upTo(lengthMs, "at");
+  const server = 1 + upTo(servers, "server");
+  const how = damages[upTo(damages.length, "damage")] ?? "changed";
+  const canvas = isTwo ? 1 + upTo(2, "canvas") : 1;
+
+  const late = Math.floor(lengthMs * (0.5 + luck("late") / 2));
+
+  const kill: Step = {
+    ...{ do: "kill", at: late + 200, server, when: "now", vanishes: false, gently: false },
+    down: upTo(1000, "down"),
+  };
+
+  switch (upTo(6, "kind")) {
+    case 0:
+      return [{ do: "damage", at: late, canvas, which: "newest", how }, kill];
+    case 1:
+      return [{ do: "damage", at: late, canvas, which: "all", how }, kill];
+    case 2:
+      return [{ do: "trap", at, server, how: "snapshot" }];
+    case 3:
+      return [
+        {
+          ...{ do: "journal", at, server, times: 1 + upTo(2, "times") },
+          how: snapshotTroubles[upTo(snapshotTroubles.length, "how")] ?? "snapshot answer lost",
+        },
+      ];
+    default:
+      return [
+        {
+          ...{ do: "kill", at, server, down: upTo(3000, "down"), vanishes: luck("vanishes") < 0.3 },
+          ...{ gently: luck("gently") < 0.35 },
+          when: snapshotMoments[upTo(snapshotMoments.length, "when")] ?? "before a snapshot step",
+        },
+      ];
+  }
+}
+
 function newClaimFaults(
   seed: number,
   { lengthMs, tabs, servers }: { lengthMs: number; tabs: number; servers: number },
@@ -254,6 +307,7 @@ type Agent = {
   readonly agents: Array<number>;
   readonly steps: Array<Step>;
   readonly onlyMoves: boolean;
+  readonly worksUntil: number;
 };
 
 function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): Agent | undefined {
@@ -325,6 +379,7 @@ function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): A
   }
 
   return {
+    worksUntil: over,
     onlyMoves: luckOf(seed, "agent only moves") < 0.7,
     agents: Array.from({ length: tabs }, (_, index) =>
       index + 1 === owner ? 1 + (owner % Math.max(tabs, 2)) : 0,
@@ -333,12 +388,16 @@ function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): A
   };
 }
 
-type Shared = Omit<Around, "authors"> & {
+type Shared = Pick<Around, "tabs" | "firstId"> & {
+  readonly worksUntil: number;
   readonly homes: ReadonlyArray<number> | undefined;
   readonly isAgent: (tab: number) => boolean;
 };
 
-function newHolds(seed: number, { tabs, homes, lengthMs, firstId, isAgent }: Shared): Array<Step> {
+function newHolds(
+  seed: number,
+  { tabs, homes, worksUntil, firstId, isAgent }: Shared,
+): Array<Step> {
   const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `hold ${name}`) * most);
   const all = Array.from({ length: tabs }, (_, index) => index + 1);
   const agents = all.filter(isAgent);
@@ -356,7 +415,7 @@ function newHolds(seed: number, { tabs, homes, lengthMs, firstId, isAgent }: Sha
   let id = firstId;
 
   return Array.from({ length: 1 + upTo(3, "count") }, (_, index) => index).flatMap((nth) => {
-    const at = 300 + upTo(lengthMs, `at ${nth}`);
+    const at = 500 + upTo(worksUntil, `at ${nth}`);
 
     const lasts =
       1000 + upTo(luckOf(seed, `hold long ${nth}`) < 0.5 ? 4000 : 19_000, `lasts ${nth}`);
@@ -393,7 +452,9 @@ function newHolds(seed: number, { tabs, homes, lengthMs, firstId, isAgent }: Sha
       cards: luckOf(seed, `hold two ${nth}`) < 0.3 ? [card, other] : [card],
     };
 
-    return [hold, ...wishes, ...(luckOf(seed, `hold stalled ${nth}`) < 0.5 ? [stall] : [])];
+    const create: Step = { do: "edit", at: at - 200, tab, act: "create", card, id: id++ };
+
+    return [create, hold, ...wishes, ...(luckOf(seed, `hold stalled ${nth}`) < 0.5 ? [stall] : [])];
   });
 }
 
@@ -542,7 +603,7 @@ export function newStory(seed: number, servers: number): Story {
   });
 
   const holds = newHolds(seed, {
-    ...{ tabs, homes, lengthMs },
+    ...{ tabs, homes, worksUntil: agent?.worksUntil ?? 0 },
     firstId: editCount + steps.length + 1 + (agent?.steps.length ?? 0),
     isAgent: (tab) => (agent?.agents[(authors?.[tab - 1] ?? tab) - 1] ?? 0) > 0,
   });
@@ -561,6 +622,7 @@ export function newStory(seed: number, servers: number): Story {
       ...edits.map(spoil),
       ...decided,
       ...newQuestionFaults(seed, lengthMs, servers),
+      ...newSnapshotFaults(seed, lengthMs, servers, homes !== undefined),
       ...claimFaults,
       ...(agent?.steps ?? []),
       ...holds,
