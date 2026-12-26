@@ -48,17 +48,14 @@ type Part<C extends AnyCanvas> = {
   readonly runs: Runs;
   historyId: string;
   base: Base<C> | undefined;
-  hasNews: boolean;
 };
 
 type View<C extends AnyCanvas> = {
   readonly base: Base<C> | undefined;
   readonly before: Layer;
-  isBlank: boolean;
 };
 
-const isStopped = (error: unknown): boolean =>
-  Error.isError(error) && (error.name === "CoreTrapped" || error.name === "CoreTooLarge");
+const isStopped = ({ name }: Error): boolean => name === "CoreTrapped" || name === "CoreTooLarge";
 
 const isUnchanged = (one: WrittenObject | undefined, other: WrittenObject | undefined): boolean =>
   one === other || (one !== undefined && other !== undefined && isEqual(one, other));
@@ -80,7 +77,7 @@ function openBase<C extends AnyCanvas>(
   let fault: CoreTrapped | undefined;
   let { like } = around;
 
-  function guarded<T>(work: () => T, isRefusal: (error: unknown) => boolean = () => false): T {
+  function guarded<T>(work: () => T, isRefusal: (error: Error) => boolean = () => false): T {
     if (fault !== undefined) {
       throw fault;
     }
@@ -88,7 +85,7 @@ function openBase<C extends AnyCanvas>(
     try {
       return work();
     } catch (error) {
-      if (isRefusal(error)) {
+      if (Error.isError(error) && isRefusal(error)) {
         throw error;
       }
 
@@ -158,7 +155,7 @@ function openBase<C extends AnyCanvas>(
         () => {
           loadInto(core, entries);
         },
-        (error) => Error.isError(error) && error.name === "Broken",
+        ({ name }) => name === "Broken",
       );
       loaded += entries.entries.length;
     },
@@ -239,11 +236,11 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
 type Join<C extends AnyCanvas> = (user: object, historyId: string, how: How) => Promise<Base<C>>;
 
 const newPart = <C extends AnyCanvas>(historyId: string): Part<C> => ({
-  ...{ position: 0, runs: newRuns(), historyId, base: undefined, hasNews: false },
+  ...{ position: 0, runs: newRuns(), historyId, base: undefined },
 });
 
 function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
-  let view: View<C> = { base: undefined, before: new Map(), isBlank: true };
+  let view: View<C> = { base: undefined, before: new Map() };
   let mine: Layer = new Map();
 
   function find(id: string): WrittenObject | undefined {
@@ -251,19 +248,17 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
       return mine.get(id);
     }
 
-    const { base, before, isBlank } = view;
+    const { base, before } = view;
 
-    return isBlank || before.has(id) ? before.get(id) : base?.objects.get(id);
+    return before.has(id) ? before.get(id) : base?.objects.get(id);
   }
 
   function* ids(): Generator<string, undefined> {
     const over = new Set([...mine.keys(), ...view.before.keys()]);
 
-    if (!view.isBlank) {
-      for (const id of view.base?.objects.keys() ?? []) {
-        if (!over.has(id)) {
-          yield id;
-        }
+    for (const id of view.base?.objects.keys() ?? []) {
+      if (!over.has(id)) {
+        yield id;
       }
     }
 
@@ -280,7 +275,7 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
     nodes: newLayers({
       find,
       ids,
-      over: () => (view.isBlank ? undefined : new Set([...mine.keys(), ...view.before.keys()])),
+      over: () => new Set([...mine.keys(), ...view.before.keys()]),
       nodes: () => view.base?.nodes,
     }),
     joinCopy({ openCore, historyId: its, failed }) {
@@ -324,68 +319,31 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
       }
 
       function look(): void {
-        const { base, hasNews } = shown;
-        const isOther = base !== view.base;
-
-        if (hasNews) {
-          base?.refresh();
-        }
-
+        const { base, historyId } = shown;
         const touched = new Set([...mine.keys(), ...proposed.keys()]);
 
-        if (isOther) {
-          [...ids()].forEach((id) => touched.add(id));
-        } else if (hasNews) {
-          [...view.before.keys()].forEach((id) => touched.add(id));
-        }
+        base?.refresh();
 
-        if (hasNews && (isOther || view.isBlank)) {
-          [...(base?.objects.keys() ?? [])].forEach((id) => touched.add(id));
+        if (base === view.base) {
+          [...view.before.keys()].forEach((id) => touched.add(id));
+        } else {
+          [...ids(), ...(base?.objects.keys() ?? [])].forEach((id) => touched.add(id));
         }
 
         const old = new Map([...touched].map((id) => [id, find(id)] as const));
 
-        if (isOther) {
-          view.base?.unread.delete(view.before);
-          view = { base, before: new Map(), isBlank: true };
-        }
-
-        if (hasNews) {
-          view.before.clear();
-          view.isBlank = false;
-          base?.unread.add(view.before);
-          shown.hasNews = false;
-          confirmed = { historyId: shown.historyId, position: base?.shown() ?? 0 };
-        }
-
-        const last = mine;
-
-        mine = new Map();
-
-        for (const [id, now] of proposed) {
-          if (!view.before.has(id)) {
-            const before = old.get(id);
-
-            mine.set(id, isUnchanged(before, now) ? before : now);
-          }
-        }
-
-        for (const [id, now] of last) {
-          if (view.before.has(id)) {
-            mine.set(id, now);
-          }
-        }
+        view.base?.unread.delete(view.before);
+        view = { base, before: new Map() };
+        base?.unread.add(view.before);
+        confirmed = { historyId, position: base?.shown() ?? 0 };
+        mine = new Map(proposed);
 
         for (const [id, before] of old) {
           const now = find(id);
 
-          if (before === now) {
-            continue;
-          }
-
-          if (isUnchanged(before, now)) {
+          if (before !== now && isUnchanged(before, now)) {
             mine.set(id, before);
-          } else if (!told.has(id)) {
+          } else if (before !== now && !told.has(id)) {
             told.set(id, before);
           }
         }
@@ -421,7 +379,12 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
           tidy();
         },
         restart(historyId) {
-          next = { ...newPart<C>(historyId), goal: next?.goal ?? shown.position };
+          const seen = confirmed.historyId === historyId ? confirmed.position : 0;
+
+          next = {
+            ...newPart<C>(historyId),
+            goal: Math.max(next?.goal ?? shown.position, seen),
+          };
           tidy();
         },
         name(historyId) {
@@ -451,7 +414,6 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
 
           readEntries({ after, entries }, part.runs, each);
           part.position += entries.length;
-          part.hasNews = true;
         },
         preview(by, edits) {
           const { base } = shown;
@@ -484,6 +446,8 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
         refresh: look,
         close() {
           view.base?.unread.delete(view.before);
+          view = { base: undefined, before: new Map() };
+          mine = new Map();
           held.forEach((base) => base.leave(user));
           held.clear();
         },
@@ -537,7 +501,7 @@ function newReader(
 type Looks<C extends AnyCanvas> = {
   readonly find: (id: string) => WrittenObject | undefined;
   readonly ids: () => Iterable<string>;
-  readonly over: () => ReadonlySet<string> | undefined;
+  readonly over: () => ReadonlySet<string>;
   readonly nodes: () => Nodes<C> | undefined;
 };
 
@@ -560,7 +524,7 @@ function newLayers<C extends AnyCanvas>({ find, ids, over, nodes }: Looks<C>): N
     }
 
     const others = over();
-    const base = others === undefined ? [] : (nodes()?.list(type) ?? []);
+    const base = nodes()?.list(type) ?? [];
     const places = new Set(others);
 
     const inPlace = base.flatMap((node) => {

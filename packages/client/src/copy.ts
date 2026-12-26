@@ -51,6 +51,7 @@ export type Copy = {
   readonly changeOver: () => void;
   /** Takes over what changed in the shown core. */
   readonly refresh: () => void;
+  /** Afterwards a shared copy shows nothing any more. */
   readonly close: () => void;
 };
 
