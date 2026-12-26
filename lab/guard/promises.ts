@@ -1,36 +1,43 @@
 /** In the order of the page, which is that of somebody who thinks about using us. */
-export const groups = {
-  work: {
+export const groups = [
+  {
+    id: "work",
     title: "Your work is safe",
     about:
       "When the page says that your work is saved, it stays saved, also when a server stops or a connection breaks.",
   },
-  agents: {
+  {
+    id: "agents",
     title: "People stay in charge of agents",
     about:
       "An agent works only when somebody asks it. It never takes a card out of your hand, and you can always stop it.",
   },
-  truth: {
+  {
+    id: "truth",
     title: "What you see is true",
     about: "Everybody looks at the same canvas. When a page cannot know something, it says so.",
   },
-  access: {
+  {
+    id: "access",
     title: "Only the right people get in",
     about: "Nobody acts as somebody else, and nobody opens a canvas without permission.",
   },
-  others: {
+  {
+    id: "others",
     title: "One person cannot slow down the others",
     about: "A slow connection, a flood of edits or a long history costs everybody else little.",
   },
-  builders: {
+  {
+    id: "builders",
     title: "For those who build on it and run it",
     about: "What an app can expect of our packages, and what an operator can.",
+    isFolded: true,
   },
-} as const;
+] as const;
 
 export type Promised = {
   id: string;
-  group: keyof typeof groups;
+  group: (typeof groups)[number]["id"];
   promise: string;
   /** Code outside of what we ship that a break of this promise may change. */
   alsoIn?: Array<string>;
