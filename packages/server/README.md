@@ -83,6 +83,7 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 - **If an edit says "Not known", read the canvas before doing anything else.** The edit may have been saved. Do not send it again.
 - **Each new node has a name (`as`).** The same name in one run makes no second node.
 - **Each HTTP row looks like this:** `["n1","task",{"title":"Paint","week":1},"n1.…"]`. The first value is for `read.nodes` and `read.after`. The second names the type. The third gives the fields, including position and size when you ask for `place: true`.
+- **Read with `place: true` before moving, resizing or removing a node.** Removing it deletes its position and size too. If you read only the fields afterward, the new reference lets you edit only those fields.
 - **Use the last value (`ref`) for `update` or `remove`.** Copy it in full. Each row replaces that node's previous reference, even when the values are identical. A stale reference refuses the whole call. Read again and decide again. After a save or an uncertain outcome, read each affected node before editing it again.
 - **If someone holds a node,** the tool waits 10 seconds and checks the whole call again before trying once more. Other runs can keep working.
 - **A `changed` refusal can show new rows.** Each has the same type and fields as its last read and a fresh reference. Decide again with those values. Read any missing rows separately.
