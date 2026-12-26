@@ -73,7 +73,7 @@ function newProcess() {
     };
   };
 
-  async function join(name: string, all: ReadonlyArray<Uint8Array> = [card]) {
+  async function join(name: string, all: ReadonlyArray<Uint8Array> = [card], history = "history") {
     const { tab, ...wires } = newWires(newDevice(), openCore);
     const client = await openClient({ ...tab, joinCopy: seat().joinCopy }, () => {});
 
@@ -101,7 +101,7 @@ function newProcess() {
 
     const agent = { ...wires, wires, client, shows, greet };
 
-    return { ...agent, server: await greet(0) };
+    return { ...agent, server: await greet(0, all, history) };
   }
 
   return { process, join, seat, openCore };
@@ -352,42 +352,79 @@ test("when no core opens, everybody tries again", async () => {
 });
 
 test("an agent that leaves while its core still opens leaves no copy behind", async () => {
-  const { process, join, seat, openCore } = newProcess();
+  const { process, join } = newProcess();
   const opens = Promise.withResolvers<void>();
+  const a = await join("A");
 
+  a.server.cut();
+  await passes(a, patience.longestPauseMs);
   process.opens = opens.promise;
-
-  const { tab, line } = newWires(newDevice(), openCore);
-  const client = await openClient({ ...tab, joinCopy: seat().joinCopy }, () => {});
-
-  (await line(0)).tell(welcome(1, "A", "history", "A"));
+  (await a.wires.line(1)).tell(welcome(1, "A", "restored", "A"));
   await settle();
 
-  const closed = client.close();
+  const closed = a.client.close();
 
   await settle();
   opens.resolve();
   await closed;
-  await join("B");
-  expect(process.cores, "nobody else has the core of A").toBe(2);
+  await join("B", [card], "restored");
+  expect(process.cores, "nobody else has the second core of A").toBe(3);
 });
 
 test("a copy that is closed before its core is there takes none", async () => {
   const { process, join, seat, openCore } = newProcess();
-  const opens = Promise.withResolvers<void>();
-
-  process.opens = opens.promise;
-
-  const copy = seat().joinCopy({ openCore, historyId: "", failed: () => {} });
+  const copy = await seat().joinCopy({ openCore, historyId: "", failed: () => {} });
   const named = copy.name("history");
 
   copy.close();
-  opens.resolve();
   await named;
+  await join("B");
+  expect(process.cores, "nobody else has the core of the closed copy").toBe(2);
   copy.refresh();
   expect([...copy.objects.keys()]).toEqual([]);
-  await join("B");
+});
+
+test("agents that start together open one core, and it goes when none of them stays", async () => {
+  const { process, join, seat, openCore } = newProcess();
+  const options = { openCore, historyId: "", failed: () => {} };
+  const copies = await Promise.all([seat().joinCopy(options), seat().joinCopy(options)]);
+
+  expect(process.cores).toBe(1);
+  copies.forEach((copy) => copy.close());
+  await join("A");
   expect(process.cores).toBe(2);
+});
+
+const oldCore = async (): Promise<Core> => ({ ...(await newCore()), version: "0.0.1" });
+
+test("an agent whose core does not open or has another version fails at once, and connects to nobody", async () => {
+  const copies = openCopies(Plan);
+
+  const open = async (openCore: () => Promise<Core>) => {
+    const { tab, lines } = newWires(newDevice(), openCore);
+    const opening = openOn(Plan, "plan-1", { ...tab, copies });
+
+    opening.then(
+      (canvas) => onTestFinished(() => canvas[Symbol.asyncDispose]()),
+      () => {},
+    );
+    await expect(opening).rejects.toThrow();
+    expect(lines).toEqual([]);
+
+    return opening.catch(String);
+  };
+
+  expect(await open(oldCore)).toContain(
+    "Install the same version of all @sanguine.build packages.",
+  );
+  expect(await open(() => Promise.reject(new Error("no core")))).toContain("no core");
+
+  const { tab, line } = newWires(newDevice());
+  const canvas = await openOn(Plan, "plan-1", { ...tab, copies });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+  (await line(0)).tell(welcome(0, "A"));
+  await canvas.loaded;
 });
 
 test("agents get the same nodes and lists, also after a restore, and none can write into them", async () => {

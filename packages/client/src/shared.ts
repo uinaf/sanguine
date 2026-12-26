@@ -36,7 +36,8 @@ type Base<C extends AnyCanvas> = {
 
 /** The place of one agent. What happened to its own work, it hears only from its own connection. */
 export type Seat<C extends AnyCanvas> = {
-  readonly joinCopy: (options: Omit<CopyOptions, "core">) => Copy;
+  /** Fails when no core opens, before the agent connects. */
+  readonly joinCopy: (options: Omit<CopyOptions, "core">) => Promise<Copy>;
   readonly nodes: Nodes<C>;
 };
 
@@ -181,11 +182,58 @@ function openBase<C extends AnyCanvas>(
   };
 }
 
+async function openChecked(openCore: () => Promise<Core>): Promise<Core> {
+  const core = await openCore();
+
+  requireSameVersion(core);
+
+  return core;
+}
+
 export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
   type Known = { readonly users: Set<object>; readonly base: Promise<Base<C>> };
 
   const known = new Map<string, Known>();
   const nodeOf: SharedNodes<C> = new WeakMap();
+  const present = new Set<object>();
+  let first: Promise<Core> | undefined;
+
+  async function enter(user: object, openCore: () => Promise<Core>): Promise<void> {
+    present.add(user);
+
+    if (known.size > 0) {
+      return;
+    }
+
+    const opening = (first ??= openChecked(openCore));
+
+    try {
+      await opening;
+    } catch (error) {
+      if (first === opening) {
+        first = undefined;
+      }
+
+      present.delete(user);
+      throw error;
+    }
+  }
+
+  function exit(user: object): void {
+    present.delete(user);
+
+    if (present.size === 0) {
+      first = undefined;
+    }
+  }
+
+  function takeFirst(): Promise<Core> | undefined {
+    const taken = first;
+
+    first = undefined;
+
+    return taken;
+  }
 
   function open(historyId: string, { openCore, isAlone, like }: How): Known {
     const users = new Set<object>();
@@ -196,9 +244,9 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
       }
     };
 
-    const base = openCore().then((core) => {
-      requireSameVersion(core);
+    const core = (isAlone ? undefined : takeFirst()) ?? openChecked(openCore);
 
+    const base = core.then((core) => {
       return openBase(canvas, core, {
         ...{ like, nodeOf },
         ended: forget,
@@ -232,16 +280,20 @@ export function openCopies<C extends AnyCanvas>(canvas: C): Copies<C> {
     return base;
   }
 
-  return { seat: () => newSeat(join) };
+  return { seat: () => newSeat({ enter, exit, join }) };
 }
 
-type Join<C extends AnyCanvas> = (user: object, historyId: string, how: How) => Promise<Base<C>>;
+type Room<C extends AnyCanvas> = {
+  readonly enter: (user: object, openCore: () => Promise<Core>) => Promise<void>;
+  readonly exit: (user: object) => void;
+  readonly join: (user: object, historyId: string, how: How) => Promise<Base<C>>;
+};
 
 const newPart = <C extends AnyCanvas>(historyId: string): Part<C> => ({
   ...{ position: 0, runs: newRuns(), historyId, base: undefined },
 });
 
-function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
+function newSeat<C extends AnyCanvas>({ enter, exit, join }: Room<C>): Seat<C> {
   let view: View<C> = { base: undefined, before: new Map() };
   let mine: Layer = new Map();
 
@@ -280,8 +332,11 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
       over: () => new Set([...mine.keys(), ...view.before.keys()]),
       nodes: () => view.base?.nodes,
     }),
-    joinCopy({ openCore, historyId: its, failed }) {
+    async joinCopy({ openCore, historyId: its, failed }) {
       const user = {};
+
+      await enter(user, openCore);
+
       const told: Layer = new Map();
       const held = new Set<Base<C>>();
 
@@ -464,6 +519,7 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
           mine = new Map();
           held.forEach((base) => base.leave(user));
           held.clear();
+          exit(user);
         },
       };
     },

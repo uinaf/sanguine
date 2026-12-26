@@ -134,7 +134,7 @@ export type Tab = {
   /** Without it, the server signs for its people itself (S10). Whoever opened it closes it. */
   readonly passes?: Passes | undefined;
   /** A place at the copy that all agents of a process share. Without it, the tab has one of its own. */
-  readonly joinCopy?: ((options: Omit<CopyOptions, "core">) => Copy) | undefined;
+  readonly joinCopy?: ((options: Omit<CopyOptions, "core">) => Promise<Copy>) | undefined;
   /** Says at once and after each change whether the person can see the page. Gives the way to stop. */
   readonly watchSight?: (hear: (isInSight: boolean) => void) => () => void;
 };
@@ -454,7 +454,7 @@ export async function openClient(
     return newCopy({ ...forCopy, core });
   }
 
-  const copy = tab.joinCopy?.(forCopy) ?? (await openFirst());
+  const copy = await (tab.joinCopy === undefined ? openFirst() : tab.joinCopy(forCopy));
   let sender: Sender | undefined;
   let person = kept?.person;
   let clientId = kept?.clientId ?? "";
