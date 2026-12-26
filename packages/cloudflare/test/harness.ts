@@ -22,6 +22,7 @@ const Built = array(object({ output: array(object({ code: string() })) }));
 export type PageFile = { readonly type: string; readonly body: Uint8Array };
 
 type Options = {
+  readonly checkerWorker?: string;
   readonly flags?: ReadonlyArray<string>;
   readonly memoryMb?: number;
   readonly secrets?: Readonly<Record<string, string>>;
@@ -31,11 +32,12 @@ type Options = {
 
 const configFor = (
   port: number,
-  { flags = [], memoryMb, secrets = {}, page }: Options,
+  { flags = [], memoryMb, secrets = {}, page, checkerWorker }: Options,
 ) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     (name = "main", worker = .main),${page === undefined ? "" : '\n    (name = "front", worker = .front),'}
+    ${checkerWorker ? '(name = "checks", worker = .checks),' : ""}
     (name = "disk", disk = (path = "disk", writable = true)),
   ],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "${page === undefined ? "main" : "front"}")],
@@ -54,16 +56,32 @@ const main :Workerd.Worker = (
   }
   bindings = [
     (name = "CANVAS", durableObjectNamespace = "Canvas"),
-    (name = "CHECKER", durableObjectNamespace = "Checker"),${Object.entries(secrets)
+    (name = "CHECKER", durableObjectNamespace = ${checkerWorker ? '(className = "Checker", serviceName = "checks")' : '"Checker"'}),${Object.entries(
+      secrets,
+    )
       .map(([name, text]) => `\n    (name = "${name}", text = ${JSON.stringify(text)}),`)
       .join("")}
   ],
   durableObjectNamespaces = [
     (className = "Canvas", uniqueKey = "canvas", enableSql = true),
-    (className = "Checker", uniqueKey = "checker", enableSql = true),
+    ${checkerWorker ? "" : '(className = "Checker", uniqueKey = "checker", enableSql = true),'}
   ],
   durableObjectStorage = (localDisk = "disk"),
 );
+${
+  checkerWorker
+    ? `const checks :Workerd.Worker = (
+  modules = [
+    (name = "checker.js", esModule = embed "checker.js"),
+    (name = "core.wasm", wasm = embed "core.wasm"),
+  ],
+  compatibilityDate = "2026-12-01",
+  ${memoryMb === undefined ? "" : `limits = (memoryMb = ${memoryMb}),`}
+  durableObjectNamespaces = [(className = "Checker", uniqueKey = "checker", enableSql = true)],
+  durableObjectStorage = (localDisk = "disk"),
+);`
+    : ""
+}
 ${
   page === undefined
     ? ""
@@ -128,6 +146,12 @@ export async function openCloudflare(
 
   const server = await startWorkerd({
     ...{ "worker.js": await worker, "core.wasm": await readBuilt("core") },
+    ...(options.checkerWorker && {
+      "checker.js": await bundle(
+        resolve(import.meta.dirname, options.checkerWorker),
+        options.processEnv,
+      ),
+    }),
     ...(options.page && { "front.js": frontFor(options.page) }),
     "config.capnp": configFor(port, options),
   });
