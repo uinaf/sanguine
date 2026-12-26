@@ -24,6 +24,17 @@ message Decide {
   repeated string held_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 10000}];
 }
 
+// Ends every pass of a person that was signed before. It makes one entry, alone in its group. The
+// core does not take it yet and answers UNREADABLE (#48).
+message EndAccess {
+  string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  bool ends_runs = 2;
+  bytes request_id = 3 [(sanguine.limits.field) = {min_bytes: 16, max_bytes: 16}];
+  string by = 4 [(sanguine.limits.field) = {max_bytes: 64}];
+  // As in Decide.
+  uint64 saved_at = 5 [(sanguine.limits.field) = {min: 1}];
+}
+
 message Stored {
   // The head that the open group reaches.
   uint64 head = 1 [(sanguine.limits.field) = {min: 1}];
@@ -126,6 +137,7 @@ message CoreInput {
     StopSnapshot stop_snapshot = 9;
     LoadPart load_part = 10;
     ComparePart compare_part = 11;
+    EndAccess end_access = 12;
   }
 }
 

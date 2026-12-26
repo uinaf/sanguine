@@ -22,6 +22,12 @@ export const nameBytes = 512;
 export const claimTimes = { lastsMs: 5000, goneMs: 2000 };
 
 /**
+ * A canvas that has not asked for space for so long does not wait for it any more. A room asks again after
+ * 5 s at most, and an answer can take 10 s.
+ */
+export const fullForMs = 20_000;
+
+/**
  * Of one Durable Object. When its SQLite is full, `workerd` ends the object at each save, so the journal
  * stops before that. The reserve is a hundredth of the limit, and at least `leastReserveBytes`. It covers
  * what a save takes above the bytes of its entries, and every write that is not checked. Client ids may
