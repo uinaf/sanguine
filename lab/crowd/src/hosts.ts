@@ -106,6 +106,7 @@ export async function openWorkerd(plan: Plan): Promise<Host> {
 
   const server = await openCloudflare(port, join(import.meta.dirname, "worker.ts"), {
     processEnv: { SANGUINE_CROWD: JSON.stringify({ plan, port }) },
+    memoryMb: 128,
   });
 
   parts.defer(server.stop);
@@ -116,7 +117,7 @@ export async function openWorkerd(plan: Plan): Promise<Host> {
   const open = parts.move();
 
   return {
-    title: "workerd, one Durable Object",
+    title: "workerd, one Durable Object with 128 MB",
     doors: Array.from({ length: plan.people }, (_, at) => ({
       ...{ origin: `http://localhost:${port}`, headers: { "x-person": personName(at) } },
     })),
