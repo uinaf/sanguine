@@ -18,6 +18,8 @@ type Act = Extract<Step, { do: "edit" }>["act"];
 
 type RunAct = Extract<Step, { do: "run" }>["how"];
 
+type Hold = Extract<Step, { do: "hold" }>;
+
 type Choice = Extract<Step, { do: "decide" }>;
 
 type Effect = (typeof effects)[number];
@@ -35,6 +37,8 @@ export type Tab = {
   /** The person sends or drops an edit that ended without them. */
   readonly decide: (how: Choice["how"], item: number, id: number) => void;
   readonly edit: (act: Act, card: number, id: number) => void;
+  /** The person has cards in the hand for a while, moves the first one and lets go. */
+  readonly hold: (hold: Hold) => void;
   /** The number of the newest run that this agent knows to be saved, or 0. */
   readonly run: () => number;
   /** Somebody starts, finishes or stops a run. */
@@ -586,18 +590,44 @@ export function newTab(number: number, room: Room): Tab {
     );
   }
 
-  return {
-    name,
-    open,
-    close,
-    edit: (act, card, id) => {
-      if (page === undefined) {
-        stage.saw("edit without a page");
-      } else {
-        stage.saw(`asked to ${act}`);
-        change(ownChanges(changesOf(act, card, id), page), id, page);
+  function edit(act: Act, card: number, id: number): void {
+    if (page === undefined) {
+      stage.saw("edit without a page");
+    } else {
+      stage.saw(`asked to ${act}`);
+      change(ownChanges(changesOf(act, card, id), page), id, page);
+    }
+  }
+
+  function hold({ cards: [first = 1, ...others], lasts, id }: Hold): void {
+    const me = process;
+
+    if (page === undefined) {
+      stage.saw("hold without a page");
+
+      return;
+    }
+
+    const objectIds = [first, ...others].map((card) => `card ${card}`);
+    const hand = page.hold(objectIds);
+
+    judge.holds(number, id, objectIds, hand.isGranted);
+    stage.after(lasts, `${name} lets go`, () => {
+      if (!me.isAlive) {
+        stage.saw("page died with a card in the hand");
+
+        return;
       }
-    },
+
+      stage.saw(hand.isGranted() ? "let go of a granted hold" : "let go without a grant");
+      edit("move", first, id);
+      hand.letGo();
+      judge.letsGo(number, id);
+    });
+  }
+
+  return {
+    ...{ name, open, close, edit, hold },
     run: () => run,
     changeRun: (how, target, id) => {
       const isKnown = page?.picture().runs.some((each) => each.number === target);

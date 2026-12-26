@@ -74,6 +74,23 @@ function* simplerSteps(step: Step): Generator<Step> {
       }
 
       break;
+    case "hold": {
+      const [card] = step.cards;
+
+      if (card !== undefined && step.cards.length > 1) {
+        yield { ...step, cards: [card] };
+      }
+
+      break;
+    }
+
+    case "stall":
+      if (step.way === "both") {
+        yield { ...step, way: "up" };
+        yield { ...step, way: "down" };
+      }
+
+      break;
     case "journal":
       if (step.times > 1) {
         yield { ...step, times: 1 };

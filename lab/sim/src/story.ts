@@ -9,6 +9,8 @@ import {
   literal,
   type InferOutput,
   maxValue,
+  maxLength,
+  minLength,
   minValue,
   number,
   object,
@@ -46,6 +48,7 @@ export const presentHistory = "history";
 export const runActs = ["start", "finish", "stop", "undo"] as const;
 
 export const cuts = ["clean", "late", "half-open"] as const;
+export const stalls = ["up", "down", "both"] as const;
 export const tampers = ["drop", "double", "swap"] as const;
 
 export const moments = [
@@ -155,6 +158,15 @@ const Step = variant("do", [
     how: picklist(tampers),
   }),
   object({ do: literal("slow"), at: whole, tab: place, ms: whole, lasts: whole }),
+  object({ do: literal("stall"), at: whole, tab: place, way: picklist(stalls), lasts: whole }),
+  object({
+    do: literal("hold"),
+    at: whole,
+    tab: place,
+    cards: pipe(array(place), minLength(1), maxLength(2)),
+    lasts: whole,
+    id: whole,
+  }),
   object({
     do: literal("kill"),
     at: whole,
@@ -181,6 +193,7 @@ const Step = variant("do", [
     server: place,
     how: picklist(["any", "group", "snapshot"]),
   }),
+  object({ do: literal("unreadable"), at: whole, canvas: optional(place) }),
   object({
     do: literal("damage"),
     at: whole,
@@ -339,6 +352,10 @@ export function inWords(step: Step): string {
 
     case "slow":
       return `${nameOf(step.tab)} reads one message in ${seconds(step.ms)}, for ${seconds(step.lasts)}`;
+    case "stall":
+      return `nothing gets ${{ up: "from", down: "to", both: "from or to" }[step.way]} ${nameOf(step.tab)} for ${seconds(step.lasts)}, and then everything in its order`;
+    case "hold":
+      return `${nameOf(step.tab)} takes card ${step.cards.join(" and card ")} in the hand for ${seconds(step.lasts)}, moves card ${step.cards[0]} as edit ${step.id} and lets go`;
     case "kill":
       return `server ${step.server} ${step.gently ? "closes its rooms, and dies later," : "is killed"}${whenKilled[step.when]}. It is back after ${seconds(step.down)}${step.vanishes ? ", and nobody notices the dead connections" : ""}`;
     case "journal":
@@ -353,6 +370,8 @@ export function inWords(step: Step): string {
       return `a stranger knocks at server ${step.server}, so it opens ${step.canvas === undefined ? "the canvas" : `"${nameOfCanvas(step.canvas)}"`}`;
     case "trap":
       return `the core of server ${step.server} stops ${{ any: "on the next group", group: "on the next group of two or more edits", snapshot: "at the next part of a snapshot" }[step.how]}`;
+    case "unreadable":
+      return `from now on every core that loads the last entry of "${nameOfCanvas(step.canvas)}" stops`;
     case "damage":
       return `${step.which === "all" ? "every checked snapshot" : "the newest checked snapshot"} of "${nameOfCanvas(step.canvas)}" loses a part: ${step.how}`;
     case "close":
