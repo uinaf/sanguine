@@ -584,7 +584,7 @@ export function newServer(number: number, setting: Setting): Server {
 
         const isOpening = judgeOf(wanted).asksToRead(me.name, wanted, history, after, {
           forgets: keptLogBytes < keepsAll,
-          mayLoadAgain: unreadable.size > 0,
+          unreadable,
         });
 
         dieIf("at the read");

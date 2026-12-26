@@ -86,14 +86,15 @@ export type Owners = {
   readonly givesBack: (fence: number) => void;
   /**
    * Whether the room opens with it. Later it only asks for entries that a page lacks. `forgets`: the
-   * room keeps no more than its newest entries. `mayLoadAgain`: it can meet one that stops the core.
+   * room keeps no more than its newest entries. `unreadable`: these stop the core, and then the room
+   * reads the entries before the first of them once more, for another core.
    */
   readonly asksToRead: (
     server: string,
     canvas: string,
     history: string,
     after: number,
-    may?: { readonly forgets: boolean; readonly mayLoadAgain: boolean },
+    may?: { readonly forgets: boolean; readonly unreadable: ReadonlySet<string> },
   ) => boolean;
   readonly hasListed: (server: string, positions: ReadonlyArray<number>) => void;
   readonly hasRead: (server: string, count: number) => void;
@@ -1023,10 +1024,11 @@ export function watchOwners(
       if (owner?.isRead === true) {
         const has = may?.forgets === true ? Math.max(owner.base, owner.newestAfter) : owner.base;
 
-        expect(
-          after < has || may?.mayLoadAgain === true,
-          `${server} reads after ${after} what it has (W1)`,
+        const beforeBad = entries.findIndex(
+          ({ entry }) => may?.unreadable.has(hex(entry.digest)) === true,
         );
+
+        expect(after < has || after < beforeBad, `${server} reads after ${after} what it has (W1)`);
         saw(
           after < owner.base
             ? "older entries come from the journal"
