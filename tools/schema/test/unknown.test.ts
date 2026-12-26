@@ -26,6 +26,7 @@ import { camel } from "../src/names.ts";
 import { below, seeded } from "./random.ts";
 import { rootOf, roots } from "./roots.ts";
 import {
+  editName,
   asItems,
   asPlain,
   makeMessage,
@@ -49,6 +50,7 @@ const editWith = (change: Change, unknown?: Uint8Array): Edit => ({
   changes: [change],
   run: 0,
   countsIn: "",
+  ...editName,
   unknown,
 });
 
@@ -200,13 +202,15 @@ test("an entry can have an unknown field and still no unknown kind", () => {
   assert.equal(hasUnknownKindEntry(throughLoad(newerChange)), true);
 });
 
-const enumSize = (name: string): number =>
-  schema.enums.find((candidate) => candidate.name === name)?.values.length ?? 0;
+const isInEnum = (name: string, wanted: number): boolean =>
+  schema.enums
+    .find((candidate) => candidate.name === name)
+    ?.values.some(({ number }) => number === wanted) ?? false;
 
 const expected = (message: Message, value: Plain, onlyKinds: boolean): boolean => {
   const inValue = (type: FieldType, item: PlainValue): boolean => {
     if (type.kind === "enum") {
-      return Number(item) >= enumSize(type.name);
+      return !isInEnum(type.name, Number(item));
     }
 
     if (type.kind !== "message" || type.name === "Edit" || item === undefined) {

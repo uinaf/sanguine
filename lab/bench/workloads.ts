@@ -377,6 +377,26 @@ const restart = define({
   ],
 });
 
+const again = define({
+  name: "again",
+  start: { objects: 100, tabs: 2 },
+  prepare: async (world) => {
+    const room = await openRoom(world, 100);
+
+    await world.stopServer();
+    await world.write([{ author: "visitor", changes: [create(room.random, 100)] }]);
+
+    return room;
+  },
+  steps: [
+    {
+      name: "one person makes 40 edits, and the server starts, looks for them and saves them",
+      run: (world, { random, ann }) =>
+        world.afterStop(count(40).map((index) => ({ tab: ann, changes: move(random, index) }))),
+    },
+  ],
+});
+
 const small = define({
   name: "small",
   start: { objects: 0, tabs: 2 },
@@ -524,6 +544,7 @@ export const workloads = [
   pack(crowded),
   pack(idle),
   pack(restart),
+  pack(again),
   pack(small),
   pack(largest),
   pack(snapshot),

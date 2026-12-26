@@ -53,3 +53,15 @@ export const asking = {
   ...{ turnMs: 2000, tellMs: 100, answerMs: 30_000, warnedMs: 60_000 },
   ...{ firstPauseMs: 1000, longestPauseMs: 60_000 },
 };
+
+/** How often a page renews what somebody has in the hand, once the last answer is there (H8). */
+export const renewMs = 1000;
+
+/** A grant that takes longer is worth nothing, because the hold is over by then (H8). */
+export const answerMs = 4000;
+
+/** More objects than the server gives to one connection (H1), so a page does not even ask. */
+export const holdObjects = 100;
+
+/** The two clocks of a browser differ by less than this while the computer is awake. */
+export const shortestSleepMs = 100;

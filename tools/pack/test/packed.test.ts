@@ -205,7 +205,9 @@ const lists = [
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
-      ...["entries", "format", "inside", "messages"].flatMap((name) => module(`src/${name}`)),
+      ...["entries", "format", "inside", "messages", "name"].flatMap((name) =>
+        module(`src/${name}`),
+      ),
       ...module("src/url"),
       ...module("src/version"),
     ],
@@ -436,6 +438,23 @@ for (const entry of process.argv.slice(1)) {
 console.log(JSON.stringify(problems));
 `;
 
+const asWorker = `
+const { readFileSync } = await import("node:fs");
+const { registerHooks } = await import("node:module");
+registerHooks({
+  load: (url, context, next) =>
+    url.endsWith(".wasm")
+      ? {
+          format: "module",
+          shortCircuit: true,
+          source: \`export default new WebAssembly.Module(Buffer.from("\${readFileSync(new URL(url)).toString("base64")}", "base64"))\`,
+        }
+      : next(url, context),
+});
+`;
+
+const onlyInWorkers = "@sanguine.build/cloudflare";
+
 const entriesOf = ({ manifest: { name, exports } }: Packed): Array<string> =>
   Object.keys(exports).map((entry) => `${name}${entry.slice(1)}`);
 
@@ -453,9 +472,11 @@ async function loadAlone(each: Packed): Promise<Array<string>> {
 
   await installStrictly(project, [name, ...Object.keys(each.manifest.peerDependenciesMeta)]);
 
+  const code = name === onlyInWorkers ? asWorker + load : load;
+
   const { output, problems } = await run(
     process.execPath,
-    ["--no-warnings", "--input-type=module", "--eval", load, ...entriesOf(each)],
+    ["--no-warnings", "--input-type=module", "--eval", code, ...entriesOf(each)],
     project,
   );
 

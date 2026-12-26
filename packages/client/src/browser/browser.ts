@@ -4,6 +4,7 @@ import type { AnyCanvas } from "@sanguine.build/core/define";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
+import { newNow } from "../clock.ts";
 import type { Clock, GetPass, Listener, Socket, Tab } from "../client.ts";
 import { type LiveCanvas, openOn } from "../inside.ts";
 import type { ClosedTabs } from "../page.ts";
@@ -12,6 +13,7 @@ import { newOpener } from "./device.ts";
 import { openTurns } from "./turns.ts";
 
 export type {
+  Hold,
   Kept,
   LiveCanvas,
   Run,
@@ -46,6 +48,7 @@ export type BrowserTab = Tab & {
 };
 
 const clock: Clock = {
+  now: newNow(() => performance.now(), Date.now),
   sleep: (ms, stopped) =>
     new Promise((resolve) => {
       const timer = setTimeout(resolve, ms);
@@ -60,6 +63,19 @@ const clock: Clock = {
       );
     }),
 };
+
+function watchSight(hear: (isInSight: boolean) => void): () => void {
+  const tell = () => {
+    hear(document.visibilityState === "visible");
+  };
+
+  document.addEventListener("visibilitychange", tell);
+  tell();
+
+  return () => {
+    document.removeEventListener("visibilitychange", tell);
+  };
+}
 
 const cores = new Map<string, Promise<WebAssembly.Module>>();
 
@@ -141,12 +157,13 @@ export async function openTab(options: TabOptions): Promise<BrowserTab> {
     getPass && openPasses({ getPass, turns: openTurns(), clock, random: Math.random, report });
 
   return {
-    ...{ device, closedTabs, passes, clock, report, random: Math.random },
+    ...{ device, closedTabs, passes, clock, report, watchSight, random: Math.random },
     close: () => {
       passes?.close();
 
       return closedTabs.free(Promise.resolve());
     },
+    newName: () => crypto.getRandomValues(new Uint8Array(16)),
     openCore: () => openCore(module),
     connect: (listener) => connectTo(url, listener),
     digest: async (content) =>

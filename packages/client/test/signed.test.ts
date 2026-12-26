@@ -1,9 +1,11 @@
 import { inspect } from "node:util";
 
+import { largestName } from "@sanguine.build/core/inside";
 import { ReconnectReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { set } from "../../core/test/words.ts";
+import { holdMs } from "../../room/src/budget.ts";
 import { settle } from "../../room/test/harness.ts";
 import { asking, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
@@ -50,7 +52,14 @@ const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
   edits: [
     {
       edit: {
-        ...{ clientId, number: 1, run: 0, countsIn: "", digest: new Uint8Array(32) },
+        ...{
+          clientId,
+          number: 1,
+          run: 0,
+          countsIn: "",
+          ...largestName,
+          digest: new Uint8Array(32),
+        },
         changes: [set("one", "week", 2)],
       },
       state,
@@ -236,6 +245,17 @@ test("who has no access any more is cut off at once, and keeps the work", async 
   expect([page.lines.length, page.calls.length]).toEqual([1, 2]);
   expect(wordsOf(page.server)).toEqual(["hello", "edit 1"]);
   expect(page.canvas.list(Task), "the canvas stays").toHaveLength(1);
+});
+
+test("who has no access any more holds nothing in the hand", async () => {
+  const page = await liveSigned();
+  const hold = page.canvas.hold([page.first.id]);
+
+  page.server.tell({ case: "holdGranted", value: { grab: 1, lifeMs: holdMs } });
+  await sees(() => hold.isGranted(), true);
+  page.server.tell({ case: "passWanted", value: {} });
+  await page.gives(2, null);
+  expect(hold.isGranted()).toBe(false);
 });
 
 test("who may only look hears it, and can send again with more rights", async () => {

@@ -515,7 +515,14 @@ function helloFrame(): Buffer {
     oldestOpenEdit: 1,
     kind: {
       case: "hello",
-      value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+      value: {
+        protocol: 5,
+        clientId: "",
+        historyId: "",
+        position: 0,
+        pass: "",
+        page: new Uint8Array(16),
+      },
     },
   });
 

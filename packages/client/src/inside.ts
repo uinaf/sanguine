@@ -1,15 +1,18 @@
-import type { AnyCanvas } from "@sanguine.build/core/define";
+import type { AnyCanvas, NodeId } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
 import type { EditResult, OpenCanvas } from "./canvas.ts";
 import { type Client, type Difference, openClient, type Tab } from "./client.ts";
 import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
+import type { Hold } from "./holds.ts";
 import { newNodes } from "./nodes.ts";
 import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
 import { newRunList, type Run } from "./run-list.ts";
 import { newSeen } from "./seen.ts";
 
 export type { Unsaved, UnsavedWork, WriteResult } from "./edits.ts";
+
+export type { Hold } from "./holds.ts";
 
 export type { Kept, Run } from "./run-list.ts";
 
@@ -89,6 +92,12 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
    * `person` and `by` of a run. Stays the same value until somebody else is here.
    */
   readonly you: () => Sender | null;
+  /**
+   * Keeps agents away from these nodes while a person moves or changes them. It never waits and never
+   * fails, and no edit of a person needs it. A tab that nobody sees lets go, and holds them again when
+   * it is back in sight. `subscribe` hears when `isGranted` changes.
+   */
+  readonly hold: (nodes: ReadonlyArray<NodeId>) => Hold;
   /** Every run of an agent, newest first. Stays the same value until one of them changes. */
   readonly runs: () => ReadonlyArray<Run<C>>;
   /** Forgets one of them. */
@@ -109,7 +118,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -352,7 +361,7 @@ export async function openOn<C extends AnyCanvas>(
     ...{ canvas, id, loaded: loaded.promise },
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
-    ...{ stop: edits.stop, undo: edits.undo },
+    ...{ stop: edits.stop, undo: edits.undo, hold: client.hold },
     runs: () => readRuns(client.picture()),
     you: () => {
       const now = client.picture().you ?? null;
