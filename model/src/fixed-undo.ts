@@ -512,7 +512,7 @@ const manyMoves: ReadonlyArray<Op> = (() => {
 
   return [
     ...runsOf(bot(1)),
-    ...together(...inEdits(tale, ann, creates, 1200), ...inEdits(tale, bot(1), away, 1200)),
+    ...each(...inEdits(tale, ann, creates, 1200), ...inEdits(tale, bot(1), away, 1200)),
     ...together(tale.undo(ben, 1)),
     reloaded,
   ];

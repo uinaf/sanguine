@@ -195,6 +195,19 @@ export const groupCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       stored,
     ],
   ),
+  "group: an undo counts once": told((story) => {
+    const { edit, undo } = story;
+
+    return [
+      runsOf(bot(1)),
+      large(story, fitting + 5),
+      ...names(5).flatMap((id) => [decide(edit(bot(1), remove(id))), stored]),
+      decide(undo(ann, 1), ...deletes(story, fitting, 5), edit(ann, make("a"))),
+      stored,
+      rest,
+      stored,
+    ];
+  }),
   "group: an undo whose entry would be too much": told((story) => {
     const { edit, undo } = story;
     const all = deletes(story, fitting, 15);
