@@ -4,10 +4,11 @@ import { changesIn, linesIn, undosIn, weeksIn } from "./log.ts";
 import { promiseOnSqlite, ways } from "./places.ts";
 import { lookFor, setStage } from "./stage.ts";
 
+const moved = 20;
 const offline = "Kept on this device. No connection";
 
 test.each(ways)("$name: a kill loses nothing of Ann and doubles nothing", async (way) => {
-  const { log, ann, other, kill, start } = await setStage(way);
+  const { log, ann, other, kill, start } = await setStage(way, moved);
 
   const byAnn = async () =>
     changesIn(await log()).flatMap(({ writer, week }) => (writer === "you" ? [week] : []));
@@ -29,12 +30,11 @@ test.each(ways)("$name: a kill loses nothing of Ann and doubles nothing", async 
     "21",
   );
   expect(await ann.status()).toBe("Saving");
+  expect(await lookFor(weekOf("Book first aid"), "11"), "the twentieth card").toBe("11");
   await kill();
 
-  const moved = await countByAgent();
-
   expect(await byAnn()).toEqual([20, 21]);
-  expect(moved < 40 ? "in the middle" : "at the end", "when the kill came").toBe("in the middle");
+  expect(await countByAgent(), "what the agent changed before the kill").toBe(moved);
   expect(await lookFor(ann.status, offline), "without an answer").toBe(offline);
   await ann.sets("Write to the town", 22);
 

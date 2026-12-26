@@ -3,10 +3,15 @@ import { LocalServer, runMain } from "@sanguine.build/effect/server";
 import pg from "pg";
 
 import { Plan } from "../effect/plan.ts";
-import { planner } from "../effect/planner.ts";
+import { page } from "../effect/page.ts";
+import { effectAgent, standsAfter } from "./standing.ts";
 
 const { DATABASE_URL: connectionString, PORT: port } = process.env;
-const options = { canvases: [Plan] as const, agents: [planner], port: Number(port) };
+
+const options = {
+  ...{ canvases: [Plan] as const, agents: [effectAgent], port: Number(port) },
+  ...(standsAfter < Infinity && { page }),
+};
 
 runMain(
   LocalServer.launch(
