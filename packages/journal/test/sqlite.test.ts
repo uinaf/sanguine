@@ -12,6 +12,7 @@ import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
 import { formatsInUse } from "./formats.ts";
+import { undoTenThousand } from "./undo.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
 import {
   bytes,
@@ -63,6 +64,10 @@ async function opened(): Promise<Claimed & { database: DatabaseSync }> {
 testJournal(sqliteFile);
 
 testSnapshots(sqliteFile);
+
+test("one entry undoes 10,000 creates on SQLite", async () => {
+  await undoTenThousand(await opened());
+});
 
 test("a step of a snapshot whose commit fails at the end is unknown, and can be sent again", async () => {
   const database = newFile()();

@@ -22,6 +22,7 @@ import { testSnapshots } from "./snapshot-suite.ts";
 import { startNetwork } from "./silent.ts";
 import { digestOf } from "./digest.ts";
 import { formatsInUse } from "./formats.ts";
+import { undoTenThousand } from "./undo.ts";
 import {
   bytes,
   claimed,
@@ -45,6 +46,10 @@ const adapter = postgresIn(() => cluster);
 testJournal(adapter);
 
 testSnapshots(adapter);
+
+test("one entry undoes 10,000 creates on Postgres", async () => {
+  await undoTenThousand(await opened());
+});
 
 test("a full disk of Postgres is told apart, and the work is stored once there is space", async () => {
   const { journal, batch, client, store } = await opened();
