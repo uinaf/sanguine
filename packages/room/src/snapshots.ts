@@ -79,6 +79,8 @@ export type Keeper = {
   readonly grow: (entries: ReadonlyArray<Uint8Array>) => void;
   /** The core keeps the old form of what an edit changes now. */
   readonly isTaking: () => boolean;
+  /** A snapshot is taken, checked or removed, or waits for its turn. */
+  readonly isAtWork: () => boolean;
 };
 
 type Said = { readonly tag: string };
@@ -476,6 +478,7 @@ export function keepSnapshots(parts: Parts): Keeper {
 
   return {
     isTaking: () => isTaking,
+    isAtWork: () => isRunning,
     grow: (entries) => {
       grown += sizeOf(entries);
 
