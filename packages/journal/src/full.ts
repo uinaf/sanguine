@@ -39,11 +39,13 @@ export const isFull = (error: Error): boolean =>
  * again, so each canvas counts only until it stores something, or until it has not asked for a while.
  */
 export function openSpace({ steady, began, ended }: Hearing): Space {
-  const lastFull = new Map<string, number>();
+  const lastFull = new Map<string, { readonly at: number; readonly isSave: boolean }>();
   let isTold = false;
 
-  function hearFull(canvas: string): void {
-    lastFull.set(canvas, steady());
+  function hear(canvas: string, isSave: boolean): void {
+    const wasSave = lastFull.get(canvas)?.isSave === true;
+
+    lastFull.set(canvas, { at: steady(), isSave: isSave || wasSave });
 
     if (!isTold) {
       isTold = true;
@@ -54,7 +56,7 @@ export function openSpace({ steady, began, ended }: Hearing): Space {
   function hearStored(canvas: string): void {
     lastFull.delete(canvas);
 
-    for (const [other, at] of lastFull) {
+    for (const [other, { at }] of lastFull) {
       if (steady() - at > fullForMs) {
         lastFull.delete(other);
       }
@@ -67,7 +69,9 @@ export function openSpace({ steady, began, ended }: Hearing): Space {
   }
 
   return {
-    hearFull,
+    hearFull: (canvas) => {
+      hear(canvas, false);
+    },
     watch: (journal) => ({
       ...journal,
       commit: async (batch) => {
@@ -76,7 +80,7 @@ export function openSpace({ steady, began, ended }: Hearing): Space {
         if (answer.tag === "stored") {
           hearStored(batch.canvas);
         } else if ("reason" in answer && answer.reason === "full") {
-          hearFull(batch.canvas);
+          hear(batch.canvas, true);
         }
 
         return answer;
@@ -84,7 +88,7 @@ export function openSpace({ steady, began, ended }: Hearing): Space {
       claim: async (canvas, ...asked) => {
         const answer = await journal.claim(canvas, ...asked);
 
-        if (answer.tag === "claimed") {
+        if (answer.tag === "claimed" && lastFull.get(canvas)?.isSave === false) {
           hearStored(canvas);
         }
 

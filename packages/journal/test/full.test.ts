@@ -115,6 +115,20 @@ test("a canvas that cannot even open is told once, and a claim ends it", async (
   expect(heard).toEqual(["full: plan", "over"]);
 });
 
+test("a claim says nothing about saving, because it may use what is kept for it", async () => {
+  const { heard, space, saves, claims } = listen();
+
+  await saves("plan", full);
+  space.hearFull("plan");
+  await claims("plan");
+  await claims("party");
+  await saves("plan", full, 30_000);
+  await claims("party");
+  expect(heard).toEqual(["full: plan"]);
+  await saves("plan", stored);
+  expect(heard).toEqual(["full: plan", "over"]);
+});
+
 test("knows a full disk in what caused an error, and nothing else", () => {
   const sqlite = Object.assign(new Error("database or disk is full"), { errcode: 13 });
   const postgres = Object.assign(new Error("could not extend file"), { code: "53100" });
