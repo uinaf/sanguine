@@ -9,7 +9,7 @@ Open-source infrastructure for building collaborative canvases that people and a
 ## Known limits
 
 - **"Send again" can store an edit twice after the device went back to an older copy.** The page can offer it for an edit that is already stored, in two cases: a page that is already open took over a closed tab and has not read the log again yet, or the person tried it before and the device could not keep the new edit. The page then shows "not kept" and does not say that the first one is saved. [#39](https://github.com/uinaf/sanguine/issues/39) has to close this.
-- **Snapshots do not exist yet.** With them, a page that was set back must still learn that its edit is stored. [#40](https://github.com/uinaf/sanguine/issues/40) says what that needs.
+- **A server opens a canvas from a snapshot, and a page still reads the whole log.** When a page opens from one too, it must still learn after it was set back that its edit is stored. [#40](https://github.com/uinaf/sanguine/issues/40) says what that needs.
 
 ## Work on it
 

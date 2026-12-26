@@ -82,6 +82,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const profiles = new Map<number, Profile>();
   const servers = new Map<number, Server>();
   const routes = new Map<number, number>();
+  const damaged = new Set<string>();
   let ids = 0;
   let marks = 0;
 
@@ -128,7 +129,16 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     servers.set(
       number,
       newServer(number, {
-        ...{ stage, disk, judges, judgeOf, module, digest: sha256, lost: network.loseServer },
+        ...{
+          stage,
+          disk,
+          judges,
+          judgeOf,
+          module,
+          digest: sha256,
+          lost: network.loseServer,
+          damaged,
+        },
         newId: () => `id-${(ids += 1)}`,
         newMark: () => new Uint8Array(new BigUint64Array([BigInt((marks += 1))]).buffer),
       }),
@@ -194,6 +204,19 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       case "trap":
         servers.get(step.server)?.trap(step.how);
         break;
+      case "damage": {
+        const canvas = nameOfCanvas(step.canvas);
+        const met = canvases.includes(canvas) ? disk.damage(canvas, step.which, step.how) : 0;
+
+        if (met > 0) {
+          damaged.add(canvas);
+          stage.saw(`snapshot damaged: ${step.how}`);
+          stage.saw(met > 1 ? "all snapshots damaged" : "one snapshot damaged");
+        }
+
+        break;
+      }
+
       case "close": {
         const tab = tabs.get(step.tab);
 

@@ -1,6 +1,8 @@
 import { encodeServerMessage, type ServerMessageKind } from "@sanguine.build/proto/v1";
 
 import { pieceBytes } from "./budget.ts";
+import type { Log } from "./log.ts";
+import type { Older } from "./older.ts";
 
 export class Broken extends Error {
   override readonly name = "Broken";
@@ -22,15 +24,18 @@ export type Place = { readonly position: number; readonly offset: number };
 export type Piece = { readonly bytes: Uint8Array; readonly next: Place };
 
 export type Pieces = {
-  /** What goes to a reader at this place, or nothing at the end of the log. */
+  /** What goes to a reader at this place. Nothing at the end, and while an old page is on its way. */
   readonly at: (place: Place) => Piece | undefined;
   readonly isEnd: (place: Place) => boolean;
   /** Forgets what is encoded, when nobody needs it any more. */
   readonly tidy: () => void;
 };
 
-function cut(log: ReadonlyArray<Uint8Array>, { position, offset }: Place): Piece | undefined {
-  const first = log[position];
+function cut(
+  at: (position: number) => Uint8Array | undefined,
+  { position, offset }: Place,
+): Piece | undefined {
+  const first = at(position + 1);
 
   if (first === undefined) {
     return undefined;
@@ -60,7 +65,7 @@ function cut(log: ReadonlyArray<Uint8Array>, { position, offset }: Place): Piece
     }
 
     entries.push(entry);
-    entry = log[position + entries.length];
+    entry = at(position + entries.length + 1);
   }
 
   return {
@@ -74,7 +79,8 @@ function cut(log: ReadonlyArray<Uint8Array>, { position, offset }: Place): Piece
  * place share the bytes. The room keeps them while somebody is behind, and may forget any of them.
  */
 export function sharePieces(
-  log: ReadonlyArray<Uint8Array>,
+  log: Log,
+  older: Older,
   isBehind: () => boolean,
   keptPieceBytes: number,
 ): Pieces {
@@ -82,10 +88,13 @@ export function sharePieces(
   let kept = 0;
   let isTidying = false;
 
+  const at = (position: number): Uint8Array | undefined =>
+    position > log.base ? log.at(position) : older.at(position);
+
   const nameOf = ({ position, offset }: Place): string =>
-    (log[position]?.length ?? 0) > pieceBytes
+    position < log.base || (log.at(position + 1)?.length ?? 0) > pieceBytes
       ? `${position} ${offset}`
-      : `${position} of ${log.length}`;
+      : `${position} of ${log.head()}`;
 
   function keep(name: string, piece: Piece): void {
     known.set(name, piece);
@@ -102,7 +111,7 @@ export function sharePieces(
   }
 
   function tidy(): void {
-    if (isTidying || known.size === 0) {
+    if (isTidying) {
       return;
     }
 
@@ -111,6 +120,7 @@ export function sharePieces(
       isTidying = false;
 
       if (!isBehind()) {
+        older.forget();
         known.clear();
         kept = 0;
       }
@@ -119,7 +129,7 @@ export function sharePieces(
 
   return {
     tidy,
-    isEnd: ({ position }) => position >= log.length,
+    isEnd: ({ position }) => position >= log.head(),
     at: (place) => {
       const name = nameOf(place);
       const old = known.get(name);
@@ -128,7 +138,7 @@ export function sharePieces(
         return old;
       }
 
-      const piece = cut(log, place);
+      const piece = cut(at, place);
 
       if (piece === undefined) {
         tidy();
