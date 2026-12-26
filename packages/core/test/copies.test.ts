@@ -27,6 +27,7 @@ import {
   tell,
   view,
   withEdit,
+  saveAll,
 } from "./words.ts";
 
 const card = entry("A1/x", "ann", [created("card", { b: 1, a: null })]);
@@ -383,12 +384,8 @@ test("deleted ids of an open group stand between the others, also on the second 
     }).filter(({ edit: { changes } }) => changes.length > 0),
   );
 
-  let head = 0;
-
   for (const group of groups) {
-    ask(core, decide(...group));
-    head += group.length;
-    ask(core, stored(head));
+    saveAll(core, ...group);
   }
 
   ask(

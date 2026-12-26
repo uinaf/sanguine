@@ -91,7 +91,12 @@ async function broken(
   await eventually("the end of the first room", () => ann.connection() === "closed");
   isPlanted = true;
 
-  return here;
+  return {
+    ...here,
+    repair: () => {
+      isPlanted = false;
+    },
+  };
 }
 
 async function comesBack(here: World, position: number): Promise<Tab> {
@@ -229,6 +234,64 @@ test("when a core stops while it loads and the next one does not, the canvas has
   expect(messagesIn(here)).toEqual([
     'a core stopped while it loaded "canvas", and another one did not',
   ]);
+});
+
+test("the welcome of a canvas that can only be read names the newest saved entry, and 0 otherwise", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 0);
+
+  expect(ann.unreadUpTo).toEqual([5]);
+  expect((await comesBack(await broken("once"), 0)).unreadUpTo).toEqual([0]);
+});
+
+test("after a repair, reopen lets everybody edit again, and an edit that waited is saved once", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 0);
+
+  ann.edit(move(6));
+  await hears(ann, "later 6");
+  here.repair();
+  await here.rooms.reopen("canvas");
+  expect(ann.connection()).toBe("closed");
+  expect(ann.reason()).toBe(ReconnectReason.steppedDown);
+
+  const again = await comesBack(here, 3);
+
+  expect(again.unreadUpTo).toEqual([0]);
+  await hears(again, "entry 5 is A5");
+  again.edit(move(6));
+  await hears(again, "A6 saved");
+  again.edit(move(6));
+  await eventually("a second answer", () => again.savedAt.length === 2);
+  expect(again.savedAt).toEqual(["A6 at 6", "A6 at 6"]);
+  expect(messagesIn(here)).toHaveLength(1);
+});
+
+test("reopen without a repair gives the same state and the same alert again", async () => {
+  const here = await broken(4);
+
+  await comesBack(here, 0);
+  await here.rooms.reopen("canvas");
+
+  const again = await comesBack(here, 0);
+
+  expect(again.heard[0]).toBe("welcome ann as A at 3");
+  expect(again.unreadUpTo).toEqual([5]);
+
+  const alert = 'open it again with rooms.reopen("canvas")';
+
+  expect(messagesIn(here)).toEqual([
+    expect.stringContaining(alert),
+    expect.stringContaining(alert),
+  ]);
+});
+
+test("reopen of a canvas that nobody has open does nothing", async () => {
+  const here = await broken(4);
+
+  await here.rooms.reopen("another");
+  expect(here.rooms.state("another")).toBe("closed");
+  expect(messagesIn(here)).toEqual([]);
 });
 
 async function comes(here: World, position: number, sub = "bo"): Promise<Tab> {

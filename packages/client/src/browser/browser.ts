@@ -136,8 +136,6 @@ function connectTo(url: URL, { opened, answered, received, closed }: Listener): 
 /**
  * Everything that `openPage` and `openOn` need of a browser. When the browser keeps nothing for
  * this page, it rejects with an error whose name is `DeviceUnavailable`.
- * `openPage` and `openOn` reject with the name `KeptUnreadable` when the device keeps work of this page
- * that this version cannot read. It stays there as it is.
  */
 export async function openTab(options: TabOptions): Promise<BrowserTab> {
   const { id, report, coreUrl = usualUrl, getPass } = options;

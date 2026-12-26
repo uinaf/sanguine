@@ -14,6 +14,7 @@ import {
   readShown,
   readView,
   send,
+  takenOf,
 } from "./core.ts";
 import type { Changed, Core, CopyName, CopyView, Output, Page, PartVerdict } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
@@ -118,6 +119,8 @@ export const changesTurns = [
 export const generatedTurns = shortTurns;
 
 const mostPages = 100_000;
+
+const mostEdits = 256;
 
 export type BadTurn = (typeof badTurns)[number] | (typeof changesTurns)[number];
 
@@ -294,10 +297,13 @@ export class Run<C extends Core> {
   log: ReadonlyArray<Uint8Array> = [];
   open: ReadonlyArray<Uint8Array> = [];
   forgotten: ReadonlyArray<Uint8Array> = [];
+  /** The edits that a group did not take. The next one begins with them. */
+  putBack: ReadonlyArray<Proposal> = [];
   readonly host = new Host();
   /** The readings of `changes` that the last input or the last reading out of turn left. */
   begun: ReadonlyArray<Begun> = [];
 
+  #taken: ReadonlyArray<Proposal> = [];
   #taking: { readonly parts: ReadonlyArray<Uint8Array>; readonly more: boolean } | null = null;
 
   readonly #watcher: PageWatcher | undefined;
@@ -311,7 +317,9 @@ export class Run<C extends Core> {
   plan(op: Op, another?: Core): Work {
     switch (op.tag) {
       case "decide":
-        return one(groupOf(op));
+        return one(
+          groupOf({ ...op, proposals: [...this.putBack, ...op.proposals].slice(0, mostEdits) }),
+        );
       case "preview":
         return one({ case: "preview", value: { proposals: op.proposals } });
       case "stored":
@@ -376,6 +384,8 @@ export class Run<C extends Core> {
     this.log = [];
     this.open = [];
     this.forgotten = [];
+    this.putBack = [];
+    this.#taken = [];
     this.#taking = null;
 
     return this.look(quiet);
@@ -552,6 +562,12 @@ export class Run<C extends Core> {
         this.log = sent.opens;
       }
 
+      if (kind.case === "decide") {
+        const { proposals } = kind.value;
+        this.#taken = takenOf(proposals, output);
+        this.putBack = proposals.slice(this.#taken.length);
+      }
+
       if (kind.case === "stored") {
         if (!same(entries, this.open)) {
           throw new RuleBroken("output.toSend: the bytes that were stored", this.open, entries);
@@ -563,6 +579,11 @@ export class Run<C extends Core> {
       if (kind.case !== "preview") {
         const isForgotten = kind.case === "dropped" && kind.value.reason === DropReason.forget;
         this.forgotten = isForgotten ? this.open : [];
+
+        if (isForgotten && this.putBack.length > 0) {
+          this.putBack = [...this.#taken, ...this.putBack];
+        }
+
         this.open = output.toStore ? entries : [];
       }
     }
