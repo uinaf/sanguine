@@ -5,12 +5,12 @@ Test: packages/room/test/room.test.ts > the newest connection of a client counts
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1177,7 +1177,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
-     }
- 
+@@ -1492,7 +1492,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
      for (const older of connections) {
--      if (older !== connection && older.client === client) {
+       const isSamePage = older.page === page;
+ 
+-      if (older !== connection && (older.client === client || isSamePage)) {
 +      if (older !== connection && older.client === "") {
-         if (older.page === page) {
+         if (isSamePage) {
            older.away.clear();
          }

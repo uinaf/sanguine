@@ -1,0 +1,24 @@
+Break: A page does not say that its canvas can only be read
+Promise: a-page-says-why-it-waits
+Rule: R4
+Test: packages/client/test/canvas.test.ts > says to somebody who only looks that the canvas can only be read and that newer changes are missing
+
+diff --git a/packages/client/src/inside.ts b/packages/client/src/inside.ts
+index 6d492a8c3..cbf6a8cad 100644
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -315,13 +315,13 @@ function readSaveState({ picture, confirmed }: Shown, isFull: boolean): SaveStat
+   const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
+   const whyLittle = isViewOnly ? "view_only" : null;
+   const unready = stopped ?? (connection === "live" ? whyLittle : "loading");
+   const isTooMuch = isClosedTabTooLarge === true || isFull;
+   const whyNoDevice = now.noDevice && (`device_${now.noDevice}` as const);
+   const whyRest = isTooMuch ? "too_many_unsaved" : now.whyLate;
+-  const why = unready ?? whyNoDevice ?? (now.unreadUpTo > 0 ? "read_only" : whyRest);
++  const why = unready ?? whyNoDevice ?? whyRest;
+   const isUnsent = now.noDevice !== null && steps.every((step) => step !== "sent");
+ 
+   const isHeldBack =
+     stopped !== null || isUnsent || (isClosedTabTooLarge === true && steps.length === 0);
+ 
+   const isOnDevice = !steps.includes("keeping");

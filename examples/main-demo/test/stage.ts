@@ -1,6 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { startApp } from "@sanguine.build/testing";
 import type { Page, WebSocketRoute } from "playwright";
 import { array, object, optional, parse, string, unknown } from "valibot";
 import { onTestFinished } from "vite-plus/test";
@@ -462,14 +461,17 @@ export async function tabOf(page: Page): Promise<Tab> {
  * the agent does so many edits and then stands still, so that a kill finds it at the same step each time.
  */
 export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): Promise<Stage> {
-  const { program, settings, readLog, settle, slowDown, speedUp, isInside, canLandLate } =
-    await openPlace();
+  const {
+    open: openApp,
+    readLog,
+    settle,
+    slowDown,
+    speedUp,
+    isInside,
+    canLandLate,
+  } = await openPlace();
 
-  const app = await (standsAfter === undefined
-    ? startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), { env: settings })
-    : startApp(new URL(sdk.bare, import.meta.url), {
-        env: { ...settings, STANDS_AFTER: String(standsAfter) },
-      }));
+  const app = await openApp(sdk, standsAfter);
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 

@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -7,7 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { is, object, picklist } from "valibot";
 
 const NoSpace = object({ code: picklist(["ENOSPC", "EDQUOT"]) });
-const megabytes = 16;
+const usualMegabytes = 16;
 const quietRounds = 5;
 const betweenMs = 100;
 const commandMs = 20_000;
@@ -45,8 +54,8 @@ export const hasSmallVolumes = process.env["CI"] !== undefined || mayMount();
 
 export type SmallVolume = Disposable & {
   readonly folder: string;
-  /** Leaves no free byte. A Mac frees blocks of an earlier write a moment later, so it looks again. */
-  readonly fill: () => Promise<void>;
+  /** Leaves no free byte, or so many. A Mac frees blocks of an earlier write a moment later, so it looks again. */
+  readonly fill: (leaveBytes?: number) => Promise<void>;
   readonly makeSpace: () => void;
 };
 
@@ -64,7 +73,7 @@ function insist(work: () => void): void {
   }
 }
 
-function mount(image: string, folder: string): () => void {
+function mount(image: string, folder: string, megabytes: number): () => void {
   if (process.platform === "darwin") {
     const name = basename(dirname(image));
     const size = `${megabytes}m`;
@@ -94,7 +103,7 @@ function mount(image: string, folder: string): () => void {
  * A real disk of its own that a test can fill. On Linux it has ext4: in memory (tmpfs), SQLite opens its
  * file on a full disk where ext4 ends the process.
  */
-export function openSmallVolume(): SmallVolume {
+export function openSmallVolume(megabytes = usualMegabytes): SmallVolume {
   const around = mkdtempSync(join(tmpdir(), "sanguine-volume-"));
   const folder = join(around, "volume");
   const filling = join(folder, "filling");
@@ -106,7 +115,7 @@ export function openSmallVolume(): SmallVolume {
 
   try {
     mkdirSync(folder);
-    opened.defer(mount(join(around, "small.dmg"), folder));
+    opened.defer(mount(join(around, "small.dmg"), folder, megabytes));
   } catch (error) {
     opened.dispose();
     throw error;
@@ -114,11 +123,17 @@ export function openSmallVolume(): SmallVolume {
 
   return {
     folder,
-    fill: async () => {
+    fill: async (leaveBytes = 0) => {
+      const spare = join(folder, "spare");
+
+      writeFileSync(spare, new Uint8Array(leaveBytes));
+
       for (let quiet = 0; quiet < quietRounds;) {
         quiet = writeUntilFull(filling) === 0 ? quiet + 1 : 0;
         await sleep(betweenMs);
       }
+
+      rmSync(spare);
     },
     makeSpace: () => {
       rmSync(filling);

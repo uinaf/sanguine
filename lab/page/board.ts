@@ -42,7 +42,7 @@ function sayQuestion(item: Item, cards: ReadonlyArray<Card>): string {
     case "left":
       return `A closed tab has ${what}, and nobody saved that`;
     case "unknown":
-      return `Nobody knows if ${what} was saved`;
+      return `Nobody can tell any more if ${what} was saved`;
     default:
       return `Not saved: ${what}`;
   }

@@ -1,11 +1,21 @@
 import { CoreTrapped } from "@sanguine.build/core";
-import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
+import { decodeEntry, LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { secret, signByHand } from "../../access/test/by-hand.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
-import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  created,
+  edit,
+  entry,
+  newCore,
+  readEdits,
+  set,
+} from "../../core/test/words.ts";
 import { settledIn } from "@sanguine.build/core";
+import { format } from "../src/format.ts";
 import { endAccess } from "../src/out.ts";
 import type { Host } from "../src/rooms.ts";
 import {
@@ -22,11 +32,39 @@ import { fills, isChecked, messagesIn, openWith } from "./with-snapshots.ts";
 
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
+const stores = (here: World, entries: ReadonlyArray<Uint8Array>): Promise<void> =>
+  here.another(async (owner) => {
+    for (const each of entries) {
+      const expectedHead = Number(
+        here.database.prepare("SELECT max(position) AS head FROM entry").get()?.["head"],
+      );
+
+      const batch = { ...owner, log: "", batchId: `entry ${expectedHead + 1}`, expectedHead };
+
+      expect(await here.journal.commit({ ...batch, entries: [each] })).toEqual({
+        tag: "stored",
+        head: expectedHead + 1,
+      });
+    }
+  });
+
+const removal = (personId: string): Uint8Array =>
+  bytesOf({
+    ...{ format, writers: [], savedAt: 1 },
+    kind: {
+      case: "accessEnded",
+      value: { personId, endsRuns: true, requestId: new Uint8Array(16), by: "" },
+    },
+  });
+
+const another = (name: string, text = "") => bytesOf(entry(name, "ann", [created(name, { text })]));
+
 async function broken(
-  bad: number | "once",
+  bad: number | "once" | "a removal",
   hasSnapshot = false,
   more: ReadonlyArray<number> = [],
   changed: Partial<Host> = {},
+  rest: ReadonlyArray<Uint8Array> = [],
 ) {
   let isPlanted = false;
 
@@ -48,6 +86,12 @@ async function broken(
               input.value.kind.value.entries.some((entry) => {
                 if (bad === "once") {
                   return true;
+                }
+
+                if (bad === "a removal") {
+                  const read = decodeEntry(entry);
+
+                  return read.ok && read.value.kind.case === "accessEnded";
                 }
 
                 const saved = settledIn(entry);
@@ -86,7 +130,7 @@ async function broken(
     await hears(ann, `A${number} saved`);
   }
 
-  await here.another();
+  await stores(here, rest);
   ann.edit(move(99));
   await eventually("the end of the first room", () => ann.connection() === "closed");
   isPlanted = true;
@@ -294,13 +338,14 @@ test("reopen of a canvas that nobody has open does nothing", async () => {
   expect(messagesIn(here)).toEqual([]);
 });
 
-async function comes(here: World, position: number, sub = "bo"): Promise<Tab> {
+async function comes(here: World, position: number, sub = "bo", agent?: string): Promise<Tab> {
   const tab = newTab(here, null);
   const iat = Math.floor(here.clock.now() / 1000);
 
   const pass = signByHand({
     ...{ sub, name: "Bo", canvas: "canvas", history: "history", position },
     ...{ scope: "view", iat, exp: iat + 600 },
+    ...(agent !== undefined && { act: { sub: agent, name: "Bot" } }),
   });
 
   tab.say({
@@ -313,7 +358,7 @@ async function comes(here: World, position: number, sub = "bo"): Promise<Tab> {
   await eventually("an answer to the hello", () => {
     here.clock.pass(0);
 
-    return tab.heard.length > 0;
+    return tab.heard.length > 0 || tab.connection() === "closed";
   });
 
   return tab;
@@ -358,4 +403,126 @@ test("on a canvas that can only be read, a removal shuts out here and does not s
   expect([again.reason(), again.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
   await hears(await comes(here, position, "bo"), "entry 3 is A3");
   expect(here.batches).toHaveLength(batches);
+});
+
+const isOut = (tab: Tab) => {
+  expect(tab.heard).toEqual(["reconnect"]);
+  expect([tab.reason(), tab.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
+};
+
+const large = "t".repeat(60_000);
+
+test.each([
+  ["behind the entry that stops the core", 4, [removal("ben"), another("Z1/x")], 3, 6],
+  ["in the entry that stops the core", "a removal", [removal("ben"), another("Z1/x")], 5, 6],
+  [
+    "many pages behind it",
+    4,
+    [...Array.from({ length: 80 }, (_, at) => another(`Z${at + 1}/x`, large)), removal("ben")],
+    3,
+    86,
+  ],
+  ["twice", 4, [removal("ben"), another("Z1/x"), removal("ben")], 3, 8],
+] as const)(
+  "whoever was removed %s does not get in to read, and the others do",
+  async (_, bad, rest, last, removedAt) => {
+    const here = await broken(bad, false, [], withPasses, rest);
+    const read = `entry ${last} is A${last}`;
+
+    await hears(await comes(here, 0, "ann"), read);
+    isOut(await comes(here, removedAt - 1, "ben"));
+    isOut(await comes(here, removedAt - 1, "ben", "planner"));
+    await hears(await comes(here, removedAt - 1, "ann", "ben"), read);
+    await hears(await comes(here, removedAt, "ben"), read);
+  },
+);
+
+test.each([
+  ["nobody can decode", Uint8Array.of(8, format, 255), 'read entry 7 of "canvas"'],
+  [
+    "has no kind",
+    bytesOf({ format, writers: [], savedAt: 1, kind: { case: "unknown" } }),
+    'read entry 7 of "canvas"',
+  ],
+  ["has another format", Uint8Array.of(8, format + 1), "This version needs format"],
+])(
+  "nobody gets in when an entry behind the one that stops the core %s",
+  async (_, unreadable, why) => {
+    const here = await broken(4, false, [], withPasses, [another("Z1/x"), unreadable]);
+
+    for (const sub of ["ann", "ben"]) {
+      const tab = await comes(here, 7, sub);
+
+      expect([tab.heard, tab.connection()]).toEqual([[], "closed"]);
+    }
+
+    expect(here.problems.map(({ error }) => String(error.cause)).join()).toContain(why);
+    await expect(here.rooms.reached("canvas")).rejects.toThrow();
+  },
+);
+
+async function ends(here: World): Promise<void> {
+  await eventually("the end of the room", () => {
+    here.clock.pass(1000);
+
+    return here.rooms.state("canvas") === "closed";
+  });
+}
+
+test("a removal that another server stored after the call lets the person in with a new pass", async () => {
+  const here = await broken(4, false, [], withPasses);
+
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  isOut(await comes(here, 5, "ben"));
+  await stores(here, [removal("ben")]);
+  await ends(here);
+  await hears(await comes(here, 5, "ann"), "entry 3 is A3");
+  isOut(await comes(here, 5, "ben"));
+  await hears(await comes(here, 6, "ben"), "entry 3 is A3");
+});
+
+test("a removal that another server stored before the call does not end the call", async () => {
+  const here = await broken(4, false, [], withPasses);
+
+  await hears(await comes(here, 5, "ann"), "entry 3 is A3");
+  await stores(here, [removal("ben")]);
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("not_yet");
+  await ends(here);
+  await hears(await comes(here, 6, "ann"), "entry 3 is A3");
+  isOut(await comes(here, 6, "ben"));
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  isOut(await comes(here, 6, "ben"));
+});
+
+test("an older removal does not end a newer call", async () => {
+  const here = await broken(4, false, [], withPasses, [removal("ben")]);
+
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  await stores(here, [another("Z1/x")]);
+  await ends(here);
+  await hears(await comes(here, 5, "ann"), "entry 3 is A3");
+  isOut(await comes(here, 7, "ben"));
+});
+
+test("reopen lets nobody in who was shut out, neither before the repair nor after it", async () => {
+  const here = await broken(4, false, [], withPasses);
+
+  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  await here.rooms.reopen("canvas");
+  await hears(await comes(here, 5, "ann"), "entry 3 is A3");
+  isOut(await comes(here, 5, "ben"));
+  here.repair();
+  await here.rooms.reopen("canvas");
+  await hears(await comes(here, 5, "ann"), "entry 5 is A5");
+  isOut(await comes(here, 5, "ben"));
+  isOut(await comes(here, 5, "ben", "planner"));
+});
+
+test("reopen without a repair finds again who was removed", async () => {
+  const here = await broken(4, false, [], withPasses, [removal("ben")]);
+
+  await hears(await comes(here, 5, "ann"), "entry 3 is A3");
+  await here.rooms.reopen("canvas");
+  isOut(await comes(here, 5, "ben"));
+  await hears(await comes(here, 6, "ben"), "entry 3 is A3");
 });

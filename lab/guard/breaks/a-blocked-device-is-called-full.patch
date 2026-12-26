@@ -1,0 +1,16 @@
+Break: A page says that the browser is full while another tab holds it up
+Promise: a-page-says-why-it-waits
+Rule: E5
+Test: packages/client/test/edits.test.ts > a full server and a blocked device: the page never says that the device keeps what it does not have
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1939,7 +1939,7 @@
+           ? connection.whyLate
+           : null,
+       isPaused: pause !== undefined,
+-      noDevice: isKeepingLater ? (isHeldUp ? "blocked" : "full") : null,
++      noDevice: isKeepingLater ? "full" : null,
+       unreadUpTo,
+       you: sender,
+       objects: copy.objects,

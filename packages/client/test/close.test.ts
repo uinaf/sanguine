@@ -1,4 +1,3 @@
-import { largestName } from "@sanguine.build/core/inside";
 import { setImmediate } from "node:timers/promises";
 
 import type { Edit } from "@sanguine.build/proto/v1";
@@ -6,7 +5,17 @@ import { expect, test } from "vite-plus/test";
 
 import { set } from "../../core/test/words.ts";
 import type { Kept } from "../src/client.ts";
-import { liveTab, newDevice, newPage, newTab, sees, type Store, welcome, work } from "./harness.ts";
+import {
+  liveTab,
+  newDevice,
+  newPage,
+  newTab,
+  sees,
+  type Store,
+  welcome,
+  work,
+  madeAs,
+} from "./harness.ts";
 
 const move = (x: number) => work([set("card", "x", x)]);
 
@@ -17,7 +26,7 @@ const sent = (clientId: string, number: number): Edit => ({
     digest: new Uint8Array(32).fill(number),
     run: 0,
     countsIn: "",
-    ...largestName,
+    ...madeAs(clientId, number),
   },
   changes: [set("card", "x", number)],
 });

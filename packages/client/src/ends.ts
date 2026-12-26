@@ -1,8 +1,8 @@
+import type { NodeId } from "@sanguine.build/core/define";
 import { type Held, RefusalReason } from "@sanguine.build/proto/v1";
 
 import type { Code, HeldNode } from "./canvas.ts";
 import { type Item, runIn } from "./client.ts";
-import { isId } from "./run-list.ts";
 
 /** How work ended without being saved, in words for a person. */
 export type End = (
@@ -17,6 +17,8 @@ export type End = (
   readonly next: string;
   readonly canSendAgain: boolean;
 };
+
+export const isId = (id: string): id is NodeId<never> => id !== "";
 
 export type Refusal = Extract<End, { readonly status: "refused" }>;
 
@@ -55,6 +57,12 @@ export const noSuchRun = refused(
   "missing",
   "This page does not know that run.",
   "Wait until the canvas has loaded, and choose one of its runs.",
+);
+
+export const notLooked = refused(
+  "unavailable",
+  "This page still looks for changes that a closed tab left.",
+  "Wait a moment. Then try again.",
 );
 
 export const savingFirst = refused(
@@ -177,7 +185,7 @@ export function readEnd(item: Item): End | undefined {
       ? {
           ...undecided(
             "unknown",
-            "Nobody knows if this was saved, and its run is over since the canvas was restored.",
+            "Nobody can tell any more if this was saved, and its run is over since the canvas was set back.",
             "Look at the canvas. Then drop this change.",
           ),
           canSendAgain: false,
@@ -194,7 +202,7 @@ function readRequest(item: Item, end: End): End {
   if ("isFromBefore" in item && item.isFromBefore) {
     return {
       ...{ ...end, canSendAgain: false },
-      next: "The canvas was restored since then. Look at the runs that it has now.",
+      next: "Look at the runs that the canvas has now.",
     };
   }
 
@@ -240,8 +248,8 @@ function readAny(item: Item): End | undefined {
     case "unknown":
       return undecided(
         "unknown",
-        "Nobody knows if this was saved.",
-        "Look at the canvas first. It may already be saved, and then sending it again saves it twice.",
+        "Nobody can tell any more if this was saved.",
+        "Look at the canvas first. If you send it again, it may happen twice.",
       );
     case "left":
       return undecided(
@@ -253,13 +261,14 @@ function readAny(item: Item): End | undefined {
       break;
   }
 
-  if (item.reason === "not sent") {
-    return undecided(
-      "never_sent",
+  if (item.reason === "not saved") {
+    return refused(
+      "other",
       item.isFromBefore
-        ? "This was never sent, because the canvas was restored from an older copy."
-        : "This was never sent, because the server does not know this page any more.",
-      "Send it now, or drop it. It can undo newer work.",
+        ? "The canvas was set back to an older version. This is not in it."
+        : "This was not saved.",
+      "Send it again, or drop it. It can undo newer work.",
+      true,
     );
   }
 

@@ -11,6 +11,7 @@ import {
   refused,
   type Store,
   welcome,
+  keyFor,
 } from "../../client/test/harness.ts";
 import { stored, task } from "../../client/test/plan.ts";
 import {
@@ -191,7 +192,7 @@ describe.each(sdks)("$name", ({ Task, open, runAgent }) => {
 
     await arrives(server, 1);
     await page.close();
-    expect(await answer).toMatchObject({ status: "undecided", id: "A/1" });
+    expect(await answer).toMatchObject({ status: "undecided", id: keyFor("A/1") });
     expect(device.kept?.edits).toHaveLength(1);
     await expect(page.edit(Task.create({ title: "too late" }))).rejects.toThrow(/./u);
   });
