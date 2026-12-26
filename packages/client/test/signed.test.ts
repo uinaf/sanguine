@@ -312,3 +312,53 @@ test("a closed canvas asks for no pass", async () => {
   expect([page.calls.length, page.lines.length]).toEqual([1, 0]);
   expect(page.clock.sleeping()).toEqual([]);
 });
+
+test("a page that is about to connect stays away when the app says no access", async () => {
+  const wires = newWires();
+  const core = Promise.withResolvers<void>();
+  const calls: Array<PromiseWithResolvers<string | null>> = [];
+  let isSlow = false;
+
+  const passes = openPasses({
+    ...{ clock: wires.clock, random: () => 1, report: () => {} },
+    getPass: () => {
+      const call = Promise.withResolvers<string | null>();
+
+      calls.push(call);
+
+      return call.promise;
+    },
+  });
+
+  const canvas = await openOn(Plan, "plan-1", {
+    ...{ ...wires.tab, passes },
+    openCore: async () => {
+      await (isSlow ? core.promise : undefined);
+
+      return wires.tab.openCore();
+    },
+  });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+  await sees(() => calls.length, 1);
+  calls[0]?.resolve(passFor("first"));
+
+  const server = await wires.line(0);
+
+  greet(server);
+  await canvas.loaded;
+  isSlow = true;
+  server.tellBytes(Uint8Array.of(255));
+  await settle();
+  wires.clock.pass(patience.longestPauseMs);
+  await settle();
+
+  void passes.renew(passes.held() ?? expect.fail("there is no pass"));
+  await sees(() => calls.length, 2);
+  calls[1]?.resolve(null);
+  await sees(() => canvas.saveState().why, "no_access");
+  core.resolve();
+  await settle();
+  await settle();
+  expect(wires.lines).toHaveLength(1);
+});

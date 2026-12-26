@@ -104,6 +104,9 @@ test("a pass whose life nobody can read serves once", async () => {
   calls[0]?.resolve("a pass of another kind");
   expect(await next).toEqual({ pass: "a pass of another kind" });
   expect(passes.held()).toBeUndefined();
+  void passes.next();
+  await settle();
+  expect(calls, "for the next connection").toHaveLength(2);
 });
 
 test("a backend that is away is asked with growing pauses, and reported once", async () => {
@@ -319,4 +322,142 @@ test("a closed page asks nobody, and leaves no timer", async () => {
   await after(asking.longestPauseMs);
   expect(calls).toHaveLength(1);
   expect(clock.sleeping()).toEqual([]);
+});
+
+async function granted(tab: ReturnType<typeof openTab>, name = "x") {
+  const next = tab.passes.next();
+
+  await settle();
+  tab.calls.at(-1)?.resolve(passFor(600, name));
+
+  return (await next) ?? expect.fail("there is no pass");
+}
+
+test("a second call that is still open when the first one answers does no harm", async () => {
+  const [origin, clock] = [newOrigin(), newClock()];
+  const [tab, other] = [openTab(origin.turns(), clock), openTab(origin.turns(), clock)];
+  const next = tab.passes.next();
+
+  await settle();
+  await tab.after(asking.answerMs);
+  await tab.after(asking.firstPauseMs);
+  expect(tab.calls).toHaveLength(2);
+  tab.calls[0]?.resolve(passFor(600));
+  expect(await next).toEqual({ pass: passFor(600) });
+  await settle();
+  void other.passes.next();
+  await settle();
+  expect(other.calls, "the turn is free").toHaveLength(1);
+  await tab.after(asking.answerMs);
+  expect(tab.passes.state()).toBe("fine");
+  expect(tab.problems).toHaveLength(1);
+});
+
+test("a late pass is there at once, also while the page waits for its turn again", async () => {
+  const [origin, clock] = [newOrigin(), newClock()];
+  const [tab, slow] = [openTab(origin.turns(), clock), openTab(origin.turns(), clock)];
+  let got: unknown;
+
+  void tab.passes.next().then((grant) => {
+    got = grant;
+  });
+  await settle();
+  await tab.after(asking.answerMs);
+  void slow.passes.next();
+  await tab.after(asking.firstPauseMs);
+  expect([tab.calls.length, slow.calls.length], "the other one has the turn").toEqual([1, 1]);
+  tab.calls[0]?.resolve(passFor(600));
+  await settle();
+  expect(got).toEqual({ pass: passFor(600) });
+});
+
+test("a page that closes while it waits for its turn asks nobody", async () => {
+  const [origin, clock] = [newOrigin(), newClock()];
+  const [slow, tab] = [openTab(origin.turns(), clock), openTab(origin.turns(), clock)];
+
+  void slow.passes.next();
+  await settle();
+
+  const next = tab.passes.next();
+
+  await settle();
+  tab.passes.close();
+  slow.passes.close();
+  expect(await next).toBeUndefined();
+  await settle();
+  expect(tab.calls).toEqual([]);
+  expect(clock.sleeping()).toEqual([]);
+});
+
+test.each(["before", "after"])(
+  "a pass that ends soon does not wait for a long pause that began %s it",
+  async (when) => {
+    const [origin, clock] = [newOrigin(), newClock()];
+    const [away, tab] = [origin.turns(), openTab(origin.turns(), clock)];
+    const used = await granted(tab);
+
+    await tab.after(300 * seconds);
+
+    if (when === "before") {
+      away.tell(asking.longestPauseMs);
+      void tab.passes.next();
+      await settle();
+    }
+
+    void tab.passes.renew(used);
+    await settle();
+
+    if (when === "after") {
+      tab.calls[1]?.reject(new Error("no network"));
+      await settle();
+      away.tell(asking.longestPauseMs);
+    }
+
+    const before = tab.calls.length;
+
+    await tab.after(asking.warnedMs / 4 - 1);
+    expect(tab.calls, "just before").toHaveLength(before);
+    await tab.after(1);
+    expect(tab.calls).toHaveLength(before + 1);
+  },
+);
+
+test("an older pass that was taken once is no refusal when it ends after a newer one", async () => {
+  const tab = openTab();
+  const old = await granted(tab, "old");
+
+  tab.passes.taken(old);
+
+  const newer = tab.passes.renew(old);
+
+  await settle();
+  tab.calls.at(-1)?.resolve(passFor(600, "newer"));
+
+  const second = (await newer) ?? expect.fail("there is no pass");
+
+  tab.passes.taken(second);
+  tab.passes.refused(old);
+  tab.passes.refused(second);
+  tab.passes.refused(await granted(tab, "third"));
+  expect(tab.passes.state(), "after the first real refusal").toBe("fine");
+  expect(tab.problems).toEqual([]);
+});
+
+test("a tab that gets a pass during a pause ends the pause of the others", async () => {
+  const [origin, clock] = [newOrigin(), newClock()];
+  const away = origin.turns();
+  const [lucky, other] = [openTab(origin.turns(), clock), openTab(origin.turns(), clock)];
+  const used = await granted(lucky);
+
+  away.tell(asking.longestPauseMs);
+  void other.passes.next();
+
+  const newer = lucky.passes.renew(used);
+
+  await settle();
+  await lucky.after(asking.warnedMs / 4);
+  lucky.calls.at(-1)?.resolve(passFor(600, "newer"));
+  await newer;
+  await settle();
+  expect(other.calls).toHaveLength(1);
 });

@@ -315,10 +315,15 @@ export async function openOn<C extends AnyCanvas>(
     tell(difference);
   };
 
-  const client: Shown =
+  const opening: Promise<Shown> =
     closedTabs === undefined
-      ? await openClient(tab, onChange)
-      : await openPage({ ...tab, closedTabs }, onChange);
+      ? openClient(tab, onChange)
+      : openPage({ ...tab, closedTabs }, onChange);
+
+  const client = await opening.catch((error: unknown) => {
+    tab.passes?.close();
+    throw error;
+  });
 
   const edits = newEdits({
     ...{ canvas, client, report },

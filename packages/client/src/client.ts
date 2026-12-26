@@ -1480,7 +1480,7 @@ export async function openClient(
       return;
     }
 
-    if (stopped.signal.aborted) {
+    if (stopped.signal.aborted || passes?.state() === "no_access") {
       return;
     }
 

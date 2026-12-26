@@ -2,6 +2,7 @@ import { nonEmpty, nullable, number, object, parse, pipe, safeParse, string } fr
 
 import { asking } from "./budget.ts";
 import type { Clock } from "./client.ts";
+import { withOwnSignals } from "./clock.ts";
 
 /** Asks the backend of the app for a signed pass. `null`: this person has no access any more. */
 export type GetPass = () => Promise<string | null>;
@@ -67,7 +68,8 @@ class NoPass extends Error {
   override readonly name = "NoPass";
 }
 
-export function openPasses({ getPass, turns, clock, random, report }: Options): Passes {
+export function openPasses({ getPass, turns, random, report, ...options }: Options): Passes {
+  const clock = withOwnSignals(options.clock);
   const stopped = new AbortController();
   const listeners = new Set<() => void>();
   let state: ReturnType<Passes["state"]> = "fine";
@@ -77,8 +79,8 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
   let pause: { readonly over: AbortController; readonly ends: Promise<void> } | undefined;
   let failures = 0;
   let refusals = 0;
-  let lastTaken: Grant | undefined;
-  let lastRefused: Grant | undefined;
+  let mostMs = Infinity;
+  const judged = new WeakSet<Grant>();
 
   function become(now: typeof state): void {
     if (state !== now) {
@@ -138,26 +140,26 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
     }
   }
 
-  async function atMost<T>(ms: number, work: (over: AbortSignal) => Promise<T>) {
+  async function atMost<T>(ms: number, work: () => Promise<T>, until: AbortSignal) {
     const over = new AbortController();
-    const signal = AbortSignal.any([over.signal, stopped.signal]);
+    const signal = AbortSignal.any([over.signal, until]);
     const late = clock.sleep(ms, signal).then(() => "late" as const);
 
     try {
-      return await Promise.race([work(signal), late]);
+      return await Promise.race([work(), late]);
     } finally {
       over.abort();
     }
   }
 
-  async function takeTurn(): Promise<() => void> {
+  async function takeTurn(until: AbortSignal): Promise<() => void> {
     if (turns === undefined) {
       return () => {};
     }
 
     const over = new AbortController();
-    const turn = turns.take(AbortSignal.any([over.signal, stopped.signal]));
-    const got = await atMost(asking.turnMs, () => turn);
+    const turn = turns.take(AbortSignal.any([over.signal, until]));
+    const got = await atMost(asking.turnMs, () => turn, until);
 
     if (got === "late") {
       over.abort();
@@ -184,60 +186,64 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
     return output;
   }
 
-  async function askOnce(): Promise<void> {
+  async function askOnce(over: AbortSignal): Promise<void> {
     const before = pause;
-    const end = await takeTurn();
+    const end = await takeTurn(over);
 
-    if (pause !== before) {
+    if (pause !== before || over.aborted) {
       end();
 
       return;
     }
 
+    let hasFailed = false;
+
+    const failed = (cause: unknown) => {
+      if (!over.aborted) {
+        hasFailed = true;
+        fail(cause);
+      }
+    };
+
     try {
-      if ((await atMost(asking.answerMs, call)) === "late" && !stopped.signal.aborted) {
-        fail(new NoPass(`getPass did not answer in ${asking.answerMs / 1000} seconds`));
+      if ((await atMost(asking.answerMs, call, over)) === "late") {
+        failed(new NoPass(`getPass did not answer in ${asking.answerMs / 1000} seconds`));
       }
     } catch (error) {
-      if (!stopped.signal.aborted) {
-        fail(error);
-      }
-    } finally {
-      void (state === "away" ? clock.sleep(asking.tellMs, stopped.signal) : Promise.resolve()).then(
-        end,
-      );
+      failed(error);
+    }
+
+    if (hasFailed) {
+      void clock.sleep(asking.tellMs, stopped.signal).then(end);
+    } else {
+      end();
     }
   }
 
-  async function run(mostMs: number | undefined): Promise<Grant | undefined> {
+  async function run(): Promise<Grant | undefined> {
+    const round = new AbortController();
+    const over = AbortSignal.any([round.signal, stopped.signal]);
     let got: string | null | undefined;
-    let isFirst = true;
 
     answered = Promise.withResolvers();
-
-    const { promise } = answered;
-
-    void promise.then((pass) => {
+    void answered.promise.then((pass) => {
       got = pass;
+      round.abort();
       pause?.over.abort();
     });
 
-    while (got === undefined && !stopped.signal.aborted) {
-      const { ends } = pause ?? {};
+    while (!over.aborted) {
+      const waited = pause;
 
-      if (ends !== undefined) {
-        await (isFirst && mostMs !== undefined ? atMost(mostMs, () => ends) : ends);
+      await waited?.ends;
+
+      if (pause === waited && !over.aborted) {
+        await askOnce(over);
       }
-
-      if (got === undefined && !stopped.signal.aborted) {
-        await Promise.race([askOnce(), promise]);
-      }
-
-      await Promise.resolve();
-      isFirst = false;
     }
 
     running = undefined;
+    mostMs = Infinity;
 
     if (got === undefined || stopped.signal.aborted) {
       return undefined;
@@ -250,7 +256,7 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
       return undefined;
     }
 
-    if (failures > 0) {
+    if (pause !== undefined) {
       turns?.tell(0);
     }
 
@@ -265,12 +271,12 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
     return grant;
   }
 
-  function ask(mostMs?: number): Promise<Grant | undefined> {
+  function ask(): Promise<Grant | undefined> {
     if (state === "no_access" || stopped.signal.aborted) {
       return Promise.resolve(undefined);
     }
 
-    running ??= run(mostMs);
+    running ??= run();
 
     return running;
   }
@@ -279,7 +285,7 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
     if (pauseMs === 0) {
       pause?.over.abort();
     } else {
-      wait(Math.min(pauseMs, asking.longestPauseMs));
+      wait(Math.min(pauseMs, asking.longestPauseMs, mostMs));
     }
   });
 
@@ -293,22 +299,32 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
 
       drop();
 
-      return ask(Math.min(asking.warnedMs, lifeOf(used) ?? 0) / 4);
+      mostMs = Math.min(asking.warnedMs, lifeOf(used) ?? 0) / 4;
+
+      if (pause !== undefined) {
+        const { over } = pause;
+
+        void clock.sleep(mostMs, AbortSignal.any([over.signal, stopped.signal])).then(() => {
+          over.abort();
+        });
+      }
+
+      return ask();
     },
     taken: (used) => {
       refusals = 0;
-      lastTaken = used;
+      judged.add(used);
     },
     refused: (used) => {
       if (kept?.grant === used) {
         drop();
       }
 
-      if (used === lastTaken || used === lastRefused) {
+      if (judged.has(used)) {
         return;
       }
 
-      lastRefused = used;
+      judged.add(used);
       refusals += 1;
 
       if (refusals > 1) {
