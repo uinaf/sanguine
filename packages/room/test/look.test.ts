@@ -457,6 +457,69 @@ test("a room that opens again on the same server looks for an edit that was on i
   expect(entriesIn(here)).toBe(2);
 });
 
+test("edits of one page keep their order when the journal knows another one of their batch", async () => {
+  const { here, ann } = await withCard();
+  const move = madeAt(named(edit("A2/x", "ann", [set("card", "x", 1)]).edit), 1);
+
+  send(ann, move);
+  await hears(ann, "A2 saved");
+  await takeOver(here, ann);
+  here.finds(async (really) => {
+    const finding = await really();
+
+    return finding.tag === "found" ? { ...finding, edits: [undefined] } : finding;
+  });
+
+  const bob = await joined(here, "B");
+
+  send(bob, { ...move, clientId: "B", number: 3 });
+  send(bob, madeAt(named(edit("B4/x", "ann", [create("second")]).edit), 2));
+  send(bob, madeAt(named(edit("B5/x", "ann", [create("second", { x: 5 })]).edit), 2));
+  await hears(bob, "B5 refused objectExists");
+  expect(bob.savedAt).toEqual(["B3 at 2", "B4 at 3"]);
+  expect(entriesIn(here)).toBe(3);
+});
+
+test("an edit that is put back while its question is on its way can ask again", async () => {
+  const kept = looks.kept;
+
+  looks.kept = 1;
+
+  try {
+    const { here, ann } = await withCard();
+    const bob = await joined(here, "B");
+    const letGo = holdFinds(here);
+    const batch = Promise.withResolvers<void>();
+
+    const add = (number: number): Edit =>
+      madeAt(named(edit(`A${number}/x`, "ann", [create(`more ${number}`)]).edit), 2);
+
+    here.answer(async (sent, really) => {
+      await batch.promise;
+
+      return sent.entries.length > 1 ? { tag: "failed", reason: "too_large" } : really(sent);
+    });
+    send(ann, madeAt(add(2), 1));
+    await becomes(() => here.batches.length, 2);
+
+    for (const number of [3, 4, 5]) {
+      send(ann, add(number));
+    }
+
+    send(bob, madeAt(note, 2));
+    await becomes(() => here.looks.length, 1);
+    batch.resolve();
+    await hears(ann, "A4 saved");
+    await settle();
+    letGo();
+    await hears(ann, "A5 saved");
+    await hears(bob, "B1 saved");
+    expect(entriesIn(here)).toBe(6);
+  } finally {
+    looks.kept = kept;
+  }
+});
+
 test("a planned stop does not wait for a look, and decides nothing after it", async () => {
   const { here, ann } = await withCard();
 
@@ -646,3 +709,88 @@ test("the look remembers its newest edits, and asks for what is older", () => {
   expect(look.judge(unknown(0))).toEqual({ tag: "ask" });
   expect(look.judge(unknown(1))).toEqual({ tag: "not there", upTo: head });
 });
+
+type Real = (...given: Array<object>) => object;
+
+async function stepsOf(work: () => Promise<void>): Promise<number> {
+  let steps = 0;
+
+  function watch(list: object, name: string, cost: (self: object) => number): () => void {
+    const usual = Object.getOwnPropertyDescriptor(list, name) ?? {};
+
+    Object.defineProperty(list, name, {
+      ...usual,
+      value: new Proxy(usual.value, {
+        apply: (real: Real, self: object, given: Array<object>) => {
+          steps += cost(self);
+
+          return real.apply(self, given);
+        },
+      }),
+    });
+
+    return () => {
+      Object.defineProperty(list, name, usual);
+    };
+  }
+
+  const ends = [
+    watch(Map.prototype, "get", () => 1),
+    watch(Array.prototype, "push", () => 1),
+    watch(Array.prototype, "filter", (self) => (Array.isArray(self) ? self.length : 0)),
+  ];
+
+  try {
+    await work();
+  } finally {
+    for (const end of ends) {
+      end();
+    }
+  }
+
+  return steps;
+}
+
+test.for(["questions", "edits", "edits that come again"] as const)(
+  "%s that wait for the journal cost the same work each, however many wait",
+  async (what) => {
+    const costOf = async (pages: number): Promise<number> => {
+      const { here, ann } = await withCard();
+
+      await takeOver(here, ann);
+
+      const letGo = holdFinds(here);
+      const names = Array.from({ length: pages }, (_, index) => `P${index}`);
+      const each = 60;
+
+      const sendAll = async () => {
+        for (const [index, name] of names.entries()) {
+          const tab = await joined(here, name, { page: index + 1 });
+
+          for (let number = 1; number <= each; number += 1) {
+            const made = named(edit(`${name}${number}/x`, "ann", [create(name)]).edit);
+
+            (what === "questions" ? asks : send)(tab, { ...made, clientId: name, number });
+          }
+        }
+
+        await settle();
+      };
+
+      if (what === "edits that come again") {
+        await sendAll();
+      }
+
+      const steps = await stepsOf(sendAll);
+
+      letGo();
+      await here.stops();
+
+      return steps / (pages * each);
+    };
+
+    const [few, many] = [await costOf(4), await costOf(16)];
+
+    expect(many / few, `${few} and ${many} steps for each`).toBeLessThan(1.5);
+  },
+);

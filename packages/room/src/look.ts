@@ -152,7 +152,10 @@ export function openLook(log: Log): Look {
 
       for (const [index, each] of group.entries()) {
         each.isAsking = false;
-        each.seen = { head: from, start: finding.start, found: finding.edits[index] };
+
+        if (each.seen === undefined || each.seen.head < from) {
+          each.seen = { head: from, start: finding.start, found: finding.edits[index] };
+        }
       }
 
       goOn();
