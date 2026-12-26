@@ -77,6 +77,10 @@ const findings = {
     "no-claim-no-sending",
     "a server that gave up its claim sends nothing more",
   ],
+  "spoke about the canvas of another server": [
+    "no-claim-no-sending",
+    "a server whose canvas another one has says nothing more about it (O3)",
+  ],
   "refused before its entry": [
     "same-canvas",
     "the entries that a refusal is about leave before it",
