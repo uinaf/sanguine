@@ -226,15 +226,25 @@ const lists = [
     exports: {
       ".": { types: "./src/effect.d.ts", default: "./src/effect.js" },
       "./browser": { types: "./src/browser.d.ts", default: "./src/browser.js" },
+      "./cloudflare": { types: "./src/cloudflare.d.ts", default: "./src/cloudflare.js" },
       "./server": { types: "./src/server.d.ts", default: "./src/server.js" },
     },
     files: [
       "LICENSE",
       "README.md",
       "package.json",
-      ...["agent", "browser", "canvas", "define", "effect", "errors", "open", "server"].flatMap(
-        (name) => module(`src/${name}`),
-      ),
+      ...[
+        "agent",
+        "browser",
+        "canvas",
+        "cloudflare",
+        "define",
+        "effect",
+        "errors",
+        "open",
+        "server",
+      ].flatMap((name) => module(`src/${name}`)),
+      "src/wasm.d.ts",
     ],
   },
 ];
@@ -452,7 +462,11 @@ registerHooks({
 });
 `;
 
-const onlyInWorkers = "@sanguine.build/cloudflare";
+const onlyInWorkers: ReadonlySet<string> = new Set([
+  "@sanguine.build/cloudflare",
+  "@sanguine.build/cloudflare/checker",
+  "@sanguine.build/effect/cloudflare",
+]);
 
 const entriesOf = ({ manifest: { name, exports } }: Packed): Array<string> =>
   Object.keys(exports).map((entry) => `${name}${entry.slice(1)}`);
@@ -471,15 +485,24 @@ async function loadAlone(each: Packed): Promise<Array<string>> {
 
   await installStrictly(project, [name, ...Object.keys(each.manifest.peerDependenciesMeta)]);
 
-  const code = name === onlyInWorkers ? asWorker + load : load;
-
-  const { output, problems } = await run(
-    process.execPath,
-    ["--no-warnings", "--input-type=module", "--eval", code, ...entriesOf(each)],
-    project,
+  const { inWorker = [], inNode = [] } = Object.groupBy(entriesOf(each), (entry) =>
+    onlyInWorkers.has(entry) ? "inWorker" : "inNode",
   );
 
-  return problems === "" ? parse(array(string()), JSON.parse(output)) : [problems];
+  const loaded = [
+    { code: asWorker + load, entries: inWorker },
+    { code: load, entries: inNode },
+  ].map(async ({ code, entries }) => {
+    const { output, problems } = await run(
+      process.execPath,
+      ["--no-warnings", "--input-type=module", "--eval", code, ...entries],
+      project,
+    );
+
+    return problems === "" ? parse(array(string()), JSON.parse(output)) : [problems];
+  });
+
+  return (await Promise.all(loaded)).flat();
 }
 
 test("every entry of a package loads when the project has no other package of ours", async () => {

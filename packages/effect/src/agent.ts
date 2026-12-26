@@ -12,6 +12,13 @@ export interface Agent<C extends AnyCanvas, Value, E, R> {
   run(canvas: OpenCanvas<C>): Effect.Effect<Value, E, R>;
 }
 
+/** What `defineAgent` gives, for any canvas. */
+export type AnyAgent = Agent<AnyCanvas, unknown, unknown, unknown> & { readonly canvas: AnyCanvas };
+
+export type ServicesOf<Agents extends ReadonlyArray<AnyAgent>> = Effect.Services<
+  ReturnType<Agents[number]["run"]>
+>;
+
 /** An agent, with the canvas that it works on. */
 export const defineAgent = <C extends AnyCanvas, Value, E, R>(
   canvas: C,

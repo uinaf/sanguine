@@ -67,6 +67,46 @@ runMain(LocalServer.launch({ canvases: [Plan], agents: [planner] }));
 - **`ServerProblem` is what a person can put right,** such as a port that is taken. Its `message` says how. Any other failure at the start is a defect.
 - **`runMain` ends with Ctrl+C and the code 0.** Before that, the agents are interrupted and the server closes. A `ServerProblem` is printed as one sentence, with the code 1. The runner of `@effect/platform-node` fits too, with its own codes and log lines.
 
+## On Cloudflare
+
+`/cloudflare` runs each canvas in a Durable Object, as [`cloudflareServer` of `@sanguine.build/cloudflare`](https://github.com/uinaf/sanguine/blob/main/packages/cloudflare/README.md) does. It has the same name, the same settings of the Worker and the same limits. **Read the limits first: that host is not finished.**
+
+```ts
+import { cloudflareServer, type ObjectNamespace } from "@sanguine.build/effect/cloudflare";
+import { env } from "cloudflare:workers";
+import { Context, Effect, Layer } from "effect";
+
+type Env = {
+  readonly CANVAS: ObjectNamespace;
+  readonly CHECKER: ObjectNamespace;
+  readonly TEAM_KEY: string;
+};
+
+class Model extends Context.Service<Model, { ask(text: string): Effect.Effect<string> }>()(
+  "Model",
+) {
+  static readonly live = Layer.sync(Model, () => openModel(env.MODEL_KEY));
+}
+
+const app = cloudflareServer({
+  canvases: [Plan],
+  agents: [planner],
+  layer: Model.live,
+  person: (request: Request, env: Env) => Effect.promise(() => findPerson(request, env.TEAM_KEY)),
+});
+
+export const { Canvas } = app;
+export { Checker } from "@sanguine.build/cloudflare/checker";
+export default { fetch: app.fetch };
+```
+
+- **Install `@sanguine.build/cloudflare` too.** The class `Checker` comes from there. It checks the snapshots of a canvas.
+- **`layer` gives the agents their services.** The type asks for it when an agent needs one. A secret comes from `env` of `cloudflare:workers`, also for an agent of the Promise SDK.
+- **The layer is built for each run, and closed when the run ends,** also after a Stop or an undo. Two canvases can share one isolate, and Cloudflare lets no object use a connection that another one opened. So do not keep one outside of the layer.
+- **When the object dies, nothing is closed.** After a crash or a deploy, the finalizers of a running layer do not run. Let nothing depend on them. Saving and undoing do not.
+- **When the layer cannot be built,** the logs of the Worker say why, such as `Planner failed: MODEL_KEY is not set.` The run ends as failed, and the person can start the agent again.
+- **`person` is an Effect that cannot fail.** It gives the `{ id }` of who sent the request, or `null` to refuse it. When it dies, nobody comes in. Everybody whom it gives an id can read and change every canvas.
+
 ## In a browser
 
 `openCanvas` asks for the service `CanvasClient`. `/browser` has the one of a page, and nothing else loads it:

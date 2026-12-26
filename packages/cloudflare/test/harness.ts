@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { join } from "node:path";
+import { resolve } from "node:path";
 
 import {
   type ClientMessageKind,
@@ -12,24 +12,33 @@ import { build } from "vite";
 import { expect, onTestFinished } from "vite-plus/test";
 
 import { readBuilt } from "../../../tools/built.ts";
-import { startWorkerd } from "../../../tools/workerd.ts";
+import { startWorkerd, type Workerd } from "../../../tools/workerd.ts";
 import { knock, sees } from "../../server/test/harness.ts";
 import type { Hosted } from "../../server/test/host-suite.ts";
 
 const Built = array(object({ output: array(object({ code: string() })) }));
 
+/** One file of a page: its type and its content. */
+export type PageFile = { readonly type: string; readonly body: Uint8Array };
+
 type Options = {
   readonly flags?: ReadonlyArray<string>;
   readonly memoryMb?: number;
+  readonly secrets?: Readonly<Record<string, string>>;
+  readonly processEnv?: Readonly<Record<string, string>>;
+  readonly page?: ReadonlyMap<string, PageFile>;
 };
 
 const configFor = (
   port: number,
-  { flags = [], memoryMb }: Options,
+  { flags = [], memoryMb, secrets = {}, page }: Options,
 ) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
-  services = [(name = "main", worker = .main), (name = "disk", disk = (path = "disk", writable = true))],
-  sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
+  services = [
+    (name = "main", worker = .main),${page === undefined ? "" : '\n    (name = "front", worker = .front),'}
+    (name = "disk", disk = (path = "disk", writable = true)),
+  ],
+  sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "${page === undefined ? "main" : "front"}")],
 );
 const main :Workerd.Worker = (
   modules = [
@@ -45,7 +54,9 @@ const main :Workerd.Worker = (
   }
   bindings = [
     (name = "CANVAS", durableObjectNamespace = "Canvas"),
-    (name = "CHECKER", durableObjectNamespace = "Checker"),
+    (name = "CHECKER", durableObjectNamespace = "Checker"),${Object.entries(secrets)
+      .map(([name, text]) => `\n    (name = "${name}", text = ${JSON.stringify(text)}),`)
+      .join("")}
   ],
   durableObjectNamespaces = [
     (className = "Canvas", uniqueKey = "canvas", enableSql = true),
@@ -53,16 +64,46 @@ const main :Workerd.Worker = (
   ],
   durableObjectStorage = (localDisk = "disk"),
 );
-`;
+${
+  page === undefined
+    ? ""
+    : `const front :Workerd.Worker = (
+  modules = [(name = "front.js", esModule = embed "front.js")],
+  compatibilityDate = "2026-12-01",
+  bindings = [(name = "MAIN", service = "main")],
+);
+`
+}`;
 
-async function bundle(file: string): Promise<string> {
+const frontFor = (page: ReadonlyMap<string, PageFile>): string => {
+  const files = [...page].map(([path, { type, body }]) => [
+    path,
+    { type, body: Buffer.from(body).toString("base64") },
+  ]);
+
+  return `const files = new Map(${JSON.stringify(files)});
+
+export default {
+  fetch: (request, { MAIN }) => {
+    const file = files.get(new URL(request.url).pathname);
+
+    return file === undefined
+      ? MAIN.fetch(request)
+      : new Response(Uint8Array.fromBase64(file.body), { headers: { "content-type": file.type } });
+  },
+};
+`;
+};
+
+async function bundle(file: string, processEnv: Options["processEnv"]): Promise<string> {
   const built = await build({
     ...{ configFile: false, logLevel: "error", root: import.meta.dirname },
+    ...(processEnv && { define: { "process.env": JSON.stringify(processEnv) } }),
     ssr: { noExternal: true, target: "webworker" },
     build: {
-      ...{ write: false, minify: false, ssr: join(import.meta.dirname, file) },
+      ...{ write: false, minify: false, ssr: file },
       rolldownOptions: {
-        external: [/\.wasm$/u, /^node:/u],
+        external: [/\.wasm$/u, /^(?:node|cloudflare):/u],
         output: { paths: (id) => (id.endsWith(".wasm") ? "./core.wasm" : id) },
       },
     },
@@ -73,22 +114,23 @@ async function bundle(file: string): Promise<string> {
 
 const workers = new Map<string, Promise<string>>();
 
-/** Our Worker in the server that Cloudflare publishes. It ends with the test. */
-export async function startCloudflare(
+/** Our Worker in the server that Cloudflare publishes, until `stop`. A path counts from this folder. */
+export async function openCloudflare(
   port: number,
   file = "worker.ts",
   options: Options = {},
-): Promise<Hosted> {
-  const worker = workers.get(file) ?? bundle(file);
+): Promise<Hosted & Pick<Workerd, "folder" | "stop">> {
+  const path = resolve(import.meta.dirname, file);
+  const key = JSON.stringify([path, options.processEnv]);
+  const worker = workers.get(key) ?? bundle(path, options.processEnv);
 
-  workers.set(file, worker);
+  workers.set(key, worker);
 
   const server = await startWorkerd({
     ...{ "worker.js": await worker, "core.wasm": await readBuilt("core") },
+    ...(options.page && { "front.js": frontFor(options.page) }),
     "config.capnp": configFor(port, options),
   });
-
-  onTestFinished(server.stop);
 
   let said = "";
 
@@ -102,6 +144,7 @@ export async function startCloudflare(
   listen();
 
   return {
+    ...{ folder: server.folder, stop: server.stop },
     said: () => said,
     kill: server.kill,
     start: async () => {
@@ -109,6 +152,19 @@ export async function startCloudflare(
       listen();
     },
   };
+}
+
+/** The same, and it ends with the test. */
+export async function startCloudflare(
+  port: number,
+  file?: string,
+  options?: Options,
+): Promise<Hosted> {
+  const server = await openCloudflare(port, file, options);
+
+  onTestFinished(server.stop);
+
+  return server;
 }
 
 /** A page that has said hello. */
