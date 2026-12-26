@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 
 import { type Bindings, cloudflareServer } from "../src/cloudflare.ts";
-import { defineAgent, defineCanvas } from "../src/effect.ts";
+import { defineAgent, defineCanvas, defineNode } from "../src/effect.ts";
 import { Plan, Task } from "./plan.ts";
 
 class Model extends Context.Service<Model, { readonly ask: Effect.Effect<string> }>()("Model") {
@@ -28,7 +28,12 @@ class Model extends Context.Service<Model, { readonly ask: Effect.Effect<string>
   );
 }
 
-const Other = defineCanvas("other", { nodes: [Task] });
+const Note = defineNode("task", {
+  fields: { title: Schema.String },
+  size: { width: 180, height: 80 },
+});
+
+const Other = defineCanvas("other", { nodes: [Note] });
 
 const asker = defineAgent(Plan, {
   name: "Asker",
@@ -46,11 +51,11 @@ const neighbour = defineAgent(Other, {
   run: Effect.fn(function* (other) {
     const { ask } = yield* Model;
 
-    while ((yield* other.list(Task)).length === 0) {
+    while ((yield* other.list(Note)).length === 0) {
       yield* Effect.sleep("20 millis");
     }
 
-    yield* other.edit(Task.create({ title: yield* ask, week: 7 }));
+    yield* other.edit(Note.create({ title: yield* ask }));
 
     return yield* Effect.never;
   }),
