@@ -129,7 +129,7 @@ export async function openPage(
   let done: ReadonlyArray<ClosedTab> = [];
   let peopleBefore = 0;
   let helpers: ReadonlyArray<Helper> = [];
-  let saved: ReadonlyArray<Item> = [];
+  let saved: ReadonlyArray<{ readonly item: Item; readonly historyId: string }> = [];
   const settled = new Set<string>();
   let hasMore = false;
   let looked: { readonly person: string | undefined } | undefined;
@@ -158,15 +158,25 @@ export async function openPage(
     return you && personOf(you);
   }
 
+  const isPresent = (historyId: string): boolean =>
+    own.history() === "" || historyId === own.history();
+
   function listAll(): Array<Item> {
     const { list } = own.picture();
     const known = new Set(list.map(({ key }) => key));
 
     return [
       ...list,
-      ...saved.filter(({ key }) => !known.has(key)),
+      ...saved
+        .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
+        .map(({ item }) => item),
       ...helpers
-        .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
+        .flatMap(({ client }) =>
+          client
+            .picture()
+            .list.filter(({ key, state }) => state !== "saved" || isPresent(client.savedIn(key)))
+            .map(itemOfHelper),
+        )
         .filter(({ key }) => !known.has(key) && !settled.has(key)),
     ];
   }
@@ -189,7 +199,10 @@ export async function openPage(
       await own.adopt(unseen, { name: closed.name, kept: undefined }, kept.person);
       saved = [
         ...saved,
-        ...client.picture().list.filter(({ key, state }) => state === "saved" && !settled.has(key)),
+        ...client
+          .picture()
+          .list.filter(({ key, state }) => state === "saved" && !settled.has(key))
+          .map((item) => ({ item, historyId: client.savedIn(item.key) })),
       ];
       helpers = helpers.filter((other) => other !== helper);
       own.announce();
@@ -455,8 +468,8 @@ export async function openPage(
         own.announce();
       }
 
-      if (saved.some((item) => item.key === key)) {
-        saved = saved.filter((item) => item.key !== key);
+      if (saved.some(({ item }) => item.key === key)) {
+        saved = saved.filter(({ item }) => item.key !== key);
         own.announce();
       }
 
