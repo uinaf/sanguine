@@ -453,6 +453,8 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept) |
 | S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |
+| S16 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S17 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 
 ### [6. Holds](rules.md#6-holds)
 
