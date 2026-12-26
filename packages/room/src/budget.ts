@@ -43,7 +43,7 @@ export const maxEntries = 10_000;
 export const maxEntriesBytes = 64 * 1024;
 
 /** The most that a core may take after it loaded 10,000 objects and 10,000 entries. */
-export const loadedCoreBytes = 16 * 1024 * 1024;
+export const loadedCoreBytes = 12 * 1024 * 1024;
 
 /** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;
