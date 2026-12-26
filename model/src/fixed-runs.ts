@@ -578,7 +578,7 @@ const named = (start: RegExp): ReadonlyArray<Damage> =>
 
 const lastEntries: ReadonlyArray<readonly [ReadonlyArray<Damage>, Last]> = [
   [
-    [...named(/^undo/), "writer_unused", "writer_missing", "no_writers", "unknown_entry"],
+    [...named(/^undo/), "writer_unused", "writer_missing", "no_writers", "unknown_entry", "forgets_clients"],
     ({ undo }, first) => [undo({ id: "eve" }, first)],
   ],
   [named(/^acting/), ({ end, undo }, first) => [end(ann, first + 1), undo(bot(first), first)]],

@@ -92,6 +92,7 @@ export {
   type Returned,
   type Undo,
   type AccessEnded,
+  type ClientsForgotten,
   type Entries,
   type SnapshotField,
   type SnapshotObject,

@@ -46,6 +46,13 @@ message EndAccess {
   uint64 saved_at = 5 [(sanguine.limits.field) = {min: 1}];
 }
 
+// Forgets every client whose newest saved edit is more than 24 hours older than this time (E10). It
+// makes one entry, alone in its group, or none when nobody is that old. The core finds the position.
+message ForgetClients {
+  // As in Decide.
+  uint64 saved_at = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
 message Stored {
   // The head that the open group reaches.
   uint64 head = 1 [(sanguine.limits.field) = {min: 1}];
@@ -156,6 +163,7 @@ message CoreInput {
     ComparePart compare_part = 11;
     EndAccess end_access = 12;
     ReadAccessEnds access_ends = 13;
+    ForgetClients forget_clients = 14;
   }
 }
 
@@ -200,13 +208,14 @@ message Batch {
   // Each item is an encoded Entry.
   repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
   // One for each edit that the group took, in its order. They are the first proposals of the Decide, and
-  // at least one. None after EndAccess. The host sends the others again: section 3 of model/SPEC.md says when a group ends
-  // early.
+  // at least one. None after EndAccess
+  // and ForgetClients. The host sends the others again: section 3 of model/SPEC.md says when a group
+  // ends early.
   repeated Decided decided = 3 [(sanguine.limits.field) = {max_count: 256}];
 }
 
-// Has at least one answer, except when the entry of EndAccess was stored. For a Decide without entries, there is one for each edit that the group
-// took, as in Batch.
+// Has at least one answer, except when the entry of EndAccess or ForgetClients was stored. For a Decide
+// without entries, there is one for each edit that the group took, as in Batch.
 message Released {
   repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
   // Absent when nothing new was confirmed.

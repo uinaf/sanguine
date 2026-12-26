@@ -41,6 +41,12 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"savedAt","wire":0}],
     ]),
   }],
+  ["ForgetClients", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"savedAt","wire":0}],
+    ]),
+  }],
   ["Stored", {
     kinds: [],
     fields: new Map([
@@ -103,7 +109,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["CoreInput", {
-    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10,11,12,13]}],
+    kinds: [{"name":"kind","fields":[1,2,3,4,5,6,7,8,9,10,11,12,13,14]}],
     fields: new Map([
       [1, {"name":"load","wire":2,"message":"Entries"}],
       [2, {"name":"decide","wire":2,"message":"Decide"}],
@@ -118,6 +124,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [11, {"name":"comparePart","wire":2,"message":"ComparePart"}],
       [12, {"name":"endAccess","wire":2,"message":"EndAccess"}],
       [13, {"name":"accessEnds","wire":2,"message":"ReadAccessEnds"}],
+      [14, {"name":"forgetClients","wire":2,"message":"ForgetClients"}],
     ]),
   }],
   ["Done", {

@@ -1485,7 +1485,7 @@
             "$ref": "#/$defs/Author"
           },
           "maxItems": 13599,
-          "description": "Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none."
+          "description": "Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded and a ClientsForgotten have none."
         },
         "savedAt": {
           "type": "integer",
@@ -1567,6 +1567,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/AccessEnded"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "clientsForgotten"
+                },
+                "value": {
+                  "$ref": "#/$defs/ClientsForgotten"
                 }
               },
               "required": [
@@ -2222,6 +2238,27 @@
       ],
       "additionalProperties": false
     },
+    "ClientsForgotten": {
+      "description": "Every client whose newest saved edit is at this position or before it counts as a new one (E10). No edit makes it.",
+      "type": "object",
+      "properties": {
+        "upTo": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "upTo"
+      ],
+      "additionalProperties": false
+    },
     "Entries": {
       "description": "Entries in order. The first one has position after + 1, and there are no gaps. Positions are not sent, so whoever packs rows of the journal must check first that they are consecutive.",
       "type": "object",
@@ -2436,6 +2473,12 @@
           },
           "maxItems": 1000000
         },
+        "lastSavedAt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The time in the entry of its newest saved edit. The same in each piece of the client. E10 forgets a client by it."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -2446,7 +2489,8 @@
       "required": [
         "clientId",
         "floor",
-        "saved"
+        "saved",
+        "lastSavedAt"
       ],
       "additionalProperties": false
     },

@@ -37,7 +37,12 @@ export type Item =
       readonly fields: ReadonlyArray<Placed>;
     }
   | { readonly tag: "deleted"; readonly id: string }
-  | { readonly tag: "client"; readonly clientId: string; readonly floor: number }
+  | {
+      readonly tag: "client";
+      readonly clientId: string;
+      readonly floor: number;
+      readonly lastSavedAt: number;
+    }
   | {
       readonly tag: "saved";
       readonly clientId: string;
@@ -166,7 +171,7 @@ export const itemsIn = ({
     }),
   ),
   ...[...document.deleted].toSorted(byBytes).map((id): Item => ({ tag: "deleted", id })),
-  ...inOrder(clients).flatMap(([clientId, { floor, settled }]): ReadonlyArray<Item> => {
+  ...inOrder(clients).flatMap(([clientId, { floor, settled, lastSavedAt }]): ReadonlyArray<Item> => {
     const saved = [...settled]
       .toSorted(([a], [b]) => a - b)
       .flatMap(([number, { digest, outcome }]): ReadonlyArray<Item> =>
@@ -175,7 +180,7 @@ export const itemsIn = ({
           : [],
       );
 
-    return saved.length === 0 ? [] : [{ tag: "client", clientId, floor }, ...saved];
+    return saved.length === 0 ? [] : [{ tag: "client", clientId, floor, lastSavedAt }, ...saved];
   }),
   ...[...runs].toSorted(([a], [b]) => a - b).flatMap(([, run]) => itemsOfRun(run)),
   ...[...lastStops.values()]
@@ -271,7 +276,10 @@ const packPart = (
         break;
       case "client":
         saved = [];
-        clients.push({ clientId: item.clientId, floor: item.floor, saved });
+        clients.push({
+          ...{ clientId: item.clientId, floor: item.floor, saved },
+          lastSavedAt: item.lastSavedAt,
+        });
         break;
       case "saved": {
         const { number, digest, position } = item;
@@ -517,13 +525,13 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
 
   items.push(...deletedIds.map((id): Item => ({ tag: "deleted", id })));
 
-  for (const { clientId, floor, saved } of clients) {
+  for (const { clientId, floor, saved, lastSavedAt } of clients) {
     if (saved.length === 0) {
       return null;
     }
 
     items.push(
-      { tag: "client", clientId, floor },
+      { tag: "client", clientId, floor, lastSavedAt },
       ...saved.map((one): Item => ({ tag: "saved", clientId, ...one })),
     );
   }
@@ -860,7 +868,10 @@ const copyOf = (
         break;
       case "client":
         settled = new Map();
-        clients.set(item.clientId, { floor: item.floor, settled });
+        clients.set(item.clientId, {
+          ...{ floor: item.floor, settled },
+          lastSavedAt: item.lastSavedAt,
+        });
         break;
       case "saved": {
         const { number, digest, position } = item;

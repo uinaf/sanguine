@@ -319,13 +319,14 @@ export type EntryKindJson =
   | { readonly case: "runEnded"; readonly value: RunEndedJson }
   | { readonly case: "undo"; readonly value: UndoJson }
   | { readonly case: "accessEnded"; readonly value: AccessEndedJson }
+  | { readonly case: "clientsForgotten"; readonly value: ClientsForgottenJson }
   | { readonly case: "unknown" };
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export interface EntryJson {
   /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 7. */
   readonly format: number;
-  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none. */
+  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded and a ClientsForgotten have none. */
   readonly writers: readonly AuthorJson[];
   /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
   readonly savedAt: number;
@@ -446,6 +447,12 @@ export interface AccessEndedJson {
   readonly unknown?: string;
 }
 
+/** Every client whose newest saved edit is at this position or before it counts as a new one (E10). No edit makes it. */
+export interface ClientsForgottenJson {
+  readonly upTo: number;
+  readonly unknown?: string;
+}
+
 /** Entries in order. The first one has position after + 1, and there are no gaps. Positions are not sent, so whoever packs rows of the journal must check first that they are consecutive. */
 export interface EntriesJson {
   readonly after: number;
@@ -492,6 +499,8 @@ export interface SnapshotClientJson {
   readonly clientId: string;
   readonly floor: number;
   readonly saved: readonly SavedNumberJson[];
+  /** The time in the entry of its newest saved edit. The same in each piece of the client. E10 forgets a client by it. */
+  readonly lastSavedAt: number;
   readonly unknown?: string;
 }
 
@@ -1464,6 +1473,10 @@ const readEntryKind = (r: JsonReader, json: Json): v1.EntryKind => {
       r.only(from, "case", "value");
 
       return { case: "accessEnded", value: r.inside(from, "value", readAccessEnded) };
+    case "clientsForgotten":
+      r.only(from, "case", "value");
+
+      return { case: "clientsForgotten", value: r.inside(from, "value", readClientsForgotten) };
     case "unknown":
       r.only(from, "case");
 
@@ -1626,6 +1639,17 @@ const readAccessEnded = (r: JsonReader, json: Json): v1.AccessEnded => {
   };
 };
 
+const readClientsForgotten = (r: JsonReader, json: Json): v1.ClientsForgotten => {
+  const from = r.fields(json);
+
+  r.only(from, "upTo", "unknown");
+
+  return {
+    upTo: r.inside(from, "upTo", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
 const readEntries = (r: JsonReader, json: Json): v1.Entries => {
   const from = r.fields(json);
 
@@ -1688,12 +1712,13 @@ const readSavedNumber = (r: JsonReader, json: Json): v1.SavedNumber => {
 const readSnapshotClient = (r: JsonReader, json: Json): v1.SnapshotClient => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "floor", "saved", "unknown");
+  r.only(from, "clientId", "floor", "saved", "lastSavedAt", "unknown");
 
   return {
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
     floor: r.inside(from, "floor", (r, json) => r.whole(json, 1, 9007199254740991)),
     saved: r.inside(from, "saved", (r, json) => r.list(json, 1000000, readSavedNumber)),
+    lastSavedAt: r.inside(from, "lastSavedAt", (r, json) => r.whole(json, 1, 9007199254740991)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -2741,6 +2766,8 @@ const writeEntryKind = (kind: v1.EntryKind): EntryKindJson => {
       return { case: "undo", value: writeUndo(kind.value) };
     case "accessEnded":
       return { case: "accessEnded", value: writeAccessEnded(kind.value) };
+    case "clientsForgotten":
+      return { case: "clientsForgotten", value: writeClientsForgotten(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }
@@ -2839,6 +2866,11 @@ const writeAccessEnded = (value: v1.AccessEnded): AccessEndedJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
+const writeClientsForgotten = (value: v1.ClientsForgotten): ClientsForgottenJson => ({
+  upTo: value.upTo,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
 const writeEntries = (value: v1.Entries): EntriesJson => ({
   after: value.after,
   entries: value.entries.map(base64),
@@ -2878,6 +2910,7 @@ const writeSnapshotClient = (value: v1.SnapshotClient): SnapshotClientJson => ({
   clientId: value.clientId,
   floor: value.floor,
   saved: value.saved.map(writeSavedNumber),
+  lastSavedAt: value.lastSavedAt,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

@@ -58,6 +58,7 @@ import type {
   ReturnedJson,
   UndoJson,
   AccessEndedJson,
+  ClientsForgottenJson,
   EntriesJson,
   SnapshotFieldJson,
   SnapshotObjectJson,
@@ -154,6 +155,7 @@ export type {
   ReturnedJson,
   UndoJson,
   AccessEndedJson,
+  ClientsForgottenJson,
   EntriesJson,
   SnapshotFieldJson,
   SnapshotObjectJson,
@@ -617,6 +619,14 @@ export const AccessEnded: Schema.Codec<v1.AccessEnded, AccessEndedJson> = messag
   by: text(0, 64),
 });
 
+/** Every client whose newest saved edit is at this position or before it counts as a new one (E10). No edit makes it. */
+export type ClientsForgotten = v1.ClientsForgotten;
+
+/** Every client whose newest saved edit is at this position or before it counts as a new one (E10). No edit makes it. */
+export const ClientsForgotten: Schema.Codec<v1.ClientsForgotten, ClientsForgottenJson> = message("ClientsForgotten", {
+  upTo: whole(1, 9007199254740991),
+});
+
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export type Entry = v1.Entry;
 
@@ -631,6 +641,7 @@ export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
     option("runEnded", RunEnded),
     option("undo", Undo),
     option("accessEnded", AccessEnded),
+    option("clientsForgotten", ClientsForgotten),
     noOption,
   ]),
 }).check(fits(v1.encodeEntry));
@@ -684,6 +695,7 @@ export const SnapshotClient: Schema.Codec<v1.SnapshotClient, SnapshotClientJson>
   clientId: text(1, 64),
   floor: whole(1, 9007199254740991),
   saved: list(SavedNumber, 1000000),
+  lastSavedAt: whole(1, 9007199254740991),
 });
 
 export type EarlierField = v1.EarlierField;

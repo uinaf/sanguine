@@ -74,6 +74,8 @@ export const mostRefusals = 10_000;
 export interface Client {
   readonly floor: number;
   readonly settled: ReadonlyMap<number, Settled>;
+  /** The time in the entry of its newest saved edit, or 0. */
+  readonly lastSavedAt: number;
 }
 
 export interface Copy extends Records, Access {
@@ -258,6 +260,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
 
       const { copy, answers, saved, names } = decideAll(decided, proposals, {
         held: new Set(heldIds),
+        savedAt: input.value.savedAt,
         endsEarly: true,
       });
 
@@ -377,6 +380,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
     case "stopSnapshot":
     case "loadPart":
     case "comparePart":
+    case "forgetClients":
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -408,6 +412,8 @@ const dropRefusal = (reason: DropReason): RefusalReason | "unreadable" | null =>
 interface How {
   readonly refuseNew?: RefusalReason;
   readonly isGuess?: boolean;
+  /** The time of the group. A guess has none. */
+  readonly savedAt?: number;
   readonly held?: ReadonlySet<string>;
   readonly endsEarly?: boolean;
 }
@@ -466,7 +472,7 @@ export interface Decided {
 export const decideEdit = (
   before: Copy,
   proposal: OpenEdit | Proposal,
-  { refuseNew, isGuess = false, held = nobodyHolds }: How = {},
+  { refuseNew, isGuess = false, held = nobodyHolds, savedAt = 0 }: How = {},
 ): Decided => {
   const { sender, oldestOpenEdit, edit } = proposal;
   const { clientId, number, digest, changes, request } = edit;
@@ -498,7 +504,7 @@ export const decideEdit = (
   const floor = Math.max(known.floor, Math.min(oldestOpenEdit, number));
 
   const settledAs = (outcome: Settled["outcome"], next = before): Decided => ({
-    copy: settle(next, clientId, number, { digest, outcome }),
+    copy: settle(next, clientId, number, { digest, outcome }, savedAt),
     answer: answer(outcome),
   });
 
@@ -765,7 +771,7 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return writers.length === 0 && copy.head < lastNumber ? withoutAccess(copy, kind.value) : null;
   }
 
-  if (!author || kind.case === "unknown" || entrySize(received) > maxSize.entry) {
+  if (!author || kind.case === "unknown" || kind.case === "clientsForgotten" || entrySize(received) > maxSize.entry) {
     return null;
   }
 
@@ -790,14 +796,20 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return null;
   }
 
-  const after = settle({ ...copy, ...next, head: position }, clientId, number, { digest, outcome });
+  const after = settle(
+    { ...copy, ...next, head: position },
+    clientId,
+    number,
+    { digest, outcome },
+    received.savedAt,
+  );
 
   return withFloor(after, clientId, oldestOpenEdit);
 };
 
 const applyKind = (
   copy: Copy,
-  kind: Exclude<Entry["kind"], { readonly case: "unknown" | "accessEnded" }>,
+  kind: Exclude<Entry["kind"], { readonly case: "unknown" | "accessEnded" | "clientsForgotten" }>,
   writers: ReadonlyArray<Author>,
   author: Author,
 ): Partial<Copy> | null => {
@@ -862,10 +874,11 @@ const applyKind = (
 };
 
 export const clientOf = (copy: Copy, clientId: string): Client =>
-  copy.clients.get(clientId) ?? { floor: 1, settled: new Map() };
+  copy.clients.get(clientId) ?? { floor: 1, settled: new Map(), lastSavedAt: 0 };
 
 const withFloor = (copy: Copy, clientId: string, floor: number): Copy => {
-  const { floor: before, settled } = clientOf(copy, clientId);
+  const client = clientOf(copy, clientId);
+  const { floor: before, settled } = client;
 
   if (floor === before) {
     return copy;
@@ -873,7 +886,7 @@ const withFloor = (copy: Copy, clientId: string, floor: number): Copy => {
 
   const kept = new Map([...settled].filter(([number]) => number >= floor));
 
-  return withClient(copy, clientId, { floor, settled: kept });
+  return withClient(copy, clientId, { ...client, floor, settled: kept });
 };
 
 const settle = (
@@ -881,6 +894,7 @@ const settle = (
   clientId: string,
   number: number,
   settled: Omit<Settled, "turn">,
+  savedAt: number,
 ): Copy => {
   const client = clientOf(copy, clientId);
   const { turns: turn } = copy;
@@ -888,6 +902,7 @@ const settle = (
   return withClient({ ...copy, turns: turn + 1 }, clientId, {
     ...client,
     settled: new Map(client.settled).set(number, { ...settled, turn }),
+    lastSavedAt: settled.outcome.case === "saved" ? savedAt : client.lastSavedAt,
   });
 };
 

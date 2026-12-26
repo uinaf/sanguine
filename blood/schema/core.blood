@@ -173,6 +173,16 @@ pub struct EndAccess {
     pub unknown: Vec<u8> = []
 }
 
+/// Forgets every client whose newest saved edit is more than 24 hours older than this time (E10). It
+/// makes one entry, alone in its group, or none when nobody is that old. The core finds the position.
+@derive(Eq, Show)
+pub struct ForgetClients {
+    /// As in Decide.
+    pub saved_at: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
 @derive(Eq, Show)
 pub struct Stored {
     /// The head that the open group reaches.
@@ -287,6 +297,7 @@ pub enum CoreInputKind {
     ComparePart(ComparePart)
     EndAccess(EndAccess)
     AccessEnds(ReadAccessEnds)
+    ForgetClients(ForgetClients)
     Unknown
 }
 
@@ -334,15 +345,16 @@ pub struct Batch {
     /// Each item is an encoded Entry.
     pub entries: Vec<Vec<u8>>
     /// One for each edit that the group took, in its order. They are the first proposals of the Decide, and
-    /// at least one. None after EndAccess. The host sends the others again: section 3 of model/SPEC.md says when a group ends
-    /// early.
+    /// at least one. None after EndAccess
+    /// and ForgetClients. The host sends the others again: section 3 of model/SPEC.md says when a group
+    /// ends early.
     pub decided: Vec<Decided>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
 
-/// Has at least one answer, except when the entry of EndAccess was stored. For a Decide without entries, there is one for each edit that the group
-/// took, as in Batch.
+/// Has at least one answer, except when the entry of EndAccess or ForgetClients was stored. For a Decide
+/// without entries, there is one for each edit that the group took, as in Batch.
 @derive(Eq, Show)
 pub struct Released {
     pub answers: Vec<Answer>
@@ -726,6 +738,34 @@ priv fn write_end_access(m: EndAccess, mut w: schema.wire.Writer) fails { schema
     w.text(10, m.person_id, 1, 64, "EndAccess.person_id")?
 }
 
+priv fn read_forget_clients(data: [u8], mut r: schema.wire.Reader, end: u64) -> ForgetClients fails { schema.wire.ReadRefused } {
+    let saved_at_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                saved_at_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    ForgetClients { saved_at: move saved_at_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_forget_clients(m: ForgetClients, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "ForgetClients.unknown")?
+    w.unsigned(8, m.saved_at, 1, 9007199254740991, "ForgetClients.saved_at")?
+}
+
 priv fn read_stored(data: [u8], mut r: schema.wire.Reader, end: u64) -> Stored fails { schema.wire.ReadRefused } {
     let head_: u64 = 0
     let seen: u32 = 0
@@ -1045,95 +1085,101 @@ priv fn read_core_input(data: [u8], mut r: schema.wire.Reader, end: u64) -> Core
         let key = r.key(data, end)?
         match key {
             10 => {
-                seen = schema.wire.once(seen, 16382, 2, start)?
+                seen = schema.wire.once(seen, 32766, 2, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_entries(data, mut r, stop)?
                 kind_ = .Load(move value)
             }
             18 => {
-                seen = schema.wire.once(seen, 16382, 4, start)?
+                seen = schema.wire.once(seen, 32766, 4, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_decide(data, mut r, stop)?
                 kind_ = .Decide(move value)
             }
             26 => {
-                seen = schema.wire.once(seen, 16382, 8, start)?
+                seen = schema.wire.once(seen, 32766, 8, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_stored(data, mut r, stop)?
                 kind_ = .Stored(move value)
             }
             34 => {
-                seen = schema.wire.once(seen, 16382, 16, start)?
+                seen = schema.wire.once(seen, 32766, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_dropped(data, mut r, stop)?
                 kind_ = .Dropped(move value)
             }
             42 => {
-                seen = schema.wire.once(seen, 16382, 32, start)?
+                seen = schema.wire.once(seen, 32766, 32, start)?
                 let stop = r.message(data, end, 33554432)?
                 let value = read_show_open_edits(data, mut r, stop)?
                 kind_ = .Preview(move value)
             }
             50 => {
-                seen = schema.wire.once(seen, 16382, 64, start)?
+                seen = schema.wire.once(seen, 32766, 64, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_read(data, mut r, stop)?
                 kind_ = .Read(move value)
             }
             58 => {
-                seen = schema.wire.once(seen, 16382, 128, start)?
+                seen = schema.wire.once(seen, 32766, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_read_changes(data, mut r, stop)?
                 kind_ = .Changes(move value)
             }
             66 => {
-                seen = schema.wire.once(seen, 16382, 256, start)?
+                seen = schema.wire.once(seen, 32766, 256, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_read_snapshot(data, mut r, stop)?
                 kind_ = .Snapshot(move value)
             }
             74 => {
-                seen = schema.wire.once(seen, 16382, 512, start)?
+                seen = schema.wire.once(seen, 32766, 512, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_stop_snapshot(data, mut r, stop)?
                 kind_ = .StopSnapshot(move value)
             }
             82 => {
-                seen = schema.wire.once(seen, 16382, 1024, start)?
+                seen = schema.wire.once(seen, 32766, 1024, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_load_part(data, mut r, stop)?
                 kind_ = .LoadPart(move value)
             }
             90 => {
-                seen = schema.wire.once(seen, 16382, 2048, start)?
+                seen = schema.wire.once(seen, 32766, 2048, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_compare_part(data, mut r, stop)?
                 kind_ = .ComparePart(move value)
             }
             98 => {
-                seen = schema.wire.once(seen, 16382, 4096, start)?
+                seen = schema.wire.once(seen, 32766, 4096, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_end_access(data, mut r, stop)?
                 kind_ = .EndAccess(move value)
             }
             106 => {
-                seen = schema.wire.once(seen, 16382, 8192, start)?
+                seen = schema.wire.once(seen, 32766, 8192, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_read_access_ends(data, mut r, stop)?
                 kind_ = .AccessEnds(move value)
             }
+            114 => {
+                seen = schema.wire.once(seen, 32766, 16384, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_forget_clients(data, mut r, stop)?
+                kind_ = .ForgetClients(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 16382, start, end)?
+                newer = newer + r.skip(data, key, 32766, start, end)?
             }
         }
     }
     r.release(kept)
-    CoreInput { kind: move kind_, unknown: r.unknown(data, from, end, 16382, newer) }
+    CoreInput { kind: move kind_, unknown: r.unknown(data, from, end, 32766, newer) }
 }
 
 priv fn write_core_input(m: CoreInput, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(100000, "CoreInput")
-    w.unknown(m.unknown, 16382, "CoreInput.unknown")?
+    w.unknown(m.unknown, 32766, "CoreInput.unknown")?
     match m.kind {
         .Load(value) => {
             let before = w.used()
@@ -1201,6 +1247,11 @@ priv fn write_core_input(m: CoreInput, mut w: schema.wire.Writer) fails { schema
             let before = w.used()
             write_read_access_ends(value, mut w)?
             w.message(106, before)?
+        }
+        .ForgetClients(value) => {
+            let before = w.used()
+            write_forget_clients(value, mut w)?
+            w.message(114, before)?
         }
         .Unknown => ()
     }
@@ -2063,6 +2114,12 @@ pub fn EndAccess.has_unknown(m: EndAccess) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn ForgetClients.has_unknown(m: ForgetClients) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Stored.has_unknown(m: Stored) -> bool {
     if m.unknown.len() > 0 { return true }
     false
@@ -2158,6 +2215,7 @@ pub fn CoreInput.has_unknown(m: CoreInput) -> bool {
         .ComparePart(value) => value.has_unknown(),
         .EndAccess(value) => value.has_unknown(),
         .AccessEnds(value) => value.has_unknown(),
+        .ForgetClients(value) => value.has_unknown(),
         .Unknown => true,
     }
     if in_kind { return true }
@@ -2181,6 +2239,7 @@ pub fn CoreInput.has_unknown_kind(m: CoreInput) -> bool {
         .ComparePart(_) => false,
         .EndAccess(_) => false,
         .AccessEnds(_) => false,
+        .ForgetClients(_) => false,
         .Unknown => true,
     }
     if in_kind { return true }

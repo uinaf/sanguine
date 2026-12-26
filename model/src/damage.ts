@@ -69,6 +69,7 @@ export const frameDamages = [
   "format_older",
   "format_newer",
   "unknown_entry",
+  "forgets_clients",
   "author_other",
   "author_twice",
   "no_writers",
@@ -365,6 +366,8 @@ const damageFrame = (entry: Entry, kind: FrameDamage): Entry => {
       return { ...entry, format: format + 1 };
     case "unknown_entry":
       return { ...entry, kind: { case: "unknown" }, unknown: strangeField };
+    case "forgets_clients":
+      return { ...entry, writers: [], kind: { case: "clientsForgotten", value: { upTo: 1 } } };
     case "author_other":
       return { ...entry, writers: writers.with(0, nobody) };
     case "author_twice":
@@ -1126,7 +1129,8 @@ const withNumberOf = (entry: Entry, before: Entry | undefined): Entry => {
   if (
     before === undefined ||
     before.kind.case === "unknown" ||
-    before.kind.case === "accessEnded"
+    before.kind.case === "accessEnded" ||
+    before.kind.case === "clientsForgotten"
   ) {
     return entry;
   }
@@ -1163,6 +1167,7 @@ const withNumbers = (entry: Entry, change: (now: Numbers) => Partial<Numbers>): 
     case "undo":
       return { ...entry, kind: { case: "undo", value: { ...kind.value, ...change(kind.value) } } };
     case "accessEnded":
+    case "clientsForgotten":
     case "unknown":
       return entry;
   }

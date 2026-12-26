@@ -95,11 +95,13 @@ The core keeps two copies of the same shape, **decided** and **confirmed** (R1).
 
 Children of one parent are sorted by order key, and equal keys by object id in byte order. The core only stores the keys and takes every key of 1 to 64 bytes. Every host that shows or lists children sorts them this way. The core never adds points. With 64 levels and the bound of a point, their sum is exact in JavaScript.
 
-**A client record** has a floor and a list of settled numbers. It exists from the first edit or entry of that client. A new record has floor 1 and no settled numbers.
+**A client record** has a floor, a list of settled numbers, and the time in the entry of its newest saved edit. It exists from the first edit or entry of that client. A new record has floor 1, no settled numbers and no time.
 
 - A settled number has the digest and the first answer: saved at a position, refused with a reason, or undone at a position (E4).
 - The floor is the oldest number that the client may still ask about. No settled number below the floor is kept (E4). It is the number in the last entry of this client, so every core that has read the same entries has the same floor. Nothing else moves it.
 - **The core keeps the newest 10,000 refusals and answers `undone`, of all clients together** (#128). It remembers in which order it settled them. Whenever no group is open, only the newest 10,000 are left, and the core has forgotten the numbers of the older ones. A client record without a settled number is then gone too.
+
+- **The time** is that of the last entry of this client. A refusal and the answer `undone` do not change it. No view shows it. A snapshot has it, because E10 forgets a client by it.
 
 **A run record** has the author of the run and its state: **open**, **ended** or **undone** with the position of the undo. It exists from the start of the run. An ended run never opens again. Only an undo changes the state of an ended run, and nothing changes that of an undone one.
 
@@ -662,7 +664,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 **An entry fits** a copy when all of these are true:
 
 - Its bytes are an entry of the schema, and its format is 7. A new meaning gets a new format. The core never reads an older one.
-- It is of a kind on this page, and no change or value in it is of an unknown kind, and no reason is unknown. A saved edit has at least one change.
+- It is of a kind on this page. **The schema has one more kind, `clients_forgotten`, and one more input, `forget_clients`** (E10). This core does not know them: such an entry is a `bad_entry`, also when all its bytes are right, and such an input is `unreadable`. So a core that is too old for a log never opens it with clients that others have forgotten. No change or value in it is of an unknown kind, and no reason is unknown. A saved edit has at least one change.
 - Its list of writers is the right one: each number is on the list or a correct 0, each author is there once, all are used, and the order is that of the first use.
 - Its number is not settled in any way. An access ended has none, so this line and the next word about the floor are not for it. Its oldest open number is not below the client's floor, and not above its own number. So its own number is not below the floor either.
 - The entry is not above the entry limit, or, for an undo, not above the limits of an undo. After an edit of a run, the size of this run is not above them either.
@@ -855,7 +857,7 @@ A snapshot is the confirmed copy at one position, in parts that a journal can st
 - its position, which is the head of the copy
 - all objects in byte order of the id: id, type, gone position, place, point, and all fields in byte order of the name. The place, the point and each field have a writer and a position
 - all deleted ids in byte order (P9)
-- each client with at least one saved number, in byte order of the client id: the floor, and the saved numbers from low to high, each with its digest and its position
+- each client with at least one saved number, in byte order of the client id: the floor, the time of its newest saved edit, and the saved numbers from low to high, each with its digest and its position
 - each run that has a record, in the order of the numbers: author, state, and the position at which it closed, or 0. If it is not undone, also its size (section 6) in bytes and items, and its earlier values
 - the last Stop of each pair of agent and person, in byte order of the agent and then of the person
 - the end of access of each person, in byte order of the person
@@ -867,7 +869,7 @@ It never holds a refusal or the answer `undone`, because no entry has them. So a
 
 **A snapshot does not grow with each run for ever:** the open runs and the newest 1,000 closed ones are in it. A run has at most 4 MiB of earlier values. #128 limits those of all runs together. Deleted ids stay until #39.
 
-**The time of the last saved edit of a client is not in it yet.** E10 forgets a client by it, and #39 adds it. The schema keeps the number 4 of a client for it, so that the format of a snapshot changes only here.
+**Nothing forgets a client yet** (E10). The time is in it already, so that the format of a snapshot changes only here.
 
 **Without the last Stops and the ends of access,** a core from a snapshot would take an old pass again: an agent that somebody stopped could start, and somebody who was removed could write.
 
@@ -877,7 +879,7 @@ It never holds a refusal or the answer `undone`, because no entry has them. So a
 
 - Each part names the format, which is 3 for everything on this page, the position of the snapshot, the highest forgotten run, its own number from 0 on, and whether **more** follow. It has a list of writers of its own, as a page of a view has, in this order of use: for each object its fields, its place and its point, then for each run its author and the writers of its earlier values.
 - The schema limits a part to 256 KiB. Any object fits into one part, and is never cut. The same is true for a deleted object of a run. That is why its ancestors are apart from it.
-- A client can be cut only between two saved numbers, because each piece needs one. A run can be cut before any earlier value, also before the first one, and then its first piece has none. What was cut comes again as the first of its kind in the next part, with the same floor, or the same author, state, closing position, mark and size, and with what follows.
+- A client can be cut only between two saved numbers, because each piece needs one. A run can be cut before any earlier value, also before the first one, and then its first piece has none. What was cut comes again as the first of its kind in the next part, with the same floor and time, or the same author, state, closing position, mark and size, and with what follows.
 - Every part has at least one object, deleted id, client, run, last Stop or end of access, except the only part of a snapshot without any. A client has at least one saved number in each part. A run that comes again has at least one earlier value there.
 - Where the core cuts is free. The **joined parts** are what the parts hold together, with authors in place of numbers and with each cut client and run in one piece. Two snapshots are equal when their joined parts are.
 
@@ -916,7 +918,7 @@ The output is empty after each part.
 - No deleted id is the id of an object. No object is above the object limit.
 - Each position is from 1 to the position of the snapshot, also those of the last Stops and of the ends of access. A gone position can be 0.
 - With the last part, the rule about runs that closed together holds (below), and the objects of all parts are a tree as section 2 says: each parent is one of them, none lies inside itself, and none is on a level above 64. The objects are in the order of their ids, so a child can come before its parent, and nobody can know this earlier.
-- Each saved number has its place at the floor or above it.
+- Each saved number has its place at the floor or above it. Each client has a time. The core does not compare it with anything.
 - The author of a run is an agent, and its run is from 1 to the position of the snapshot. A closed run has the position at which it closed, which is above the number of the run, and an open one has 0. At most 1,000 are closed. When two closed at the same position, both are ended and work for the same person, and the end of access of this person is that position or a later one. An undone run, and one that has given up its earlier values, has none and the size 0. An open run has not given them up.
 
 - **The earlier values of a run can be read as section 2 has them.** An object with a home has no earlier key and no earlier point. A deleted object and its ancestors come together, and only for an id that is among the deleted ones. An own writer stands only in a home, on one side of it, or in a deleted object. The fields of a deleted object are in byte order of the name, and it is not above the object limit.

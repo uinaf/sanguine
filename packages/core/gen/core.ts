@@ -123,6 +123,13 @@ export interface EndAccess {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Forgets every client whose newest saved edit is more than 24 hours older than this time (E10). It makes one entry, alone in its group, or none when nobody is that old. The core finds the position. */
+export interface ForgetClients {
+  /** As in Decide. */
+  readonly savedAt: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 export interface Stored {
   /** The head that the open group reaches. */
   readonly head: number;
@@ -200,6 +207,7 @@ export type CoreInputKind =
   | { readonly case: "comparePart"; readonly value: ComparePart }
   | { readonly case: "endAccess"; readonly value: EndAccess }
   | { readonly case: "accessEnds"; readonly value: ReadAccessEnds }
+  | { readonly case: "forgetClients"; readonly value: ForgetClients }
   | { readonly case: "unknown" };
 
 /** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries and parts.  Its items are the proposals, everything that counts for the edits in them and the held ids, or the entries to load. Any edit fits alone, also with every held id. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 2.4 KiB for each item, so any input takes less than 324 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 160 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
@@ -227,12 +235,12 @@ export interface Batch {
   readonly expectedHead: number;
   /** Each item is an encoded Entry. */
   readonly entries: readonly Uint8Array[];
-  /** One for each edit that the group took, in its order. They are the first proposals of the Decide, and at least one. None after EndAccess. The host sends the others again: section 3 of model/SPEC.md says when a group ends early. */
+  /** One for each edit that the group took, in its order. They are the first proposals of the Decide, and at least one. None after EndAccess and ForgetClients. The host sends the others again: section 3 of model/SPEC.md says when a group ends early. */
   readonly decided: readonly Decided[];
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Has at least one answer, except when the entry of EndAccess was stored. For a Decide without entries, there is one for each edit that the group took, as in Batch. */
+/** Has at least one answer, except when the entry of EndAccess or ForgetClients was stored. For a Decide without entries, there is one for each edit that the group took, as in Batch. */
 export interface Released {
   readonly answers: readonly v1.Answer[];
   /** Absent when nothing new was confirmed. */
@@ -599,6 +607,38 @@ export const writeEndAccess = (writer: Writer, value: EndAccess): void => {
   }
 };
 
+export const readForgetClients = (reader: Reader, end: number): ForgetClients => {
+  let savedAt: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        savedAt = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { savedAt, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeForgetClients = (writer: Writer, value: ForgetClients): void => {
+  writer.unknown(value.unknown, 2, "ForgetClients.unknown");
+  {
+    writer.unsigned(8, value.savedAt, 1, 9007199254740991, "ForgetClients.savedAt");
+  }
+};
+
 export const readStored = (reader: Reader, end: number): Stored => {
   let head: number = 0;
   let seen = 0;
@@ -943,59 +983,63 @@ export const readCoreInput = (reader: Reader, end: number): CoreInput => {
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 16382, 2, start);
+        seen = reader.once(seen, 32766, 2, start);
         kind = { case: "load", value: v1.readEntries(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 16382, 4, start);
+        seen = reader.once(seen, 32766, 4, start);
         kind = { case: "decide", value: readDecide(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 16382, 8, start);
+        seen = reader.once(seen, 32766, 8, start);
         kind = { case: "stored", value: readStored(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 16382, 16, start);
+        seen = reader.once(seen, 32766, 16, start);
         kind = { case: "dropped", value: readDropped(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 16382, 32, start);
+        seen = reader.once(seen, 32766, 32, start);
         kind = { case: "preview", value: readShowOpenEdits(reader, reader.message(end, 33554432)) };
         break;
       case 50:
-        seen = reader.once(seen, 16382, 64, start);
+        seen = reader.once(seen, 32766, 64, start);
         kind = { case: "read", value: readRead(reader, reader.message(end, 9007199254740991)) };
         break;
       case 58:
-        seen = reader.once(seen, 16382, 128, start);
+        seen = reader.once(seen, 32766, 128, start);
         kind = { case: "changes", value: readReadChanges(reader, reader.message(end, 9007199254740991)) };
         break;
       case 66:
-        seen = reader.once(seen, 16382, 256, start);
+        seen = reader.once(seen, 32766, 256, start);
         kind = { case: "snapshot", value: readReadSnapshot(reader, reader.message(end, 9007199254740991)) };
         break;
       case 74:
-        seen = reader.once(seen, 16382, 512, start);
+        seen = reader.once(seen, 32766, 512, start);
         kind = { case: "stopSnapshot", value: readStopSnapshot(reader, reader.message(end, 9007199254740991)) };
         break;
       case 82:
-        seen = reader.once(seen, 16382, 1024, start);
+        seen = reader.once(seen, 32766, 1024, start);
         kind = { case: "loadPart", value: readLoadPart(reader, reader.message(end, 9007199254740991)) };
         break;
       case 90:
-        seen = reader.once(seen, 16382, 2048, start);
+        seen = reader.once(seen, 32766, 2048, start);
         kind = { case: "comparePart", value: readComparePart(reader, reader.message(end, 9007199254740991)) };
         break;
       case 98:
-        seen = reader.once(seen, 16382, 4096, start);
+        seen = reader.once(seen, 32766, 4096, start);
         kind = { case: "endAccess", value: readEndAccess(reader, reader.message(end, 9007199254740991)) };
         break;
       case 106:
-        seen = reader.once(seen, 16382, 8192, start);
+        seen = reader.once(seen, 32766, 8192, start);
         kind = { case: "accessEnds", value: readReadAccessEnds(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 114:
+        seen = reader.once(seen, 32766, 16384, start);
+        kind = { case: "forgetClients", value: readForgetClients(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 16382, start, end);
+        reader.skip(key, 32766, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -1007,7 +1051,7 @@ export const readCoreInput = (reader: Reader, end: number): CoreInput => {
 
 export const writeCoreInput = (writer: Writer, value: CoreInput): void => {
   const kept = writer.hold(100000, "CoreInput");
-  writer.unknown(value.unknown, 16382, "CoreInput.unknown");
+  writer.unknown(value.unknown, 32766, "CoreInput.unknown");
   switch (value.kind.case) {
     case "load": {
       const before = writer.used;
@@ -1087,6 +1131,12 @@ export const writeCoreInput = (writer: Writer, value: CoreInput): void => {
       const before = writer.used;
       writeReadAccessEnds(writer, value.kind.value);
       writer.message(106, before);
+      break;
+    }
+    case "forgetClients": {
+      const before = writer.used;
+      writeForgetClients(writer, value.kind.value);
+      writer.message(114, before);
       break;
     }
     case "unknown":
@@ -1982,6 +2032,9 @@ export const hasUnknownDecide = (value: Decide): boolean =>
 export const hasUnknownEndAccess = (value: EndAccess): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
+export const hasUnknownForgetClients = (value: ForgetClients): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownStored = (value: Stored): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
@@ -2037,7 +2090,8 @@ export const hasUnknownCoreInput = (value: CoreInput): boolean =>
   (value.kind.case === "loadPart" && hasUnknownLoadPart(value.kind.value)) ||
   (value.kind.case === "comparePart" && hasUnknownComparePart(value.kind.value)) ||
   (value.kind.case === "endAccess" && hasUnknownEndAccess(value.kind.value)) ||
-  (value.kind.case === "accessEnds" && hasUnknownReadAccessEnds(value.kind.value));
+  (value.kind.case === "accessEnds" && hasUnknownReadAccessEnds(value.kind.value)) ||
+  (value.kind.case === "forgetClients" && hasUnknownForgetClients(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindCoreInput = (value: CoreInput): boolean =>

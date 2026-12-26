@@ -493,6 +493,10 @@ const misfits = {
     head.tag === "client" ? { ...head, floor: head.floor + 1 } : head,
     last,
   ]),
+  client_goes_on_with_another_time: goesOn("client", (head, last) => [
+    head.tag === "client" ? { ...head, lastSavedAt: head.lastSavedAt + 1 } : head,
+    last,
+  ]),
   client_cut_before_its_first_number: beforeItsFirst("client"),
   client_comes_back: comesBack("client"),
   run_goes_on_with_nothing: goesOn("run", (head) => [head]),
@@ -718,8 +722,13 @@ const misfits = {
   client_without_numbers: inItems((items) => {
     const at = items.findIndex(isA("client"));
 
-    return at === -1 ? null : items.toSpliced(at, 0, { tag: "client", clientId: "\0", floor: 1 });
+    return at === -1 ? null : items.toSpliced(at, 0, { tag: "client", clientId: "\0", floor: 1, lastSavedAt: 1 });
   }),
+  client_with_another_time: changed("client", (client) => ({
+    ...client,
+    lastSavedAt: client.lastSavedAt + 1,
+  })),
+  client_without_a_time: changed("client", (client) => ({ ...client, lastSavedAt: 0 })),
   numbers_swapped: innerSwapped("saved"),
   number_twice: innerTwice("saved"),
   number_below_the_floor: changed("client", (client, items) => {
