@@ -62,7 +62,11 @@ const missing = (): never => {
   throw new Error("the bench has no simulated setInterval from node:timers/promises");
 };
 
-/** Puts every timer of this process and its `Date` on one simulated clock. */
+/**
+ * Puts every timer of this process, its `Date` and `performance.now()` on one simulated clock. A room
+ * believes the later of the two times. If only one of them stood still, a claim would end on a busy
+ * computer, and the timer that extends it would never come.
+ */
 export function takeTimers(startMs: number): FakeClock {
   const clock = newFakeClock();
 
@@ -118,6 +122,7 @@ export function takeTimers(startMs: number): FakeClock {
   Object.defineProperty(promises.scheduler, "wait", {
     value: (ms: number, options?: { signal?: AbortSignal }) => sleep(ms, undefined, options),
   });
+  Object.defineProperty(performance, "now", { value: clock.now });
   mock.timers.enable({ apis: ["Date"], now: startMs });
   syncBuiltinESMExports();
 
