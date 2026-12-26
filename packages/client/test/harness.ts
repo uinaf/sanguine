@@ -19,6 +19,7 @@ import { type ClosedTabs, openPage } from "../src/page.ts";
 import {
   type Client,
   type Device,
+  DeviceBlocked,
   type Difference,
   type Item,
   type Kept,
@@ -56,6 +57,7 @@ afterEach(() => {
 export type TestDevice = Device & {
   readonly kept: Kept | undefined;
   isFull: boolean;
+  isBlocked: boolean;
   slow: Promise<void> | undefined;
   asked: number;
   events: Array<string>;
@@ -94,6 +96,7 @@ export function newDevice(
       return records.get(current);
     },
     isFull: false,
+    isBlocked: false,
     slow: undefined,
     asked: 0,
     events,
@@ -104,6 +107,10 @@ export function newDevice(
     },
     keep: async (next, closed) => {
       device.asked += 1;
+
+      if (device.isBlocked) {
+        throw new DeviceBlocked("another tab holds up the device");
+      }
 
       if (device.isFull || store.isFull === true) {
         throw new Error("the device is full");
