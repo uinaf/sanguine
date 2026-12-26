@@ -380,7 +380,8 @@ test("a server opens tables that moved on when they still take it, and saves", a
 });
 
 test("a server stores nothing more once another process has moved the tables on", async () => {
-  const { database, journal, batch } = await opened();
+  const { database, batch } = await opened();
+  const journal = openSqliteJournal(database, () => "history");
   const clients = openSqliteClients(database);
 
   expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
@@ -427,7 +428,7 @@ test("a change of the tables gives them a new version", () => {
     database.prepare("SELECT * FROM journal").get(),
   );
 
-  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("4: d0e4d52936321c41");
+  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("5: 9e65314d903500b8");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {
