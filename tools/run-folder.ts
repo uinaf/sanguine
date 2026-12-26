@@ -1,10 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const kind = "sanguine-run-";
-const ours = /^sanguine-(?:run|guard|blood)-/u;
+const ours = /^sanguine-(?:run|guard|blood)-[A-Za-z0-9]{6}$/u;
 const dayMs = 86_400_000;
 
 const cleanUp = `
@@ -27,9 +27,9 @@ function remove(folder: string): void {
 function removeOld(parent: string): void {
   for (const name of readdirSync(parent).filter((each) => ours.test(each))) {
     const folder = join(parent, name);
-    const made = statSync(folder, { throwIfNoEntry: false })?.mtimeMs ?? Infinity;
+    const found = lstatSync(folder, { throwIfNoEntry: false });
 
-    if (Date.now() - made > dayMs) {
+    if (found?.isDirectory() === true && Date.now() - found.mtimeMs > dayMs) {
       remove(folder);
     }
   }
@@ -40,7 +40,7 @@ function removeOld(parent: string): void {
  * A run inside another one uses the folder of that one.
  */
 export default function useRunFolder(): void {
-  const parent = tmpdir();
+  const parent = resolve(tmpdir());
 
   if (basename(parent).startsWith(kind)) {
     return;
