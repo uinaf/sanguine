@@ -10,8 +10,9 @@ import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/ro
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
 import { instance, is } from "valibot";
 
+import { checkElsewhere } from "./checks.ts";
 import { keepWithObject } from "./claims.ts";
-import { type ObjectState, openSocket } from "./platform.ts";
+import { type ObjectNamespace, type ObjectState, openSocket } from "./platform.ts";
 import { openQuestions } from "./questions.ts";
 import { type AgentState, type Asked, readAsked } from "./asked.ts";
 
@@ -136,7 +137,10 @@ export function seat(
 }
 
 /** A class whose own fields stay out of the types of an app. */
-export type CanvasClass = new (state: ObjectState) => {
+export type CanvasClass = new (
+  state: ObjectState,
+  env: { readonly CHECKER: ObjectNamespace },
+) => {
   readonly fetch: (request: Request) => Promise<Response>;
 };
 
@@ -147,7 +151,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
     readonly #runs: Runs;
     readonly #end: ObjectState["abort"];
 
-    constructor(state: ObjectState) {
+    constructor(state: ObjectState, env: { readonly CHECKER: ObjectNamespace }) {
       const { storage } = state;
 
       const limitBytes = objectBytes ?? objectSpace.usualBytes;
@@ -186,6 +190,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
         journal,
         ...{ windows, memory },
         grantsHolds: true,
+        keepsUnused: true,
         clients: openObjectClients(storage, objectBytes),
         clock,
         newId,
@@ -196,6 +201,14 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
             setTimeout(resolve, 0);
           }),
         openCore: () => openCore(module, coreBytes),
+        snapshots: {
+          journal,
+          check: (...asked) =>
+            checkElsewhere({
+              ...{ storage, journal, now: clock.now, sleep: clock.sleep },
+              checkers: env.CHECKER,
+            })(...asked),
+        },
         report: ({ canvas, error }) => {
           tell(canvas, error);
         },

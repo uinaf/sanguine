@@ -19,7 +19,7 @@ pub struct Run {
     pub is_final: bool
     /// Each field that the run wrote, with what its undo gives back. A field that was not there has
     /// nobody as its writer.
-    pub before: std.BTreeMap<str, core.pack.Packed>
+    pub before: core.map.Map<core.pack.Packed>
 }
 
 /// A run with only what changed on top of the confirmed copy.
@@ -27,7 +27,7 @@ pub struct Changed {
     author: core.writers.Writer
     stage: Stage
     is_final: bool
-    before: std.BTreeMap<str, core.document.Object>
+    before: core.map.Map<core.document.Object>
 }
 
 /// A run ends for these reasons, and the core treats them all the same.
@@ -84,14 +84,14 @@ priv fn change(base: core.state.State, mut top: core.state.Layer, number: u64) -
     let (found, at) = place_of(base.runs, number)
     assert found
     let run = base.runs[at]
-    top.runs.push(Changed { author: run.author.clone(), stage: run.stage, is_final: run.is_final, before: std.BTreeMap.new() })
+    top.runs.push(Changed { author: run.author.clone(), stage: run.stage, is_final: run.is_final, before: core.map.Map.new() })
     top.runs.len() - 1
 }
 
 /// What the undo of the run gives back in this object.
 priv fn before_of(base: core.state.State, top: core.state.Layer, number: u64, id: str) -> core.document.Object {
     if changed_at(top.runs, number) is .Some(at) {
-        if top.runs[at].before.get_cloned(id) is .Some(object) { return move object }
+        if top.runs[at].before.get_view(id) is .Some(object) { return object.to_owned() }
     }
     let (found, at) = place_of(base.runs, number)
     if found {
@@ -120,12 +120,12 @@ pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1
                     }
                     _ => {
                         top.runs[at].is_final = true
-                        top.runs[at].before = std.BTreeMap.new()
+                        top.runs[at].before = core.map.Map.new()
                     }
                 }
             }
         }
-        .RunStarted(_) => top.runs.push(Changed { author: author.to_owned(), stage: .Open, is_final: false, before: std.BTreeMap.new() })
+        .RunStarted(_) => top.runs.push(Changed { author: author.to_owned(), stage: .Open, is_final: false, before: core.map.Map.new() })
         .RunEnded(end) => {
             let at = change(base, mut top, end.run)
             top.runs[at].stage = .Ended
@@ -133,7 +133,7 @@ pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1
         .Undo(undo) => {
             let at = change(base, mut top, undo.run)
             top.runs[at].stage = .Undone(top.head)
-            top.runs[at].before = std.BTreeMap.new()
+            top.runs[at].before = core.map.Map.new()
         }
         .AccessEnded(_) => assert false
         .Unknown => assert false
@@ -146,14 +146,14 @@ pub fn absorb(mut below: Vec<Run>, move above: Vec<Changed>, mut snapshot: core.
     while above.try_pop() is .Some(changed) {
         let Changed { author, stage, is_final, before } = move changed
         let (found, at) = place_of(below, author.run)
-        if !found { below.push(Run { author: move author, stage, is_final, before: std.BTreeMap.new() }) }
+        if !found { below.push(Run { author: move author, stage, is_final, before: core.map.Map.new() }) }
         let number = below[at].author.run
         let is_wanted = snapshot.wants_run(number)
         if is_wanted { snapshot.keep_run(below[at]) }
         below[at].stage = stage
         below[at].is_final = is_final
         if is_final || stage is .Undone(_) {
-            let dropped = std.mem.replace(mut below[at].before, std.BTreeMap<str, core.pack.Packed>.new())
+            let dropped = std.mem.replace(mut below[at].before, core.map.Map<core.pack.Packed>.new())
             while is_wanted && dropped.pop_first() is .Some(entry) {
                 let (id, packed) = move entry
                 snapshot.keep_before(number, move id, .Some(move packed))

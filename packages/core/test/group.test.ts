@@ -13,9 +13,12 @@ import {
   entry,
   type Fields,
   load,
+  move,
   newCore,
   remove,
   set,
+  setOrder,
+  setPoint,
   started,
   stored,
   undoRun,
@@ -126,6 +129,41 @@ test("an undo counts every card of its run before it opens one", async () => {
       decide(asks("C1/c", "ben", undoRun(34)), edit("B19/x", "ann", [set("c1", "x", 1)])),
     ),
   ).toEqual([[1], 1]);
+});
+
+test.for([
+  ["place", (id: string) => move(id, { order: "90" })],
+  ["point", (id: string) => setPoint(id, 7)],
+  ["order", (id: string) => setOrder(id, "90")],
+] as const)("a new %s counts the card that it changes", async ([, change]) => {
+  const core = await holding(numbers(33).map(() => largest));
+  const all = numbers(33).map((at) => edit(`B${at}/x`, "ann", [change(`c${at}`)]));
+
+  expect(taken(core, decide(...all))).toEqual([numbers(31), 31]);
+});
+
+test("an undo of a run that nobody can undo counts nothing", async () => {
+  const core = await holding(numbers(33).map(() => largest - 1000));
+  const bot = "bot 34/ann";
+
+  ask(core, load(33, bytesOf(started("P1/p", bot))));
+  ask(
+    core,
+    decide(
+      edit(
+        "P2/p",
+        bot,
+        numbers(33).map((at) => ({ ...set(`c${at}`, "x", at), seenUpTo: 34 })),
+      ),
+    ),
+  );
+  ask(core, stored(35));
+  expect(
+    taken(
+      core,
+      decide(edit("P3/p", bot, [create("more")]), asks("C1/c", "ben", undoRun(34)), note),
+    ),
+  ).toEqual([[3, 1, 18], 2]);
 });
 
 test("a dropped group answers only the edits that it took", async () => {
