@@ -538,7 +538,7 @@ test("a change of the schema or of a format gives it a new version", async () =>
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version} for ${await formatsInUse()}: ${digestOf(schema)}`).toBe("9 for entries of format 5 and snapshots of format 1: DIGEST");
+  expect(`${row?.version} for ${await formatsInUse()}: ${digestOf(schema)}`).toBe("9 for entries of format 5 and snapshots of format 1: abe4a07f17483a6e");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
