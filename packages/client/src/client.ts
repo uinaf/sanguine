@@ -1,10 +1,9 @@
-import { ask, type Core, requireSameVersion, type WrittenObject } from "@sanguine.build/core";
+import { type Core, requireSameVersion, type WrittenObject } from "@sanguine.build/core";
 import {
   type Hold as AskedHold,
   type Answer,
   type Change,
   type ClientMessageKind,
-  decodeEntry,
   type Edit,
   encodeClientMessage,
   encodeEditContent,
@@ -21,11 +20,12 @@ import {
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
+import { Broken, type KnownKind, newCopy } from "./copy.ts";
 import { type Hold, newHolds } from "./holds.ts";
-import { type Difference, isSame, newObjects } from "./objects.ts";
+import { type Difference, isSame } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
 import { nextToSend } from "./places.ts";
-import { newRuns, type Run, type Runs } from "./runs.ts";
+import type { Run } from "./runs.ts";
 import type { Grant, Passes } from "./passes.ts";
 import type { Confirmed } from "./seen.ts";
 
@@ -268,10 +268,6 @@ export interface Client {
   readonly close: () => Promise<void>;
 }
 
-class Broken extends Error {
-  override readonly name = "Broken";
-}
-
 type Connection = {
   socket: Socket | undefined;
   grant: Grant | undefined;
@@ -290,10 +286,6 @@ type Connection = {
   quiet: AbortController;
   over: AbortController;
 };
-
-type Copy = { core: Core; position: number; runs: Runs; historyId: string };
-
-type NextCopy = Omit<Copy, "core"> & { core: Core | undefined; goal: number };
 
 type Saved = { key: string; work: Work; position: number };
 
@@ -445,19 +437,17 @@ export async function openClient(
   const kept = await device.load();
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
-  const objects = newObjects();
   const first = await openCore();
 
   requireSameVersion(first);
 
-  let confirmed: Confirmed = { historyId: "", position: 0 };
+  const copy = newCopy({
+    ...{ core: first, openCore, historyId: kept?.historyId ?? "" },
+    failed: () => {
+      announce();
+    },
+  });
 
-  let shown: Copy = {
-    ...{ core: first, position: 0 },
-    ...{ runs: newRuns(), historyId: kept?.historyId ?? "" },
-  };
-
-  let next: NextCopy | undefined;
   let sender: Sender | undefined;
   let person = kept?.person;
   let clientId = kept?.clientId ?? "";
@@ -469,11 +459,10 @@ export async function openClient(
   let recorded = { edits, unseen, saved };
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let dismissed: ReadonlySet<string> = new Set();
-  let visible = { ...recorded, position: 0, runs: shown.runs.list(), historyId };
+  let visible = { ...recorded, position: 0, runs: copy.shown().runs.list(), historyId };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
   let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string; isLost: boolean }> = [];
   const lost = new WeakSet<Item>();
-  let failedCores = 0;
   let lastKey = 0;
   let peopleBefore = 0;
   let connection: Connection | undefined;
@@ -509,11 +498,11 @@ export async function openClient(
     return inTurn(work);
   }
 
-  const madeAt = (): number => (shown.historyId === historyId ? shown.position : 0);
+  const madeAt = (): number => (copy.shown().historyId === historyId ? copy.shown().position : 0);
 
   const announce = () => {
     queueMicrotask(() => {
-      onChange(objects.takeDifference());
+      onChange(copy.takeDifference());
     });
   };
 
@@ -522,20 +511,6 @@ export async function openClient(
     newestEdit: () => inTurn(async () => nextNumber - 1),
     openEdits: () => edits.flatMap(({ edit, state }) => (state === "saved" ? [] : [edit.number])),
   });
-
-  async function openNextCore(): Promise<Core> {
-    try {
-      const core = await openCore();
-
-      failedCores = 0;
-
-      return core;
-    } catch (error) {
-      failedCores += 1;
-      announce();
-      throw error;
-    }
-  }
 
   async function keep(closed?: ClosedRecord): Promise<void> {
     await device.keep(
@@ -663,50 +638,33 @@ export async function openClient(
   const oldestOpenEdit = (): number =>
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
-  function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
-    const inOrder = list.toSorted((one, other) => one.edit.number - other.edit.number);
-
-    const proposals = inOrder.map(({ edit }) => ({ sender: by, oldestOpenEdit: 1, edit }));
-
-    const output = ask(core, { case: "preview", value: { proposals } });
-
-    if (output.case !== "done" && output.case !== "known") {
-      throw new Broken(`the core does not show the open edits: ${output.case}`);
-    }
-  }
-
   function show(): void {
-    if (next?.core !== undefined && next.position >= next.goal) {
-      shown = { ...next, core: next.core };
-      next = undefined;
-    }
+    copy.changeOver();
 
     try {
       if (sender !== undefined) {
         const areFromBefore =
           onDevice.edits.length > 0 &&
           onDevice.historyId !== historyId &&
-          shown.historyId === historyId;
+          copy.shown().historyId === historyId;
 
-        preview(shown.core, sender, areFromBefore ? [] : recorded.edits);
+        copy.preview(sender, areFromBefore ? [] : recorded.edits.map(({ edit }) => edit));
       }
 
-      objects.follow(shown.core);
-      confirmed = { historyId: shown.historyId, position: shown.position };
+      copy.refresh();
     } catch (error) {
       showStates();
 
-      if (next === undefined) {
+      if (!copy.isLoading()) {
         throw error;
       }
 
       return;
     }
 
-    visible = {
-      ...{ ...recorded, position: shown.position },
-      ...{ runs: shown.runs.list(), historyId: shown.historyId },
-    };
+    const { position, runs, historyId: its } = copy.shown();
+
+    visible = { ...recorded, position, runs: runs.list(), historyId: its };
     announce();
   }
 
@@ -930,17 +888,17 @@ export async function openClient(
   }
 
   async function catchUp(now: Connection): Promise<void> {
-    const isBehind = () => connection === now && (next ?? shown).position < now.newest;
+    const isBehind = () => connection === now && copy.newest().position < now.newest;
 
     while (isBehind()) {
-      const { position } = next ?? shown;
+      const { position } = copy.newest();
       const { unfinished } = now;
 
       await waitFor(
         now,
         () =>
           isBehind() &&
-          (next ?? shown).position === position &&
+          copy.newest().position === position &&
           now.unfinished?.received === unfinished?.received,
       );
     }
@@ -966,9 +924,9 @@ export async function openClient(
   }
 
   function doneAt(work: Work): number | undefined {
-    for (const copy of [next, shown]) {
+    for (const place of copy.all()) {
       const run =
-        isRequest(work) && copy?.historyId === historyId ? copy.runs.get(work.target) : undefined;
+        isRequest(work) && place.historyId === historyId ? place.runs.get(work.target) : undefined;
 
       if (run !== undefined && run.state.case !== "open" && isDoneBy(work, run)) {
         return run.state.position;
@@ -1051,10 +1009,7 @@ export async function openClient(
     const isOtherHistory = historyId !== "" && historyId !== value.historyId;
 
     if (isOtherHistory) {
-      next = {
-        ...{ core: await openNextCore(), position: 0, goal: value.position },
-        ...{ runs: newRuns(), historyId: value.historyId },
-      };
+      await copy.follow(value.historyId, value.position);
       saved = [];
     }
 
@@ -1067,7 +1022,7 @@ export async function openClient(
     }
 
     ({ clientId, historyId } = value);
-    (next ?? shown).historyId = historyId;
+    copy.name(historyId);
     sender = value.you;
     now.state = "live";
     holds.began();
@@ -1076,77 +1031,52 @@ export async function openClient(
     await keepIfPossible();
     show();
 
-    if (value.position <= (next ?? shown).position) {
+    if (value.position <= copy.newest().position) {
       now.loaded.resolve();
     }
 
     await sendNext(now);
   }
 
-  async function loadEntries(now: Connection, { after, entries }: Entries): Promise<void> {
-    const copy = next ?? shown;
+  function settle(kind: KnownKind, position: number): void {
+    const { clientId: writer, number, digest: stored } = kind.value;
+
+    const ended = unseen.find(
+      ({ edit }) =>
+        edit.clientId === writer && edit.number === number && isSame(edit.digest, stored),
+    );
+
+    if (ended !== undefined) {
+      unseen = unseen.filter((other) => other !== ended);
+      saved = [...saved, { ...named(ended.edit), position }];
+    }
+
+    if (writer === clientId) {
+      const mine = edits.find(({ edit }) => edit.number === number);
+
+      if (mine !== undefined && isSame(mine.edit.digest, stored)) {
+        end(mine, { state: "saved", position });
+      } else if (mine !== undefined) {
+        end(mine, { state: "unknown" });
+      }
+    }
+
+    const run =
+      kind.case === "runEnded" || kind.case === "undo"
+        ? copy.newest().runs.get(kind.value.run)
+        : undefined;
+
+    if (run !== undefined) {
+      endRequests(run, position);
+    }
+  }
+
+  async function loadEntries(now: Connection, entries: Entries): Promise<void> {
     const before = { edits, unseen };
 
-    if (after !== copy.position) {
-      throw new Broken(`the next entries follow ${after}, and this tab has ${copy.position}`);
-    }
+    copy.load(entries, settle);
 
-    if (copy.core === undefined) {
-      throw new Broken("there is no core to take the entries");
-    }
-
-    const output = ask(copy.core, { case: "load", value: { after, entries } });
-
-    if (output.case !== "done") {
-      throw new Broken(`the core does not take the entries after ${after}`);
-    }
-
-    for (const [index, bytes] of entries.entries()) {
-      const entry = decodeEntry(bytes);
-      const position = after + index + 1;
-
-      if (!entry.ok || entry.value.kind.case === "unknown") {
-        throw new Broken(`the core took entry ${position}, and this tab cannot read it`);
-      }
-
-      const { kind } = entry.value;
-      const { clientId: writer, number, digest: stored } = kind.value;
-
-      copy.runs.read(entry.value, position);
-
-      const ended = unseen.find(
-        ({ edit }) =>
-          edit.clientId === writer && edit.number === number && isSame(edit.digest, stored),
-      );
-
-      if (ended !== undefined) {
-        unseen = unseen.filter((other) => other !== ended);
-        saved = [...saved, { ...named(ended.edit), position }];
-      }
-
-      if (writer === clientId) {
-        const mine = edits.find(({ edit }) => edit.number === number);
-
-        if (mine !== undefined && isSame(mine.edit.digest, stored)) {
-          end(mine, { state: "saved", position });
-        } else if (mine !== undefined) {
-          end(mine, { state: "unknown" });
-        }
-      }
-
-      const run =
-        kind.case === "runEnded" || kind.case === "undo"
-          ? copy.runs.get(kind.value.run)
-          : undefined;
-
-      if (run !== undefined) {
-        endRequests(run, position);
-      }
-    }
-
-    copy.position += entries.length;
-
-    const isLoaded = copy.position >= now.newest;
+    const isLoaded = copy.newest().position >= now.newest;
 
     if (isLoaded || edits !== before.edits || unseen !== before.unseen) {
       const ready = await keepMarked(now, markNext(now));
@@ -1197,7 +1127,7 @@ export async function openClient(
     }
 
     const work = workOf(mine.edit);
-    const run = isRequest(work) ? (next ?? shown).runs.get(work.target) : undefined;
+    const run = isRequest(work) ? copy.newest().runs.get(work.target) : undefined;
 
     if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
@@ -1222,9 +1152,12 @@ export async function openClient(
     const before = { edits, unseen, saved };
 
     try {
-      preview(shown.core, by, [...edits, newest]);
+      copy.preview(
+        by,
+        [...edits, newest].map(({ edit }) => edit),
+      );
     } catch (error) {
-      if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
+      if (!copy.isLoading() && Error.isError(error) && error.name === "CoreTrapped") {
         startOver(error);
       }
 
@@ -1415,10 +1348,7 @@ export async function openClient(
   function readAgain(goOn: (last: Connection) => void): void {
     const last = connection;
 
-    next = {
-      ...{ core: undefined, position: 0, goal: next?.goal ?? shown.position },
-      ...{ runs: newRuns(), historyId },
-    };
+    copy.restart(historyId);
 
     if (last !== undefined) {
       last.socket?.close();
@@ -1463,7 +1393,7 @@ export async function openClient(
       return;
     }
 
-    const { position } = next ?? shown;
+    const { position } = copy.newest();
     const history = position === 0 ? "" : historyId;
 
     try {
@@ -1519,8 +1449,8 @@ export async function openClient(
     }
 
     try {
-      if (next !== undefined && next.core === undefined) {
-        next = { ...next, core: await openNextCore() };
+      if (copy.lacksCore()) {
+        await copy.openCore();
       }
     } catch (error) {
       report(new Broken("there is no new core", { cause: error }));
@@ -1595,9 +1525,7 @@ export async function openClient(
       return "offline";
     }
 
-    return connection.state === "live" &&
-      next === undefined &&
-      visible.position >= connection.newest
+    return connection.state === "live" && !copy.isLoading() && visible.position >= connection.newest
       ? "live"
       : "hello";
   }
@@ -1751,17 +1679,17 @@ export async function openClient(
     picture: () => ({
       connection: connectionState(),
       isWelcome: connection?.state === "live",
-      isStuck: failedCores >= patience.coreTries,
+      isStuck: copy.failures() >= patience.coreTries,
       ...{ tooOld, isFull, access: access() },
       whyLate: connection !== undefined && hasSent(connection.later) ? connection.whyLate : null,
       isPaused: pause !== undefined,
       isDeviceFull: isKeepingLater,
       you: sender,
-      objects: objects.all,
+      objects: copy.objects,
       list: listAll(),
       runs: visible.runs,
     }),
-    confirmed: () => confirmed,
+    confirmed: copy.confirmed,
     history: () => historyId,
     hold: holds.hold,
     add: async (work, replaces, runOf) => {
@@ -1841,7 +1769,7 @@ export async function openClient(
           throw new Broken("somebody else uses this tab now");
         }
 
-        if (more.length > 0 && (next ?? shown).position > 0) {
+        if (more.length > 0 && copy.newest().position > 0) {
           readAgain(dialAgain);
         }
 
