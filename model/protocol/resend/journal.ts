@@ -48,7 +48,7 @@ const commits = (rules: Rules, state: State, request: Request): Steps => {
     return [];
   }
 
-  if (isChecked && request.head !== journal.log.length) {
+  if (request.head !== journal.log.length) {
     return [{ name: `${name} and answers \`conflict\``, next: lost }];
   }
 

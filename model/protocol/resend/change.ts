@@ -97,6 +97,12 @@ export const stepDown = (state: State, name: ServerName): State => {
   return { ...next, messages: next.messages.filter(({ server }) => server !== name) };
 };
 
+const isSentAgain = (now: Message, before: Message): boolean =>
+  now.kind === "edit" &&
+  before.kind === "edit" &&
+  now.page === before.page &&
+  now.number === before.number;
+
 /** Drops what nobody waits for any more, so that equal states become one. */
 export const forget = (rules: Rules, state: State): State => {
   const isLate = ({ page, server: name, connection }: Message): boolean => {
@@ -130,11 +136,19 @@ export const forget = (rules: Rules, state: State): State => {
       return server;
     }
 
-    const open = server.open?.tag === "batch" ? server.open.messages : [];
-    const waiting = new Set([...messages, ...open].map(textOf));
+    const waiting = [
+      ...messages,
+      ...(server.open?.tag === "batch" ? server.open.messages : []),
+    ].filter((message) => state.servers[message.server] === server);
 
     const looked = server.looked
-      .filter(({ message }) => waiting.has(textOf(message)))
+      .flatMap((each) => {
+        const now =
+          waiting.find((message) => textOf(message) === textOf(each.message)) ??
+          waiting.find((message) => isSentAgain(message, each.message));
+
+        return now ? [{ ...each, message: now }] : [];
+      })
       .toSorted((one, other) => (textOf(one.message) < textOf(other.message) ? -1 : 1));
 
     return { ...server, looked };

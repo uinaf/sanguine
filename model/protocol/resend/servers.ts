@@ -281,11 +281,13 @@ const looksBeside = (
   const asked = server.looked.find((each) => isSame(each.message, message));
   const others = server.looked.filter((each) => each !== asked);
 
-  if (asked && !asked.result) {
-    return hears(rules, state, name, server, asked, others);
-  }
+  const isAsking = asked !== undefined && !asked.result;
+  const heard = isAsking ? hears(rules, state, name, server, asked, others) : [];
+  const verdict = judge(rules, server, message, isAsking ? undefined : asked);
 
-  const verdict = judge(rules, server, message, asked);
+  if (verdict === "ask" && isAsking) {
+    return heard;
+  }
 
   if (verdict === "ask") {
     const question: Looked = { message, from: server.log.length, result: null };
@@ -303,10 +305,11 @@ const looksBeside = (
     rules.has("an edit above the known head waits for `stored`");
 
   if (isAhead || (message.kind === "edit" && server.open)) {
-    return [];
+    return heard;
   }
 
   return [
+    ...heard,
     {
       name: `${name} ${message.kind === "edit" ? "decides" : "answers"} ${label}`,
       next: handle(rules, state, name, { ...server, looked: others }, message, verdict),
