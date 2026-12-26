@@ -726,7 +726,6 @@ const misfits = {
       ? null
       : items.toSpliced(at, 0, { tag: "client", clientId: "\0", floor: 1, lastSavedAt: 1 });
   }),
-  client_without_a_time: changed("client", (client) => ({ ...client, lastSavedAt: 0 })),
   numbers_swapped: innerSwapped("saved"),
   number_twice: innerTwice("saved"),
   number_below_the_floor: changed("client", (client, items) => {

@@ -2,6 +2,7 @@ import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
 import {
+  askAllParts,
   askPart,
   comparePart,
   encodeInput,
@@ -1412,4 +1413,112 @@ test("the end of access", () => {
     saved("C4", 12),
   ]);
   expect(readView(core, "confirmed").accessEnds).toEqual([{ personId: "ben", position: 10 }]);
+});
+
+const timesIn = (core: Core): ReadonlyArray<readonly [client: string, time: number]> =>
+  askAllParts(core).flatMap((bytes) => {
+    const part = decodeSnapshotPart(bytes);
+
+    return part.ok
+      ? part.value.clients.map(({ clientId, lastSavedAt }) => [clientId, lastSavedAt] as const)
+      : [];
+  });
+
+const openedFrom = (parts: ReadonlyArray<Uint8Array>): Core => {
+  const core = openModel();
+
+  for (const part of parts) {
+    expect(step(core, { case: "loadPart", value: { part } }).output).toEqual(output({}));
+  }
+
+  return core;
+};
+
+const savedAtTimes = () => {
+  const core = openModel();
+  const logged: Array<Uint8Array> = [];
+
+  const save = (savedAt: number, proposal: Proposal): void => {
+    const value = { proposals: [{ ...anyPass, ...proposal }], savedAt, heldIds: [] };
+    const { toStore } = step(core, { case: "decide", value }).output;
+
+    if (toStore) {
+      logged.push(...toStore.entries.map(bytesOf));
+      stored(core, logged.length);
+    }
+  };
+
+  const first = edit("A1/a", "ann", [create("card", { x: 1 })]);
+  save(1000, first);
+  save(2000, edit("A2/b", "ann", [set("x", 2)]));
+  save(3000, edit("B1/c", "ben", [set("x", 3)]));
+  save(4000, first);
+  save(5000, edit("A3/d", "ann", [set("x", 1, "missing")]));
+  expect(logged).toHaveLength(3);
+
+  return { core, logged, save };
+};
+
+test("the time of the newest saved edit of a client", () => {
+  const { core, logged, save } = savedAtTimes();
+
+  const times = [
+    ["A", 2000],
+    ["B", 3000],
+  ];
+
+  expect(timesIn(core)).toEqual(times);
+
+  const opened = openedFrom(askAllParts(core));
+  expect(timesIn(opened)).toEqual(times);
+  expect(timesIn(openedFrom(askAllParts(opened)))).toEqual(times);
+
+  const replayed = openModel();
+  load(replayed, 0, logged);
+  expect(timesIn(replayed)).toEqual(times);
+
+  const backup = openModel();
+  load(backup, 0, logged.slice(0, 1));
+  expect(timesIn(backup)).toEqual([["A", 1000]]);
+
+  save(6000, edit("A4/e", "ann", [set("x", 4)]));
+  load(opened, 3, logged.slice(3));
+  expect(timesIn(opened)).toEqual([
+    ["A", 6000],
+    ["B", 3000],
+  ]);
+});
+
+test("a snapshot with a wrong time opens, and one without a time does not", () => {
+  const client = {
+    clientId: "A",
+    floor: 1,
+    saved: [{ number: 1, digest: digest("a"), position: 1 }],
+  };
+
+  const encodedAt = (lastSavedAt: number): Uint8Array => {
+    const about = { position: 1, more: false, ...objectOf("card", whole(1), 1) };
+    const part = encodeSnapshotPart(partOf(0, { ...about, clients: [{ ...client, lastSavedAt }] }));
+
+    if (!part.ok) {
+      throw new Error(part.refusal.reason);
+    }
+
+    return part.bytes;
+  };
+
+  const { logged } = savedAtTimes();
+  const core = openModel();
+  load(core, 0, logged.slice(0, 1));
+  expect(comparePart(core, encodedAt(1000))).toEqual({ equal: true, more: false, fault: null });
+  expect(comparePart(core, encodedAt(1001))).toEqual({ equal: false, more: false, fault: null });
+  expect(timesIn(openedFrom([encodedAt(1001)]))).toEqual([["A", 1001]]);
+
+  const [one, two] = [encodedAt(1), encodedAt(2)];
+  const at = one.findIndex((byte, index) => byte !== two[index]);
+  expect([...one.slice(at - 1, at + 1)]).toEqual([4 * 8, 1]);
+  const part = one.with(at, 0);
+  expect(step(openModel(), { case: "loadPart", value: { part } }).output).toEqual(
+    output({ fault: Fault.badPart }),
+  );
 });

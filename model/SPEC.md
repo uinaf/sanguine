@@ -1147,6 +1147,18 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 10   | A core that has loaded entries 1 and 2: `compare_part` with all parts | Equal, three times. More, more, and no more                                                                           |
 | 11   | A core that has loaded entries 1 to 3: `compare_part` with part 0     | Not equal, because its head is 3. More                                                                                |
 
+**The time of a client in a snapshot.** A1 by ann creates `card` and is saved at 1, with the time 1000. A2 is saved at 2, with 2000. B1 by ben is saved at 3, with 3000. Then A1 comes again with the time 4000, and A3 is refused with 5000.
+
+| Step | What                                                       | The time of A | The time of B |
+| ---- | ---------------------------------------------------------- | ------------- | ------------- |
+| 1    | A snapshot of this core                                    | 2000          | 3000          |
+| 2    | A new core opens from it, and gives a snapshot             | 2000          | 3000          |
+| 3    | A new core loads entries 1 to 3, and gives a snapshot      | 2000          | 3000          |
+| 4    | A new core loads only entry 1, as after a restore          | 1000          | Not in it     |
+| 5    | The core of step 2 loads A4, saved at 4 with the time 6000 | 6000          | 3000          |
+
+A part that says 1001 for A in step 4 opens, but `compare_part` says that it is not equal. A part without a time for a client is a `bad_part`.
+
 **One click puts a run back.** `card 1` to `card 3` exist with `week` = 10 by ann. `planner` works for ann. Every group is stored at once.
 
 | Step | Input                                                        | Output                                                                                                                                                |
