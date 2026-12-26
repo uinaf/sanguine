@@ -362,8 +362,9 @@ test.each<[string, Step]>([
   expect(await staysEachTime(openWorld(), visit), "objects for each canvas").toBe(0);
 });
 
+const cores = (): number => queryObjects(WebAssembly.Memory, { format: "count" });
+
 test("the cores of 20 canvases that nobody uses any more leave the memory", async () => {
-  const cores = (): number => queryObjects(WebAssembly.Memory, { format: "count" });
   const here = openWorld();
 
   await setImmediate();

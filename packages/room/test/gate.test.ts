@@ -966,7 +966,11 @@ test("whoever is removed stays out when the canvas leaves the memory and opens a
   await passesMs(here, unusedMs);
   await becomes(() => here.rooms.state("canvas"), "closed");
 
-  const again = visits(here, passOf(here, { ...ben, iat: Math.floor(here.clock.now() / 1000) - 120 }), "B");
+  const again = visits(
+    here,
+    passOf(here, { ...ben, iat: Math.floor(here.clock.now() / 1000) - 120 }),
+    "B",
+  );
 
   await becomes(again.connection, "closed");
   expect(again.reason()).toBe(ReconnectReason.passNeeded);
