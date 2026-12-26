@@ -25,7 +25,6 @@ type Gate = {
   readonly asked: () => number;
 };
 
-/** The host says when the room may show something. */
 function newGate(): Gate {
   let answer: PromiseWithResolvers<boolean> | undefined;
   let asked = 0;
@@ -188,7 +187,10 @@ test("a quiet room says why an edit waits, only to its page, and sends all away 
     value: { protocol: 4, clientId: "A", historyId: "history", position: 0 },
   });
   await passesMs(here, 60_000);
-  expect([again.connection(), again.heard.length], "no welcome, and no answer").toEqual(["open", 0]);
+  expect([again.connection(), again.heard.length], "no welcome, and no answer").toEqual([
+    "open",
+    0,
+  ]);
   gate.open();
   await hears(again, "entry 1 is A1");
 });

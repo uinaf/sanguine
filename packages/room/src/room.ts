@@ -177,7 +177,6 @@ type Connection = {
   hasDropped: boolean;
   isFull: boolean;
   isHeld: boolean;
-  /** The newest edit that the room took from it and will answer. */
   newest: number;
   reader: Reader | undefined;
   held: Array<Held>;

@@ -53,7 +53,6 @@ export type Setting = {
 
 const graceMs = 3000;
 
-/** The journal of Postgres also gives up a question by itself. */
 const outOfReachMs = 4000;
 
 const clocksDifferMs = 10_000;

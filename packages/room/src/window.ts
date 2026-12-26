@@ -66,7 +66,6 @@ type Way = {
   readonly write: (message: Uint8Array) => void;
   readonly isSilent: () => void;
   readonly borrow: () => (() => void) | undefined;
-  /** Asked right before each message that says something about the canvas (O3, W7). */
   readonly mayShow: () => boolean;
 };
 

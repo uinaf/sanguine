@@ -7,7 +7,6 @@ import { module } from "./run.ts";
 
 type Seen = { readonly at: number; readonly what: string };
 
-/** Each change of what one page shows about its connection and its edits. */
 async function watch(name: string, tab: number): Promise<ReadonlyArray<Seen>> {
   const story: Story | undefined = fixed.find((each) => each.name === name)?.story;
 
