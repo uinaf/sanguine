@@ -52,6 +52,31 @@ export function apply(canvas: Canvas, { kind }: Change, author: string): void {
   }
 }
 
+/** Whether a page shows this change. Entries come whole and in order, so it has every earlier one. */
+export function hasChange(
+  objects: ReadonlyMap<
+    string,
+    { readonly fields: ReadonlyArray<{ readonly name: string; readonly value: Value }> }
+  >,
+  { kind }: Change,
+): boolean {
+  switch (kind.case) {
+    case "create":
+      return objects.has(kind.value.objectId);
+    case "delete":
+      return !objects.has(kind.value.objectId);
+    case "setField": {
+      const { objectId, field } = kind.value;
+      const shown = objects.get(objectId)?.fields.find(({ name }) => name === field.name);
+
+      return shown !== undefined && show(shown.value) === show(field.value);
+    }
+
+    default:
+      throw new Error(`the bench cannot see a change of the kind ${kind.case}`);
+  }
+}
+
 export type Difference = { expected: string; got: string };
 
 export const inByteOrder = (one: string, other: string): number =>

@@ -39,7 +39,6 @@ export function withNames(
 
 export function checkNames(journal: ClaimingJournal): ClaimingJournal {
   return {
-    claim: async (canvas) => journal.claim(requireName(canvas)),
     commit: async (batch) => {
       requirePlace(batch);
       requireName(batch.batchId);
@@ -61,7 +60,7 @@ export function checkNames(journal: ClaimingJournal): ClaimingJournal {
 
       return journal.renew(owner);
     },
-    claimFor: async (canvas, address, attempt, why) => {
+    claim: async (canvas, address, attempt, why) => {
       requireName(canvas);
       requireName(address);
 
@@ -77,7 +76,7 @@ export function checkNames(journal: ClaimingJournal): ClaimingJournal {
         }
       }
 
-      return journal.claimFor(canvas, address, attempt, why);
+      return journal.claim(canvas, address, attempt, why);
     },
     extend: async (owners) => {
       owners.forEach(requirePlace);

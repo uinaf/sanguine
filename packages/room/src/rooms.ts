@@ -2,6 +2,7 @@ import { decodeClientMessage, type Hello, ReconnectReason } from "@sanguine.buil
 
 import { tellSeldom, type WhyEnded } from "@sanguine.build/access/inside";
 import { helloBytes, maxConnections, silenceMs } from "./budget.ts";
+import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { openGate } from "./gate.ts";
 import { newPlace } from "./place.ts";
@@ -40,6 +41,7 @@ export type { Passes } from "./gate.ts";
 
 /** Somebody whom the host does not know. Their pass says who they are. */
 export type Stranger = Pick<Peer, "send" | "close"> & { readonly sender?: undefined };
+export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {
   /** One message may arrive while the room opens, and it waits for it. A second one ends the seat. */
@@ -47,7 +49,12 @@ export interface Rooms {
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
   readonly door: (canvas: string) => Promise<Door>;
   readonly state: (canvas: string) => RoomState | "closed";
-  readonly close: () => void;
+  /**
+   * Call it before the server ends, and wait for it. Every room takes no new edit, waits 5 seconds at
+   * most for its last save and gives its canvas back. Without this call, the next server waits until
+   * the claim of this one runs out.
+   */
+  readonly stop: () => Promise<void>;
 }
 
 function helloIn(message: Uint8Array): Hello | undefined {
@@ -147,12 +154,14 @@ export function openRooms(host: Host): Rooms {
       }
     };
 
-    const next = openRoom(canvas, host, { traps: remembered, place }).then((room) => {
+    const shared = { traps: remembered, place };
+
+    const next = openRoom(canvas, host, shared, closed.signal).then((room) => {
       open.set(canvas, room);
       void room.ended.then(forget);
 
       if (closed.signal.aborted) {
-        room.stepDown();
+        void room.stop();
       }
 
       return room;
@@ -169,7 +178,7 @@ export function openRooms(host: Host): Rooms {
       if (!isShut(canvas)) {
         const { door } = await roomOf(canvas);
 
-        if (!door.ended.aborted) {
+        if (door.isOpen()) {
           return door;
         }
       }
@@ -185,12 +194,16 @@ export function openRooms(host: Host): Rooms {
       );
     },
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
-    close: () => {
+    stop: async () => {
       closed.abort();
+      await Promise.all(
+        [...opening.values()].map(async (each) => {
+          const room = await answerTo(() => each, clock, new AbortController().signal);
 
-      for (const room of open.values()) {
-        room.stepDown();
-      }
+          await room?.stop();
+        }),
+      );
+      await host.claims.stop();
     },
     join: (canvas, visitor) => {
       const signed = Promise.withResolvers<string>();
@@ -266,10 +279,13 @@ export function openRooms(host: Host): Rooms {
       };
 
       enter().catch((error: unknown) => {
-        host.report({
-          canvas,
-          error: new Error(`the room "${canvas}" does not open`, { cause: error }),
-        });
+        if (!closed.signal.aborted) {
+          host.report({
+            canvas,
+            error: new Error(`the room "${canvas}" does not open`, { cause: error }),
+          });
+        }
+
         turnAway();
       });
 
