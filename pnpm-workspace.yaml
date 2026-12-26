@@ -8,6 +8,7 @@ packages:
   - "packages/*"
   - "apps/*"
   - "examples/*"
+  - "examples/starter/effect"
   - "tools/*"
 catalog:
   "@types/node": 26.6.12

@@ -258,22 +258,22 @@
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; the room gives others a turn after each group, so edits that arrive meanwhile go into the next group, and one group less is stored",
         "counts": {
           "messages to the server": 39,
           "bytes to the server": 230291,
           "messages to the tabs": 113,
           "bytes to the tabs": 585427,
           "writes to the devices": 11,
-          "disk syncs": 10,
-          "database transactions": 10,
-          "database rows written": 19,
-          "allocations in the server's core": 243,
+          "disk syncs": 9,
+          "database transactions": 9,
+          "database rows written": 17,
+          "allocations in the server's core": 207,
           "allocations in the tabs' cores": 1490
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; the room gives others a turn after each group, so edits that arrive meanwhile go into the next group",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 203336,
@@ -283,12 +283,12 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 676,
+          "allocations in the server's core": 655,
           "allocations in the tabs' cores": 6253
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; after a short group, the core gets only a few edits more than it took, so fewer come back undecided",
         "counts": {
           "messages to the server": 41,
           "bytes to the server": 43328,
@@ -298,7 +298,7 @@
           "disk syncs": 40,
           "database transactions": 40,
           "database rows written": 139,
-          "allocations in the server's core": 13425,
+          "allocations in the server's core": 13077,
           "allocations in the tabs' cores": 105825
         }
       },
@@ -318,9 +318,9 @@
         }
       },
       "the whole workload": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; the room gives others a turn after each group, so edits that arrive meanwhile go into the next group, which can be larger",
         "counts": {
-          "peak KiB of the server's core": 8512,
+          "peak KiB of the server's core": 8896,
           "peak KiB of the largest tab's core": 12864
         }
       }

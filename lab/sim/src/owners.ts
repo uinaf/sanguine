@@ -62,6 +62,8 @@ type Owner = {
   waitsUntil: number | undefined;
   arrived: number;
   positions: ReadonlyArray<number>;
+  readonly olderReads: Set<number>;
+  newestAfter: number;
   base: number;
   readable: number;
   isRead: boolean;
@@ -82,10 +84,25 @@ export type Owners = {
   readonly hearsClaim: (server: string, claim: Claim) => void;
   /** The journal took a canvas back from the owner with this fence. */
   readonly givesBack: (fence: number) => void;
-  /** Whether the room opens with it. Later it only asks for entries that a page lacks. */
-  readonly asksToRead: (server: string, canvas: string, history: string, after: number) => boolean;
+  /**
+   * Whether the room opens with it. Later it only asks for entries that a page lacks. `forgets`: the
+   * room keeps no more than its newest entries. `unreadable`: these stop the core, and then the room
+   * reads the entries before the first of them once more, for another core, until it lets somebody in.
+   */
+  readonly asksToRead: (
+    server: string,
+    canvas: string,
+    history: string,
+    after: number,
+    may?: { readonly forgets: boolean; readonly unreadable: ReadonlySet<string> },
+  ) => boolean;
   readonly hasListed: (server: string, positions: ReadonlyArray<number>) => void;
   readonly hasRead: (server: string, count: number) => void;
+  /**
+   * A page of older entries is there. Until then, "saved" can go ahead of them (W4), but only for a
+   * reader that lacks more than the newest batch.
+   */
+  readonly hasReadOlder: (server: string, after: number) => void;
   readonly remembers: (server: string, client: string) => void;
   /** Gives a way to say what the server heard, and whether it has sent the batch again since. */
   readonly sends: (
@@ -168,6 +185,13 @@ export function watchOwners(
   canvas: string,
 ): Owners {
   const owners = new Map<string, Owner>();
+
+  const waitsForJournal = (server: string, reach: number): boolean => {
+    const owner = owners.get(server);
+
+    return owner !== undefined && owner.olderReads.size > 0 && reach < owner.newestAfter;
+  };
+
   const lastRead = new Map<string, number>();
   const stopped = new Set<string>();
   const batches = new Set<string>();
@@ -853,6 +877,7 @@ export function watchOwners(
             position > (reachOf.get(line) ?? 0) &&
             position <= (owners.get(server)?.readable ?? 0) &&
             (reachOf.get(line) ?? 0) >= (owners.get(server)?.base ?? 0) &&
+            !waitsForJournal(server, reachOf.get(line) ?? 0) &&
             (marksOn.get(line) ?? []).length === 0
           ) {
             fail(
@@ -964,6 +989,8 @@ export function watchOwners(
           lastLook: undefined,
           waitsUntil: undefined,
           positions: [],
+          olderReads: new Set(),
+          newestAfter: 0,
           base: 0,
           readable: Infinity,
           isRead: false,
@@ -986,7 +1013,7 @@ export function watchOwners(
         newest = { ...newest, fence: fence + 1 };
       }
     },
-    asksToRead: (server, wanted, history, after) => {
+    asksToRead: (server, wanted, history, after, may) => {
       const owner = owners.get(server);
 
       expect(
@@ -995,8 +1022,22 @@ export function watchOwners(
       );
 
       if (owner?.isRead === true) {
-        expect(after < owner.base, `${server} reads after ${after} what it has (W1)`);
-        saw("older entries come from the journal");
+        const has = may?.forgets === true ? Math.max(owner.base, owner.newestAfter) : owner.base;
+
+        const beforeBad = entries.findIndex(
+          ({ entry }) => may?.unreadable.has(hex(entry.digest)) === true,
+        );
+
+        expect(
+          after < has || (after < beforeBad && owner.readable === Infinity),
+          `${server} reads after ${after} what it has (W1)`,
+        );
+        saw(
+          after < owner.base
+            ? "older entries come from the journal"
+            : "a room reads what it no longer keeps",
+        );
+        owner.olderReads.add(after);
       } else if (owner !== undefined && (after > 0 || owner.positions.includes(1))) {
         owner.base = after + 1;
         expect(
@@ -1015,6 +1056,9 @@ export function watchOwners(
         owner.positions = positions;
       }
     },
+    hasReadOlder: (server, after) => {
+      owners.get(server)?.olderReads.delete(after);
+    },
     hasRead: (server, count) => {
       const owner = owners.get(server);
 
@@ -1022,6 +1066,7 @@ export function watchOwners(
 
       if (owner !== undefined) {
         owner.isRead = true;
+        owner.newestAfter = count;
         owner.knows = count;
         owner.surely = count;
       }
@@ -1136,6 +1181,10 @@ export function watchOwners(
             owner.untold = owner.untold.filter(({ head }) => head !== batch.expectedHead);
 
             const head = batch.expectedHead + batch.entries.length;
+
+            if (head >= owner.newestAfter) {
+              owner.newestAfter = batch.expectedHead;
+            }
 
             owner.knows = Math.max(owner.knows, head);
             owner.before = { at: time(), surely: owner.surely };
