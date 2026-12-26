@@ -2,7 +2,7 @@ import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, set } from "../../core/test/words.ts";
-import { quiet } from "../src/budget.ts";
+import { dragsMs, quiet } from "../src/budget.ts";
 import { type Claims, type Host, openRooms } from "../src/rooms.ts";
 import {
   becomes,
@@ -100,9 +100,29 @@ test("a quiet room sends nothing about its canvas, and then everything in order"
   await hears(ann, "A2 saved");
   expect(ann.heard[annHad]).toBe("entry 2 is A2");
   expect(ann.heard.slice(annHad + 1).toSorted()).toEqual(["A2 saved", "A3 refused objectExists"]);
-  await hears(bo, "entry 2 is A2");
-  expect(bo.heard.slice(boHad)).toEqual(["pong", "entry 2 is A2", "dragsOver"]);
+  await hears(bo, "A drags card to 7");
+  expect(bo.heard.slice(boHad)).toEqual(["pong", "entry 2 is A2", "A drags card to 7"]);
   expect([ann.connection(), bo.connection()]).toEqual(["open", "open"]);
+});
+
+test("a drag that others see goes on after a quiet moment, and does not end in between", async () => {
+  const { here, gate } = openGated();
+  const [ann, bo] = [await joined(here, "A"), await joined(here, "B", { author: "bo" })];
+
+  ann.edit(card);
+  await hears(bo, "entry 1 is A1");
+  ann.say(drag(1));
+  await hears(bo, "A drags card to 1");
+  gate.shut();
+
+  for (const x of [2, 3]) {
+    ann.say(drag(x));
+    await passesMs(here, dragsMs);
+  }
+
+  gate.open();
+  await hears(bo, "A drags card to 3");
+  expect(bo.heard.slice(2)).toEqual(["A drags card to 1", "A drags card to 3"]);
 });
 
 test("a page that comes to a quiet room waits for its welcome", async () => {

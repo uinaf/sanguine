@@ -558,6 +558,8 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
     for (const { reader } of connections) {
       reader?.more();
     }
+
+    drags.goOn();
   }
 
   async function sayQuiet(over: AbortSignal): Promise<void> {
@@ -1018,6 +1020,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
       ),
     pending,
+    mayShow,
   );
 
   function borrow(): (() => void) | undefined {

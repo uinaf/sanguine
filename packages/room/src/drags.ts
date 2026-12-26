@@ -36,6 +36,8 @@ export type Drags = {
   readonly answered: (edit: Edit, isSaved: boolean) => void;
   /** Ends every drag of a client that is gone. */
   readonly leaves: (client: string) => void;
+  /** Call it when the room is no longer quiet. The newest places have waited. */
+  readonly goOn: () => void;
 };
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
@@ -106,6 +108,7 @@ export function relayDrags(
   report: (error: Error) => void,
   openRound: () => ReadonlyArray<RoundReader>,
   pending: Pending,
+  mayShow: () => boolean,
 ): Drags {
   const clients = new Map<string, Mine>();
   let isRunning = false;
@@ -171,7 +174,7 @@ export function relayDrags(
     isRunning = true;
 
     try {
-      while (clients.values().some(hasNews) && !stopped.aborted) {
+      while (clients.values().some(hasNews) && !stopped.aborted && mayShow()) {
         sendRound();
         await clock.sleep(dragsMs, stopped);
       }
@@ -222,6 +225,9 @@ export function relayDrags(
   }
 
   return {
+    goOn: () => {
+      void run();
+    },
     take: (place, bytes) => {
       const { sender, clientId: client, drag } = place;
       const mine = clients.get(client) ?? { client, sender, objects: new Map(), newestAnswer: 0 };
