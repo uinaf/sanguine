@@ -21,6 +21,8 @@ type Open = {
 };
 
 type Arrival = {
+  readonly bytesBefore: number;
+  line: string;
   readonly edit: Edit | undefined;
   readonly name: string;
   readonly at: number;
@@ -66,6 +68,12 @@ type Owner = {
   open: Open | undefined;
   knows: number;
   surely: number;
+  before?: { readonly at: number; readonly surely: number };
+  untold: ReadonlyArray<{
+    readonly head: number;
+    readonly line: string;
+    readonly forget: () => void;
+  }>;
 };
 
 export type Owners = {
@@ -93,6 +101,8 @@ export type Owners = {
   /** An entry stops every core, so the server can only read up to the one before it (R4). */
   readonly canOnlyRead: (server: string, position: number, unreadable: ReadonlySet<string>) => void;
   readonly stops: (server: string) => void;
+  /** A side of the connection knows that it is over. */
+  readonly losesHolds: (tab: number) => void;
   /** A core stopped while it decided these edits. */
   readonly coreStops: (server: string, digests: ReadonlyArray<Uint8Array>) => void;
   readonly arrived: (mail: Mail) => void;
@@ -119,6 +129,8 @@ const arrivalOf = (
   [...(owner?.arrivals ?? [])].findLast(([key]) => key.startsWith(`${digest} `))?.[1];
 
 const patienceMs = 1000;
+
+const turnBytes = 16 * 1024;
 
 const holdsOutliveMs = 5000 + 250;
 
@@ -169,6 +181,9 @@ export function watchOwners(
   const partOf = new Map<string, { position: number; bytes: number }>();
   const marksOn = new Map<string, Array<string>>();
   const arrivals = new Map<string, string>();
+  const lastLines = new Map<number, string>();
+  const endedLines = new Set<string>();
+  const loads = new Map<string, { readonly at: number; readonly bytes: number }>();
   const answered = new Set<string>();
   const cameAt = new Map<string, Array<number>>();
   const refusedOn = new Map<string, number>();
@@ -261,7 +276,7 @@ export function watchOwners(
     owner: Owner,
     older: Arrival,
     { edit, first, at: refusedAt }: Pick<Refusal, "edit" | "first" | "at">,
-  ): "a look" | "holds" | undefined {
+  ): "a look" | "holds" | "its turn" | undefined {
     const client = older.edit?.client;
 
     if (client === undefined || client === edit.client) {
@@ -283,6 +298,12 @@ export function watchOwners(
     }
 
     const cameAtTime = arrivalOf(owner, edit)?.at ?? Infinity;
+
+    const waitedForTurn = older.at === cameAtTime && older.bytesBefore >= turnBytes;
+
+    if (waitedForTurn) {
+      return "its turn";
+    }
 
     return cameAtTime < (owner.waitsUntil ?? 0) &&
       before.some((each) => each.edit !== undefined && canMeetHold(each.edit))
@@ -514,6 +535,38 @@ export function watchOwners(
     return false;
   }
 
+  function noteUntold(owner: Owner, before: number): void {
+    const { arrivals: came, claim } = owner;
+    const all = [...came.values()];
+
+    for (const { edit: undo, first, line } of all) {
+      const place = undo === undefined ? 0 : (placeOf(undo) ?? 0);
+
+      if (place <= before || undo?.task.request?.kind.case !== "undoRun") {
+        continue;
+      }
+
+      for (const { edit, first: since, entries: from } of all) {
+        if (
+          edit?.client === undo.client &&
+          since < first &&
+          placeOf(edit) === undefined &&
+          canvases.slice(from, place).some((each) => breaks(each, edit))
+        ) {
+          const refusal = { fence: claim.fence, head: before };
+
+          edit.refusedAt.push(refusal);
+
+          const forget = (): void => {
+            edit.refusedAt.splice(edit.refusedAt.indexOf(refusal), 1);
+          };
+
+          owner.untold = [...owner.untold, { head: before, line, forget }];
+        }
+      }
+    }
+  }
+
   function decisionOf(server: string, edit: Edit): Edit["refusedAt"][number] {
     const owner = owners.get(server);
     const since = arrivalOf(owner, edit)?.first ?? Infinity;
@@ -639,6 +692,12 @@ export function watchOwners(
       ...["reconnect", "later", "pong", "mark", "rights", "passWanted"],
     ].includes(kind.case);
 
+    const surelyBefore = (): number => {
+      const before = owners.get(server)?.before;
+
+      return before?.at === time() ? before.surely : surely;
+    };
+
     const mine = owners.get(server)?.claim.fence ?? 0;
 
     if (isAboutCanvas && newest !== undefined && mine < newest.fence) {
@@ -670,7 +729,7 @@ export function watchOwners(
             `${server} names position ${kind.value.position}, and it knows of ${knows} stored entries`,
             kind.value.position,
           );
-        } else if (kind.value.position < surely) {
+        } else if (kind.value.position < surelyBefore()) {
           fail(
             "welcomed to an older canvas",
             `${server} names position ${kind.value.position} to ${nameOf(tab)}, and it knows of ${surely} stored entries`,
@@ -910,6 +969,7 @@ export function watchOwners(
           open: undefined,
           knows: read,
           surely: read,
+          untold: [],
         },
       });
     },
@@ -1066,9 +1126,18 @@ export function watchOwners(
           }
 
           if (answer.tag === "stored") {
+            for (const { head, line, forget } of owner.untold) {
+              if (head === batch.expectedHead && !endedLines.has(line)) {
+                forget();
+              }
+            }
+
+            owner.untold = owner.untold.filter(({ head }) => head !== batch.expectedHead);
+
             const head = batch.expectedHead + batch.entries.length;
 
             owner.knows = Math.max(owner.knows, head);
+            owner.before = { at: time(), surely: owner.surely };
             owner.surely =
               time() - sentAt > patienceMs ? owner.surely : Math.max(owner.surely, head);
           }
@@ -1081,6 +1150,12 @@ export function watchOwners(
       const isNew = entries.length > before;
 
       checkIds(batch, before, isNew);
+
+      const owner = [...owners.values()].find(({ claim }) => claim.fence === batch.fence);
+
+      if (isNew && owner !== undefined) {
+        noteUntold(owner, before);
+      }
 
       if (answer.tag === "known") {
         fail(
@@ -1175,6 +1250,9 @@ export function watchOwners(
     stops: (server) => {
       stopped.add(server);
     },
+    losesHolds: (tab) => {
+      endedLines.add(lastLines.get(tab) ?? "");
+    },
     coreStops: (server, digests) => {
       const [only, ...others] = digests;
 
@@ -1184,6 +1262,11 @@ export function watchOwners(
     },
     arrived: ({ tab, line, server, bytes }) => {
       const message = decodeClientMessage(bytes);
+      const load = loads.get(line);
+      const bytesBefore = load?.at === time() ? load.bytes : 0;
+
+      lastLines.set(tab, line);
+      loads.set(line, { at: time(), bytes: bytesBefore + bytes.length });
 
       if (message.ok && message.value.kind.case === "hello") {
         const { historyId, position } = message.value.kind.value;
@@ -1233,6 +1316,7 @@ export function watchOwners(
 
         if (owner !== undefined && known !== undefined) {
           known.last = owner.arrived;
+          known.line = line;
           known.waitsSince ??= owner.arrived;
         } else if (owner !== undefined) {
           for (const [other, arrival] of owner.arrivals) {
@@ -1244,6 +1328,7 @@ export function watchOwners(
 
           owner.arrivals.set(arrivalKey, {
             ...{ edit: people.editAt(tab, clientId, number), name: nameOfEdit(name) },
+            ...{ bytesBefore, line },
             ...{ first: owner.arrived, last: owner.arrived, waitsSince: owner.arrived },
             at: time(),
             tries: owner.tries.length,

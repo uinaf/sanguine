@@ -124,6 +124,10 @@ test("a room with a core of another version does not open, also when the canvas 
   expect(here.problems.map(({ error }) => String(error.cause ?? error))).toEqual([
     expect.stringContaining("Install the same version of all @sanguine.build packages."),
   ]);
+  expect(
+    here.database.prepare("SELECT id FROM canvas").all(),
+    "it takes the canvas from no other server",
+  ).toEqual([]);
 });
 
 test("a room reads on until the head when the journal gives its log in parts", async () => {

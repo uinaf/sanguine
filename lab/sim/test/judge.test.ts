@@ -870,6 +870,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
   "welcomed to an older canvas": (now) => {
     savesOne(now);
+    now.passes(1);
     now.greets();
     now.welcomes(0);
   },

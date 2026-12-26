@@ -118,7 +118,6 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     },
     holds: () => {},
     letsGo: () => {},
-    losesHolds: () => {},
     leavesPage: talks.sends,
     arrives: owners.arrived,
     reported: (name, problem, from) => {

@@ -737,13 +737,15 @@ export function newTab(number: number, room: Room): Tab {
       mustStop = false;
     },
     look: () => {
-      for (const item of page?.picture().list ?? []) {
+      const picture = page?.picture();
+
+      for (const item of picture?.list ?? []) {
         if (item.work.kind === "start" && item.state === "saved") {
           run = Math.max(run, item.position ?? 0);
         }
       }
 
-      const isLive = page?.picture().connection === "live";
+      const isLive = picture?.connection === "live";
 
       isStartingOver &&= !isLive;
       isWithoutCore &&= !(isLive && isStartedOver);

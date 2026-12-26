@@ -438,7 +438,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
   const pending = newPending();
-  const holds = newHolds(kept.steady, kept.leftMs, pending);
+  const holds = newHolds(kept, pending);
 
   function answered(edit: Edit, isSaved: boolean): void {
     pending.answered(edit);

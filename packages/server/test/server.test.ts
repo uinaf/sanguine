@@ -755,7 +755,7 @@ test.for(["DELETE", "WAL"])(
     const before = readFileSync(file);
 
     await expect(open({ file })).rejects.toThrow(
-      `${file} does not open: this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
+      `${file} does not open: this file is from an older version: its tables have the version none, and this server needs 5. Nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
     );
     expect(readFileSync(file).equals(before)).toBe(true);
 
