@@ -43,7 +43,6 @@ export default { fetch: app.fetch };
 
 - **Nobody can be removed for good** (S2 and S3 of [the rules](../../docs/rules.md)). After a start, the object does not ask its log who was removed.
 - **Nobody can hold an object** (H5). An agent can change what a person drags at that moment.
-- **An old object can go on showing its canvas.** For a moment, Cloudflare can run an old object beside a new one. The old one cannot save. But the room does not yet ask before it shows something (O3, [#38](https://github.com/uinaf/sanguine/issues/38)), so its pages can see an old canvas until its next save fails.
 - **The canvas gets no snapshots** (P1, P2 and P7). Every start reads the whole log.
 - **Nothing stops a canvas from growing too large.** 10 MiB are planned for an object of 128 MB ([#128](https://github.com/uinaf/sanguine/issues/128)).
 
@@ -51,8 +50,10 @@ And these limits hold:
 
 - **Do not put it on the internet yet,** because of what is missing, and because nobody has tried it on a real account ([#72](https://github.com/uinaf/sanguine/issues/72)).
 - **About 90,000 small edits in one canvas, calculated for a busy one.** The object keeps the whole log in memory, and it has 128 MB. After that, the canvas does not open any more. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
+- **For up to 5 seconds, an old object can still show its canvas.** For a moment, Cloudflare can run an old object beside a new one. The old one cannot save. It shows something only when a write has proved within the last 5 seconds that it is still the object (O3 and O6). Nobody has seen this on a real account yet.
 - **320 connections for each canvas,** and a Node server takes 512. Beside the log and the agents, the room holds at most 98 MiB, with two exceptions. One group of edits can make the core larger ([#128](https://github.com/uinaf/sanguine/issues/128)). And when thousands of pages leave while their last edits wait for an answer, the room keeps what they dragged until then.
 - **Who drags more than 32 objects at once** shows only 32 of them moving to the others. The rest jump when they are dropped. A Node server shows 100.
 - **Agents take much memory.** Each one that works has its own copy of the canvas in the same object. In Node this was 4.5 MiB for 1,000 small cards and 26 MiB for 10,000. So 20 agents on 10,000 cards do not fit. Nothing limits that yet.
+- **A canvas holds 1 GB until you say more.** On a paid plan, set `objectBytes: 10_000_000_000`, because the object cannot ask for its limit. Never set more than your plan gives: a full object starts again and again. A little before the limit, edits wait and the canvas can still be read. A Stop waits with them, and no edit of the agent is saved meanwhile. All are saved by themselves once there is space, or after a deploy with a larger number. A page with such an edit connects again about every 12 seconds, and it does not say why yet ([#449](https://github.com/uinaf/sanguine/issues/449)). This is tested only in `workerd`, with a small limit.
 - **An open page keeps its object awake,** and Cloudflare charges for that time. Objects that sleep come with [#73](https://github.com/uinaf/sanguine/issues/73).
 - **`person` is asked once for each connection.** Whoever may not come in any more keeps the one that is open ([#47](https://github.com/uinaf/sanguine/issues/47)).
