@@ -219,6 +219,8 @@ type Submission = Waiting &
 type Refusal = { readonly to: Connection; readonly value: Answer; readonly free: () => void };
 
 type Decision = {
+  /** The edits that the core took. The others wait again. */
+  group: ReadonlyArray<Submission>;
   released: Released | undefined;
   isOwner: boolean;
   positions: ReadonlyArray<number>;
@@ -226,7 +228,7 @@ type Decision = {
 
 const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
 
-const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
+const nothing: Decision = { group: [], released: undefined, isOwner: false, positions: [] };
 
 const rightsOf =
   ({ rights }: PeerPass) =>
@@ -974,19 +976,39 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   }
 
   function decided(released: Released, group: ReadonlyArray<Submission>): Decision {
-    const wrong = findWrong(released.answers, group, log);
+    const { length } = released.answers;
+    const wrong = findWrong(released.answers, group.slice(0, length), log);
 
-    return wrong === undefined
-      ? { released, isOwner: false, positions: [] }
-      : setAside(group, wrong);
+    return wrong === undefined && length > 0
+      ? { group: takenOf(group, length), released, isOwner: false, positions: [] }
+      : setAside(group, wrong ?? "the core did not answer it");
+  }
+
+  function takenOf(group: ReadonlyArray<Submission>, count: number): ReadonlyArray<Submission> {
+    if (count === group.length) {
+      return group;
+    }
+
+    const taken = group.slice(0, count);
+
+    putBack(group.slice(count));
+    holds.tookOnly(taken.map(({ proposal }) => proposal));
+
+    return taken;
   }
 
   function decideAlone(group: ReadonlyArray<Submission>): void {
+    for (const each of group) {
+      each.bytes = Infinity;
+    }
+
+    putBack(group);
+  }
+
+  function putBack(group: ReadonlyArray<Submission>): void {
     waiting.unshift(...group);
 
     for (const each of group) {
-      each.bytes = Infinity;
-
       if (!waitingByName.has(each.name)) {
         waitingByName.set(each.name, each);
       }
@@ -1068,31 +1090,33 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     return true;
   }
 
-  async function decide(group: ReadonlyArray<Submission>): Promise<Decision> {
+  async function decide(asked: ReadonlyArray<Submission>): Promise<Decision> {
     const savedAt = nextTime();
-    const output = askToDecide(group, savedAt);
+    const output = askToDecide(asked, savedAt);
 
     if (output.case === "fault" && output.value === Fault.unreadable) {
-      return setAside(group, "the core cannot read it");
+      return setAside(asked, "the core cannot read it");
     }
 
     if (output.case !== "toStore") {
       return output.case === "done"
-        ? setAside(group, "the core did not answer it")
-        : decided(releasedFrom(output), group);
+        ? setAside(asked, "the core did not answer it")
+        : decided(releasedFrom(output), asked);
     }
 
     const { expectedHead, entries, decided: decidedEdits } = output.value;
     const head = expectedHead + entries.length;
-    const proposals = group.map(({ proposal }) => proposal);
+    const proposals = asked.map(({ proposal }) => proposal);
 
     const wrong = findWrongBatch(output.value, proposals, savedAt);
 
     if (wrong !== undefined) {
       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
 
-      return setAside(group, wrong);
+      return setAside(asked, wrong);
     }
+
+    const group = takenOf(asked, decidedEdits.length);
 
     const edits = group.flatMap(({ named }, index) => {
       const position = decidedEdits[index]?.position ?? 0;
@@ -1124,6 +1148,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       const output = ask(core, { case: "stored", value: { head: outcome.head } });
 
       return {
+        group,
         released: releasedFrom(output),
         isOwner: true,
         positions: decidedEdits.map(({ position }) => position),
@@ -1225,13 +1250,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
         }
       }
 
-      const group = answerKnown(taken);
+      const asked = answerKnown(taken);
 
-      if (group.length === 0) {
+      if (asked.length === 0) {
         continue;
       }
 
-      const { released, isOwner, positions } = await decide(group);
+      const { group, released, isOwner, positions } = await decide(asked);
 
       holds.closed();
 

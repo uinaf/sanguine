@@ -1,0 +1,200 @@
+import type { Core } from "@sanguine.build/core";
+import { expect, test } from "vite-plus/test";
+
+import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
+import { asks, create, edit, newCore, remove, set, startRun } from "../../core/test/words.ts";
+import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
+
+type Options = NonNullable<Parameters<typeof openWorld>[0]>;
+
+/** A real core that takes at most `most` edits of a group, and what it was asked to decide. */
+function shortCore(most: number) {
+  const groups: Array<string> = [];
+
+  const openCore = async (): Promise<Core> => {
+    const core = await newCore();
+
+    return {
+      ...core,
+      step: (bytes) => {
+        const input = decodeCoreInput(bytes);
+
+        if (!input.ok || input.value.kind.case !== "decide") {
+          return core.step(bytes);
+        }
+
+        const { value } = input.value.kind;
+
+        groups.push(
+          value.proposals.map(({ edit: { clientId, number } }) => `${clientId}${number}`).join(" "),
+        );
+
+        const less = encodeCoreInput({
+          kind: { case: "decide", value: { ...value, proposals: value.proposals.slice(0, most) } },
+        });
+
+        return core.step(less.ok ? less.bytes : bytes);
+      },
+    };
+  };
+
+  return { groups, openCore };
+}
+
+function holdsBack(here: World) {
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+
+  return () => {
+    stored.resolve(undefined);
+  };
+}
+
+/** Everything that `work` sends waits behind one save, so it comes to the core as one group. */
+async function together(most: number, work: (ann: Tab, here: World) => void, options: Options = {}) {
+  const { groups, openCore } = shortCore(most);
+  const here = openWorld({ ...options, openCore });
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [create("card"), create("other")]));
+  await hears(ann, "A1 saved");
+  groups.length = 0;
+
+  const goOn = holdsBack(here);
+
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 2)]));
+  await becomes(() => here.batches.length, 2);
+  work(ann, here);
+  await settle();
+
+  return { here, ann, groups, goOn };
+}
+
+const answers = ({ heard }: Tab): Array<string> => heard.filter((line) => /^A\d+ /u.test(line));
+const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
+const numbers = [3, 4, 5, 6, 7];
+
+const moves = (ann: Tab): void => {
+  for (const number of numbers) {
+    ann.edit(move(number));
+  }
+};
+
+test("what the core did not take goes first in the next group, and everything is saved in order", async () => {
+  const { here, ann, groups, goOn } = await together(2, moves);
+
+  goOn();
+  await hears(ann, "A7 saved");
+  expect(groups).toEqual(["A2", "A3 A4 A5 A6 A7", "A5 A6 A7", "A7"]);
+  expect(answers(ann)).toEqual([1, 2, ...numbers].map((number) => `A${number} saved`));
+  expect(ann.savedAt.at(-1)).toBe("A7 at 7");
+  expect(here.looks, "nobody looks again").toEqual([]);
+  expect(here.problems).toEqual([]);
+});
+
+test("an early end without an entry answers only what the core took", async () => {
+  const { here, ann, groups, goOn } = await together(2, (tab) => {
+    for (const number of numbers) {
+      tab.edit(edit(`A${number}/x`, "ann", [remove(`gone ${number}`)]));
+    }
+  });
+
+  goOn();
+  await hears(ann, "A7 refused objectMissing");
+  expect(groups).toEqual(["A2", "A3 A4 A5 A6 A7", "A5 A6 A7", "A7"]);
+  expect(answers(ann).slice(2)).toEqual(
+    numbers.map((number) => `A${number} refused objectMissing`),
+  );
+  expect(here.problems).toEqual([]);
+});
+
+test("a group that is too large for the journal goes again before what the core did not take", async () => {
+  const { here, ann, groups, goOn } = await together(2, moves);
+
+  here.answer(async (batch, really) =>
+    batch.entries.length > 1 ? { tag: "failed", reason: "too_large" } : really(batch),
+  );
+  goOn();
+  await hears(ann, "A7 saved");
+  expect(groups).toEqual(["A2", "A3 A4 A5 A6 A7", "A3", "A4", "A5 A6 A7", "A5", "A6", "A7"]);
+  expect(answers(ann)).toEqual([1, 2, ...numbers].map((number) => `A${number} saved`));
+});
+
+test("an edit that comes a second time while it waits again is saved once", async () => {
+  const { here, ann, goOn } = await together(1, moves);
+  const again = Promise.withResolvers<undefined>();
+  const before = here.batches.length;
+
+  here.answer(async (batch, really) => {
+    await again.promise;
+
+    return really(batch);
+  });
+  goOn();
+  await becomes(() => here.batches.length, before + 1);
+  ann.edit(move(5));
+  again.resolve(undefined);
+  await hears(ann, "A7 saved");
+  await settle();
+  expect(answers(ann)).toEqual([1, 2, ...numbers].map((number) => `A${number} saved`));
+});
+
+test("an agent's edit that waits again keeps nobody from a hold", async () => {
+  const { groups, openCore } = shortCore(1);
+  const here = openWorld({ openCore });
+  const ann = await joined(here, "A");
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  ann.edit(edit("A1/x", "ann", [create("card"), create("other")]));
+  await hears(ann, "A1 saved");
+  bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(bot, "B1 saved");
+
+  const first = holdsBack(here);
+
+  ann.edit(edit("A2/x", "ann", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  bot.edit(edit("B2/x", "bot 2/ann", [set("other", "x", 2)]));
+  bot.edit(edit("B3/x", "bot 2/ann", [set("card", "x", 3)]));
+  await settle();
+
+  const second = holdsBack(here);
+
+  first();
+  await becomes(() => here.batches.length, 4);
+  expect(groups.at(-1)).toBe("B2 B3");
+  ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  ann.say({ case: "hold", value: { grab: 2, objectIds: ["other"], over: false } });
+  await settle();
+  expect(ann.heard.filter((line) => line.startsWith("hold")).map((line) => line.slice(0, 6))).toEqual([
+    "hold 1",
+  ]);
+  second();
+  await hears(bot, "B2 saved");
+  await becomes(() => bot.heard.some((line) => line.startsWith("B3 refused held")), true);
+});
+
+test("a room that ends says nothing about what waits again", async () => {
+  const { here, ann, goOn } = await together(2, moves);
+  const again = Promise.withResolvers<undefined>();
+  const before = here.batches.length;
+
+  here.answer(async (batch, really) => {
+    await again.promise;
+
+    return really(batch);
+  });
+  goOn();
+  await becomes(() => here.batches.length, before + 1);
+
+  const isOver = here.rooms.stop();
+
+  again.resolve(undefined);
+  await isOver;
+  expect(answers(ann)).toEqual(["A1 saved", "A2 saved", "A3 saved", "A4 saved"]);
+});

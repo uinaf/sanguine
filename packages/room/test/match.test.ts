@@ -113,11 +113,29 @@ test("a group in which the core names other edits, or other positions, is wrong"
 
   expect(why(right)).toBeUndefined();
   expect(
-    [right.slice(0, 2), right.slice(1), [...right, ...right.slice(2)], right.toReversed()].map(why),
+    [[], right.slice(1), [...right, ...right.slice(2)], right.toReversed()].map(why),
   ).toEqual(Array.from({ length: 4 }, () => "the core decided another edit"));
   expect(
     [placed(1, 0, 0), placed(1, 2, 0), placed(1, 0, 3), placed(2, 0, 1), placed(1, 2, 3)].map(why),
   ).toEqual(Array.from({ length: 5 }, () => "the core made an entry with other content"));
+});
+
+test("the core may stop early, and then its entries are those of the first edits", async () => {
+  const entries = await entriesOf(group);
+  const decided = named(group, group[1]);
+
+  const why = (count: number, stored: number) =>
+    findWrongBatch(
+      { expectedHead: 0, entries: entries.slice(0, stored), decided: decided.slice(0, count) },
+      group,
+      usualTime,
+    );
+
+  expect([why(1, 1), why(2, 1), why(3, 2)]).toEqual([undefined, undefined, undefined]);
+  expect([why(1, 2), why(2, 0)]).toEqual([
+    "the core made an entry with other content",
+    "the core made an entry with other content",
+  ]);
 });
 
 const others: Record<string, Proposal> = {

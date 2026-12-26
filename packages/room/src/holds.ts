@@ -25,6 +25,8 @@ export type Holds = {
    * gets a new hold on what an agent or an undo of the group touches (H2).
    */
   readonly opened: (group: ReadonlyArray<Proposal>) => HeldNow;
+  /** The core took only these of the group. The others keep nobody away any more. */
+  readonly tookOnly: (group: ReadonlyArray<Proposal>) => void;
   /** The group is stored or dropped. Grants what waited for it, before the next group (H12). */
   readonly closed: () => void;
 };
@@ -65,6 +67,16 @@ export function compareBytes(one: string, other: string): number {
 
 const sizeOf = (grabs: ReadonlyArray<Grab>): number =>
   grabs.reduce((sum, { objects }) => sum + objects.size, 0);
+
+const isUndo = ({ edit }: Proposal): boolean => edit.request?.kind.case === "undoRun";
+
+const changedByAgents = (group: ReadonlyArray<Proposal>): ReadonlyArray<Edit> =>
+  group.flatMap(({ sender, edit }) =>
+    sender.agent === undefined || edit.changes.length === 0 ? [] : [edit],
+  );
+
+const openedBy = (group: ReadonlyArray<Proposal>): Open =>
+  group.some(isUndo) ? "every object" : new Set(changedByAgents(group).flatMap(objectsOf));
 
 /** Nothing here sets a timer. A hold that ran out is gone when somebody looks (H8). */
 export function newHolds(now: () => number, pending: Pending): Holds {
@@ -192,15 +204,9 @@ export function newHolds(now: () => number, pending: Pending): Holds {
       release(connection, () => true);
     },
     opened: (group) => {
-      const byAgents = group.flatMap(({ sender, edit }) =>
-        sender.agent === undefined || edit.changes.length === 0 ? [] : [edit],
-      );
+      open = openedBy(group);
 
-      const hasUndo = group.some(({ edit }) => edit.request?.kind.case === "undoRun");
-
-      open = hasUndo ? "every object" : new Set(byAgents.flatMap(objectsOf));
-
-      if (byAgents.length === 0 && !hasUndo) {
+      if (changedByAgents(group).length === 0 && !group.some(isUndo)) {
         return nothingHeld;
       }
 
@@ -224,6 +230,10 @@ export function newHolds(now: () => number, pending: Pending): Holds {
         of: (edit) =>
           [...new Set(objectsOf(edit))].flatMap((id) => held.get(id) ?? []).slice(0, toldHolds),
       };
+    },
+    tookOnly: (group) => {
+      open = openedBy(group);
+      grant();
     },
     closed: () => {
       open = new Set();
