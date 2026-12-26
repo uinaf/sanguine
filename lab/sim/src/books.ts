@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
 
 import type { Kept } from "@sanguine.build/client";
-import { type Change, encodeEditContent, type Sender } from "@sanguine.build/proto/v1";
+import { largestName } from "@sanguine.build/core/inside";
+import {
+  type Change,
+  type EditContent,
+  encodeEditContent,
+  type Sender,
+} from "@sanguine.build/proto/v1";
 
 import {
   authorIn,
@@ -33,7 +39,10 @@ export type Edit = {
   readonly tab: number;
   readonly sender: Sender;
   readonly task: Task;
-  readonly digest: string;
+  /** Of what the person asked for, without the name that the page gives it. */
+  readonly content: string;
+  /** Empty until the device has it, because the digest covers its name too. */
+  digest: string;
   state: State;
   /** Its client id and its number, once the device has it. */
   client: string;
@@ -85,10 +94,18 @@ export const isEqual = (one: Uint8Array, other: Uint8Array | undefined): boolean
 
 export const keyOf = (client: string, number: number): string => `${client} ${number}`;
 
+type Name = Pick<EditContent, "madeIn" | "madeAt" | "random">;
+
 export type Held = Kept["edits"][number];
 
-function digestOf(task: Task): string {
-  const content = encodeEditContent(task);
+export function digestOf(task: Task, name: Name = largestName): string {
+  const { changes, run, countsIn, request } = task;
+  const { madeIn, madeAt, random } = name;
+
+  const content = encodeEditContent({
+    ...{ changes, run, countsIn, request },
+    ...{ madeIn, madeAt, random },
+  });
 
   if (!content.ok) {
     throw new Error(`a story has an edit that cannot be sent: ${content.refusal.field}`);
@@ -159,7 +176,7 @@ export function openBooks(
         `${who(edit)} is stored as "${said}" by ${entry.author}`,
         about,
       );
-    } else if (hex(entry.digest) !== edit.digest) {
+    } else if (edit.digest !== "" && hex(entry.digest) !== edit.digest) {
       fail(
         "stored something else",
         `${who(edit)} is stored with the digest ${sayDigest(hex(entry.digest))}, and its own is ${sayDigest(edit.digest)}`,
@@ -229,7 +246,8 @@ export function openBooks(
           tab,
           sender: senderOf(story, tab),
           task: own,
-          digest: digestOf(own),
+          content: digestOf(own),
+          digest: "",
           state: "asking",
           client: "",
         },

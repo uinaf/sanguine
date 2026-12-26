@@ -213,7 +213,7 @@ export const servers = {
   forgets: {
     script: serves(cards, (number, line) => {
       if (number === 1) {
-        line.tell(answer(number, { case: "forgotten", value: {} }));
+        line.tell(answer(number, { case: "forgotten", value: { upTo: 0 } }));
       }
     }),
   },

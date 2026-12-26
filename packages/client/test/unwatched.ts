@@ -15,10 +15,14 @@ const module = await WebAssembly.compile(await readBuilt("core"));
 const canvas = await openOn(defineCanvas("plan", { nodes: [] }), "plan", {
   openCore: () => openCore(module),
   device: { load: () => Promise.resolve(undefined), keep: () => Promise.resolve() },
-  clock: { sleep: (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {}) },
+  clock: {
+    now: () => performance.now(),
+    sleep: (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {}),
+  },
   connect: () => ({ send: () => {}, close: () => {} }),
   digest: () => Promise.resolve(new Uint8Array(32)),
   random: () => 0,
+  newName: () => new Uint8Array(16),
   report: ({ message }) => {
     say(message);
   },
