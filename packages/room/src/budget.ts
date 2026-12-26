@@ -226,10 +226,11 @@ export const leastWindowBytes = markEach.bytes + roundNeedsBytes;
 export const silenceMs = 10_000;
 
 /**
- * What a page may send while its room still opens. It is one message, its hello, and that has less than
- * 200 bytes. The rest is for the fields of a newer page.
+ * What a page may send while its room still opens. It is one message, its hello, and that has a pass of
+ * at most 4 KiB and less than 200 bytes beside it. The rest is for the fields of a newer page. For 512
+ * connections this is 4 MiB.
  */
-export const helloBytes = 1024;
+export const helloBytes = 8 * 1024;
 
 /** How many edits of one connection the room decides before their answers are confirmed. */
 export const openEdits = 64;

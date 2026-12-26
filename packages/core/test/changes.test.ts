@@ -117,6 +117,7 @@ test("a group is listed when it is stored, and the preview that it ends at once"
   tell(core, preview(edit("A1/x", "ann", [create("pin")])));
   expect(changedAfter(core, 1)).toEqual(part(2, { pin: {} }));
   tell(core, group);
+  expect(tell(core, preview())).toBe("fault batchOpen");
   expect(changedAfter(core, 2)).toEqual(part(3, {}, ["pin"]));
   tell(core, dropped(1, "forget"));
   expect(changedAfter(core, 3)).toEqual(part(4));
@@ -257,6 +258,30 @@ test("65,536 listed ids are a part, and 1 more makes the next answer whole", asy
     [2, false, most, "x65535"],
     [2, true, 0, undefined],
   ]);
+});
+
+const fortyThousand = (first: string) =>
+  preview(
+    ...Array.from({ length: 40 }, (_, group) =>
+      edit(
+        `A${group + 1}/x`,
+        "ann",
+        Array.from({ length: 1000 }, (_unused, at) => create(`${first}${group * 1000 + at}`)),
+      ),
+    ),
+  );
+
+test("two previews that together list more than 65,536 ids make the next answer whole", async () => {
+  const core = await newCore();
+
+  changedAfter(core, 0);
+  tell(core, fortyThousand("old"));
+  tell(core, fortyThousand("new"));
+
+  const { whole: isWhole, removed, ...rest } = changedAfter(core, 1);
+
+  expect([isWhole, removed]).toEqual([true, []]);
+  expect(Object.keys(rest.objects)).toHaveLength(40_000);
 });
 
 const longIds = (first: string, count: number) =>

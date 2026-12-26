@@ -189,7 +189,32 @@ export function newRun(
 }
 
 /** Something that can die. After that, nothing that it waits for ever answers. */
-export type Process = { readonly name: string; isAlive: boolean };
+export type Process = { readonly name: string; isAlive: boolean; still?: Still | undefined };
+
+/** The whole process stands still, as in a long pause of its machine. The world around it goes on. */
+export type Still = { readonly until: number; readonly timersFirst: boolean };
+
+/** Runs what comes to a process: now, or once it goes on. */
+export function whenAwake(
+  stage: Stage,
+  process: Process,
+  kind: "timer" | "news",
+  act: () => void,
+): void {
+  const { still } = process;
+
+  if (still === undefined || !process.isAlive || still.until <= stage.now()) {
+    act();
+
+    return;
+  }
+
+  const isSecond = (kind === "timer") !== still.timersFirst;
+
+  stage.after(still.until - stage.now() + (isSecond ? 1 : 0), `${process.name} goes on`, () => {
+    whenAwake(stage, process, kind, act);
+  });
+}
 
 export function answerLater<T>(
   stage: Stage,
@@ -208,14 +233,18 @@ export function answerLater<T>(
         stage.wait(
           act().then(
             (value) => {
-              if (process.isAlive) {
-                resolve(value);
-              }
+              whenAwake(stage, process, "news", () => {
+                if (process.isAlive) {
+                  resolve(value);
+                }
+              });
             },
             (error: unknown) => {
-              if (process.isAlive) {
-                reject(error);
-              }
+              whenAwake(stage, process, "news", () => {
+                if (process.isAlive) {
+                  reject(error);
+                }
+              });
             },
           ),
         );
@@ -232,9 +261,11 @@ export const clockOf = (stage: Stage, process: Process) => ({
         resolve();
       } else if (process.isAlive) {
         const forget = stage.after(ms, `${process.name}: slept ${ms} ms`, () => {
-          if (process.isAlive) {
-            resolve();
-          }
+          whenAwake(stage, process, "timer", () => {
+            if (process.isAlive) {
+              resolve();
+            }
+          });
         });
 
         stopped.addEventListener(

@@ -138,7 +138,14 @@ test("a small host turns away the page above its number of connections", async (
 
   late.say({
     case: "hello",
-    value: { protocol: 5, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
+    value: {
+      protocol: 5,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   await becomes(late.connection, "closed");
   expect(late.reason()).toBe(ReconnectReason.full);
