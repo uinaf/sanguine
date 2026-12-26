@@ -24,6 +24,14 @@ const calmStory = toToken({
   steps: [{ do: "edit", at: 1000, tab: 1, act: "create", card: 1, id: 1 }],
 });
 
+const faultsAfterTheOpening = toToken({
+  ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 30_000 },
+  steps: [
+    { do: "freeze", at: 15_000, server: 1, lasts: 1000 },
+    { do: "outage", at: 20_000, server: 1, lasts: 5000 },
+  ],
+});
+
 const planted = (file: string) => ["--break", file, "--stories", "200", "--quick", "--partial"];
 
 test.each([
@@ -107,6 +115,15 @@ test.each([
     code: 3,
     args: planted(join(plants, "the-room-throws.patch")),
     says: 'No verdict, crashed\n  Seen: server 1.2: the room "canvas" stopped, because a mistake in the room',
+  },
+  {
+    name: "a server hears nothing about its claim, and the faults of the story come later",
+    code: 3,
+    args: [
+      ...["--break", join(plants, "the-room-never-hears-its-claim.patch")],
+      ...["--replay", faultsAfterTheOpening],
+    ],
+    says: 'No verdict, crashed\n  Seen: server 1.1: the room "canvas" does not open, because nobody answers who has the canvas "canvas"',
   },
   {
     name: "the product throws after a message that the network doubled",
