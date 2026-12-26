@@ -73,6 +73,12 @@ export interface Rooms {
   readonly reached: (canvas: string) => Promise<Reached>;
   readonly state: (canvas: string) => RoomState | "closed";
   /**
+   * For the operator, after the repair of a canvas that could only be read (R4). The room ends as with
+   * `stop`, its pages connect again by themselves, and the first one opens it from the journal. Without
+   * a repair it can only be read again, and `report` hears why again.
+   */
+  readonly reopen: (canvas: string) => Promise<void>;
+  /**
    * Call it before the server ends, and wait for it. Every room takes no new edit, waits 5 seconds at
    * most for its last save and gives its canvas back. Without this call, the next server waits until
    * the claim of this one runs out.
@@ -267,6 +273,11 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
     },
     reached: async (canvas) => (await openRoomOf(canvas)).reached(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
+    reopen: async (canvas) => {
+      const room = await opening.get(canvas)?.catch(() => undefined);
+
+      await room?.stop();
+    },
     stop: async () => {
       closed.abort();
       [...reading.keys()].forEach(endReading);

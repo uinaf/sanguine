@@ -81,7 +81,6 @@ button {
   background: var(--card);
 }
 
-button:disabled,
 button[aria-disabled="true"] {
   color: var(--quiet);
   opacity: 0.6;

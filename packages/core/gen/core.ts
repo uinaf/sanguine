@@ -191,7 +191,7 @@ export interface Done {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Whether an edit of the group has a new entry. This is no answer: the answers wait for Stored. */
+/** Whether an edit that the group took has a new entry. This is no answer: the answers wait for Stored. */
 export interface Decided {
   readonly clientId: string;
   readonly editNumber: number;
@@ -205,12 +205,12 @@ export interface Batch {
   readonly expectedHead: number;
   /** Each item is an encoded Entry. */
   readonly entries: readonly Uint8Array[];
-  /** One for each proposal of the Decide, in its order, so that the host sees a missing edit before it stores anything. */
+  /** One for each edit that the group took, in its order. They are the first proposals of the Decide, and at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends early. */
   readonly decided: readonly Decided[];
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Always has at least one answer. */
+/** Always has at least one answer. For a Decide without entries, there is one for each edit that the group took, as in Batch. */
 export interface Released {
   readonly answers: readonly v1.Answer[];
   /** Absent when nothing new was confirmed. */

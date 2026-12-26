@@ -178,6 +178,16 @@ priv fn ids_of(base: core.state.State, top: core.state.Layer, number: u64) -> Ve
     core.view.merged(move below, above)
 }
 
+/// The objects that an undo of the run opens. One that is refused before it looks at them has none.
+pub fn to_undo(base: core.state.State, top: core.state.Layer, number: u64) -> Vec<str> {
+    let is_there = match stage_of(base, top, number) {
+        .None => false
+        .Some(.Undone(_)) => false
+        _ => !is_final(base, top, number)
+    }
+    if is_there { ids_of(base, top, number) } else { [] }
+}
+
 /// The sizes after an undo. The entry grows, and an object can grow above its limit.
 priv fn sizes_after(object: core.document.Object, before: core.document.Object, number: u64, is_held: bool) -> (u64, u64) {
     let size = object.size
