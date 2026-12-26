@@ -400,10 +400,8 @@ type Answer =
 - P3, P5 and E13. No model shows them. [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) test them.
 - An edit id, `find` before each decision, `known`, `forgotten` with a position, forgetting a client, and the earliest place of an edit (E1 to E7, E10 to E12, P4 and P9). The model has them, and [#39](https://github.com/uinaf/sanguine/issues/39) builds them. Until then, this holds:
   - The room does its part: it computes the digest, looks into the log, answers a question about an edit, and decides nothing from an older connection of the same page. An entry does not name its edit. Only the journal does, in the same transaction.
-  - A page gives each edit an edit id, and keeps it only while the edit keeps its number. An app still chooses the ids of its objects.
-  - After `forgotten`, after a restore and under a new client id, the person hears that nobody can tell any more. The page does not ask for an edit.
-  - "Send again" makes a new edit. After a device was set back, it can store an edit twice.
-  - Another open page with the same client id does not get a new one. Its connection replaces the older one, as after a reconnect.
+  - The page keeps the edit id on every try, asks for each edit that it shows as refused or not saved, and goes on under a new client id (E1, E6). It takes the new one as soon as it reads an entry under its own id with a number that it never gave out. An app still chooses the ids of its objects.
+  - A page sends no edit of a closed tab by itself, and none from before a restore. The person decides about each of them (E12).
   - Nobody is forgotten.
 
   The model looks only while no batch is open. It does not show `number_reused`, the new client id of E1, the answer "undone", an edit that names a history which the server does not know, or which edits a page sends by itself (E12). [#39](https://github.com/uinaf/sanguine/issues/39) tests these on the real client and room, in the simulator. An edit in shared text is not in the model either, and [#60](https://github.com/uinaf/sanguine/issues/60) tests it.
