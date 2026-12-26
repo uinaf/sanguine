@@ -1,6 +1,6 @@
 import { decodeClientMessage, type Hello, ReconnectReason } from "@sanguine.build/proto/v1";
 
-import { tellSeldom, type WhyEnded } from "@sanguine.build/access/inside";
+import { canBePlace, strangeName, tellSeldom, type WhyEnded } from "@sanguine.build/access/inside";
 import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
@@ -114,7 +114,7 @@ export function openRooms(host: Host): Rooms {
       ...{ canvas, passes, clock, send, turnAway, sign: getPass },
       tell: (why) => {
         if (why !== "ended") {
-          askedFor = canvas;
+          askedFor = strangeName(canvas);
           tellWhy(why);
         }
       },
@@ -325,6 +325,12 @@ export function openRooms(host: Host): Rooms {
 
         const getPass = visitor.sender === undefined ? visitor.getPass : undefined;
         const isStranger = visitor.sender === undefined && getPass === undefined;
+
+        if (isStranger && !canBePlace(canvas)) {
+          turnAway();
+
+          return;
+        }
 
         if (isStranger && unknown.size >= strangers.most) {
           sayFull();

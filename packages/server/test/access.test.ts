@@ -2,13 +2,16 @@ import { createServer } from "node:http";
 
 import { type Secrets, signPass } from "@sanguine.build/access";
 import { checkSecrets } from "@sanguine.build/access/inside";
-import { parse, number, object } from "valibot";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import type { Problem } from "@sanguine.build/room";
+import { number, object, parse } from "valibot";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, readByHand, secret, signByHand } from "../../access/test/by-hand.ts";
 import { create, edit } from "../../core/test/words.ts";
 import { becomes, hears, joined, openWorld } from "../../room/test/harness.ts";
 import { openAccess } from "../src/access.ts";
+import { tell } from "../src/words.ts";
+import { strangeNames } from "../../access/test/names.ts";
 
 const canvas = "canvas";
 const short = "s".repeat(31);
@@ -18,12 +21,14 @@ const header = { alg: "HS256", typ: "sanguine-app+jwt" };
 async function team() {
   const here = openWorld();
   const told: Array<string> = [];
+  const problems: Array<Problem> = [];
   const { now } = here.clock;
 
   const access = openAccess({
     ...{ secrets: [secret], now },
-    report: ({ error }) => {
-      told.push(error.message);
+    report: (problem) => {
+      problems.push(problem);
+      told.push(problem.error.message);
     },
   });
 
@@ -63,7 +68,7 @@ async function team() {
     return access.position(here.rooms, canvas, `Bearer ${signed}`);
   };
 
-  return { here, told, access, sign, ask };
+  return { here, told, problems, access, sign, ask };
 }
 
 test("the backend of a team gets a pass for what is stored, also when the canvas was closed", async () => {
@@ -123,6 +128,44 @@ test("without a good proof no canvas opens, and only the operator hears why", as
       (why) => `a question for the position was turned away: ${why}`,
     ),
   );
+});
+
+test.each(strangeNames)("the operator sees %s as one short line", async (_, name, shown) => {
+  const { here, access, problems } = await team();
+  const lines: Array<string> = [];
+
+  vi.spyOn(process.stderr, "write").mockImplementation((text) => {
+    lines.push(String(text));
+
+    return true;
+  });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  expect(await access.position(here.rooms, name, undefined)).toEqual({ status: 401 });
+  expect(problems.map(({ canvas }) => canvas)).toEqual([shown]);
+  problems.forEach(tell);
+  expect(lines.map((line) => line.slice(10))).toEqual([
+    `Canvas "${shown}": a question for the position was turned away: not_ours\n`,
+  ]);
+});
+
+test("what an error quotes cannot command the terminal, and keeps its lines", () => {
+  const lines: Array<string> = [];
+
+  vi.spyOn(process.stderr, "write").mockImplementation((text) => {
+    lines.push(String(text));
+
+    return true;
+  });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  tell({ canvas: "a\u001B[2Jb", error: new Error("one\ntwo\u001B[31m") });
+  expect(lines.map((line) => line.slice(10))).toEqual([
+    `Canvas "a\\u{1b}[2Jb": one\n${" ".repeat(10)}two\\u{1b}[31m\n`,
+  ]);
 });
 
 test("when the canvas does not open there is no pass, and the operator hears it", async () => {

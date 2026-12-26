@@ -1,7 +1,13 @@
 import type { IncomingMessage } from "node:http";
 
 import type { Secrets } from "@sanguine.build/access";
-import { checkSecrets, type Place, readQuestion, tellSeldom } from "@sanguine.build/access/inside";
+import {
+  checkSecrets,
+  type Place,
+  readQuestion,
+  strangeName,
+  tellSeldom,
+} from "@sanguine.build/access/inside";
 import type { Passes, Problem, Rooms } from "@sanguine.build/room";
 
 type Asked = Pick<IncomingMessage, "headers" | "url">;
@@ -80,7 +86,7 @@ export function openAccess({
       const read = await readQuestion(signed, { secrets, canvas, now: now() });
 
       if (read.tag === "refused") {
-        askedFor = canvas;
+        askedFor = strangeName(canvas);
         tellWhy(read.why);
 
         return { status: 401 };

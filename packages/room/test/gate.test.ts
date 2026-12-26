@@ -2,6 +2,7 @@ import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
+import { strangeNames } from "../../access/test/names.ts";
 import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
 import { claims, holdMs, strangers, usualMemory } from "../src/budget.ts";
 import type { Passes, Reached } from "../src/rooms.ts";
@@ -669,6 +670,39 @@ test("a stranger who leaves, is refused or gets in gives the place back", async 
     }
   }
 });
+
+test.each(strangeNames)("the operator hears of a stranger with %s", async (_, name, shown) => {
+  const { here, cost } = world();
+  const tab = newTab(here, null, name);
+
+  tab.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 5, clientId: "", historyId: "", position: 0, pass: "wrong" },
+      page: new Uint8Array(16),
+    },
+  });
+  await becomes(tab.connection, "closed");
+  await becomes(() => here.problems.map(({ canvas }) => canvas), [shown]);
+  expect(cost.claims).toBe(0);
+});
+
+test.each([
+  ["a", "b"],
+  ["é", ""],
+])(
+  "the server does not wait for a stranger whose canvas has a longer name than a pass",
+  async (sign, more) => {
+    const { here } = world();
+    const longest = sign.repeat(512 / Buffer.byteLength(sign));
+    const waits = newTab(here, null, longest);
+    const goes = newTab(here, null, `${longest}${more === "" ? sign : more}`);
+
+    await settle();
+    expect([waits.connection(), goes.connection()]).toEqual(["open", "closed"]);
+    expect(here.problems).toEqual([]);
+  },
+);
 
 test("strangers who name a canvas do not take the places of those who wait for it", async () => {
   const { here } = world();
