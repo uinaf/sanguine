@@ -61,6 +61,7 @@ type Owner = {
   arrived: number;
   positions: ReadonlyArray<number>;
   readonly olderReads: Set<number>;
+  newestAfter: number;
   base: number;
   readable: number;
   isRead: boolean;
@@ -94,7 +95,10 @@ export type Owners = {
   ) => boolean;
   readonly hasListed: (server: string, positions: ReadonlyArray<number>) => void;
   readonly hasRead: (server: string, count: number) => void;
-  /** A page of older entries is there. Until then, "saved" can go ahead of them (W4). */
+  /**
+   * A page of older entries is there. Until then, "saved" can go ahead of them (W4), but only for a
+   * reader that lacks more than the newest batch.
+   */
   readonly hasReadOlder: (server: string, after: number) => void;
   readonly remembers: (server: string, client: string) => void;
   /** Gives a way to say what the server heard, and whether it has sent the batch again since. */
@@ -169,6 +173,13 @@ export function watchOwners(
   canvas: string,
 ): Owners {
   const owners = new Map<string, Owner>();
+
+  const waitsForJournal = (server: string, reach: number): boolean => {
+    const owner = owners.get(server);
+
+    return owner !== undefined && owner.olderReads.size > 0 && reach < owner.newestAfter;
+  };
+
   const lastRead = new Map<string, number>();
   const stopped = new Set<string>();
   const batches = new Set<string>();
@@ -819,7 +830,7 @@ export function watchOwners(
             position > (reachOf.get(line) ?? 0) &&
             position <= (owners.get(server)?.readable ?? 0) &&
             (reachOf.get(line) ?? 0) >= (owners.get(server)?.base ?? 0) &&
-            (owners.get(server)?.olderReads.size ?? 0) === 0 &&
+            !waitsForJournal(server, reachOf.get(line) ?? 0) &&
             (marksOn.get(line) ?? []).length === 0
           ) {
             fail(
@@ -919,6 +930,7 @@ export function watchOwners(
           waitsUntil: undefined,
           positions: [],
           olderReads: new Set(),
+          newestAfter: 0,
           base: 0,
           readable: Infinity,
           isRead: false,
@@ -985,6 +997,7 @@ export function watchOwners(
 
       if (owner !== undefined) {
         owner.isRead = true;
+        owner.newestAfter = count;
         owner.knows = count;
         owner.surely = count;
       }
@@ -1099,6 +1112,10 @@ export function watchOwners(
             owner.untold = owner.untold.filter(({ head }) => head !== batch.expectedHead);
 
             const head = batch.expectedHead + batch.entries.length;
+
+            if (head >= owner.newestAfter) {
+              owner.newestAfter = batch.expectedHead;
+            }
 
             owner.knows = Math.max(owner.knows, head);
             owner.before = { at: time(), surely: owner.surely };

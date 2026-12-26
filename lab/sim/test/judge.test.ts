@@ -2212,6 +2212,37 @@ test("an entry that comes in parts counts from its last part on", () => {
   expect(whats(half.now)).toEqual(["saved before its entry"]);
 });
 
+test.for([
+  ["while the room reads them", ["asks"], []],
+  ["without a read", [], ["saved before its entry"]],
+  ["after the read", ["asks", "gets"], ["saved before its entry"]],
+  ["while the room reads for somebody else", ["asks", "stores"], ["saved before its entry"]],
+] as const)("saved comes before older entries %s", ([, steps, trouble]) => {
+  const now = court();
+  const own = entryOf(1, "create");
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(own);
+
+  const does = {
+    asks: () => now.judge.asksToRead("server", "canvas", "history", 0, true),
+    gets: () => {
+      now.judge.hasReadOlder("server", 0);
+    },
+    stores: () => {
+      now.judge.sends("server", batchOf(1, "own", own)).hears({ tag: "stored", head: 1 });
+    },
+  };
+
+  for (const step of steps) {
+    does[step]();
+  }
+
+  now.answers(1, savedAt(1));
+  expect(whats(now)).toEqual(trouble);
+});
+
 test("saved may come before its entry only while the reader has something to confirm", () => {
   const { now, first } = largeEntry();
 
