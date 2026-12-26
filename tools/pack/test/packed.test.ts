@@ -226,6 +226,7 @@ const lists = [
     exports: {
       ".": { types: "./src/effect.d.ts", default: "./src/effect.js" },
       "./browser": { types: "./src/browser.d.ts", default: "./src/browser.js" },
+      "./cloudflare": { types: "./src/cloudflare.d.ts", default: "./src/cloudflare.js" },
       "./inside": { types: "./src/inside.d.ts", default: "./src/inside.js" },
       "./server": { types: "./src/server.d.ts", default: "./src/server.js" },
     },
@@ -237,6 +238,7 @@ const lists = [
         "agent",
         "browser",
         "canvas",
+        "cloudflare",
         "define",
         "effect",
         "errors",

@@ -2,25 +2,19 @@ import { join } from "node:path";
 
 import type { LocalServer as Opened, LocalServerOptions } from "@sanguine.build/server";
 import { describe, openLocalServer, type Options, say } from "@sanguine.build/server/inside";
-import type { AnyCanvas } from "@sanguine.build/core/define";
 import { Cause, Context, Effect, Exit, Layer, Option, Predicate } from "effect";
 
-import { type Agent, toPromiseAgent } from "./agent.ts";
+import { type AnyAgent, type ServicesOf, toPromiseAgent } from "./agent.ts";
 import { ServerProblem } from "./errors.ts";
 
 export { ServerProblem };
 
-/** What `defineAgent` gives, for any canvas. */
-export type AnyAgent = Agent<AnyCanvas, unknown, unknown, unknown> & { readonly canvas: AnyCanvas };
+export type { AnyAgent } from "./agent.ts";
 
 export type ServerOptions<Agents extends ReadonlyArray<AnyAgent> = ReadonlyArray<AnyAgent>> = Omit<
   LocalServerOptions,
   "agents"
 > & { readonly agents?: Agents };
-
-type ServicesOf<Agents extends ReadonlyArray<AnyAgent>> = Effect.Services<
-  ReturnType<Agents[number]["run"]>
->;
 
 export type Pool = Extract<Options, { postgres: unknown }>["postgres"];
 
