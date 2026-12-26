@@ -2212,6 +2212,20 @@ test("an entry that comes in parts counts from its last part on", () => {
   expect(whats(half.now)).toEqual(["saved before its entry"]);
 });
 
+const forgets = { forgets: true, mayLoadAgain: false };
+
+test.for([
+  ["an older entry, in a room that forgets", 0, forgets, false],
+  ["the newest batch, in a room that forgets", 1, forgets, true],
+  ["an older entry, in a room that keeps all", 0, undefined, true],
+] as const)("a room reads only what it does not have: %s", ([, after, may, isTrouble]) => {
+  const now = court();
+
+  now.stores(entryOf(1, "create", { author: Bo, clientId: "other" }));
+  now.judge.asksToRead("server", "canvas", "history", after, may);
+  expect(whats(now).some((line) => line.endsWith("what it has (W1)"))).toBe(isTrouble);
+});
+
 test.for([
   ["while the room reads them", ["asks"], []],
   ["without a read", [], ["saved before its entry"]],
@@ -2226,7 +2240,7 @@ test.for([
   now.stores(own);
 
   const does = {
-    asks: () => now.judge.asksToRead("server", "canvas", "history", 0, true),
+    asks: () => now.judge.asksToRead("server", "canvas", "history", 0, forgets),
     gets: () => {
       now.judge.hasReadOlder("server", 0);
     },

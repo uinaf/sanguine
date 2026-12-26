@@ -106,7 +106,9 @@ export function newLog(
       return (dropped.at(-1)?.bytes ?? 0) - before + sum(entries);
     },
     push: (more) => {
-      dropOldest();
+      if (more.length > 0) {
+        dropOldest();
+      }
 
       for (const entry of more) {
         entries.push(entry);

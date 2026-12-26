@@ -574,13 +574,10 @@ export function newServer(number: number, setting: Setting): Server {
       read: (from, after) => {
         const { canvas: wanted, history } = from;
 
-        const isOpening = judgeOf(wanted).asksToRead(
-          me.name,
-          wanted,
-          history,
-          after,
-          keptLogBytes < keepsAll || unreadable.size > 0,
-        );
+        const isOpening = judgeOf(wanted).asksToRead(me.name, wanted, history, after, {
+          forgets: keptLogBytes < keepsAll,
+          mayLoadAgain: unreadable.size > 0,
+        });
 
         dieIf("at the read");
 

@@ -292,15 +292,14 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
         const upToHere = async (): Promise<Core> => {
           const other = await again();
 
-          for (let at = Math.max(0, base - 1); at < log.head();) {
+          for (let at = base; at < log.head();) {
             const old = await readPage(at);
-            const from = Math.max(at, base);
 
             if (old.page.length === 0) {
               throw new Broken(`the log of "${canvas}" ends after ${at}`);
             }
 
-            feed(other, canvas, from, old.page.slice(from - at, log.head() - at));
+            feed(other, canvas, at, old.page.slice(0, log.head() - at));
             at += old.page.length;
             await clock.sleep(0, signal);
           }

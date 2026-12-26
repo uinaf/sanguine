@@ -83,15 +83,15 @@ export type Owners = {
   /** The journal took a canvas back from the owner with this fence. */
   readonly givesBack: (fence: number) => void;
   /**
-   * Whether the room opens with it. Later it only asks for entries that a page lacks. `mayLack`: the
-   * room forgets its oldest entries, or it can meet one that stops the core and then loads all again.
+   * Whether the room opens with it. Later it only asks for entries that a page lacks. `forgets`: the
+   * room keeps no more than its newest entries. `mayLoadAgain`: it can meet one that stops the core.
    */
   readonly asksToRead: (
     server: string,
     canvas: string,
     history: string,
     after: number,
-    mayLack: boolean,
+    may?: { readonly forgets: boolean; readonly mayLoadAgain: boolean },
   ) => boolean;
   readonly hasListed: (server: string, positions: ReadonlyArray<number>) => void;
   readonly hasRead: (server: string, count: number) => void;
@@ -953,7 +953,7 @@ export function watchOwners(
         newest = { ...newest, fence: fence + 1 };
       }
     },
-    asksToRead: (server, wanted, history, after, mayLack) => {
+    asksToRead: (server, wanted, history, after, may) => {
       const owner = owners.get(server);
 
       expect(
@@ -962,7 +962,12 @@ export function watchOwners(
       );
 
       if (owner?.isRead === true) {
-        expect(after < owner.base || mayLack, `${server} reads after ${after} what it has (W1)`);
+        const has = may?.forgets === true ? Math.max(owner.base, owner.newestAfter) : owner.base;
+
+        expect(
+          after < has || may?.mayLoadAgain === true,
+          `${server} reads after ${after} what it has (W1)`,
+        );
         saw(
           after < owner.base
             ? "older entries come from the journal"

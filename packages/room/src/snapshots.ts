@@ -147,7 +147,7 @@ export function keepSnapshots(parts: Parts): Keeper {
   const told = new Set<string>();
 
   let damaged = parts.damaged;
-  let grown = log.bytesAfter(log.base());
+  let grown = log.bytesAfter(0);
   let needed = damaged.size > 0 ? 0 : leastBytes;
   let isRunning = false;
   let failedAt: number | undefined;

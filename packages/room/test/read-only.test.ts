@@ -23,7 +23,7 @@ import { fills, isChecked, messagesIn, openWith } from "./with-snapshots.ts";
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
 async function broken(
-  bad: number | "once",
+  bad: number | "once" | "once at A4",
   hasSnapshot = false,
   more: ReadonlyArray<number> = [],
   changed: Partial<Host> = {},
@@ -52,11 +52,11 @@ async function broken(
 
                 const saved = settledIn(entry);
 
-                return saved?.clientId === "A" && saved.number === bad;
+                return saved?.clientId === "A" && saved.number === (bad === "once at A4" ? 4 : bad);
               });
 
             if (isBad) {
-              isPlanted = bad !== "once";
+              isPlanted = bad !== "once" && bad !== "once at A4";
 
               throw new CoreTrapped("planted");
             }
@@ -365,4 +365,16 @@ test("on a canvas that can only be read, a removal shuts out here and does not s
   expect([again.reason(), again.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
   await hears(await comes(here, position, "bo"), "entry 3 is A3");
   expect(here.batches).toHaveLength(batches);
+});
+
+test("a core that is loaded again from the journal has every entry, also in a room that forgets them", async () => {
+  const here = await broken("once at A4", true, [3, 4, 5], { memory: { keptLogBytes: 0 } });
+  const ann = await comesBack(here, 0);
+
+  expect(ann.unreadUpTo).toEqual([0]);
+  ann.edit(edit("A6/x", "ann", [set("3-0", "x", 1), set("4-14", "x", 1), set("card", "x", 6)]));
+  await hears(ann, "A6 saved");
+  expect(messagesIn(here)).toEqual([
+    'a core stopped while it loaded "canvas", and another one did not',
+  ]);
 });

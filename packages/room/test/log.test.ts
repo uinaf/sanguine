@@ -73,4 +73,6 @@ test("the room forgets its oldest entries, never the newest batch, and still kno
 
   add(100);
   expect(log.at(158), "all of a large batch").toBeDefined();
+  add(0);
+  expect(log.at(158), "after a group that stored nothing").toBeDefined();
 });

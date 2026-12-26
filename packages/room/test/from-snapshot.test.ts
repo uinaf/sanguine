@@ -557,3 +557,23 @@ test("a room without a snapshot keeps only its newest entries, and everybody sti
   await hears(ben, "entry 41 is A41");
   expect(here.problems).toEqual([]);
 });
+
+test("a room that forgot most of its log while it opened still knows that a snapshot is due", async () => {
+  const growth = { leastBytes: 64 * 1024 * 1024 };
+  const here = openWith({ growth, host: { memory: { keptLogBytes: 0 } } });
+  const ann = await joined(here, "A");
+
+  await fills(here, [1, 2, 3]);
+  await settle();
+  expect(await snapshotsIn(here)).toEqual([]);
+  growth.leastBytes = 2.5 * 1024 * 1024;
+  await here.another();
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await eventually("the end of the first room", () => ann.connection() === "closed");
+
+  const again = await comesBack(here, 0);
+
+  again.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(again, "A1 saved");
+  await eventually("a checked snapshot", () => isChecked(here));
+});
