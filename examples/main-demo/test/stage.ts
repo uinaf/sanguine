@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { startApp } from "@sanguine.build/testing";
 import type { Page, WebSocketRoute } from "playwright";
+import { array, object, optional, parse, unknown } from "valibot";
 import { onTestFinished } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
@@ -9,6 +10,7 @@ import { listenToThePage } from "./listen.ts";
 import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
 
+const Records = array(object({ edits: optional(array(unknown()), []) }));
 const deadlineMs = 15_000;
 const frozenMs = 20_000;
 const mostTabs = 150;
@@ -64,6 +66,9 @@ export type Tab = {
   readonly disconnects: () => Promise<void>;
   readonly connects: () => void;
   readonly closes: () => Promise<void>;
+  readonly reloads: () => Promise<void>;
+  /** How many edits all tabs together have on the device, once this page gets in to read it. */
+  readonly editsOnDevice: () => Promise<number>;
   /** The server hears this tab, and its answers get lost until the next connection. */
   readonly goesDeaf: () => void;
   /** How often the page was loaded. */
@@ -204,6 +209,32 @@ export async function tabOf(page: Page): Promise<Tab> {
       isCut = false;
     },
     closes: () => page.close(),
+    reloads: async () => {
+      await page.reload();
+      await page.locator("header").waitFor();
+    },
+    editsOnDevice: async () => {
+      const records = await page.evaluate(async () => {
+        const { promise, resolve, reject } = Promise.withResolvers<string>();
+        const request = indexedDB.open("sanguine street-party");
+
+        request.addEventListener("error", () => {
+          reject(new Error("the page has no records", { cause: request.error }));
+        });
+        request.addEventListener("success", () => {
+          const tabs = request.result.transaction("tabs", "readonly").objectStore("tabs");
+          const all = tabs.getAll();
+
+          all.addEventListener("success", () => {
+            resolve(JSON.stringify(all.result));
+          });
+        });
+
+        return promise;
+      });
+
+      return parse(Records, JSON.parse(records)).flatMap(({ edits }) => edits).length;
+    },
     goesDeaf: () => {
       for (const socket of sockets) {
         deaf.add(socket);

@@ -197,13 +197,36 @@ test("a tab beside one that is frozen shows everything, takes no edit and says w
   expect(await lookFor(late.status, heldUp)).toBe(heldUp);
   await late.closes();
 
+  const onDevice = other.editsOnDevice();
+
+  await sleep(3000);
+  expect(await other.status(), "after more tries").toBe(heldUp);
   await ann.closes();
+  expect(await onDevice, "what went in after all").toBe(0);
   expect(await lookFor(other.status, "Saved"), "once the frozen tab is gone").toBe("Saved");
   await other.clicks("Send again");
   expect(await lookFor(other.unsaved, "")).toBe("");
   expect(await lookFor(other.status, "Saved")).toBe("Saved");
   await kill();
   expect(weeksIn(await log())["Choose the date"]).toBe(30);
+});
+
+test("a page that is loaded again beside a frozen one opens, and has its edits back later", async () => {
+  const { ann, other, kill, start } = await setStage(promiseOnSqlite);
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await kill();
+  expect(await lookFor(other.status, "No connection")).toBe("No connection");
+  await other.sets("Choose the date", 30);
+  expect(await lookFor(other.status, offline)).toBe(offline);
+  await ann.freezes(40_000);
+  await start();
+  await other.reloads();
+  expect(await lookFor(weekOf(other, "Choose the date"), "10")).toBe("10");
+  expect(await other.unsaved(), "while it cannot read them").toBe("");
+  await ann.closes();
+  expect(await lookFor(other.unsaved, asks(30))).toBe(asks(30));
 });
 
 test("an edit counts as kept only once a slow device has it, and it is there once", async () => {

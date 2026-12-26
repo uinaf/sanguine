@@ -660,7 +660,7 @@ export async function openClient(
         showKept();
         await sendNow();
 
-        if (!lacksRoom) {
+        if (!lacksRoom && written !== undefined) {
           isKeepingLater = false;
           announce();
         }
