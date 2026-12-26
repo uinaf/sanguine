@@ -102,6 +102,7 @@ export function openReader(
   let [edits, answers, answersAtMark, confirmedAnswers] = [0, 0, 0, 0];
   let stopWaiting: (() => void) | undefined;
 
+  let needed = 0;
   let isOpening = true;
   let giveBack: (() => void) | undefined;
 
@@ -196,13 +197,16 @@ export function openReader(
         }
       }
 
-      const piece = pieces.at(place);
+      const piece = has(needed) ? pieces.at(place) : undefined;
 
-      if (piece === undefined || !has(costOf(piece.bytes))) {
+      needed = piece === undefined ? needed : costOf(piece.bytes);
+
+      if (piece === undefined || !has(needed)) {
         break;
       }
 
       place = piece.next;
+      needed = 0;
       post(piece.bytes);
     }
 

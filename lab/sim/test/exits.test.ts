@@ -106,7 +106,7 @@ test.each([
     name: "the product throws",
     code: 3,
     args: planted(join(plants, "the-room-throws.patch")),
-    says: 'No verdict, crashed\n  Seen: server 1.2: the room "canvas" stopped, because a mistake in the room',
+    says: 'No verdict, crashed\n  Seen: server 1.1: the room "canvas" stopped, because a mistake in the room',
   },
   {
     name: "the product throws after a message that the network doubled",

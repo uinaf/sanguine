@@ -243,7 +243,7 @@
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
           "messages to the server": 39,
           "bytes to the server": 230113,
@@ -252,12 +252,12 @@
           "writes to the devices": 14,
           "disk syncs": 10,
           "database rows written": 16,
-          "allocations in the server's core": 215,
+          "allocations in the server's core": 213,
           "allocations in the tabs' cores": 1394
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 202956,
@@ -266,12 +266,12 @@
           "writes to the devices": 36,
           "disk syncs": 8,
           "database rows written": 10,
-          "allocations in the server's core": 594,
+          "allocations in the server's core": 581,
           "allocations in the tabs' cores": 5164
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
           "messages to the server": 40,
           "bytes to the server": 41366,
@@ -280,7 +280,7 @@
           "writes to the devices": 102,
           "disk syncs": 13,
           "database rows written": 52,
-          "allocations in the server's core": 2412,
+          "allocations in the server's core": 2389,
           "allocations in the tabs' cores": 68176
         }
       },
@@ -299,9 +299,9 @@
         }
       },
       "the whole workload": {
-        "why": "the core keeps every refusal in one queue and forgets the oldest ones",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
-          "peak KiB of the server's core": 8832,
+          "peak KiB of the server's core": 8384,
           "peak KiB of the largest tab's core": 13184
         }
       }
@@ -593,9 +593,9 @@
         }
       },
       "the whole workload": {
-        "why": "a snapshot is taken and checked while people edit: the same messages and bytes to the tabs as without one (P1)",
+        "why": "a server loads its log page by page, and so in other pieces",
         "counts": {
-          "peak KiB of the server's core": 5376,
+          "peak KiB of the server's core": 5440,
           "peak KiB of the largest tab's core": 8256
         }
       }

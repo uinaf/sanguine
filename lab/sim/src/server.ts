@@ -1,6 +1,17 @@
+import { gunzipSync, gzipSync } from "node:zlib";
+
 import { type Core, CoreTrapped, openCore, type Proposal } from "@sanguine.build/core";
+import { version } from "@sanguine.build/core/inside";
+import { type AwayCore, checkSnapshot } from "@sanguine.build/checker";
 import type { Answer, Batch, Claim, ClaimingJournal } from "@sanguine.build/journal";
-import { type Clients, keepWithTimer, openRooms, type Rooms } from "@sanguine.build/room";
+import {
+  type Clients,
+  keepWithTimer,
+  openRooms,
+  type Packer,
+  type Rooms,
+  type SnapshotHost,
+} from "@sanguine.build/room";
 
 import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
 import { sayError } from "./errors.ts";
@@ -45,6 +56,8 @@ export type Setting = {
   readonly newId: () => string;
   readonly newMark: () => Uint8Array;
   readonly lost: (process: Process, quietly: boolean) => void;
+  /** The canvases of which the story damaged a snapshot. */
+  readonly damaged: ReadonlySet<string>;
 };
 
 const graceMs = 3000;
@@ -66,8 +79,32 @@ const reach: Partial<Record<Trouble, "late" | "never">> = {
 const tagOf = (answer: Answer): string =>
   answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
+const isAboutDamage = ({ message }: Error): boolean =>
+  message.startsWith("the snapshot ") && message.endsWith(" is damaged (P8)");
+
+const simplePacker: Packer = {
+  pack: async (part) => new Uint8Array(gzipSync(part)),
+  unpack: async (packed) => {
+    try {
+      return { ok: true, bytes: new Uint8Array(gunzipSync(packed)) };
+    } catch {
+      return { ok: false, reason: "broken" };
+    }
+  },
+};
+
+function coreOf(module: WebAssembly.Module): AwayCore {
+  const core = openCore(module);
+
+  return {
+    version,
+    step: async (input) => (await core).step(input),
+    [Symbol.asyncDispose]: async () => {},
+  };
+}
+
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judges, judgeOf, module, newId, newMark, lost } = setting;
+  const { stage, disk, judges, judgeOf, module, newId, newMark, lost, damaged } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
   let rooms: Rooms | undefined;
@@ -161,8 +198,10 @@ export function newServer(number: number, setting: Setting): Server {
 
   const isAboutQuestion = (trouble: Trouble): boolean => trouble.startsWith("question ");
 
+  const isAboutSnapshot = (trouble: Trouble): boolean => trouble.startsWith("snapshot ");
+
   const isAboutCommit = (trouble: Trouble): boolean =>
-    !trouble.endsWith(" fails") && !isAboutQuestion(trouble);
+    !isAboutSnapshot(trouble) && !trouble.endsWith(" fails") && !isAboutQuestion(trouble);
 
   function heardAs(trouble: Trouble | undefined, answer: Answer): Answer | "nothing" | "throws" {
     switch (trouble) {
@@ -284,6 +323,13 @@ export function newServer(number: number, setting: Setting): Server {
   function mustStop(input: Uint8Array): boolean {
     const decoded = decodeCoreInput(input);
 
+    if (decoded.ok && decoded.value.kind.case === "snapshot" && trap === "snapshot") {
+      stage.saw("core stopped at a snapshot");
+      trap = undefined;
+
+      return true;
+    }
+
     if (!decoded.ok || decoded.value.kind.case !== "decide") {
       return false;
     }
@@ -390,13 +436,13 @@ export function newServer(number: number, setting: Setting): Server {
       read: (from, after) => {
         const { canvas: wanted, history } = from;
 
-        judgeOf(wanted).asksToRead(me.name, wanted, history, after);
+        const isOpening = judgeOf(wanted).asksToRead(me.name, wanted, history, after);
         dieIf("at the read");
 
         return ask("read", "read fails", async () => {
           const reading = await journal.read(from, after);
 
-          if (reading.tag === "entries") {
+          if (isOpening && reading.tag === "entries") {
             judgeOf(wanted).hasRead(me.name, after + reading.entries.length);
           }
 
@@ -433,6 +479,86 @@ export function newServer(number: number, setting: Setting): Server {
       },
     };
 
+    let isAnswerLost = false;
+
+    const step = <T extends { readonly tag: string }>(
+      what: string,
+      act: () => Promise<T>,
+    ): Promise<T> => {
+      if (dieIf("before a snapshot step")) {
+        return new Promise(() => {});
+      }
+
+      const trouble = takeTrouble(isAboutSnapshot);
+
+      if (trouble !== undefined) {
+        stage.saw(`journal: ${trouble}`);
+      }
+
+      const answer = answerLater(stage, me, stage.delay("snapshot"), what, async () => {
+        if (trouble === "snapshot step fails") {
+          throw new Planted(trouble);
+        }
+
+        const said = await act();
+
+        stage.saw(`${what}: ${said.tag}`);
+        dieIf("after a snapshot step");
+
+        return said;
+      });
+
+      if (trouble === "snapshot answer lost") {
+        isAnswerLost = true;
+
+        return new Promise(() => {});
+      }
+
+      return answer;
+    };
+
+    const snapshots: SnapshotHost = {
+      growth: { leastBytes: 250, partBytes: 250 },
+      packer: simplePacker,
+      journal: {
+        beginSnapshot: (...asked) => step("snapshot begun", () => journal.beginSnapshot(...asked)),
+        writePart: (part) => step("snapshot part written", () => journal.writePart(part)),
+        publishSnapshot: (...asked) =>
+          step("snapshot published", () => journal.publishSnapshot(...asked)),
+        storeVerdict: (owner, name, isGood) =>
+          step(isGood ? "snapshot checked" : "snapshot found wrong", () =>
+            journal.storeVerdict(owner, name, isGood),
+          ),
+        removeSnapshot: (owner, name, why) =>
+          step(`snapshot removed, ${why}`, () => journal.removeSnapshot(owner, name, why)),
+        allowSnapshots: journal.allowSnapshots,
+        deleteLeftover: (canvas) => step("old part deleted", () => journal.deleteLeftover(canvas)),
+        listSnapshots: (from) =>
+          step("snapshots listed", async () => {
+            const list = await journal.listSnapshots(from);
+
+            if (list.tag === "snapshots") {
+              judgeOf(from.canvas).hasListed(
+                me.name,
+                list.snapshots.flatMap(({ state, position }) =>
+                  state === "checked" ? [position] : [],
+                ),
+              );
+            }
+
+            return list;
+          }),
+        readPart: (...asked) => step("snapshot part read", () => journal.readPart(...asked)),
+      },
+      check: (place, name, stopped) =>
+        answerLater(stage, me, stage.delay("check"), "checks a snapshot", () =>
+          checkSnapshot({
+            ...{ journal, place, name, stopped, sleep: async () => {} },
+            openCore: () => coreOf(module),
+          }),
+        ),
+    };
+
     const known: Clients = {
       knows: (wanted, client, sender) =>
         ask("client id", "client id fails", () => clients.knows(wanted, client, sender)),
@@ -459,7 +585,7 @@ export function newServer(number: number, setting: Setting): Server {
     process = me;
     rooms = openRooms({
       grantsHolds: true,
-      ...{ claims, journal: guarded, clients: known, newId, newMark },
+      ...{ claims, journal: guarded, clients: known, newId, newMark, snapshots },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
       clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
@@ -472,6 +598,10 @@ export function newServer(number: number, setting: Setting): Server {
       report: ({ canvas, error }) => {
         if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
           stage.saw("canvas not opened, another server has it");
+        } else if (me.isAlive && damaged.has(canvas) && isAboutDamage(error)) {
+          stage.saw("damaged snapshot reported");
+        } else if (me.isAlive && isAnswerLost && sayError(error).includes("gave no answer in")) {
+          stage.saw("canvas not opened, the journal gave no answer");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }

@@ -1,7 +1,7 @@
-import { settledIn } from "@sanguine.build/core";
 import { type AnswerOutcome, type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { blockedMs, heldMs, maxTraps } from "./budget.ts";
+import type { Log } from "./log.ts";
 
 type Held = {
   readonly name: string;
@@ -121,38 +121,22 @@ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
   }
 }
 
-export function isEntryFor(entry: Uint8Array, { clientId, number, digest }: Edit): boolean {
-  const saved = settledIn(entry);
-
-  return (
-    saved?.clientId === clientId && saved.number === number && saved.digest.join() === digest.join()
-  );
-}
-
 const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
 
-export function findInLog(edit: Edit, log: ReadonlyArray<Uint8Array>): AnswerOutcome | undefined {
-  const digest = edit.digest.join();
+export function findInLog(edit: Edit, log: Log): AnswerOutcome | undefined {
+  const saved = log.find(edit);
 
-  for (const [index, bytes] of log.entries()) {
-    const saved = settledIn(bytes);
-
-    if (saved?.clientId === edit.clientId && saved.number === edit.number) {
-      return saved.digest.join() === digest
-        ? { case: "saved", value: { position: index + 1 } }
-        : reused;
-    }
+  if (saved === undefined) {
+    return undefined;
   }
 
-  return undefined;
+  return saved.digest === edit.digest.join()
+    ? { case: "saved", value: { position: saved.position } }
+    : reused;
 }
 
 /** The answer to an edit whose number trapped, without a core. What the log has always wins. */
-export function answerFromLog(
-  { taken }: Traps,
-  edit: Edit,
-  log: ReadonlyArray<Uint8Array>,
-): AnswerOutcome | undefined {
+export function answerFromLog({ taken }: Traps, edit: Edit, log: Log): AnswerOutcome | undefined {
   const trapped = taken.get(numberOf(edit));
 
   if (trapped === undefined) {
@@ -161,7 +145,7 @@ export function answerFromLog(
 
   const found = findInLog(edit, log);
 
-  if (found !== undefined) {
+  if (found !== undefined || log.isSettled(edit)) {
     return found;
   }
 
