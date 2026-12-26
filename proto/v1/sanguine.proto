@@ -304,6 +304,7 @@ message Entry {
   // misunderstand raises it. This file is 5.
   uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
   // Everybody whom this entry names, each once, in the order of the first use. The first one made it.
+  // An AccessEnded has none.
   repeated Author writers = 2 [(sanguine.limits.field) = {max_count: 4077}];
   // Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The
   // core does not check that and takes an older one. Only the position gives the order.
@@ -314,10 +315,12 @@ message Entry {
     RunStarted run_started = 5;
     RunEnded run_ended = 6;
     Undo undo = 7;
+    // No server writes it yet, and the core does not load it (#48).
+    AccessEnded access_ended = 8;
   }
 }
 
-// In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on.
+// In the four kinds that an edit makes, 5 is the oldest edit about which this client may still ask, from this entry on.
 // It is never above the number of the entry, and never below the one in an earlier entry of the same
 // client. 6 is kept for random bytes (#39).
 message SavedEdit {
@@ -390,6 +393,19 @@ message Undo {
   uint64 oldest_open_edit = 5 [(sanguine.limits.field) = {min: 1}];
   // Every object of which the run wrote a field, sorted by the bytes of the ids.
   repeated UndoneObject objects = 7 [(sanguine.limits.field) = {max_count: 4053}];
+}
+
+// Every pass of this person that was signed before this entry is over, also those of their agents.
+// No edit makes it. The backend of the app asks for it.
+message AccessEnded {
+  string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  // It also ends every open run that works for this person. True for a removal, and false when somebody
+  // only gets other permissions.
+  bool ends_runs = 2;
+  // Random bytes of the caller, so that a request that comes again is found in the log (S2).
+  bytes request_id = 3 [(sanguine.limits.field) = {min_bytes: 16, max_bytes: 16}];
+  // Who did it, as the backend says. It can be empty.
+  string by = 4 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // Entries in order. The first one has position after + 1, and there are no gaps. Positions are not
@@ -788,6 +804,8 @@ enum LaterReason {
   LATER_REASON_QUIET = 2;
   // The canvas can be read, and nobody can change it (R4).
   LATER_REASON_READ_ONLY = 3;
+  // The storage of the server has no space left. The edit is saved when there is some.
+  LATER_REASON_STORAGE_FULL = 4;
 }
 
 // The server has the edits of this client up to this number, and they wait. It says so again while

@@ -282,9 +282,17 @@ export const isSaved = (tab: Page): boolean =>
 export async function newAgentTabs(plant: (core: Core) => Core = (core) => core) {
   const parts = new AsyncDisposableStack();
   const file = join(newFolder(), "canvas.db");
-  const { journal, clients } = parts.use(await openStorage({ file }, () => {}));
+  const { journal: real, clients } = parts.use(await openStorage({ file }, () => {}));
 
   let isSilent = false;
+  let isFull = false;
+  let isCut = false;
+  const cuts = new Set<() => void>();
+
+  const journal: typeof real = {
+    ...real,
+    commit: async (batch) => (isFull ? { tag: "failed", reason: "full" } : real.commit(batch)),
+  };
 
   onTestFinished(() => parts.disposeAsync());
 
@@ -317,6 +325,19 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core)
     silence: () => {
       isSilent = true;
     },
+    fill: () => {
+      isFull = true;
+    },
+    empty: () => {
+      isFull = false;
+    },
+    cut: () => {
+      isCut = true;
+
+      for (const end of cuts) {
+        end();
+      }
+    },
     reopen: () => rooms.reopen("weeks"),
     readLog: async () => {
       await parts.disposeAsync();
@@ -329,15 +350,29 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core)
         report: (error) => {
           throw error;
         },
-        join: ({ send, close }) =>
-          rooms.join(canvas, {
+        join: ({ send, close }) => {
+          const seat = rooms.join(canvas, {
             ...{ sender, close },
             send: (message) => {
               if (!isSilent) {
                 send(message);
               }
             },
-          }),
+          });
+
+          const end = () => {
+            seat.leave();
+            close();
+          };
+
+          cuts.add(end);
+
+          if (isCut) {
+            queueMicrotask(end);
+          }
+
+          return seat;
+        },
       }),
   };
 }

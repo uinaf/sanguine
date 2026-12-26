@@ -3,10 +3,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { CouldNotRun, exit, runMain } from "../../exit.ts";
+import useRunFolder from "../../run-folder.ts";
 import { packAll } from "./pack.ts";
 import { keepSizes, measure } from "./sizes.ts";
 
 await runMain(async () => {
+  useRunFolder();
+
   const [target = "", ...others] = process.argv.slice(2);
 
   if (target === "" || others.length > 0) {

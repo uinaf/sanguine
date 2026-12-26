@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { openCore } from "@sanguine.build/core";
 import module from "@sanguine.build/core/core.wasm";
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
 import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
@@ -45,6 +46,11 @@ const clock: Clock = {
 const { windows, memory, coreBytes } = smallHost;
 
 const newId = () => crypto.randomUUID();
+
+const objectIsFull =
+  'The object is nearly full. Nothing is saved until there is space. Nothing that was saved is lost. If your plan gives an object more, set "objectBytes" higher and deploy again: on a paid plan, 10_000_000_000.';
+
+const hasSpaceAgain = "There is space again. Saving goes on.";
 
 function report(canvas: string, error: Error): void {
   // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
@@ -137,7 +143,26 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
 
     constructor(state: ObjectState, env: { readonly CHECKER: ObjectNamespace }) {
       const { storage } = state;
-      const journal = openObjectJournal(storage, newId, objectBytes);
+
+      const space = openSpace({
+        steady: Date.now,
+        began: (canvas) => {
+          report(canvas, new Error(objectIsFull));
+        },
+        ended: () => {
+          note(hasSpaceAgain);
+        },
+      });
+
+      const journal = space.watch(openObjectJournal(storage, newId, objectBytes));
+
+      const tell = (canvas: string, error: Error): void => {
+        if (isFull(error)) {
+          space.hearFull(canvas);
+        } else {
+          report(canvas, error);
+        }
+      };
 
       const rooms = openRooms({
         claims: keepWithObject({ journal, storage, now: Date.now, newId }),
@@ -163,7 +188,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
             })(...asked),
         },
         report: ({ canvas, error }) => {
-          report(canvas, error);
+          tell(canvas, error);
         },
       });
 
@@ -179,7 +204,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
             ...{ clock, openCore: () => openCore(module) },
             join: (peer) => rooms.join(canvas, { ...peer, sender }),
             report: (error) => {
-              report(canvas, error);
+              tell(canvas, error);
             },
           }),
       });
