@@ -79,7 +79,7 @@ In `plan`, keep `CANVAS` as it is. Replace the `CHECKER` binding with this one:
 - **Fresh install:** In `plan`, export only `Canvas` and the default request handler. Use only the `v1` migration for `Canvas`. The new Worker's `v1` belongs to `plan-checker` alone.
 - **Already at `v2`:** In `plan`, keep both migrations and the `Checker` export. Change only the binding. The old class can stay unused. To switch back, remove `script_name` from the binding.
 
-The canvas still reads its log and snapshot parts and records the verdict ([P2](../../docs/rules.md)). If the core versions differ, Checker answers 409. In that case, or if the check stops without a verdict, the snapshot stays `stored`. The canvas can still save edits. After you fix the cause, the first eligible edit after the wait starts another check.
+The canvas still reads its log and snapshot parts and records the verdict ([P2](../../docs/rules.md)). If the core versions differ, Checker answers 409. In that case, or if the check stops without a verdict, the snapshot stays `stored`. The canvas can still save edits until the log reaches [its limit](#limits-today). While new edits wait at that limit, the canvas retries the check within a minute. Otherwise the first eligible edit after the wait starts another check.
 
 ## Limits today
 
