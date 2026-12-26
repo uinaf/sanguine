@@ -3,6 +3,12 @@ import type { Kept, UnseenEdit, Work } from "./client.ts";
 
 export const undoMeaning = 1;
 
+export const textOf = (random: Uint8Array): string =>
+  Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+export const identity = ({ madeIn, madeAt, random, digest }: Edit): string =>
+  JSON.stringify([textOf(random), madeAt, madeIn, textOf(digest)]);
+
 export type Named = { edit: Edit; undoMeans?: number | undefined };
 
 export type HoldBack = "no" | "until it has looked" | "for an unresolved undo";

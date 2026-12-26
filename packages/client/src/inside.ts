@@ -15,8 +15,6 @@ export type { Unsaved, UnsavedWork, WriteResult } from "./edits.ts";
 
 export type { Hold } from "./holds.ts";
 
-export { undoMeaning } from "./meaning.ts";
-
 export { type Copies, openCopies } from "./shared.ts";
 
 export type { Kept, Run } from "./run-list.ts";

@@ -1,6 +1,6 @@
-import { undoMeaning } from "@sanguine.build/client/inside";
 import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, encodeEdit, RunEnd } from "@sanguine.build/proto/v1";
+import { undoMeaning } from "../../../packages/client/src/meaning.ts";
 
 import type { Setup } from "../src/shape.ts";
 

@@ -1,10 +1,12 @@
 import {
   type Named,
   type HoldBack,
+  identity,
   isOld,
   isStartOrUndo,
   isUnresolved,
   setOldAside,
+  textOf,
   undoMeaning,
   workOf,
 } from "./meaning.ts";
@@ -367,13 +369,7 @@ export const personOf = ({ id, agent }: Sender): string => agent?.personId ?? id
 
 const keys = new WeakMap<Edit, string>();
 
-const textOf = (random: Uint8Array): string =>
-  Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
-
 const replyKey = (random: Uint8Array, number: number): string => `${textOf(random)}:${number}`;
-
-export const identity = ({ madeIn, madeAt, random, digest }: Edit): string =>
-  JSON.stringify([textOf(random), madeAt, madeIn, textOf(digest)]);
 
 function distinguish(existing: ReadonlyArray<Named>, incoming: ReadonlyArray<Named>): void {
   const known = new Map(existing.map(({ edit }) => [keyOf(edit), edit]));

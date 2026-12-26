@@ -1,10 +1,16 @@
-import { type HoldBack, isStartOrUndo, isUnresolved, setOldAside, workOf } from "./meaning.ts";
+import {
+  type HoldBack,
+  identity,
+  isStartOrUndo,
+  isUnresolved,
+  setOldAside,
+  workOf,
+} from "./meaning.ts";
 import {
   type Client,
   type Device,
   type Difference,
   type Item,
-  identity,
   openClient,
   type OpenEdit,
   type Picture,
