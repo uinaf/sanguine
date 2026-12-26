@@ -421,6 +421,7 @@ export function watchOwners(
     const isAboutCanvas = ![
       ...["reconnect", "later", "pong", "mark", "rights", "passWanted"],
     ].includes(kind.case);
+
     const mine = owners.get(server)?.claim.fence ?? 0;
 
     if (isAboutCanvas && newest !== undefined && mine < newest.fence) {

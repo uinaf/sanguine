@@ -458,28 +458,28 @@ export function newServer(number: number, setting: Setting): Server {
         return toJournal(
           "extend",
           async () => {
-          if (trouble === "extend fails") {
-            throw new Planted(trouble);
-          }
-
-          const answers =
-            trouble === "extend busy"
-              ? owners.map(() => "busy" as const)
-              : await journal.extend(owners);
-
-          for (const answer of answers) {
-            stage.saw(`extend: ${answer}`);
-
-            if (
-              answer === "lost" &&
-              me.still !== undefined &&
-              me.still.until > stage.now() - 2000
-            ) {
-              stage.saw("a server that stood still lost its canvas");
+            if (trouble === "extend fails") {
+              throw new Planted(trouble);
             }
-          }
 
-          return answers;
+            const answers =
+              trouble === "extend busy"
+                ? owners.map(() => "busy" as const)
+                : await journal.extend(owners);
+
+            for (const answer of answers) {
+              stage.saw(`extend: ${answer}`);
+
+              if (
+                answer === "lost" &&
+                me.still !== undefined &&
+                me.still.until > stage.now() - 2000
+              ) {
+                stage.saw("a server that stood still lost its canvas");
+              }
+            }
+
+            return answers;
           },
           ms,
         );
