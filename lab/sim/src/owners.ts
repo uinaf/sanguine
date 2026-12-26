@@ -1,5 +1,5 @@
 import { settledIn } from "@sanguine.build/core";
-import type { Answer, Batch, Claim, EditId } from "@sanguine.build/journal";
+import type { Answer, Batch, Claim, EditId, Known } from "@sanguine.build/journal";
 import { decodeClientMessage, decodeServerMessage, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, isEqual, keyOf } from "./books.ts";
@@ -97,6 +97,9 @@ const choicesOf = <T>(all: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> =>
     [[]],
   );
 
+const sayRow = (id: string, { position, digest }: Known): string =>
+  `${id} at ${position} as ${hex(digest)}`;
+
 const patienceMs = 1000;
 const passedOver = "an edit that came to this server earlier was not tried first";
 
@@ -131,6 +134,10 @@ export function watchOwners(
   const lastRead = new Map<string, number>();
   const stopped = new Set<string>();
   const batches = new Set<string>();
+  const names = new Map<string, string>();
+  const placeOfId = new Map<string, number>();
+  const askedAbout = new Map<string, string>();
+  let named = 0;
   const clients = new Set<string>();
   const clientOf = new Map<string, string>();
   const lineOf = new Map<string, string>();
@@ -239,6 +246,56 @@ export function watchOwners(
           (owner.looked.get(each.name) ?? 0) >= since,
       )
     );
+  }
+
+  function nameNew(): void {
+    for (; named < entries.length; named += 1) {
+      const id = names.get(hex(entries[named]?.entry.digest ?? new Uint8Array()));
+      const other = id === undefined ? undefined : placeOfId.get(id);
+
+      if (id !== undefined && other !== undefined) {
+        fail("one id for two entries", `entry ${other} and entry ${named + 1} are the same edit`);
+      } else if (id !== undefined) {
+        placeOfId.set(id, named + 1);
+      }
+    }
+  }
+
+  function checkIds(batch: Batch, before: number, isNew: boolean): void {
+    nameNew();
+
+    if (!isNew) {
+      return;
+    }
+
+    const rows = (batch.edits ?? []).map((row) => sayRow(nameOfEdit(row), row));
+
+    const wanted = entries.slice(before).flatMap(({ entry: { digest } }, index) => {
+      const id = names.get(hex(digest));
+
+      return id === undefined ? [] : [sayRow(id, { position: before + index + 1, digest })];
+    });
+
+    if (rows.toSorted().join() !== wanted.toSorted().join()) {
+      fail(
+        "stored without its id",
+        `${batch.batchId} names ${rows.length} edits, and it has ${wanted.length}: ${wanted.find((each) => !rows.includes(each)) ?? "one is too many or in another place"}`,
+      );
+    }
+  }
+
+  function checkAbsence(tab: number, id: string | undefined, upTo: number, number: number): void {
+    nameNew();
+
+    const place = id === undefined ? undefined : placeOfId.get(id);
+
+    if (upTo > entries.length || (place !== undefined && place <= upTo)) {
+      fail(
+        "says that it is not in the log",
+        `${nameOf(tab)} is told that the log has no number ${number} up to ${upTo}, and it has ${entries.length} entries, and ${place === undefined ? "nobody stored it" : `${place} is this edit`}`,
+        { tab, about: `number ${number}` },
+      );
+    }
   }
 
   function lieAboutCanvas(
@@ -690,6 +747,7 @@ export function watchOwners(
           const floor = floorOf(clientId, knows);
 
           saw("answer forgotten");
+          checkAbsence(tab, names.get(digest ?? ""), outcome.value.upTo, editNumber);
           edit.isForgotten = editNumber < floor;
 
           if (!edit.isForgotten) {
@@ -707,6 +765,23 @@ export function watchOwners(
 
         if (arrival !== undefined) {
           arrival.waitsSince = undefined;
+        }
+
+        break;
+      }
+
+      case "found": {
+        const { random, outcome, editNumber } = kind.value;
+
+        saw(`found: ${outcome.case}`);
+
+        if (outcome.case === "notInLog") {
+          checkAbsence(
+            tab,
+            askedAbout.get(`${line} ${editNumber} ${hex(random)}`),
+            outcome.value.upTo,
+            editNumber,
+          );
         }
 
         break;
@@ -906,6 +981,15 @@ export function watchOwners(
 
       const isNew = entries.length > before;
 
+      checkIds(batch, before, isNew);
+
+      if (answer.tag === "known") {
+        fail(
+          "tried to store it again",
+          `${batch.batchId} has an edit that the log or the same batch already has`,
+        );
+      }
+
       if (isNew && (batch.fence !== newest?.fence || batch.history !== newest.history)) {
         fail(
           "an old server wrote",
@@ -988,6 +1072,15 @@ export function watchOwners(
         marksOn.delete(line);
       }
 
+      if (message.ok && message.value.kind.case === "question") {
+        const { editNumber, random } = message.value.kind.value;
+
+        askedAbout.set(
+          `${line} ${editNumber} ${hex(random)}`,
+          nameOfEdit(message.value.kind.value),
+        );
+      }
+
       if (message.ok && message.value.kind.case === "mark") {
         const marks = marksOn.get(line) ?? [];
 
@@ -1007,6 +1100,7 @@ export function watchOwners(
         cameAt.set(`${line} ${number}`, [...(cameAt.get(`${line} ${number}`) ?? []), (steps += 1)]);
 
         arrivals.set(`${line} ${number}`, hex(digest));
+        names.set(hex(digest), nameOfEdit(name));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
 
         const known = owner?.arrivals.get(hex(digest));
