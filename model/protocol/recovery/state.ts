@@ -6,6 +6,7 @@ export const guards = [
   "the canvas keeps which note it took",
   "the count of the notes only grows",
   "the note keeps every history id",
+  "the note keeps every attempt",
   "a mark in the canvas goes away with the recovery",
   "the mark names the attempt",
   "the canvas takes no edits from the mark on",
@@ -13,6 +14,7 @@ export const guards = [
   "an old instance stores nothing before the first write of the new one",
   "an old instance stores nothing after the first write of the new one",
   "a commit compares the history",
+  "a commit compares the head",
 ] as const;
 
 export type Guard = (typeof guards)[number];
@@ -80,7 +82,7 @@ export interface Old {
   /** It was in the middle of a restore, and goes on with it. */
   readonly restore: {
     readonly note: Note;
-    readonly isStored: boolean;
+    readonly is: "not sent" | "on its way" | "stored";
     readonly point: Storage;
   } | null;
   /** A newer instance has written since. */
@@ -106,6 +108,8 @@ export type RecoveryPromise =
   | "one history id has two logs"
   | "a reader does not find its history"
   | "a note that was taken counts again"
+  | "the canvas goes back to another point than the operator asked"
+  | "an edit is stored behind entries that it does not know"
   | "the canvas goes back when nobody waits for it"
   | "the operator hears that the canvas went back, and it did not"
   | "the operator hears that nothing changed, and the canvas went back"
@@ -121,6 +125,8 @@ export interface State {
   readonly phase: Phase;
   readonly old: Old | null;
   readonly notes: Notes;
+  /** The canvas took the newest note, and has not gone back since. */
+  readonly isTaken: boolean;
   /** Notes that nobody waits for any more, and that can still arrive. */
   readonly late: ReadonlyArray<Note>;
   readonly operator: Operator;
@@ -139,6 +145,7 @@ export const startOf: State = {
   phase: { tag: "open" },
   old: null,
   notes: { count: 0, ids: [], attempts: [] },
+  isTaken: false,
   late: [],
   operator: { attempt: 0, isWaiting: false, point: null, wentBackTo: null, hasNewEdit: false },
   reader: { history: 1, seen: [] },

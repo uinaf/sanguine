@@ -12,17 +12,24 @@ const configOf = (input: Input, without: ReadonlyArray<Guard> = []): Config => {
   return { attempts, sends, edits, has: { old, later }, without: new Set(without) };
 };
 
+type Shown = {
+  readonly isWide?: boolean;
+  readonly without?: ReadonlyArray<Guard>;
+  readonly watched?: ReadonlyArray<RecoveryPromise>;
+};
+
 const holds = (
   name: string,
   input: Input,
   [states, steps]: readonly [states: number, steps: number],
-  { isWide = false }: { isWide?: boolean } = {},
+  { isWide = false, without = [], watched }: Shown = {},
 ): Case =>
   caseOf({
     name,
-    model: recoveryModel(configOf(input)),
+    model: recoveryModel(configOf(input, without), watched),
     guarded: recoveryModel(configOf(input)),
     expected: { tag: "holds", states, steps },
+    without,
     isWide,
   });
 
@@ -52,15 +59,25 @@ const before = "an old instance stores nothing before the first write of the new
 const after = "an old instance stores nothing after the first write of the new one";
 
 const allGuards: ReadonlyArray<Case> = [
-  holds("one restore", { ...old, sends: 2 }, [8107, 27_208]),
-  holds("two restores", { ...later, ...old }, [239_543, 828_814]),
+  holds("one restore", { ...old, sends: 2 }, [8185, 27_341]),
+  holds("two restores", { ...later, ...old }, [252_922, 886_883]),
   holds(
     "two restores, and a note that is sent twice",
     { ...later, sends: 2 },
-    [399_522, 1_149_181],
+    [399_522, 1_120_478],
   ),
-  holds("everything", { ...later, ...old, sends: 2 }, [3_984_649, 15_320_523], { isWide: true }),
-  holds("three edits", { ...later, ...old, edits: 3 }, [598_124, 2_075_445], { isWide: true }),
+  holds("everything", { ...later, ...old, sends: 2 }, [4_038_140, 15_321_253], { isWide: true }),
+  holds("three edits", { ...later, ...old, edits: 3 }, [631_258, 2_219_631], { isWide: true }),
+];
+
+const enough: ReadonlyArray<Case> = [
+  holds("the head and the history keep an old instance out of the log", old, [5221, 17_829], {
+    without: [before, after],
+    watched: [
+      "an edit is stored behind entries that it does not know",
+      "an edit from before the restore is stored after it",
+    ],
+  }),
 ];
 
 const withoutGuards: ReadonlyArray<Case> = [
@@ -74,6 +91,7 @@ const withoutGuards: ReadonlyArray<Case> = [
     "the count of the notes only grows",
   ]),
   breaks("a history id that only the lost canvas knew", twice, ["the note keeps every history id"]),
+  breaks("the note knows only the newest attempt", twice, ["the note keeps every attempt"]),
   breaks("nobody can tell that the canvas did not go back", {}, [
     "a mark in the canvas goes away with the recovery",
   ]),
@@ -103,6 +121,24 @@ const withoutGuards: ReadonlyArray<Case> = [
     ["the canvas goes back when nobody waits for it"],
   ),
   breaks(
+    "an old instance asks for its own point",
+    { ...later, ...old },
+    [after],
+    ["the canvas goes back to another point than the operator asked"],
+  ),
+  breaks(
+    "an old instance saves, and then the canvas goes back",
+    old,
+    [before],
+    ["an edit that was saved during the restore goes away"],
+  ),
+  breaks(
+    "an old instance saves behind entries that are gone",
+    old,
+    [before, "a commit compares the head"],
+    ["an edit is stored behind entries that it does not know"],
+  ),
+  breaks(
     "an old instance saves in the new history",
     old,
     [after, "a commit compares the history"],
@@ -110,4 +146,4 @@ const withoutGuards: ReadonlyArray<Case> = [
   ),
 ];
 
-export const recoveryCases: ReadonlyArray<Case> = [...allGuards, ...withoutGuards];
+export const recoveryCases: ReadonlyArray<Case> = [...allGuards, ...enough, ...withoutGuards];

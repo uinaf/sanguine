@@ -27,6 +27,8 @@ const withPhase = (state: State, phase: Phase): State => ({ ...state, phase });
 
 const breaking = (state: State, broken: RecoveryPromise): State => ({ ...state, broken });
 
+const isEqual = <T>(one: T, other: T): boolean => JSON.stringify(one) === JSON.stringify(other);
+
 const isMiddle = ({ tag }: Phase): boolean =>
   tag === "marked" || tag === "sent" || tag === "noted" || tag === "asked";
 
@@ -43,8 +45,37 @@ const noteOf = ({ operator, storage }: State): Note => ({
 const arrive = (has: Has, notes: Notes, { attempt, ids }: Note): Notes => ({
   count: has("the count of the notes only grows") ? notes.count + 1 : attempt,
   ids: has("the note keeps every history id") ? union(notes.ids, ids) : [],
-  attempts: union(notes.attempts, [attempt]),
+  attempts: has("the note keeps every attempt") ? union(notes.attempts, [attempt]) : [attempt],
 });
+
+const withNote = (has: Has, state: State, note: Note): State => ({
+  ...state,
+  notes: arrive(has, state.notes, note),
+  isTaken: false,
+});
+
+const isMarked = (has: Has, { storage, operator }: State): boolean =>
+  storage.mark === (has("the mark names the attempt") ? operator.attempt : 1);
+
+const problemOf = ({ operator }: State, point: Storage): RecoveryPromise | null => {
+  if (!operator.isWaiting) {
+    return "the canvas goes back when nobody waits for it";
+  }
+
+  if (!isEqual(point, operator.point)) {
+    return "the canvas goes back to another point than the operator asked";
+  }
+
+  return operator.hasNewEdit ? "an edit that was saved during the restore goes away" : null;
+};
+
+const sendingOf = (phase: Phase): "not sent" | "on its way" | "stored" => {
+  if (phase.tag === "marked") {
+    return "not sent";
+  }
+
+  return phase.tag === "sent" && !phase.isStored ? "on its way" : "stored";
+};
 
 const startSteps = (config: Config, has: Has, state: State): Steps => {
   const { recovery, operator, storage, phase } = state;
@@ -62,26 +93,18 @@ const startSteps = (config: Config, has: Has, state: State): Steps => {
       ...ended,
       storage: recovery,
       recovery: null,
+      isTaken: false,
       operator: { ...operator, wentBackTo: recovery.log.length },
     };
 
-    if (!operator.isWaiting) {
-      ways.push(
-        step(
-          "the object starts again and goes back",
-          breaking(back, "the canvas goes back when nobody waits for it"),
-        ),
-      );
-    } else if (operator.hasNewEdit) {
-      ways.push(
-        step(
-          "the object starts again and goes back",
-          breaking(back, "an edit that was saved during the restore goes away"),
-        ),
-      );
-    } else {
-      ways.push(step("the object starts again and goes back", back));
-    }
+    const problem = problemOf(state, recovery);
+
+    ways.push(
+      step(
+        "the object starts again and goes back",
+        problem === null ? back : breaking(back, problem),
+      ),
+    );
   }
 
   if (!config.has.old || state.old || phase.tag === "closed") {
@@ -95,10 +118,7 @@ const startSteps = (config: Config, has: Has, state: State): Steps => {
       operator.point && isMiddle(phase)
         ? {
             note: phase.tag === "sent" ? phase.note : noteOf(state),
-            isStored:
-              phase.tag === "noted" ||
-              phase.tag === "asked" ||
-              (phase.tag === "sent" && phase.isStored),
+            is: sendingOf(phase),
             point: operator.point,
           }
         : null,
@@ -117,17 +137,14 @@ const write = (state: State): State =>
   state.old ? { ...state, old: { ...state.old, isPast: true } } : state;
 
 const answerTo = (has: Has, state: State, notes: Notes): State => {
-  const { operator, storage } = state;
+  const { operator } = state;
 
   if (!operator.isWaiting) {
     return state;
   }
 
-  const isMarked =
-    has("a mark in the canvas goes away with the recovery") &&
-    storage.mark === (has("the mark names the attempt") ? operator.attempt : 1);
-
-  const saysBack = notes.attempts.includes(operator.attempt) && !isMarked;
+  const isStill = has("a mark in the canvas goes away with the recovery") && isMarked(has, state);
+  const saysBack = notes.attempts.includes(operator.attempt) && !isStill;
   const wentBack = operator.wentBackTo !== null;
 
   const answered: State = {
@@ -158,7 +175,12 @@ const withNewHistory = (state: State, notes: Notes): State => {
       taken: notes.count,
     }),
     made: { ...made, histories: history },
+    isTaken: notes.count === state.notes.count,
   };
+
+  if (state.isTaken) {
+    return breaking(taken, "a note that was taken counts again");
+  }
 
   return operator.wentBackTo !== null && storage.log.length > operator.wentBackTo
     ? breaking(taken, "the canvas goes further than the operator asked")
@@ -193,10 +215,10 @@ const openSteps = (has: Has, state: State): Steps => {
     return [];
   }
 
-  if (phase.notes.count === storage.taken) {
-    return has("the canvas keeps which note it took") || storage.taken === 0
-      ? [step("the canvas opens", open(state, phase.notes))]
-      : [step("the canvas takes the note", breaking(state, "a note that was taken counts again"))];
+  const isKnown = has("the canvas keeps which note it took") || storage.taken === 0;
+
+  if (phase.notes.count === storage.taken && isKnown) {
+    return [step("the canvas opens", open(state, phase.notes))];
   }
 
   return has("taking a note is one step")
@@ -299,8 +321,7 @@ const restoreSteps = (config: Config, has: Has, state: State): Steps => {
   } else {
     steps.push(
       step("the note is stored", {
-        ...withPhase(state, { ...phase, isStored: true }),
-        notes: arrive(has, state.notes, note),
+        ...withPhase(withNote(has, state, note), { ...phase, isStored: true }),
       }),
     );
   }
@@ -329,13 +350,18 @@ const restoreSteps = (config: Config, has: Has, state: State): Steps => {
 };
 
 const lateSteps = (has: Has, state: State): Steps =>
-  state.late.map((note, at) =>
-    step(`the late note of attempt ${note.attempt} is stored`, {
-      ...state,
-      notes: arrive(has, state.notes, note),
-      late: state.late.filter((_, other) => other !== at),
-    }),
-  );
+  state.late.flatMap((note, at) => {
+    const isSecond = state.late.findIndex((other) => isEqual(other, note)) < at;
+
+    return isSecond
+      ? []
+      : [
+          step(`the late note of attempt ${note.attempt} is stored`, {
+            ...withNote(has, state, note),
+            late: state.late.filter((_, other) => other !== at),
+          }),
+        ];
+  });
 
 const editSteps = (config: Config, has: Has, state: State): Steps => {
   const { phase, storage, made, operator } = state;
@@ -362,29 +388,36 @@ const editSteps = (config: Config, has: Has, state: State): Steps => {
 };
 
 const oldSteps = (config: Config, has: Has, state: State): Steps => {
-  const { old, storage, made } = state;
+  const { old, storage, made, operator } = state;
 
   if (!old) {
     return [];
   }
 
   const { restore } = old;
-  const isOnItsWay = restore !== null && !restore.isStored;
 
   const steps: Array<Step<State>> = [
     step("the old instance ends", {
       ...state,
       old: null,
-      late: isOnItsWay ? [...state.late, restore.note] : state.late,
+      late: restore?.is === "on its way" ? [...state.late, restore.note] : state.late,
     }),
   ];
 
-  if (isOnItsWay) {
+  if (restore?.is === "not sent") {
+    steps.push(
+      step("the old instance sends its note", {
+        ...state,
+        old: { ...old, restore: { ...restore, is: "on its way" } },
+      }),
+    );
+  }
+
+  if (restore?.is === "on its way") {
     steps.push(
       step("the note of the old instance is stored", {
-        ...state,
-        notes: arrive(has, state.notes, restore.note),
-        old: { ...old, restore: { ...restore, isStored: true } },
+        ...withNote(has, state, restore.note),
+        old: { ...old, restore: { ...restore, is: "stored" } },
       }),
     );
   }
@@ -399,7 +432,7 @@ const oldSteps = (config: Config, has: Has, state: State): Steps => {
     return steps;
   }
 
-  if (restore?.isStored) {
+  if (restore?.is === "stored") {
     steps.push(
       step("the old instance asks for the recovery", {
         ...state,
@@ -410,10 +443,11 @@ const oldSteps = (config: Config, has: Has, state: State): Steps => {
   }
 
   const isSame = old.history === storage.history;
+  const isNext = old.head === storage.log.length;
 
   if (
     made.entries <= config.edits &&
-    old.head === storage.log.length &&
+    (isNext || !has("a commit compares the head")) &&
     (isSame || !has("a commit compares the history"))
   ) {
     const entry = made.entries + 1;
@@ -422,12 +456,20 @@ const oldSteps = (config: Config, has: Has, state: State): Steps => {
       ...withStorage(state, { log: [...storage.log, entry] }),
       made: { ...made, entries: entry },
       old: { ...old, head: old.head + 1 },
+      operator: {
+        ...operator,
+        hasNewEdit: operator.hasNewEdit || (operator.isWaiting && isMarked(has, state)),
+      },
     };
+
+    const problem = isSame
+      ? "an edit is stored behind entries that it does not know"
+      : "an edit from before the restore is stored after it";
 
     steps.push(
       step(
         "an edit of the old instance is stored",
-        isSame ? stored : breaking(stored, "an edit from before the restore is stored after it"),
+        isSame && isNext ? stored : breaking(stored, problem),
       ),
     );
   }

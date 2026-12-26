@@ -24,15 +24,28 @@ export const recoveryModel = (
 const openBook = (): Book<State> => {
   const disks = new Register<Pick<State, "storage" | "kept" | "recovery">>();
   const instances = new Register<Pick<State, "phase" | "old">>();
-  const places = new Register<Pick<State, "notes" | "late">>();
+  const places = new Register<Pick<State, "notes" | "isTaken" | "late">>();
   const people = new Register<Pick<State, "operator" | "reader" | "made" | "broken">>();
 
   return {
-    write: ({ storage, kept, recovery, phase, old, notes, late, operator, reader, made, broken }) =>
+    write: ({
+      storage,
+      kept,
+      recovery,
+      phase,
+      old,
+      notes,
+      isTaken,
+      late,
+      operator,
+      reader,
+      made,
+      broken,
+    }) =>
       pack(
         disks.numberOf({ storage, kept, recovery }),
         instances.numberOf({ phase, old }),
-        places.numberOf({ notes, late }),
+        places.numberOf({ notes, isTaken, late }),
         people.numberOf({ operator, reader, made, broken }),
       ),
     read: (key) => ({
