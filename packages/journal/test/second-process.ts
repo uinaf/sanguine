@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import {
   array,
+  boolean,
   instance,
   literal,
   nullable,
@@ -38,6 +39,7 @@ export const Answers = array(
 export const Claimed = object({
   ...{ history: string(), fence: number(), head: number() },
   earlier: array(object({ history: string(), backTo: number() })),
+  wasFree: boolean(),
 });
 
 type Heard = ReadonlyArray<Answer> | Claim | "ready" | { endedBy: string };

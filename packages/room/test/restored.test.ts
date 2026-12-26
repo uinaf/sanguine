@@ -13,10 +13,11 @@ import {
 } from "../../core/test/words.ts";
 import { hears, joined, openWorld, type World } from "./harness.ts";
 
+/** As after a planned stop, so no agent waits for the holds of the last owner (H5). */
 function restore({ database }: World, backTo: number, history = "restored"): void {
   database
     .prepare(
-      `UPDATE canvas SET history = ?, extended = NULL, for_stop = 0,
+      `UPDATE canvas SET history = ?, extended = NULL, address = '', for_stop = 0,
         earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))`,
     )
     .run(history, backTo);

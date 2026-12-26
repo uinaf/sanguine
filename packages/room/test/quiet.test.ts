@@ -165,8 +165,8 @@ test("a page hears its welcome before what others saved in the meantime", async 
   expect(bo.heard).toEqual([]);
   gate.open();
   await hears(ann, "A1 saved");
-  await becomes(() => bo.heard.length, 1);
-  expect(bo.heard[0]).toMatch(/^welcome bo as .* at 1$/u);
+  await hears(bo, "entry 1 is A1");
+  expect(bo.heard).toEqual([expect.stringMatching(/^welcome bo as .* at \d$/u), "entry 1 is A1"]);
 });
 
 test("a page gets no welcome when the room falls silent while it looks up the page", async () => {

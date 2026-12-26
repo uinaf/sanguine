@@ -48,11 +48,11 @@ export const openMemoryJournal = (): ClaimingJournal =>
 
         canvases.set(id, canvas);
 
-        return claimOf(canvas);
+        return claimOf(canvas, before?.isGivenBack ?? true);
       }
 
-      const claimOf = ({ history, fence, logs }: Canvas) => ({
-        ...{ history, fence, head: logs.get("")?.entries.length ?? 0, earlier: [] },
+      const claimOf = ({ history, fence, logs }: Canvas, wasFree: boolean) => ({
+        ...{ history, fence, head: logs.get("")?.entries.length ?? 0, earlier: [], wasFree },
       });
 
       const leftOf = ({ isGivenBack, extendedAt }: Canvas): number =>
@@ -158,7 +158,7 @@ export const openMemoryJournal = (): ClaimingJournal =>
 
             return canvas.isGivenBack
               ? { tag: "held", address: "", attempt: "", leftMs: 0 }
-              : { tag: "claimed", ...claimOf(canvas) };
+              : { tag: "claimed", ...claimOf(canvas, false) };
           }
 
           const isOwn = why?.tag === "again" && ownedBy(why.owner) !== undefined;

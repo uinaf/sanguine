@@ -1618,6 +1618,8 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         return;
       }
 
+      mayShow();
+
       const { client, reader } = connection;
       const tell = (granted: HoldGranted) => reader?.granted(granted);
 

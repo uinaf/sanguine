@@ -84,8 +84,7 @@ test.each(["SIGINT", "SIGTERM"] as const)(
     await addTask(tab, "one");
     app.kill(signal);
     expect(await app.ended).toEqual({ code: 0, signal: null });
-    expect(claimIn(folder).address).not.toBe("");
-    expect(claimIn(folder).extended).toBeNull();
+    expect(claimIn(folder)).toEqual({ address: "", extended: null });
   },
 );
 

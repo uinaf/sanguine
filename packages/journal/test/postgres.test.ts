@@ -463,7 +463,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 7. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 8. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
@@ -489,7 +489,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("7: f861d32fcdc75f76");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("8: 4a1c4a5c8f2c30f2");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {

@@ -91,6 +91,7 @@ test("a hold ends after 4 seconds, unless its page renews it", async () => {
 
   hold(ann, 1, "card");
   here.clock.pass(holdMs - 1);
+  await settle();
   hold(ann, 1, "card");
   here.clock.pass(holdMs - 1);
   bot.edit(moves(2));
