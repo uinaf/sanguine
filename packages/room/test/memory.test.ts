@@ -9,7 +9,7 @@ import { expect, test } from "vite-plus/test";
 
 import { secret } from "../../access/test/by-hand.ts";
 import { create, edit } from "../../core/test/words.ts";
-import { dragsMs, patience, silenceMs } from "../src/budget.ts";
+import { dragsMs, patience, silenceMs, unusedMs } from "../src/budget.ts";
 import type { Reached } from "../src/rooms.ts";
 import {
   named,
@@ -360,4 +360,33 @@ test.each<[string, Step]>([
   ],
 ])("a server keeps nothing of a canvas whose room %s", async (_, visit) => {
   expect(await staysEachTime(openWorld(), visit), "objects for each canvas").toBe(0);
+});
+
+const cores = (): number => queryObjects(WebAssembly.Memory, { format: "count" });
+
+test("the cores of 20 canvases that nobody uses any more leave the memory", async () => {
+  const here = openWorld();
+
+  await setImmediate();
+
+  const before = cores();
+
+  for (let number = 0; number < 20; number += 1) {
+    const canvas = `canvas ${number}`;
+    const ann = await joined(here, "A", { canvas });
+
+    ann.edit(card);
+    await hears(ann, "A1 saved");
+    ann.leaves();
+  }
+
+  await setImmediate();
+  expect(cores() - before, "before the minute is over").toBe(20);
+  await passesMs(here, unusedMs);
+  await becomes(
+    () => Array.from({ length: 20 }, (_, number) => here.rooms.state(`canvas ${number}`)),
+    Array.from({ length: 20 }, () => "closed" as const),
+  );
+  await setImmediate();
+  expect(cores() - before).toBe(0);
 });

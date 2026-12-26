@@ -15,6 +15,7 @@ import {
   set,
 } from "../../core/test/words.ts";
 import { settledIn } from "@sanguine.build/core";
+import { unusedMs } from "../src/budget.ts";
 import { format } from "../src/format.ts";
 import { endAccess } from "../src/out.ts";
 import type { Host } from "../src/rooms.ts";
@@ -24,6 +25,7 @@ import {
   joined,
   named,
   newTab,
+  passesMs,
   settle,
   type Tab,
   type World,
@@ -335,6 +337,25 @@ test("reopen without a repair gives the same state and the same alert again", as
     expect.stringContaining(alert),
     expect.stringContaining(alert),
   ]);
+});
+
+test("a canvas that can only be read also ends when nobody uses it, and after a repair the next one can edit", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 0);
+
+  ann.edit(move(6));
+  await hears(ann, "later 6");
+  ann.leaves();
+  here.repair();
+  await passesMs(here, unusedMs);
+  await eventually("the end of the room", () => here.rooms.state("canvas") === "closed");
+
+  const again = await comesBack(here, 3);
+
+  expect(again.unreadUpTo).toEqual([0]);
+  again.edit(move(6));
+  await hears(again, "A6 saved");
+  expect(messagesIn(here)).toHaveLength(1);
 });
 
 test("reopen of a canvas that nobody has open does nothing", async () => {

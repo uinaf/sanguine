@@ -2327,16 +2327,31 @@ test("an entry that comes in parts counts from its last part on", () => {
   expect(whats(half.now)).toEqual(["saved before its entry"]);
 });
 
-const forgets = { forgets: true, mayLoadAgain: false };
+const forgets = { forgets: true, unreadable: new Set<string>() };
+const second = entryOf(2, "create", { author: Bo, clientId: "other" });
+
+const stopsAt = (digest: Uint8Array) => ({
+  forgets: false,
+  unreadable: new Set([Buffer.from(digest).toString("hex")]),
+});
 
 test.for([
   ["an older entry, in a room that forgets", 0, forgets, false],
-  ["the newest batch, in a room that forgets", 1, forgets, true],
+  ["the newest batch, in a room that forgets", 2, forgets, true],
   ["an older entry, in a room that keeps all", 0, undefined, true],
+  [
+    "what stands before an entry that stops the core",
+    0,
+    stopsAt(digestOf(changesOf("create", 1, 2), 2)),
+    false,
+  ],
+  ["that entry", 1, stopsAt(digestOf(changesOf("create", 1, 2), 2)), true],
+  ["with an entry of another canvas that stops the core", 0, stopsAt(new Uint8Array(32)), true],
 ] as const)("a room reads only what it does not have: %s", ([, after, may, isTrouble]) => {
   const now = court();
 
   now.stores(entryOf(1, "create", { author: Bo, clientId: "other" }));
+  now.stores(second);
   now.judge.asksToRead("server", "canvas", "history", after, may);
   expect(whats(now).some((line) => line.endsWith("what it has (W1)"))).toBe(isTrouble);
 });

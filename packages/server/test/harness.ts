@@ -342,6 +342,7 @@ export async function newAgentTabs(
         end();
       }
     },
+    rooms,
     reopen: () => rooms.reopen("weeks"),
     readLog: async () => {
       await parts.disposeAsync();

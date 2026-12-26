@@ -54,6 +54,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### Every edit ends as saved or refused, or as unknown after a restore, and that is true
 
+- Checked by: [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts)
+  - Caught this mistake: [A canvas leaves the memory before the edit of a person who left is stored](../lab/guard/breaks/a-canvas-ends-with-an-open-edit.patch)
 - Checked by: [a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts)
   - Caught this mistake: [A second open page goes on with the client id of the first](../lab/guard/breaks/a-copied-tab-takes-the-same-client-id.patch)
 - Checked by: [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts)
@@ -458,6 +460,7 @@ What an app can expect of our packages, and what an operator can.
 | R3 | [for a minute after a trap, only the new edits of its sender get no answer](../packages/room/test/room.test.ts) (kept) |
 | R4 | [on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again](../packages/room/test/read-only.test.ts) (kept)<br>[says to somebody who only looks that the canvas can only be read and that newer changes are missing](../packages/client/test/canvas.test.ts) (kept) |
 | R5 | [an edit that reaches the core damaged is not stored: another text](../packages/room/test/held.test.ts) (kept) |
+| R6 | [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts) (kept) |
 
 ### [4. Edits and reconnecting](rules.md#4-edits-and-reconnecting)
 

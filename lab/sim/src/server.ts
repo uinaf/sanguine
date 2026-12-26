@@ -573,6 +573,11 @@ export function newServer(number: number, setting: Setting): Server {
         takeClaimTrouble("give back") === undefined
           ? toJournal("give back", async () => {
               await journal.giveBack(owner, isFree);
+
+              if (me === process && rooms !== undefined) {
+                stage.saw("a canvas that nobody used left the memory");
+              }
+
               stage.saw(
                 isFree ? "a canvas was given back" : "a canvas was given back, and agents wait",
               );
@@ -584,7 +589,7 @@ export function newServer(number: number, setting: Setting): Server {
 
         const isOpening = judgeOf(wanted).asksToRead(me.name, wanted, history, after, {
           forgets: keptLogBytes < keepsAll,
-          mayLoadAgain: unreadable.size > 0,
+          unreadable,
         });
 
         dieIf("at the read");

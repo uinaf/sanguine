@@ -290,6 +290,12 @@ export const helloBytes = 8 * 1024;
 /** How many edits of one connection the room decides before their answers are confirmed. */
 export const openEdits = 64;
 
+/**
+ * A canvas that nobody uses for this long leaves the memory. It is longer than a reload or a short
+ * outage of a team, so these do not load the canvas again. The number is a guess.
+ */
+export const unusedMs = 60_000;
+
 /** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
 export const stopPlaces = 4;
 

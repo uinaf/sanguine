@@ -182,6 +182,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
         journal,
         ...{ windows, memory, longestLog, note },
         grantsHolds: true,
+        keepsUnused: true,
         clients: openObjectClients(storage, objectBytes),
         clock,
         newId,
