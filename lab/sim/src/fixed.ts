@@ -1,4 +1,5 @@
-import type { Step, Story } from "./story.ts";
+import { damages } from "./snapshots.ts";
+import { type Step, snapshotMoments, type Story } from "./story.ts";
 
 type Name = "Ann" | "Bo" | "Cem";
 
@@ -22,8 +23,44 @@ const noCore = (at: number): Step => ({
 
 export type Fixed = { readonly name: string; readonly rule: string; readonly story: Story };
 
+const fill = (from: number, cards: number, firstId: number): ReadonlyArray<Step> =>
+  Array.from({ length: cards }, (_, index) =>
+    edit(from + index * 200, index % 2 === 0 ? "Ann" : "Bo", firstId + index, "create", 1 + index),
+  );
+
+const killed = (at: number, when: Extract<Step, { do: "kill" }>["when"] = "now"): Step => ({
+  ...{ do: "kill", at, server: 1, when, down: 500, vanishes: false, gently: false },
+});
+
 /** Played before the generated stories: bugs that the simulator once found, and rare moments. */
 export const fixed: ReadonlyArray<Fixed> = [
+  ...(["newest", "all"] as const).flatMap((which) =>
+    damages.map((how) => ({
+      name: `a server that starts again, and of ${which === "all" ? "every checked snapshot" : "the newest checked snapshot"} a part is ${how}`,
+      rule: "P8",
+      story: calm(1, 1, [
+        ...fill(1000, 5, 1),
+        ...[6, 7, 8, 9].map((id) => edit(2000 + id * 200, "Ann", id, "move", id - 5)),
+        { do: "damage", at: 5000, which, how },
+        killed(5100),
+        ...[10, 11, 12, 13].map((id) => edit(5000 + id * 200, "Bo", id, "move", id - 9)),
+      ]),
+    })),
+  ),
+  ...snapshotMoments.map((when) => ({
+    name: `a server that is killed ${when}`,
+    rule: "P2",
+    story: calm(1, 1, [...fill(1000, 5, 1), killed(900, when), edit(6000, "Bo", 6, "move", 2)]),
+  })),
+  {
+    name: "a core that stops at a part of a snapshot, while edits are on their way",
+    rule: "R1, P2",
+    story: calm(1, 1, [
+      { do: "trap", at: 900, server: 1, how: "snapshot" },
+      ...fill(1000, 5, 1),
+      ...[6, 7, 8, 9].map((id) => edit(1000 + id * 20, "Ann", id, "move", 1)),
+    ]),
+  },
   {
     name: "a page that crashes right after a refusal never sends that edit again",
     rule: "E4, E5",
@@ -602,6 +639,45 @@ export const fixed: ReadonlyArray<Fixed> = [
       ...[1000, 6000, 11_000, 16_000].map((at, index) => edit(at, "Ann", index + 1, "move", 1)),
       edit(8000, "Bo", 5, "create", 2),
     ]),
+  },
+  {
+    name: "a server that stood still shows nothing of a canvas that another one took",
+    rule: "O3",
+    story: {
+      ...calm(2, 2, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "still", at: 2000, server: 1, lasts: 10_000 },
+        { do: "route", at: 2100, tab: 2, server: 2 },
+        { do: "cut", at: 2200, tab: 2, how: "clean" },
+        edit(4000, "Bo", 2, "create", 2),
+        edit(11_000, "Ann", 3, "move", 1),
+      ]),
+      lasts: 20_000,
+    },
+  },
+  {
+    name: "a server that stood still goes on when nobody took its canvas",
+    rule: "O2, O3",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "still", at: 2000, server: 1, lasts: 10_000 },
+        edit(9000, "Bo", 2, "create", 2),
+      ]),
+      lasts: 20_000,
+    },
+  },
+  {
+    name: "a page keeps its edit while its only server cannot reach the journal",
+    rule: "O3, O7",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "create", 1),
+        { do: "outage", at: 2000, server: 1, lasts: 58_000 },
+        edit(3000, "Bo", 2, "create", 2),
+      ]),
+      lasts: 70_000,
+    },
   },
   {
     name: "a saved edit of a closed tab stays away once the person has seen it",
