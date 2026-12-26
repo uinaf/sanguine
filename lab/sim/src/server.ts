@@ -6,9 +6,9 @@ import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
 import { sayError } from "./errors.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
-import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
+import { answerLater, clockOf, type Process, type Stage, whenAwake } from "./stage.ts";
 import type { Disk } from "./storage.ts";
-import { poison, type Step } from "./story.ts";
+import { claimTroubles, poison, type Step } from "./story.ts";
 
 type Trouble = Extract<Step, { do: "journal" }>["how"];
 
@@ -27,6 +27,8 @@ export type Server = {
   readonly trouble: (how: Trouble, times: number) => void;
   readonly trap: (how: Trap) => void;
   readonly visit: (canvas: string) => void;
+  /** Everything that it does or hears waits until then. Its clocks go on. */
+  readonly standStill: (ms: number) => void;
   readonly heal: () => void;
   /** A planned stop, and it never comes back. */
   readonly retire: () => void;
@@ -44,6 +46,7 @@ export type Setting = {
   readonly module: WebAssembly.Module;
   readonly newId: () => string;
   readonly newMark: () => Uint8Array;
+  readonly digest: (content: Uint8Array) => Uint8Array;
   readonly lost: (process: Process, quietly: boolean) => void;
 };
 
@@ -67,15 +70,17 @@ const tagOf = (answer: Answer): string =>
   answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judges, judgeOf, module, newId, newMark, lost } = setting;
+  const { stage, disk, judges, judgeOf, module, newId, newMark, digest, lost } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
   let rooms: Rooms | undefined;
   let planned: Kill | undefined;
   let trap: Trap | undefined;
   let life = 0;
+  let standstills = 0;
   let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
+  const saving = new Map<string, Process>();
 
   const stateOf = (canvas: string) => rooms?.state(canvas) ?? "down";
 
@@ -102,6 +107,10 @@ export function newServer(number: number, setting: Setting): Server {
 
     planned = undefined;
     stage.saw(`stopped ${kill.when}`);
+
+    if ([...saving.values()].includes(closing)) {
+      stage.saw("a planned stop with a save on its way");
+    }
 
     if (openRoomsNow().length > 1) {
       stage.saw("server closed with two rooms");
@@ -161,8 +170,21 @@ export function newServer(number: number, setting: Setting): Server {
 
   const isAboutQuestion = (trouble: Trouble): boolean => trouble.startsWith("question ");
 
+  const isAboutClaim = (trouble: Trouble): boolean =>
+    claimTroubles.some((each) => each === trouble);
+
   const isAboutCommit = (trouble: Trouble): boolean =>
-    !trouble.endsWith(" fails") && !isAboutQuestion(trouble);
+    !trouble.endsWith(" fails") && !isAboutQuestion(trouble) && !isAboutClaim(trouble);
+
+  const takeClaimTrouble = (call: "claim" | "extend" | "give back"): Trouble | undefined => {
+    const trouble = takeTrouble((each) => isAboutClaim(each) && each.startsWith(call));
+
+    if (trouble !== undefined) {
+      stage.saw(`journal: ${trouble}`);
+    }
+
+    return trouble;
+  };
 
   function heardAs(trouble: Trouble | undefined, answer: Answer): Answer | "nothing" | "throws" {
     switch (trouble) {
@@ -186,6 +208,8 @@ export function newServer(number: number, setting: Setting): Server {
         return;
       }
 
+      saving.set(batch.batchId, me);
+
       const judge = judgeOf(batch.canvas);
       const attempt = judge.sends(me.name, batch);
 
@@ -208,7 +232,9 @@ export function newServer(number: number, setting: Setting): Server {
           return;
         }
 
-        stage.after(ms, `${me.name}: hears about ${batch.batchId}`, () => {
+        const hear = () => {
+          saving.delete(batch.batchId);
+
           if (!me.isAlive) {
             return;
           }
@@ -226,6 +252,10 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw(`answer${isLate ? " late" : ""}: ${tagOf(heard)}`);
           attempt.hears(heard);
           resolve(heard);
+        };
+
+        stage.after(ms, `${me.name}: hears about ${batch.batchId}`, () => {
+          whenAwake(stage, me, "news", hear);
         });
       };
 
@@ -348,12 +378,17 @@ export function newServer(number: number, setting: Setting): Server {
     const address = `server ${number}`;
     const claimed = new Map<string, Claim>();
     const isElsewhere = new Set<string>();
+    const unheard = new Map<string, { isLost: boolean; readonly standstills: number }>();
 
     const guarded: ClaimingJournal = {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
 
-        return ask("claim", "claim fails", async () => {
+        const asked = { isLost: false, standstills };
+
+        unheard.set(wanted, asked);
+
+        const answered = ask("claim", "claim fails", async () => {
           const answer = await journal.claim(wanted, ...question);
 
           stage.saw(`claim: ${answer.tag}`);
@@ -368,25 +403,68 @@ export function newServer(number: number, setting: Setting): Server {
             judgeOf(wanted).claims(me.name, answer);
           }
 
+          asked.isLost = answer.tag === "claimed" && takeClaimTrouble("claim") !== undefined;
+
           return answer;
         });
+
+        return new Promise((resolve, reject) => {
+          answered.then((answer) => {
+            if (asked.isLost) {
+              return;
+            }
+
+            if (unheard.get(wanted) === asked && asked.standstills === standstills) {
+              unheard.delete(wanted);
+            }
+
+            resolve(answer);
+          }, reject);
+        });
       },
-      extend: (owners) =>
-        answerLater(stage, me, stage.delay("extend"), "extend", async () => {
-          const answers = await journal.extend(owners);
+      extend: (owners) => {
+        const trouble = takeClaimTrouble("extend");
+
+        if (trouble === "extend unanswered") {
+          return new Promise(() => {});
+        }
+
+        const ms =
+          trouble === "extend slow" ? 1000 + 5000 * stage.luck("slow") : stage.delay("extend");
+
+        return answerLater(stage, me, ms, "extend", async () => {
+          if (trouble === "extend fails") {
+            throw new Planted(trouble);
+          }
+
+          const answers =
+            trouble === "extend busy"
+              ? owners.map(() => "busy" as const)
+              : await journal.extend(owners);
 
           for (const answer of answers) {
             stage.saw(`extend: ${answer}`);
+
+            if (
+              answer === "lost" &&
+              me.still !== undefined &&
+              me.still.until > stage.now() - 2000
+            ) {
+              stage.saw("a server that stood still lost its canvas");
+            }
           }
 
           return answers;
-        }),
+        });
+      },
       giveBack: (owner) =>
-        answerLater(stage, me, stage.delay("give back"), "give back", async () => {
-          await journal.giveBack(owner);
-          stage.saw("a canvas was given back");
-          judgeOf(owner.canvas).givesBack(owner.fence);
-        }),
+        takeClaimTrouble("give back") === undefined
+          ? answerLater(stage, me, stage.delay("give back"), "give back", async () => {
+              await journal.giveBack(owner);
+              stage.saw("a canvas was given back");
+              judgeOf(owner.canvas).givesBack(owner.fence);
+            })
+          : new Promise(() => {}),
       read: (from, after) => {
         const { canvas: wanted, history } = from;
 
@@ -458,7 +536,8 @@ export function newServer(number: number, setting: Setting): Server {
 
     process = me;
     rooms = openRooms({
-      ...{ claims, journal: guarded, clients: known, newId, newMark },
+      grantsHolds: true,
+      ...{ claims, journal: guarded, clients: known, newId, newMark, digest },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
       clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
@@ -469,8 +548,15 @@ export function newServer(number: number, setting: Setting): Server {
         );
       },
       report: ({ canvas, error }) => {
+        const question = unheard.get(canvas);
+
+        const isExplained =
+          question !== undefined && (question.isLost || question.standstills < standstills);
+
         if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
           stage.saw("canvas not opened, another server has it");
+        } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
+          stage.saw("canvas not opened, no answer to the claim");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
@@ -483,7 +569,11 @@ export function newServer(number: number, setting: Setting): Server {
   return {
     start,
     kill: (kill) => {
-      if (kill.when === "now") {
+      if (kill.when === "now" && kill.gently) {
+        whenAwake(stage, process, "news", () => {
+          end(kill);
+        });
+      } else if (kill.when === "now") {
         end(kill);
       } else {
         planned = kill;
@@ -496,18 +586,32 @@ export function newServer(number: number, setting: Setting): Server {
       trap = how;
     },
     visit: (canvas) => {
-      const seat = rooms?.join(canvas, {
-        sender: { id: "stranger" },
-        send: () => {},
-        close: () => {},
-      });
+      whenAwake(stage, process, "news", () => {
+        const seat = rooms?.join(canvas, {
+          sender: { id: "stranger" },
+          send: () => {},
+          close: () => {},
+        });
 
-      stage.saw("stranger");
-      stage.after(1000, `the stranger leaves server ${number}`, () => {
-        if (process.isAlive) {
-          seat?.leave();
-        }
+        stage.saw("stranger");
+        stage.after(1000, `the stranger leaves server ${number}`, () => {
+          whenAwake(stage, process, "news", () => {
+            if (process.isAlive) {
+              seat?.leave();
+            }
+          });
+        });
       });
+    },
+    standStill: (ms) => {
+      if (process.isAlive) {
+        process.still = {
+          until: Math.max(process.still?.until ?? 0, stage.now() + ms),
+          timersFirst: stage.luck("timers first") < 0.5,
+        };
+        standstills += 1;
+        stage.saw("a server stood still");
+      }
     },
     heal: () => {
       troubles.length = 0;
@@ -516,9 +620,11 @@ export function newServer(number: number, setting: Setting): Server {
     },
     retire: () => {
       isRetired = true;
-      end({
-        ...{ do: "kill", at: 0, server: number, when: "now", down: 0, vanishes: false },
-        gently: true,
+      whenAwake(stage, process, "news", () => {
+        end({
+          ...{ do: "kill", at: 0, server: number, when: "now", down: 0, vanishes: false },
+          gently: true,
+        });
       });
     },
     address: (canvas) => {

@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, encodeEdit, RunEnd } from "@sanguine.build/proto/v1";
 
 import type { Setup } from "../src/shape.ts";
@@ -71,6 +72,7 @@ const week20: Pick<Edit, "changes"> = {
 function recordOf(person: string, work: Pick<Edit, "changes" | "request">) {
   const edit = encodeEdit({
     ...{ clientId: "closed", number: 1, digest: new Uint8Array(32).fill(1), run: 0, countsIn: "" },
+    ...largestName,
     ...work,
   });
 

@@ -246,7 +246,7 @@ priv fn create_at(head: u64) -> Decided {
     let kind: schema.v1.ChangeKind = .Create(schema.v1.Create { object_id: "card", type: "card", fields: [], place: schema.v1.Place { parent_id: "", order: [128] }, point: schema.v1.Point { x: 0, y: 0 } })
     let changes: Vec<schema.v1.Change> = [schema.v1.Change { kind: move kind, seen_up_to: 0 }]
     let digest: [u8; 32] = [0; 32]
-    let edit = schema.v1.Edit { client_id: "A", number: 1, digest: digest[0..32].to_vec(), changes: move changes, run: 0, request: .None, counts_in: "" }
+    let edit = schema.v1.Edit { client_id: "A", number: 1, digest: digest[0..32].to_vec(), changes: move changes, run: 0, request: .None, counts_in: "", made_in: "h", made_at: 0, random: digest[0..16].to_vec() }
     let asked = schema.v1.Proposal { sender: schema.v1.Sender { id: "ann", agent: .None }, oldest_open_edit: 1, edit: move edit }
     decide(base, mut top, asked, .None)
 }

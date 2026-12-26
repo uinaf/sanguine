@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, ReconnectReason, type RunRequestKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -39,6 +40,7 @@ const openEdit = (number: number, kind?: RunRequestKind): OpenEdit => ({
       number,
       run: 0,
       countsIn: "",
+      ...largestName,
       seenIn: "",
       digest: new Uint8Array(32).fill(number),
     },

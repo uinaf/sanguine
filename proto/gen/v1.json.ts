@@ -216,7 +216,7 @@ export interface EditJson {
   readonly clientId: string;
   /** Each client counts from 1. */
   readonly number: number;
-  /** SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it once, stores it with the edit and sends the same 32 bytes on every resend. The server never computes it again. It only compares. */
+  /** SHA-256 of the bytes that the encoder writes for EditContent. The client computes it once and stores it with the edit. The server computes it again, and closes the connection when it differs. */
   readonly digest: string;
   readonly changes: readonly ChangeJson[];
   /** The run in which the sender acts. 0 for a person, and for a start. */
@@ -225,13 +225,21 @@ export interface EditJson {
   readonly request?: RunRequestJson;
   /** The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. */
   readonly countsIn: string;
+  /** The history in which the edit was made, and the last position that the page had then, 0 on an empty canvas. The position and the random bytes together name the edit for ever (E2). */
+  readonly madeIn: string;
+  readonly madeAt: number;
+  readonly random: string;
   readonly unknown?: string;
 }
 
-/** What the client hashes for the digest of an edit. It is never sent. */
+/** What the digest of an edit covers: everything but the client id and the number, because these can change when the same edit is sent again. It is never sent. */
 export interface EditContentJson {
   readonly changes: readonly ChangeJson[];
-  /** 2 to 4 are for the history id, the position and the random bytes of the edit. The run in which the sender acts. 0 for a person, and for a start. */
+  /** The history in which the edit was made, and the last position that the page had then, 0 on an empty canvas. The position and the random bytes together name the edit for ever (E2). */
+  readonly madeIn: string;
+  readonly madeAt: number;
+  readonly random: string;
+  /** The run in which the sender acts. 0 for a person, and for a start. */
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
@@ -496,13 +504,19 @@ export interface SavedJson {
   readonly unknown?: string;
 }
 
-/** The number is below the client's floor, so its first answer is gone. */
+/** The number is below the client's floor, so its first answer is gone. The server has looked into the log: up to this position it does not have the edit. The core does not look, and says 0. */
 export interface ForgottenJson {
+  readonly upTo: number;
+  readonly unknown?: string;
+}
+
+/** The edit can be in a part of the log that is deleted, or from a history that the server does not know. */
+export interface CannotTellJson {
   readonly unknown?: string;
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 23 moved, 24 parentDeleted, 25 parentMissing, 26 wouldLoop, 27 tooDeep, 28 hasChildren. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 19 otherContent, 20 placeAboveHead, 23 moved, 24 parentDeleted, 25 parentMissing, 26 wouldLoop, 27 tooDeep, 28 hasChildren. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -518,12 +532,45 @@ export type AnswerOutcomeJson =
   | { readonly case: "refused"; readonly value: RefusedJson }
   | { readonly case: "forgotten"; readonly value: ForgottenJson }
   | { readonly case: "undone"; readonly value: UndoneJson }
+  | { readonly case: "cannotTell"; readonly value: CannotTellJson }
   | { readonly case: "unknown" };
 
 export interface AnswerJson {
   readonly clientId: string;
   readonly editNumber: number;
   readonly outcome: AnswerOutcomeJson;
+  readonly unknown?: string;
+}
+
+/** Asks if an edit was saved, and does not send it (E12). It takes a place as an edit does (W4). */
+export interface QuestionJson {
+  /** The number that the edit has now. The answer has it again, so that a late one counts no more. */
+  readonly editNumber: number;
+  readonly digest: string;
+  /** As in Edit. */
+  readonly madeIn: string;
+  readonly madeAt: number;
+  readonly random: string;
+  readonly unknown?: string;
+}
+
+export interface NotInLogJson {
+  readonly upTo: number;
+  readonly unknown?: string;
+}
+
+export type FoundOutcomeJson =
+  | { readonly case: "saved"; readonly value: SavedJson }
+  | { readonly case: "notInLog"; readonly value: NotInLogJson }
+  | { readonly case: "cannotTell"; readonly value: CannotTellJson }
+  /** Only for OTHER_CONTENT. */
+  | { readonly case: "refused"; readonly value: RefusedJson }
+  | { readonly case: "unknown" };
+
+export interface FoundJson {
+  readonly editNumber: number;
+  readonly random: string;
+  readonly outcome: FoundOutcomeJson;
   readonly unknown?: string;
 }
 
@@ -536,6 +583,8 @@ export interface HelloJson {
   readonly historyId: string;
   /** Last entry that the client has. */
   readonly position: number;
+  /** Random bytes that a page makes when it opens and never stores. By them the server tells a page that connects again from another page with the same client id (E7). It has 16 bytes. A page with protocol 4 or older sends none, and the server must still read its message to tell it that it is too old. */
+  readonly page: string;
   readonly unknown?: string;
 }
 
@@ -578,6 +627,7 @@ export type ClientMessageKindJson =
   | { readonly case: "ping"; readonly value: PingJson }
   | { readonly case: "mark"; readonly value: MarkJson }
   | { readonly case: "hold"; readonly value: HoldJson }
+  | { readonly case: "question"; readonly value: QuestionJson }
   | { readonly case: "unknown" };
 
 export interface ClientMessageJson {
@@ -685,6 +735,7 @@ export type ServerMessageKindJson =
   | { readonly case: "mark"; readonly value: MarkJson }
   | { readonly case: "holdGranted"; readonly value: HoldGrantedJson }
   | { readonly case: "refusedHeld"; readonly value: RefusedHeldJson }
+  | { readonly case: "found"; readonly value: FoundJson }
   | { readonly case: "unknown" };
 
 export interface ServerMessageJson {
@@ -1072,7 +1123,7 @@ const readRunRequest = (r: JsonReader, json: Json): v1.RunRequest => {
 const readEdit = (r: JsonReader, json: Json): v1.Edit => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "changes", "run", "request", "countsIn", "unknown");
+  r.only(from, "clientId", "number", "digest", "changes", "run", "request", "countsIn", "madeIn", "madeAt", "random", "unknown");
 
   return r.fits({
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
@@ -1082,6 +1133,9 @@ const readEdit = (r: JsonReader, json: Json): v1.Edit => {
     run: r.inside(from, "run", (r, json) => r.whole(json, 0, 9007199254740991)),
     request: r.maybe(from, "request", readRunRequest),
     countsIn: r.inside(from, "countsIn", (r, json) => r.text(json, 0, 64)),
+    madeIn: r.inside(from, "madeIn", (r, json) => r.text(json, 1, 64)),
+    madeAt: r.inside(from, "madeAt", (r, json) => r.whole(json, 0, 281474976710655)),
+    random: r.inside(from, "random", (r, json) => r.bytes(json, 16, 16)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeEdit);
 };
@@ -1089,10 +1143,13 @@ const readEdit = (r: JsonReader, json: Json): v1.Edit => {
 const readEditContent = (r: JsonReader, json: Json): v1.EditContent => {
   const from = r.fields(json);
 
-  r.only(from, "changes", "run", "request", "countsIn", "unknown");
+  r.only(from, "changes", "madeIn", "madeAt", "random", "run", "request", "countsIn", "unknown");
 
   return r.fits({
     changes: r.inside(from, "changes", (r, json) => r.list(json, 4076, readChange)),
+    madeIn: r.inside(from, "madeIn", (r, json) => r.text(json, 1, 64)),
+    madeAt: r.inside(from, "madeAt", (r, json) => r.whole(json, 0, 281474976710655)),
+    random: r.inside(from, "random", (r, json) => r.bytes(json, 16, 16)),
     run: r.inside(from, "run", (r, json) => r.whole(json, 0, 9007199254740991)),
     request: r.maybe(from, "request", readRunRequest),
     countsIn: r.inside(from, "countsIn", (r, json) => r.text(json, 0, 64)),
@@ -1511,6 +1568,17 @@ const readSaved = (r: JsonReader, json: Json): v1.Saved => {
 const readForgotten = (r: JsonReader, json: Json): v1.Forgotten => {
   const from = r.fields(json);
 
+  r.only(from, "upTo", "unknown");
+
+  return {
+    upTo: r.inside(from, "upTo", (r, json) => r.whole(json, 0, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readCannotTell = (r: JsonReader, json: Json): v1.CannotTell => {
+  const from = r.fields(json);
+
   r.only(from, "unknown");
 
   return {
@@ -1560,6 +1628,10 @@ const readAnswerOutcome = (r: JsonReader, json: Json): v1.AnswerOutcome => {
       r.only(from, "case", "value");
 
       return { case: "undone", value: r.inside(from, "value", readUndone) };
+    case "cannotTell":
+      r.only(from, "case", "value");
+
+      return { case: "cannotTell", value: r.inside(from, "value", readCannotTell) };
     case "unknown":
       r.only(from, "case");
 
@@ -1582,16 +1654,85 @@ const readAnswer = (r: JsonReader, json: Json): v1.Answer => {
   };
 };
 
+const readQuestion = (r: JsonReader, json: Json): v1.Question => {
+  const from = r.fields(json);
+
+  r.only(from, "editNumber", "digest", "madeIn", "madeAt", "random", "unknown");
+
+  return {
+    editNumber: r.inside(from, "editNumber", (r, json) => r.whole(json, 1, 9007199254740991)),
+    digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
+    madeIn: r.inside(from, "madeIn", (r, json) => r.text(json, 1, 64)),
+    madeAt: r.inside(from, "madeAt", (r, json) => r.whole(json, 0, 281474976710655)),
+    random: r.inside(from, "random", (r, json) => r.bytes(json, 16, 16)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readNotInLog = (r: JsonReader, json: Json): v1.NotInLog => {
+  const from = r.fields(json);
+
+  r.only(from, "upTo", "unknown");
+
+  return {
+    upTo: r.inside(from, "upTo", (r, json) => r.whole(json, 0, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readFoundOutcome = (r: JsonReader, json: Json): v1.FoundOutcome => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "saved":
+      r.only(from, "case", "value");
+
+      return { case: "saved", value: r.inside(from, "value", readSaved) };
+    case "notInLog":
+      r.only(from, "case", "value");
+
+      return { case: "notInLog", value: r.inside(from, "value", readNotInLog) };
+    case "cannotTell":
+      r.only(from, "case", "value");
+
+      return { case: "cannotTell", value: r.inside(from, "value", readCannotTell) };
+    case "refused":
+      r.only(from, "case", "value");
+
+      return { case: "refused", value: r.inside(from, "value", readRefused) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readFound = (r: JsonReader, json: Json): v1.Found => {
+  const from = r.fields(json);
+
+  r.only(from, "editNumber", "random", "outcome", "unknown");
+
+  return {
+    editNumber: r.inside(from, "editNumber", (r, json) => r.whole(json, 1, 9007199254740991)),
+    random: r.inside(from, "random", (r, json) => r.bytes(json, 16, 16)),
+    outcome: r.inside(from, "outcome", readFoundOutcome),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
 const readHello = (r: JsonReader, json: Json): v1.Hello => {
   const from = r.fields(json);
 
-  r.only(from, "protocol", "clientId", "historyId", "position", "unknown");
+  r.only(from, "protocol", "clientId", "historyId", "position", "page", "unknown");
 
   return {
     protocol: r.inside(from, "protocol", (r, json) => r.whole(json, 1, 4294967295)),
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 0, 64)),
     historyId: r.inside(from, "historyId", (r, json) => r.text(json, 0, 64)),
     position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
+    page: r.inside(from, "page", (r, json) => r.bytes(json, 0, 16)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1671,6 +1812,10 @@ const readClientMessageKind = (r: JsonReader, json: Json): v1.ClientMessageKind 
       r.only(from, "case", "value");
 
       return { case: "hold", value: r.inside(from, "value", readHold) };
+    case "question":
+      r.only(from, "case", "value");
+
+      return { case: "question", value: r.inside(from, "value", readQuestion) };
     case "unknown":
       r.only(from, "case");
 
@@ -1882,6 +2027,10 @@ const readServerMessageKind = (r: JsonReader, json: Json): v1.ServerMessageKind 
       r.only(from, "case", "value");
 
       return { case: "refusedHeld", value: r.inside(from, "value", readRefusedHeld) };
+    case "found":
+      r.only(from, "case", "value");
+
+      return { case: "found", value: r.inside(from, "value", readFound) };
     case "unknown":
       r.only(from, "case");
 
@@ -2103,11 +2252,17 @@ const writeEdit = (value: v1.Edit): EditJson => ({
   run: value.run,
   ...(value.request === undefined ? null : { request: writeRunRequest(value.request) }),
   countsIn: value.countsIn,
+  madeIn: value.madeIn,
+  madeAt: value.madeAt,
+  random: base64(value.random),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
 const writeEditContent = (value: v1.EditContent): EditContentJson => ({
   changes: value.changes.map(writeChange),
+  madeIn: value.madeIn,
+  madeAt: value.madeAt,
+  random: base64(value.random),
   run: value.run,
   ...(value.request === undefined ? null : { request: writeRunRequest(value.request) }),
   countsIn: value.countsIn,
@@ -2347,6 +2502,11 @@ const writeSaved = (value: v1.Saved): SavedJson => ({
 });
 
 const writeForgotten = (value: v1.Forgotten): ForgottenJson => ({
+  upTo: value.upTo,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeCannotTell = (value: v1.CannotTell): CannotTellJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2370,6 +2530,8 @@ const writeAnswerOutcome = (kind: v1.AnswerOutcome): AnswerOutcomeJson => {
       return { case: "forgotten", value: writeForgotten(kind.value) };
     case "undone":
       return { case: "undone", value: writeUndone(kind.value) };
+    case "cannotTell":
+      return { case: "cannotTell", value: writeCannotTell(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }
@@ -2382,11 +2544,48 @@ const writeAnswer = (value: v1.Answer): AnswerJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
+const writeQuestion = (value: v1.Question): QuestionJson => ({
+  editNumber: value.editNumber,
+  digest: base64(value.digest),
+  madeIn: value.madeIn,
+  madeAt: value.madeAt,
+  random: base64(value.random),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeNotInLog = (value: v1.NotInLog): NotInLogJson => ({
+  upTo: value.upTo,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeFoundOutcome = (kind: v1.FoundOutcome): FoundOutcomeJson => {
+  switch (kind.case) {
+    case "saved":
+      return { case: "saved", value: writeSaved(kind.value) };
+    case "notInLog":
+      return { case: "notInLog", value: writeNotInLog(kind.value) };
+    case "cannotTell":
+      return { case: "cannotTell", value: writeCannotTell(kind.value) };
+    case "refused":
+      return { case: "refused", value: writeRefused(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeFound = (value: v1.Found): FoundJson => ({
+  editNumber: value.editNumber,
+  random: base64(value.random),
+  outcome: writeFoundOutcome(value.outcome),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
 const writeHello = (value: v1.Hello): HelloJson => ({
   protocol: value.protocol,
   clientId: value.clientId,
   historyId: value.historyId,
   position: value.position,
+  page: base64(value.page),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2427,6 +2626,8 @@ const writeClientMessageKind = (kind: v1.ClientMessageKind): ClientMessageKindJs
       return { case: "mark", value: writeMark(kind.value) };
     case "hold":
       return { case: "hold", value: writeHold(kind.value) };
+    case "question":
+      return { case: "question", value: writeQuestion(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }
@@ -2534,6 +2735,8 @@ const writeServerMessageKind = (kind: v1.ServerMessageKind): ServerMessageKindJs
       return { case: "holdGranted", value: writeHoldGranted(kind.value) };
     case "refusedHeld":
       return { case: "refusedHeld", value: writeRefusedHeld(kind.value) };
+    case "found":
+      return { case: "found", value: writeFound(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }

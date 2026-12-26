@@ -29,7 +29,9 @@ const createWith = (fields: number): Uint8Array =>
   );
 
 const proposalOf = (changes: Uint8Array, sender = text(1, "ann")): Uint8Array => {
-  const edit = join(text(1, "A"), Uint8Array.from([16, 1]), part(3, new Uint8Array(32)), changes);
+  const name = join(text(8, "history"), part(10, new Uint8Array(16)));
+  const digest = part(3, new Uint8Array(32));
+  const edit = join(text(1, "A"), Uint8Array.from([16, 1]), digest, changes, name);
 
   return part(1, join(part(1, sender), Uint8Array.from([16, 1]), part(3, edit)));
 };

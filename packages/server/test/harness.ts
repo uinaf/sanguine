@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -264,12 +264,14 @@ export async function newAgentTabs() {
   };
 
   const rooms = openRooms({
+    grantsHolds: true,
     claims: keepWithTimer({
       ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
       ...{ address: "the test", mayLiveAt: () => false },
     }),
     ...{ journal, clients, clock, newId: randomUUID, nextTurn },
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
+    digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
     openCore: () => openCore(module),
     report: ({ error }) => {
       throw error;

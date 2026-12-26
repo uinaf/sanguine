@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 
@@ -307,7 +308,14 @@ const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
   edits: [
     {
       edit: {
-        ...{ clientId, number: 1, run: 0, countsIn: "", digest: new Uint8Array(32) },
+        ...{
+          clientId,
+          number: 1,
+          run: 0,
+          countsIn: "",
+          ...largestName,
+          digest: new Uint8Array(32),
+        },
         changes: [set("one", "week", 2)],
       },
       state,

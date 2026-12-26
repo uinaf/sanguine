@@ -1,4 +1,4 @@
-import { backlog } from "./budget.ts";
+import { leastSharedBytes, type Memory, usualMemory } from "./budget.ts";
 
 /** Counts what a room keeps without an answer. A client that has little never waits for the others. */
 export type Shares = {
@@ -6,7 +6,28 @@ export type Shares = {
   readonly take: (client: string, bytes: number) => (() => void) | undefined;
 };
 
-export function newShares(): Shares {
+const isWithin = (value: number, least: number, most: number): boolean =>
+  Number.isInteger(value) && value >= least && value <= most;
+
+/** Refuses numbers with which an edit would never fit. */
+export function memoryOf(chosen: Partial<Memory> = {}): Memory {
+  const memory = { ...usualMemory, ...chosen };
+
+  if (!(
+    isWithin(memory.connections, 1, usualMemory.connections) &&
+    isWithin(memory.placeBytes, 0, usualMemory.placeBytes) &&
+    isWithin(memory.sharedBytes, leastSharedBytes, usualMemory.sharedBytes) &&
+    isWithin(memory.keptPieceBytes, 0, usualMemory.keptPieceBytes)
+  )) {
+    throw new RangeError(
+      `a host can only lower what a room holds, to one connection and ${leastSharedBytes} shared bytes at least: ${JSON.stringify(memory)}`,
+    );
+  }
+
+  return memory;
+}
+
+export function newShares({ connections, placeBytes, sharedBytes }: Memory): Shares {
   const places = new Map<string, number>();
   let shared = 0;
   let own = 0;
@@ -25,15 +46,15 @@ export function newShares(): Shares {
 
   return {
     take: (client, bytes) => {
-      const fitsItsPlace = (places.get(client) ?? 0) + bytes <= backlog.placeBytes;
+      const fitsItsPlace = (places.get(client) ?? 0) + bytes <= placeBytes;
 
-      if (fitsItsPlace && own + bytes <= backlog.places * backlog.placeBytes) {
+      if (fitsItsPlace && own + bytes <= connections * placeBytes) {
         count(client, bytes);
 
         return () => count(client, -bytes);
       }
 
-      if (shared + bytes > backlog.sharedBytes) {
+      if (shared + bytes > sharedBytes) {
         return undefined;
       }
 

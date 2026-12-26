@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import {
   decodeEditContent,
   encodeEditContent,
@@ -131,7 +132,7 @@ describe("a node that is written and read again", () => {
       Task.remove(task),
     );
 
-    const encoded = encodeEditContent({ run: 0, countsIn: "", changes });
+    const encoded = encodeEditContent({ run: 0, countsIn: "", ...largestName, changes });
 
     expect(encoded.ok && decodeEditContent(encoded.bytes)).toMatchObject({
       ok: true,

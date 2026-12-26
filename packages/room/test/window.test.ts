@@ -15,7 +15,7 @@ import {
   dragBytes,
   dragsMs,
   leastMessageBytes,
-  maxConnections,
+  usualMemory,
   openEdits,
   pieceBytes,
   silenceMs,
@@ -82,7 +82,10 @@ function opens(here: World): Tab {
   const tab = newTab(here);
 
   tab.isDeaf(true);
-  tab.say({ case: "hello", value: { protocol: 6, clientId: "", historyId: "", position: 0 } });
+  tab.say({
+    case: "hello",
+    value: { protocol: 6, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
+  });
 
   return tab;
 }
@@ -416,13 +419,16 @@ test("16 pages have the larger window at once, and the others open more slowly",
 test("the 513th person hears that the canvas is full, and one of the others can come back", async () => {
   const here = openWorld();
 
-  for (let index = 0; index < maxConnections; index += 1) {
+  for (let index = 0; index < usualMemory.connections; index += 1) {
     await joined(here, `P${index}`);
   }
 
   const more = newTab(here);
 
-  more.say({ case: "hello", value: { protocol: 6, clientId: "", historyId: "", position: 0 } });
+  more.say({
+    case: "hello",
+    value: { protocol: 6, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
+  });
   await becomes(more.connection, "closed");
   expect(more.reason()).toBe(ReconnectReason.full);
   await joined(here, "P7");
@@ -431,7 +437,7 @@ test("the 513th person hears that the canvas is full, and one of the others can 
 test("no more than 512 connections wait for their hello, and none for more than 10 seconds", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
-  const silent = Array.from({ length: maxConnections }, () => newTab(here));
+  const silent = Array.from({ length: usualMemory.connections }, () => newTab(here));
 
   await settle();
 

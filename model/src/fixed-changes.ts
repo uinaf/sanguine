@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { idLimit, lastNumber, maxCount } from "./messages.ts";
 import type { Change, Proposal } from "./messages.ts";
 import type { Question } from "./host.ts";
@@ -20,6 +21,7 @@ const edit = (
     changes,
     run: 0,
     countsIn: "",
+    ...largestName,
   },
 });
 

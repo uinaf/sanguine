@@ -512,9 +512,11 @@ export function newTab(number: number, room: Room): Tab {
 
           return structuredClone(profile.records().get(opened.name));
         }),
-        clock: clockOf(stage, me),
+        clock: { ...clockOf(stage, me), now: stage.now },
         digest: async (content) => digest(content),
         random: () => stage.luck(`${name} waits`),
+        newName: () =>
+          digest(new TextEncoder().encode(`${name} ${stage.luck(`${name} names`)}`)).slice(0, 16),
       },
       (news) => {
         if (me.isAlive) {

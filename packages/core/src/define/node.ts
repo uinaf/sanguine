@@ -1,3 +1,4 @@
+import { largestName } from "../name.ts";
 import { encodeEditContent } from "@sanguine.build/proto/v1";
 
 import type { At, Change, MoveTo } from "./change.ts";
@@ -119,6 +120,7 @@ const canBeSaved = (type: string, fields: ReadonlyArray<string>): boolean =>
   encodeEditContent({
     run: 0,
     countsIn: "",
+    ...largestName,
     changes: [
       {
         seenUpTo: 0,

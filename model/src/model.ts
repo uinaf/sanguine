@@ -409,7 +409,7 @@ export const decideEdit = (
   const known = clientOf(before, clientId);
 
   if (number < known.floor) {
-    return { copy: before, answer: answer({ case: "forgotten", value: {} }) };
+    return { copy: before, answer: answer({ case: "forgotten", value: { upTo: 0 } }) };
   }
 
   const first = known.settled.get(number);

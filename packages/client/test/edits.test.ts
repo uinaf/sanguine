@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
@@ -331,7 +332,14 @@ const endedEdits = (count: number, texts = 1, text = "x", clientId = "A"): Kept 
   ...{ person: "ann", clientId, historyId: "history", nextNumber: count + 1, edits: [] },
   unseen: Array.from({ length: count }, (_, index) => ({
     edit: {
-      ...{ clientId, number: index + 1, run: 0, countsIn: "", digest: new Uint8Array(32) },
+      ...{
+        clientId,
+        number: index + 1,
+        run: 0,
+        countsIn: "",
+        ...largestName,
+        digest: new Uint8Array(32),
+      },
       changes: Array.from({ length: texts }, (_each, at) => set("one", `text${at}`, text)),
     },
     how: { state: "unknown" },
@@ -474,7 +482,14 @@ test("what a closed tab never sent waits for the person", async () => {
     edits: [
       {
         edit: {
-          ...{ clientId: "O", number: 1, digest: new Uint8Array(32), run: 0, countsIn: "" },
+          ...{
+            clientId: "O",
+            number: 1,
+            digest: new Uint8Array(32),
+            run: 0,
+            countsIn: "",
+            ...largestName,
+          },
           changes: [set("one", "week", 7)],
         },
         state: "open",

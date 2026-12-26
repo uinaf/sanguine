@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import type { Kept } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
 import { openPage, type Page } from "@sanguine.build/client/page";
@@ -70,7 +71,14 @@ const createLargeCard = (): Change => {
 };
 
 const newEdit = (number: number): Edit => ({
-  ...{ clientId: "A", number, changes: [createCard()], run: 0, countsIn: "history" },
+  ...{
+    clientId: "A",
+    number,
+    changes: [createCard()],
+    run: 0,
+    countsIn: "history",
+    ...largestName,
+  },
   digest: new Uint8Array(32),
 });
 
