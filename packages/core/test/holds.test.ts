@@ -1,4 +1,4 @@
-import type { Entry } from "@sanguine.build/proto/v1";
+import { type Entry, KeptReason } from "@sanguine.build/proto/v1";
 import { is, string } from "valibot";
 import { expect, test } from "vite-plus/test";
 
@@ -179,11 +179,14 @@ test("an edit in a run that is over hears that first, also about a held object",
   expect(says(["card"], bot("B2/b", 3, week(11)))).toBe("B2 refused runEnded");
 });
 
-test("what an undo leaves in a held object does not count in its size", async () => {
+test.each([
+  ["held", ["card"], "held"],
+  ["free, but full", [], "objectFull"],
+] as const)("what an undo leaves in an object that is %s has a reason", async (_, held, reason) => {
   const large = "a".repeat(65_536);
   const longs = Object.fromEntries(["a", "b", "c"].map((name) => [name, large]));
 
-  const { says } = await newLog(
+  const { log, says } = await newLog(
     entry("S1/s", "ann", [created("card", { ...longs, d: "d".repeat(60_000) })]),
     started("B1/a", "bot 2/ann"),
   );
@@ -192,6 +195,11 @@ test("what an undo leaves in a held object does not count in its size", async ()
   expect(says([], edit("S2/b", "ann", [set("card", "e", "e".repeat(60_000))]))).toBe(
     "S2 saved at 4",
   );
-  expect(says([], asks("D1/a", "ben", undoRun(2)))).toBe("D1 refused objectTooLarge");
-  expect(says(["card"], asks("D2/b", "ben", undoRun(2)))).toBe("D2 saved at 5");
+  expect(says(held, asks("D1/a", "ben", undoRun(2)))).toBe("D1 saved at 5");
+  expect(log.at(-1)).toEqual(
+    undone("D1/a", "ben", 2, (place) => ({
+      ...line("card", {})(place),
+      keptFields: [{ field: "d", reason: KeptReason[reason], writer: place("bot 2/ann") }],
+    })),
+  );
 });

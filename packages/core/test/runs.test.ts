@@ -1,4 +1,4 @@
-import { type Entry, KeptReason, maxSize } from "@sanguine.build/proto/v1";
+import { type Entry, KeptReason, maxItems, maxSize } from "@sanguine.build/proto/v1";
 import { is, string } from "valibot";
 import { expect, test } from "vite-plus/test";
 
@@ -263,14 +263,13 @@ test.each<[what: string, changes: ReadonlyArray<NamedChange>]>([
     "wrote a field and deleted its object",
     [fieldSet("card", "x", 2, 1, "ann"), deleted(cardWith(2, "bot 2/ann"))],
   ],
-])("nobody undoes a run that %s", async (_, made) => {
-  const { core, save } = await newLog(...begun, entry("A2/b", "bot 2/ann", made));
-  const before = objectsOf(core);
+])("an undo leaves nothing of a run that %s", async (_, made) => {
+  const { core, log, save } = await newLog(...begun, entry("A2/b", "bot 2/ann", made));
 
-  expect(answerOf(save(asks("B1/a", "ann", undoRun(2))))).toBe("B1 refused fieldsOnly");
-  expect(objectsOf(core)).toEqual(before);
-  expect(save(asks("B2/b", "ann", endRun(2))), "it was still open").toBeTypeOf("object");
-  expect(answerOf(save(asks("B3/c", "ann", undoRun(2))))).toBe("B3 refused fieldsOnly");
+  expect(save(asks("B1/a", "ann", undoRun(2)))).toBeTypeOf("object");
+  expect(objectsOf(core).map(({ id }) => id)).toEqual(["card"]);
+  expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
+  expect(objectsOf((await newLog(...log)).core)).toEqual(objectsOf(core));
 });
 
 const all = (to: number) => ["c", "b", "a"].map((name) => set("card", name, to));
@@ -585,10 +584,6 @@ test.each<[what: string, entry: Entry]>([
     cardAs(line("card", { v, x: [1, "ann"], y, z })),
   ],
   [
-    "the run as the earlier writer",
-    cardAs(line("card", { v: [1, "bot 2/ann"], y, z }, { x: "ben" })),
-  ],
-  [
     "a field that went back and was kept",
     cardAs(line("card", { v, y, z }, { x: "ben", y: "ann" })),
   ],
@@ -629,8 +624,8 @@ test("an entry says whom an undo names, in the order of its lines", async () => 
 const long = "t".repeat(65_536);
 const free = maxSize.canvasObject - 512 - 8 - 5 * 257 - 3 * long.length;
 
-test("an undo that makes an object too large is refused, and the smallest that fits is saved", async () => {
-  const { core, save } = await newLog(
+test("a field without room stays, and the largest one that fits goes back", async () => {
+  const { core, log, save } = await newLog(
     entry("S1/s", "ann", [created("card", { a: long, b: long, c: long, d: "", e: "" })]),
     started("A1/a", "bot 2/ann"),
   );
@@ -638,57 +633,68 @@ test("an undo that makes an object too large is refused, and the smallest that f
   save(edit("A2/b", "bot 2/ann", [set("card", "a", "")]));
   save(edit("B1/a", "ben", [set("card", "e", "t".repeat(free + 1))]));
 
-  const before = objectsOf(core);
+  expect(save(asks("C1/a", "cid", undoRun(2)))).toEqual(
+    undone("C1/a", "cid", 2, (place) => ({
+      ...line("card", {})(place),
+      keptFields: [{ field: "a", reason: KeptReason.objectFull, writer: place("bot 2/ann") }],
+    })),
+  );
+  expect(cardOf(core)["a"]).toBe(" by bot 2/ann");
+  log.splice(4, 1);
 
-  expect(answerOf(save(asks("C1/a", "cid", undoRun(2))))).toBe("C1 refused objectTooLarge");
-  expect(objectsOf(core)).toEqual(before);
-  save(edit("B2/b", "ben", [set("card", "e", "t".repeat(free))]));
-  expect(save(asks("C2/b", "cid", undoRun(2)))).toBeTypeOf("object");
+  const other = await newLog(...log);
+
+  other.save(edit("B2/b", "ben", [set("card", "e", "t".repeat(free))]));
+  expect(other.save(asks("C1/a", "cid", undoRun(2)))).toEqual(
+    undone("C1/a", "cid", 2, line("card", { a: [long, "ann"] })),
+  );
 });
 
 const names = (count: number) =>
-  Array.from({ length: count }, (_, at) => `c${String(at).padStart(4, "0")}`);
+  Array.from({ length: count }, (_, at) => `c${String(at).padStart(5, "0")}`);
 
-const most = Math.floor((maxSize.entry - 1024) / (256 + 5 + 256 + 1));
+const most = Math.floor((maxItems.entry - 3) / 2);
 
-test.each([most, most + 1])("an undo of %d objects", async (count) => {
+const inParts = <T>(all: ReadonlyArray<T>, size: number): Array<ReadonlyArray<T>> =>
+  Array.from({ length: Math.ceil(all.length / size) }, (_, at) =>
+    all.slice(at * size, (at + 1) * size),
+  );
+
+test.each([
+  [most, "saved"],
+  [most + 1, "A7 refused runFull"],
+])("a run writes to %d objects: %s", { timeout: 60_000 }, async (count, last) => {
   const ids = names(count);
   const { core, log, save } = await newLog();
-  const parts = [ids.slice(0, 1000), ids.slice(1000, 2000), ids.slice(2000)];
 
-  for (const [at, part] of parts.entries()) {
-    save(
-      edit(
-        `S${at + 1}/s`,
-        "ann",
-        part.map((id) => create(id, { x: false })),
-      ),
-    );
-  }
+  const answersTo = (parts: ReadonlyArray<Proposal>) => parts.map((part) => answerOf(save(part)));
 
+  const creates = inParts(ids, 1000).map((part, at) =>
+    edit(
+      `S${at + 1}/s`,
+      "ann",
+      part.map((id) => create(id, { x: false })),
+    ),
+  );
+
+  const writes = inParts(ids, 1800).map((part, at) =>
+    edit(
+      `A${at + 2}/a`,
+      "bot 12/ann",
+      part.map((id) => set(id, "x", true)),
+    ),
+  );
+
+  expect(new Set(answersTo(creates))).toEqual(new Set(["saved"]));
   save(asks("A1/a", "bot for ann", startRun()));
-
-  for (const [at, part] of parts.entries()) {
-    save(
-      edit(
-        `A${at + 2}/a`,
-        "bot 4/ann",
-        part.map((id) => set(id, "x", true)),
-      ),
-    );
-  }
-
-  const before = objectsOf(core);
-  const answer = save(asks("B1/a", "ann", undoRun(4)));
-
-  if (count === most) {
-    expect(answer).toEqual(
-      undone("B1/a", "ann", 4, ...ids.map((id) => line(id, { x: [false, "ann"] }))),
-    );
-    expect(objectsOf((await newLog(...log)).core)).toEqual(objectsOf(core));
-  } else {
-    expect(answer).toBe("B1 refused editTooLarge");
-    expect(objectsOf(core)).toEqual(before);
-    expect(save(edit("A5/e", "bot 4/ann", [set("c0000", "x", null)]))).toBeTypeOf("object");
-  }
+  expect(answersTo(writes)).toEqual(["saved", "saved", "saved", "saved", "saved", last]);
+  expect(save(asks("B1/a", "ann", undoRun(12)))).toEqual(
+    undone(
+      "B1/a",
+      "ann",
+      12,
+      ...ids.slice(0, last === "saved" ? count : 9000).map((id) => line(id, { x: [false, "ann"] })),
+    ),
+  );
+  expect(objectsOf((await newLog(...log)).core)).toEqual(objectsOf(core));
 });

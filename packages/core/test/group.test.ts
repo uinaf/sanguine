@@ -142,7 +142,7 @@ test.for([
   expect(taken(core, decide(...all))).toEqual([numbers(31), 31]);
 });
 
-test("an undo of a run that nobody can undo counts nothing", async () => {
+test("an undo of a run that is not there counts nothing", async () => {
   const core = await holding(numbers(33).map(() => largest - 1000));
   const bot = "bot 34/ann";
 
@@ -161,7 +161,7 @@ test("an undo of a run that nobody can undo counts nothing", async () => {
   expect(
     taken(
       core,
-      decide(edit("P3/p", bot, [create("more")]), asks("C1/c", "ben", undoRun(34)), note),
+      decide(edit("P3/p", bot, [create("more")]), asks("C1/c", "ben", undoRun(33)), note),
     ),
   ).toEqual([[3, 1, 18], 2]);
 });

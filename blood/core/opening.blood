@@ -13,8 +13,6 @@ pub struct Opening {
     /// The last object of the last run. More about it can follow in the next part.
     priv open: Option<Open>
     priv last_object: Option<str>
-    /// Whether an earlier key or point of this run cannot stand where it does. The end of the run says so.
-    priv is_wrong: bool
 }
 
 /// The earlier values of an object so far, and the number of the last kind.
@@ -28,7 +26,7 @@ const CLIENTS: u32 = 2
 const RUNS: u32 = 3
 
 pub fn Opening.new(position: u64, forgotten: u64) -> Opening {
-    Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, forgotten, size: core.past.Weight { bytes: 0, items: 0 }, open: .None, last_object: .None, is_wrong: false }
+    Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, forgotten, size: core.past.Weight { bytes: 0, items: 0 }, open: .None, last_object: .None }
 }
 
 /// The parents can come after their children, so only here the core can look for a tree.
@@ -124,11 +122,9 @@ priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.
 /// The earlier values of one object are whole. They go into the last run.
 priv fn Opening.end_object(mut o: Opening) fails { BadPart } {
     let .Some(open) = std.mem.replace(mut o.open, Option<Open>.None) else { return }
-    let Open { past, kind, has_ancestors, .. } = move open
+    let Open { past, has_ancestors, .. } = move open
     fits(past.gone is .None || has_ancestors)?
-    if !past.is_home && kind >= ORDER {
-        if (past.has_order() || past.has_point()) && !past.order_back() && !past.point_back() { o.is_wrong = true }
-    }
+    fits((!past.has_order() && !past.has_point()) || past.order_back() || past.point_back())?
     let last = o.state.runs.all.len() - 1
     o.state.runs.all[last].keep(past)
 }
@@ -138,7 +134,6 @@ priv fn Opening.run_number(o: Opening) -> u64 { o.state.runs.all[o.state.runs.al
 /// The last run is whole, so its size is known.
 priv fn Opening.end_run(mut o: Opening) fails { BadPart } {
     o.end_object()?
-    fits(!o.is_wrong)?
     let count = o.state.runs.all.len()
     if count == 0 { return }
     fits(o.state.runs.all[count - 1].size() == o.size && o.state.runs.all[count - 1].is_within())?
@@ -205,12 +200,12 @@ priv fn Opening.earlier(mut o: Opening, each: schema.v1.Earlier, authors: Vec<co
             fits(open.past.before.placer().run != number || open.past.before.pointer().run != number)?
         }
         .Order(key) => {
-            if open.past.is_home { o.is_wrong = true }
+            fits(!open.past.is_home)?
             open.past.before.put_place(core.document.Place { parent: "", order: key.order.clone() }, writer_of(authors, key.writer), 0)
             fits(!open.past.has_order() || open.past.before.placer().run != number)?
         }
         .Point(earlier) => {
-            if open.past.is_home { o.is_wrong = true }
+            fits(!open.past.is_home)?
             let point = match earlier.point {
                 .Some(known) => core.document.Point.from_schema(known)
                 .None => core.document.Point { x: 0, y: 0 }
