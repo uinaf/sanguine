@@ -54,7 +54,11 @@ async function openWeeks(...titles: ReadonlyArray<string>) {
 
 const claude = { agent: "Claude", task: "Move every task" };
 
-const runIn = ({ text }: Called): number => Number(/Your run is (\d+)\./u.exec(text)?.[1]);
+const runIn = ({ text }: Called): string => /Your run is ([\w-]+)\./u.exec(text)?.[1] ?? "none";
+
+const numberOf = (run: string): number => Number.parseInt(run, 10);
+
+const stopIn = ({ text }: Called): string => /"after_stop": "(\w+)"/u.exec(text)?.[1] ?? "none";
 
 const rowsIn = ({ text }: Called): Array<string> =>
   text.split("\n").filter((line) => line.startsWith('["n'));
@@ -130,17 +134,17 @@ test("a call that is sent again makes no second node", async () => {
   await sees(() => page.list(Task).length, 1);
 });
 
-test("after a Stop nothing is saved, and only the number of this Stop starts the agent again", async () => {
+test("after a Stop nothing is saved, and only the name of this Stop starts the agent again", async () => {
   const { page, call } = await openWeeks("Paint");
   const [run, sibling] = [runIn(await call("start", claude)), runIn(await call("start", claude))];
 
-  const move = (of: number, week: number) =>
+  const move = (of: string, week: number) =>
     call("edit", { run: of, changes: [{ update: "n1", set: { week } }] });
 
   await call("read", { run, ...all });
   await call("read", { run: sibling, ...all });
   expect((await move(run, 2)).status).toBe(200);
-  expect(await page.stop(run)).toEqual({ status: "saved" });
+  expect(await page.stop(numberOf(run))).toEqual({ status: "saved" });
 
   const late = await move(run, 3);
 
@@ -152,24 +156,24 @@ test("after a Stop nothing is saved, and only the number of this Stop starts the
   await call("read", { run: sibling, ...all });
   expect((await move(sibling, 4)).status).toBe(200);
 
-  const [stop] = page
-    .runs()
-    .flatMap(({ state }) => (state.case === "ended" ? [state.position] : []));
-
   const refusal = await call("start", claude);
 
   expect(refusal.status).toBe(409);
   expect(refusal.text).toContain("stopped_by_person");
-  expect(refusal.text).toContain(`"after_stop": ${stop}.`);
+  const stop = stopIn(refusal);
+
   expect((await call("start", { ...claude, after_stop: run })).status).toBe(409);
   expect((await call("start", { ...claude, agent: "Codex" })).status).toBe(200);
 
   const again = runIn(await call("start", { ...claude, after_stop: stop }));
 
-  expect(again).toBeGreaterThan(run);
+  expect(numberOf(again)).toBeGreaterThan(numberOf(run));
   expect((await call("start", claude)).status).toBe(200);
-  await page.stop(again);
-  await sees(() => page.runs().find(({ number }) => number === again)?.state.case, "ended");
+  await page.stop(numberOf(again));
+  await sees(
+    () => page.runs().find(({ number }) => number === numberOf(again))?.state.case,
+    "ended",
+  );
   expect((await call("start", { ...claude, after_stop: stop })).status).toBe(409);
 });
 
@@ -177,17 +181,24 @@ test("a Stop is still there after the server has started again", async () => {
   const { server, file, page, call } = await openWeeks("Paint");
   const run = runIn(await call("start", claude));
 
-  await page.stop(run);
+  await page.stop(numberOf(run));
   await sees(() => page.runs()[0]?.state.case, "ended");
   await page[Symbol.asyncDispose]();
   await server[Symbol.asyncDispose]();
 
   const again = callAt((await open({ canvases: [Weeks], file })).port);
   const refusal = await again("start", claude);
-  const stop = Number(/"after_stop": (\d+)/u.exec(refusal.text)?.[1]);
+  const stop = stopIn(refusal);
 
   expect(refusal.status).toBe(409);
-  expect((await again("start", { ...claude, after_stop: stop - 1 })).status).toBe(409);
+  expect(
+    (
+      await again("start", {
+        ...claude,
+        after_stop: `0${stop.slice(1)}` === stop ? `1${stop.slice(1)}` : `0${stop.slice(1)}`,
+      })
+    ).status,
+  ).toBe(409);
   expect((await again("start", claude)).status).toBe(409);
   expect((await again("start", { ...claude, after_stop: stop })).status).toBe(200);
 });
@@ -200,7 +211,7 @@ test("an undo of an open run counts as a Stop, and one of a finished run does no
 
     await call("read", { run, ...all });
     await call("edit", { run, changes: [{ update: "n1", set: { week: 2 } }] });
-    await sees(() => page.runs().find(({ number }) => number === run)?.canUndo, true);
+    await sees(() => page.runs().find(({ number }) => number === numberOf(run))?.canUndo, true);
 
     return run;
   };
@@ -208,12 +219,12 @@ test("an undo of an open run counts as a Stop, and one of a finished run does no
   const finished = await work();
 
   await call("finish", { run: finished });
-  await page.undo(finished);
+  await page.undo(numberOf(finished));
   await sees(() => page.runs()[0]?.state.case, "undone");
 
   const opened = await work();
 
-  await page.undo(opened);
+  await page.undo(numberOf(opened));
   expect((await call("read", { run: opened, ...all })).text).toContain("A person undid your work.");
   expect((await call("start", claude)).text).toContain("stopped_by_person");
 });
@@ -370,7 +381,7 @@ test("a wrong call says what is wrong, and saves nothing", async () => {
     ["edit", { run, changes: [{ update: "n1", set: { nope: 1 } }] }, 409, "task has no field nope"],
     ["edit", { run, changes: [{ create: "note", as: "a", set: {} }] }, 400, "It has: task."],
     ["edit", { run, changes: [] }, 400, "changes"],
-    ["edit", { run: 4000, changes: [{ remove: "n1" }] }, 409, "no_such_run"],
+    ["edit", { run: "4000-00000000", changes: [{ remove: "n1" }] }, 409, "no_such_run"],
     ["read", { run, type: "task", where: { nope: 1 } }, 400, "task has no field nope"],
     ["read", { run, type: "task", limit: 5 }, 400, "limit"],
     ["edit", { run, more: "a".repeat(1024 * 1024) }, 413, "at most"],
@@ -436,15 +447,15 @@ test("a run without a call ends as failed, and each call gives it more time", as
     return expect.fail(started.tag);
   }
 
-  const { number } = started.work;
+  const { name } = started.work;
 
   for (let calls = 0; calls < 4; calls += 1) {
     await sleep(quietMs / 2);
-    expect(runs.find(Weeks, "ann", number)).toBe(started.work);
+    expect(runs.find(Weeks, "ann", name)).toBe(started.work);
   }
 
   await expect.poll(() => started.work.over, { timeout: 5000 }).toBe("quiet");
-  expect(runs.find(Weeks, "ann", number)).toMatchObject({
+  expect(runs.find(Weeks, "ann", name)).toMatchObject({
     why: "quiet",
     tally: { saved: 0, unknown: 0 },
   });

@@ -6,12 +6,10 @@ import {
   boolean,
   type InferOutput,
   instance,
-  integer,
   is,
   maxBytes,
   maxLength,
   minLength,
-  minValue,
   null_,
   number,
   object,
@@ -45,17 +43,17 @@ const Value = union(
 );
 
 const Values = record(string(), Value);
-const Run = pipe(number(), integer(), minValue(1));
+const Name = pipe(string(), maxLength(40));
 const name = (most: number) => pipe(string(), minLength(1), maxBytes(most));
 
 export const inputs = {
   start: strictObject({
     agent: name(nameBytes),
     task: name(taskBytes),
-    after_stop: optional(Run),
+    after_stop: optional(Name),
   }),
   read: strictObject({
-    run: Run,
+    run: Name,
     type: string(),
     where: optional(Values, {}),
     nodes: optional(pipe(array(string()), maxLength(call.nodes))),
@@ -63,7 +61,7 @@ export const inputs = {
     place: optional(boolean(), false),
   }),
   edit: strictObject({
-    run: Run,
+    run: Name,
     changes: pipe(
       array(
         union([
@@ -76,7 +74,7 @@ export const inputs = {
       maxLength(call.changes),
     ),
   }),
-  finish: strictObject({ run: Run }),
+  finish: strictObject({ run: Name }),
 };
 
 type Input<Tool extends keyof typeof inputs> = InferOutput<(typeof inputs)[Tool]>;
@@ -104,7 +102,7 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
 
   switch (started.tag) {
     case "started": {
-      const { live, number: run } = started.work;
+      const { live, name: run } = started.work;
 
       return done(
         `Your run is ${run}. Give it with each call.`,
@@ -119,7 +117,7 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
       return refused(
         "Not started: stopped_by_person. A person stopped or undid your last work here.",
         "Now: Do not go on by yourself. Tell the person you work for, and ask.",
-        `Only when they tell you to go on, call start again with "after_stop": ${started.at}.`,
+        `Only when they tell you to go on, call start again with "after_stop": "${started.stop}".`,
       );
     case "too_many":
       return refused(
@@ -348,7 +346,7 @@ async function editNodes(work: Work, { changes: asked }: Input<"edit">): Promise
 
 function withRun(
   { runs, canvas, person }: At,
-  run: number,
+  run: string,
   work: (open: Work) => Answer | Promise<Answer>,
 ): Answer | Promise<Answer> {
   const found = runs.find(canvas, person, run);

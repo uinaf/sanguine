@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { printed } from "@sanguine.build/access/inside";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
-import { type LiveCanvas, startRun } from "@sanguine.build/client/inside";
+import { historyOf, type LiveCanvas, type Run, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 import { parse, picklist } from "valibot";
@@ -10,9 +10,16 @@ import { parse, picklist } from "valibot";
 import { outside, stopMs } from "../budget.ts";
 import { endsWithin } from "../host.ts";
 import { newShortIds, type ShortIds } from "./short-ids.ts";
-import { hasWorkedAfter, lastStop, runsOf, type Who } from "./stops.ts";
+import { lastStop, nameRun, nameStop, runsOf, type Stop, type Who } from "./stops.ts";
 
-export type Why = "stopped" | "undone" | "read_only" | "finished" | "quiet" | "closing";
+export type Why =
+  | "stopped"
+  | "undone"
+  | "read_only"
+  | "finished"
+  | "quiet"
+  | "closing"
+  | "restored";
 
 /** `unknown`: calls that were sent, and nobody knows if they were saved. */
 export type Tally = { saved: number; unknown: number };
@@ -21,7 +28,7 @@ export type Over = { readonly why: Why; readonly tally: Readonly<Tally> };
 
 /** One open run of an agent of another program. */
 export type Work = Who & {
-  readonly number: number;
+  readonly name: string;
   readonly definition: AnyCanvas;
   /** What the run reads here counts as seen by its agent. */
   readonly canvas: OpenCanvas<AnyCanvas>;
@@ -43,7 +50,7 @@ export type Work = Who & {
 
 export type Started =
   | { readonly tag: "started"; readonly work: Work }
-  | { readonly tag: "stopped"; readonly at: number }
+  | { readonly tag: "stopped"; readonly stop: string }
   | { readonly tag: "too_many" | "late" }
   | { readonly tag: "failed"; readonly message: string };
 
@@ -57,10 +64,10 @@ type Parts = {
 export interface OutsideRuns extends AsyncDisposable {
   readonly start: (
     canvas: AnyCanvas,
-    asked: Who & { readonly task: string; readonly afterStop: number | undefined },
+    asked: Who & { readonly task: string; readonly afterStop: string | undefined },
   ) => Promise<Started>;
   /** An open run of this person, or how it ended. Each call counts as a sign of life. */
-  readonly find: (canvas: AnyCanvas, person: string, run: number) => Work | Over | undefined;
+  readonly find: (canvas: AnyCanvas, person: string, run: string) => Work | Over | undefined;
   /** False when the canvas does not say yet that the run has ended. */
   readonly finish: (work: Work) => Promise<boolean>;
 }
@@ -84,10 +91,10 @@ const howOf = {
   ...{ stopped: "was stopped on the page", undone: "was undone", finished: "is done" },
   quiet: "was quiet for too long, so its work has ended",
   ...{ closing: "ends with the server", read_only: "ends, because the canvas can only be read" },
+  restored: "ends, because the canvas was set back to an older version",
 };
 
-const keyOf = (canvas: AnyCanvas, ...rest: ReadonlyArray<string | number>): string =>
-  JSON.stringify([canvas.name, ...rest]);
+const keyOf = (canvas: AnyCanvas, run: string): string => JSON.stringify([canvas.name, run]);
 
 /** The runs of agents that work in other programs, and ask for each step. */
 export function openOutsideRuns({
@@ -98,6 +105,7 @@ export function openOutsideRuns({
 }: Parts): OutsideRuns {
   const open = new Map<string, Kept>();
   const closed = new Map<string, Over & { readonly person: string }>();
+  const answered = new Set<string>();
   const starting = new Set<Promise<Started>>();
   let isClosing = false;
 
@@ -111,8 +119,18 @@ export function openOutsideRuns({
     closed.set(key, { why, tally, person });
   }
 
+  function rememberAnswer(stop: string): void {
+    const [oldest] = answered;
+
+    if (answered.size >= outside.closed && oldest !== undefined) {
+      answered.delete(oldest);
+    }
+
+    answered.add(stop);
+  }
+
   function keep(work: Work, run: Awaited<ReturnType<typeof startRun<AnyCanvas>>>): Kept {
-    const key = keyOf(work.definition, work.number);
+    const key = keyOf(work.definition, work.name);
     let quiet = new AbortController();
     let closing: Promise<boolean> | undefined;
 
@@ -128,6 +146,7 @@ export function openOutsideRuns({
       const isSaid =
         why === "stopped" ||
         why === "undone" ||
+        why === "restored" ||
         (await endsWithin(stopMs, run.end(endOf[why])).catch(() => false));
 
       await work.live[Symbol.asyncDispose]();
@@ -167,6 +186,12 @@ export function openOutsideRuns({
     open.set(key, kept);
     run.stopped.addEventListener("abort", look, { once: true });
 
+    work.live.subscribe(() => {
+      if (historyOf(work.live).now !== run.history) {
+        void close("restored");
+      }
+    });
+
     if (run.stopped.aborted) {
       look();
     } else {
@@ -187,24 +212,28 @@ export function openOutsideRuns({
     try {
       await live.loaded;
 
-      const mine = () => runsOf(live.runs(), { agent, person });
-      const wasOver = (run: number) => closed.has(keyOf(definition, run)) && !isStopped(run);
+      const { now: history, shown } = historyOf(live);
 
-      const isStopped = (run: number) => {
-        const why = closed.get(keyOf(definition, run))?.why;
+      if (shown !== history) {
+        return { tag: "late" };
+      }
 
-        return why === "stopped" || why === "undone";
+      const wasOver = (run: Run<AnyCanvas>) => {
+        const why = closed.get(keyOf(definition, nameRun(history, run)))?.why;
+
+        return why !== undefined && why !== "stopped" && why !== "undone";
       };
 
-      const stop = lastStop(mine(), wasOver);
+      const stopNow = () => lastStop(runsOf(live.runs(), { agent, person }), wasOver);
 
-      const isKnown = (run: number) =>
-        open.has(keyOf(definition, run)) || closed.has(keyOf(definition, run));
+      const nameOf = (stop: Stop) =>
+        nameStop({ canvas: definition.name, history, agent, person }, stop);
 
-      const isAnswered = hasWorkedAfter(mine(), stop, isKnown);
+      const stop = stopNow();
+      const stopName = stop && nameOf(stop);
 
-      if (stop > 0 && !isAnswered && afterStop !== stop) {
-        return { tag: "stopped", at: stop };
+      if (stopName !== undefined && afterStop !== stopName && !answered.has(stopName)) {
+        return { tag: "stopped", stop: stopName };
       }
 
       if (isLate()) {
@@ -212,25 +241,47 @@ export function openOutsideRuns({
       }
 
       const run = await startRun(live, { name: task });
-      const later = lastStop(mine(), wasOver);
+      const begun = live.runs().find(({ number }) => number === run.number);
 
-      if (later > stop && later < run.number) {
-        await run.end("failed");
-
-        return { tag: "stopped", at: later };
-      }
-
-      if (isLate()) {
-        await run.end("failed");
+      if (
+        begun === undefined ||
+        run.history !== history ||
+        historyOf(live).shown !== history ||
+        isLate()
+      ) {
+        await run.end("failed").catch(report);
 
         return { tag: "late" };
+      }
+
+      const later = stopNow();
+
+      if (
+        later !== undefined &&
+        later.position > (stop?.position ?? 0) &&
+        later.position < run.number
+      ) {
+        await run.end("failed");
+
+        return { tag: "stopped", stop: nameOf(later) };
+      }
+
+      if (stopName !== undefined) {
+        rememberAnswer(stopName);
       }
 
       isKept = true;
 
       const { work } = keep(
         {
-          ...{ agent, person, definition, live, number: run.number, canvas: run.canvas },
+          ...{
+            agent,
+            person,
+            definition,
+            live,
+            name: nameRun(history, begun),
+            canvas: run.canvas,
+          },
           ...{
             nodes: newShortIds(),
             made: new Map(),
@@ -281,8 +332,8 @@ export function openOutsideRuns({
 
       return { tag: "late" };
     },
-    find: (definition, person, number) => {
-      const key = keyOf(definition, number);
+    find: (definition, person, run) => {
+      const key = keyOf(definition, run);
       const kept = open.get(key);
 
       if (kept !== undefined) {
@@ -299,8 +350,8 @@ export function openOutsideRuns({
 
       return over?.person === person ? over : undefined;
     },
-    finish: async ({ definition, number }) =>
-      (await open.get(keyOf(definition, number))?.close("finished")) ?? true,
+    finish: async ({ definition, name }) =>
+      (await open.get(keyOf(definition, name))?.close("finished")) ?? true,
     [Symbol.asyncDispose]: async () => {
       isClosing = true;
       await endsWithin(stopMs, Promise.all(starting));

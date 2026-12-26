@@ -45,6 +45,10 @@ const whyOver: Record<Why, readonly [string, string]> = {
     "Your work ended, because you made no call for too long.",
     "If you have more to do, call start again, and read again what you need.",
   ],
+  restored: [
+    "The canvas was set back to an older version, so your work has ended.",
+    "Do not start again by yourself. Tell the person you work for that saved changes can be gone.",
+  ],
   closing: ["The server is ending.", "Call start again when it is back."],
 };
 

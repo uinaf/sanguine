@@ -65,16 +65,18 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
   -d '{"agent":"Claude","task":"Move every task one week later"}'
 ```
 
-| Call     | Gets                                                    | Answers                                                            |
-| -------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
-| `start`  | `agent`, `task`                                         | The number of the run, the types of node and what each field takes |
-| `read`   | `run`, `type`, and `where`, `nodes`, `after` or `place` | At most 200 nodes, with short ids such as `n12`                    |
-| `edit`   | `run`, `changes`: each a `create`, `update` or `remove` | All of it is saved, or nothing and why                             |
-| `finish` | `run`                                                   | How many changes it saved                                          |
+| Call     | Gets                                                    | Answers                                                          |
+| -------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| `start`  | `agent`, `task`                                         | The name of the run, the types of node and what each field takes |
+| `read`   | `run`, `type`, and `where`, `nodes`, `after` or `place` | At most 200 nodes, with short ids such as `n12`                  |
+| `edit`   | `run`, `changes`: each a `create`, `update` or `remove` | All of it is saved, or nothing and why                           |
+| `finish` | `run`                                                   | How many changes it saved                                        |
 
 - **A refusal has the status 409, and says what to do now.** A call with a wrong form has 400.
 - **People see the run and can stop it.** An undo of the whole run works only when it made, moved and removed nothing.
-- **After a Stop, `start` is refused once** and names that Stop. The agent should ask its person. To go on, it sends the number as `after_stop`. This only reminds an agent, because every program here can send it.
+- **After a Stop, `start` is refused** and names that Stop. The agent should ask its person. To go on, it sends this name as `after_stop`. Nothing else counts, also not later work of an agent with the same name. This only reminds an agent, because every program here can send it.
+- **A server that has started again asks once more,** because it keeps the answers in memory. It then also counts each undo as a Stop.
+- **After a restore, every open run ends.** The names of older runs and Stops fit nothing in the restored canvas. A Stop that the restore took away is forgotten.
 - **"Not known" means that an edit went out and nobody can say if it was saved.** The agent then reads and does not send it again. A refusal is only what the server answered.
 - **Send a call again when its answer got lost.** Each new node has a name (`as`), and the same name in one run makes no second node.
 - **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.
