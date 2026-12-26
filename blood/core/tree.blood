@@ -246,7 +246,7 @@ pub fn build(mut document: core.document.Document) -> bool {
                 .None => []
             }
             change_count(mut children, 0, height)
-            document.children.insert(parent, core.pack.Packed { bytes: move children, size: 0 })
+            document.children.insert(move parent, core.pack.Packed { bytes: move children, size: 0 })
         }
     }
     true

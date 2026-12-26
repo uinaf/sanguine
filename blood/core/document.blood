@@ -222,13 +222,18 @@ pub fn Object.is_point_unseen(object: Object, author: core.writers.Writer, seen:
 /// object does not know which fields went away.
 pub fn Object.is_field_unseen(object: Object, name: str, author: core.writers.Writer, seen: u64) -> bool {
     let (found, at) = object.find(name)
-    if found { object.is_newer(object.mark_at(at), author, seen) } else { object.gone > seen }
+    if !found { return object.gone > seen }
+    let by = object.mark_at(at)
+    object.is_newer(by, author, seen)
 }
 
 /// The same for a delete, which overwrites everything.
 pub fn Object.is_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool {
     if object.gone > seen || object.is_place_unseen(author, seen) || object.is_point_unseen(author, seen) { return true }
-    for at in 0..object.fields.len() { if object.is_newer(object.mark_at(at), author, seen) { return true } }
+    for at in 0..object.fields.len() {
+        let by = object.mark_at(at)
+        if object.is_newer(by, author, seen) { return true }
+    }
     false
 }
 
@@ -350,10 +355,12 @@ pub fn Object.add(mut object: Object, writer: core.writers.Writer, position: u64
 
 /// Puts an object somewhere, for a snapshot.
 pub fn Object.settle(mut object: Object, place: Place, place_by: core.writers.Writer, placed_at: u64, point: Point, point_by: core.writers.Writer, pointed_at: u64) {
+    let placer = object.place_of(place_by)
+    let pointer = object.place_of(point_by)
     object.place = Place { parent: place.parent.clone(), order: place.order.clone() }
-    object.place_by = Mark { writer: object.place_of(place_by), position: placed_at }
+    object.place_by = Mark { writer: placer, position: placed_at }
     object.point = point
-    object.point_by = Mark { writer: object.place_of(point_by), position: pointed_at }
+    object.point_by = Mark { writer: pointer, position: pointed_at }
 }
 
 /// An object without fields, which is nowhere yet.
