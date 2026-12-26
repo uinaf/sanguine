@@ -9,6 +9,7 @@ type Why = NonNullable<SaveState["why"]>;
 
 type BeforeItOpens =
   | "opening"
+  | "cannot_load"
   | "keeps_nothing"
   | "did_not_open"
   | Extract<Why, "offline" | "page_too_old" | "too_many_people" | "no_pass" | "no_access">;
@@ -20,7 +21,13 @@ const tooOld = lab("versions.test.ts", "a page that is too old says so, stops tr
 
 const noRoomAsks: Proof = { gap: "No room asks for a pass yet." };
 
+const cannotLoad =
+  "This page cannot show the canvas right now. A saved change stops it. It tries again by itself.";
+
+const planted = { gap: "Only the page has a planted stop at a saved change." };
+
 const beforeItOpens: Record<BeforeItOpens, Row> = {
+  cannot_load: { server: servers.firstCard, says: [cannotLoad], proof: planted },
   opening: {
     server: servers.slow,
     says: ["Opening the canvas"],
@@ -151,6 +158,12 @@ const saveStates: Record<Exclude<SaveState["state"], "saved">, Row> = {
 };
 
 const whys: Record<Why, Row> = {
+  cannot_load: {
+    server: servers.stopsAfterEdit,
+    setup: { change: "move", changesOnce: null },
+    says: [`${cannotLoad} Your changes wait on this device.`],
+    proof: planted,
+  },
   offline: { server: servers.leaves, says: ["No connection"], proof: kill },
   loading: {
     server: servers.thenSlow,

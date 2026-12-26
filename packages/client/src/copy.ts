@@ -6,6 +6,7 @@ import {
   type Entry,
   type Sender,
 } from "@sanguine.build/proto/v1";
+import { patience } from "./budget.ts";
 import { type Difference, newObjects } from "./objects.ts";
 import { newRuns, type Runs } from "./runs.ts";
 import type { Confirmed } from "./seen.ts";
@@ -46,7 +47,11 @@ export type Copy = {
   /** A copy that has to open a core for this history first gives a promise. */
   readonly name: (historyId: string) => Promise<void> | undefined;
   /** Hands over each entry before it reads the next one: the runs are then as that entry left them. */
-  readonly load: (entries: Entries, each: (kind: KnownKind, position: number) => void) => void;
+  readonly load: (
+    entries: Entries,
+    each: (kind: KnownKind, position: number) => void,
+    apply: Apply,
+  ) => void;
   readonly preview: (by: Sender, edits: ReadonlyArray<Edit>) => void;
   /** Shows the core that loads, once it is as far as its goal. */
   readonly changeOver: () => void;
@@ -67,12 +72,75 @@ export class Broken extends Error {
   override readonly name = "Broken";
 }
 
-export function loadInto(core: Core, { after, entries }: Entries): void {
+export type Apply = (core: Core, entries: Entries) => void;
+
+function loadInto(core: Core, { after, entries }: Entries): void {
   const output = ask(core, { case: "load", value: { after, entries } });
 
   if (output.case !== "done") {
     throw new Broken(`the core does not take the entries after ${after}`);
   }
+}
+
+/** A trap in a batch tells us only which entries to try one at a time on the next pass. */
+export function newReader() {
+  let suspect: { first: number; last: number; stops: number } | undefined;
+
+  function apply(core: Core, group: Entries): void {
+    const first = group.after + 1;
+    const last = group.after + group.entries.length;
+
+    try {
+      loadInto(core, group);
+    } catch (error) {
+      if (Error.isError(error) && error.name === "CoreTrapped") {
+        const previous = suspect?.first === first ? suspect.stops : 0;
+
+        suspect = { first, last, stops: first === last ? previous + 1 : 0 };
+      }
+
+      throw error;
+    }
+  }
+
+  return {
+    cannotLoad: () => (suspect?.stops ?? 0) >= 2,
+    loaded(position: number) {
+      if (suspect !== undefined && position >= suspect.last) {
+        suspect = undefined;
+      }
+    },
+    welcome(historyChanged: boolean, position: number) {
+      if (historyChanged || (suspect !== undefined && position < suspect.first)) {
+        suspect = undefined;
+      }
+    },
+    pause(random: number) {
+      const waits = patience.loadAgainMs;
+      const index = Math.min((suspect?.stops ?? 0) - 1, waits.length - 1);
+      const low = waits[index - 1] ?? 0;
+      const high = waits[index] ?? patience.longestPauseMs;
+
+      return low + random * (high - low);
+    },
+    load: (core: Core, group: Entries) => {
+      const { after, entries } = group;
+
+      if (
+        suspect === undefined ||
+        after >= suspect.last ||
+        after + entries.length < suspect.first
+      ) {
+        apply(core, group);
+
+        return;
+      }
+
+      for (const [index, entry] of entries.entries()) {
+        apply(core, { after: after + index, entries: [entry] });
+      }
+    },
+  };
 }
 
 export function readEntries(
@@ -154,7 +222,7 @@ export function newCopy({ core: first, openCore, historyId: its, failed }: CopyO
 
       return undefined;
     },
-    load({ after, entries }, each) {
+    load({ after, entries }, each, apply) {
       const copy = newest();
 
       if (after !== copy.position) {
@@ -165,7 +233,7 @@ export function newCopy({ core: first, openCore, historyId: its, failed }: CopyO
         throw new Broken("there is no core to take the entries");
       }
 
-      loadInto(copy.core, { after, entries });
+      apply(copy.core, { after, entries });
       readEntries({ after, entries }, copy.runs, each);
       copy.position += entries.length;
     },
