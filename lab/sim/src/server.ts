@@ -53,7 +53,7 @@ export type Setting = {
 
 const graceMs = 3000;
 
-const outOfReachMs = 4000;
+const outOfReachMs = 10_000;
 
 const clocksDifferMs = 10_000;
 
