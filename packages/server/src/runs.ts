@@ -30,7 +30,7 @@ type Parts = {
 };
 
 export interface Runs extends AsyncDisposable {
-  /** False while that agent still works, also when it works for somebody else. */
+  /** False while that agent still works, also when it works for somebody else, or its end is not saved yet. */
   readonly start: (agent: AnyAgent, personId: string) => boolean;
   readonly isWorking: (agent: AnyAgent) => boolean;
   /** The number of the run while it works. Before its start is saved, there is none yet. */
@@ -181,9 +181,9 @@ export function openRuns(parts: Parts): Runs {
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
   const shared = new Map<AnyCanvas, Copies<AnyCanvas>>();
-  const ending = new Set<Promise<void>>();
+  const ending = new Map<AnyAgent, Promise<void>>();
 
-  function endLater(canvas: AsyncDisposable, ended: Promise<void>): void {
+  function endLater(agent: AnyAgent, canvas: AsyncDisposable, ended: Promise<void>): void {
     const over = Promise.withResolvers<void>();
 
     stopped.signal.addEventListener("abort", () => over.resolve(), { once: true });
@@ -191,10 +191,10 @@ export function openRuns(parts: Parts): Runs {
     const closed = Promise.race([ended, over.promise])
       .then(() => canvas[Symbol.asyncDispose]())
       .finally(() => {
-        ending.delete(closed);
+        ending.delete(agent);
       });
 
-    ending.add(closed);
+    ending.set(agent, closed);
   }
 
   checkAgents(parts);
@@ -336,7 +336,7 @@ export function openRuns(parts: Parts): Runs {
       stopped.signal.removeEventListener("abort", cutLater);
 
       if (tally.run === "ending") {
-        endLater(canvas, ended ?? ignoreResult(finished));
+        endLater(agent, canvas, ended ?? ignoreResult(finished));
       } else {
         await canvas[Symbol.asyncDispose]();
       }
@@ -358,9 +358,12 @@ export function openRuns(parts: Parts): Runs {
             (error: unknown) =>
               `${agent.name} could not work: ${Error.isError(error) ? error.message : inspect(error)}`,
           )
-          .then((line) => {
-            working.delete(agent);
+          .then(async (line) => {
             note(line);
+            await ending.get(agent);
+          })
+          .finally(() => {
+            working.delete(agent);
           }),
       };
 
@@ -373,7 +376,6 @@ export function openRuns(parts: Parts): Runs {
     [Symbol.asyncDispose]: async () => {
       stopped.abort();
       await Promise.all([...working.values()].map(({ done }) => done));
-      await Promise.all(ending);
     },
   };
 }
