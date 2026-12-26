@@ -2,7 +2,7 @@ import type { ClientMessageKind, HoldGranted, ServerMessageKind } from "@sanguin
 import { expect, test } from "vite-plus/test";
 
 import { edit, set } from "../../core/test/words.ts";
-import { holdMs } from "../../room/src/budget.ts";
+import { clockMarginMs, holdMs } from "../../room/src/budget.ts";
 import { newHolds as newRoomHolds } from "../../room/src/holds.ts";
 import { newPending } from "../../room/src/pending.ts";
 import { settle } from "../../room/test/harness.ts";
@@ -290,7 +290,14 @@ function newSlowRoom(
   trip: number,
   look: (ids: ReadonlyArray<string>) => void,
 ) {
-  const room = newRoomHolds(tab.clock.now, () => Infinity, newPending());
+  const room = newRoomHolds(
+    {
+      ...{ steady: tab.clock.now, leftMs: () => Infinity, marginMs: clockMarginMs },
+      mayHold: () => true,
+    },
+    newPending(),
+  );
+
   const grants = new Map<number, HoldGranted>();
   const connection = {};
   let onWay: Array<{ at: number; arrive: () => void }> = [];

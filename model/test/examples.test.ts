@@ -40,6 +40,7 @@ import type {
 } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
 import { upTo } from "../src/seen.ts";
+import { filled } from "../src/story.ts";
 import { atTop, drag, keyOf, make, move, placeIn, remove, reorder, zero } from "../src/placing.ts";
 
 const whole = (value: number): Value => ({ kind: { case: "whole", value } });
@@ -288,6 +289,39 @@ test("a group with a refusal and a repeat", () => {
     }),
   );
   expect(stored(core, 2).output).toEqual(output({ fault: Fault.noBatch }));
+});
+
+test.for([
+  ["fits", 107_904, 17],
+  ["is 1 too large", 107_905, 16],
+] as const)("a group that ends early: the last object %s", ([, last, taken]) => {
+  const core = openModel();
+  const sizes = [...Array.from({ length: 15 }, () => 262_144), 200_000, last];
+
+  for (const [at, size] of sizes.entries()) {
+    decide(core, edit(`A${at + 1}/x`, "ann", [filled(`c${at + 1}`, size)]));
+    stored(core, at + 1);
+  }
+
+  const deletes = sizes.map((_, at) => edit(`B${at + 1}/x`, "ann", [remove(`c${at + 1}`)]));
+  const group = [...deletes, edit("B18/x", "ann", [create("note")])];
+
+  const named = (from: number, to: number) =>
+    group.slice(from, to).map((_, at) => made(`B${from + at + 1}`, 18 + from + at));
+
+  expect(decide(core, ...group).output.toStore).toMatchObject({
+    after: 17,
+    entries: { length: taken },
+    decided: named(0, taken),
+  });
+  expect(readView(core, "decided").clients.map(({ settled }) => settled.length)).toEqual([
+    17,
+    taken,
+  ]);
+  expect(stored(core, 17 + taken).output.answers).toEqual(
+    named(0, taken).map(({ editNumber, position }) => saved(`B${editNumber}`, position)),
+  );
+  expect(decide(core, ...group.slice(taken)).output.toStore?.decided).toEqual(named(taken, 18));
 });
 
 test.for([

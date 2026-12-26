@@ -144,6 +144,7 @@ export function openRuns(parts: Parts): Runs {
     const tally: Tally = { saved: 0, others: new Map(), open: new Set(), run: "none" };
     const over = new AbortController();
     const cut = Promise.withResolvers<void>();
+    const givenUp = Promise.withResolvers<undefined>();
     let endedBy = "";
 
     const cutLater = () => {
@@ -185,11 +186,23 @@ export function openRuns(parts: Parts): Runs {
         return ended;
       };
 
+      const isReadOnly = () => run.stopped.reason === "read_only";
+
       const endNow = () => {
-        void end("stopped");
+        void end(isReadOnly() ? "failed" : "stopped");
       };
 
       const endedOnPage = () => {
+        if (isReadOnly()) {
+          endedBy = "was stopped, because the canvas could only be read";
+          note(
+            `${name} stops: "${definition.name}" can only be read now. What it has sent waits for the repair.`,
+          );
+          sleep(stopMs, undefined, { signal: over.signal }).then(givenUp.resolve, () => {});
+
+          return;
+        }
+
         endedBy = run.stopped.reason === "undone" ? "was undone" : "was stopped on the page";
         tally.run = "ended";
         cutLater();
@@ -208,7 +221,7 @@ export function openRuns(parts: Parts): Runs {
       const either = AbortSignal.any([stopped.signal, run.stopped]);
 
       if (either.aborted) {
-        await end("stopped");
+        await end(isReadOnly() ? "failed" : "stopped");
 
         return "was stopped";
       }
@@ -218,7 +231,10 @@ export function openRuns(parts: Parts): Runs {
       let reason: "finished" | "failed" = "failed";
 
       try {
-        const value = await agent.run(counted(run.canvas, either, tally), either);
+        const value = await Promise.race([
+          agent.run(counted(run.canvas, either, tally), either),
+          givenUp.promise,
+        ]);
 
         reason = "finished";
 
@@ -230,7 +246,7 @@ export function openRuns(parts: Parts): Runs {
           await Promise.allSettled(tally.open);
         }
 
-        await end(reason);
+        await end(isReadOnly() ? "failed" : reason);
         stopped.signal.removeEventListener("abort", endNow);
       }
     }

@@ -134,6 +134,17 @@ const deletedObject: ReadonlyArray<Op> = told(({ edit, undo }) => [
   reloaded,
 ]);
 
+const deletedInTheGroup: ReadonlyArray<Op> = told(({ edit, undo }) => [
+  runsOf(bot(1)),
+  each(
+    edit(ann, make("a", ["x"]), make("b", ["x"])),
+    edit(bot(1), set("a", "x", whole(1)), set("b", "x", whole(1))),
+  ),
+  together(edit(ben, remove("b")), undo(ann, 1)),
+  ask,
+  reloaded,
+]);
+
 const createdAndDeleted: ReadonlyArray<Op> = told(({ edit, undo }) => {
   const runs = [1, 2, 3, 4, 5, 6];
 
@@ -668,6 +679,7 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "run: somebody sets the same value again": sameValue,
   "run: others with the same agent or the same person": othersAlike,
   "run: an object that somebody deleted": deletedObject,
+  "run: an object that somebody deleted in the group of the undo": deletedInTheGroup,
   "run: it created or deleted an object": createdAndDeleted,
   "run: it is undone while it is open": undoOfAnOpenRun,
   "run: ends, and what comes after them": ends,

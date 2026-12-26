@@ -14,8 +14,13 @@ export class Canvas {
   #isAsked = false;
   #isRefused = false;
 
-  constructor({ storage }: ObjectState) {
+  constructor(state: ObjectState) {
+    const { storage } = state;
+
     this.#canvas = new app.Canvas({
+      abort: (reason) => {
+        state.abort(reason);
+      },
       storage: {
         sql: storage.sql,
         transactionSync: (work) => storage.transactionSync(work),

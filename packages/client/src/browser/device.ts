@@ -146,7 +146,15 @@ function openStore(name: string): Promise<IDBDatabase> {
     request.result.createObjectStore("tabs");
   });
 
-  return answerOf(request);
+  const opened = answerOf(request);
+
+  opened.catch(() => {
+    request.addEventListener("success", () => {
+      request.result.close();
+    });
+  });
+
+  return opened;
 }
 
 const reading = (store: IDBDatabase): IDBObjectStore =>
@@ -293,8 +301,8 @@ const deviceOf = (
       const timer = setTimeout(() => {
         writing.abort();
         forget();
-        gate.shut();
         reject(new DeviceBlocked("another tab holds up the device"));
+        gate.shut();
       }, answerMs);
 
       const stays = (request: IDBRequest) => {
@@ -440,11 +448,12 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
       try {
         return await deviceOf(tabs, own.name, written).load();
       } catch (error) {
-        if (!isBlocked(error)) {
+        if (isBlocked(error)) {
+          tabs.gate.shut();
+        } else if (!Error.isError(error) || error.name !== "KeptUnreadable") {
           throw error;
         }
 
-        tabs.gate.shut();
         report(error);
         await startAnew();
 

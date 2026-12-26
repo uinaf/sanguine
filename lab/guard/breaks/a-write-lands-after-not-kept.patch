@@ -5,11 +5,11 @@ Test: examples/main-demo/test/demo.test.ts > a tab beside one that is frozen sho
 
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -291,7 +291,6 @@ const deviceOf = (
+@@ -299,7 +299,6 @@
        };
  
        const timer = setTimeout(() => {
 -        writing.abort();
          forget();
-         gate.shut();
          reject(new DeviceBlocked("another tab holds up the device"));
+         gate.shut();
