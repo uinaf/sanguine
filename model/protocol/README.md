@@ -13,7 +13,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
 - **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard. Then one of its steps is not possible any more, or nothing breaks.
 
-## The ten parts
+## The eleven parts
 
 | Folder                   | Who is in it                                                                                                                                                                                                                                                                   | Rules                                                                                                       |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
@@ -27,6 +27,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 | [`files`](files)         | The same object and an old instance, a store for files, somebody who reads from the first entry, and an operator who restores a backup or takes the canvas back                                                                                                                | J4, P4, P10, E11, O6                                                                                        |
 | [`recovery`](recovery)   | One object on Cloudflare that goes back to an earlier moment, an old instance of it, another object that keeps a note, an operator who asks up to twice, and somebody who reads                                                                                                | E11, P10, O6                                                                                                |
 | [`removal`](removal)     | One or two servers, a person who is removed or gets other permissions, their open edit, their agent with an open run, an app that signs passes, an entry that stops every new core, and an operator who repairs that                                                           | E3, S1, S3 to S5, S7, S9, S11, R4, and what [#48](https://github.com/uinaf/sanguine/issues/48) adds to them |
+| [`queue`](queue)         | One page after an update, with edits from an older version, a closed tab, and the starts and undos that wait behind them. A copy of the device, an older page, a restore, and a server that has deleted old entries                                                            | E2, E5, E6, E12, E14                                                                                        |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` and `sleep` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
 
@@ -230,3 +231,16 @@ The model uses no alarm, and does not count on Cloudflare holding back a message
 - **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no such story. Three guards have none, because nothing breaks without them: in `room` an owner looks for its batch in the log, in `logs` an owner reads again when a read has a lower head, and in `files` only a current instance reads for others.
 - **A number of states changes** when you add a step or a field. Say in the pull request why. A smaller number can mean that the search does not reach something any more.
 - `forget` in [`room/change.ts`](room/change.ts) drops what can not matter any more, so that equal states become one. A mistake there can hide a broken promise. The numbers of most cases come from an older program in Blood. It took a gap in the stored numbers for a refusal, so the cases with a refusal, and "edits are taken in any order", have new numbers. So has "the journal fails twice", because `unavailable` refuses nothing any more. Another one in TypeScript, which stored states in another way, agreed on every case that both had. The new numbers come only from this program.
+
+`queue` asks what may go out after an update of the app ([#31](https://github.com/uinaf/sanguine/issues/31)). An edit from an older version is one that the page cannot send with the same meaning. The page keeps it, asks what became of it, and never sends it. A start and an undo wait behind it. The model takes the answers of a server as given, because `resend` checks those. What the cases show:
+
+- **"Not in the log" and `place_above_head` settle nothing.** A copy of the device can still save the older edit. It then lands behind an undo that was made after it.
+- **After `unknown` the older edit never lands behind the undo.** The server does not decide it any more, and "after `unknown` the older edit never lands behind the undo" finds no story. So the wait after `unknown` does not protect the order in the log. It is a decision: nothing goes on without a proof or a word of the person.
+- **"Saved" ends the wait when the page has reached the position in the answer.** A page that was away for a long time gets the whole canvas and no single entry. If it waits for the entry itself, the undo waits for ever.
+- **What went out before the page could know of the closed tab is not called back.** Its answer counts. Only the next try waits.
+- **An older edit holds back also when there is no room to take it over,** and an older undo also when it was never sent.
+- **Proof counts only in one history.** After a restore another run can have the same number.
+- **An older page after the update is a hole that stays open.** It writes its answers without a mark. The page asks again after "not saved". It cannot tell a new `unknown` from one before the update, so what waits behind can go too early. The guard "after the update no older page hears `unknown`" is this assumption, and no rule. Also without it, no page sends an older edit.
+- A change and a Stop never wait here. A change that needs an object of the older edit is refused, and stays visible.
+
+Not in this model: the bytes on the device, a crash between two writes of one takeover, and the text that the person sees. The client has to test these.
