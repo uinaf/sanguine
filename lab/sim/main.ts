@@ -21,6 +21,7 @@ const usage = `node lab/sim/main.ts [options]
   --lenient         go on after a forbidden call or a reported problem
   --partial         do not fail when a case never occurred
   --counts          print how often each case occurred
+  --counts-to <f>   write that into a file, also when a story fails
   --json            one line of JSON for each trouble, and one for the run
   --patience <s>    how long one story may take in real time. 60 when not given
 
@@ -53,6 +54,7 @@ const options = {
   lenient: { type: "boolean", default: false },
   partial: { type: "boolean", default: false },
   counts: { type: "boolean", default: false },
+  "counts-to": { type: "string" },
   json: { type: "boolean", default: false },
   patience: { type: "string", default: usualPatience },
   replay: { type: "string" },

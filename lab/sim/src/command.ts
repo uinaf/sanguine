@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { findGaps } from "./cases.ts";
 import { known } from "./fixed.ts";
@@ -15,6 +17,7 @@ export type Values = {
   readonly servers: string;
   readonly minutes?: string | undefined;
   readonly least: string;
+  readonly "counts-to"?: string | undefined;
   readonly real: boolean;
   readonly all: boolean;
   readonly quick: boolean;
@@ -232,6 +235,12 @@ async function playStories(options: Options, values: Values): Promise<number> {
   });
 
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
+
+  if (values["counts-to"] !== undefined) {
+    const played = { stories, from, found: found.length, counts: Object.fromEntries(counts) };
+
+    await writeFile(values["counts-to"], JSON.stringify(played));
+  }
 
   if (found.length > 0) {
     console.error(`played ${stories} stories from seed ${from}, with trouble: ${found.length}`);
