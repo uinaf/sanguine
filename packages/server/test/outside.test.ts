@@ -394,6 +394,11 @@ test("a wrong call says what is wrong, and saves nothing", async () => {
     expect(await call(tool, input)).toMatchObject({ status, text: expect.stringContaining(text) });
   }
 
+  const huge = await call("read", { run, ...all, where: { ["a".repeat(100_000)]: 1 } });
+
+  expect(huge.status).toBe(400);
+  expect(Buffer.byteLength(huge.text)).toBeLessThan(limits.answerBytes);
+
   expect(await call("read", null, {}, "{")).toMatchObject({
     ...{ status: 400, text: expect.stringContaining("no JSON") },
   });

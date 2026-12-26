@@ -21,7 +21,10 @@ type Tool = (at: At, given: string) => Promise<Answer>;
 const statuses = { done: 200, refused: 409, invalid: 400 } as const;
 
 const describe = (issue: BaseIssue<unknown>): string =>
-  [getDotPath(issue), issue.message].filter((part) => part !== null).join(": ");
+  [getDotPath(issue), issue.message]
+    .filter((part) => part !== null)
+    .join(": ")
+    .slice(0, call.wordChars);
 
 function newTool<Input extends GenericSchema>(
   schema: Input,

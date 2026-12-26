@@ -108,7 +108,7 @@ export function openOutsideRuns({
   const open = new Map<string, Kept>();
   const closed = new Map<string, Over & { readonly person: string }>();
   const answered = new Set<string>();
-  const starting = new Set<Promise<Started>>();
+  const starting = new Map<Promise<Started>, AbortController>();
   let isClosing = false;
 
   function remember(key: string, { person, tally }: Work, why: Why): void {
@@ -257,7 +257,14 @@ export function openOutsideRuns({
         return { tag: "late" };
       }
 
-      const run = await startRun(live, { name: task });
+      const pending = startRun(live, { name: task });
+      const early = await Promise.race([pending, gaveUp.promise]);
+
+      if (early === false && !(await endsWithin(stopMs, pending))) {
+        return { tag: "late" };
+      }
+
+      const run = await pending;
       const begun = live.runs().find(({ number }) => number === run.number);
 
       if (
@@ -266,7 +273,7 @@ export function openOutsideRuns({
         historyOf(live).shown !== history ||
         isLate()
       ) {
-        await run.end("failed").catch(report);
+        await endsWithin(stopMs, run.end("failed")).catch(report);
 
         return { tag: "late" };
       }
@@ -278,7 +285,7 @@ export function openOutsideRuns({
         later.position > (stop?.position ?? 0) &&
         later.position < run.number
       ) {
-        await run.end("failed");
+        await endsWithin(stopMs, run.end("failed")).catch(report);
 
         return { tag: "stopped", stop: nameOf(later) };
       }
@@ -336,7 +343,7 @@ export function openOutsideRuns({
         message: Error.isError(error) ? error.message : "The canvas did not open.",
       }));
 
-      starting.add(began);
+      starting.set(began, late);
       void began.then(() => starting.delete(began));
 
       if (await endsWithin(startMs, began)) {
@@ -369,7 +376,11 @@ export function openOutsideRuns({
       (await open.get(keyOf(definition, name))?.close("finished")) ?? true,
     [Symbol.asyncDispose]: async () => {
       isClosing = true;
-      await endsWithin(stopMs, Promise.all(starting));
+      for (const late of starting.values()) {
+        late.abort();
+      }
+
+      await endsWithin(stopMs, Promise.all(starting.keys()));
       await Promise.all([...open.values()].map(({ close }) => close("closing")));
     },
   };

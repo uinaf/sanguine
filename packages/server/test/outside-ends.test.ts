@@ -413,9 +413,37 @@ test("a start that is late leaves no open canvas and no place taken, and says th
     const { text } = await start({ ...at, runs }, claude);
 
     expect(text).toContain("unavailable");
-    expect(text).toContain("If your run still begins, the server ends it.");
+    expect(text).toContain("A run may still appear on the canvas.");
     await sees(() => closed, count + 1);
   }
+});
+
+test("a start with a lost reply releases its canvas even after the journal stored it", async () => {
+  const { openTab, silence, readLog } = await openHost();
+  let closed = false;
+
+  await using runs = openOutsideRuns({
+    ...{ startMs: 1000, note: () => {}, report: () => {} },
+    openCanvas: async (canvas, sender) => {
+      const live = await openOn(canvas, canvas.name, openTab(canvas.name, sender));
+      await live.loaded;
+      silence();
+      const close = live[Symbol.asyncDispose];
+
+      return Object.assign(live, {
+        [Symbol.asyncDispose]: async () => {
+          await close();
+          closed = true;
+        },
+      });
+    },
+  });
+
+  const answer = await start({ runs, canvas: Weeks, person }, claude);
+
+  expect(answer.text).toContain("unavailable");
+  await expect.poll(() => closed, { timeout: 6000 }).toBe(true);
+  expect((await readLog())[1]).toMatch(/^2: Claude .*starts "Move every task"$/u);
 });
 
 test("an edit behind one without an answer says that it did nothing", async () => {

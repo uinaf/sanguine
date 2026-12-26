@@ -79,8 +79,9 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 - **A Stop counts for one canvas, one person and one name of an agent.** An agent in your server with the same name and person shares it.
 - **After a restore, every open run ends.** A restore gives the canvas a new history id, so the names of older runs and Stops fit nothing in it. A Stop that the restore took away is forgotten.
 - **Copying an older file back by hand is no restore.** It keeps the history id. Names from before the copy can then fit something newer, so end every agent first.
-- **"Not known" means that an edit went out and nobody can say if it was saved.** The agent then reads and does not send it again. Every other refusal of an edit saved nothing.
-- **Send a call again when its answer got lost.** Each new node has a name (`as`), and the same name in one run makes no second node.
+- **If `start` times out, ask the person to check the runs.** A run can appear even if the agent never got its name.
+- **If an edit says "Not known", read the canvas before doing anything else.** The edit may have been saved. Do not send it again.
+- **Each new node has a name (`as`).** The same name in one run makes no second node.
 - **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.
 - **A run ends as `failed`** after 30 minutes without a call, or with the server.
 

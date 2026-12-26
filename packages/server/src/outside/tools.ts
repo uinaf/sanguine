@@ -132,8 +132,8 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
       );
     case "late":
       return refused(
-        "Not started: unavailable. The canvas did not answer in time. If your run still begins, the server ends it.",
-        "Now: Wait a minute, then call start once more. After that, tell the person you work for.",
+        "Not known: unavailable. The canvas did not answer in time. A run may still appear on the canvas.",
+        "Now: Ask the person you work for to check the runs before starting again.",
       );
     case "failed":
       return refused(
