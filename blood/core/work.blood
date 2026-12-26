@@ -1,0 +1,26 @@
+/// How much a group makes the core open and store: `decide` in section 3 of the specification.
+namespace core.work
+
+/// A group ends before an edit that would bring its work above this.
+const MOST: u64 = 8388608
+
+pub struct Work { priv size: u64, priv seen: std.BTreeSet<str> }
+
+pub fn Work.new() -> Work { Work { size: 0, seen: std.BTreeSet.new() } }
+
+/// Only the confirmed copy counts: what the group itself made is in the size of its entries.
+priv fn Work.open(mut work: Work, base: core.document.Document, id: str) {
+    let .Some(packed) = base.objects.get_view(id) else { return }
+    if work.seen.insert(id.clone()) { work.size += packed.size }
+}
+
+/// Counts the objects of the next edit, before any of them is opened. Says whether the group still takes it.
+pub fn Work.takes(mut work: Work, base: core.state.State, top: core.state.Layer, edit: schema.v1.Edit) -> bool {
+    for each in edit.changes { if core.decide.object_of(each.kind) is .Some(id) { work.open(base.document, id) } }
+    if edit.request is .Some(request) {
+        if request.kind is .UndoRun(undo) { for id in core.runs.to_undo(base, top, undo.run) { work.open(base.document, id) } }
+    }
+    work.size <= MOST
+}
+
+pub fn Work.store(mut work: Work, size: u64) { work.size += size }

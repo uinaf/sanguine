@@ -11,7 +11,7 @@ index de6a0b4b..32f1bb90 100644
      asOwner(batch, (): Answer => {
        const log = logOf(batch);
  
-@@ -425,7 +425,13 @@ export function openJournal(
+@@ -425,6 +425,12 @@ export function openJournal(
        ...{ inOneWrite, asOwner, inPlace, rangeOf },
        isPresent: ({ canvas, history }) => canvasOf(canvas)?.history === history,
      }),
@@ -25,4 +25,3 @@ index de6a0b4b..32f1bb90 100644
 +    },
      read: async (from, after) => read(from, after),
      find: async (from, ids) => findEdits(from, ids),
-     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
