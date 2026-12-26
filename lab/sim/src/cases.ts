@@ -102,7 +102,7 @@ const answers: Cases<string> = {
 };
 
 const others: Cases<string> = {
-  "refused for a hold that waited for an edit": "often",
+  ...{ "refused for a hold that waited for an edit": "rare", "undo left a held card": "rare" },
   ...allOften([
     ...[
       "batch sent again",
@@ -133,11 +133,7 @@ const others: Cases<string> = {
     ],
     ...["a connection ended with a hold", "page died with a card in the hand"],
     ...["clock of a page too slow", "message stalled up", "message stalled down"],
-    ...[
-      "refused with the names of who holds",
-      "undo left a held card",
-      "got a hold after the bad day",
-    ],
+    ...["refused with the names of who holds", "got a hold after the bad day"],
     "refused before an edit that waited for a look",
     "refused before an edit that waited for holds",
     "stored after an undo, because an older server had refused it",
