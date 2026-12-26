@@ -330,6 +330,8 @@ Under each promise you find the test that checks it, and the mistakes that this 
   - Caught this mistake: [After a takeover, an agent changes a card that a person still holds from the last server](../lab/guard/breaks/an-agent-does-not-wait-after-a-takeover.patch)
 - Checked by: [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts)
   - Caught this mistake: [An agent changes an object that a person holds](../lab/guard/breaks/an-agent-takes-a-held-card.patch)
+- Checked by: [before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts)
+  - Caught this mistake: [A Durable Object grants a hold and stores nothing, so after a restart an agent changes the card at once](../lab/guard/breaks/an-object-forgets-its-holds-at-a-restart.patch)
 
 ### A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas
 
@@ -458,7 +460,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | H2 | [while the change of an agent is being stored, nobody gets a new hold on its card](../packages/room/test/holds.test.ts)<br>Partly built: [#45](https://github.com/uinaf/sanguine/issues/45) |
 | H3 | [no hold outlives a claim with 250 ms left](../packages/room/test/holds.test.ts) |
 | H4 | [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts) (kept) |
-| H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept) |
+| H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
 | H6 | [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts) (kept) |
 | H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
