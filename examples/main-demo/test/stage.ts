@@ -279,7 +279,11 @@ export async function tabOf(page: Page): Promise<Tab> {
           count.addEventListener("success", () => {
             const end = performance.now() + ms;
 
-            while (performance.now() < end) {}
+            let now = performance.now();
+
+            while (now < end) {
+              now = performance.now();
+            }
           });
         });
       }, frozenMs);
