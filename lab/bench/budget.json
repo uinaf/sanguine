@@ -327,7 +327,7 @@
     },
     "idle": {
       "nobody does anything for an hour": {
-        "why": "each edit has a name that it keeps for ever: the page sends 58 more bytes, and the journal writes one more row, in which the server finds the edit again (E3). Transactions are a new count",
+        "why": "each second the server extends the claim of the canvas, which is one write (O2). Each page asks a quiet server every 15 seconds whether it is still there",
         "counts": {
           "messages to the server": 480,
           "bytes to the server": 1920,
