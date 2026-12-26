@@ -1,0 +1,13 @@
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1652,9 +1652,8 @@ export async function openClient(
+ 
+     try {
+       await putAside(unseen.filter(isOther));
+-    } catch (error) {
++    } catch {
+       showStates();
+-      throw error;
+     }
+   }
+ 
