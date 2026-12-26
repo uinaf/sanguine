@@ -11,7 +11,16 @@ import { type Talks, watchTalks } from "./talks.ts";
 /** One for each canvas. Knows what was asked for, stored, sent and shown, from its own copies. */
 export type Judge = Omit<
   People,
-  | ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs" | "isOwn" | "historyOf")
+  | (
+      | "look"
+      | "mustBeLive"
+      | "finish"
+      | "editAt"
+      | "listedAs"
+      | "isOwn"
+      | "historyOf"
+      | "welcomedIn"
+    )
   | ("recordsOf" | "isWelcome")
 > &
   Pick<Devices, "keeps" | "tries" | "goesBack" | "copies"> &
@@ -173,7 +182,7 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
       const isOver = sayError(error).includes("before the canvas was restored");
 
-      if (isOver && edit.task.countsIn !== people.historyOf(edit.tab)) {
+      if (isOver && edit.task.countsIn !== people.welcomedIn(edit.tab)) {
         edit.state = "gone";
       } else if (isHeldBack) {
         saw("undo turned away at the click");

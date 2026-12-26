@@ -350,6 +350,12 @@ export function newTab(number: number, room: Room): Tab {
 
   let read = { historyId: "", position: 0 };
 
+  function historyIn(work: Work, now: Page): string {
+    const its = work.kind === "start" ? undefined : work.countsIn;
+
+    return its ?? (isInRun(work) && runOf !== "" ? runOf : now.history());
+  }
+
   const actingOn = (now: Page) => (run === 0 || now.history() === "" ? {} : { run });
 
   function ownChanges(asked: ReadonlyArray<Change>, now: Page): Work {
@@ -703,14 +709,14 @@ export function newTab(number: number, room: Room): Tab {
   }
 
   function change(work: Work, id: number, now: Page, replaces?: string): void {
-    judge.asks(number, id, taskOf(work, isInRun(work) ? runOf : now.history()), replaces);
+    judge.asks(number, id, taskOf(work, historyIn(work, now)), replaces);
     add(work, id, now, replaces);
   }
 
   function add(work: Work, id: number, now: Page, replaces?: string): void {
     const me = process;
 
-    now.add(work, replaces, isInRun(work) ? runOf : undefined).then(
+    now.add(work, replaces, isInRun(work) ? historyIn(work, now) : undefined).then(
       (given) => {
         if (me.isAlive) {
           judge.takes(id, given);

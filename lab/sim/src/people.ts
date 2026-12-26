@@ -46,7 +46,6 @@ type Page = {
   seen: string;
   shown: Set<Edit>;
   saved: Set<Edit>;
-  asked: Map<Edit, number>;
   told: Set<Edit>;
 };
 
@@ -65,6 +64,8 @@ export type People = {
   /** The page is told how many entries it needs to be live. */
   readonly isWelcome: (tab: number, history: string, position: number) => void;
   readonly historyOf: (tab: number) => string;
+  /** The history of the newest welcome. The page can still show the one before it. */
+  readonly welcomedIn: (tab: number) => string;
   /** What the device has: the record of this page, and those of closed tabs. */
   readonly recordsOf: (tab: number) => {
     readonly own: Kept | undefined;
@@ -173,7 +174,6 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         seen: "",
         shown: new Set(),
         saved: new Set(),
-        asked: new Map(),
         told: new Set(),
       },
     };
@@ -472,10 +472,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     return (
       (held?.state === "ended" && held.how.state === "asked") ||
-      (held !== undefined &&
-        devices.of(edit.tab).behind.has(held.tab) &&
+      (edit.state === "waiting" &&
         edit.number !== undefined &&
-        pageOf(edit.tab).asked.get(edit) === edit.number)
+        pageOf(edit.tab).history !== "" &&
+        edit.madeIn !== pageOf(edit.tab).history)
     );
   };
 
@@ -734,16 +734,11 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       page.position = 0;
       page.shown.clear();
       page.saved.clear();
-      page.asked.clear();
       devices.of(tab).readUpTo = 0;
 
       for (const edit of editsOf(tab)) {
         if (edit.state === "saved" && placeOf(edit) === undefined && !donePlacesOf(edit).length) {
           saw("a restore took a saved edit");
-        }
-
-        if (edit.state === "waiting" && edit.number !== undefined) {
-          page.asked.set(edit, edit.number);
         }
       }
     }
@@ -939,6 +934,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       page.goal = position;
     },
     historyOf: (tab) => pageOf(tab).history,
+    welcomedIn: (tab) => pageOf(tab).goalIn,
     wasLive: (tab) => pageOf(tab).wasLive,
     editAt: (tab, client, number) => devices.of(tab).tried.get(keyOf(client, number)),
     editNamed: (tab, name) => devices.of(tab).mine.get(name),

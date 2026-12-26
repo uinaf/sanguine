@@ -81,7 +81,7 @@ export type Owners = {
   /** The answer to its claim has come to the server. */
   readonly hearsClaim: (server: string, claim: Claim) => void;
   /** The journal took a canvas back from the owner with this fence. */
-  readonly givesBack: (fence: number) => void;
+  readonly givesBack: (fence: number, history: string) => void;
   /** Whether the room opens with it. Later it only asks for entries that a page lacks. */
   readonly asksToRead: (server: string, canvas: string, history: string, after: number) => boolean;
   readonly hasListed: (server: string, positions: ReadonlyArray<number>) => void;
@@ -1011,8 +1011,8 @@ export function watchOwners(
         owner.waitsUntil ??= wasFree ? 0 : time() + holdsOutliveMs;
       }
     },
-    givesBack: (fence) => {
-      if (newest?.fence === fence) {
+    givesBack: (fence, history) => {
+      if (newest?.fence === fence && newest.history === history) {
         newest = { ...newest, fence: fence + 1 };
       }
     },

@@ -578,7 +578,7 @@ export function newServer(number: number, setting: Setting): Server {
               stage.saw(
                 isFree ? "a canvas was given back" : "a canvas was given back, and agents wait",
               );
-              judgeOf(owner.canvas).givesBack(owner.fence);
+              judgeOf(owner.canvas).givesBack(owner.fence, owner.history);
             })
           : new Promise(() => {}),
       read: (from, after) => {

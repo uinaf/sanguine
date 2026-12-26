@@ -117,6 +117,7 @@ export function watchDevices({ fail, saw }: Stage, books: Books): Devices {
       const key = keyOf(held.clientId, held.number);
 
       next.name = name;
+      next.madeIn = held.madeIn;
       next.before = undefined;
       next.number = held.number;
       next.client = held.clientId;
