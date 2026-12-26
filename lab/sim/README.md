@@ -53,7 +53,7 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - The judge reads the stored log, the bytes of each message, each write of a device and each picture. It never asks the product what is right, and takes no limit and no timeout from it.
 - The judge keeps its own copy of everything, made at the moment when it happened. It compares values, and never whether two things are the same object.
 - The judge looks after every event, also when the product says nothing.
-- An edit stays on the list of the page until it is saved, or until the person has sent it again or dropped it. The judge knows each choice of the person, and nothing else excuses a missing edit.
+- An edit stays on the list of the page until it is saved, or until the person has sent it again or dropped it. The judge knows each choice of the person, and nothing else excuses a missing edit. In about half of the cases, the person sends the same content again. Then it has to be the same edit, with the id that it had.
 - The device keeps a sent edit until its page heard that it is saved. That the log has it is not enough.
 - An edit that a closed tab never sent goes to a server only after the person chose to send it.
 - The page tells an end only after its device has it. One exception: while the device refuses to write, a "saved" may come first, because the next page asks the server again. A refusal may not.

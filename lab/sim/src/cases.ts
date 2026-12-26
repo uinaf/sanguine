@@ -35,18 +35,24 @@ const connections: Cases<Picture["connection"]> = {
   live: "often",
 };
 
+const nobodyCanTell = {
+  never: "it needs a deleted start of the log. The tests of the page and of the room have one",
+} as const;
+
 const edits: Cases<Said["state"] | "not taken" | "not kept"> = {
   ...{ keeping: "often", kept: "often", sent: "often", saved: "often", refused: "often" },
-  ...{ unknown: "often", left: "often", "not taken": "often", "not kept": "often" },
+  ...{ unknown: nobodyCanTell, left: "often", "not taken": "often", "not kept": "often" },
 };
 
 const choices: Cases<string> = {
   ...allOften(
-    ["refused", "unknown", "left", "not taken"].flatMap((state) => [
+    ["refused", "left", "not taken"].flatMap((state) => [
       `person sent again: ${state}`,
       `person dropped: ${state}`,
     ]),
   ),
+  ...allOf(["person sent again: unknown", "person dropped: unknown"], nobodyCanTell),
+  "the same edit sent again": "often",
   ...allOften([
     "person saw: saved",
     "person sent again after someone else changed the card",

@@ -449,7 +449,7 @@ test("an edit that is dropped and sent again at once keeps its id", async () => 
 
 test("a device from a backup gets a new client id before it gives out a number again", async () => {
   const backup = newDevice({
-    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 1 },
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 3 },
     ...{ edits: [], unseen: [] },
   });
 
@@ -458,7 +458,7 @@ test("a device from a backup gets a new client id before it gives out a number a
 
   server.tell(welcome(2));
   server.tell(
-    entries(0, card, bytesOf(entry("A1/x", "ann", [fieldSet("card", "x", 5, 0, "ann")]))),
+    entries(0, card, bytesOf(entry("A3/x", "ann", [fieldSet("card", "x", 5, 0, "ann")]))),
   );
   await settle();
   expect(tab.shows()).toEqual({ card: { x: 5 } });
@@ -466,6 +466,7 @@ test("a device from a backup gets a new client id before it gives out a number a
   const again = await tab.line(1);
 
   expect(clientOn(again)).toBe("");
+  expect(again.said[0]?.oldestOpenEdit, "the new client has nothing yet").toBe(1);
   await tab.client.add(work([set("card", "x", 64)]));
   expect(tab.shows()).toEqual({ card: { x: 64 } });
   expect(sentOn(server)).toEqual([]);
