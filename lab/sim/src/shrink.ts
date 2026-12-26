@@ -35,7 +35,7 @@ function* simplerSteps(step: Step): Generator<Step> {
       }
 
       break;
-    case "freeze":
+    case "still":
     case "outage":
       if (step.lasts > 1000) {
         yield { ...step, lasts: rounded(step.lasts / 2, 1000) };

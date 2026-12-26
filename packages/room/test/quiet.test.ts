@@ -16,6 +16,11 @@ import {
 } from "./harness.ts";
 import { keptEachTime } from "./kept.ts";
 
+const helloOf = (clientId = "", historyId = "") => ({
+  ...{ protocol: 5, clientId, historyId, position: 0 },
+  ...{ pass: "", page: new Uint8Array(16) },
+});
+
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const move = edit("A2/x", "ann", [set("card", "x", 1)]);
 
@@ -134,7 +139,7 @@ test("a page that comes to a quiet room waits for its welcome", async () => {
 
   const bo = newTab(here, "bo");
 
-  bo.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  bo.say({ case: "hello", value: helloOf("", "") });
   await settle();
   expect(bo.heard).toEqual([]);
   gate.open();
@@ -159,7 +164,7 @@ test("a page gets no welcome when the room falls silent while it looks up the pa
 
   const ann = newTab(here);
 
-  ann.say({ case: "hello", value: { protocol: 4, clientId: "A", historyId: "", position: 0 } });
+  ann.say({ case: "hello", value: helloOf("A", "") });
   await becomes(() => questions, 1);
   gate.shut();
   answer(true);
@@ -179,6 +184,24 @@ test("a hold that is granted in a quiet room is told when the room speaks again"
   expect(ann.heard).toEqual(["welcome ann as A at 0"]);
   gate.open();
   await becomes(() => ann.heard.slice(1), [`hold 1 for ${holdMs}`]);
+});
+
+test("a question about an edit is answered when the room speaks again", async () => {
+  const { here, gate } = openGated();
+  const ann = await joined(here, "A");
+
+  gate.shut();
+
+  const value = {
+    ...{ editNumber: 1, digest: new Uint8Array(32), madeIn: "history", madeAt: 0 },
+    random: new Uint8Array(16),
+  };
+
+  ann.say({ case: "question", value });
+  await settle();
+  expect(ann.heard).toEqual(["welcome ann as A at 0"]);
+  gate.open();
+  await becomes(() => ann.heard.slice(1), ["found 1 not up to 0"]);
 });
 
 test("a stop waits with a word of the room, also behind more edits than the room keeps", async () => {
@@ -206,7 +229,7 @@ test("a page that comes to a quiet room and leaves again stays in no memory", as
   await joined(here, "A");
   gate.shut();
 
-  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+  const hello = helloOf("", "");
 
   const kept = await keptEachTime(async () => {
     const bo = newTab(here, "bo");
@@ -256,7 +279,7 @@ test("a quiet room says why an edit waits, only to its page, and sends all away 
 
   again.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "history", position: 0 },
+    value: helloOf("A", "history"),
   });
   await passesMs(here, 60_000);
   expect([again.connection(), again.heard.length], "no welcome, and no answer").toEqual([
@@ -352,7 +375,7 @@ test("two servers: the one that stood still says nothing of a canvas that the ot
   const other = openRooms(here.host("the other server"));
   const cem = newTab({ ...here, rooms: other }, "cem");
 
-  cem.say({ case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } });
+  cem.say({ case: "hello", value: helloOf("", "") });
   await hears(cem, "entry 1 is A1");
   bo.say(drag(3));
   ann.edit(move);

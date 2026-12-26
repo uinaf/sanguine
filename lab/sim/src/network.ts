@@ -140,16 +140,16 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     };
 
     const serverHears = () => {
-      if (states.server !== "closed") {
-        states.server = "closed";
-        finish();
+      whenAwake(stage, line.server, "news", () => {
+        if (states.server !== "closed") {
+          states.server = "closed";
+          finish();
 
-        whenAwake(line.server, () => {
           if (line.server.isAlive) {
             seat?.leave();
           }
-        });
-      }
+        }
+      });
     };
 
     const closeWire = (by: End) => {
@@ -207,19 +207,13 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       const at = Math.max(pipe.last, stage.now() + delayOf(tab, way) + extra);
 
       const forget = stage.after(at - stage.now(), `${name}: ${way} arrives`, () => {
-        pipe.items.delete(item);
+        whenAwake(stage, way === "up" ? line.server : process, "news", () => {
+          pipe.items.delete(item);
 
-        const arrive = () => {
           if (!isDead) {
             deliver(way, item);
           }
-        };
-
-        if (way === "up") {
-          whenAwake(line.server, arrive);
-        } else {
-          arrive();
-        }
+        });
       });
 
       const item: Item = { bytes, forget };
@@ -406,9 +400,11 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           states.server = "closed";
           put("down", "close");
           stage.after(stage.delay("close"), `${name}: the server is told of its close`, () => {
-            if (line.server.isAlive) {
-              seat?.leave();
-            }
+            whenAwake(stage, line.server, "news", () => {
+              if (line.server.isAlive) {
+                seat?.leave();
+              }
+            });
           });
         }
       },
@@ -426,7 +422,8 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     } else {
       wire = wires.connect();
       stage.wait(wire.opened);
-      stage.after(stage.delay("dial"), `${name}: reaches ${address.process.name}`, () => {
+
+      const reach = () => {
         if (isDead || states.tab === "closed" || states.server === "closed") {
           return;
         }
@@ -439,20 +436,18 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           return;
         }
 
-        whenAwake(address.process, () => {
-          if (isDead || states.server === "closed" || !address.process.isAlive) {
-            return;
-          }
-
-          states.server = "open";
-          seat = address.join(peer);
-        });
+        states.server = "open";
+        seat = address.join(peer);
         stage.after(stage.delay("dial"), `${name}: open`, () => {
           if (!isDead && states.tab === "opening" && process.isAlive) {
             states.tab = "open";
             listener.opened();
           }
         });
+      };
+
+      stage.after(stage.delay("dial"), `${name}: reaches ${address.process.name}`, () => {
+        whenAwake(stage, address.process, "news", reach);
       });
     }
 

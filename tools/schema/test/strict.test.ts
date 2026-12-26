@@ -76,15 +76,16 @@ const casesOf = (message: Message, path: string): ReadonlyArray<Case> => {
         return [];
       }
 
-      const size = schema.enums.find(({ name }) => name === type.name)?.values.length ?? 0;
+      const values = schema.enums.find(({ name }) => name === type.name)?.values ?? [];
+      const last = values.at(-1)?.number ?? 0;
       const here = `${path}.${camel(field.name)}`;
       const rest = knownBytes(schema, message, [field]);
 
       return [
-        { bytes: joined(rest, Uint8Array.of(keyOf(field), size - 1)), found: [] },
+        { bytes: joined(rest, Uint8Array.of(keyOf(field), last)), found: [] },
         {
-          bytes: joined(rest, Uint8Array.of(keyOf(field), size)),
-          found: [{ path: here, what: "value", number: size } as const],
+          bytes: joined(rest, Uint8Array.of(keyOf(field), last + 1)),
+          found: [{ path: here, what: "value", number: last + 1 } as const],
         },
         {
           bytes: joined(rest, Uint8Array.of(keyOf(field), 255, 255, 255, 255, 7)),
@@ -148,12 +149,18 @@ test("the paths reach every message, and every root and list of bytes is here", 
   assert.deepEqual(bytes, [
     "Value.data: not a message",
     "Edit.digest: not a message",
+    "Edit.random: not a message",
+    "EditContent.random: not a message",
     "SavedEdit.digest: not a message",
     "RunStarted.digest: not a message",
     "RunEnded.digest: not a message",
     "Undo.digest: not a message",
     "Entries.entries: Entry",
     "SavedNumber.digest: not a message",
+    "Question.digest: not a message",
+    "Question.random: not a message",
+    "Found.random: not a message",
+    "Hello.page: not a message",
     "Mark.bytes: not a message",
     "EntryPart.bytes: not a message",
     "Compressed.deflate: ServerMessage",

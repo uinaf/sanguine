@@ -418,7 +418,9 @@ export function watchOwners(
       fail("left before it was stored", seen, { tab, about: `entry ${position}` });
     };
 
-    const isAboutCanvas = !["reconnect", "later", "pong", "mark"].includes(kind.case);
+    const isAboutCanvas = ![
+      ...["reconnect", "later", "pong", "mark", "rights", "passWanted"],
+    ].includes(kind.case);
     const mine = owners.get(server)?.claim.fence ?? 0;
 
     if (isAboutCanvas && newest !== undefined && mine < newest.fence) {

@@ -1,5 +1,7 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
+import { fullCases } from "./fixed-full.ts";
 import { floorCases } from "./fixed-floor.ts";
 import { holdCases } from "./fixed-holds.ts";
 import { refusalCases } from "./fixed-refusals.ts";
@@ -34,6 +36,7 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
         changes,
         run: 0,
         countsIn: "",
+        ...largestName,
       },
     },
   ],
@@ -158,6 +161,7 @@ const refusedGroup = (client: number): Op => ({
       changes: [],
       run: 0,
       countsIn: "",
+      ...largestName,
     },
   })),
 });
@@ -200,7 +204,7 @@ const proposal = (
 ): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit,
-  edit: { clientId: "A", number, digest, changes, run: 0, countsIn: "" },
+  edit: { clientId: "A", number, digest, changes, run: 0, countsIn: "", ...largestName },
 });
 
 const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
@@ -251,6 +255,7 @@ const refusedOf = (clientId: string): Proposal => ({
     changes: [],
     run: 0,
     countsIn: "",
+    ...largestName,
   },
 });
 
@@ -524,6 +529,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...partCases,
   ...seenCases,
   ...holdCases,
+  ...fullCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,

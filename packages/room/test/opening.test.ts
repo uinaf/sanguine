@@ -63,7 +63,17 @@ function arrives(here: World, position: number, clientId = "A"): Tab {
   const tab = newTab(here);
 
   here.clients.set(clientId, "ann");
-  tab.say({ case: "hello", value: { protocol: 4, clientId, historyId: "history", position } });
+  tab.say({
+    case: "hello",
+    value: {
+      protocol: 5,
+      clientId,
+      historyId: "history",
+      position,
+      pass: "",
+      page: new Uint8Array(16),
+    },
+  });
 
   return tab;
 }

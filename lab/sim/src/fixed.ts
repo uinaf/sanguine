@@ -609,7 +609,7 @@ export const fixed: ReadonlyArray<Fixed> = [
     story: {
       ...calm(2, 2, [
         edit(1000, "Ann", 1, "create", 1),
-        { do: "freeze", at: 2000, server: 1, lasts: 10_000 },
+        { do: "still", at: 2000, server: 1, lasts: 10_000 },
         { do: "route", at: 2100, tab: 2, server: 2 },
         { do: "cut", at: 2200, tab: 2, how: "clean" },
         edit(4000, "Bo", 2, "create", 2),
@@ -624,7 +624,7 @@ export const fixed: ReadonlyArray<Fixed> = [
     story: {
       ...calm(1, 1, [
         edit(1000, "Ann", 1, "create", 1),
-        { do: "freeze", at: 2000, server: 1, lasts: 10_000 },
+        { do: "still", at: 2000, server: 1, lasts: 10_000 },
         edit(9000, "Bo", 2, "create", 2),
       ]),
       lasts: 20_000,

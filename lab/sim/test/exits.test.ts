@@ -27,14 +27,15 @@ const calmStory = toToken({
 const faultsAfterTheOpening = toToken({
   ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 30_000 },
   steps: [
-    { do: "freeze", at: 15_000, server: 1, lasts: 1000 },
-    { do: "outage", at: 20_000, server: 1, lasts: 5000 },
+    { do: "still", at: 15_000, server: 1, lasts: 1000 },
+    { do: "journal", at: 20_000, server: 1, how: "extend unanswered", times: 5 },
+    { do: "outage", at: 22_000, server: 1, lasts: 3000 },
   ],
 });
 
 const standstillInTheOpening = toToken({
   ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 40_000 },
-  steps: [{ do: "freeze", at: 12, server: 1, lasts: 6500 }],
+  steps: [{ do: "still", at: 12, server: 1, lasts: 6500 }],
 });
 
 const planted = (file: string) => ["--break", file, "--stories", "200", "--quick", "--partial"];
