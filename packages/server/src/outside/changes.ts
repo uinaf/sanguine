@@ -1,0 +1,160 @@
+import type { AnyCanvas, Change, MoveTo, StoredValue } from "@sanguine.build/core/define";
+import { finite, is, number, pipe } from "valibot";
+
+import type { Known } from "./short-ids.ts";
+import type { Work } from "./work.ts";
+
+export type Values = Readonly<Record<string, StoredValue>>;
+
+export type Asked =
+  | { readonly create: string; readonly as: string; readonly set: Values }
+  | { readonly update: string; readonly set: Values }
+  | { readonly remove: string };
+
+const placeNames = ["x", "y", "width", "height"] as const;
+
+type Part = (typeof placeNames)[number];
+
+const isPart = (name: string): name is Part => placeNames.some((part) => part === name);
+const Pixels = pipe(number(), finite());
+
+/** The call names something that this run does not have. */
+export class WrongCall extends Error {
+  override readonly name = "WrongCall";
+  readonly isGone: boolean;
+
+  constructor(message: string, isGone = false) {
+    super(message);
+    this.isGone = isGone;
+  }
+}
+
+function split(set: Values) {
+  const place: Partial<Record<Part, number>> = {};
+  const fields: Record<string, StoredValue> = {};
+
+  for (const [name, value] of Object.entries(set)) {
+    if (!isPart(name)) {
+      fields[name] = value;
+    } else if (is(Pixels, value)) {
+      place[name] = value;
+    } else {
+      throw new WrongCall(`${name} must be a number of pixels.`);
+    }
+  }
+
+  return { place, fields };
+}
+
+export function typeOf({ nodes, name: canvas }: AnyCanvas, name: string) {
+  const type = nodes.find((each) => each.name === name);
+
+  if (type === undefined) {
+    throw new WrongCall(
+      `"${canvas}" has no type ${JSON.stringify(name)}. It has: ${nodes.map((each) => each.name).join(", ")}.`,
+    );
+  }
+
+  return type;
+}
+
+export function nodeOf({ nodes }: Work, short: string): Known {
+  const known = nodes.find(short);
+
+  if (known === undefined) {
+    throw new WrongCall(
+      `No answer of this run has named a node ${JSON.stringify(short)}. Read first.`,
+    );
+  }
+
+  return known;
+}
+
+function readMove(place: Partial<Record<Part, number>>): MoveTo | undefined {
+  const { x, y, width, height } = place;
+
+  if (x !== undefined) {
+    return { ...place, x };
+  }
+
+  if (y !== undefined) {
+    return { ...place, y };
+  }
+
+  if (width !== undefined) {
+    return { ...place, width };
+  }
+
+  return height === undefined ? undefined : { ...place, height };
+}
+
+function write(work: Work, asked: Asked): ReadonlyArray<Change> {
+  if ("create" in asked) {
+    const { name: type } = typeOf(work.definition, asked.create);
+    const { place, fields } = split(asked.set);
+
+    return [{ kind: "create", type, fields, at: { x: 0, y: 0, ...place } }];
+  }
+
+  const short = "update" in asked ? asked.update : asked.remove;
+  const { id, type, sawPlace } = nodeOf(work, short);
+  const node = work.live.get(type, id);
+
+  if (node === undefined) {
+    throw new WrongCall(`${short} is gone. Somebody removed it.`, true);
+  }
+
+  if ("remove" in asked) {
+    return [{ kind: "remove", type: type.name, node: id }];
+  }
+
+  const { place, fields } = split(asked.set);
+  const to = readMove(place);
+
+  if (to !== undefined && !sawPlace) {
+    throw new WrongCall(`Read ${short} with "place": true before you move it or change its size.`);
+  }
+
+  const seen = { x: node.x, y: node.y };
+
+  const moves: Array<Change> =
+    to === undefined ? [] : [{ kind: "move", type: type.name, node: id, seen, to }];
+
+  return Object.keys(fields).length === 0 && moves.length > 0
+    ? moves
+    : [...moves, { kind: "update", type: type.name, node: id, fields }];
+}
+
+export type Written = {
+  readonly changes: ReadonlyArray<Change>;
+  /** The name of each new node, with the place of its change. */
+  readonly news: ReadonlyArray<{ readonly as: string; readonly at: number; readonly type: string }>;
+  /** Names of nodes that an earlier call of this run has made. */
+  readonly old: ReadonlyArray<string>;
+};
+
+export function writeAll(work: Work, all: ReadonlyArray<Asked>): Written {
+  const changes: Array<Change> = [];
+  const news: Array<Written["news"][number]> = [];
+  const old: Array<string> = [];
+
+  for (const asked of all) {
+    if ("create" in asked) {
+      if (news.some(({ as }) => as === asked.as)) {
+        throw new WrongCall(`Two new nodes have the name ${JSON.stringify(asked.as)}.`);
+      }
+
+      if (work.made.has(asked.as)) {
+        old.push(asked.as);
+
+        continue;
+      }
+
+      news.push({ as: asked.as, at: changes.length, type: asked.create });
+    }
+
+    changes.push(...write(work, asked));
+  }
+
+  return { changes, news, old };
+}

@@ -1,0 +1,387 @@
+import type { EditResult } from "@sanguine.build/client/canvas";
+import type { AnyCanvas, AnyNode, NodeId, StoredValue } from "@sanguine.build/core/define";
+import { describeFields } from "@sanguine.build/core/inside";
+import {
+  array,
+  boolean,
+  type InferOutput,
+  instance,
+  integer,
+  is,
+  maxBytes,
+  maxLength,
+  minLength,
+  minValue,
+  null_,
+  number,
+  object,
+  optional,
+  pipe,
+  record,
+  strictObject,
+  string,
+  union,
+} from "valibot";
+
+import { call, nameBytes, outside, taskBytes } from "../budget.ts";
+import { nodeOf, typeOf, type Written, writeAll, WrongCall } from "./changes.ts";
+import { type Answer, asData, done, invalid, isData, refused, runEnded } from "./say.ts";
+import { isDoneWithin } from "./within.ts";
+import type { OutsideRuns, Work } from "./work.ts";
+
+const Value = union(
+  [null_(), boolean(), number(), string()],
+  "must be a text, a number, true, false or null",
+);
+
+const Values = record(string(), Value);
+const Run = pipe(number(), integer(), minValue(1));
+const name = (most: number) => pipe(string(), minLength(1), maxBytes(most));
+
+export const inputs = {
+  start: strictObject({
+    agent: name(nameBytes),
+    task: name(taskBytes),
+    after_stop: optional(Run),
+  }),
+  read: strictObject({
+    run: Run,
+    type: string(),
+    where: optional(Values, {}),
+    nodes: optional(pipe(array(string()), maxLength(call.nodes))),
+    after: optional(string()),
+    place: optional(boolean(), false),
+  }),
+  edit: strictObject({
+    run: Run,
+    changes: pipe(
+      array(
+        union([
+          strictObject({ create: string(), as: name(nameBytes), set: Values }),
+          strictObject({ update: string(), set: Values }),
+          strictObject({ remove: string() }),
+        ]),
+      ),
+      minLength(1),
+      maxLength(call.changes),
+    ),
+  }),
+  finish: strictObject({ run: Run }),
+};
+
+type Input<Tool extends keyof typeof inputs> = InferOutput<(typeof inputs)[Tool]>;
+
+type At = { readonly runs: OutsideRuns; readonly canvas: AnyCanvas; readonly person: string };
+
+const Made = object({ id: string() });
+const isId = (id: string): id is NodeId => id !== "";
+const placeNames = ["x", "y", "width", "height"];
+
+const valuesOf = (node: object): ReadonlyMap<string, StoredValue> => new Map(Object.entries(node));
+
+const describeType = (type: AnyNode, count: number): string =>
+  [
+    `Type "${type.name}", ${count} ${count === 1 ? "node" : "nodes"}. Its fields:`,
+    ...describeFields(type).map(
+      (field) =>
+        `- ${field.name}: ${field.rules}${field.hasDefault ? ". A new node can go without it" : ""}`,
+    ),
+  ].join("\n");
+
+export async function start({ runs, canvas, person }: At, input: Input<"start">): Promise<Answer> {
+  const { agent, task, after_stop: afterStop } = input;
+  const started = await runs.start(canvas, { agent, person, task, afterStop });
+
+  switch (started.tag) {
+    case "started": {
+      const { live, number: run } = started.work;
+
+      return done(
+        `Your run is ${run}. Give it with each call.`,
+        `People see your name and your task. They can stop you at any time.`,
+        `The canvas "${canvas.name}" has these types of node:`,
+        ...canvas.nodes.map((type) => describeType(type, live.list(type).length)),
+        "Each node also has x, y, width and height, in pixels. Read only what you need.",
+      );
+    }
+
+    case "stopped":
+      return refused(
+        "Not started: stopped_by_person. A person stopped or undid your last work here.",
+        "Now: Do not go on by yourself. Tell the person you work for, and ask.",
+        `Only when they tell you to go on, call start again with "after_stop": ${started.at}.`,
+      );
+    case "too_many":
+      return refused(
+        `Not started: too_many_runs. ${outside.open} runs of agents are open on this server.`,
+        "Now: Finish one of yours, or try again later.",
+      );
+    case "late":
+      return refused(
+        "Not started: unavailable. The canvas did not answer in time. No work of yours is open.",
+        "Now: Wait a minute, then call start once more. After that, tell the person you work for.",
+      );
+    case "failed":
+      return refused(
+        `Not started: unavailable. ${started.message}`,
+        "Now: Tell the person you work for.",
+      );
+  }
+}
+
+const rowOf = (type: AnyNode, short: string, node: object, place: boolean): string => {
+  const values = valuesOf(node);
+  const names = [...describeFields(type).map((field) => field.name), ...(place ? placeNames : [])];
+
+  return JSON.stringify([short, ...names.map((each) => values.get(each) ?? null)]);
+};
+
+function readNodes(work: Work, input: Input<"read">): Answer {
+  const { where, nodes: wanted, after, place } = input;
+  const type = typeOf(work.definition, input.type);
+  const names = [...type["~definition"].fields.keys()];
+
+  const unknown = Object.keys(where).find(
+    (each) => !names.includes(each) && !placeNames.includes(each),
+  );
+
+  if (unknown !== undefined) {
+    throw new WrongCall(`${type.name} has no field ${unknown}. It has: ${names.join(", ")}.`);
+  }
+
+  const only = wanted && new Set(wanted.map((short) => nodeOf(work, short).id));
+  const last = after === undefined ? "" : nodeOf(work, after).id;
+
+  const found = work.live
+    .list(type)
+    .filter((node) => {
+      const values = valuesOf(node);
+
+      return (
+        only?.has(node.id) !== false &&
+        Object.entries(where).every(([field, value]) => values.get(field) === value)
+      );
+    })
+    .toSorted((one, other) => (one.id < other.id ? -1 : 1));
+
+  const rows: Array<string> = [];
+  const rest = found.filter(({ id }) => id > last);
+  let bytes = 0;
+  let lastShort = "";
+
+  for (const { id } of rest.slice(0, call.nodes)) {
+    const known = work.nodes.add(type, id);
+    const node = work.live.get(type, id);
+
+    if (known === undefined) {
+      if (rows.length === 0) {
+        return refused(
+          `Not done: too_much_read. This run has met ${call.runNodes} nodes, and it can meet no more.`,
+          "Now: Work with the nodes that you know, or finish, start again and read less with where.",
+        );
+      }
+
+      break;
+    }
+
+    if (node === undefined) {
+      continue;
+    }
+
+    const row = rowOf(type, known.short, node, place);
+
+    bytes += Buffer.byteLength(row);
+
+    if (bytes > call.answerBytes && rows.length > 0) {
+      break;
+    }
+
+    work.canvas.get(type, id);
+    known.sawPlace = place;
+    rows.push(row);
+    lastShort = known.short;
+  }
+
+  const gone = wanted?.filter((short) => work.live.get(type, nodeOf(work, short).id) === undefined);
+  const leftOut = work.live.leftOut(type);
+
+  return done(
+    `${found.length} nodes fit. ${rows.length} of them are here.`,
+    ...(rows.length < rest.length && lastShort !== ""
+      ? [`There are more. Call read again with "after": "${lastShort}".`]
+      : []),
+    ...(gone === undefined || gone.length === 0
+      ? []
+      : [`Gone, or of another type: ${gone.join(", ")}.`]),
+    ...(leftOut === 0
+      ? []
+      : [`${leftOut} nodes of this type cannot be shown, because they do not fit it.`]),
+    `Each line: ${JSON.stringify(["node", ...names, ...(place ? placeNames : [])])}`,
+    isData,
+    asData(rows),
+  );
+}
+
+function finishEdit(
+  work: Work,
+  { changes, news, old }: Written,
+  asked: number,
+  answer: EditResult<ReadonlyArray<unknown>>,
+): Answer {
+  if (answer.status === "refused") {
+    if (answer.id !== null) {
+      void work.live.drop(answer.id);
+    }
+
+    if (work.over !== undefined) {
+      return runEnded({ why: work.over, saved: work.saved });
+    }
+
+    const again =
+      answer.code === "changed"
+        ? "Read these nodes again. Decide anew if your task still fits them, then call edit again."
+        : answer.code === "held"
+          ? "Call edit again without the nodes that a person holds. Try those once more at the end."
+          : answer.next;
+
+    return refused(
+      `Not saved: ${answer.code}. Nothing of this call was saved.`,
+      asData([JSON.stringify(answer.message)]),
+      `Now: ${again}`,
+    );
+  }
+
+  if (answer.status === "undecided") {
+    return refused(
+      `Not known: ${answer.message}`,
+      "Now: Do not send it again. Read these nodes, and see if it was saved.",
+    );
+  }
+
+  work.saved += asked - old.length;
+
+  const made = news.flatMap(({ as, at, type }) => {
+    const node = answer.nodes[at];
+
+    if (!is(Made, node) || !isId(node.id)) {
+      return [];
+    }
+
+    const known = work.nodes.add(typeOf(work.definition, type), node.id);
+
+    work.made.set(as, known?.short ?? "");
+
+    return [
+      known === undefined
+        ? `${as} (you know too many nodes to change it)`
+        : `${as} = ${known.short}`,
+    ];
+  });
+
+  return done(
+    `Saved: ${asked - old.length} ${asked - old.length === 1 ? "change" : "changes"}.`,
+    ...(made.length === 0 ? [] : [`New nodes: ${made.join(", ")}.`]),
+    ...(old.length === 0 ? [] : [`An earlier call made these already: ${old.join(", ")}.`]),
+    ...(changes.some(({ kind }) => kind === "create" || kind === "remove")
+      ? ["This run made or removed nodes, so nobody can undo it as a whole."]
+      : []),
+  );
+}
+
+const stillWaits = refused(
+  "Not known yet. The server has your last edit, but it could not save it so far. It goes on trying.",
+  "Now: Do not send it again. Wait a minute, then read these nodes to see if it is saved.",
+);
+
+async function editNodes(work: Work, { changes: asked }: Input<"edit">): Promise<Answer> {
+  while (work.saving !== undefined) {
+    if (!(await isDoneWithin(outside.editMs, work.saving))) {
+      return stillWaits;
+    }
+  }
+
+  if (work.over !== undefined) {
+    return runEnded({ why: work.over, saved: work.saved });
+  }
+
+  const written = writeAll(work, asked);
+
+  if (written.changes.length === 0) {
+    return done(
+      "Saved already: an earlier call made these nodes.",
+      ...written.old.map((as) => `${as} = ${work.made.get(as)}`),
+    );
+  }
+
+  const answered = work.canvas.edit(written.changes).then(
+    (answer) => finishEdit(work, written, asked.length, answer),
+    (error: unknown) => {
+      if (work.over !== undefined) {
+        return runEnded({ why: work.over, saved: work.saved });
+      }
+
+      return refused(`Not saved: ${Error.isError(error) ? error.message : "the canvas is closed"}`);
+    },
+  );
+
+  work.saving = answered.then(() => {
+    work.saving = undefined;
+  });
+
+  return (await isDoneWithin(outside.editMs, answered)) ? answered : stillWaits;
+}
+
+function withRun(
+  { runs, canvas, person }: At,
+  run: number,
+  work: (open: Work) => Answer | Promise<Answer>,
+): Answer | Promise<Answer> {
+  const found = runs.find(canvas, person, run);
+
+  if (found === undefined) {
+    return refused(
+      `Not done: no_such_run. Nobody knows an open run ${run} of yours. Perhaps the server has started again.`,
+      "Now: Call start. If it says that a person stopped you, do what it tells you.",
+    );
+  }
+
+  return "why" in found ? runEnded(found) : work(found);
+}
+
+export const read = (at: At, input: Input<"read">) =>
+  withRun(at, input.run, (work) => readNodes(work, input));
+
+export const edit = (at: At, input: Input<"edit">) =>
+  withRun(at, input.run, (work) => editNodes(work, input));
+
+export const finish = (at: At, input: Input<"finish">) =>
+  withRun(at, input.run, async (work) => {
+    if (work.saving !== undefined && !(await isDoneWithin(outside.editMs, work.saving))) {
+      return stillWaits;
+    }
+
+    const isSaid = await at.runs.finish(work);
+
+    return done(
+      `Your work has ended. Changes that it saved: ${work.saved}.`,
+      ...(isSaid ? [] : ["The canvas does not say so yet, so people can still see it as open."]),
+    );
+  });
+
+/** A wrong call is an answer too, because the agent can put it right. */
+export async function answered(work: () => Answer | Promise<Answer>): Promise<Answer> {
+  try {
+    return await work();
+  } catch (error) {
+    if (!is(instance(WrongCall), error)) {
+      throw error;
+    }
+
+    return error.isGone
+      ? refused(
+          `Not saved: missing. ${error.message} Nothing of this call was saved.`,
+          "Now: Call edit again without it.",
+        )
+      : invalid(`Not done: invalid. ${error.message}`, "Now: Correct the call.");
+  }
+}

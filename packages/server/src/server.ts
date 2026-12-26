@@ -13,7 +13,9 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { checkSnapshot } from "@sanguine.build/checker";
 import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
+import { openOn } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import type { Sender } from "@sanguine.build/proto/v1";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import {
@@ -29,8 +31,11 @@ import { type WebSocket, WebSocketServer } from "ws";
 
 import { type Access, openLocalAccess } from "./access.ts";
 import { goodbyeMs, lowBelow, lowDisk, mostUnreadBytes, pageMs } from "./budget.ts";
+import { newCopies } from "./copies.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
+import { answerCall } from "./outside/door.ts";
+import { openOutsideRuns } from "./outside/work.ts";
 import { openPackedCore } from "./packed-core.ts";
 import { openPasses } from "./passes.ts";
 import { Refusal } from "./refusal.ts";
@@ -274,16 +279,28 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   parts.defer(rooms.stop);
 
+  const copiesOf = newCopies();
+
+  const openTab = (canvas: string, sender: Sender) =>
+    openInnerTab({
+      ...{ clock, openCore: () => openCore(module) },
+      join: (peer) => rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
+      report: (error) => {
+        report({ canvas, error });
+      },
+    });
+
   const runs = parts.use(
-    openRuns({
-      ...{ agents, canvases: options.canvases, note: options.note },
-      openTab: (canvas, sender) =>
-        openInnerTab({
-          ...{ clock, openCore: () => openCore(module) },
-          join: (peer) => rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
-          report: (error) => {
-            report({ canvas, error });
-          },
+    openRuns({ agents, canvases: options.canvases, note: options.note, openTab, copiesOf }),
+  );
+
+  const outsideRuns = parts.use(
+    openOutsideRuns({
+      note: options.note,
+      openCanvas: (canvas, sender) =>
+        openOn(canvas, canvas.name, {
+          ...openTab(canvas.name, sender),
+          copies: copiesOf(canvas),
         }),
     }),
   );
@@ -311,6 +328,43 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   function openDoor(person: Person) {
     const door: { access?: Access } = {};
+
+    const mayCall = (request: IncomingMessage): boolean =>
+      request.headers.origin === undefined || door.access?.isFromOurPage(request) === true;
+
+    function answerTool(request: IncomingMessage, response: ServerResponse): boolean {
+      const [, path = "", tool = ""] = /^(.+)\/tools\/([^/]*)$/u.exec(pathOf(request)) ?? [];
+      const canvas = options.canvases.find(({ name }) => name === paths.get(path));
+
+      if (canvas === undefined) {
+        return false;
+      }
+
+      if (mayCall(request)) {
+        answerCall(
+          { runs: outsideRuns, canvas, person: person.name },
+          tool,
+          request,
+          response,
+        ).catch((error: unknown) => {
+          options.report(new Error(`a call of ${tool} failed`, { cause: error }));
+
+          if (response.headersSent) {
+            response.destroy();
+          } else {
+            say(
+              response,
+              500,
+              "The server could not answer this call. Tell the person you work for.",
+            );
+          }
+        });
+      } else {
+        say(response, 403, "Another site cannot call this.");
+      }
+
+      return true;
+    }
 
     function answer(request: IncomingMessage, response: ServerResponse): void {
       const agent = byPath.get(pathOf(request));
@@ -340,7 +394,9 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       if (door.access?.isForUs(request) !== true) {
         say(response, 403, "This server answers only to localhost.");
       } else if (isOurs(request)) {
-        answer(request, response);
+        if (!answerTool(request, response)) {
+          answer(request, response);
+        }
       } else if (shown.page === undefined) {
         say(
           response,
