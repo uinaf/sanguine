@@ -1,5 +1,6 @@
 import {
   type Answer,
+  type Found,
   type Held,
   type HoldGranted,
   type LaterReason,
@@ -36,6 +37,8 @@ export type Reader = {
   readonly answerAfter: (position: number, value: Answer, held?: ReadonlyArray<Held>) => void;
   /** Waits for space. A page that reads nothing misses some, and hears again when it renews. */
   readonly granted: (value: HoldGranted) => void;
+  /** The answer to a question. It goes out at once, and gives the place back like any answer. */
+  readonly found: (value: Found) => void;
   readonly pong: () => void;
   /** Waits for space. A newer one of the same kind takes its place. */
   readonly note: (kind: "rights" | "passWanted", make: () => ServerMessageKind) => void;
@@ -251,6 +254,10 @@ export function openReader(
     note: (kind, make) => {
       notes.set(kind, make);
       more();
+    },
+    found: (value) => {
+      answers += 1;
+      post(encode({ case: "found", value }));
     },
     pong: () => {
       hasPing = true;

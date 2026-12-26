@@ -20,8 +20,7 @@ import { array, instance, object, parse } from "valibot";
 
 import { claimTimes } from "../../../packages/journal/src/budget.ts";
 import { openStorage } from "../../storage.ts";
-
-const history = "history";
+import { presentHistory } from "./story.ts";
 
 export type Disk = {
   /** One for each server process. */
@@ -51,7 +50,7 @@ const placeOf = ({ edits }: Canvas, id: EditId): Known | undefined =>
   edits.find((edit) => isSame(edit, id));
 
 function store(canvas: Canvas | undefined, batch: Batch, now: number): Answer {
-  if (canvas === undefined || batch.history !== history || batch.fence !== canvas.fence) {
+  if (canvas === undefined || batch.history !== presentHistory || batch.fence !== canvas.fence) {
     return { tag: "fenced", fence: canvas?.fence ?? 0 };
   }
 
@@ -121,8 +120,8 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       throw new Error(`nobody has claimed the canvas "${from.canvas}"`);
     }
 
-    if (from.history !== history) {
-      return { tag: "restored", history, earlier: [] };
+    if (from.history !== presentHistory) {
+      return { tag: "restored", history: presentHistory, earlier: [] };
     }
 
     return from.fence === undefined || from.fence === known.fence
@@ -133,7 +132,7 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
   function ownedBy(owner: Owner): Canvas | undefined {
     const known = only(owner.canvas);
 
-    return owner.history === history && owner.fence === known?.fence ? known : undefined;
+    return owner.history === presentHistory && owner.fence === known?.fence ? known : undefined;
   }
 
   function extendOne(owner: Owner): Extension {
@@ -160,7 +159,13 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
         known.extendedAt = now();
 
         return {
-          ...{ tag: "claimed", history, fence: known.fence, head: known.log.length, earlier: [] },
+          ...{
+            tag: "claimed",
+            history: presentHistory,
+            fence: known.fence,
+            head: known.log.length,
+            earlier: [],
+          },
         };
       }
 
@@ -190,7 +195,13 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       canvases.set(wanted, next);
 
       return {
-        ...{ tag: "claimed", history, fence: next.fence, head: next.log.length, earlier: [] },
+        ...{
+          tag: "claimed",
+          history: presentHistory,
+          fence: next.fence,
+          head: next.log.length,
+          earlier: [],
+        },
       };
     },
     commit: async (batch) => store(onlyLog(batch), batch, now()),
@@ -245,7 +256,7 @@ export function openSqlite(now: () => number): Disk {
   const openOne = () =>
     openStorage(
       file,
-      () => history,
+      () => presentHistory,
       (database) => {
         database.function("unixepoch", { varargs: true }, () => (now() + 0.5) / 1000);
       },

@@ -266,6 +266,19 @@ test("the log gives the same canvas again", async () => {
 
 const large = (id: string) => create(id, { a: "a".repeat(65_536), b: "b".repeat(65_536) });
 
+function saveMany(core: Core, client: string, count: number, head: number): void {
+  for (let first = 0; first < count; first += 250) {
+    const some = Array.from({ length: 250 }, (_, index) => {
+      const at = first + index;
+      const change = at === 0 ? created("z", { x: 0 }) : fieldSet("z", "x", at, at - 1, "bot");
+
+      return bytesOf(entry(`${client}${at + 1}/x`, "bot", [change]));
+    });
+
+    expect(tell(core, load(head + first, ...some))).toBe("nothing");
+  }
+}
+
 async function withManyPages(): Promise<{ core: Core; ids: Array<string>; gone: Array<string> }> {
   const core = await newCore();
   const ids = Array.from({ length: 60 }, (_, index) => `o${String(index).padStart(2, "0")}`);
@@ -292,14 +305,9 @@ async function withManyPages(): Promise<{ core: Core; ids: Array<string>; gone: 
     ask(core, stored(30 + index / 1000 + 1));
   }
 
-  for (let first = 1; first <= 100_000; first += 250) {
-    ask(
-      core,
-      decide(...Array.from({ length: 250 }, (_, index) => edit(`C${first + index}/x`, "bot", []))),
-    );
-  }
+  saveMany(core, "C", 100_000, 90);
 
-  return { core, ids, gone };
+  return { core, ids: [...ids, "z"], gone };
 }
 
 test("a large copy comes in pages, whole and in order", async () => {
@@ -313,7 +321,7 @@ test("a large copy comes in pages, whole and in order", async () => {
   const { pages, whole } = view(core, "confirmed");
 
   expect(pages).toBeGreaterThan(4);
-  expect(whole.head).toBe(90);
+  expect(whole.head).toBe(100_090);
   expect(whole.objects.map(({ id }) => id)).toEqual(ids);
   expect(whole.deletedIds).toEqual(gone);
   expect(whole.clients.map(({ clientId }) => clientId)).toEqual(["A", "B", "C"]);
@@ -448,12 +456,7 @@ test("the settled numbers behind many deleted ids take only the room that is lef
     ask(core, stored(at + 1));
   }
 
-  for (let first = 1; first <= 20_000; first += 250) {
-    ask(
-      core,
-      decide(...Array.from({ length: 250 }, (_, index) => edit(`B${first + index}/x`, "bot", []))),
-    );
-  }
+  saveMany(core, "B", 20_000, 57);
 
   expect(measure(core, "confirmed")).toEqual(["fits", "fits"]);
 

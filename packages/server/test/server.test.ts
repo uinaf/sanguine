@@ -496,7 +496,14 @@ test("neither the secret nor a pass leaves the process", async () => {
   const hello = encodeClientMessage({
     kind: {
       case: "hello",
-      value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+      value: {
+        protocol: 5,
+        clientId: "",
+        historyId: "",
+        position: 0,
+        pass: "",
+        page: new Uint8Array(16),
+      },
     },
     oldestOpenEdit: 1,
   });
@@ -603,7 +610,14 @@ function helloFrame(): Buffer {
     oldestOpenEdit: 1,
     kind: {
       case: "hello",
-      value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+      value: {
+        protocol: 5,
+        clientId: "",
+        historyId: "",
+        position: 0,
+        pass: "",
+        page: new Uint8Array(16),
+      },
     },
   });
 

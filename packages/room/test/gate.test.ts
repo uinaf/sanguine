@@ -70,7 +70,7 @@ function visits(here: World, pass: string, clientId = "A") {
 
   tab.say({
     case: "hello",
-    value: { protocol: 4, clientId, historyId: "", position: 0, pass },
+    value: { protocol: 5, clientId, historyId: "", position: 0, pass, page: new Uint8Array(16) },
   });
 
   return tab;
@@ -365,7 +365,14 @@ test("a new pass before the hello, and a second hello, end the connection", asyn
 
   ann.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass: passOf(here) },
+    value: {
+      protocol: 5,
+      clientId: "A",
+      historyId: "",
+      position: 0,
+      pass: passOf(here),
+      page: new Uint8Array(16),
+    },
   });
   await becomes(ann.connection, "closed");
 });
@@ -447,7 +454,14 @@ function signsFor(here: World) {
 
   tab.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass: "not read" },
+    value: {
+      protocol: 5,
+      clientId: "A",
+      historyId: "",
+      position: 0,
+      pass: "not read",
+      page: new Uint8Array(16),
+    },
   });
 
   return { tab, asked };
@@ -507,6 +521,43 @@ test("the waiting edit of a page that left is not decided after the end of its p
   await hears(ben, "B1 saved");
   await settle();
   expect(here.batches).toHaveLength(1);
+
+  const again = await enters(here);
+
+  again.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  await hears(again, "A1 saved");
+});
+
+test("an edit that waits for a look into the log is not decided after the end of its pass", async () => {
+  const { here } = world({ watches: false });
+  const ben = await joined(here, "B", { author: "ben" });
+
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  await hears(ben, "B1 saved");
+  await here.another();
+  ben.edit(edit("B2/x", "ben", [create("late")]));
+  await hears(ben, "reconnect");
+
+  const looked = Promise.withResolvers<undefined>();
+
+  here.finds(async (really) => {
+    await looked.promise;
+
+    return really();
+  });
+
+  const iat = here.clock.now() / 1000;
+  const [ann, before] = [await enters(here, { iat, exp: iat + 4 }), here.batches.length];
+  const looks = here.looks.length;
+
+  ann.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  await becomes(() => here.looks.length, looks + 1);
+  here.clock.pass(4000);
+  looked.resolve(undefined);
+  await becomes(ann.connection, "closed");
+  await settle();
+  expect(ann.heard.at(-1)).toBe(passNeeded);
+  expect(here.batches).toHaveLength(before);
 
   const again = await enters(here);
 
