@@ -15,7 +15,7 @@ import { ask, comeIn, freePort, knock, openTab, sees } from "../../server/test/h
 import { testHost } from "../../server/test/host-suite.ts";
 import { startCloudflare } from "./harness.ts";
 
-testHost("on Cloudflare", startCloudflare);
+testHost("on Cloudflare", (port) => startCloudflare(port));
 
 test("only somebody whom the app knows comes in, and nothing in the address changes who that is", async () => {
   const port = await freePort();
@@ -103,4 +103,26 @@ test("a page that finds no free place hears that the canvas is full", async () =
   expect((await openPage(port)).heard).toEqual([
     { case: "reconnect", value: { reason: ReconnectReason.full } },
   ]);
+});
+
+test("a page that comes while the room opens, and finds no free place, hears that the canvas is full", async () => {
+  const port = await freePort();
+
+  await startCloudflare(port, "opening.ts");
+
+  const come = () => knock({ port, origin: `http://localhost:${port}` });
+
+  await once(come(), "open");
+
+  const late = come();
+  const heard: Array<unknown> = [];
+
+  late.binaryType = "arraybuffer";
+  late.on("message", (data) => {
+    const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
+
+    heard.push(message.ok ? message.value.kind : "damaged");
+  });
+  await once(late, "close");
+  expect(heard).toEqual([{ case: "reconnect", value: { reason: ReconnectReason.full } }]);
 });

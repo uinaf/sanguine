@@ -54,7 +54,8 @@ function note(line: string): void {
   console.log(line);
 }
 
-function seat(rooms: Rooms, { canvas, person }: Asked): Response {
+/** Gives a page its place in a room, or tells it why it gets none. */
+export function seat(rooms: Rooms, { canvas, person }: Asked): Response {
   const { answer, socket } = openSocket();
   const answerText = openQuestions(socket);
 
