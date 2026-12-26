@@ -97,6 +97,75 @@ describe.each([
     expect(await clients.knows("canvas", "id-1", planner), "somebody else").toBe(false);
   });
 
+  test("a snapshot is found once it is published, replaced, and damaged past the journal", async () => {
+    const { disk: opened, journal } = start();
+
+    await takes(journal, "canvas");
+    await journal.commit(batch("a", 0, { entries: [1, 2, 3, 4, 5].map((each) => bytes(each)) }));
+
+    const owner = { canvas: "canvas", history: "history", fence: 1 };
+    const heard: Array<string> = [];
+
+    const say = async (answer: Promise<{ tag: string }>) => {
+      heard.push((await answer).tag);
+    };
+
+    const take = async (name: string, position: number) => {
+      await say(journal.beginSnapshot(owner, name, position));
+      await say(journal.publishSnapshot(owner, name, 1));
+      await say(journal.writePart({ canvas: "canvas", name, number: 0, bytes: bytes(position) }));
+      await say(journal.publishSnapshot(owner, name, 1));
+    };
+
+    const list = async () => {
+      const known = await journal.listSnapshots(owner);
+
+      return known.tag === "snapshots"
+        ? known.snapshots.map(({ name, state }) => `${name} ${state}`)
+        : [known.tag];
+    };
+
+    await say(journal.beginSnapshot(owner, "x", 6));
+    await say(journal.beginSnapshot({ ...owner, fence: 0 }, "x", 1));
+
+    for (const [index, name] of ["one", "two", "three"].entries()) {
+      await take(name, index + 1);
+      await say(journal.beginSnapshot(owner, "x", 5));
+      await say(journal.storeVerdict(owner, name, true));
+      await say(journal.beginSnapshot(owner, "x", index + 1));
+    }
+
+    const step = ["done", "not_now", "done", "done", "not_now", "done", "not_now"];
+
+    expect(heard.splice(0)).toEqual(["not_now", "fenced", ...step, ...step, ...step]);
+    await say(journal.removeSnapshot(owner, "two", "replaced"));
+    await say(journal.removeSnapshot(owner, "one", "replaced"));
+    await say(journal.readPart(owner, "one", 0));
+    await say(journal.beginSnapshot(owner, "one", 4));
+    await say(journal.deleteLeftover("canvas"));
+    await say(journal.deleteLeftover("canvas"));
+    expect(heard.splice(0)).toEqual([
+      ...["not_now", "done", "gone", "not_now", "deleted", "nothing_left"],
+    ]);
+    expect(opened.damage("canvas", "newest", "badly packed")).toBe(1);
+    await say(journal.readPart(owner, "three", 0));
+    await say(journal.readPart(owner, "two", 0));
+    expect(opened.damage("canvas", "all", "changed")).toBe(2);
+    await say(journal.readPart(owner, "three", 0));
+    expect(opened.damage("canvas", "all", "missing")).toBe(2);
+    await say(journal.readPart(owner, "two", 0));
+    expect(heard.splice(0)).toEqual(["part", "part", "damaged", "damaged"]);
+    await say(journal.removeSnapshot(owner, "three", "damaged"));
+    await take("four", 4);
+    await say(journal.storeVerdict(owner, "four", false));
+    await take("five", 4);
+    await say(journal.storeVerdict(owner, "five", false));
+    await say(journal.removeSnapshot(owner, "five", "damaged"));
+    await say(journal.beginSnapshot(owner, "six", 5));
+    expect((await list()).toSorted()).toEqual(["five wrong", "four wrong", "two checked"]);
+    expect(heard.at(-1)).toBe("not_now");
+  });
+
   test("two canvases never touch each other", async () => {
     const { disk: opened, journal, clients } = start();
 
