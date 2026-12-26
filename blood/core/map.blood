@@ -15,7 +15,7 @@ pub fn Map.contains<V>(m: Map<V>, id: str) -> bool { m.places.contains(id) }
 
 pub fn Map.get_view<V>(m: Map<V>, id: str) -> Option<view V> {
     let .Some(place) = m.places.get_cloned(id) else { return .None }
-    .Some(m.values[place.to_u64()])
+    m.values.get_view(place.to_u64())
 }
 
 /// Gives back what was there.
