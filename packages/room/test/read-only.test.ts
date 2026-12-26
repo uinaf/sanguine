@@ -2,7 +2,7 @@ import { CoreTrapped } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
-import { create, edit, newCore, set } from "../../core/test/words.ts";
+import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
 import { settledIn } from "@sanguine.build/core";
 import {
   eventually,
@@ -18,7 +18,7 @@ import { fills, isChecked, messagesIn, openWith } from "./with-snapshots.ts";
 
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
-async function broken(bad: number, hasSnapshot = false, more: ReadonlyArray<number> = []) {
+async function broken(bad: number | "once", hasSnapshot = false, more: ReadonlyArray<number> = []) {
   let isPlanted = false;
 
   const here = openWith({
@@ -36,12 +36,18 @@ async function broken(bad: number, hasSnapshot = false, more: ReadonlyArray<numb
               input.ok &&
               input.value.kind.case === "load" &&
               input.value.kind.value.entries.some((entry) => {
+                if (bad === "once") {
+                  return true;
+                }
+
                 const saved = settledIn(entry);
 
                 return saved?.clientId === "A" && saved.number === bad;
               });
 
             if (isBad) {
+              isPlanted = bad !== "once";
+
               throw new CoreTrapped("planted");
             }
 
@@ -191,4 +197,25 @@ test("a canvas that can only be read takes no save of an artifact", async () => 
 
   await comesBack(here, 0);
   await expect(here.rooms.door("canvas")).rejects.toThrow("can only be read (R4)");
+});
+
+test("when a core stops while it loads and the next one does not, the canvas has its whole log and takes edits", async () => {
+  const here = await broken("once");
+  const ann = await comesBack(here, 0);
+
+  expect(ann.heard[0]).toBe("welcome ann as A at 5");
+  ann.edit(move(6));
+  await hears(ann, "A6 saved");
+  expect(ann.savedAt).toEqual(["A6 at 6"]);
+
+  const batch = here.batches.at(-1);
+
+  expect(batch?.expectedHead, "the head of the core").toBe(5);
+  expect(
+    readEdits(batch?.entries ?? [])[0]?.changes,
+    "what the entry before it left",
+  ).toMatchObject([{ kind: { value: { replaced: { kind: { value: 5 } } } } }]);
+  expect(messagesIn(here)).toEqual([
+    'a core stopped while it loaded "canvas", and another one did not',
+  ]);
 });
