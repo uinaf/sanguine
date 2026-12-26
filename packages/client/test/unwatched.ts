@@ -22,6 +22,7 @@ const canvas = await openOn(defineCanvas("plan", { nodes: [] }), "plan", {
   connect: () => ({ send: () => {}, close: () => {} }),
   digest: () => Promise.resolve(new Uint8Array(32)),
   random: () => 0,
+  newName: () => new Uint8Array(16),
   report: ({ message }) => {
     say(message);
   },
