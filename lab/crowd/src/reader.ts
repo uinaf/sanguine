@@ -4,6 +4,7 @@ import {
   decodeServerMessage,
   encodeClientMessage,
   encodeEditContent,
+  RefusalReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 import { quietQuestion } from "@sanguine.build/proto/quiet";
@@ -20,6 +21,10 @@ export type Reader = {
   /** How often the server said that it saves an edit later. */
   readonly waits: () => number;
   readonly loaded: Promise<void>;
+  /** How many edits went out more than once, because the connection was lost. */
+  readonly again: () => number;
+  /** The time until the room answers. It hears nobody while it does something else. */
+  readonly ask: () => Promise<number>;
   readonly edit: (changes: ReadonlyArray<Change>) => Promise<Answered>;
   readonly close: () => void;
 };
@@ -27,6 +32,10 @@ export type Reader = {
 type Options = {
   readonly keep?: (entry: Uint8Array) => void;
 };
+
+const reasons = new Map<number, string>(
+  Object.entries(RefusalReason).map(([name, reason]) => [reason, name]),
+);
 
 const askMs = 15_000;
 const againMs = 1000;
@@ -43,7 +52,8 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
   const open = new Map<number, { readonly say: () => void; readonly end: (a: Answered) => void }>();
   const loaded = Promise.withResolvers<void>();
   const me = { clientId: "", historyId: "", position: 0, goal: -1, isLive: false };
-  const counts = { closes: 0, waits: 0, number: 0 };
+  const counts = { closes: 0, waits: 0, number: 0, again: 0 };
+  const asked: Array<() => void> = [];
   let socket: WebSocket;
   let pieces = new Uint8Array();
   let isOver = false;
@@ -90,6 +100,7 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
         me.isLive = true;
 
         for (const each of open.values()) {
+          counts.again += 1;
           each.say();
         }
 
@@ -119,12 +130,18 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
 
         open.delete(editNumber);
         mine?.end({
-          end: outcome.case === "refused" ? `refused ${outcome.value.reason}` : outcome.case,
+          end:
+            outcome.case === "refused"
+              ? (reasons.get(outcome.value.reason) ?? "refused")
+              : outcome.case,
           position: outcome.case === "saved" ? outcome.value.position : 0,
         });
         break;
       }
 
+      case "pong":
+        asked.shift()?.();
+        break;
       case "later":
         counts.waits += 1;
         break;
@@ -171,6 +188,10 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
       clearInterval(asking);
       me.isLive = false;
 
+      for (const resolve of asked.splice(0)) {
+        resolve();
+      }
+
       if (!isOver) {
         counts.closes += 1;
         setTimeout(dial, againMs * (0.5 + Math.random()));
@@ -184,6 +205,17 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
     position: () => me.position,
     closes: () => counts.closes,
     waits: () => counts.waits,
+    again: () => counts.again,
+    ask: async () => {
+      const began = performance.now();
+      const { promise, resolve } = Promise.withResolvers<void>();
+
+      asked.push(resolve);
+      say({ case: "ping", value: {} });
+      await promise;
+
+      return performance.now() - began;
+    },
     loaded: loaded.promise,
     edit: async (changes) => {
       const { clientId } = me;

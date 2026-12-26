@@ -1,7 +1,7 @@
 import { defineAgent } from "@sanguine.build/client/agent";
 import { defineCanvas, defineNode, field } from "@sanguine.build/core/define";
 
-import { agentName, type Made, markOf, movesAt, type Plan, sizeOf } from "./load.ts";
+import { agentName, type Made, markOf, movesAt, type Plan, sizeOf, turnsOf } from "./load.ts";
 
 export const Card = defineNode("card", {
   fields: { title: field.string() },
@@ -51,8 +51,9 @@ export const agentsOf = (count: number, plan: Plan) =>
         }
 
         const began = Date.now();
+        const turns = turnsOf(plan.agentEveryMs, plan);
 
-        for (let turn = 0; says() === "work" && !stopped.aborted; turn += 1) {
+        for (let turn = 0; turn < turns; turn += 1) {
           const wait = began + movesAt(plan.agentEveryMs, turn, Math.random()) - Date.now();
 
           if (wait > 0) {

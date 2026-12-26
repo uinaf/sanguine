@@ -7,6 +7,7 @@ export type About = {
   readonly host: string;
   readonly cores: string;
   readonly closes: number;
+  readonly again: number;
   readonly snapshots: string;
 };
 
@@ -18,7 +19,7 @@ const cut = (all: ReadonlyArray<number>): string =>
     ? "no edits"
     : `half ${round(share(all, 0.5))}, 95% ${round(share(all, 0.95))}, 99% ${round(share(all, 0.99))}, slowest ${round(share(all, 1))} ms, from ${all.length} edits`;
 
-const line = (what: string, text: string): string => `${`${what}:`.padEnd(24)}${text}`;
+const line = (what: string, text: string): string => `${`${what}:`.padEnd(25)}${text}`;
 
 function ends(all: ReadonlyArray<Made>): string {
   const counts = [...Map.groupBy(all, ({ end }) => end)].map(
@@ -91,6 +92,14 @@ export function describe(seen: Seen, about: About, { broken, unsure, isSlow }: V
     line(
       "Saved later",
       `${crowd.waits} times, because somebody saved too much or the server was quiet`,
+    ),
+    line(
+      "The server heard nobody",
+      `for ${round(timed.deaf.longest)} ms at worst, 99% ${round(timed.deaf.most99)}, half ${round(timed.deaf.half)}`,
+    ),
+    line(
+      "Sent again",
+      `${about.again} edits${plan.agentsAre === "inside" ? ". What agents inside send again, nobody sees" : ""}`,
     ),
     line("Lost connections", String(about.closes)),
     line("Snapshots", about.snapshots),

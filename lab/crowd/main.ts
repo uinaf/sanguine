@@ -181,6 +181,7 @@ async function run(): Promise<number> {
           snapshots: host.snapshots(),
         },
         closes: crowdSeen.closes + head.closes,
+        again: crowdSeen.again + head.again,
       },
       verdict,
     ),

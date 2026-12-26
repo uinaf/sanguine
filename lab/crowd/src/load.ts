@@ -86,9 +86,13 @@ export function ownersOf({ people, timed, timedWithAgent, agents }: Plan): Reado
   return all.filter((at) => at < timedWithAgent || at >= timed).slice(0, agents);
 }
 
-/** How many edits everybody together has to make. */
-export function wantedOf({ people, agents, seconds, personEveryMs, agentEveryMs }: Plan) {
-  const turns = (everyMs: number) => Math.floor((seconds * 1000) / everyMs);
+export const turnsOf = (everyMs: number, { seconds }: Pick<Plan, "seconds">): number =>
+  Math.floor((seconds * 1000) / everyMs);
 
-  return { people: people * turns(personEveryMs), agents: agents * turns(agentEveryMs) };
+/** How many edits everybody together has to make. */
+export function wantedOf(plan: Plan) {
+  return {
+    people: plan.people * turnsOf(plan.personEveryMs, plan),
+    agents: plan.agents * turnsOf(plan.agentEveryMs, plan),
+  };
 }

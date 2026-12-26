@@ -15,11 +15,13 @@ const timedMade = (mark: number, more: Partial<TimedMade> = {}): TimedMade => ({
   ...more,
 });
 
+const deaf = { half: 1, most99: 2, longest: 3 };
+
 const good: Seen = {
   plan: tiny,
-  timed: { made: [timedMade(1), timedMade(2)], late: { most99: 1, longest: 5 } },
+  timed: { made: [timedMade(1), timedMade(2)], late: { most99: 1, longest: 5 }, deaf },
   others: [made(3), made(4, { who: "agent", cards: 30 }), made(5, { end: "changed" })],
-  crowd: { pictures: ["same"], behind: 0, closes: 0, waits: 0 },
+  crowd: { pictures: ["same"], behind: 0, closes: 0, waits: 0, again: 0 },
   end: {
     ...{ pictures: ["same", "same"], picture: "same", freshPicture: "same" },
     ...{ changedAt: 0, heard: 5, kept: 5 },
@@ -90,6 +92,7 @@ const full: Seen = {
   timed: {
     made: Array.from({ length: people / 10 }, (_, at) => timedMade(at)),
     late: { most99: 1, longest: 5 },
+    deaf,
   },
   others: [
     ...Array.from({ length: people * 0.9 }, (_, at) => made(people + at)),

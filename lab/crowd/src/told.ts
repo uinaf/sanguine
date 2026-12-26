@@ -53,9 +53,10 @@ export const TimedMade = object({
 export const TimedWork = object({
   made: array(TimedMade),
   late: object({ most99: number(), longest: number() }),
+  deaf: object({ half: number(), most99: number(), longest: number() }),
 });
 
-export const Head = object({ position: number(), closes: number() });
+export const Head = object({ position: number(), closes: number(), again: number() });
 
 export const CrowdWork = object({ made: array(MadeLine) });
 
@@ -63,6 +64,7 @@ export const CrowdSeen = object({
   pictures: array(string()),
   behind: number(),
   closes: number(),
+  again: number(),
   waits: number(),
 });
 

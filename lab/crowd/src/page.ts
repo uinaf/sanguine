@@ -1,4 +1,5 @@
 import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
+import { decodeClientMessage } from "@sanguine.build/proto/v1";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
@@ -11,12 +12,13 @@ import { pictureOf } from "./log.ts";
 export type ShippedPage = {
   readonly canvas: LiveCanvas<typeof Board>;
   /** When it first sent something since `sent` was 0, and when it last heard something. */
-  readonly wire: { sent: number; heard: number; closes: number };
+  readonly wire: { sent: number; heard: number; closes: number; again: number };
   readonly picture: () => string;
 };
 
 export async function openShippedPage(door: Door): Promise<ShippedPage> {
-  const wire = { sent: 0, heard: 0, closes: 0 };
+  const wire = { sent: 0, heard: 0, closes: 0, again: 0 };
+  let highest = 0;
 
   const canvas = await openOn(Board, Board.name, {
     ...newTab(() => door.origin, Board.name),
@@ -40,6 +42,15 @@ export async function openShippedPage(door: Door): Promise<ShippedPage> {
       return {
         send: (message) => {
           wire.sent ||= performance.now();
+          const said = decodeClientMessage(message);
+
+          if (said.ok && said.value.kind.case === "edit") {
+            const { number } = said.value.kind.value;
+
+            wire.again += number <= highest ? 1 : 0;
+            highest = Math.max(highest, number);
+          }
+
           socket.send(message);
         },
         ask: () => {

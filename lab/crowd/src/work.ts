@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { movesAt } from "./load.ts";
+import { movesAt, turnsOf } from "./load.ts";
 
 const patienceMs = 30_000;
 
@@ -11,7 +11,7 @@ export async function pace(
 ): Promise<void> {
   const open = new Set<Promise<void>>();
   const till = from + seconds * 1000;
-  const turns = Math.floor((seconds * 1000) / everyMs);
+  const turns = turnsOf(everyMs, { seconds });
 
   for (let turn = 0; turn < turns; turn += 1) {
     const wait = from + movesAt(everyMs, turn, Math.random()) - Date.now();

@@ -124,6 +124,9 @@ serve({
       closes:
         readers.reduce((sum, reader) => sum + reader.closes(), 0) +
         pages.reduce((sum, { wire }) => sum + wire.closes, 0),
+      again:
+        readers.reduce((sum, reader) => sum + reader.again(), 0) +
+        pages.reduce((sum, { wire }) => sum + wire.again, 0),
       waits: readers.reduce((sum, reader) => sum + reader.waits(), 0),
     };
   },

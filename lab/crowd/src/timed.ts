@@ -1,7 +1,10 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { NodeId } from "@sanguine.build/core/define";
 import { parse, string } from "valibot";
 
 import { Card, partsOfAPixel, Sign } from "./board.ts";
+import { share } from "./check.ts";
 import { markOf } from "./load.ts";
 import { readLog } from "./log.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
@@ -14,6 +17,7 @@ type CardId = NodeId<"card">;
 
 const inOneEdit = 100;
 const tickMs = 10;
+const askMs = 50;
 const pages: Array<ShippedPage> = [];
 const heard: Array<Uint8Array> = [];
 let setting: Setting | undefined;
@@ -66,6 +70,25 @@ function watchTicks() {
     late.sort((a, b) => a - b);
 
     return { most99: late[Math.floor(late.length * 0.99)] ?? 0, longest: late.at(-1) ?? 0 };
+  };
+}
+
+function askTheRoom() {
+  const times: Array<number> = [];
+  let isOver = false;
+
+  const asking = (async () => {
+    while (!isOver) {
+      times.push((await witness?.ask()) ?? 0);
+      await sleep(askMs);
+    }
+  })();
+
+  return async () => {
+    isOver = true;
+    await asking;
+
+    return { half: share(times, 0.5), most99: share(times, 0.99), longest: share(times, 1) };
   };
 }
 
@@ -158,6 +181,7 @@ serve({
     const made = new Map<number, TimedMade>();
     const stop = watchTicks();
     const from = Date.now();
+    const stopAsking = askTheRoom();
 
     await Promise.all(
       pages.map((_, at) =>
@@ -173,7 +197,7 @@ serve({
       ),
     );
 
-    return { made: [...made.values()], late: stop() };
+    return { made: [...made.values()], late: stop(), deaf: await stopAsking() };
   },
 
   head: async () => {
@@ -192,6 +216,7 @@ serve({
     return {
       position: witness.position(),
       closes: pages.reduce((sum, { wire }) => sum + wire.closes, witness.closes()),
+      again: pages.reduce((sum, { wire }) => sum + wire.again, 0),
     };
   },
 
