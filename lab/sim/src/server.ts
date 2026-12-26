@@ -3,7 +3,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { type Core, CoreTrapped, openCore, type Proposal, settledIn } from "@sanguine.build/core";
 import { version } from "@sanguine.build/core/inside";
 import { type AwayCore, checkSnapshot } from "@sanguine.build/checker";
-import type { Answer, Batch, Claim, ClaimingJournal } from "@sanguine.build/journal";
+import type { Answer, Batch, Claim, ClaimingJournal, Held } from "@sanguine.build/journal";
 import {
   keepWithTimer,
   openRooms,
@@ -27,6 +27,25 @@ type Trouble = Extract<Step, { do: "journal" }>["how"];
 type Kill = Extract<Step, { do: "kill" }>;
 
 type Trap = Extract<Step, { do: "trap" }>["how"];
+
+type LostClaim = { readonly attempt: string; readonly history: string };
+
+/** O11: a restore ended the claim before the same attempt reached the journal again. */
+export function isRestoredClaim(
+  lost: LostClaim | undefined,
+  attempt: string,
+  history: string,
+  answer: Held,
+): boolean {
+  return (
+    lost !== undefined &&
+    lost.attempt === attempt &&
+    lost.history !== history &&
+    answer.address === "" &&
+    answer.attempt === "" &&
+    answer.leftMs === 0
+  );
+}
 
 /** An error that a fault explains. */
 export class Planted extends Error {
@@ -502,7 +521,7 @@ export function newServer(number: number, setting: Setting): Server {
         isLost: boolean;
         readonly standstills: number;
         isOver: boolean;
-        lostClaim: { attempt: string; history: string } | undefined;
+        lostClaim: LostClaim | undefined;
         wasRestored: boolean;
       }
     >();
@@ -547,11 +566,7 @@ export function newServer(number: number, setting: Setting): Server {
 
           asked.wasRestored =
             answer.tag === "held" &&
-            answer.address === "" &&
-            answer.attempt === "" &&
-            answer.leftMs === 0 &&
-            asked.lostClaim?.attempt === question[1] &&
-            asked.lostClaim.history !== judgeOf(wanted).present();
+            isRestoredClaim(asked.lostClaim, question[1], judgeOf(wanted).present(), answer);
 
           return answer;
         });
@@ -879,9 +894,11 @@ export function newServer(number: number, setting: Setting): Server {
           (question.wasRestored || question.standstills < standstills) &&
           sayError(error).includes("another server has the canvas")
         ) {
-          if (!question.wasRestored) {
-            stage.saw("canvas not opened, the server stood still too long");
-          }
+          stage.saw(
+            question.wasRestored
+              ? "canvas not opened, a restore ended the lost claim"
+              : "canvas not opened, the server stood still too long",
+          );
         } else if (
           me.isAlive &&
           sayError(error).includes("the list of client ids gave no answer")

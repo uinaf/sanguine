@@ -4,6 +4,7 @@ import { expect, test } from "vite-plus/test";
 import { senderOf } from "../../../packages/core/test/words.ts";
 import { fixed } from "../src/fixed.ts";
 import { newStory } from "../src/generate.ts";
+import { isRestoredClaim } from "../src/server.ts";
 import type { Step } from "../src/story.ts";
 import { type Asked, type List, watchWaits } from "../src/waits.ts";
 import { runStory } from "../src/world.ts";
@@ -70,6 +71,29 @@ function watching(list: List) {
 
 const fine = (call: string) => [`page sent away, no answer to ${call}`];
 const wrong = ["given up"];
+
+const lost = { history: "before", attempt: "first" };
+const empty = { tag: "held", address: "", attempt: "", leftMs: 0 } as const;
+
+test.each([
+  ["no lost claim", undefined, "first", "after", empty],
+  ["same history", lost, "first", "before", empty],
+  ["another attempt", lost, "second", "after", empty],
+  ["an address", lost, "first", "after", { ...empty, address: "server" }],
+  ["an attempt in the answer", lost, "first", "after", { ...empty, attempt: "first" }],
+  ["time left", lost, "first", "after", { ...empty, leftMs: 1 }],
+] as const)("O11: %s is no evidence of a restore", (_, claim, attempt, history, answer) => {
+  expect(isRestoredClaim(claim, attempt, history, answer)).toBe(false);
+});
+
+test("seed 4470: a restore ends a lost claim before the same attempt comes again (O11)", async () => {
+  const counts = new Map<string, number>();
+  const { troubles } = await runStory(newStory(4470, 1), { module, counts });
+
+  expect(troubles).toEqual([]);
+  expect(counts.get("journal: claim taken, answer lost")).toBe(1);
+  expect(counts.get("canvas not opened, a restore ended the lost claim")).toBeGreaterThan(0);
+});
 
 test("a page may be given up when a fault has kept its own answer back for 5 seconds", () => {
   const { time, page, givesUp } = watching(silent(true));
