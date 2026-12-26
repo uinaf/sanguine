@@ -24,14 +24,24 @@ function readAddress(url = ""): Address | undefined {
 }
 
 function say(response: ServerResponse, answer: Answer | { readonly status: 404 }): void {
-  const isPlace = answer.status === 200;
+  try {
+    const isPlace = answer.status === 200;
 
-  response.writeHead(answer.status, {
-    "cache-control": "no-store",
-    ...(isPlace ? { "content-type": "application/json; charset=utf-8" } : null),
-    ...(answer.status === 401 ? { "www-authenticate": "Bearer" } : null),
-  });
-  response.end(isPlace ? JSON.stringify(answer.place) : "");
+    response.writeHead(answer.status, {
+      "cache-control": "no-store",
+      ...(isPlace ? { "content-type": "application/json; charset=utf-8" } : null),
+      ...(answer.status === 401 ? { "www-authenticate": "Bearer" } : null),
+    });
+    response.end(isPlace ? JSON.stringify(answer.place) : "");
+  } catch {
+    response.destroy();
+  }
+}
+
+async function reply(response: ServerResponse, ask: () => Promise<Answer>): Promise<void> {
+  const answer = await ask().catch((): Answer => ({ status: 503 }));
+
+  say(response, answer);
 }
 
 /**
@@ -53,9 +63,9 @@ export function openDoor(
       return;
     }
 
-    void access[question](rooms, address.canvas, request.headers.authorization).then((answer) => {
-      say(response, answer);
-    });
+    void reply(response, () =>
+      access[question](rooms, address.canvas, request.headers.authorization),
+    );
   });
 
   server.on("upgrade", (request, socket, head) => {

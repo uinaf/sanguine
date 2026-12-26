@@ -30,7 +30,7 @@ test.each([
     "no list of secrets",
     // @ts-expect-error a secret alone is no list
     (file: string) => openTeamHost({ file, ...ears, access: { secrets: secret } }),
-    'needs the option "access"',
+    'needs "secrets" as a list of strings',
   ],
   [
     "an empty list",
@@ -42,7 +42,13 @@ test.each([
     "a variable that is not set",
     // @ts-expect-error it may be missing
     (file: string) => openTeamHost({ file, ...ears, access: { secrets: [undefined] } }),
-    "has 0 bytes and needs at least 32",
+    'needs "secrets" as a list of strings',
+  ],
+  [
+    "a list inside the list",
+    // @ts-expect-error a list is no secret
+    (file: string) => openTeamHost({ file, ...ears, access: { secrets: [[secret]] } }),
+    'needs "secrets" as a list of strings',
   ],
   [
     "a short secret behind a good one",

@@ -1,5 +1,5 @@
 import type { Secrets } from "@sanguine.build/access";
-import { array, is, object, unknown } from "valibot";
+import { array, is, object, string, unknown } from "valibot";
 
 import { openAccess, type TeamAccess } from "./access.ts";
 import { type Ears, type Host, openHost } from "./host.ts";
@@ -12,12 +12,21 @@ export type TeamOptions = Place &
     readonly access: { readonly secrets: Secrets };
   };
 
-const WithSecrets = object({ access: object({ secrets: array(unknown()) }) });
+const WithAccess = object({ access: unknown() });
+const WithSecrets = object({ access: object({ secrets: array(string()) }) });
 
 function accessOf(options: TeamOptions): TeamAccess {
-  if (!is(WithSecrets, options)) {
+  const given: unknown = options;
+
+  if (!is(WithAccess, given) || given.access === undefined) {
     throw new Refusal(
       'A server for a team needs the option "access", such as { secrets: [process.env.SANGUINE_SECRET] }. Without it, nobody could come in.',
+    );
+  }
+
+  if (!is(WithSecrets, given)) {
+    throw new Refusal(
+      'The option "access" needs "secrets" as a list of strings, such as { secrets: [process.env.SANGUINE_SECRET] }.',
     );
   }
 

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { type Permission, signPass } from "@sanguine.build/access";
 import { openClient } from "@sanguine.build/client";
@@ -21,6 +22,7 @@ import {
   newFolder,
   readLog,
   sees,
+  start,
   titles,
 } from "./harness.ts";
 
@@ -28,13 +30,15 @@ const canvas = "Plan / Übersicht 100%";
 const page = `/sanguine/canvas/${encodeURIComponent(canvas)}`;
 const elsewhere = "https://app.example";
 
-async function openTeam() {
+async function openTeam(reportProblem?: (problem: Problem | Error) => void) {
   const problems: Array<string> = [];
   const file = join(newFolder(), "canvas.db");
 
-  const report = (problem: Problem | Error) => {
-    problems.push(Error.isError(problem) ? problem.message : problem.error.message);
-  };
+  const report =
+    reportProblem ??
+    ((problem: Problem | Error) => {
+      problems.push(Error.isError(problem) ? problem.message : problem.error.message);
+    });
 
   await using parts = new AsyncDisposableStack();
 
@@ -138,6 +142,51 @@ test.each([`${page}/position`, `${page}?pass=x`, "/", "/sanguine/canvas/%E0%A4%A
     expect(await comeIn({ port, path })).toBe("refused with 404");
   },
 );
+
+test("a reporter that throws still ends a refused question, and the next one works", async () => {
+  const { port, sign, stop } = await openTeam(() => {
+    throw new Error("the operator's report broke");
+  });
+
+  expect(await ask({ port, method: "POST", path: `${page}/position` })).toEqual({
+    ...{ status: 503, text: "" },
+  });
+  expect(readByHand(await sign(["view"])).claims).toMatchObject({ canvas, position: 0 });
+  await stop();
+});
+
+test("a rejected question leaves the process up, and it closes cleanly", async () => {
+  const folder = newFolder();
+  const file = join(folder, "canvas.db");
+  const port = await freePort();
+  const running = start("team-door-host.ts", folder, [String(port), file, secret]);
+
+  onTestFinished(() => {
+    running.kill("SIGKILL");
+  });
+
+  await sees(() => running.texts.output.includes("Ready."), true);
+
+  const answer = await Promise.race([
+    ask({ port, method: "POST", path: `${page}/position` }).catch(() => "rejected"),
+    sleep(2000).then(() => "no answer"),
+  ]);
+
+  expect(answer).toEqual({ status: 503, text: "" });
+  expect(running.isOver()).toBe(false);
+  expect(
+    readByHand(
+      await signPass({
+        ...{ url: `http://localhost:${port}`, secrets: [secret], canvas, can: ["view"] },
+        person: { id: "ann", name: "Ann" },
+      }),
+    ).claims,
+  ).toMatchObject({ canvas, position: 0 });
+  expect(running.isOver()).toBe(false);
+  running.kill("SIGTERM");
+  expect(await running.ended).toEqual({ code: 0, signal: null });
+  expect(running.texts.problems).toBe("");
+});
 
 test("a page of another site may knock, and without a pass no canvas opens", async () => {
   const { host, port } = await openTeam();
