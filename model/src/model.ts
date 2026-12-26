@@ -412,7 +412,6 @@ const dropRefusal = (reason: DropReason): RefusalReason | "unreadable" | null =>
 interface How {
   readonly refuseNew?: RefusalReason;
   readonly isGuess?: boolean;
-  /** The time of the group. A guess has none. */
   readonly savedAt?: number;
   readonly held?: ReadonlySet<string>;
   readonly endsEarly?: boolean;
@@ -771,7 +770,12 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
     return writers.length === 0 && copy.head < lastNumber ? withoutAccess(copy, kind.value) : null;
   }
 
-  if (!author || kind.case === "unknown" || kind.case === "clientsForgotten" || entrySize(received) > maxSize.entry) {
+  if (
+    !author ||
+    kind.case === "unknown" ||
+    kind.case === "clientsForgotten" ||
+    entrySize(received) > maxSize.entry
+  ) {
     return null;
   }
 

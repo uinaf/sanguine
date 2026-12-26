@@ -170,11 +170,7 @@ const isAlone = ({ changed }: Read, id: string, run: number, from: number): bool
 };
 
 const noteNumber = ({ clients, position }: Read, { kind }: Entry): Read["clients"] => {
-  if (
-    kind.case === "unknown" ||
-    kind.case === "accessEnded" ||
-    kind.case === "clientsForgotten"
-  ) {
+  if (kind.case === "unknown" || kind.case === "accessEnded" || kind.case === "clientsForgotten") {
     return clients;
   }
 
