@@ -79,15 +79,15 @@ test("the page answers for a browser that takes neither, and for every other fil
 test("the core is packed once, and a browser that has it gets no second copy", async () => {
   const own = pathToFileURL(join(newFolder(), "core.wasm"));
 
-  await writeFile(own, "the first");
-
   const packed = openPackedCore(own);
 
   const server = createServer((request, response) => {
     const coding = packed.codingFor(request);
 
     if (coding !== undefined) {
-      void packed.send(request, response, coding);
+      packed.send(request, response, coding).catch(() => {
+        response.writeHead(404).end();
+      });
     }
   }).listen(0, "localhost");
 
@@ -101,6 +101,10 @@ test("the core is packed once, and a browser that has it gets no second copy", a
   const { port } = parse(object({ port: number() }), server.address());
   const url = `/@fs${own.pathname}`;
   const takes = { "accept-encoding": "br" };
+
+  expect(await get(port, url, takes), "while the file is missing").toMatchObject({ status: 404 });
+  await writeFile(own, "the first");
+
   const first = await get(port, url, takes);
 
   await writeFile(own, "the second");

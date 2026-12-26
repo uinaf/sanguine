@@ -74,7 +74,11 @@ export function openPackedCore(file: URL) {
 
     kept.set(coding, packing);
 
-    const { content, tag } = await packing;
+    const { content, tag } = await packing.catch((error: unknown) => {
+      kept.delete(coding);
+      throw error;
+    });
+
     const headers = { etag: tag, vary: "accept-encoding", "cache-control": "no-cache" };
 
     if (request.headers["if-none-match"] === tag) {
