@@ -1,0 +1,15 @@
+Break: The room decides one group after another and lets nobody in between
+Promise: everybody-gets-a-turn
+Rule: #551
+Test: packages/room/test/between-groups.test.ts > while many edits that are refused wait on one canvas, another canvas of the server goes on
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1328,7 +1328,6 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
+ 
+     while (!isConfirmed && stopping === undefined && clock.now() < endsAt) {
+       if (needsTurn && waiting.length > 0) {
+-        await host.nextTurn();
+         needsTurn = false;
+       }
+ 
