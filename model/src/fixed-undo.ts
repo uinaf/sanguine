@@ -260,6 +260,10 @@ const back = {
     ["run", remove("p", "q")],
     ["ben", remove("q")],
   ]),
+  "it comes to the top after a new object is gone": story([
+    ["run", make("n", "", { hex: "c0" }), remove("p", "q")],
+    ["ben", remove("q")],
+  ]),
   "its parent is gone, and the next one is there": story(
     [
       ["run", remove("s", "p")],
@@ -418,6 +422,10 @@ const noRoom = story(
   ],
   { before: [filled("o", 200_000), set("o", "z", long), x("o", 7)] },
 );
+
+const roomFromAnother = story([["run", set("o", "k", nothing), set("o", "z", long)]], {
+  before: [filled("o", 200_000), set("o", "k", long), set("o", "z", nothing)],
+});
 
 const inEdits = (
   { edit }: Story,
@@ -604,6 +612,7 @@ export const undoCases: Readonly<Record<string, ReadonlyArray<Op>>> = Object.fro
   ...named("held", { ...held, "a wrong mark in the log": heldAsChanged }),
   ...named("a limit", {
     "the object has no room": noRoom,
+    "one field makes room for another": roomFromAnother,
     "as many items as fit, and one more": fullOfItems,
     "as many bytes as fit, and one more": fullOfBytes,
     "10,000 moves": manyMoves,
