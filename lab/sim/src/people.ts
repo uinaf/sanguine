@@ -11,7 +11,6 @@ import {
   empty,
   objectIn,
   sayCanvas,
-  sayObject,
   sayTask,
   shown,
   taskOf,
@@ -549,12 +548,12 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       )
       .toSorted((one, other) => sizeOf(one) - sizeOf(other));
 
-    for (const { how, place, value } of differences) {
+    for (const { how, place, value, hasMark } of differences) {
       const from = edits.get(idIn(value));
       const isStored = from !== undefined && placeOf(from) !== undefined;
       const where = { tab, about: `${how}: ${place}` };
 
-      if (how !== "missing" && !isStored) {
+      if (how !== "missing" && !isStored && (hasMark || from !== undefined)) {
         fail(
           "shows what is not stored",
           `${nameOf(tab)} sees ${value} as ${place}, and ${from === undefined ? "nobody made it" : `it is ${from.state}`}`,
@@ -602,19 +601,19 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const isAsBefore = (id: string) => {
       const now = objects.get(id);
 
-      return now !== undefined && copy.get(id)?.said === sayObject(now);
+      return now !== undefined && copy.get(id)?.said === sayCanvas(shown([now]));
     };
 
     const put = (id: string, object: WrittenObject | undefined) => {
       if (object === undefined) {
         copy.delete(id);
       } else {
-        copy.set(id, { object, said: sayObject(object) });
+        copy.set(id, { object, said: sayCanvas(shown([object])) });
       }
     };
 
     for (const [id, { object, said }] of copy) {
-      if (sayObject(object) !== said) {
+      if (sayCanvas(shown([object])) !== said) {
         fail("changed in place", `${nameOf(tab)}'s page wrote over ${said}`, { tab });
         put(id, object);
       }

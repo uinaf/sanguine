@@ -3,6 +3,7 @@ import { type WrittenObject, withWriters } from "@sanguine.build/core";
 import {
   type Author,
   type Change,
+  type Place,
   decodeEntry,
   type EditContent,
   KeptReason,
@@ -16,7 +17,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { presentHistory } from "./story.ts";
-import { idIn, sayText } from "./texts.ts";
+import { idIn, sayOrder, sayPoint, sayText } from "./texts.ts";
 
 /** What somebody asks for: changes, or one request about a run. */
 export type Task = Pick<EditContent, "changes" | "run" | "request" | "countsIn">;
@@ -76,8 +77,12 @@ const sayWriter = (writer: Author | undefined): string =>
 
 type Field = { readonly value: string; readonly writer: string; readonly position: number };
 
+type Placed = Field & { readonly parent: string };
+
 type Card = {
   readonly type: string;
+  readonly place: Placed;
+  readonly point: Field;
   readonly fields: ReadonlyMap<string, Field>;
   readonly goneAt?: number;
 };
@@ -124,6 +129,8 @@ export type Difference = {
   readonly place: string;
   /** What the page shows there. */
   readonly value: string;
+  /** Whether a right value names the edit that wrote it. */
+  readonly hasMark: boolean;
 };
 
 export const empty: Canvas = {
@@ -167,8 +174,21 @@ const sayUndone = ({ objects }: Undo, writers: ReadonlyArray<Author>): string =>
     .toSorted()
     .join("; ");
 
-const sayCard = (id: string, { type, fields }: Card): string =>
-  `${type} ${id} { ${[...fields]
+const sayAt = ({ parentId, order }: Place): string => `in "${parentId}" at ${sayOrder(order)}`;
+
+const sayPlaced = ({ parent, value, writer }: Placed): string =>
+  `in "${parent}" at ${value} by ${writer}`;
+
+const sayPointed = ({ value, writer }: Field): string => `on ${value} by ${writer}`;
+
+const sayWhere = ({ place, point }: Pick<Card, "place" | "point">): string =>
+  `${sayPlaced(place)}, ${sayPointed(point)}`;
+
+const sayAncestors = (all: ReadonlyArray<readonly [id: string, point: string]>): string =>
+  all.map(([id, point]) => `, inside ${id} on ${point}`).join("");
+
+const sayCard = (id: string, { type, fields, ...where }: Card): string =>
+  `${type} ${id} ${sayWhere(where)} { ${[...fields]
     .map(([name, field]) => sayField(name, field))
     .toSorted()
     .join(", ")} }`;
@@ -179,8 +199,20 @@ export const sayCanvas = ({ cards }: Canvas): string =>
     .toSorted()
     .join("\n") || "nothing";
 
-const cardOf = ({ type, fields }: Omit<WrittenObject, "id">): Card => ({
+const cardOf = ({
   type,
+  fields,
+  place,
+  placeWriter,
+  point,
+  pointWriter,
+}: Omit<WrittenObject, "id">): Card => ({
+  type,
+  place: {
+    ...{ parent: place.parentId, value: sayOrder(place.order) },
+    ...{ writer: sayAuthor(placeWriter), position: 0 },
+  },
+  point: { value: sayPoint(point), writer: sayAuthor(pointWriter), position: 0 },
   fields: new Map(
     fields.map(({ name, value, writer }) => [
       name,
@@ -193,9 +225,9 @@ export function sayChange({ kind }: Change | StoredChange): string {
   switch (kind.case) {
     case "create":
     case "created": {
-      const { objectId, type, fields } = kind.value;
+      const { objectId, type, fields, place, point } = kind.value;
 
-      return `create ${type} ${objectId}: ${fields.map(({ name, value }) => `${name} = ${plain(value)}`).join(", ")}`;
+      return `create ${type} ${objectId} ${sayAt(place)}, on ${sayPoint(point)}: ${fields.map(({ name, value }) => `${name} = ${plain(value)}`).join(", ")}`;
     }
 
     case "setField":
@@ -205,6 +237,19 @@ export function sayChange({ kind }: Change | StoredChange): string {
       return `set ${field.name} of ${objectId} to ${plain(field.value)}`;
     }
 
+    case "move":
+    case "moved": {
+      const { objectId, place, point } = kind.value;
+
+      return `move ${objectId} ${sayAt(place)}, on ${sayPoint(point)}`;
+    }
+
+    case "setPoint":
+    case "pointSet":
+      return `drag ${kind.value.objectId} to ${sayPoint(kind.value.point)}`;
+    case "setOrder":
+    case "orderSet":
+      return `order ${kind.value.objectId} at ${sayOrder(kind.value.order)}`;
     case "delete":
       return `delete ${kind.value.objectId}`;
     case "deleted":
@@ -221,6 +266,12 @@ export const objectIn = ({ kind }: Change | StoredChange): string => {
     case "created":
     case "setField":
     case "fieldSet":
+    case "move":
+    case "moved":
+    case "setPoint":
+    case "pointSet":
+    case "setOrder":
+    case "orderSet":
     case "delete":
       return kind.value.objectId;
     case "deleted":
@@ -318,10 +369,30 @@ export const sayEntry = ({ changes, writers, about, did }: Stored): string =>
         return `${sayChange(change)}, before: ${replacedWriter === 0 ? "nothing" : `${plain(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`}`;
       }
 
-      if (kind.case === "deleted") {
-        const whole = withWriters({ objects: [kind.value.object], writers });
+      if (kind.case === "moved") {
+        const { replacedPlace, replacedPlaceWriter, replacedPoint, replacedPointWriter } =
+          kind.value;
 
-        return `${sayChange(change)}, before: ${whole.map((each) => sayCard(each.id, cardOf(each))).join()}`;
+        return `${sayChange(change)}, before: ${sayAt(replacedPlace)} by ${sayWriter(writers[replacedPlaceWriter - 1])}, on ${sayPoint(replacedPoint)} by ${sayWriter(writers[replacedPointWriter - 1])}`;
+      }
+
+      if (kind.case === "pointSet") {
+        const { replaced, replacedWriter } = kind.value;
+
+        return `${sayChange(change)}, before: on ${sayPoint(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`;
+      }
+
+      if (kind.case === "orderSet") {
+        const { replaced, replacedWriter } = kind.value;
+
+        return `${sayChange(change)}, before: ${sayOrder(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`;
+      }
+
+      if (kind.case === "deleted") {
+        const { object, ancestors } = kind.value;
+        const whole = withWriters({ objects: [object], writers });
+
+        return `${sayChange(change)}, before: ${whole.map((each) => sayCard(each.id, cardOf(each))).join()}${sayAncestors(ancestors.map(({ id, point }) => [id, sayPoint(point)]))}`;
       }
 
       return sayChange(change);
@@ -429,28 +500,93 @@ function decideRequest(
     : no("runEnded");
 }
 
+function overwrites(card: Card, { kind }: Change): ReadonlyArray<Field> {
+  switch (kind.case) {
+    case "setField": {
+      const field = card.fields.get(kind.value.field.name);
+
+      return field === undefined ? [] : [field];
+    }
+
+    case "setPoint":
+      return [card.point];
+    case "setOrder":
+      return [card.place];
+    case "move":
+      return [card.place, card.point];
+    case "delete":
+      return [card.place, card.point, ...card.fields.values()];
+    default:
+      return [];
+  }
+}
+
 const isUnseen = ({ cards, head }: Canvas, { changes }: Task, author: string): boolean =>
-  changes.some(({ kind, seenUpTo: seen }) => {
-    const card =
-      kind.case === "setField" || kind.case === "delete"
-        ? cards.get(kind.value.objectId)
-        : undefined;
+  changes.some((change) => {
+    const { kind, seenUpTo: seen } = change;
+    const card = kind.case === "create" ? undefined : cards.get(objectIn(change));
+
+    const meetsGone =
+      kind.case === "delete" ||
+      (kind.case === "setField" && card?.fields.has(kind.value.field.name) === false);
 
     return (
       card !== undefined &&
       (seen > head ||
-        ((card.goneAt ?? 0) > seen &&
-          (kind.case === "delete" ||
-            (kind.case === "setField" && !card.fields.has(kind.value.field.name)))) ||
-        [...card.fields].some(
-          ([name, { writer, position }]) =>
-            (kind.case === "delete" ||
-              (kind.case === "setField" && kind.value.field.name === name)) &&
-            writer !== author &&
-            position > seen,
+        (meetsGone && (card.goneAt ?? 0) > seen) ||
+        overwrites(card, change).some(
+          ({ writer, position }) => writer !== author && position > seen,
         ))
     );
   });
+
+type Cards = ReadonlyMap<string, Card>;
+
+const maxLevels = 64;
+
+function ancestorsOf(cards: Cards, id: string): Array<string> {
+  const found: Array<string> = [];
+
+  for (let at = cards.get(id)?.place.parent ?? ""; at !== "" && !found.includes(at);) {
+    found.push(at);
+    at = cards.get(at)?.place.parent ?? "";
+  }
+
+  return found;
+}
+
+const childrenOf = (cards: Cards, parent: string): Array<string> =>
+  [...cards].flatMap(([id, { place }]) => (place.parent === parent ? [id] : []));
+
+const heightOf = (cards: Cards, id: string): number =>
+  1 + Math.max(0, ...childrenOf(cards, id).map((child) => heightOf(cards, child)));
+
+function whyNotIn(
+  cards: Cards,
+  deleted: ReadonlySet<string>,
+  id: string,
+  parent: string,
+): Reason | undefined {
+  if (parent === "") {
+    return undefined;
+  }
+
+  if (deleted.has(parent)) {
+    return "parentDeleted";
+  }
+
+  if (!cards.has(parent)) {
+    return "parentMissing";
+  }
+
+  const above = [parent, ...ancestorsOf(cards, parent)];
+
+  if (above.includes(id)) {
+    return "wouldLoop";
+  }
+
+  return above.length + heightOf(cards, id) > maxLevels ? "tooDeep" : undefined;
+}
 
 /**
  * Decides one edit by the rules, without the product: all of it or nothing. A run counts only in the
@@ -499,61 +635,113 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
     return no("changed");
   }
 
+  const wrote = (value: string): Field => ({ value, writer: author, position });
+
   for (const change of changes) {
     const { kind } = change;
+    const objectId = objectIn(change);
 
     if (kind.case === "create") {
-      const { objectId, type, fields } = kind.value;
+      const { type, fields, place, point } = kind.value;
 
-      const reasons: ReadonlyArray<Reason> = [
-        ...(deleted.has(objectId) ? (["objectDeleted"] as const) : []),
-        ...(cards.has(objectId) ? (["objectExists"] as const) : []),
-        ...(new Set(fields.map(({ name }) => name)).size < fields.length
-          ? (["fieldTwice"] as const)
-          : []),
-      ];
+      const reason: Reason | undefined = deleted.has(objectId)
+        ? "objectDeleted"
+        : cards.has(objectId)
+          ? "objectExists"
+          : (whyNotIn(cards, deleted, objectId, place.parentId) ??
+            (new Set(fields.map(({ name }) => name)).size < fields.length
+              ? "fieldTwice"
+              : undefined));
 
-      if (reasons.length > 0) {
-        return no(...reasons);
+      if (reason !== undefined) {
+        return no(reason === "wouldLoop" ? "parentMissing" : reason);
       }
 
       cards.set(objectId, {
         type,
-        fields: new Map(
-          fields.map(({ name, value }) => [
-            name,
-            { value: plain(value), writer: author, position },
-          ]),
-        ),
+        place: { ...wrote(sayOrder(place.order)), parent: place.parentId },
+        point: wrote(sayPoint(point)),
+        fields: new Map(fields.map(({ name, value }) => [name, wrote(plain(value))])),
       });
       stored.push(sayChange(change));
-    } else if (kind.case === "setField" || kind.case === "delete") {
-      const { objectId } = kind.value;
-      const card = cards.get(objectId);
+      continue;
+    }
 
-      if (card === undefined) {
-        return no(deleted.has(objectId) ? "objectDeleted" : "objectMissing");
+    const card = cards.get(objectId);
+
+    if (card === undefined) {
+      return no(deleted.has(objectId) ? "objectDeleted" : "objectMissing");
+    }
+
+    const from = kind.case === "setField" || kind.case === "unknown" ? undefined : kind.value.from;
+
+    if (from !== undefined && from.parentId !== card.place.parent) {
+      return no("moved");
+    }
+
+    switch (kind.case) {
+      case "setPoint":
+        cards.set(objectId, { ...card, point: wrote(sayPoint(kind.value.point)) });
+        stored.push(`${sayChange(change)}, before: ${sayPointed(card.point)}`);
+        break;
+      case "setOrder":
+        cards.set(objectId, {
+          ...card,
+          place: { ...wrote(sayOrder(kind.value.order)), parent: card.place.parent },
+        });
+        stored.push(`${sayChange(change)}, before: ${card.place.value} by ${card.place.writer}`);
+        break;
+      case "move": {
+        const { place, point } = kind.value;
+        const reason = whyNotIn(cards, deleted, objectId, place.parentId);
+
+        if (reason !== undefined) {
+          return no(reason);
+        }
+
+        cards.set(objectId, {
+          ...card,
+          place: { ...wrote(sayOrder(place.order)), parent: place.parentId },
+          point: wrote(sayPoint(point)),
+        });
+        stored.push(`${sayChange(change)}, before: ${sayWhere(card)}`);
+        break;
       }
 
-      if (kind.case === "delete") {
+      case "delete": {
+        if (childrenOf(cards, objectId).length > 0) {
+          return no("hasChildren");
+        }
+
+        const above = ancestorsOf(cards, objectId).map(
+          (id) => [id, cards.get(id)?.point.value ?? "nothing"] as const,
+        );
+
         cards.delete(objectId);
         deleted.add(objectId);
-        stored.push(`${sayChange(change)}, before: ${sayCard(objectId, card)}`);
-      } else {
+        stored.push(
+          `${sayChange(change)}, before: ${sayCard(objectId, card)}${sayAncestors(above)}`,
+        );
+        break;
+      }
+
+      case "setField": {
         const { name, value } = kind.value.field;
         const before = card.fields.get(name);
 
         writes.push({ id: objectId, name, before });
         cards.set(objectId, {
           ...card,
-          fields: new Map(card.fields).set(name, { value: plain(value), writer: author, position }),
+          fields: new Map(card.fields).set(name, wrote(plain(value))),
         });
         stored.push(
           `${sayChange(change)}, before: ${before === undefined ? "nothing" : `${before.value} by ${before.writer}`}`,
         );
+        break;
       }
-    } else {
-      return no("unknownKind");
+
+      default:
+        return no("unknownKind");
     }
   }
 
@@ -590,17 +778,6 @@ export function shown(objects: ReadonlyArray<WrittenObject>): Canvas {
   return { ...empty, cards };
 }
 
-/** Everything that a page can draw of an object, also its place and its point, which no canvas here has. */
-export function sayObject(object: WrittenObject): string {
-  const { place, placeWriter, point, pointWriter } = object;
-
-  return [
-    sayCanvas(shown([object])),
-    `in "${place.parentId}" at ${place.order.join(".")} by ${sayAuthor(placeWriter)}`,
-    `on ${point.x}, ${point.y} by ${sayAuthor(pointWriter)}`,
-  ].join("\n");
-}
-
 export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
   const found: Array<Difference> = [];
 
@@ -609,15 +786,32 @@ export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
 
     if (is === undefined || must === undefined) {
       found.push({
-        how: is === undefined ? "missing" : "extra",
-        place: id,
+        ...{ how: is === undefined ? "missing" : "extra", place: id, hasMark: true },
         value: [...(is?.fields.values() ?? [])][0]?.value ?? "",
       });
       continue;
     }
 
+    const change = (what: string, value: string, hasMark = false): void => {
+      found.push({ how: "changed", place: `${what} of ${id}`, value, hasMark });
+    };
+
     if (is.type !== must.type) {
-      found.push({ how: "changed", place: `the type of ${id}`, value: is.type });
+      change("the type", is.type, true);
+    }
+
+    if (is.place.parent !== must.place.parent) {
+      change("the group", is.place.parent === "" ? "the canvas" : is.place.parent);
+    } else if (is.place.value !== must.place.value) {
+      change("the order", is.place.value);
+    } else if (is.place.writer !== must.place.writer) {
+      change("who placed it", is.place.writer);
+    }
+
+    if (is.point.value !== must.point.value) {
+      change("the point", is.point.value);
+    } else if (is.point.writer !== must.point.writer) {
+      change("who dragged it", is.point.writer);
     }
 
     for (const name of new Set([...must.fields.keys(), ...is.fields.keys()])) {
@@ -626,8 +820,7 @@ export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
       if (now?.value !== right?.value || now?.writer !== right?.writer) {
         found.push({
           how: now === undefined ? "missing" : right === undefined ? "extra" : "changed",
-          place: `${name} of ${id}`,
-          value: now?.value ?? "",
+          ...{ place: `${name} of ${id}`, value: now?.value ?? "", hasMark: true },
         });
       }
     }
@@ -636,7 +829,7 @@ export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
   return found;
 }
 
-/** Every change of a story carries the id of its edit in its values, and a run in its name. */
+/** Every change of a story but a delete carries the id of its edit, and a run has it in its name. */
 export const marksOf = ({ changes, name }: Pick<Stored, "changes" | "name">): Set<number> =>
   new Set(
     changes
@@ -646,6 +839,11 @@ export const marksOf = ({ changes, name }: Pick<Stored, "changes" | "name">): Se
             return kind.value.fields.map(({ value }) => plain(value));
           case "fieldSet":
             return [plain(kind.value.field.value)];
+          case "moved":
+          case "pointSet":
+            return [sayPoint(kind.value.point)];
+          case "orderSet":
+            return [sayOrder(kind.value.order)];
           default:
             return [];
         }

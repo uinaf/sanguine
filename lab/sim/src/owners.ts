@@ -118,6 +118,7 @@ const canMeetHold = ({ sender, task }: Edit): boolean =>
 const passedOver = "an edit that came to this server earlier was not tried first";
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
+  ...(["parentDeleted", "parentMissing", "wouldLoop", "moved", "hasChildren"] as const),
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
   ...(["runEnded", "changed", "runMissing", "fieldsOnly"] as const),
 ]);
