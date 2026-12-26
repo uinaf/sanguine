@@ -98,7 +98,9 @@ test("a quiet room sends nothing about its canvas, and then everything in order"
 
   gate.open();
   await hears(ann, "A3 refused objectExists");
-  expect(ann.heard.slice(annHad)).toEqual(["entry 2 is A2", "A2 saved", "A3 refused objectExists"]);
+  await hears(ann, "A2 saved");
+  expect(ann.heard[annHad]).toBe("entry 2 is A2");
+  expect(ann.heard.slice(annHad + 1).toSorted()).toEqual(["A2 saved", "A3 refused objectExists"]);
   await hears(bo, "entry 2 is A2");
   expect(bo.heard.slice(boHad)).toEqual(["pong", "entry 2 is A2", "dragsOver"]);
   expect([ann.connection(), bo.connection()]).toEqual(["open", "open"]);

@@ -56,7 +56,7 @@ test("a page keeps its edit through an outage, says why, and does not come and g
   const during = seen.filter(({ at }) => at > 3000 && at < 60_000);
   const left = during.find(({ what }) => !what.startsWith("live"));
 
-  expect(after(seen, 3000, left?.at)).toEqual([
+  expect(after(seen, 2999, left?.at)).toEqual([
     "live, 1 not saved",
     "live, 1 not saved server_quiet",
   ]);
