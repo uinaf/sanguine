@@ -399,7 +399,8 @@ const appSteps = (config: Config, has: Has, state: State): Steps => {
 
   if (owner) {
     const isAtJournal = !owner.isReadOnly || has("a new pass takes the head of the journal");
-    const position = isAtJournal ? log.length : trapOf(config, state) - 1;
+    const coreHead = config.trap === "none" ? log.length : positionOf(state, config.trap) - 1;
+    const position = isAtJournal ? log.length : coreHead;
 
     steps.push(
       step("the app lets Ben in again", {
