@@ -169,7 +169,7 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`picture().isFull`** says that the canvas has as many people as the server takes. The page goes on trying, and a free place lets it in. With `openOn` this is `saveState().why`, which is `too_many_people`.
 - **At most 64 edits are on their way at once.** The others are at the step `kept`, and a stop goes before them ([W4](../../docs/rules.md)).
 - **`picture().whyLate`** says why the server has edits of this page and does not save them yet. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`.
-- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). No server gives these two reasons yet.
+- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). No server gives `server_quiet` yet.
 - **`too_fast`**: the author saves more than everybody can follow. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds.
 
 ### Stop and undo a run

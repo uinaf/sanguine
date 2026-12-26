@@ -393,6 +393,8 @@ type Answer =
 - The page does not send or show drags yet (W9), only the server relays them. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
 - The numbers of section 11 on a real network. They come from a trial on one machine, where a program between the sockets lost packets. Cloudflare needs smaller ones, and nobody has tried a room there that sleeps while a mark is out.
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
+- Somebody who only looks at a canvas that can only be read (R4). The page says it only once an edit waits, so nothing tells this person that newer changes are saved and missing here.
+- An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
 - P3, P5 and E13. No model shows them. [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) test them.

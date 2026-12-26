@@ -315,6 +315,36 @@ test("a check without a verdict comes again after a pause, with one alert, and n
   ]);
 });
 
+test("one good check makes the next pause short again", async () => {
+  const checkedAt: Array<number> = [];
+
+  const here = openWith({
+    check: (really) => async (from, name, stopped) => {
+      checkedAt.push(here.clock.now());
+
+      return checkedAt.length === 4
+        ? really(from, name, stopped)
+        : finds({ tag: "failed", message: "no memory" })(from, name, stopped);
+    },
+  });
+
+  const work = worksOn(here, await filled(here));
+
+  await work(500_000);
+  await eventually("a checked snapshot", () => isChecked(here));
+  expect(checkedAt).toHaveLength(4);
+  await fills(here, [11, 12, 13]);
+  await eventually("a check of the next one", () => checkedAt.length === 5);
+  await work(200_000);
+
+  const pauses = checkedAt.map((at, index) =>
+    Math.round((at - (checkedAt[index - 1] ?? at)) / 60_000),
+  );
+
+  expect(pauses.slice(1, 4), "three failures").toEqual([1, 2, 4]);
+  expect(pauses.slice(5, 7), "after the good one").toEqual([1, 2]);
+});
+
 test("after two wrong ones the canvas takes no more, and the operator hears why", async () => {
   const here = openWith({ check: () => finds({ tag: "wrong", message: "part 0 differs" }) });
 

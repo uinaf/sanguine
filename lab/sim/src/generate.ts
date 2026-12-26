@@ -18,7 +18,10 @@ import {
 } from "./story.ts";
 import { damages } from "./snapshots.ts";
 
-type Fault = Exclude<Step["do"], "damage" | "edit" | "run" | "old copy" | "decide" | "still">;
+type Fault = Exclude<
+  Step["do"],
+  "damage" | "unreadable" | "edit" | "run" | "old copy" | "decide" | "still"
+>;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
@@ -292,6 +295,30 @@ function newClaimFaults(
   return [...steps, ...moves];
 }
 
+function newLogFaults(
+  seed: number,
+  lengthMs: number,
+  servers: number,
+  isTwo: boolean,
+): Array<Step> {
+  if (luckOf(seed, "unreadable entry") >= 0.1) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) =>
+    Math.floor(luckOf(seed, `unreadable ${name}`) * most);
+
+  const at = Math.floor(lengthMs * (0.2 + luckOf(seed, "unreadable at") / 2));
+
+  return [
+    { do: "unreadable", at, canvas: isTwo ? 1 + upTo(2, "canvas") : 1 },
+    {
+      ...{ do: "kill", at: at + upTo(1000, "kill"), server: 1 + upTo(servers, "server") },
+      ...{ when: "now", down: upTo(1000, "down"), vanishes: false, gently: false },
+    },
+  ];
+}
+
 type Around = {
   readonly tabs: number;
   readonly authors: ReadonlyArray<number> | undefined;
@@ -538,6 +565,7 @@ export function newStory(seed: number, servers: number): Story {
       ...newQuestionFaults(seed, lengthMs, servers),
       ...newSnapshotFaults(seed, lengthMs, servers, homes !== undefined),
       ...claimFaults,
+      ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };

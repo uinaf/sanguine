@@ -180,6 +180,7 @@ const Step = variant("do", [
     server: place,
     how: picklist(["any", "group", "snapshot"]),
   }),
+  object({ do: literal("unreadable"), at: whole, canvas: optional(place) }),
   object({
     do: literal("damage"),
     at: whole,
@@ -350,6 +351,8 @@ export function inWords(step: Step): string {
       return `a stranger knocks at server ${step.server}, so it opens ${step.canvas === undefined ? "the canvas" : `"${nameOfCanvas(step.canvas)}"`}`;
     case "trap":
       return `the core of server ${step.server} stops ${{ any: "on the next group", group: "on the next group of two or more edits", snapshot: "at the next part of a snapshot" }[step.how]}`;
+    case "unreadable":
+      return `from now on every core that loads the last entry of "${nameOfCanvas(step.canvas)}" stops`;
     case "damage":
       return `${step.which === "all" ? "every checked snapshot" : "the newest checked snapshot"} of "${nameOfCanvas(step.canvas)}" loses a part: ${step.how}`;
     case "close":

@@ -1,0 +1,194 @@
+import { CoreTrapped } from "@sanguine.build/core";
+import { expect, test } from "vite-plus/test";
+
+import { decodeCoreInput } from "../../core/gen/core.ts";
+import { create, edit, newCore, set } from "../../core/test/words.ts";
+import { settledIn } from "@sanguine.build/core";
+import {
+  eventually,
+  hears,
+  joined,
+  named,
+  newTab,
+  settle,
+  type Tab,
+  type World,
+} from "./harness.ts";
+import { fills, isChecked, messagesIn, openWith } from "./with-snapshots.ts";
+
+const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
+
+async function broken(bad: number, hasSnapshot = false, more: ReadonlyArray<number> = []) {
+  let isPlanted = false;
+
+  const here = openWith({
+    host: {
+      openCore: async () => {
+        const core = await newCore();
+
+        return {
+          ...core,
+          step: (bytes) => {
+            const input = decodeCoreInput(bytes);
+
+            const isBad =
+              isPlanted &&
+              input.ok &&
+              input.value.kind.case === "load" &&
+              input.value.kind.value.entries.some((entry) => {
+                const saved = settledIn(entry);
+
+                return saved?.clientId === "A" && saved.number === bad;
+              });
+
+            if (isBad) {
+              throw new CoreTrapped("planted");
+            }
+
+            return core.step(bytes);
+          },
+        };
+      },
+    },
+  });
+
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(ann, "A1 saved");
+
+  if (hasSnapshot) {
+    await fills(here, [1, 2]);
+    await eventually("a checked snapshot", () => isChecked(here));
+    await settle();
+  }
+
+  await fills(here, more);
+
+  for (const number of [2, 3, 4, 5]) {
+    ann.edit(move(number));
+    await hears(ann, `A${number} saved`);
+  }
+
+  await here.another();
+  ann.edit(move(99));
+  await eventually("the end of the first room", () => ann.connection() === "closed");
+  isPlanted = true;
+
+  return here;
+}
+
+async function comesBack(here: World, position: number): Promise<Tab> {
+  let isOver = false;
+
+  const coming = joined(here, "A", { position }).finally(() => {
+    isOver = true;
+  });
+
+  while (!isOver) {
+    await settle();
+    here.clock.pass(0);
+  }
+
+  return coming;
+}
+
+test.each([
+  ["from entry 1", false, [], 3],
+  ["from a snapshot", true, [], 5],
+  ["after more than one page of the log", true, [3, 4], 7],
+])(
+  "a stored entry that stops the core leaves the canvas readable up to the entry before it, %s (R4)",
+  async (_, hasSnapshot, more, head) => {
+    const here = await broken(4, hasSnapshot, more);
+    const ann = await comesBack(here, 0);
+
+    await hears(ann, `entry ${head} is A3`);
+    expect(ann.heard[0]).toBe(`welcome ann as A at ${head}`);
+    await settle();
+    expect(ann.heard.filter((line) => line.includes("is A4"))).toEqual([]);
+    expect(messagesIn(here)).toEqual([
+      expect.stringContaining(`entry ${head + 1} of "canvas" stops the core`),
+    ]);
+  },
+);
+
+test("on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 0);
+  const batches = here.batches.length;
+
+  ann.edit(move(6));
+  ann.edit(move(7));
+  await hears(ann, "later 6");
+  here.clock.pass(5000);
+  await hears(ann, "later 7");
+  here.clock.pass(5000);
+  await settle();
+  expect(ann.heard.filter((line) => line.startsWith("later"))).toEqual([
+    "later 6",
+    "later 7",
+    "later 7",
+  ]);
+  expect(ann.heard.filter((line) => /saved|refused/u.test(line))).toEqual([]);
+  expect(here.batches).toHaveLength(batches);
+  ann.edit(move(8));
+  ann.leaves();
+  await settle();
+  expect(here.clock.sleeping()).not.toContain(5000);
+});
+
+test("on a canvas that can only be read, every edit that the log has is still saved, also the one that stops the core", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 0);
+
+  ann.edit(move(3));
+  ann.edit(move(4));
+  await hears(ann, "A3 saved");
+  await hears(ann, "A4 saved");
+  expect(ann.savedAt).toEqual(["A3 at 3", "A4 at 4"]);
+});
+
+test("a page that has more than the server can read stays, and nobody comes in from beyond the log", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 5);
+
+  expect(ann.heard).toEqual(["welcome ann as A at 5"]);
+  ann.say({ case: "edit", value: named(move(6).edit, 5) }, 1);
+  await hears(ann, "later 6");
+  expect(ann.heard.filter((line) => line.includes("refused"))).toEqual([]);
+
+  const other = newTab(here);
+
+  other.say({
+    case: "hello",
+    value: {
+      protocol: 5,
+      clientId: "A",
+      historyId: "history",
+      position: 6,
+      page: new Uint8Array(16),
+      pass: "",
+    },
+  });
+  await eventually("a closed connection", () => other.connection() === "closed");
+});
+
+test("a page whose connection breaks while it hears that its edit waits leaves no timer behind", async () => {
+  const here = await broken(4);
+  const ann = await comesBack(here, 0);
+
+  ann.breaks();
+  ann.edit(move(6));
+  await eventually("a closed connection", () => ann.connection() === "closed");
+  here.clock.pass(5000);
+  await settle();
+  expect(here.clock.sleeping()).not.toContain(5000);
+});
+
+test("a canvas that can only be read takes no save of an artifact", async () => {
+  const here = await broken(4);
+
+  await comesBack(here, 0);
+  await expect(here.rooms.door("canvas")).rejects.toThrow("can only be read (R4)");
+});
