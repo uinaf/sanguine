@@ -65,7 +65,10 @@ async function openPage(port: number) {
 
   const page = crypto.getRandomValues(new Uint8Array(16));
 
-  say({ case: "hello", value: { protocol: 5, clientId: "", historyId: "", position: 0, page } });
+  say({
+    case: "hello",
+    value: { protocol: 5, clientId: "", historyId: "", position: 0, pass: "", page },
+  });
   await sees(() => heard.length > 0, true);
 
   return { say, heard, cases: () => heard.map((kind) => kind.case) };

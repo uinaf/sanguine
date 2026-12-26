@@ -838,7 +838,7 @@ test("a server that asks for a new connection gets one", async () => {
 test("a message of a kind that only a newer server knows is passed over", async () => {
   const tab = await liveTab();
 
-  tab.server.tellBytes(Uint8Array.of(0x7a, 0));
+  tab.server.tellBytes(Uint8Array.of(0xc2, 0x3e, 0));
   tab.server.tell(entries(1, second));
   await taken(tab);
   expect(sightOf(tab)).toBe("live with card and second");

@@ -453,6 +453,12 @@ enum RefusalReason {
   REFUSAL_REASON_OTHER_CONTENT = 19;
   // made_at is above the head, in the present history. Only the host gives this reason.
   REFUSAL_REASON_PLACE_ABOVE_HEAD = 20;
+  // The pass of the sender does not allow this. Only the core gives it, after it has looked if the edit
+  // has an answer already (S12). It is final. A pass that has ended never gives it.
+  REFUSAL_REASON_NOT_ALLOWED = 21;
+  // Somebody stopped this agent of this person, or undid a run of it that was open. A new start needs a
+  // pass whose position is at or above that entry (S13). The time of the signature does not count.
+  REFUSAL_REASON_START_NEEDS_NEW_PASS = 22;
 }
 
 message Refused {
@@ -518,6 +524,15 @@ message Hello {
   // connects again from another page with the same client id (E7). It has 16 bytes. A page with protocol 4
   // or older sends none, and the server must still read its message to tell it that it is too old.
   bytes page = 5 [(sanguine.limits.field) = {max_bytes: 16}];
+  // The signed pass (S10). A server takes an empty one only when its host says who is on the connection,
+  // and never because the page left it out.
+  string pass = 6 [(sanguine.limits.field) = {max_bytes: 4096}];
+}
+
+// A pass for the same person and agent, on the connection that is open (S10). It takes the place of the
+// old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED.
+message NewPass {
+  string pass = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4096}];
 }
 
 // What a drag shows before it is an edit. It is never stored.
@@ -566,6 +581,7 @@ message ClientMessage {
     Mark mark = 6;
     Hold hold = 7;
     Question question = 8;
+    NewPass new_pass = 9;
   }
 }
 
@@ -607,6 +623,10 @@ enum ReconnectReason {
   RECONNECT_REASON_SERVER_TOO_OLD = 4;
   // The room has as many connections as it can take.
   RECONNECT_REASON_FULL = 5;
+  // The pass has ended, or it is not good, or a removal came after it. A Stop is no reason: it only keeps
+  // a new run from starting. The edits stay open. The page asks its app for a new pass and connects
+  // again. The operator hears the exact reason.
+  RECONNECT_REASON_PASS_NEEDED = 6;
 }
 
 message Reconnect {
@@ -617,6 +637,22 @@ message HoldGranted {
   uint64 grab = 1 [(sanguine.limits.field) = {min: 1}];
   // Counted from when the client asked, and not from when this arrives.
   uint32 life_ms = 2 [(sanguine.limits.field) = {min: 1}];
+}
+
+// The pass ends soon: one minute before its end, or after half of a shorter one. The page asks its app for
+// a new one and sends it as NewPass. The server says it once for each pass.
+message PassWanted {}
+
+// What the pass of this connection allows. It comes after Welcome, and after each NewPass that the server
+// took. The page shows its buttons by it. What is not there is not allowed.
+message Rights {
+  bool can_view = 1;
+  bool can_comment = 2;
+  bool can_suggest = 3;
+  bool can_edit = 4;
+  bool can_approve = 5;
+  bool can_export = 6;
+  bool can_admin = 7;
 }
 
 // Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the
@@ -689,5 +725,7 @@ message ServerMessage {
     HoldGranted hold_granted = 12;
     RefusedHeld refused_held = 13;
     Found found = 14;
+    PassWanted pass_wanted = 15;
+    Rights rights = 16;
   }
 }

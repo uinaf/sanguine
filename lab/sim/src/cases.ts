@@ -5,6 +5,7 @@ import type { Rooms } from "@sanguine.build/room";
 import type { Said } from "./books.ts";
 import {
   acts,
+  claimTroubles,
   cuts,
   effects,
   moments,
@@ -77,6 +78,10 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   placeAboveHead: {
     never: "no page names a position that it has not read. The tests of the room do",
   },
+  ...{
+    notAllowed: { never: "the core checks no pass yet (#47)" },
+    startNeedsNewPass: { never: "the core checks no pass yet (#47)" },
+  },
   unknownKind: { never: "the page and the server have the same version" },
 };
 
@@ -90,7 +95,7 @@ const answers: Cases<string> = {
   ...{ "answer late: fenced": "rare", "answer lost: fenced": "rare" },
   "answer: fenced": { never: "it needs a second server that lives" },
   "answer: conflict": { never: "it needs a second server that lives" },
-  ...allOften(["question: held", "claim: claimed", "claim: held", "extend: held"]),
+  ...allOften(["question: held", "claim: claimed", "claim: held", "extend: held", "extend: busy"]),
 };
 
 const others: Cases<string> = allOften([
@@ -111,7 +116,8 @@ const others: Cases<string> = allOften([
   ...["undo has to wait: saving first", "undo has to wait: no connection"],
   "refused again on one connection",
   ...["message of a silent server", "page left with a silent server"],
-  "a canvas was given back",
+  ...["a canvas was given back", "a server stood still"],
+  "a planned stop with a save on its way",
   ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
   ...["device went back", "device went back to older numbers"],
   ...["closed tab taken over", "core of a closed tab stopped", "closed tab starts over"],
@@ -148,7 +154,7 @@ const oneServer: Cases<string> = {
   ...allOften(cuts.map((how) => `cut ${how}`)),
   ...allOften(tampers.flatMap((how) => [`message ${how} up`, `message ${how} down`])),
   ...allOften(moments.map((when) => `killed ${when}`)),
-  ...allOften([...troubles, ...questionTroubles].map((how) => `journal: ${how}`)),
+  ...allOften([...troubles, ...questionTroubles, ...claimTroubles].map((how) => `journal: ${how}`)),
   ...allOften(moments.map((when) => `stopped ${when}`)),
   ...allOf(onPages(pairs), "often"),
   ...allOf(onPages(triples), "rare"),

@@ -85,11 +85,18 @@ const interfaceOf = (message: Message): string => {
 };
 
 const enumOf = ({ name, comment, values }: Enum): string => {
+  const taken = values.map(({ number }) => number);
+  const numbers = Array.from({ length: Math.max(...taken) + 1 }, (_, number) => number);
+
+  const gaps = numbers
+    .filter((number) => !taken.includes(number))
+    .map((number) => ` && value !== ${number}`);
+
   const members = values.map(
     (value) => `${docs(value.comment, "  ")}  ${camel(value.name)}: ${value.number},`,
   );
 
-  return `${docs(comment)}export const ${name} = {\n${members.join("\n")}\n} as const;\n\n/** Also holds numbers that a newer peer sends. */\nexport type ${name} = number;\n\nexport const isKnown${name} = (value: number): value is (typeof ${name})[keyof typeof ${name}] =>\n  Number.isInteger(value) && value >= 0 && value < ${values.length};\n`;
+  return `${docs(comment)}export const ${name} = {\n${members.join("\n")}\n} as const;\n\n/** Also holds numbers that a newer peer sends. */\nexport type ${name} = number;\n\nexport const isKnown${name} = (value: number): value is (typeof ${name})[keyof typeof ${name}] =>\n  Number.isInteger(value) && value >= 0 && value < ${numbers.length}${gaps.join("")};\n`;
 };
 
 const readValue = (schema: Schema, field: Field): string => {
