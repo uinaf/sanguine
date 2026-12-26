@@ -5,12 +5,16 @@ Test: packages/room/test/setbacks.test.ts > the operator hears of the third rest
 
 --- a/packages/room/src/setbacks.ts
 +++ b/packages/room/src/setbacks.ts
-@@ -24,7 +24,7 @@ export function countSetbacks(
+@@ -23,11 +23,7 @@
+ 
      const isRecent = (time: number): boolean => time <= at && at - time < setbacks.withinMs;
  
-     for (const [name, { times }] of heard) {
--      if (!times.some(isRecent)) {
-+      if (times.some(isRecent)) {
-         heard.delete(name);
-       }
+-    for (const [name, { times }] of heard) {
+-      if (times.some(isRecent)) {
+-        break;
+-      }
+-
++    for (const [name] of heard) {
+       heard.delete(name);
      }
+ 

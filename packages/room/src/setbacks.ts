@@ -24,15 +24,18 @@ export function countSetbacks(
     const isRecent = (time: number): boolean => time <= at && at - time < setbacks.withinMs;
 
     for (const [name, { times }] of heard) {
-      if (!times.some(isRecent)) {
-        heard.delete(name);
+      if (times.some(isRecent)) {
+        break;
       }
+
+      heard.delete(name);
     }
 
     const { times = [], toldAt = -Infinity } = heard.get(canvas) ?? {};
     const all = [...times.filter(isRecent), at].slice(-setbacks.times);
     const mustTell = all.length === setbacks.times && !isRecent(toldAt);
 
+    heard.delete(canvas);
     heard.set(canvas, { times: all, toldAt: mustTell ? at : toldAt });
 
     if (mustTell) {
