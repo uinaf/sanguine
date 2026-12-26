@@ -1513,6 +1513,10 @@ priv fn describe_welcome(m: schema.v1.Welcome, mut out: std.bytes.Bytes) {
     out.push_str("n")
     out.push_u64(m.position)
     out.push_str(";")
+    out.push_str("unread_up_to=")
+    out.push_str("n")
+    out.push_u64(m.unread_up_to)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -3163,8 +3167,9 @@ priv fn take_welcome(data: [u8], mut at: u64) -> schema.v1.Welcome {
     let client_id_ = schemacheck.take_text(data, mut at)
     let history_id_ = schemacheck.take_text(data, mut at)
     let position_ = schemacheck.take_u64(data, mut at)
+    let unread_up_to_ = schemacheck.take_u64(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: move unknown_ }
+    schema.v1.Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unread_up_to: move unread_up_to_, unknown: move unknown_ }
 }
 
 priv fn take_peer_drag(data: [u8], mut at: u64) -> schema.v1.PeerDrag {
