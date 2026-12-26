@@ -1952,8 +1952,8 @@ function runRoom(start: Start): Room {
 
   return {
     state: () => state,
-      ...{ ended, reached, newest, endedAt },
-      isUsed: noteUse,
+    ...{ ended, reached, newest, endedAt },
+    isUsed: noteUse,
     stepDown: () => {
       void stepDown();
     },

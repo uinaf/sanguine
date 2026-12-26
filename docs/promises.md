@@ -449,6 +449,7 @@ What an app can expect of our packages, and what an operator can.
 | R3 | [for a minute after a trap, only the new edits of its sender get no answer](../packages/room/test/room.test.ts) (kept) |
 | R4 | [on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again](../packages/room/test/read-only.test.ts) (kept) |
 | R5 | [an edit that reaches the core damaged is not stored: another text](../packages/room/test/held.test.ts) (kept) |
+| R6 | [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts) (kept) |
 
 ### [4. Edits and reconnecting](rules.md#4-edits-and-reconnecting)
 
