@@ -189,6 +189,13 @@ const blocked = {
     ["run", move("r", "p", "")],
     ["ben", move("q", "", "r")],
   ]),
+  "the last move of one edit goes first": story(
+    [
+      ["run", [move("p", "q", ""), move("r", "p", "")]],
+      ["ben", move("q", "", "r")],
+    ],
+    { before: [make("q"), make("p", "q"), make("r", "p")] },
+  ),
   "a home between two moves in each other": story([
     ["run", toTop],
     ["ben", move("q", "", "p")],
@@ -231,6 +238,11 @@ const removed = {
     ["run", make("n")],
     ["ben", move("p", "q", "n")],
     ["run", move("p", "n", "r")],
+  ]),
+  "a card wants it, and it lies in that card": story([
+    ["run", make("n")],
+    ["ben", move("p", "q", "n")],
+    ["run", move("p", "n", "r"), move("n", "", "p")],
   ]),
   "a card wants it, and cannot": story([
     ["run", make("n")],
