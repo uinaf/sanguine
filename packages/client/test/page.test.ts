@@ -6,6 +6,7 @@ import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
 import {
+  answer,
   card,
   entries,
   type Line,
@@ -473,6 +474,7 @@ test("a closed tab that says saved only after the restore of its page is not bel
   greet(page.other, "A", savedMove);
   await settle();
   expect(listOf(page), "while the closed tab is in the old history").toEqual(["A/1 waiting"]);
+  expect(page.client.picture().mayUndo, "the move has its entry in the old log").toBe("yes");
   page.other.cut();
   page.clock.pass(patience.longestPauseMs);
 
@@ -483,6 +485,42 @@ test("a closed tab that says saved only after the restore of its page is not bel
   await sees(() => listOf(page), [], "once it is there too");
   page.clock.pass(lookMs);
   await sees(() => recordsIn(page.store), { own: "" });
+});
+
+test("a closed tab keeps its saved answer in the old history while the restore waits for a write", async () => {
+  const page = await pageWithSavedMove();
+
+  greet(page.other, "A");
+  await settle();
+  page.other.tell(answer(1, { case: "saved", value: { position: 2 } }));
+  await sees(() => listOf(page), ["A/1 saved"]);
+  await comesBack(page, "restored");
+  expect(listOf(page)).toEqual(["A/1 waiting"]);
+
+  const { length } = page.lines;
+
+  page.other.cut();
+  page.clock.pass(patience.longestPauseMs);
+
+  const again = await lineOf(page, "A", length);
+  const writing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  page.store.before = async (name, step) => {
+    if (name === "one" && step === "keep") {
+      writing.resolve();
+      await release.promise;
+    }
+  };
+
+  again.tell(welcome(1, "A", "restored"));
+  await writing.promise;
+
+  try {
+    expect(listOf(page)).toEqual(["A/1 waiting"]);
+  } finally {
+    release.resolve();
+  }
 });
 
 test("a closed tab that is in the restored canvas before its page says saved once both are", async () => {

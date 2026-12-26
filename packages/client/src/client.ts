@@ -542,7 +542,7 @@ export async function openClient(
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<Saved> = [];
-  let recorded = { edits, unseen, saved };
+  let recorded = { edits, unseen, saved, editsIn: historyId };
   let written: Kept | undefined;
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let dismissed: ReadonlySet<string> = new Set();
@@ -612,7 +612,7 @@ export async function openClient(
     }
 
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
-    recorded = { edits, unseen, saved };
+    recorded = { edits, unseen, saved, editsIn: historyId };
     dismissed = new Set();
   }
 
@@ -650,6 +650,7 @@ export async function openClient(
 
     return {
       saved,
+      editsIn: historyId,
       unseen: ended,
       edits: [
         ...edits.filter(({ state }) => state === "saved"),
@@ -688,7 +689,7 @@ export async function openClient(
       }
 
       if (isCovered()) {
-        recorded = { edits, unseen, saved };
+        recorded = { edits, unseen, saved, editsIn: historyId };
         lacksRoom = false;
 
         if (isHeldUp) {
@@ -1194,7 +1195,7 @@ export async function openClient(
     [edits, unseen, saved, notKept] = [[], [], [], []];
     pause = undefined;
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
-    recorded = { edits, unseen, saved };
+    recorded = { edits, unseen, saved, editsIn: historyId };
     sender = newcomer;
     show();
     sender = undefined;
@@ -1961,7 +1962,7 @@ export async function openClient(
     }),
     confirmed: copy.confirmed,
     history: () => historyId,
-    savedIn: (key) => visible.saved.find((item) => item.key === key)?.historyId ?? historyId,
+    savedIn: (key) => visible.saved.find((item) => item.key === key)?.historyId ?? visible.editsIn,
     hold: holds.hold,
     add: async (work, replaces, runOf) => {
       const requireHistory = () => {
