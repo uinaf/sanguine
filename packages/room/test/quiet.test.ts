@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { create, edit, set } from "../../core/test/words.ts";
 import { quiet } from "../src/budget.ts";
-import { type Claims, openRooms } from "../src/rooms.ts";
+import { type Claims, type Host, openRooms } from "../src/rooms.ts";
 import {
   becomes,
   hears,
@@ -60,10 +60,10 @@ function newGate(): Gate {
   };
 }
 
-function openGated(): { here: World; gate: Gate } {
+function openGated(changed: Partial<Host> = {}): { here: World; gate: Gate } {
   const gate = newGate();
 
-  return { here: openWorld({}, undefined, { claims: gate.claims }), gate };
+  return { here: openWorld(changed, undefined, { claims: gate.claims }), gate };
 }
 
 const drag = (x: number) =>
@@ -120,6 +120,33 @@ test("a page that comes to a quiet room waits for its welcome", async () => {
   gate.open();
   await becomes(() => bo.heard.length, 1);
   expect(bo.heard[0]).toContain("welcome bo");
+});
+
+test("a page gets no welcome when the room falls silent while it looks up the page", async () => {
+  const { promise: known, resolve: answer } = Promise.withResolvers<boolean>();
+  let questions = 0;
+
+  const { here, gate } = openGated({
+    clients: {
+      knows: () => {
+        questions += 1;
+
+        return known;
+      },
+      remember: async () => {},
+    },
+  });
+
+  const ann = newTab(here);
+
+  ann.say({ case: "hello", value: { protocol: 4, clientId: "A", historyId: "", position: 0 } });
+  await becomes(() => questions, 1);
+  gate.shut();
+  answer(true);
+  await settle();
+  expect(ann.heard).toEqual([]);
+  gate.open();
+  await hears(ann, "welcome ann as A at 0");
 });
 
 test("a room that is quiet for a moment says nothing about it", async () => {
