@@ -75,6 +75,16 @@ export const troubles = [
 /** What can happen when a server asks the journal if its claim still holds. */
 export const questionTroubles = ["question fails", "question unanswered"] as const;
 
+/** What can happen to the calls with which a server takes a canvas, keeps it and gives it back. */
+export const claimTroubles = [
+  "claim taken, answer lost",
+  "extend fails",
+  "extend unanswered",
+  "extend slow",
+  "extend busy",
+  "give back unanswered",
+] as const;
+
 /** Between two steps of the client. Most bugs that the simulator found were here. */
 export const pageMoments = [
   "during a write",
@@ -149,9 +159,10 @@ const Step = variant("do", [
     do: literal("journal"),
     at: whole,
     server: place,
-    how: picklist([...troubles, ...questionTroubles]),
+    how: picklist([...troubles, ...questionTroubles, ...claimTroubles]),
     times: place,
   }),
+  object({ do: literal("still"), at: whole, server: place, lasts: whole }),
   object({ do: literal("route"), at: whole, tab: place, server: place }),
   object({ do: literal("visit"), at: whole, server: place, canvas: optional(place) }),
   object({ do: literal("trap"), at: whole, server: place, how: picklist(["any", "group"]) }),
@@ -308,6 +319,8 @@ export function inWords(step: Step): string {
       return `server ${step.server} ${step.gently ? "closes its rooms, and dies later," : "is killed"}${whenKilled[step.when]}. It is back after ${seconds(step.down)}${step.vanishes ? ", and nobody notices the dead connections" : ""}`;
     case "journal":
       return `the journal of server ${step.server}, next ${step.times} time(s): ${step.how}`;
+    case "still":
+      return `server ${step.server} stands still for ${seconds(step.lasts)}`;
     case "route":
       return `the next connection of ${nameOf(step.tab)} goes to server ${step.server}`;
     case "visit":
