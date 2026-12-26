@@ -74,6 +74,7 @@ test("each test that seen.ts names is there", () => {
         file !== undefined && !titles.every((title) => hasTitle(`${read(file)}${shared}`, title))
       );
     }),
+    "Tests with another name now. Correct lab/guard/seen.ts and run `pnpm guard --page`",
   ).toEqual([]);
 });
 
