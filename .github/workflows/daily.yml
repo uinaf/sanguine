@@ -168,7 +168,7 @@ jobs:
 
   simulator:
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    timeout-minutes: 65
     permissions:
       contents: read
 
@@ -192,9 +192,9 @@ jobs:
       - name: Play new stories
         id: play
         shell: bash
-        run: timeout 30m pnpm exec vp run "@sanguine.build/sim#daily" 2>&1 | tee simulator.txt
-        # the stories end by themselves after 25 minutes at most
-        timeout-minutes: 35
+        run: timeout 55m pnpm exec vp run "@sanguine.build/sim#daily" 2>&1 | tee simulator.txt
+        # 25 minutes of stories, and more when one hangs or a failure is made smaller
+        timeout-minutes: 60
 
       - name: Keep the story that failed
         if: failure() && steps.play.outcome == 'failure'
