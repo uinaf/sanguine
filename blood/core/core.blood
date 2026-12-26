@@ -124,8 +124,9 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     let names: Vec<schema.v1.Decided> = []
     let expected_head = c.confirmed.head
     let work = core.work.Work.new()
+    let is_alone = asked.proposals.len() == 1
     for proposal in asked.proposals {
-        if !work.takes(c.confirmed, layer, proposal.edit) && names.len() > 0 { break }
+        if !is_alone && !work.takes(c.confirmed, layer, proposal.edit) && names.len() > 0 { break }
         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
         let core.decide.Decided { saved, .. } = move decided
