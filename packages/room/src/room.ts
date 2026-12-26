@@ -354,7 +354,11 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   const refusals = new Map<string, Refusal>();
   const refusalsInQuestion = new Map<string, Refusal>();
   const memory = memoryOf(host.memory);
-  const shares = newShares(memory);
+
+  const shares = newShares(memory, (client) => {
+    drags.makeRoom(client);
+  });
+
   const inThisHistory = forgetOldRuns(claim);
   const stopped = new AbortController();
   const saving = new Set<Promise<unknown>>();
@@ -1173,6 +1177,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
         isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
       ),
     pending,
+    shares.left,
   );
 
   function borrow(): (() => void) | undefined {
