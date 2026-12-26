@@ -42,8 +42,9 @@ import {
   silenceMs,
   type Windows,
   logPageBytes,
+  joinAnswerMs,
 } from "./budget.ts";
-import { type Clock, later, withOwnSignals } from "./clock.ts";
+import { type Clock, deadline, later, withOwnSignals } from "./clock.ts";
 import type { Claims, Kept } from "./claims.ts";
 import { answerTo, type BatchState, pauseAfter, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
@@ -82,6 +83,9 @@ export type RoomState = "serving" | BatchState | "stepped down";
 /**
  * Which client ids the server gave out, and to whom. An id is stored before anyone hears it. An
  * agent keeps its id over its runs, and for anybody else the id is unknown.
+ *
+ * Every call has to end, also when the database is away. After 5 seconds the room sends the page away,
+ * and it comes again, but nobody takes back what an open call holds, such as a place in a pool.
  */
 export interface Clients {
   readonly remember: (canvas: string, client: string, sender: Sender) => Promise<void>;
@@ -1509,15 +1513,21 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     const { sender, pass } = connection.peer;
     const page = JSON.stringify([sender.id, sender.agent?.personId, hello.page.join()]);
 
-    const isKnown =
-      hello.clientId !== "" &&
-      (await clients.knows(canvas, hello.clientId, sender)) &&
-      !isOpenElsewhere(hello.clientId, page);
+    const limit = deadline(clock, joinAnswerMs, "the list of client ids");
+    let client = hello.clientId;
 
-    const client = isKnown ? hello.clientId : newId();
+    try {
+      const isKnown =
+        client !== "" &&
+        (await limit.answer(clients.knows(canvas, client, sender))) &&
+        !isOpenElsewhere(client, page);
 
-    if (!isKnown) {
-      await clients.remember(canvas, client, sender);
+      if (!isKnown) {
+        client = newId();
+        await limit.answer(clients.remember(canvas, client, sender));
+      }
+    } finally {
+      limit.stop();
     }
 
     if (connection.state !== "joining") {

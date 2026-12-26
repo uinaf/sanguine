@@ -140,6 +140,8 @@ const storage: Storage = {
 await startLocalServer({ canvases: [Plan], storage });
 ```
 
+**Every call of your journal and of your list of client ids must end,** with an answer or an error, also when the database is silent. The room stops waiting after a while and asks again. It cannot end the old call, so what that call holds stays taken, such as a connection of your pool. Our own journal for Postgres gives up a question after 10 seconds and closes its connection.
+
 - **The server does not start when a call is missing,** and names it. It cannot see if a call does the right thing.
 - **`name` is what the server prints** beside "Saved in".
 - **`close` runs last,** after every canvas is given back.

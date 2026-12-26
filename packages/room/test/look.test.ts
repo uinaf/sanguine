@@ -3,7 +3,7 @@ import type { Edit } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, set } from "../../core/test/words.ts";
-import { looks } from "../src/budget.ts";
+import { joinAnswerMs, looks } from "../src/budget.ts";
 import { type Asked, openLook } from "../src/look.ts";
 import {
   becomes,
@@ -455,6 +455,81 @@ test("of two pages that come at once with the same client id, one gets a new one
     "welcome ann as B at 1",
     expect.stringMatching(/^welcome ann as id-\d+ at 1$/u),
   ]);
+});
+
+function silentClients() {
+  const silent = new Set<"knows" | "remember">();
+  const never = new Promise<never>(() => {});
+
+  const clients = {
+    knows: async (_: string, client: string) => (silent.has("knows") ? never : client === "B"),
+    remember: async () => (silent.has("remember") ? never : undefined),
+  };
+
+  return { silent, clients };
+}
+
+const saysHello = (tab: Tab, clientId: string): void => {
+  tab.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 6, clientId, historyId: "", position: 0, pass: "" },
+      page: new Uint8Array(16).fill(1),
+    },
+  });
+};
+
+test.each([
+  ["knows", "B"],
+  ["remember", ""],
+] as const)(
+  "a page whose client id gets no answer to `%s` is sent away after 5 seconds, and can come again",
+  async (call, clientId) => {
+    const { silent, clients } = silentClients();
+    const here = openWorld({ clients });
+
+    await joined(here, "B");
+    silent.add(call);
+
+    const tab = newTab(here, "ann");
+
+    saysHello(tab, clientId);
+    await settle();
+    here.clock.pass(joinAnswerMs - 1);
+    await settle();
+    expect(tab.connection()).toBe("open");
+    here.clock.pass(1);
+    await eventually("the end", () => tab.connection() === "closed");
+    expect(tab.heard).toEqual([]);
+    expect(here.problems.map(({ error }) => String(error.cause))).toEqual([
+      "Error: the list of client ids gave no answer in 5 seconds",
+    ]);
+
+    silent.clear();
+
+    const again = newTab(here, "ann");
+
+    saysHello(again, clientId);
+    await eventually("a welcome", () => again.heard.length > 0);
+    expect(again.connection()).toBe("open");
+  },
+);
+
+test("both questions about a client id share the 5 seconds", async () => {
+  const { silent, clients } = silentClients();
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const here = openWorld({ clients: { ...clients, knows: async () => promise } });
+  const tab = newTab(here, "ann");
+
+  silent.add("remember");
+  saysHello(tab, "C");
+  await settle();
+  here.clock.pass(joinAnswerMs - 1000);
+  resolve(false);
+  await settle();
+  expect(tab.connection()).toBe("open");
+  here.clock.pass(1000);
+  await eventually("the end", () => tab.connection() === "closed");
 });
 
 test("a page that connects again and leaves takes back what it did not send again", async () => {
