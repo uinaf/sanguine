@@ -3,7 +3,18 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { newHolds as newPageHolds } from "../../client/src/holds.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
-import { asks, create, edit, newCore, set, startRun, undoRun } from "../../core/test/words.ts";
+import {
+  asks,
+  create,
+  createAt,
+  edit,
+  move,
+  newCore,
+  seenUpTo,
+  set,
+  startRun,
+  undoRun,
+} from "../../core/test/words.ts";
 import { takes } from "../../testing/src/takes.ts";
 import {
   claims,
@@ -176,7 +187,7 @@ const grantsOf = ({ heard }: Tab): Array<string> => heard.filter((line) => line.
 const namesOf = (who: string): Array<string> =>
   Array.from({ length: holdObjects }, (_, at) => `${who} ${at}`);
 
-test("while the change of an agent is being stored, nobody gets a new hold on its card", async () => {
+test("while the change of an agent is being stored, nobody gets a new hold", async () => {
   const { here, ann, bot } = await working();
   const goOn = stops(here);
 
@@ -185,10 +196,49 @@ test("while the change of an agent is being stored, nobody gets a new hold on it
   hold(ann, 1, "card");
   hold(ann, 2, "other");
   await settle();
-  expect(grantsOf(ann)).toEqual([`hold 2 for ${toldMs}`]);
+  expect(grantsOf(ann)).toEqual([]);
+  goOn();
+  await becomes(() => grantsOf(ann), [`hold 1 for ${toldMs}`, `hold 2 for ${toldMs}`]);
+});
+
+test("a frame that an agent moves does not take along a card that somebody grabs meanwhile", async () => {
+  const { here, ann, bot } = await working(undefined, ["frame"]);
+
+  ann.edit(edit("A2/x", "ann", [createAt("card", { in: "frame" })]));
+  await hears(ann, "A2 saved");
+
+  const goOn = stops(here);
+
+  bot.edit(seenUpTo(3, edit("B2/x", "bot 2/ann", [move("frame", { x: 100 }, "")])));
+  await becomes(() => here.batches.length, 4);
+  hold(ann, 1, "card");
+  bot.edit(seenUpTo(3, edit("B3/x", "bot 2/ann", [move("frame", { x: 200 }, "")])));
+  await settle();
+  expect(grantsOf(ann)).toEqual([]);
   goOn();
   await hears(ann, `hold 1 for ${toldMs}`);
+  await becomes(() => answersOf(bot).some((line) => line.startsWith("B3 refused held")), true);
+  expect(answersOf(bot)).toContain("B2 saved");
 });
+
+test.each(["the edit of a person", "the start of a run"])(
+  "while %s is being stored, everybody gets a hold",
+  async (what) => {
+    const { here, ann, bot } = await working();
+    const goOn = stops(here);
+
+    if (what === "the start of a run") {
+      bot.edit(asks("B2/x", "bot for ann", startRun("Another")));
+    } else {
+      ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
+    }
+
+    await becomes(() => here.batches.length, 3);
+    hold(ann, 1, "card");
+    await hears(ann, `hold 1 for ${toldMs}`);
+    goOn();
+  },
+);
 
 test("while an undo is being stored, nobody gets a new hold", async () => {
   const { here, ann, bot } = await working();
@@ -794,4 +844,28 @@ test("a page that let go while the host stored gets no hold", async () => {
   release(ann, 1);
   await answers(true);
   expect(ann.heard.slice(1)).toEqual([]);
+});
+
+test("a hold that the host has just stored waits for an agent's edit that opened meanwhile", async () => {
+  const { here, asked, answers } = hostThatStores();
+  const ann = await joined(here, "A");
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  ann.edit(edit("A1/x", "ann", [createAt("frame", {}), createAt("card", { in: "frame" })]));
+  await hears(ann, "A1 saved");
+  bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(bot, "B1 saved");
+  hold(ann, 1, "card");
+  await settle();
+  expect(asked()).toBe(1);
+
+  const goOn = stops(here);
+
+  bot.edit(seenUpTo(2, edit("B2/x", "bot 2/ann", [move("frame", { x: 100 }, "")])));
+  await becomes(() => here.batches.length, 3);
+  await answers(true);
+  expect(told(ann)).toEqual([]);
+  goOn();
+  await hears(ann, "hold 1 for 3000");
+  await hears(bot, "B2 saved");
 });

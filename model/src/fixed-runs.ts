@@ -356,6 +356,19 @@ const twoRuns = (first: number, second: number): ReadonlyArray<Op> =>
     reloaded,
   ]);
 
+const twoInOneGroup = (first: number, second: number): ReadonlyArray<Op> =>
+  told(({ edit, undo }) => [
+    runsOf(bot(1), bot(2)),
+    each(
+      edit(ann, make("o", ["x", "y"])),
+      edit(bot(1), set("o", "x", whole(1)), set("o", "y", whole(1))),
+      edit(bot(2), set("o", "x", whole(2))),
+    ),
+    together(undo(ann, first), undo(ben, second)),
+    ask,
+    reloaded,
+  ]);
+
 const { canvasObject, entry } = maxSize;
 
 const objectAboveItsLimit: ReadonlyArray<Op> = told(({ edit, undo }) => {
@@ -691,6 +704,8 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "run: an undo and a start that are dropped": dropped,
   "run: two of them, the first one undone first": twoRuns(1, 2),
   "run: two of them, the second one undone first": twoRuns(2, 1),
+  "run: two of them undone in one group, the first one first": twoInOneGroup(1, 2),
+  "run: two of them undone in one group, the second one first": twoInOneGroup(2, 1),
   "run: an object that would be above its limit": objectAboveItsLimit,
   "run: an undo at the entry limit": wideUndo(2000, left),
   "run: an undo 1 above the entry limit": wideUndo(2000, left + 1),

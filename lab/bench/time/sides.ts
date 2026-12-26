@@ -31,7 +31,7 @@ export type Side = {
   readonly play: (workload: string) => Promise<Round>;
 };
 
-async function must(command: string, args: Array<string>, cwd: string): Promise<string> {
+export async function must(command: string, args: Array<string>, cwd: string): Promise<string> {
   const { ok, output } = await run(command, args, { cwd, limitMs: buildLimitMs });
 
   if (!ok) {
