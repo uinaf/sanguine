@@ -39,6 +39,7 @@ type Trapped = {
 
 type Speaker = {
   readonly reached: Set<number>;
+  previous?: { readonly history: string; readonly reached: ReadonlySet<number> };
   clientId: string;
   history: string;
   position: number;
@@ -134,7 +135,13 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const isKnown = historyId === speaker.history || (position === 0 && historyId === "");
 
-    if (!speaker.reached.has(position) || !isKnown) {
+    const stillShown =
+      client === 1 &&
+      historyId === people.historyOf(tab) &&
+      speaker.previous?.history === historyId &&
+      speaker.previous.reached.has(position);
+
+    if (!stillShown && (!speaker.reached.has(position) || !isKnown)) {
       fail(
         "asks for the wrong entries",
         `${nameOf(tab)} has the entries up to ${position} of "${historyId}", it says. It was brought to ${[...speaker.reached].join(", ")} of "${speaker.history}"`,
@@ -360,6 +367,11 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
         if (speaker.history !== "" && speaker.history !== kind.value.historyId) {
           stage.saw("a client hears of a restore");
+
+          if (client === 1 && speaker.history === people.historyOf(tab)) {
+            speaker.previous = { history: speaker.history, reached: new Set(speaker.reached) };
+          }
+
           speaker.position = 0;
           speaker.reached.clear();
           speaker.reached.add(0);

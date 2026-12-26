@@ -238,6 +238,7 @@ export function newServer(number: number, setting: Setting): Server {
     claimTroubles.some((each) => each === trouble);
 
   const isAboutCommit = (trouble: Trouble): boolean =>
+    trouble !== "log answers late" &&
     !isAboutSnapshot(trouble) &&
     !trouble.endsWith(" fails") &&
     !isAboutQuestion(trouble) &&
@@ -494,13 +495,24 @@ export function newServer(number: number, setting: Setting): Server {
     const address = `server ${number}`;
     const claimed = new Map<string, Claim>();
     const isElsewhere = new Set<string>();
-    const unheard = new Map<string, { isLost: boolean; readonly standstills: number }>();
+
+    const unheard = new Map<
+      string,
+      { isLost: boolean; readonly standstills: number; isOver: boolean }
+    >();
 
     const guarded: ClaimingJournal = {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
 
-        const asked = { isLost: isCutOff(), standstills };
+        const previous = unheard.get(wanted);
+
+        const asked = {
+          isLost: isCutOff(),
+          standstills:
+            previous !== undefined && !previous.isOver ? previous.standstills : standstills,
+          isOver: false,
+        };
 
         unheard.set(wanted, asked);
 
@@ -530,7 +542,7 @@ export function newServer(number: number, setting: Setting): Server {
               return;
             }
 
-            if (unheard.get(wanted) === asked && asked.standstills === standstills) {
+            if (unheard.get(wanted) === asked && answer.tag === "claimed") {
               unheard.delete(wanted);
             }
 
@@ -630,8 +642,13 @@ export function newServer(number: number, setting: Setting): Server {
       commit: (batch) => commit(journal, me, batch),
       find: async (from, ids) => {
         const hears = judgeOf(from.canvas).looks(me.name, ids);
+        const late = takeTrouble((each) => each === "log answers late");
 
         const finding = await toJournal("find", () => journal.find(from, ids), stage.delay("read"));
+
+        if (late !== undefined) {
+          await answerLater(stage, me, 2600, late, async () => {});
+        }
 
         hears();
 
@@ -850,6 +867,10 @@ export function newServer(number: number, setting: Setting): Server {
           waits.pageGivenUp({ canvas, error });
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
+        }
+
+        if (question !== undefined) {
+          question.isOver = true;
         }
       },
     });

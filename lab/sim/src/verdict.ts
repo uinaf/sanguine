@@ -20,6 +20,10 @@ const findings = {
   "the time went back": ["saved-stays-saved", "no entry is older than the one before it"],
   "the log is damaged": ["saved-stays-saved", "every stored entry stays as it is"],
   "refused but stored": ["every-edit-ends", "an edit that is refused is never in the log"],
+  "stored under an older client id": [
+    "every-edit-ends",
+    "a room drops edits still waiting when the same page takes a new client id (E7)",
+  ],
   "wrong position": ["every-edit-ends", "the answer names the position in the log"],
   "the page forgot an edit": [
     "every-edit-ends",

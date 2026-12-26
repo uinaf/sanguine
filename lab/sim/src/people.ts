@@ -42,6 +42,7 @@ type Page = {
   readonly copy: Map<string, { object: WrittenObject; said: string }>;
   unread: ReadonlyArray<Difference>;
   drawn: string | undefined;
+  lastCanvas: string | undefined;
   judged: string;
   seen: string;
   shown: Set<Edit>;
@@ -171,6 +172,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       ...{ copy: new Map(), unread: [] },
       ...{
         drawn: undefined,
+        lastCanvas: undefined,
         judged: "",
         seen: "",
         shown: new Set(),
@@ -219,12 +221,18 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
   function hearProblem(edit: Edit, said: Said): void {
     const place = placeOf(edit);
+
+    const stored =
+      said.state === "refused" && said.reason === "not saved"
+        ? within(books.present(), () => placeOf(edit))
+        : place;
+
     const lie = lieAbout(edit, said);
 
-    if (place !== undefined && said.state === "refused" && !edit.isRestored) {
+    if (stored !== undefined && said.state === "refused" && !edit.isRestored) {
       fail(
         "refused but stored",
-        `the page says that ${who(edit)} is refused, and it is entry ${place}`,
+        `the page says that ${who(edit)} is refused, and it is entry ${stored}`,
         about(edit),
       );
     } else if (lie !== undefined) {
@@ -455,7 +463,15 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           said.state === "saved" &&
           (edit.isRestored || before.state === "unknown" || isDone(edit, said))
         ) &&
-        !(before.state === "saved" && (edit.isRestored || page.goalIn !== page.history)) &&
+        !(
+          before.state === "saved" &&
+          (edit.isRestored ||
+            page.goalIn !== page.history ||
+            (before.position === undefined &&
+              said.state === "sent" &&
+              isAsked(edit) &&
+              placeOf(edit) === undefined))
+        ) &&
         (isEnd(before) || stepOf(said) < stepOf(before))
       ) {
         fail(
@@ -614,7 +630,12 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     if (found !== undefined) {
       page.position = found;
+      page.lastCanvas = text;
 
+      return;
+    }
+
+    if (isWithoutCore && isEarly && page.lastCanvas === text) {
       return;
     }
 
@@ -744,6 +765,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       return;
     }
 
+    page.lastCanvas = undefined;
+
     if (history === "") {
       page.position = 0;
       page.shown.clear();
@@ -811,6 +834,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       page.copy.clear();
       page.unread = [];
       page.drawn = undefined;
+      page.lastCanvas = undefined;
       page.judged = "";
       page.shown.clear();
       page.saved.clear();

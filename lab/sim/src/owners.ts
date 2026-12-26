@@ -58,6 +58,8 @@ type Owner = {
   readonly gave: Set<string>;
   trusted: ReadonlyArray<Trusted>;
   readonly looked: Map<string, Looked>;
+  readonly looking: Set<string>;
+  readonly abandoned: Set<string>;
   lastLook: { readonly asked: number; readonly heardAt: number } | undefined;
   waitsUntil: number | undefined;
   arrived: number;
@@ -206,6 +208,7 @@ export function watchOwners(
   let named = 0;
   const clients = new Set<string>();
   const clientOf = new Map<string, string>();
+  const pageOf = new Map<string, string>();
   const lineOf = new Map<string, string>();
   const reachOf = new Map<string, number>();
   const helloOn = new Map<string, { readonly historyId: string; readonly position: number }>();
@@ -770,7 +773,22 @@ export function watchOwners(
     }
 
     switch (kind.case) {
-      case "welcome":
+      case "welcome": {
+        const owner = owners.get(server);
+        const page = pageOf.get(line);
+
+        if (page !== undefined && owner !== undefined) {
+          for (const [key, arrival] of owner.arrivals) {
+            if (
+              pageOf.get(arrival.line) === page &&
+              clientOf.get(arrival.line) !== kind.value.clientId &&
+              owner.looking.has(arrival.name)
+            ) {
+              owner.abandoned.add(key);
+            }
+          }
+        }
+
         clientOf.set(line, kind.value.clientId);
 
         if (helloOn.get(line)?.historyId === kind.value.historyId) {
@@ -794,6 +812,8 @@ export function watchOwners(
 
         shows(kind.value.position);
         break;
+      }
+
       case "entries":
         expect(
           kind.value.after === (reachOf.get(line) ?? 0),
@@ -1016,6 +1036,8 @@ export function watchOwners(
           gave: new Set(),
           trusted: [],
           looked: new Map(),
+          looking: new Set(),
+          abandoned: new Set(),
           lastLook: undefined,
           waitsUntil: undefined,
           positions: [],
@@ -1168,6 +1190,13 @@ export function watchOwners(
           const { clientId, number, digest } = saved;
           const refused = refusedBy.get(server)?.get(keyOf(clientId, number));
 
+          if (owner.abandoned.has(`${hex(digest)} ${keyOf(clientId, number)}`)) {
+            fail(
+              "stored under an older client id",
+              `${server} stores number ${number} of "${clientId}" after the page took a new id while the lookup was open`,
+            );
+          }
+
           if (refused !== undefined && refused.digest !== hex(digest)) {
             fail(
               "one number for two edits",
@@ -1288,11 +1317,16 @@ export function watchOwners(
         const look = owner.looked.get(name) ?? { asked: since, heard: 0 };
 
         owner.looked.set(name, look);
+        owner.looking.add(name);
 
         return look;
       });
 
       return () => {
+        for (const id of ids) {
+          owner.looking.delete(nameOfEdit(id));
+        }
+
         for (const look of asks) {
           look.heard = owner.arrived;
         }
@@ -1364,6 +1398,7 @@ export function watchOwners(
         const { historyId, position } = message.value.kind.value;
 
         helloOn.set(line, { historyId, position });
+        pageOf.set(line, `${tab} ${hex(message.value.kind.value.page)}`);
         reachOf.set(line, 0);
         partOf.delete(line);
         marksOn.delete(line);
@@ -1401,6 +1436,7 @@ export function watchOwners(
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
 
         const arrivalKey = `${hex(digest)} ${keyOf(clientId, number)}`;
+        owner?.abandoned.delete(arrivalKey);
         const known = owner?.arrivals.get(arrivalKey);
 
         if (owner !== undefined) {

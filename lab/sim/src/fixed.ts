@@ -952,6 +952,24 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page takes a new client id while the old edits wait for the log",
+    rule: "E7",
+    story: {
+      ...calm(1, 1, [
+        { do: "cut", at: 400, tab: 1, how: "clean" },
+        { do: "copy", at: 501, tab: 2, of: 1 },
+        edit(600, "Bo", 1, "create", 1),
+        edit(650, "Ann", 2, "create", 1),
+        edit(700, "Ann", 3, "create", 3),
+        { do: "close", at: 750, tab: 2, crashes: true, forGood: false, lasts: 8000 },
+        { do: "kill", at: 800, server: 1, when: "now", down: 200, vanishes: false, gently: false },
+        { do: "journal", at: 1100, server: 1, how: "log answers late", times: 1 },
+        { do: "decide", at: 8100, tab: 1, how: "drop", item: 0, id: 0 },
+      ]),
+      authors: [1, 1],
+    },
+  },
+  {
     name: "a device becomes a copy of another, and both pages go on",
     rule: "E7",
     story: {

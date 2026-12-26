@@ -605,6 +605,19 @@ function startsRun(now: Court) {
 }
 
 const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> = {
+  "stored under an older client id": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    const answer = now.judge.looks("server", [nameOf(1)]);
+
+    now.greets({ clientId: "" }, 1);
+    now.hears({
+      case: "welcome",
+      value: { clientId: "new", historyId: "history", position: 0, you: Ann, unreadUpTo: 0 },
+    });
+    answer();
+    now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create")));
+  },
   "stored twice": (now) => {
     savesOne(now);
     now.asks(2, "move");

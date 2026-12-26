@@ -196,6 +196,7 @@ const Step = variant("do", [
     how: picklist([
       ...troubles,
       ...listTroubles,
+      "log answers late",
       ...questionTroubles,
       ...snapshotTroubles,
       ...claimTroubles,
