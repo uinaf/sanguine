@@ -1,7 +1,7 @@
 Break: A room that opens after the server closed welcomes its clients
 Promise: no-claim-no-sending
 Rule: O3
-Test: packages/room/test/room.test.ts > a room that opens after the server closed welcomes nobody
+Test: packages/room/test/room.test.ts > a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
