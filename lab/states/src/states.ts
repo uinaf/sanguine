@@ -56,7 +56,14 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
   },
 };
 
-type Canvas = "empty" | "with_cards" | "card_moves" | "left_out" | "unreadable";
+type Canvas =
+  | "empty"
+  | "with_cards"
+  | "card_moves"
+  | "in_hand"
+  | "in_hand_without_answer"
+  | "left_out"
+  | "unreadable";
 
 const canvas: Record<Canvas, Row> = {
   empty: {
@@ -70,6 +77,20 @@ const canvas: Record<Canvas, Row> = {
   card_moves: {
     ...{ server: servers.moves, says: ["Saved"], hears: [] },
     proof: { gap: "No test of a room looks at the order of the Tab key." },
+  },
+  in_hand: {
+    server: servers.holds,
+    setup: { hand: "title" },
+    says: ["Saved", "Agents wait"],
+    hears: [],
+    proof: demo("demo.test.ts", "an agent waits for a card that Ann types in"),
+  },
+  in_hand_without_answer: {
+    server: servers.cards,
+    setup: { hand: "title" },
+    says: ["Saved"],
+    hears: [],
+    proof: { gap: "No test fills a real room with holds in a browser." },
   },
   left_out: {
     server: servers.stranger,
