@@ -910,17 +910,43 @@ test("the type of an object", () => {
   expect(say(upTo(edit("R2/t", "bot 3/ann", [list(field)]), 4))).toBe("changed");
 });
 
-test("a person's change while an undo waits survives the undo", () => {
-  const core = openModel();
-  const say = saying(core);
-  expect(say(edit("A1/a", "ann", [create("card", { x: 0 })]))).toBe(1);
-  expect(say(startOf("R1/s", "bot 0/ann"))).toBe(2);
-  expect(say(upTo(edit("R2/b", "bot 2/ann", [set("x", 1)]), 2))).toBe(3);
-  const waiting = undoOf("A2/u", "ann", 2);
-  expect(say(edit("A3/c", "ann", [set("x", 2)]))).toBe(4);
-  expect(say(waiting)).toBe(5);
-  expect(readShown(core)).toEqual([cardBy("ann", ["x", 2, "ann"])]);
-});
+test.for([
+  [3, true],
+  [3, false],
+  [2, false],
+] as const)(
+  "a person's change while an undo waits survives the undo: x=%i, older edit lands=%s",
+  ([x, lands]) => {
+    const core = openModel();
+    const say = saying(core);
+    expect(say(edit("A1/a", "ann", [create("card", { x: 1, y: 1 })]))).toBe(1);
+    expect(say(startOf("R1/s", "bot 0/ann"))).toBe(2);
+    expect(say(upTo(edit("R2/b", "bot 2/ann", [set("x", 2), set("y", 2)]), 2))).toBe(3);
+    const older = edit("A2/o", "ann", [set("y", 5)]);
+    const waiting = undoOf("A3/u", "ann", 2);
+    expect(say(edit("A4/c", "ann", [set("x", x)]))).toBe(4);
+
+    if (lands) {
+      expect(say(older)).toBe(5);
+    }
+
+    const entry = decide(core, waiting).output.toStore?.entries[0];
+
+    if (entry?.kind.case !== "undo") {
+      throw new Error("the undo must be stored");
+    }
+
+    expect(entry.kind.value.objects[0]?.keptFields).toEqual(
+      (lands ? ["x", "y"] : ["x"]).map((field) => ({
+        field,
+        writer: 1,
+        reason: KeptReason.changed,
+      })),
+    );
+    expect(stored(core, lands ? 6 : 5).output.fault).toBeNull();
+    expect(readShown(core)).toEqual([cardBy("ann", ["x", x, "ann"], ["y", lands ? 5 : 1, "ann"])]);
+  },
+);
 
 test("an undo in a tree", () => {
   const bot = "bot 2/ann";

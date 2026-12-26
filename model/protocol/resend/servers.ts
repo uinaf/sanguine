@@ -576,8 +576,10 @@ export const tell = (rules: Rules, state: State, message: Message, view: View, h
   }
 
   const isTooFar = isPresent && head > journal.log.length;
+  const answeringLog = server.phase === "serving" && !isPresent ? server.log : journal.log;
+  const through = answeringLog.indexOf(`edit @${message.madeAt}`) + 1;
 
-  if (view === "not in the log" && (isTooFar || (place > 0 && place <= head))) {
+  if (view === "not in the log" && (isTooFar || (through > 0 && through <= head))) {
     return slip(told, "a page hears that the edit is not in the log, but it is");
   }
 

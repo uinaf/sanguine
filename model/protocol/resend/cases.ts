@@ -177,6 +177,26 @@ const slowFailover: Setting = {
 
 export const resendCases: ReadonlyArray<Case> = [
   holds(
+    "an updated page asks while an older copy saves and the server crashes",
+    { ...slowRestore, updated: true, copiedBeforeUpdate: true, faults: { drop: 1, crash: 1 } },
+    [38_203, 102_353],
+  ),
+  holds(
+    "an updated page asks across two restores",
+    { ...slowRestore, updated: true, faults: { drop: 2, oldCopy: 1, restore: 2 } },
+    [20_410, 66_197],
+  ),
+  holds(
+    "a late answer from before a restore describes only its own history",
+    {
+      ...slowRestore,
+      updated: true,
+      copiedBeforeUpdate: true,
+      faults: { oldCopy: 1, restore: 1, drop: 1 },
+    },
+    [79_511, 246_013],
+  ),
+  holds(
     "an older copy can still save after the updated page asks",
     { updated: true, copiedBeforeUpdate: true, faults: { drop: 1, sendAgain: 1, otherEdit: 1 } },
     [424, 873],

@@ -148,7 +148,29 @@ const sameAnswer = byPeople((say) => {
   ];
 });
 
+const released = (x: number, lands: boolean): ReadonlyArray<Op> => {
+  const { edit, start, undo } = new Story();
+  const agent = bot(2);
+
+  const before = each(
+    edit(ann, make("card", ["x", "y"], whole(1))),
+    start(agent),
+    edit(agent, ...at(2, set("card", "x", whole(2)), set("card", "y", whole(2)))),
+  );
+
+  const older = edit(ann, set("card", "y", whole(5)));
+  const waiting = undo(ann, 2);
+
+  return [
+    ...before,
+    ...each(edit(ann, set("card", "x", whole(x))), ...(lands ? [older] : []), waiting),
+  ];
+};
+
 export const typeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
+  "types: an undo waits, the older change lands": released(3, true),
+  "types: an undo waits, the person drops the older change": released(3, false),
+  "types: an undo waits, the person writes the same value": released(2, false),
   "types: each kind of change with a wrong and the right one": eachKind,
   "types: byte for byte": byteForByte,
   "types: after deleted and missing, before moved and the new place": otherReasonsFirst,
