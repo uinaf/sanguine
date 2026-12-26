@@ -11,7 +11,14 @@ const own = "@sanguine.build/";
 const forApps = new Set([
   ...["core/define", "core/core.wasm", "client/agent", "client/browser", "client/canvas", "react"],
   ...["effect", "effect/browser", "effect/server", "effect/cloudflare", "access"],
-  ...["server", "cloudflare", "journal/postgres", "journal/sqlite", "journal/storage"],
+  ...[
+    "server",
+    "cloudflare",
+    "cloudflare/checker",
+    "journal/postgres",
+    "journal/sqlite",
+    "journal/storage",
+  ],
 ]);
 
 const scripts = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
@@ -21,10 +28,18 @@ for await (const file of glob("examples/*/package.json", { cwd: root })) {
   apps.push(dirname(file));
 }
 
-const namedIn = (source: string): Array<string> => [
-  ...(source.match(/@sanguine\.build\/[\w./-]+/gu) ?? []),
-  ...(source.match(/(?:[\w.@-]+\/)*\.\.\/[^\s"'`()<>]*/gu) ?? []),
-];
+const namedIn = (file: string, source: string): Array<string> => {
+  const isPackage = basename(file) === "package.json";
+  const text = isPackage ? source.replaceAll(/"@sanguine\.build\/[\w-]+"\s*:/gu, "") : source;
+
+  return [
+    ...(text.match(/@sanguine\.build\/[\w./-]+/gu) ?? []),
+    ...(text.match(/(?:[\w.@-]+\/)*\.\.\/[^\s"'`()<>]*/gu) ?? []),
+    ...(text.match(
+      /(?:(?<=file:\/\/)|(?<![\w:/.]))\/(?!\/)[^\s"'`()<>]*\/packages\/[^\s"'`()<>]*/gu,
+    ) ?? []),
+  ];
+};
 
 function problemOf(app: string, file: string, from: string | null): Array<string> {
   if (from === null) {
@@ -33,15 +48,15 @@ function problemOf(app: string, file: string, from: string | null): Array<string
 
   if (from.startsWith(own)) {
     const [entry = ""] = from.slice(own.length).split("?", 1);
-    const isDependency = basename(file) === "package.json" && !entry.includes("/");
 
-    return forApps.has(entry) || isDependency
-      ? []
-      : [`${file} names ${from}, which is not for apps`];
+    return forApps.has(entry) ? [] : [`${file} names ${from}, which is not for apps`];
   }
 
-  const isOutside =
-    /^\.{1,2}\/|\/\.\.\//u.test(from) && relative(app, join(dirname(file), from)).startsWith("..");
+  const isPath = /^\.{1,2}\/|\/\.\.\//u.test(from);
+
+  const isOutside = /^\/(?!\/)/u.test(from)
+    ? from.includes("/packages/")
+    : isPath && relative(app, join(dirname(file), from)).startsWith("..");
 
   return isOutside ? [`${file} names ${from}, which a copy of ${app} does not have`] : [];
 }
@@ -50,7 +65,9 @@ const problemsIn = (app: string, file: string, source: string): Array<string> =>
   const imports = scripts.has(extname(file)) ? importsIn(file, source) : [];
 
   return [
-    ...new Set([...imports, ...namedIn(source)].flatMap((from) => problemOf(app, file, from))),
+    ...new Set(
+      [...imports, ...namedIn(file, source)].flatMap((from) => problemOf(app, file, from)),
+    ),
   ];
 };
 
@@ -80,10 +97,25 @@ const unknown = "imports something that nobody can read before it runs";
 const notForApps = `names ${inside}, which is not for apps`;
 const notThere = `names ${outside}, which a copy of examples/starter does not have`;
 
+const notEntry = (entry: string) => `names @sanguine.build/${entry}, which is not for apps`;
+
+const notADependency = notEntry("proto");
+
+const notHere =
+  "names /work/packages/room/src/room.ts, which a copy of examples/starter does not have";
+
 test.each([
   ["page/bad.ts", `import { openOn } from "${inside}";`, notForApps],
   ["page/bad.ts", `import type { Run } from "${inside}";`, notForApps],
   ["page/bad.ts", `import "\\x40sanguine.build/client/inside";`, notForApps],
+  ["page/bad.ts", `import "@sanguine.build/checker";`, notEntry("checker")],
+  ["page/bad.ts", `import "@sanguine.build/checker/worker";`, notEntry("checker/worker")],
+  [
+    "page/bad.ts",
+    `import "@sanguine.build/cloudflare/checker/x";`,
+    notEntry("cloudflare/checker/x"),
+  ],
+  ["page/bad.ts", `import "@sanguine.build/server/inside";`, notEntry("server/inside")],
   ["page/bad.ts", `import inside = require("${inside}");`, notForApps],
   ["page/bad.ts", `export * from "${outside}";`, notThere],
   ["page/bad.ts", `export { openRoom } from "${outside}";`, notThere],
@@ -96,10 +128,19 @@ test.each([
   ["page/bad.ts", `await import("" + name + "");`, unknown],
   ["page/bad.ts", "await import(`@sanguine.build/${name}`);", unknown],
   ["page/bad.ts", "await import(name);", unknown],
+  ["page/bad.ts", `await import("./plan.ts" as string);`, unknown],
+  ["page/bad.ts", `await import(<string>"${inside}");`, unknown],
+  ["page/bad.tsx", `await import("${inside}" satisfies string);`, unknown],
+  ["page/bad.ts", `await import(name!);`, unknown],
   ["page/vite.config.ts", `export default { alias: { room: "${outside}" } };`, notThere],
   ["page/tsconfig.json", `{ "compilerOptions": { "paths": { "x": ["${outside}"] } } }`, notThere],
   ["page/tsconfig.json", `{ "extends": "${outside}" }`, notThere],
   ["page/package.json", `{ "imports": { "#x": "${inside}" } }`, notForApps],
+  ["page/package.json", `{ "imports": { "#x": "@sanguine.build/proto" } }`, notADependency],
+  ["page/bad.ts", `import "/work/packages/room/src/room.ts";`, notHere],
+  ["page/vite.config.ts", `export default { x: "/work/packages/room/src/room.ts" };`, notHere],
+  ["page/index.html", `<script src="file:///work/packages/room/src/room.ts"></script>`, notHere],
+  ["page/style.css", `@import url(/work/packages/room/src/room.ts);`, notHere],
   ["page/package.json", `{ "dependencies": { "x": "file:${outside}" } }`, notThere],
   ["page/index.html", `<script type="module" src="${outside}"></script>`, notThere],
   ["page/style.css", `@import url(${outside});`, notThere],
@@ -113,6 +154,11 @@ test.each([
   ["page/good.ts", `import { Plan } from "../plan.ts";`],
   ["page/good.ts", `import { join } from "node:path"; await import("./late.ts");`],
   ["page/good.ts", `import coreUrl from "@sanguine.build/core/core.wasm?url";`],
+  ["page/index.html", `<script type="module" src="/page/main.tsx"></script>`],
+  ["page/index.html", `<link rel="stylesheet" href="https://cdn.example.com/packages/a.css">`],
+  ["page/index.html", `<link rel="stylesheet" href="//cdn.example.com/x/packages/a.css">`],
+  ["page/style.css", `@import url(https://cdn.example.com/npm/packages/a.css);`],
+  ["page/good.ts", `await import("https://cdn.example.com/npm/packages/a.js");`],
   ["package.json", `{ "dependencies": { "@sanguine.build/client": "workspace:*" } }`],
 ])("%s with %s is right", (name, source) => {
   expect(problemsIn("examples/starter", `examples/starter/${name}`, source)).toEqual([]);
