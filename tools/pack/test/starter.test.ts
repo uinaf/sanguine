@@ -217,7 +217,18 @@ const leaveUnreadable = (page: Page): Promise<void> =>
 
 test("a copy of the starter runs with one command, and a person and the agent change the same cards", async () => {
   const first = await start();
+
+  const arriving = people[0]?.waitForEvent("response", (response) =>
+    response.url().endsWith("/core.wasm"),
+  );
+
   const ann = await openTab(first.url, 0);
+  const core = await arriving;
+  const takes = String(await core?.request().headerValue("accept-encoding"));
+
+  expect(await core?.headerValue("content-encoding"), `for a browser that takes ${takes}`).toBe(
+    takes.includes("br") ? "br" : "gzip",
+  );
 
   await ann.getByRole("button", { name: "Add 12 cards" }).click();
   await expect.poll(() => cardsOf(ann)).toHaveLength(12);

@@ -15,8 +15,9 @@ type Place = { folder: string; sources: string; env: Record<string, string> };
 export type Ended = { code: number } | { stoppedBy: NodeJS.Signals };
 
 /**
- * A folder for one build, with its own store, object cache and scratch files. A build that finds an
- * older store can link old code (anomalyco/blood#2519) or write another file (anomalyco/blood#3240).
+ * A folder for one command, with its own store, object cache and scratch files. A build that finds an
+ * older store can write another file (anomalyco/blood#3240). The default store would stay after its
+ * checkout is gone.
  */
 export async function newBuildPlace(parent: string): Promise<Place> {
   const folder = await mkdtemp(join(parent, "sanguine-blood-"));
@@ -138,17 +139,9 @@ export function endLike(ended: Ended): number {
 export const findProgram = (root: string, tool: Tool, path: string): string =>
   join(installedTool(root, tool), path);
 
-function linksCode(args: ReadonlyArray<string>): boolean {
-  const [verb = ""] = args;
-  const engine = args.lastIndexOf("--engine");
-  const usesVm = verb === "test" && engine !== -1 && args[engine + 1] === "vm";
-
-  return !["check", "lint"].includes(verb) && !usesVm;
-}
-
 /**
- * Everything but `check`, `lint` and tests in the VM gets a place of its own. With `work`, the
- * program runs in the sources of that place, which `prepare` fills and `finish` reads.
+ * Every command gets a place of its own. With `work`, the program runs in the sources of that place,
+ * which `prepare` fills and `finish` reads.
  */
 export async function runBlood(args: ReadonlyArray<string>, work?: Work): Promise<Ended> {
   const { root } = thisCheckout();
@@ -162,7 +155,7 @@ export async function runBlood(args: ReadonlyArray<string>, work?: Work): Promis
 
   return runProgram(findProgram(root, tools.blood, "blood"), args, {
     env: { ...Object.fromEntries(shell), ...toolEnvironment(root) },
-    needsPlace: linksCode(args),
+    needsPlace: true,
     ...(work && { work }),
   });
 }

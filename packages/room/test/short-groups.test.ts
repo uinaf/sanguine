@@ -160,7 +160,7 @@ test("an edit that comes a second time while it waits again is saved once", asyn
   expect(answers(ann)).toEqual([1, 2, ...numbers].map((number) => `A${number} saved`));
 });
 
-test("an agent's edit that waits again keeps nobody from a hold", async () => {
+test("an agent's edit that waits again keeps nobody from a hold once the others are stored", async () => {
   const { groups, openCore } = shortCore(1);
   const here = openWorld({ openCore });
   const ann = await joined(here, "A");
@@ -189,11 +189,14 @@ test("an agent's edit that waits again keeps nobody from a hold", async () => {
   ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
   ann.say({ case: "hold", value: { grab: 2, objectIds: ["other"], over: false } });
   await settle();
-  expect(
-    ann.heard.filter((line) => line.startsWith("hold")).map((line) => line.slice(0, 6)),
-  ).toEqual(["hold 1"]);
+
+  const grants = () =>
+    ann.heard.filter((line) => line.startsWith("hold")).map((line) => line.slice(0, 6));
+
+  expect(grants()).toEqual([]);
   second();
   await hears(bot, "B2 saved");
+  expect(grants()).toEqual(["hold 1", "hold 2"]);
   await becomes(() => bot.heard.some((line) => line.startsWith("B3 refused held")), true);
 });
 

@@ -8,7 +8,17 @@ import {
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -19,7 +29,7 @@ import { bigint, function_ as callable, parse } from "valibot";
 import { afterEach, beforeEach, expect, onTestFinished, test } from "vite-plus/test";
 
 import { bloodSource, sourceFolder } from "../blood-source.ts";
-import { toolFolder, tools } from "../toolchain.ts";
+import { cacheFolder, toolFolder, tools } from "../toolchain.ts";
 
 const pinned = join(import.meta.dirname, "../pinned.ts");
 let root = "";
@@ -70,12 +80,12 @@ test("a rebuild after an edit never runs the old code", async () => {
 }, 60_000);
 
 test.each([
-  [["test", "--engine", "vm"], "warm"],
-  [["check"], "warm"],
-  [["test", "-k", "vm", "--engine", "native"], "cold"],
-  [["test", "-k", "vm"], "cold"],
-  [["build", "swap.run"], "cold"],
-])("runs blood %j %s", async (args, expected) => {
+  [["check"]],
+  [["lint"]],
+  [["test", "--engine", "vm"]],
+  [["test", "-k", "vm"]],
+  [["build", "swap.run"]],
+])("gives blood %j a new store and takes it away", async (args) => {
   await cp(join(pinned, ".."), join(root, "tools"), { recursive: true });
 
   const folder = toolFolder(root, tools.blood);
@@ -83,15 +93,57 @@ test.each([
   await mkdir(folder, { recursive: true });
   await writeFile(
     join(folder, "blood"),
-    '#!/bin/sh\n[ "$BLOOD_QUERY_V2_COLD" = 1 ] && echo cold || echo warm\n',
+    '#!/bin/sh\nmkdir "$BLOOD_DB" && echo "$BLOOD_QUERY_V2_COLD $BLOOD_DB"\n',
     { mode: 0o755 },
   );
-  expect(
-    execFileSync(process.execPath, [join(root, "tools/pinned.ts"), "blood", ...args], {
-      encoding: "utf8",
-    }).trim(),
-  ).toBe(expected);
+
+  const stores = [1, 2].map(() => {
+    const [cold, store = ""] = execFileSync(
+      process.execPath,
+      [join(root, "tools/pinned.ts"), "blood", ...args],
+      { encoding: "utf8" },
+    )
+      .trim()
+      .split(" ");
+
+    expect([cold, existsSync(dirname(store))]).toEqual(["1", false]);
+
+    return store;
+  });
+
+  expect(new Set(stores).size).toBe(2);
 });
+
+const storesIn = (folder: string) => readdir(folder).catch(() => []);
+
+test("no command leaves a store in the home folder, beside the sources or in the cache", async () => {
+  const [home, sources] = [join(root, "home"), join(root, "sources")];
+  const kept = join(cacheFolder(join(import.meta.dirname, "../..")), "blood/v1/ws");
+  const before = await storesIn(kept);
+
+  await Promise.all([mkdir(home), mkdir(sources)]);
+  await rename(join(root, "package.blood"), join(sources, "package.blood"));
+  await writeFile(
+    join(sources, "swap.blood"),
+    'namespace swap\n\n@export("swap_run")\npub fn run() -> u64 { 1 }\n\ntest "one" { assert run() == 1 }\n',
+  );
+
+  for (const args of [
+    ["check"],
+    ["lint"],
+    ["test", "--engine", "vm"],
+    ["build", "swap.run", "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "-o", "a.wasm"],
+  ]) {
+    execFileSync(process.execPath, [pinned, "blood", ...args], {
+      cwd: sources,
+      env: { ...process.env, HOME: home },
+    });
+  }
+
+  expect(await readdir(home)).toEqual([]);
+  expect((await readdir(sources)).toSorted()).toEqual(["a.wasm", "package.blood", "swap.blood"]);
+  expect(await storesIn(kept)).toEqual(before);
+}, 60_000);
 
 test("a build gives the same file in another folder and after another history", async () => {
   const build = async (folder: string): Promise<string> => {
