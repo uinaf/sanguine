@@ -8,6 +8,7 @@ import { helloBytes, usualMemory, patience, silenceMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import { takes } from "../../testing/src/takes.ts";
 import {
+  pageOf,
   named,
   becomes,
   eventually,
@@ -54,7 +55,7 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
       historyId: "",
       position: 0,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(""),
     },
   });
   await until(stranger.heard, "welcome ann as id-1 at 0");
@@ -95,7 +96,7 @@ test("a client id that the server never gave out is not used", async () => {
       historyId: "",
       position: 0,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf("Z"),
     },
   });
   await until(tab.heard, "welcome ann as id-1 at 0");
@@ -913,7 +914,7 @@ test("a ping before the welcome closes its connection", async () => {
       historyId: "",
       position: 0,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(""),
     },
   });
   joining.say({ case: "ping", value: {} });
@@ -943,7 +944,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
     historyId: "",
     position: 0,
     pass: "",
-    page: new Uint8Array(16),
+    page: pageOf(""),
   };
 
   early.say({ case: "hello", value: hello });
@@ -987,7 +988,7 @@ test("a room that hears its log after the stop welcomes nobody, and leaves the c
       historyId: "",
       position: 0,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(""),
     },
   });
   await becomes(() => reads, 1);
@@ -1022,7 +1023,7 @@ test("while a room opens, a connection can leave one hello there and no more", a
     historyId: "",
     position: 0,
     pass: "",
-    page: new Uint8Array(16),
+    page: pageOf(""),
   };
 
   here.beforeClaim(() => opened.promise);
@@ -1064,7 +1065,7 @@ test("the longest pass fits into a hello that waits while the room opens", async
       historyId: "",
       position: 0,
       pass,
-      page: new Uint8Array(16),
+      page: pageOf("A"),
     },
   });
   await settle();
@@ -1083,7 +1084,7 @@ test("while a room opens, 512 connections wait for it, and one more hears that t
     historyId: "",
     position: 0,
     pass: "",
-    page: new Uint8Array(16),
+    page: pageOf(""),
   };
 
   here.beforeClaim(() => opened.promise);
@@ -1101,7 +1102,7 @@ test("while a room opens, 512 connections wait for it, and one more hears that t
   const waiting = [...others, newTab(here)];
 
   for (const tab of waiting) {
-    tab.say({ case: "hello", value: hello });
+    tab.say({ case: "hello", value: { ...hello, page: pageOf("") } });
   }
 
   opened.resolve();
@@ -1132,7 +1133,7 @@ test("while a room opens, a connection that says no hello for 10 seconds ends", 
       historyId: "",
       position: 0,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(""),
     },
   });
   await settle();
@@ -1175,7 +1176,7 @@ test("a message that a client may not send closes its connection and changes not
       historyId: "history",
       position: 9,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf("A"),
     },
   });
   newer.say({
@@ -1186,7 +1187,7 @@ test("a message that a client may not send closes its connection and changes not
       historyId: "",
       position: 0,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(""),
     },
   });
   await becomes(

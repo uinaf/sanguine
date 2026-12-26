@@ -1,4 +1,3 @@
-import { largestName } from "@sanguine.build/core/inside";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 
@@ -37,6 +36,7 @@ import {
   sees,
   type Store,
   welcome,
+  madeAs,
 } from "./harness.ts";
 import { livePlan, Note, note, openPlan, place, Plan, stored, Task, task } from "./plan.ts";
 
@@ -313,7 +313,7 @@ const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
           number: 1,
           run: 0,
           countsIn: "",
-          ...largestName,
+          ...madeAs(clientId, 1),
           digest: new Uint8Array(32),
         },
         changes: [set("one", "week", 2)],

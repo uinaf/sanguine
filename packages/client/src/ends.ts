@@ -177,7 +177,7 @@ export function readEnd(item: Item): End | undefined {
       ? {
           ...undecided(
             "unknown",
-            "Nobody knows if this was saved, and its run is over since the canvas was restored.",
+            "Nobody can tell any more if this was saved, and its run is over since the canvas was set back.",
             "Look at the canvas. Then drop this change.",
           ),
           canSendAgain: false,
@@ -194,7 +194,7 @@ function readRequest(item: Item, end: End): End {
   if ("isFromBefore" in item && item.isFromBefore) {
     return {
       ...{ ...end, canSendAgain: false },
-      next: "The canvas was restored since then. Look at the runs that it has now.",
+      next: "Look at the runs that the canvas has now.",
     };
   }
 
@@ -240,8 +240,8 @@ function readAny(item: Item): End | undefined {
     case "unknown":
       return undecided(
         "unknown",
-        "Nobody knows if this was saved.",
-        "Look at the canvas first. It may already be saved, and then sending it again saves it twice.",
+        "Nobody can tell any more if this was saved.",
+        "Look at the canvas first. If you send it again, it may happen twice.",
       );
     case "left":
       return undecided(
@@ -253,13 +253,14 @@ function readAny(item: Item): End | undefined {
       break;
   }
 
-  if (item.reason === "not sent") {
-    return undecided(
-      "never_sent",
+  if (item.reason === "not saved") {
+    return refused(
+      "other",
       item.isFromBefore
-        ? "This was never sent, because the canvas was restored from an older copy."
-        : "This was never sent, because the server does not know this page any more.",
-      "Send it now, or drop it. It can undo newer work.",
+        ? "The canvas was set back to an older version. This is not in it."
+        : "This was not saved.",
+      "Send it again, or drop it. It can undo newer work.",
+      true,
     );
   }
 
