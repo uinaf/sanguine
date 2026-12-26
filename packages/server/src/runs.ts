@@ -4,7 +4,7 @@ import { inspect } from "node:util";
 import type { Tab } from "@sanguine.build/client";
 import type { Agent } from "@sanguine.build/client/agent";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
-import { openOn, startRun } from "@sanguine.build/client/inside";
+import { type Copies, openCopies, openOn, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
@@ -131,6 +131,7 @@ export function openRuns(parts: Parts): Runs {
   const { openTab, note } = parts;
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
+  const shared = new Map<AnyCanvas, Copies<AnyCanvas>>();
 
   checkAgents(parts);
 
@@ -150,7 +151,14 @@ export function openRuns(parts: Parts): Runs {
     };
 
     const sender = { id: name, agent: { personId } };
-    const canvas = await openOn(definition, definition.name, openTab(definition.name, sender));
+    const copies = shared.get(definition) ?? openCopies(definition);
+
+    shared.set(definition, copies);
+
+    const canvas = await openOn(definition, definition.name, {
+      ...openTab(definition.name, sender),
+      copies,
+    });
 
     async function finish(): Promise<string> {
       await canvas.loaded;

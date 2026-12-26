@@ -20,7 +20,7 @@ import {
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
-import { Broken, type KnownKind, newCopy } from "./copy.ts";
+import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy } from "./copy.ts";
 import { type Hold, newHolds } from "./holds.ts";
 import { type Difference, isSame } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
@@ -133,6 +133,8 @@ export type Tab = {
   readonly report: (problem: Error) => void;
   /** Without it, the server signs for its people itself (S10). Whoever opened it closes it. */
   readonly passes?: Passes | undefined;
+  /** A place at the copy that all agents of a process share. Without it, the tab has one of its own. */
+  readonly joinCopy?: ((options: Omit<CopyOptions, "core">) => Promise<Copy>) | undefined;
   /** Says at once and after each change whether the person can see the page. Gives the way to stop. */
   readonly watchSight?: (hear: (isInSight: boolean) => void) => () => void;
 };
@@ -450,17 +452,22 @@ export async function openClient(
   const kept = await device.load();
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
-  const first = await openCore();
-
-  requireSameVersion(first);
-
-  const copy = newCopy({
-    ...{ core: first, openCore, historyId: kept?.historyId ?? "" },
+  const forCopy = {
+    ...{ openCore, historyId: kept?.historyId ?? "" },
     failed: () => {
       announce();
     },
-  });
+  };
 
+  async function openFirst(): Promise<Copy> {
+    const core = await openCore();
+
+    requireSameVersion(core);
+
+    return newCopy({ ...forCopy, core });
+  }
+
+  const copy = await (tab.joinCopy === undefined ? openFirst() : tab.joinCopy(forCopy));
   let sender: Sender | undefined;
   let person = kept?.person;
   let clientId = kept?.clientId ?? "";
@@ -1040,7 +1047,12 @@ export async function openClient(
     }
 
     ({ clientId, historyId } = value);
-    copy.name(historyId);
+    const named = copy.name(historyId);
+
+    if (named !== undefined) {
+      await named;
+    }
+
     sender = value.you;
     now.state = "live";
     holds.began();
@@ -1813,6 +1825,7 @@ export async function openClient(
 
       last?.socket?.close();
       await turns;
+      copy.close();
 
       const { length } = notKept.filter(({ isLost }) => isLost);
 
