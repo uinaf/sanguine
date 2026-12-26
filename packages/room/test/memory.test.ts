@@ -1,13 +1,16 @@
 import { setImmediate } from "node:timers/promises";
 import { queryObjects } from "node:v8";
 
+import { permissions, signPass } from "@sanguine.build/access";
 import type { Proposal } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
 import { type ClientMessageKind, encodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
+import { secret } from "../../access/test/by-hand.ts";
 import { create, edit } from "../../core/test/words.ts";
 import { dragsMs, patience, silenceMs } from "../src/budget.ts";
+import type { Reached } from "../src/rooms.ts";
 import {
   named,
   becomes,
@@ -187,6 +190,22 @@ test.each<[string, Step]>([
   expect(here.rooms.state("canvas")).toBe("serving");
 });
 
+test("a server keeps nothing of a stranger who leaves without a hello", async () => {
+  const here = openWorld({
+    passes: { secrets: [secret], watches: true, reach: "this_computer" },
+  });
+
+  const stays = await staysEachTime(here, async () => {
+    const stranger = newTab(here, null);
+
+    await settle();
+    stranger.leaves();
+    await settle();
+  });
+
+  expect(stays, "objects for each stranger").toBe(0);
+});
+
 const eachEdit = 5;
 
 test("an open room keeps only the edit of a page that left while it was stored", async () => {
@@ -201,70 +220,93 @@ test("an open room keeps only the edit of a page that left while it was stored",
   expect(stays, "objects for each page").toBe(eachEdit);
 });
 
-test("while the journal says nothing, an open room forgets the connection of each page that left", async () => {
-  class Page {
-    readonly sender = { id: "ann" };
-    readonly send = () => {};
-    readonly close = () => {};
-  }
+const byName = () => ({ sender: { id: "ann" } });
 
-  const poison = edit("A1/x", "ann", [create("poison")]);
+const signedFor = ({ clock }: World) => ({
+  getPass: (at: Reached): Promise<string> =>
+    signPass({
+      ...{ secrets: [secret], canvas: "canvas", ...at, can: permissions, now: clock.now() },
+      person: { id: "ann", name: "Ann" },
+    }),
+});
 
-  const here = openWorld({
-    openCore: () =>
-      trappingCore(
-        (kind) =>
-          kind.case === "decide" &&
-          kind.value.proposals.some(({ edit: { clientId } }) => clientId === "A"),
-      ),
-  });
+test.each([
+  ["whom the host names", byName],
+  ["for whom the host signs", signedFor],
+])(
+  "while the journal says nothing, an open room forgets the connection of each page that left, %s",
+  async (_, who) => {
+    let messages = 0;
 
-  const first = await joined(here, "A");
+    class Page {
+      readonly send = () => {
+        messages += 1;
+      };
 
-  first.edit(poison);
-  await hears(first, "reconnect");
+      readonly close = () => {};
+    }
 
-  const comes = async (client: string, proposal: Proposal) => {
-    const seat = here.rooms.join("canvas", new Page());
+    const poison = edit("A1/x", "ann", [create("poison")]);
 
-    const say = (kind: ClientMessageKind) => {
-      const message = encodeClientMessage({ kind, oldestOpenEdit: 1 });
+    const here = openWorld({
+      passes: { secrets: [secret], watches: true, reach: "this_computer" },
+      openCore: () =>
+        trappingCore(
+          (kind) =>
+            kind.case === "decide" &&
+            kind.value.proposals.some(({ edit: { clientId } }) => clientId === "A"),
+        ),
+    });
 
-      seat.receive(message.ok ? message.bytes : new Uint8Array());
+    const first = await joined(here, "A");
+
+    first.edit(poison);
+    await hears(first, "reconnect");
+
+    const comes = async (client: string, proposal: Proposal) => {
+      const seat = here.rooms.join("canvas", Object.assign(new Page(), who(here)));
+
+      const say = (kind: ClientMessageKind) => {
+        const message = encodeClientMessage({ kind, oldestOpenEdit: 1 });
+
+        seat.receive(message.ok ? message.bytes : new Uint8Array());
+      };
+
+      const before = messages;
+
+      here.clients.set(client, "ann");
+      say({
+        case: "hello",
+        value: {
+          protocol: 6,
+          clientId: client,
+          historyId: "history",
+          position: 0,
+          pass: "",
+          page: new Uint8Array(16),
+        },
+      });
+      await becomes(() => messages > before, true);
+      say({ case: "edit", value: named(proposal.edit) });
+      await settle();
+      seat.leave();
     };
 
-    here.clients.set(client, "ann");
-    say({
-      case: "hello",
-      value: {
-        protocol: 6,
-        clientId: client,
-        historyId: "history",
-        position: 0,
-        pass: "",
-        page: new Uint8Array(16),
-      },
+    const silent = Promise.withResolvers<undefined>();
+
+    here.confirm(async (really) => {
+      await silent.promise;
+
+      return really();
     });
-    await settle();
-    say({ case: "edit", value: named(proposal.edit) });
-    await settle();
-    seat.leave();
-  };
-
-  const silent = Promise.withResolvers<undefined>();
-
-  here.confirm(async (really) => {
-    await silent.promise;
-
-    return really();
-  });
-  await comes("A", poison);
-  expect(here.questions(), "the room asks before it refuses again").toBe(1);
-  await comes("B", edit("B1/x", "ann", [create("card")]));
-  await setImmediate();
-  expect(queryObjects(Page, { format: "count" }), "connections of pages that left").toBe(0);
-  silent.resolve(undefined);
-});
+    await comes("A", poison);
+    expect(here.questions(), "the room asks before it refuses again").toBe(1);
+    await comes("B", edit("B1/x", "ann", [create("card")]));
+    await setImmediate();
+    expect(queryObjects(Page, { format: "count" }), "connections of pages that left").toBe(0);
+    silent.resolve(undefined);
+  },
+);
 
 test("an open room keeps nothing of a wait between two attempts", async () => {
   const here = openWorld();

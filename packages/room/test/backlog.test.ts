@@ -1,10 +1,12 @@
 import type { Answer } from "@sanguine.build/journal";
+import { encodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { openClient } from "../../client/src/client.ts";
 import { newDevice } from "../../client/test/harness.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
+import { leastSharedBytes } from "../src/budget.ts";
 import {
   becomes,
   eventually,
@@ -16,7 +18,7 @@ import {
   trappingCore,
   type World,
 } from "./harness.ts";
-import { passes } from "./people.ts";
+import { arrives, passes } from "./people.ts";
 
 const away: Answer = { tag: "failed", reason: "unavailable" };
 const text = "t".repeat(65_536);
@@ -325,4 +327,75 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
   for (const page of pages) {
     await page.close();
   }
+});
+
+test("a burst of drags with an edit behind it keeps its connection when the shared space is full", async () => {
+  let turn = Promise.resolve();
+  const stored = Promise.withResolvers<void>();
+
+  const here = openWorld({
+    memory: { sharedBytes: leastSharedBytes },
+    nextTurn: async () => {
+      await turn;
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+    },
+  });
+
+  const bob = await joined(here, "B", { author: "bob" });
+  const ann = await arrives(here, "ann");
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+
+  [1, 2, 3].forEach((number) => bob.edit(largeOf(number)));
+  await settle();
+
+  const held = Promise.withResolvers<void>();
+
+  turn = held.promise;
+
+  const drag = (objectId: string, places: ReadonlyArray<string>) => {
+    const fields = places.map((value) => ({
+      ...{ name: "x", value: { kind: { case: "text", value } } as const },
+    }));
+
+    const message = encodeClientMessage({
+      oldestOpenEdit: 1,
+      kind: { case: "drag", value: { objectId, fields, nextEdit: 1 } },
+    });
+
+    ann.says(message.ok ? message.bytes : expect.fail("the schema refuses the drag"));
+  };
+
+  drag("seen", ["here"]);
+
+  for (let object = 0; object < 100; object += 1) {
+    drag(`card${object}`, ["x".repeat(1200)]);
+
+    if (object === 20) {
+      drag("seen", []);
+    }
+  }
+
+  const key = await ann.client.add({ kind: "changes", changes: [create("mine", { x: 1 })] });
+  const stateOf = () => ann.client.picture().list.find((item) => item.key === key)?.state;
+
+  await settle();
+  held.resolve();
+  await settle();
+  expect(ann.client.picture().connection).toBe("live");
+  stored.resolve();
+  await becomes(stateOf, "saved");
+  expect(ann.dials(), "connections").toBe(1);
+  expect((await savedIn(here)).filter((name) => name === key)).toEqual([key]);
+  await passes(here, 2000);
+  expect(bob.heard.filter((line) => line.includes("seen"))).toEqual([
+    expect.stringContaining("drags seen"),
+    expect.stringContaining("ends its drag of seen"),
+  ]);
 });
