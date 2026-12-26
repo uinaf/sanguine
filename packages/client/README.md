@@ -148,6 +148,7 @@ if (answer.status !== "saved") {
 - **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.
 - **Show `next` before `sendAgain`.** An edit with the status `undecided` was never sent, or it may already be saved, and then sending it again saves it twice.
 - **A full device does not stop a page.** It stays connected and shows the work of others. A new edit is refused, one that the device has not marked goes out later, and `saveState().why` says `device_full`.
+- **A tab that stands still in the middle of a write or a read keeps the others off the device,** for example in a debugger or on a phone. After 5 seconds, the others go on as with a full device: they show the work of others and refuse new edits, and `saveState().why` says `device_blocked`. A page that opens meanwhile does the same. What it had on the device before a reload comes back as the work of a closed tab. It ends within 2 seconds after the other tab goes on or closes.
 - **A page takes new edits until 500 are unsaved, or 512 KiB of them.** Only one edit alone can be larger. After that, `edit` refuses with `too_many_unsaved`, and `saveState().why` says so, or `offline` without a network. Such an edit is not on the list, so keep what you asked for. `drop` and `sendAgain` still work. What a closed tab left waits on the device until it fits. [`src/budget.ts`](src/budget.ts) has the reason for the numbers.
 
 ## One list for all work
