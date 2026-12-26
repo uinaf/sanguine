@@ -87,7 +87,7 @@ const app = cloudflareServer({
   canvases: [Plan],
   agents: [planner],
   layer: Model.live,
-  person: (request: Request, env: Env) => findPerson(request, env.TEAM_KEY),
+  person: (request: Request, env: Env) => Effect.promise(() => findPerson(request, env.TEAM_KEY)),
 });
 
 export const { Canvas } = app;
@@ -98,7 +98,7 @@ export default { fetch: app.fetch };
 - **The layer is built for each run, and closed when the run ends,** also after a Stop or an undo. Two canvases can share one isolate, and Cloudflare lets no object use a connection that another one opened. So do not keep one outside of the layer.
 - **When the object dies, nothing is closed.** After a crash or a deploy, the finalizers of a running layer do not run. Let nothing depend on them. Saving and undoing do not.
 - **When the layer cannot be built,** the logs of the Worker say why, such as `Planner failed: MODEL_KEY is not set.` The run ends as failed, and the person can start the agent again.
-- **`person` is an Effect that cannot fail.** It gives the `{ id }` of who sent the request, or `null` to refuse it. Everybody whom it gives an id can read and change every canvas.
+- **`person` is an Effect that cannot fail.** It gives the `{ id }` of who sent the request, or `null` to refuse it. When it dies, nobody comes in. Everybody whom it gives an id can read and change every canvas.
 
 ## In a browser
 

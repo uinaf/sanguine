@@ -23,7 +23,7 @@ type LayerFor<Services> = [Services] extends [never]
 
 export type ServerOptions<
   Env extends Bindings = Bindings,
-  Agents extends ReadonlyArray<AnyAgent> = ReadonlyArray<AnyAgent>,
+  Agents extends ReadonlyArray<AnyAgent> = readonly [],
 > = Given<Env> & { readonly agents?: Agents } & LayerFor<ServicesOf<Agents>>;
 
 type Complete = Agent<AnyCanvas, unknown, unknown, never> & { readonly canvas: AnyCanvas };
