@@ -205,7 +205,9 @@ const lists = [
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
-      ...["entries", "format", "inside", "messages"].flatMap((name) => module(`src/${name}`)),
+      ...["entries", "format", "inside", "messages", "name"].flatMap((name) =>
+        module(`src/${name}`),
+      ),
       ...module("src/url"),
       ...module("src/version"),
     ],

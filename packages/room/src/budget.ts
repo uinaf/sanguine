@@ -232,7 +232,7 @@ export const openEdits = 64;
 export const stopPlaces = 4;
 
 /** A page of the log, as the journal gives it. */
-export const pageBytes = 1024 * 1024;
+export const logPageBytes = 1024 * 1024;
 
 /**
  * How long an opening waits for one answer of the journal. A slow one is better than none, and then the
@@ -242,6 +242,13 @@ export const openingAnswerMs = 30_000;
 
 /** How often a snapshot may go away while a canvas opens from it. */
 export const openingTries = 5;
+
+/**
+ * How the room looks for an edit in the log (E3). `kept`: the names of so many of its own newest entries,
+ * about 1 MB. An edit that a page made before the oldest of them asks the journal. `asked`: so many go in
+ * one question. After a kill, 270 pages with 64 edits each need 18 of them.
+ */
+export const looks = { kept: 4096, asked: 1000 };
 
 /**
  * Snapshots of the canvas (P1, P2). Nobody has measured another number yet.

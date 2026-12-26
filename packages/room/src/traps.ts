@@ -145,7 +145,7 @@ export function answerFromLog({ taken }: Traps, edit: Edit, log: Log): AnswerOut
 
   const found = findInLog(edit, log);
 
-  if (found !== undefined || log.isSettled(edit)) {
+  if (found !== undefined) {
     return found;
   }
 

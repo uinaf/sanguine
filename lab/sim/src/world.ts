@@ -129,7 +129,16 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     servers.set(
       number,
       newServer(number, {
-        ...{ stage, disk, judges, judgeOf, module, lost: network.loseServer, damaged },
+        ...{
+          stage,
+          disk,
+          judges,
+          judgeOf,
+          module,
+          digest: sha256,
+          lost: network.loseServer,
+          damaged,
+        },
         newId: () => `id-${(ids += 1)}`,
         newMark: () => new Uint8Array(new BigUint64Array([BigInt((marks += 1))]).buffer),
       }),

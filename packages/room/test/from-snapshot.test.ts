@@ -4,11 +4,22 @@ import { packPart } from "@sanguine.build/proto/v1/pack";
 import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
-import { create, edit, newCore, readEntries, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  created,
+  edit,
+  entry,
+  newCore,
+  readEntries,
+  set,
+  withEdit,
+} from "../../core/test/words.ts";
 import {
   eventually,
   hears,
   joined,
+  named,
   newTab,
   reacts,
   settle,
@@ -124,6 +135,88 @@ test("a saved edit from before the snapshot is saved at its old position, and ne
   expect(here.problems).toEqual([]);
 });
 
+test.each([false, true])(
+  "an edit that its client had settled before the snapshot is saved at its old position when it comes again, also when it once stopped a core here: %s (E3)",
+  async (hasTrapped) => {
+    let isPlanted = hasTrapped;
+
+    const here = openWith({
+      host: {
+        openCore: async () => {
+          const core = await newCore();
+
+          return {
+            ...core,
+            step: (bytes) => {
+              const input = decodeCoreInput(bytes);
+
+              if (isPlanted && input.ok && input.value.kind.case === "decide") {
+                throw new CoreTrapped("planted");
+              }
+
+              return core.step(bytes);
+            },
+          };
+        },
+      },
+    });
+
+    const first = edit("A1/x", "ann", [create("card", { x: 0 })]);
+
+    if (hasTrapped) {
+      const words: Array<string> = [];
+
+      for (let time = 0; time < 5 && !words.includes("A1 refused trapped"); time += 1) {
+        const early = await joined(here, "A");
+
+        early.edit(first);
+        await settle();
+        here.clock.pass(1000);
+        await settle();
+        words.push(...early.heard);
+        early.leaves();
+        here.clock.pass(60_000);
+      }
+
+      expect(words).toContain("A1 refused trapped");
+      isPlanted = false;
+      await here.another(async (owner) => {
+        const { madeAt, random, digest } = named(first.edit);
+
+        await here.journal.commit({
+          ...{ ...owner, log: "", expectedHead: 0, batchId: "of another server" },
+          entries: [
+            bytesOf(withEdit(entry("A1/x", "ann", [created("card", { x: 0 })]), { digest })),
+          ],
+          edits: [{ madeAt, random, digest, position: 1 }],
+        });
+      });
+    }
+
+    const ann = await joined(here, "A");
+
+    if (!hasTrapped) {
+      ann.edit(first);
+      await hears(ann, "A1 saved");
+    }
+
+    ann.edit({ ...move(2), oldestOpenEdit: 2 });
+    await hears(ann, "A2 saved");
+    await fills(here, [1, 2]);
+    await eventually("a checked snapshot", () => isChecked(here));
+    await settle();
+    await here.another();
+    ann.edit(move(99));
+    await eventually("the end of the first room", () => ann.connection() === "closed");
+
+    const again = await comesBack(here);
+
+    again.edit(first);
+    await hears(again, "A1 saved");
+    expect(again.savedAt).toEqual(["A1 at 1"]);
+  },
+);
+
 test("a page that has nothing gets the older entries from the journal, and pages at one place share a read", async () => {
   const here = await closed();
   const tabs = ["A", "B", "C"].map((name) => ({ name, tab: newTab(here, "ann") }));
@@ -132,7 +225,7 @@ test("a page that has nothing gets the older entries from the journal, and pages
     here.clients.set(name, "ann");
     tab.say({
       case: "hello",
-      value: { protocol: 4, clientId: name, historyId: "", position: 0 },
+      value: { protocol: 5, clientId: name, historyId: "", position: 0, page: new Uint8Array(16) },
     });
   }
 
@@ -356,7 +449,13 @@ test("a canvas with a cut log and no snapshot that works does not open, and says
 
   tab.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "history", position: 4 },
+    value: {
+      protocol: 5,
+      clientId: "A",
+      historyId: "history",
+      position: 4,
+      page: new Uint8Array(16),
+    },
   });
   await reacts(tab);
   await eventually("a closed connection", () => tab.connection() === "closed");

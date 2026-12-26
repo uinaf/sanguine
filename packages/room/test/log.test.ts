@@ -1,8 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, create, created, edit, entry } from "../../core/test/words.ts";
+import { bytesOf, created, entry } from "../../core/test/words.ts";
 import { newLog, type SavedEdits } from "../src/log.ts";
-import { answerFromLog, newTraps } from "../src/traps.ts";
 
 const digest = (text: string): Uint8Array => new TextEncoder().encode(text.repeat(32));
 
@@ -12,7 +11,7 @@ const named = (clientId: string, number: number, text: string) => ({
 });
 
 const saved: SavedEdits = new Map([
-  ["A", { floor: 2, places: new Map([[2, { position: 5, digest: digest("x").join() }]]) }],
+  ["A", new Map([[2, { position: 5, digest: digest("x").join() }]])],
 ]);
 
 function opened() {
@@ -41,21 +40,4 @@ test("the room finds an edit in the snapshot and in the entries after it", () =>
   expect(log.find(named("B", 1, "z"))).toEqual({ position: 8, digest: digest("y").join() });
   expect(log.find(named("A", 3, "x"))).toBeUndefined();
   expect([log.base, log.head(), log.at(7), log.after(0).length]).toEqual([7, 8, undefined, 1]);
-});
-
-test("an edit that once stopped the core is not refused when its client had settled it before the snapshot", () => {
-  const log = opened();
-
-  const answerTo = (clientId: string, number: number) => {
-    const { edit: changed } = edit(`${clientId}${number}/x`, "ann", [create("card")]);
-    const traps = newTraps(() => new Promise(() => {}));
-
-    traps.taken.set(`${number} ${clientId}`, changed.digest.join());
-
-    return answerFromLog(traps, changed, log)?.case;
-  };
-
-  expect(answerTo("A", 1), "settled, so the core says forgotten").toBeUndefined();
-  expect(answerTo("A", 3), "never saved").toBe("refused");
-  expect(answerTo("C", 1), "a client that the snapshot does not name").toBe("refused");
 });

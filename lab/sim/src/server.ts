@@ -55,6 +55,7 @@ export type Setting = {
   readonly module: WebAssembly.Module;
   readonly newId: () => string;
   readonly newMark: () => Uint8Array;
+  readonly digest: (content: Uint8Array) => Uint8Array;
   readonly lost: (process: Process, quietly: boolean) => void;
   /** The canvases of which the story damaged a snapshot. */
   readonly damaged: ReadonlySet<string>;
@@ -104,7 +105,7 @@ function coreOf(module: WebAssembly.Module): AwayCore {
 }
 
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judges, judgeOf, module, newId, newMark, lost, damaged } = setting;
+  const { stage, disk, judges, judgeOf, module, newId, newMark, digest, lost, damaged } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
   let rooms: Rooms | undefined;
@@ -585,7 +586,7 @@ export function newServer(number: number, setting: Setting): Server {
     process = me;
     rooms = openRooms({
       grantsHolds: true,
-      ...{ claims, journal: guarded, clients: known, newId, newMark, snapshots },
+      ...{ claims, journal: guarded, clients: known, newId, newMark, digest, snapshots },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
       clock: { ...clock, now: () => clockAt + stage.now() },
       openCore: () => {
