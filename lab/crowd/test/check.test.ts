@@ -14,7 +14,14 @@ const madeOf = ({ mark, cards, at }: Owned, who: Made["who"]): Made => ({
 
 function perfect(plan: Plan): Seen {
   const all = [...planOf(plan).values()];
-  const shown = { name: "viewer 0", isSaved: true, received: all.length, picture: "same" };
+  const head = all.length;
+
+  const pictures = Array.from({ length: head + 2 }, (_, at) =>
+    at === 0 ? "start" : at === head ? "same" : at === head + 1 ? "later" : `entry ${at}`,
+  );
+
+  const savedAt = Array.from({ length: head + 2 }, (_, at) => from + at * 10);
+  const shown = { name: "viewer 0", applied: head, received: head, isSaved: true, picture: "same" };
 
   const settled = {
     ...{ tookMs: 5, backs: [], late: [], gone: [], again: 0, waits: 0 },
@@ -33,10 +40,10 @@ function perfect(plan: Plan): Seen {
       ...{ late: { most99: 1, longest: 5 }, deaf: { half: 1, most99: 2, longest: 3 } },
     },
     others: all.flatMap((each) => (isTimed(each) ? [] : [madeOf(each, each.kind)])),
-    ...{ head: all.length, samples: [], settled: [{ ...settled, pages: [] }, settled] },
+    ...{ head, samples: [], settled: [{ ...settled, pages: [] }, settled] },
     end: {
-      ...{ pages: [shown, shown], last: all.length },
-      pictures: [...all.slice(1).map(({ mark }) => `entry of ${mark}`), "same", "later"],
+      ...{ pages: [shown, { ...shown, name: "person 0" }], last: head },
+      ...{ pictures, savedAt },
       ...{ changedAt: 0, heard: all.length, kept: all.length },
       stored: all.map(({ mark, cards }, at) => ({
         ...{ mark, cards: cards.length, position: at + 1, isAsPlanned: true },
@@ -57,6 +64,16 @@ const withPage = (more: Partial<Seen["end"]["pages"][number]>): Seen =>
   settledWith(small, {
     pages: small.end.pages.slice(0, 1).map((page) => ({ ...page, ...more })),
   });
+
+const repeatedTail = (seen: Seen, count: number): Seen => ({
+  ...seen,
+  end: {
+    ...seen.end,
+    pictures: seen.end.pictures.map((picture, at) =>
+      at > seen.head - count && at <= seen.head ? "same" : picture,
+    ),
+  },
+});
 
 const ofAgent = (author: number, plan: Plan): ReadonlyArray<number> =>
   [...planOf(plan).values()].flatMap((each) =>
@@ -139,12 +156,12 @@ test.for<[string, Seen, string]>([
   [
     "a page with another canvas",
     withPage({ picture: "other" }),
-    `1 pages show a canvas that the log never gave: viewer 0 with ${small.head} entries`,
+    `1 pages show another canvas than the log gives: viewer 0 at entry ${small.head}`,
   ],
   [
-    "a page that shows what came later than all it got",
+    "a page with the picture of another entry",
     withPage({ picture: "later" }),
-    `1 pages show a canvas that the log never gave: viewer 0 with ${small.head} entries`,
+    `1 pages show another canvas than the log gives: viewer 0 at entry ${small.head}`,
   ],
 ])("finds %s", ([, seen, said]) => {
   expect(judge(seen)).toMatchObject({ broken: [said], unsure: [] });
@@ -158,38 +175,75 @@ test("a viewer who left and caught up again makes the run prove nothing", () => 
 });
 
 test("a page may show an entry that came after the last edit, once it got it", () => {
-  const seen = withPage({ picture: "later", received: small.head + 1 });
+  const seen = withPage({ picture: "later", applied: small.head + 1, received: small.head + 1 });
 
   expect(judge(seen)).toMatchObject({ broken: [], unsure: [] });
 });
 
 test("a page that shows an older entry rightly proves nothing", () => {
-  const picture = small.end.pictures[6] ?? "";
+  const applied = small.head - 2;
 
-  expect(judge(withPage({ picture, received: small.head }))).toMatchObject({
+  expect(
+    judge(withPage({ picture: small.end.pictures[applied] ?? "", applied, received: applied })),
+  ).toMatchObject({
     broken: [],
     unsure: [
-      `1 pages show an older entry than ${small.head}, the last edit before the kill: viewer 0 at 7`,
+      `1 pages show an older entry than ${small.head}, the last edit before the kill: viewer 0: applied ${applied}, received ${applied}`,
+    ],
+  });
+});
+
+test("receipt ahead of apply with a repeated picture is not taken for the end", () => {
+  const seen = withPage({
+    applied: small.head - 2,
+    received: small.head,
+    picture: "same",
+  });
+
+  expect(judge(repeatedTail(seen, 3))).toMatchObject({
+    broken: [],
+    unsure: [
+      `1 pages show an older entry than ${small.head}, the last edit before the kill: viewer 0: applied ${small.head - 2}, received ${small.head}`,
+    ],
+  });
+});
+
+test("a page that applied more than it received proves nothing", () => {
+  const seen = withPage({
+    applied: small.head + 1,
+    received: small.head,
+    picture: "later",
+  });
+
+  expect(judge(seen)).toMatchObject({
+    broken: [],
+    unsure: [
+      `1 pages applied more than they had received, so nobody can say what they show: viewer 0: applied ${small.head + 1}, received ${small.head}`,
     ],
   });
 });
 
 test("a page that is late and wrong is found", () => {
-  const late = ["viewer 0 at 7"];
-  const { settled } = withPage({ picture: "other", received: 7 });
+  const late = ["viewer 0: applied 7, received 7"];
+  const { settled } = withPage({ picture: "other", applied: 7, received: 7 });
 
   expect(judge(settledWith({ ...small, settled }, { late }))).toMatchObject({
-    broken: ["1 pages show a canvas that the log never gave: viewer 0 with 7 entries"],
+    broken: ["1 pages show another canvas than the log gives: viewer 0 at entry 7"],
     unsure: [
-      `1 of them did not have entry ${small.head} in time, the last edit before the kill: viewer 0 at 7`,
+      `1 of them did not have entry ${small.head} in time, the last edit before the kill: viewer 0: applied 7, received 7`,
+      `1 pages show an older entry than ${small.head}, the last edit before the kill: viewer 0: applied 7, received 7`,
     ],
   });
 });
 
 test("nobody compares a page that still has an open edit", () => {
-  expect(judge(withPage({ picture: "other", isSaved: false }))).toMatchObject({
+  const opened = withPage({ picture: "other", isSaved: false });
+
+  expect(judge(opened)).toMatchObject({
     broken: [],
-    unsure: ["1 pages still had an open edit, so nobody can compare them: viewer 0"],
+    unsure: [
+      `1 pages still had an open edit, so nobody can compare them: viewer 0: applied ${small.head}, received ${small.head}`,
+    ],
   });
 });
 

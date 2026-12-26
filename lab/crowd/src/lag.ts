@@ -1,80 +1,119 @@
 import type { Made } from "./load.ts";
 import type { Samples } from "./told.ts";
 
+export type Bounds = { readonly low: number; readonly high: number };
+
 export type Lag = {
   readonly name: string;
-  /** For each sample: how long an entry that this one did not have had been saved already. */
-  readonly ms: ReadonlyArray<number>;
-  readonly entries: ReadonlyArray<number>;
+  readonly ms: ReadonlyArray<Bounds>;
+  readonly entries: ReadonlyArray<Bounds>;
 };
 
-type Saved = { readonly position: number; readonly at: number };
-
-function firstWhere<T>(all: ReadonlyArray<T>, isTrue: (each: T) => boolean): number {
-  let [low, high] = [0, all.length];
+function headAt(savedAt: ReadonlyArray<number>, now: number): number {
+  let [low, high] = [1, savedAt.length];
 
   while (low < high) {
     const middle = (low + high) >> 1;
-    const each = all[middle];
 
-    if (each !== undefined && isTrue(each)) {
-      high = middle;
-    } else {
+    if ((savedAt[middle] ?? Number.POSITIVE_INFINITY) <= now) {
       low = middle + 1;
+    } else {
+      high = middle;
     }
   }
 
-  return low;
+  return low - 1;
 }
 
 /**
- * Compares how far everybody was with what the server had said is saved, by its answers and the places in
- * the log. An answer also says that everything before it is saved. The real head can be a little further,
- * because the newest answers were still on their way, so a lag is never told too large.
+ * Bounds how far behind the committed head each connection was when it was sampled. The server gives an
+ * entry its saved_at before it decides and commits it (room.ts, decide), so saved_at is at or before
+ * the commit. An answer is released only after the commit, so the moment an answer arrives is at or
+ * after it. So for the oldest entry that a connection has not applied: the wait is at most `now -
+ * savedAt[p]` and at least `now - the first answer that showed p saved`; the entries behind are at most
+ * `headAt(savedAt) - applied` and at least the answered head minus `applied`. What a connection has
+ * received but not applied counts as not applied.
  */
 export function lagsOf(
   made: ReadonlyArray<Made>,
   stored: ReadonlyArray<{ readonly mark: number; readonly position: number }>,
   samples: ReadonlyArray<Samples>,
+  savedAt: ReadonlyArray<number>,
 ): ReadonlyArray<Lag> {
   const places = new Map(stored.map(({ mark, position }) => [mark, position]));
 
-  const saved = made.flatMap(({ mark, end, at, ms }): Array<Saved> => {
-    const position = places.get(mark);
+  const answered = made.flatMap(
+    ({ mark, end, at, ms }): Array<{ position: number; at: number }> => {
+      const position = places.get(mark);
 
-    return end === "saved" && ms !== null && position !== undefined
-      ? [{ position, at: at + ms }]
-      : [];
-  });
+      return end === "saved" && ms !== null && position !== undefined
+        ? [{ position, at: at + ms }]
+        : [];
+    },
+  );
 
-  const byPlace = saved.toSorted((a, b) => a.position - b.position);
+  const reveal = new Array<number>(savedAt.length).fill(Number.POSITIVE_INFINITY);
+
+  for (const { position, at } of answered) {
+    reveal[position] = Math.min(reveal[position] ?? Number.POSITIVE_INFINITY, at);
+  }
+
+  const revealedAt = new Array<number>(savedAt.length).fill(Number.POSITIVE_INFINITY);
   let soonest = Number.POSITIVE_INFINITY;
 
-  const knownAt = byPlace
-    .toReversed()
-    .map(({ position, at }) => ({ position, at: (soonest = Math.min(soonest, at)) }))
-    .toReversed();
+  for (let at = savedAt.length - 1; at >= 1; at -= 1) {
+    soonest = Math.min(soonest, reveal[at] ?? Number.POSITIVE_INFINITY);
+    revealedAt[at] = soonest;
+  }
 
+  const byTime = answered.toSorted((one, other) => one.at - other.at);
   let furthest = 0;
 
-  const heads = saved
-    .toSorted((a, b) => a.at - b.at)
-    .map(({ position, at }) => ({ at, position: (furthest = Math.max(furthest, position)) }));
+  const answeredHeads = byTime.map(({ position, at }) => ({
+    at,
+    position: (furthest = Math.max(furthest, position)),
+  }));
+
+  const headByAnswer = (now: number): number => {
+    let [low, high] = [0, answeredHeads.length];
+
+    while (low < high) {
+      const middle = (low + high) >> 1;
+
+      if ((answeredHeads[middle]?.at ?? Number.POSITIVE_INFINITY) <= now) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+
+    return answeredHeads[low - 1]?.position ?? 0;
+  };
 
   return samples.flatMap(({ at, who }) =>
-    who.map(({ name, positions }) => {
-      const each = positions.map((position, index) => {
+    who.map(({ name, applied }) => {
+      const each = applied.map((position, index): { ms: Bounds; entries: Bounds } => {
         const now = at[index] ?? 0;
-        const missing = knownAt[firstWhere(knownAt, (one) => one.position > position)];
-        const head = heads[firstWhere(heads, (one) => one.at > now) - 1];
+        const behindHigh = Math.max(0, headAt(savedAt, now) - position);
+        const behindLow = Math.max(0, headByAnswer(now) - position);
+        const missing = position + 1;
+        const saved = savedAt[missing];
+        const revealed = revealedAt[missing] ?? Number.POSITIVE_INFINITY;
 
         return {
-          ms: Math.max(0, now - (missing?.at ?? now)),
-          entries: Math.max(0, (head?.position ?? 0) - position),
+          ms: {
+            low: behindLow === 0 || revealed > now ? 0 : now - revealed,
+            high: behindHigh === 0 || saved === undefined ? 0 : Math.max(0, now - saved),
+          },
+          entries: { low: behindLow, high: behindHigh },
         };
       });
 
-      return { name, ms: each.map(({ ms }) => ms), entries: each.map(({ entries }) => entries) };
+      return {
+        name,
+        ms: each.map(({ ms }) => ms),
+        entries: each.map(({ entries }) => entries),
+      };
     }),
   );
 }

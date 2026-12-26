@@ -1,9 +1,12 @@
+import type { Core } from "@sanguine.build/core";
 import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
 import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/v1";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
+import { decodeCoreInput, decodeCoreOutput } from "../../../packages/core/gen/core.ts";
 import { newTab } from "../../../packages/testing/src/tab.ts";
+import { newApplied } from "./applied.ts";
 import { newArrivals } from "./arrivals.ts";
 import { Board, Card, partsOfAPixel, Sign, workIsOver } from "./board.ts";
 import { type Door, knock } from "./door.ts";
@@ -19,7 +22,6 @@ export type ShippedPage = {
     readonly sent: ReadonlyMap<number, number>;
     /** When the server said that it is saved. */
     readonly answered: ReadonlyMap<number, number>;
-    readonly position: () => number;
     /** The furthest place in the log that the server gave to an edit of this page. */
     readonly lastSaved: () => number;
     /** Whether the server has answered the newest edit. Its entry can come before the answer. */
@@ -29,6 +31,10 @@ export type ShippedPage = {
     /** How often the server said that it saves an edit later. */
     readonly waits: () => number;
   };
+  /** The entry up to which the client has applied the log into what the page shows. */
+  readonly applied: () => number;
+  /** The furthest entry the connection has given the page. It can be ahead of `applied`. */
+  readonly received: () => number;
   /** Whether it shows the last edit before the kill, and has nothing open. */
   readonly isAtTheEnd: () => boolean;
   readonly shown: (name: string) => Shown;
@@ -47,6 +53,7 @@ export async function openShippedPage(
   const answered = new Map<number, number>();
   const marks = new Map<number, number>();
   const arrivals = newArrivals();
+  const page = newApplied();
   const counts = { closes: 0, again: 0, highest: 0, lastSaved: 0, waits: 0, answered: 0 };
 
   function hear(bytes: Uint8Array): void {
@@ -83,7 +90,7 @@ export async function openShippedPage(
 
         if (mark !== undefined) {
           answered.set(mark, performance.now());
-          arrivals.when(outcome.value.position, () => back?.({ mark, at: Date.now() }));
+          page.when(outcome.value.position, (at) => back?.({ mark, at }));
         }
 
         break;
@@ -96,8 +103,44 @@ export async function openShippedPage(
     }
   }
 
+  const base = newTab(() => door.origin, Board.name);
+
+  const watchCore = (core: Core): Core => {
+    let loaded = 0;
+
+    return {
+      version: core.version,
+      step: (input) => {
+        const asked = decodeCoreInput(input);
+        const output = core.step(input);
+
+        if (asked.ok) {
+          const kind = asked.value.kind;
+
+          if (kind.case === "load") {
+            const said = decodeCoreOutput(output);
+            const { after, entries } = kind.value;
+
+            if (said.ok && said.value.kind.case === "done" && after === loaded) {
+              loaded = after + entries.length;
+            }
+          } else if (kind.case === "changes") {
+            const said = decodeCoreOutput(output);
+
+            if (said.ok && said.value.kind.case === "changes") {
+              page.advance(loaded);
+            }
+          }
+        }
+
+        return output;
+      },
+    };
+  };
+
   const canvas = await openOn(Board, Board.name, {
-    ...newTab(() => door.origin, Board.name),
+    ...base,
+    openCore: async () => watchCore(await base.openCore()),
     connect: ({ opened, answered: heardQuiet, received, closed }) => {
       const socket = knock(door);
       let isClosed = false;
@@ -159,8 +202,9 @@ export async function openShippedPage(
 
   return {
     canvas,
+    ...{ applied: page.position, received: arrivals.position },
     wire: {
-      ...{ sent, answered, position: arrivals.position },
+      ...{ sent, answered },
       lastSaved: () => counts.lastSaved,
       isAnswered: () => counts.answered >= counts.highest,
       closes: () => counts.closes,
@@ -169,7 +213,7 @@ export async function openShippedPage(
     },
     isAtTheEnd: () => isSaved() && canvas.list(Sign).some(({ says }) => says === workIsOver),
     shown: (name) => ({
-      ...{ name, received: arrivals.position(), isSaved: isSaved() },
+      ...{ name, applied: page.position(), received: arrivals.position(), isSaved: isSaved() },
       picture: pictureOf(
         canvas.list(Card).map(({ id, x, y }) => [id, x * partsOfAPixel, y * partsOfAPixel]),
       ),

@@ -6,25 +6,61 @@ import type { Back, Samples, Settled } from "./told.ts";
 
 export type Member = {
   readonly name: string;
-  readonly wire: Pick<Reader, "position" | "closes" | "again" | "waits">;
+  /** What its own state or core has applied. */
+  readonly applied: () => number;
+  /** The furthest entry its connection has given it. It can be ahead of `applied`. */
+  readonly received: () => number;
+  readonly closes: () => number;
+  readonly again: () => number;
+  readonly waits: () => number;
   readonly page?: ShippedPage;
 };
+
+export const pageMember = (name: string, page: ShippedPage): Member => ({
+  ...{ name, page },
+  applied: page.applied,
+  received: page.received,
+  closes: page.wire.closes,
+  again: page.wire.again,
+  waits: page.wire.waits,
+});
+
+export const readerMember = (name: string, reader: Reader): Member => ({
+  name,
+  applied: reader.position,
+  received: reader.position,
+  closes: reader.closes,
+  again: reader.again,
+  waits: reader.waits,
+});
 
 const sampleMs = 1000;
 const lookMs = 20;
 
-const positionOf = (member: Member): number => member.wire.position();
+/** What each member has applied and received at one moment. They can differ on a page. */
+export function sampleOf(members: ReadonlyArray<Member>) {
+  return members.map((member) => ({
+    applied: member.applied(),
+    received: member.received(),
+  }));
+}
 
 /** Writes down once a second how far everybody is, until it is stopped. */
 export function watch(members: ReadonlyArray<Member>): () => Samples {
   const at: Array<number> = [];
-  const who = members.map(({ name }) => ({ name, positions: Array.of<number>() }));
+
+  const who = members.map(({ name }) => ({
+    name,
+    applied: Array.of<number>(),
+    received: Array.of<number>(),
+  }));
 
   const timer = setInterval(() => {
     at.push(Date.now());
 
-    for (const [index, member] of members.entries()) {
-      who[index]?.positions.push(positionOf(member));
+    for (const [index, each] of sampleOf(members).entries()) {
+      who[index]?.applied.push(each.applied);
+      who[index]?.received.push(each.received);
     }
   }, sampleMs);
 
@@ -36,7 +72,7 @@ export function watch(members: ReadonlyArray<Member>): () => Samples {
 }
 
 const hasAll = (member: Member, last: number): boolean =>
-  positionOf(member) >= last && (member.page === undefined || member.page.isAtTheEnd());
+  member.applied() >= last && (member.page === undefined || member.page.isAtTheEnd());
 
 /** Waits until everybody has the entry `last`, and says who did not get there in time. */
 export async function settle(
@@ -61,12 +97,12 @@ export async function settle(
 
   return {
     ...{ tookMs, backs },
-    late: late().map((member) => `${member.name} at ${positionOf(member)}`),
-    pages: members.flatMap(({ name, page }) => (page === undefined ? [] : [page.shown(name)])),
-    gone: members.flatMap(({ name, wire }) =>
-      wire.closes() > 0 ? [{ name, lost: wire.closes() }] : [],
+    late: late().map(
+      (member) => `${member.name}: applied ${member.applied()}, received ${member.received()}`,
     ),
-    again: sum((member) => member.wire.again()),
-    waits: sum(({ wire }) => wire.waits()),
+    pages: members.flatMap(({ name, page }) => (page === undefined ? [] : [page.shown(name)])),
+    gone: members.flatMap(({ name, closes }) => (closes() > 0 ? [{ name, lost: closes() }] : [])),
+    again: sum((member) => member.again()),
+    waits: sum(({ waits }) => waits()),
   };
 }

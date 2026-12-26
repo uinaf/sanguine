@@ -1,7 +1,7 @@
 import { type Owned, planOf } from "./edits.ts";
 import type { Made, Plan, Who } from "./load.ts";
 import { type Waited, waitsOf } from "./waits.ts";
-import type { Samples, Settled, Shown, TimedSeen, TimedWork } from "./told.ts";
+import type { Samples, Settled, TimedSeen, TimedWork } from "./told.ts";
 
 export type Seen = {
   readonly plan: Plan;
@@ -68,10 +68,6 @@ const say = (list: ReadonlyArray<unknown>, what: string): Array<string> =>
 
 const marksOf = (list: ReadonlyArray<Made>) => list.map(({ mark }) => mark);
 
-/** The last entry whose picture the page shows, of those that it has. 0 when it shows none of them. */
-export const appliedOf = ({ received, picture }: Shown, { pictures }: TimedSeen): number =>
-  pictures.slice(0, received).lastIndexOf(picture) + 1;
-
 const allOf = ({ timed, others }: Seen): ReadonlyArray<Made> => [...timed.made, ...others];
 
 function compare(seen: Seen) {
@@ -115,9 +111,9 @@ function compare(seen: Seen) {
         : []),
       ...say(
         (sure ?? [])
-          .filter((page) => appliedOf(page, end) === 0)
-          .map(({ name, received }) => `${name} with ${received} entries`),
-        "pages show a canvas that the log never gave",
+          .filter(({ applied, picture }) => end.pictures[applied] !== picture)
+          .map(({ name, applied }) => `${name} at entry ${applied}`),
+        "pages show another canvas than the log gives",
       ),
       ...(end.last === head
         ? []
@@ -138,15 +134,21 @@ function compare(seen: Seen) {
         `of them did not have entry ${head} in time, the last edit before the kill`,
       ),
       ...say(
-        (sure ?? []).flatMap((page) => {
-          const applied = appliedOf(page, end);
-
-          return applied > 0 && applied < head ? [`${page.name} at ${applied}`] : [];
-        }),
+        pages.flatMap(({ name, applied, received }) =>
+          applied > received ? [`${name}: applied ${applied}, received ${received}`] : [],
+        ),
+        "pages applied more than they had received, so nobody can say what they show",
+      ),
+      ...say(
+        (sure ?? []).flatMap(({ name, applied, received }) =>
+          applied < head ? [`${name}: applied ${applied}, received ${received}`] : [],
+        ),
         `pages show an older entry than ${head}, the last edit before the kill`,
       ),
       ...say(
-        (open ?? []).map(({ name }) => name),
+        (open ?? []).map(
+          ({ name, applied, received }) => `${name}: applied ${applied}, received ${received}`,
+        ),
         "pages still had an open edit, so nobody can compare them",
       ),
       ...say(

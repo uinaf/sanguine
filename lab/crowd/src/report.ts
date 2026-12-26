@@ -1,6 +1,5 @@
 import {
   answersOf,
-  appliedOf,
   type Author,
   authorsOf,
   goalMs,
@@ -10,7 +9,7 @@ import {
   type Verdict,
 } from "./check.ts";
 import { flowOf } from "./flow.ts";
-import { type Lag, lagsOf } from "./lag.ts";
+import { type Bounds, lagsOf, type Lag } from "./lag.ts";
 import { type Made, wantedOf } from "./load.ts";
 import type { Shown } from "./told.ts";
 import type { Waited } from "./waits.ts";
@@ -105,10 +104,11 @@ function flowLines(
   ];
 }
 
-const pagesAt = (when: string, pages: ReadonlyArray<Shown>, { head, end }: Seen): string => {
-  const exact = pages.filter((page) => page.isSaved && appliedOf(page, end) >= head);
+const pagesAt = (when: string, pages: ReadonlyArray<Shown>, { head }: Seen): string => {
+  const exact = pages.filter((page) => page.isSaved && page.applied >= head);
+  const ahead = pages.filter(({ applied, received }) => received > applied).length;
 
-  return `${exact.length} of ${pages.length} show the log up to entry ${head}, the last edit, ${when}`;
+  return `${exact.length} of ${pages.length} show the log up to entry ${head}, the last edit, ${when}${ahead === 0 ? "" : `; ${ahead} had received more than they applied`}`;
 };
 
 const spread = (all: ReadonlyArray<number>, unit: string): string =>
@@ -132,8 +132,11 @@ function ownWaits(seen: Seen): ReadonlyMap<Made["who"], ReadonlyArray<number>> {
   );
 }
 
+const highOf = (all: ReadonlyArray<Bounds>): Array<number> => all.map(({ high }) => high);
+const lowOf = (all: ReadonlyArray<Bounds>): Array<number> => all.map(({ low }) => low);
+
 function lagLines(seen: Seen): Array<string> {
-  const lags = lagsOf(answersOf(seen), seen.end.stored, seen.samples);
+  const lags = lagsOf(answersOf(seen), seen.end.stored, seen.samples, seen.end.savedAt);
   const own = ownWaits(seen);
 
   const isTimed = ({ name }: Lag) =>
@@ -146,44 +149,76 @@ function lagLines(seen: Seen): Array<string> {
         ? lag.name
         : `${lag.name.split(" ")[0]}s`;
 
-  const minutesOf = Map.groupBy(
-    lags.flatMap(({ ms }, who) => ms.map((each, at) => ({ each, who, at }))),
-    ({ who, at }) => {
-      const times = seen.samples.flatMap((each) => each.who.map(() => each.at))[who];
+  const atOf: Array<ReadonlyArray<number>> = [];
 
-      return Math.floor(((times?.[at] ?? 0) - seen.from) / minuteMs);
-    },
+  for (const { at, who } of seen.samples) {
+    for (let count = 0; count < who.length; count += 1) {
+      atOf.push(at);
+    }
+  }
+
+  let [ahead, total] = [0, 0];
+
+  for (const { who } of seen.samples) {
+    for (const each of who) {
+      for (const [at, applied] of each.applied.entries()) {
+        total += 1;
+        ahead += (each.received[at] ?? 0) > applied ? 1 : 0;
+      }
+    }
+  }
+
+  const byMinute = Map.groupBy(
+    lags.flatMap(({ ms }, who) => ms.map((bounds, at) => ({ bounds, at: atOf[who]?.[at] ?? 0 }))),
+    ({ at }) => Math.floor((at - seen.from) / minuteMs),
   );
 
   return [
     line(
       "Own page has it",
-      "how long after the answer of the server the page of the author had the entry too",
+      "how long after the server's answer the page of the author had applied the entry",
     ),
     ...[...own].map(([who, all]) => line(`  ${who}`, spread(all, " ms"))),
     line(
       "Others see it",
-      "once a second: how long the oldest saved entry that somebody does not have had been saved",
+      "once a second: the oldest saved entry that somebody had not applied, in bounds",
     ),
-    ...[...Map.groupBy(lags, kindOf)].map(([kind, list]) =>
+    line("", "at most: from saved_at, which the server gives before it decides and commits"),
+    line(
+      "",
+      "at least: from the answer that first showed an entry saved, which comes after commit",
+    ),
+    line(
+      "  received ahead",
+      `${ahead} of ${total} samples had received more than they had applied`,
+    ),
+    ...[...Map.groupBy(lags, kindOf)].flatMap(([kind, list]) => [
+      line(`  ${kind}`, `at most ${spread(highOf(list.flatMap(({ ms }) => ms)), " ms")}`),
       line(
-        `  ${kind}`,
-        `${spread(
-          list.flatMap(({ ms }) => ms),
-          " ms",
-        )}, at most ${round(Math.max(0, ...list.map((each) => Math.max(0, ...each.entries))))} entries`,
+        "",
+        `at least ${spread(lowOf(list.flatMap(({ ms }) => ms)), " ms")}; behind at most ${round(
+          share(
+            list.flatMap(({ entries }) => highOf(entries)),
+            1,
+          ),
+        )} entries, at least ${round(
+          share(
+            list.flatMap(({ entries }) => lowOf(entries)),
+            1,
+          ),
+        )}`,
       ),
-    ),
-    ...[...minutesOf]
+    ]),
+    ...[...byMinute]
       .filter(([minute]) => minute >= 0)
       .toSorted(([a], [b]) => a - b)
       .map(([minute, list]) =>
         line(
           `  minute ${minute + 1}`,
-          spread(
-            list.map(({ each }) => each),
+          `at most ${spread(
+            list.map(({ bounds }) => bounds.high),
             " ms",
-          ),
+          )}`,
         ),
       ),
     line(
@@ -192,8 +227,17 @@ function lagLines(seen: Seen): Array<string> {
     ),
     "",
     row(["", "half ms", "99% ms", "worst ms", "entries"]),
+    line("", "up to, from saved_at; the exact commit lies between this and the answers above"),
     ...lags.map(({ name, ms, entries }) =>
-      row([name, ...[share(ms, 0.5), share(ms, 0.99), share(ms, 1), share(entries, 1)].map(round)]),
+      row([
+        name,
+        ...[
+          share(highOf(ms), 0.5),
+          share(highOf(ms), 0.99),
+          share(highOf(ms), 1),
+          share(highOf(entries), 1),
+        ].map(round),
+      ]),
     ),
   ];
 }

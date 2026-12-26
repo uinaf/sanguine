@@ -6,7 +6,7 @@ import { type Made, ownersOf, type Who } from "./load.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
-import { type Member, settle, watch } from "./settle.ts";
+import { type Member, pageMember, readerMember, settle, watch } from "./settle.ts";
 import { type Back, Filled, Head, Setting, Start } from "./told.ts";
 import { inGroups, lateFault, pace, settleFor } from "./work.ts";
 
@@ -43,10 +43,10 @@ const moveTo = (objectId: string, x: number, y: number): Change => ({
 });
 
 const members = (): ReadonlyArray<Member> => [
-  ...people.map((reader, at) => ({ name: `person ${about().plan.timed + at}`, wire: reader })),
-  ...agents.map((reader, at) => ({ name: `agent ${at}`, wire: reader })),
-  ...pages.map((page, at) => ({ name: `viewer ${at}`, page, wire: page.wire })),
-  ...viewers.map((reader, at) => ({ name: `viewer ${withACore + at}`, wire: reader })),
+  ...people.map((reader, at) => readerMember(`person ${about().plan.timed + at}`, reader)),
+  ...agents.map((reader, at) => readerMember(`agent ${at}`, reader)),
+  ...pages.map((page, at) => pageMember(`viewer ${at}`, page)),
+  ...viewers.map((reader, at) => readerMember(`viewer ${withACore + at}`, reader)),
 ];
 
 async function work(
@@ -74,8 +74,8 @@ async function work(
         made.set(mark, { ...mine, end, ms: performance.now() - began });
 
         if (end === "saved") {
-          reader.when(position, () => {
-            backs.push({ mark, at: Date.now() });
+          reader.when(position, (at) => {
+            backs.push({ mark, at });
           });
         }
       });

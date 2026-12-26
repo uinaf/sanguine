@@ -13,7 +13,7 @@ import { quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 import type { WebSocket } from "ws";
 
-import { newArrivals } from "./arrivals.ts";
+import { newApplied } from "./applied.ts";
 import { type Door, knock } from "./door.ts";
 import { afterMs } from "./work.ts";
 
@@ -21,8 +21,8 @@ type Answered = { readonly end: string; readonly position: number };
 
 export type Reader = {
   readonly position: () => number;
-  /** Acts once this connection has the entry. */
-  readonly when: (position: number, act: () => void) => void;
+  /** Acts with the moment this connection first applied the entry. */
+  readonly when: (position: number, act: (at: number) => void) => void;
   readonly closes: () => number;
   /** How often the server said that it saves an edit later. */
   readonly waits: () => number;
@@ -61,11 +61,11 @@ const digest = async (content: Uint8Array) =>
 export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {}): Reader {
   const page = crypto.getRandomValues(new Uint8Array(16));
   const open = new Map<number, { readonly say: () => void; readonly end: (a: Answered) => void }>();
+  const applied = newApplied();
   const loaded = Promise.withResolvers<void>();
   const me = { clientId: "", historyId: "", position: 0, goal: -1, isLive: false };
   const counts = { closes: 0, waits: 0, number: 0, again: 0 };
   const asked: Array<() => void> = [];
-  const arrivals = newArrivals();
   let socket: WebSocket;
   let pieces = new Uint8Array();
   let isOver = false;
@@ -91,7 +91,7 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
     }
 
     me.position += entries.length;
-    arrivals.reach(me.position);
+    applied.advance(me.position);
 
     if (keep !== undefined) {
       for (const entry of entries) {
@@ -223,7 +223,7 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
   dial();
 
   return {
-    ...{ position: arrivals.position, when: arrivals.when },
+    ...{ position: applied.position, when: applied.when },
     closes: () => counts.closes,
     waits: () => counts.waits,
     again: () => counts.again,

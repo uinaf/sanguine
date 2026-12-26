@@ -13,8 +13,10 @@ export type Stored = {
 
 export type ReadLog = {
   readonly stored: ReadonlyArray<Stored>;
-  /** What the canvas must look like after each entry. */
+  /** What the canvas must look like after each entry, by position. 0 is the canvas before the first. */
   readonly pictures: ReadonlyArray<string>;
+  /** When the server says that it saved each entry, by position. 0 has none. */
+  readonly savedAt: ReadonlyArray<number>;
   /** The entry in which the sign says that the work is over. */
   readonly last: number;
   /** One for each entry, in order. */
@@ -57,7 +59,8 @@ function saysOver({ kind }: StoredChange): boolean {
 export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
   const cards = new Map<string, Point>();
   const stored: Array<Stored> = [];
-  const pictures: Array<string> = [];
+  const pictures: Array<string> = [nameOf(0n)];
+  const savedAt: Array<number> = [0];
   let sum = 0n;
   let last = 0;
 
@@ -97,11 +100,12 @@ export function readLog(entries: ReadonlyArray<Uint8Array>): ReadLog {
     }
 
     pictures.push(nameOf(sum));
+    savedAt.push(entry.value.savedAt);
   }
 
   return {
     stored,
-    ...{ pictures, last },
+    ...{ pictures, savedAt, last },
     prints: entries.map(print),
   };
 }

@@ -26,7 +26,7 @@ The list of edits gives each edit a place that no other edit uses, and its cards
 
 - Each edit that a page heard as saved is in the log once, with all its cards. A refused one is not.
 - The log is the same that the witness got before the kill.
-- Every page with a core shows what the log gives after an entry that the page has, also a page that comes in at the end. A page that shows anything else is broken, however late it is.
+- Every page with a core shows what the log gives at the entry its own client has applied, also a page that comes in at the end. What it shows is compared with the exact prefix of the restarted log at that entry; a repeated picture does not hide a missing entry. A page that shows anything else is broken. A page that has not applied the last edit, or one that received more than it applied, proves nothing; it is never a pass.
 - The last edit before the kill is in the log where the server said it is.
 
 A run counts only when everybody did all of it:
@@ -39,11 +39,16 @@ The report says how many planned edits of everybody, of the people, of the agent
 
 ## Saved, and seen by others
 
-These are three different times, and only the first has a limit:
+These are four different things, and only the first has a limit:
 
 - **Saved:** from the planned moment until the server says it.
-- **Own page has it:** from there until the page of the author has the entry too.
-- **Others see it:** once a second, the report looks how far everybody is in the log. It says how long the oldest entry that somebody does not have had been saved. The server is compared with its own answers and with the log, never with another reader, who can be late too.
+- **Own page has it:** from there until the page of the author has applied the entry. A page with a core reports what its client has applied, not what arrived on its wire.
+- **Others see it:** once a second, the report compares what each connection had applied with the head of the log at that moment. The exact time a batch was committed is not recorded, so the lag is given in bounds:
+  - **At most:** the moment minus `saved_at` of the oldest entry the connection had not applied. The server assigns `saved_at` before it decides and commits, so it is at or before the commit.
+  - **At least:** the moment minus the arrival of the first answer that showed the entry was saved. An answer comes only after the commit.
+  - The same bounds are given for how many entries the connection was behind. A simple reader applies as it receives; only a page with a core can have entries received on the wire before its core applied them.
+
+The bounds use the clocks of this machine: the server's `saved_at` and the timestamps of the crowd processes. A remote address on another clock could shift them by the difference of the clocks.
 
 An agent inside the server prints when an edit begins and when it has an answer. So an edit that never gets one is found too.
 

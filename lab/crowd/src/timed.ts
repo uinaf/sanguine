@@ -10,7 +10,7 @@ import { readLog, type Stored } from "./log.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
-import { type Member, settle, watch } from "./settle.ts";
+import { type Member, pageMember, readerMember, settle, watch } from "./settle.ts";
 import { type Back, Head, Setting, Start, type TimedMade } from "./told.ts";
 import { inGroups, lateFault, pace, settleFor, until } from "./work.ts";
 
@@ -56,8 +56,8 @@ const back = (each: Back) => {
 };
 
 const members = (): ReadonlyArray<Member> => [
-  ...pages.map((page, at) => ({ name: `person ${at}`, page, wire: page.wire })),
-  ...(witness === undefined ? [] : [{ name: "the reader of the log", wire: witness }]),
+  ...pages.map((page, at) => pageMember(`person ${at}`, page)),
+  ...(witness === undefined ? [] : [readerMember("the reader of the log", witness)]),
 ];
 
 function isAsPlanned({ mark, ids: moved }: Stored): boolean {
@@ -282,13 +282,10 @@ serve({
     const stored = readLog(kept);
     const live = readLog(heard).prints;
 
-    const after = await settle(
-      [...members(), { name: "a fresh page", page: fresh, wire: fresh.wire }],
-      {
-        ...{ last: stored.last, backs: [] },
-        forMs: settleFor(known().plan),
-      },
-    );
+    const after = await settle([...members(), pageMember("a fresh page", fresh)], {
+      ...{ last: stored.last, backs: [] },
+      forMs: settleFor(known().plan),
+    });
 
     const changedAt = live.findIndex((print, at) => print !== stored.prints[at]) + 1;
 
@@ -297,7 +294,12 @@ serve({
         ...{ mark: each.mark, position: each.position, cards: each.ids.length },
         isAsPlanned: isAsPlanned(each),
       })),
-      ...{ last: stored.last, pictures: stored.pictures, pages: after.pages },
+      ...{
+        last: stored.last,
+        pictures: stored.pictures,
+        savedAt: stored.savedAt,
+        pages: after.pages,
+      },
       ...{ changedAt, heard: heard.length, kept: kept.length },
     };
   },

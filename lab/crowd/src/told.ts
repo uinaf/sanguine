@@ -62,7 +62,13 @@ export const TimedMade = object({
 
 const Samples = object({
   at: array(number()),
-  who: array(object({ name: string(), positions: array(number()) })),
+  who: array(
+    object({
+      name: string(),
+      applied: array(number()),
+      received: array(number()),
+    }),
+  ),
 });
 
 export const TimedWork = object({
@@ -82,6 +88,7 @@ const Back = object({ mark: number(), at: number() });
 
 const Shown = object({
   name: string(),
+  applied: number(),
   received: number(),
   isSaved: boolean(),
   picture: string(),
@@ -111,6 +118,7 @@ export const TimedSeen = object({
   ),
   last: number(),
   pictures: array(string()),
+  savedAt: array(number()),
   changedAt: number(),
   heard: number(),
   kept: number(),
