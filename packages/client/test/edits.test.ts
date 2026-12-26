@@ -695,6 +695,13 @@ test("a page that waits for nothing says why it takes no edit on a full device",
     status: "refused",
   });
   expect(plan.canvas.saveState()).toMatchObject({ state: "saved", why: "device_full" });
+
+  const { asked } = plan.device;
+
+  plan.clock.pass(patience.fullMs);
+  await sees(() => plan.device.asked > asked, true);
+  await settle();
+  expect(plan.canvas.saveState().why, "after one more try").toBe("device_full");
   plan.device.isFull = false;
   plan.clock.pass(patience.fullMs);
   await sees(() => plan.canvas.saveState().why, null);

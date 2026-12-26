@@ -152,13 +152,13 @@ export const unsaved: Record<Code | Others, Row> = {
   not_kept: again(
     refused({
       ...{ server: servers.cards, setup: { device: "tiny", ...onceLive("move") } },
-      words:
-        "This device could not keep the change. Make room on this device, and send it again before you close the page.",
+      words: "This device could not keep the change. Send it again before you close the page.",
+      rest: ["This browser has no room left for your changes"],
       proof: lab("leave.test.ts", "in Chromium, a really full disk refuses one edit"),
     }),
     ...[
-      "Not saved: week 20. This device could not keep the change. Make room on this device, and send it again before you close the page.",
-      "Saved",
+      "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+      "This browser has no room left for your changes",
     ],
   ),
   stop: refused({

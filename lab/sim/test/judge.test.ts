@@ -218,7 +218,7 @@ function court(authors?: Array<number>) {
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
     ...{
       whyLate: null,
-      isDeviceFull: false,
+      noDevice: null,
       unreadUpTo: 0,
       you: Ann,
       objects: new Map(),

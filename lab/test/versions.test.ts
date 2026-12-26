@@ -256,12 +256,13 @@ test(
       const { ann, version } = await getsOld(story);
 
       const cannot =
-        "This page cannot read changes that this device keeps. They stay on the device";
+        "A closed tab has changes that this page cannot read. They stay on this device";
 
       expect(await ann.page.evaluate(endAsBefore, true)).toEqual(["not sent"]);
       version.isOld = false;
       await ann.clicks(reload);
       expect(await lookFor(ann.status, cannot)).toBe(cannot);
+      expect(Object.keys(await ann.weeks()), "the cards on the page").toHaveLength(40);
       expect(await ann.page.evaluate(endAsBefore, false), "what the device has").toEqual([
         "not sent",
       ]);
