@@ -4,6 +4,8 @@ import { leastSharedBytes, type Memory, usualMemory } from "./budget.ts";
 export type Shares = {
   /** Gives the way to free the bytes again, or nothing when they do not fit. */
   readonly take: (client: string, bytes: number) => (() => void) | undefined;
+  /** What the edits of this client leave free in its place, and those of all clients in all places. */
+  readonly left: (client: string) => { readonly own: number; readonly all: number };
 };
 
 const isWithin = (value: number, least: number, most: number): boolean =>
@@ -27,7 +29,11 @@ export function memoryOf(chosen: Partial<Memory> = {}): Memory {
   return memory;
 }
 
-export function newShares({ connections, placeBytes, sharedBytes }: Memory): Shares {
+/** `taken` hears of each edit that went into a place, because drags use only what edits leave free. */
+export function newShares(
+  { connections, placeBytes, sharedBytes }: Memory,
+  taken: (client: string) => void = () => {},
+): Shares {
   const places = new Map<string, number>();
   let shared = 0;
   let own = 0;
@@ -45,11 +51,16 @@ export function newShares({ connections, placeBytes, sharedBytes }: Memory): Sha
   };
 
   return {
+    left: (client) => ({
+      own: placeBytes - (places.get(client) ?? 0),
+      all: connections * placeBytes - own,
+    }),
     take: (client, bytes) => {
       const fitsItsPlace = (places.get(client) ?? 0) + bytes <= placeBytes;
 
       if (fitsItsPlace && own + bytes <= connections * placeBytes) {
         count(client, bytes);
+        taken(client);
 
         return () => count(client, -bytes);
       }
