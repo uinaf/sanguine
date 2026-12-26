@@ -47,7 +47,7 @@ And these limits hold:
 
 - **Do not put it on the internet yet.** For a moment, Cloudflare can run an old object beside a new one. The old one proves itself with a write at least every 5 seconds before it shows anything, and ends when that fails. This is tested only with a stand-in, and not on a real account ([#72](https://github.com/uinaf/sanguine/issues/72)).
 - **About 90,000 small edits in one canvas, calculated for a busy one.** The object keeps the whole log in memory, and it has 128 MB. After that, the canvas does not open any more. [#41](https://github.com/uinaf/sanguine/issues/41) removes this limit.
-- **320 connections for each canvas,** and a Node server takes 512. Beside the log, the room holds at most 89 MiB, unless one group of edits makes the core larger ([#128](https://github.com/uinaf/sanguine/issues/128)).
+- **320 connections for each canvas,** and a Node server takes 512. Beside the log and drags, the room holds at most 94 MiB, unless one group of edits makes the core larger ([#128](https://github.com/uinaf/sanguine/issues/128)).
 - **Agents take much memory.** Each one that works has its own copy of the canvas in the same object. In Node this was 4.5 MiB for 1,000 small cards and 26 MiB for 10,000. So 20 agents on 10,000 cards do not fit. Nothing limits that yet.
 - **An open page keeps its object awake,** and Cloudflare charges for that time. Objects that sleep come with [#73](https://github.com/uinaf/sanguine/issues/73).
 - **`person` is asked once for each connection.** Whoever may not come in any more keeps the one that is open ([#47](https://github.com/uinaf/sanguine/issues/47)).
