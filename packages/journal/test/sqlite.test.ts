@@ -345,12 +345,15 @@ test("a file with tables of another version is refused, and stays as it was", as
       "UPDATE journal SET version = 7, oldest = 6; ALTER TABLE canvas RENAME COLUMN earlier TO past",
       "moved the tables of this journal on to the version 7, and they take no server below 6. This one has 5. Start the newer release again",
     ],
-    ["UPDATE journal SET version = 4, oldest = 4", "this file is from an older version"],
+    [
+      "UPDATE journal SET version = 4, oldest = 4",
+      "its tables have the version 4, and this server needs 5",
+    ],
     [
       "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
-      "this file is from an older version",
+      "its tables have the version 4, and this server needs 5",
     ],
-    ["DELETE FROM journal", "this file is from an older version"],
+    ["DELETE FROM journal", "its tables have the version none, and this server needs 5"],
   ] as const) {
     database.exec(change);
 
@@ -406,6 +409,7 @@ test("a server stores nothing more once another process has moved the tables on"
 
   expect(await journal.commit(next)).toEqual(failed);
   expect(await journal.writePart(part)).toEqual(failed);
+  expect(await journal.renew(batch)).toBe("lost");
   expect(await journal.extend([batch]), "so the room ends at once").toEqual(["lost"]);
   expect(await isTaken(journal.giveBack(batch, true))).toBe(false);
   expect(await isTaken(clients.remember("canvas", "1", { id: "ann" }))).toBe(false);
@@ -414,9 +418,21 @@ test("a server stores nothing more once another process has moved the tables on"
   );
   expect(rowsOf()).toBe(before);
 
+  database.exec("ALTER TABLE journal ADD COLUMN later TEXT");
   move(5);
+  expect(await journal.renew(batch)).toBe("held");
   expect(await journal.extend([batch])).toEqual(["held"]);
   expect(await journal.commit(next)).toMatchObject({ tag: "stored" });
+});
+
+test("the client ids of an older file are refused in the same words", async () => {
+  const database = newFile()();
+
+  startWith(database);
+  database.exec("ALTER TABLE journal DROP COLUMN oldest; UPDATE journal SET version = 4");
+  await expect(openSqliteClients(database).remember("canvas", "1", { id: "ann" })).rejects.toThrow(
+    "its tables have the version 4, and this server needs 5",
+  );
 });
 
 test("a change of the tables or of a format gives them a new version", async () => {

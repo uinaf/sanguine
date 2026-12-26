@@ -136,7 +136,9 @@ function versionsIn(database: Database): InferOutput<typeof Versions> | "none" |
 
 function whyNot(present: ReturnType<typeof versionsIn>): string | undefined {
   if (present === undefined || present === "none" || present.version < version) {
-    return "this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version";
+    const found = typeof present === "object" ? present.version : "none";
+
+    return `this file is from an older version: its tables have the version ${found}, and this server needs ${version}. Nothing was changed in it. Move it away to start with a new one, or go on with the older version`;
   }
 
   const { oldest = present.version } = present;
@@ -171,7 +173,7 @@ type Checked = Database & {
 };
 
 function withVersion(database: Database): Checked {
-  const find = database.prepare("SELECT version, oldest FROM journal");
+  const find = database.prepare("SELECT * FROM journal");
   const versions = () => parse(optional(Versions), find.get()) ?? "none";
 
   const checked =
@@ -479,7 +481,8 @@ export function openJournal(file: Database, newHistory: () => string): ClaimingJ
     commit: async (batch) => commit(batch),
     read: async (from, after) => read(from, after),
     find: async (from, ids) => findEdits(from, ids),
-    renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
+    renew: async (owner) =>
+      owns(canvasOf(owner.canvas), owner) && database.takesUs() ? "held" : "lost",
     claim: async (...question) => inTransaction(() => ask(...question)),
     extend: async (owners) =>
       file.inTransaction(() =>
