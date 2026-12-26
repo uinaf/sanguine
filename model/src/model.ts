@@ -3,6 +3,7 @@ import type { Answered, Watched } from "./changes.ts";
 import {
   applyChanges,
   coverOf,
+  inTheWay,
   emptyDocument,
   entrySize,
   isUnseen,
@@ -36,6 +37,7 @@ import type {
   Proposal,
   Read,
   ReadChanges,
+  HeldNames,
   SettledNumber,
 } from "./messages.ts";
 import type { Core, ToStore } from "./core.ts";
@@ -62,6 +64,8 @@ import { plainAuthor } from "./writers.ts";
 
 type Settled = Pick<SettledNumber, "digest" | "outcome"> & { readonly turn: number };
 
+const mostNamed = 8;
+
 /** All clients together keep this many refusals and answers `undone`. */
 export const mostRefusals = 10_000;
 
@@ -82,6 +86,7 @@ export interface Copy {
 interface Group {
   readonly proposals: ReadonlyArray<Proposal>;
   readonly answers: ReadonlyArray<Answer>;
+  readonly inTheWay: ReadonlyArray<HeldNames>;
   readonly entries: ReadonlyArray<Uint8Array>;
 }
 
@@ -145,8 +150,10 @@ export const newState: State = {
 
 const done: CoreOutputKind = { case: "done", value: {} };
 
-const release = (answers: ReadonlyArray<Answer>): CoreOutputKind =>
-  answers.length === 0 ? done : { case: "released", value: { answers } };
+const release = (
+  answers: ReadonlyArray<Answer>,
+  held: ReadonlyArray<HeldNames> = [],
+): CoreOutputKind => (answers.length === 0 ? done : { case: "released", value: { answers, held } });
 
 const faultIn = (state: State, value: Fault): Step => ({
   state: { ...state, nextPage: null },
@@ -241,7 +248,13 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
 
       const { proposals, heldIds } = input.value;
 
-      const { copy, answers, saved, names } = decideAll(decided, proposals, {
+      const {
+        copy,
+        answers,
+        saved,
+        names,
+        inTheWay: held,
+      } = decideAll(decided, proposals, {
         held: new Set(heldIds),
         endsEarly: true,
       });
@@ -249,7 +262,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       const entries = saved.map((one) => encoded(one, input.value.savedAt));
 
       if (entries.length === 0) {
-        return { tag: "changed", copies: settledOn(copy), output: release(answers) };
+        return { tag: "changed", copies: settledOn(copy), output: release(answers, held) };
       }
 
       return {
@@ -258,7 +271,12 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
           decided: copy,
           confirmed,
           shown: confirmed,
-          open: { proposals: proposals.slice(0, answers.length), answers, entries },
+          open: {
+            proposals: proposals.slice(0, answers.length),
+            answers,
+            inTheWay: held,
+            entries,
+          },
         },
         output: {
           case: "toStore",
@@ -281,7 +299,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       return {
         tag: "changed",
         copies: settledOn(decided),
-        output: { case: "released", value: { answers: open.answers, toSend } },
+        output: { case: "released", value: { answers: open.answers, held: open.inTheWay, toSend } },
         ids: idsIn(open.entries),
       };
     }
@@ -358,6 +376,7 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
   const answers: Array<Answer> = [];
   const saved: Array<NewEntry> = [];
   const names: Array<ToStore["decided"][number]> = [];
+  const held: Array<HeldNames> = [];
   const work = new Work(before.document);
 
   for (const proposal of proposals) {
@@ -372,6 +391,11 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
     copy = decided.copy;
     answers.push(decided.answer);
 
+    if (decided.inTheWay && held.length < mostNamed) {
+      const heldIds = decided.inTheWay().slice(0, mostNamed);
+      held.push({ answer: answers.length, heldIds });
+    }
+
     const { clientId, number: editNumber } = proposal.edit;
     names.push({ clientId, editNumber, position: decided.entry ? copy.head : 0 });
 
@@ -380,7 +404,7 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
     }
   }
 
-  return { copy, answers, saved, names };
+  return { copy, answers, saved, names, inTheWay: held };
 };
 
 const encoded = ({ writers, kind }: NewEntry, savedAt: number): Uint8Array =>
@@ -402,6 +426,8 @@ export interface Decided {
   readonly copy: Copy;
   readonly answer: Answer;
   readonly entry?: NewEntry;
+  /** Only when it is refused for a hold right now. */
+  readonly inTheWay?: () => ReadonlyArray<string>;
 }
 
 export const decideEdit = (
@@ -479,7 +505,10 @@ export const decideEdit = (
   const cover = coverOf(before.document, held);
 
   if (sender.agent && changes.some((change) => isHeld(before.document, change, cover))) {
-    return refuse(RefusalReason.held);
+    return {
+      ...refuse(RefusalReason.held),
+      inTheWay: () => inTheWay(before.document, held, namedBy(changes)),
+    };
   }
 
   const hasMissed = changes.some((change) =>
@@ -531,6 +560,21 @@ const isHeld = (
     (kind.case !== "create" && objects.has(objectId) && isCovered(objectId)) ||
     (isPut && isInside(kind.value.place.parentId))
   );
+};
+
+const namedBy = (changes: ReadonlyArray<Change>) => {
+  const known = changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind]));
+
+  return {
+    objects: new Set(
+      known.flatMap((kind) => (kind.case === "create" ? [] : [kind.value.objectId])),
+    ),
+    parents: new Set(
+      known.flatMap((kind) =>
+        kind.case === "create" || kind.case === "move" ? [kind.value.place.parentId] : [],
+      ),
+    ),
+  };
 };
 
 const isImpossible = ({ agent }: Proposal["sender"], { changes, run, request }: Edit): boolean => {

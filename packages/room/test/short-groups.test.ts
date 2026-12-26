@@ -32,7 +32,9 @@ function shortCore(edits: number) {
         );
 
         if (most.edits === 0) {
-          const none = encodeCoreOutput({ kind: { case: "released", value: { answers: [] } } });
+          const none = encodeCoreOutput({
+            kind: { case: "released", value: { answers: [], held: [] } },
+          });
 
           return none.ok ? none.bytes : bytes;
         }

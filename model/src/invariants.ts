@@ -48,6 +48,7 @@ export const invariants = {
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
   named: "a group names each edit that it took in order, with the entry that it made",
+  heldNames: "the names of held objects belong to an edit that was refused with `held`",
   createdOnce: "an object id is created at most once",
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
@@ -412,7 +413,7 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       return wrongTree;
     }
 
-    const unnamed = checkNames(step);
+    const unnamed = checkNames(step) ?? checkHeldNames(step);
 
     if (unnamed) {
       return unnamed;
@@ -489,6 +490,24 @@ const checkNames = (step: Step): Failure | null => {
   return same(expected, toStore.decided)
     ? null
     : broken(step, invariants.named, expected, toStore.decided);
+};
+
+const checkHeldNames = (step: Step): Failure | null => {
+  const { answers, held } = step.seen.output;
+
+  const isRight = held.every(({ answer, heldIds }, at) => {
+    const outcome = answers[answer - 1]?.outcome;
+
+    return (
+      outcome?.case === "refused" &&
+      outcome.value.reason === RefusalReason.held &&
+      answer > (held[at - 1]?.answer ?? 0) &&
+      heldIds.length > 0 &&
+      new Set(heldIds).size === heldIds.length
+    );
+  });
+
+  return isRight ? null : broken(step, invariants.heldNames, "names in the order of answers", held);
 };
 
 const checkDelete = (before: CopyView | null, { op, sent, seen }: Step): Failure | null => {

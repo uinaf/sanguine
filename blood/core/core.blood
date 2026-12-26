@@ -78,7 +78,7 @@ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> sch
 /// The schema has no answers without an answer.
 priv fn released(move answers: Vec<schema.v1.Answer>) -> schema.v1.CoreOutputKind {
     if answers.len() == 0 { return done() }
-    .Released(schema.v1.Released { answers: move answers, to_send: .None })
+    .Released(schema.v1.Released { answers: move answers, to_send: .None, held: [] })
 }
 
 /// Makes the layer confirmed.
@@ -160,7 +160,7 @@ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { 
     c.listed.add(layer.document)
     c.listed.keep_limit()
     c.confirm(move layer)
-    .Released(schema.v1.Released { answers: move answers, to_send: .Some(schema.v1.Entries { after, entries: move entries }) })
+    .Released(schema.v1.Released { answers: move answers, to_send: .Some(schema.v1.Entries { after, entries: move entries }), held: [] })
 }
 
 priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalReason>) -> schema.v1.CoreOutputKind fails { Failed } {

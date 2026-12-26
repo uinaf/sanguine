@@ -297,6 +297,18 @@ pub struct Batch {
     pub unknown: Vec<u8> = []
 }
 
+/// The held objects because of which an agent's edit was refused with HELD. See step 8 in section 4 of
+/// model/SPEC.md.
+@derive(Eq, Show)
+pub struct HeldNames {
+    /// The place of the answer in Released.answers. The first one has 1.
+    pub answer: u32
+    /// From held_ids of the Decide, in its order. At least one.
+    pub held_ids: Vec<str>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
 /// Always has at least one answer. For a Decide without entries, there is one for each edit that the group
 /// took, as in Batch.
 @derive(Eq, Show)
@@ -304,6 +316,8 @@ pub struct Released {
     pub answers: Vec<Answer>
     /// Absent when nothing new was confirmed.
     pub to_send: Option<Entries>
+    /// Only for the first 8 edits that the group refused with HELD, in the order of their answers.
+    pub held: Vec<HeldNames>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1088,9 +1102,49 @@ priv fn write_batch(m: Batch, mut w: schema.wire.Writer) fails { schema.wire.Wri
     }
 }
 
+priv fn read_held_names(data: [u8], mut r: schema.wire.Reader, end: u64) -> HeldNames fails { schema.wire.ReadRefused } {
+    let answer_: u32 = 0
+    let held_ids_: Vec<str> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 256)?.to_u32()
+                answer_ = move value
+            }
+            18 => {
+                r.room(held_ids_.len(), 8, start)?
+                let value = r.text(data, end, 1, 64)?
+                held_ids_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    HeldNames { answer: move answer_, held_ids: move held_ids_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_held_names(m: HeldNames, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "HeldNames.unknown")?
+    let count_held_ids = m.held_ids.len()
+    w.count(count_held_ids, 8, "HeldNames.held_ids")?
+    for index in 0..count_held_ids {
+        w.text(18, m.held_ids[count_held_ids - 1 - index], 1, 64, "HeldNames.held_ids")?
+    }
+    w.unsigned(8, m.answer.to_u64(), 1, 256, "HeldNames.answer")?
+}
+
 priv fn read_released(data: [u8], mut r: schema.wire.Reader, end: u64) -> Released fails { schema.wire.ReadRefused } {
     let answers_: Vec<Answer> = []
     let to_send_: Option<Entries> = .None
+    let held_: Vec<HeldNames> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1110,16 +1164,29 @@ priv fn read_released(data: [u8], mut r: schema.wire.Reader, end: u64) -> Releas
                 let value = read_entries(data, mut r, stop)?
                 to_send_ = .Some(move value)
             }
+            26 => {
+                r.room(held_.len(), 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_held_names(data, mut r, stop)?
+                held_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
+                newer = newer + r.skip(data, key, 14, start, end)?
             }
         }
     }
-    Released { answers: move answers_, to_send: move to_send_, unknown: r.unknown(data, from, end, 6, newer) }
+    Released { answers: move answers_, to_send: move to_send_, held: move held_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_released(m: Released, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 6, "Released.unknown")?
+    w.unknown(m.unknown, 14, "Released.unknown")?
+    let count_held = m.held.len()
+    w.count(count_held, 8, "Released.held")?
+    for index in 0..count_held {
+        let before = w.used()
+        write_held_names(m.held[count_held - 1 - index], mut w)?
+        w.message(26, before)?
+    }
     if m.to_send is .Some(value) {
         let before = w.used()
         write_entries(value, mut w)?
@@ -1890,6 +1957,12 @@ pub fn Batch.has_unknown(m: Batch) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn HeldNames.has_unknown(m: HeldNames) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Released.has_unknown(m: Released) -> bool {
     if m.unknown.len() > 0 { return true }
     for item in m.answers {
@@ -1897,6 +1970,9 @@ pub fn Released.has_unknown(m: Released) -> bool {
     }
     if m.to_send is .Some(value) {
         if value.has_unknown() { return true }
+    }
+    for item in m.held {
+        if item.has_unknown() { return true }
     }
     false
 }

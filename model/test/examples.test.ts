@@ -220,6 +220,7 @@ const load = (core: Core, after: number, entries: ReadonlyArray<Uint8Array>) =>
 const output = (part: Partial<Output>): Output => ({
   toStore: null,
   answers: [],
+  held: [],
   toSend: null,
   known: [],
   changes: null,
@@ -918,6 +919,39 @@ test("a hold in the tree", () => {
   ]);
   expect(by(4, drag("r", "", 1))).toBe("changed");
   expect(by(5, drag("r", "", 1))).toBe("moved");
+});
+
+test("the names of what is in the way", () => {
+  const core = openModel();
+  const bot = "bot 2/ben";
+  const say = saying(core);
+  say(edit("A1/a", "ann", [make("q"), make("r"), make("p", "q"), make("s", "q")]));
+  say(startOf("B1/s", "bot 0/ben"));
+
+  const by = (number: number, ...changes: ReadonlyArray<Change>): Proposal =>
+    upTo(edit(`B${number}/a`, bot, changes), 2);
+
+  const group = [
+    by(2, drag("s", "q", 1)),
+    by(3, drag("q", "", 1)),
+    by(4, make("t", "q")),
+    by(5, drag("r", "", 1), make("u", "p")),
+    by(3, drag("q", "", 1)),
+    by(6, remove("nobody")),
+  ];
+
+  const { answers, held } = decideHeld(core, ["nobody", "p", "q", "r"], ...group).output;
+
+  expect(answers).toEqual([
+    ...[2, 3, 4, 5, 3].map((number) => refused(`B${number}`, RefusalReason.held)),
+    refused("B6", RefusalReason.objectMissing),
+  ]);
+  expect(held).toEqual([
+    { answer: 1, heldIds: ["q"] },
+    { answer: 2, heldIds: ["p", "q"] },
+    { answer: 3, heldIds: ["q"] },
+    { answer: 4, heldIds: ["p", "q", "r"] },
+  ]);
 });
 
 test("what somebody holds", () => {

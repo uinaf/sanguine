@@ -11,6 +11,7 @@ import type {
   CoreInputKind,
   CoreOutputKind,
   Entry,
+  HeldNames,
   SettledNumber,
 } from "./messages.ts";
 import { findDifference } from "./values.ts";
@@ -47,6 +48,8 @@ export type ToStore = Entries & Pick<Batch, "decided">;
 export interface Output {
   readonly toStore: ToStore | null;
   readonly answers: ReadonlyArray<Answer>;
+  /** What stood in the way of the edits that were refused with `held` just now. */
+  readonly held: ReadonlyArray<HeldNames>;
   readonly known: ReadonlyArray<Answer>;
   readonly changes: Changed | null;
   readonly toSend: Entries | null;
@@ -129,6 +132,7 @@ export const quiet: Output = {
   toStore: null,
   answers: [],
   toSend: null,
+  held: [],
   known: [],
   changes: null,
   compared: null,
@@ -148,7 +152,7 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     }
 
     case "released": {
-      const { answers, toSend } = output.value;
+      const { answers, toSend, held } = output.value;
       const entries = toSend?.entries ?? [];
 
       if (answers.length === 0) {
@@ -157,7 +161,7 @@ export const send = (core: Core, input: Uint8Array): Reply => {
 
       const sent = toSend && readEntries(toSend.after, entries);
 
-      return { output: { ...quiet, answers, toSend: sent ?? null }, entries };
+      return { output: { ...quiet, answers, held, toSend: sent ?? null }, entries };
     }
 
     case "known": {

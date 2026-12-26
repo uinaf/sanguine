@@ -18,6 +18,7 @@ import {
   set,
   stored,
   Story,
+  tooLarge,
   whole,
 } from "./story.ts";
 import { sortedIds } from "./values.ts";
@@ -216,6 +217,65 @@ const oneOfTwoLeaves = (leave: Change): ReadonlyArray<Op> =>
     reloaded,
   ]);
 
+const inFrame = numbers(0, 9).map((at) => `c${at}`);
+
+const framed = [
+  ...[make("g"), make("f", "g"), ...inFrame.map((id) => make(id, "f")), make("k", "c3")],
+  ...[make("l", "k"), make("out"), make("free"), make("empty", "g")],
+];
+
+const namesInTheWay = (...last: ReadonlyArray<Op>): ReadonlyArray<Op> =>
+  told(({ edit }) => {
+    const again = edit(bot(1), x("f"));
+
+    const refused = [
+      again,
+      again,
+      edit(bot(1), x("k")),
+      edit(bot(1), make("n", "l")),
+      edit(bot(1), make("n", "c3")),
+      edit(bot(1), move("free", "", "c5")),
+      edit(bot(1), x("out"), x("free"), x("l")),
+      edit(bot(1), move("c9", "f", "c1")),
+      edit(bot(1), move("empty", "g", "f"), x("c7")),
+      edit(bot(1), remove("g")),
+      edit(bot(1), x("c2")),
+      edit(bot(1), x("c4")),
+    ];
+
+    const ids = [...inFrame, "out", "nobody"];
+
+    return [
+      runsOf(bot(1)),
+      each(edit(ann, ...framed)),
+      held(ids, ...refused, edit(bot(1), make("beside", "f"))),
+      last,
+      held(ids, ...refused.slice(0, 4), edit(bot(1), x("g"))),
+      held(inFrame.slice(2), edit(bot(1), x("g", 2)), edit(bot(1), x("c0"), x("c5"))),
+      stored,
+      reloaded,
+    ];
+  });
+
+const namesAfterAMove = told(({ edit }) => [
+  runsOf(bot(1)),
+  each(edit(ann, ...framed)),
+  held(
+    ["c3", "l", "out"],
+    edit(bot(1), x("f")),
+    edit(ann, move("k", "c3", "out")),
+    edit(bot(1), x("k")),
+    edit(bot(1), x("f", 2)),
+    edit(ann, move("c3", "f", "")),
+    edit(bot(1), x("f", 3)),
+    edit(bot(1), x("c3"), x("out")),
+    edit(ann, remove("c3")),
+    edit(bot(1), x("c3")),
+  ),
+  stored,
+  reloaded,
+]);
+
 const intoWhatIsNew = told(({ edit }) => [
   runsOf(bot(1)),
   each(edit(ann, ...small)),
@@ -412,6 +472,10 @@ export const heldTreeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     oneOfTwoLeaves(move("a", "f", "")),
   "held tree: one of two held children is deleted, and another id lies between them":
     oneOfTwoLeaves(remove("a", "f")),
+  "held tree: the names of what is in the way": namesInTheWay(stored),
+  "held tree: the names, and the group is dropped": namesInTheWay(tooLarge),
+  "held tree: the names, and the group is forgotten": namesInTheWay(forget),
+  "held tree: the names after moves in the same group": namesAfterAMove,
   "held tree: into objects of the same edit": intoWhatIsNew,
   "held tree: an undo while a child is held": undoWhile(["p"], ben),
   "held tree: an undo while the outer one is held": undoWhile(["q"], cat(2)),

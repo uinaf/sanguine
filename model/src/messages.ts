@@ -19,6 +19,7 @@ export type {
   CoreOutput,
   CoreOutputKind,
   Decide,
+  HeldNames,
   Proposal,
   Read,
   ReadChanges,

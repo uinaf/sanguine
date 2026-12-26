@@ -706,6 +706,28 @@ export const coverOf = (document: Document, held: ReadonlySet<string>): Cover =>
   return { isInside, isCovered: (id) => isInside(id) || above.has(id) };
 };
 
+const chainOf = (document: Document, id: string): ReadonlyArray<string> => {
+  const object = document.objects.get(id);
+
+  return object ? [id, ...chainOf(document, object.place.parentId)] : [];
+};
+
+/** The held ids that stand in the way of a change to `objects`, or of something new in `parents`. */
+export const inTheWay = (
+  document: Document,
+  held: ReadonlySet<string>,
+  {
+    objects,
+    parents,
+  }: { readonly objects: ReadonlySet<string>; readonly parents: ReadonlySet<string> },
+): ReadonlyArray<string> => {
+  const around = new Set([...objects, ...parents].flatMap((id) => chainOf(document, id)));
+
+  return [...held].filter(
+    (id) => around.has(id) || chainOf(document, id).some((outer) => objects.has(outer)),
+  );
+};
+
 /** Whether the objects are a tree as section 2 of SPEC.md says. */
 export const isTree = (
   objects: ReadonlyArray<{ readonly id: string; readonly place: Place }>,

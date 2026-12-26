@@ -297,6 +297,22 @@ const cases = [
   "held: an object that is not there",
   "as many held ids as the limit",
 
+  "held names: of an edit in a group without an entry",
+  "held names: of an edit in a group with an entry",
+  "held names: exactly 8",
+  "held names: more than 8",
+  "held names: something inside the object",
+  "held names: something around the object",
+  "held names: only of the new parent",
+  "held names: something around the new parent",
+  "held names: inside the new parent, and not named",
+  "held names: of two objects",
+  "held names: an id that no object has",
+  "held names: for a ninth edit",
+  "held names: for the same edit again in the group",
+  "held names: for the same edit in a later group",
+  "held names: gone when the group is dropped",
+
   "group of 0",
   "group of 1",
   "group of 20 or more",
@@ -519,6 +535,9 @@ const sizeOf = ({ document }: Copy, ids: ReadonlyArray<string>): number =>
     return object ? sum + objectSize({ ...object, fields: object.fields }) : sum;
   }, 0);
 
+const any = (ids: ReadonlySet<string>, fits: (id: string) => boolean): boolean =>
+  [...ids].some(fits);
+
 const isKept = ({ reason }: Kept): boolean => reason === KeptReason.held;
 
 const isRefused = ({ settled }: ClientRecord): boolean =>
@@ -548,6 +567,7 @@ export class Coverage implements Watcher {
   changes = 0;
   #isPreviewed = false;
   #putBack: ReadonlyArray<Proposal> = [];
+  #isNamed = false;
   #hasMoreParts = false;
   #isOpen = false;
   #lastHead = 0;
@@ -1046,6 +1066,10 @@ export class Coverage implements Watcher {
         const answer = op.tag === "dropped" ? op.answer : "forget";
         this.#saw(`dropped ${answer}`);
         this.#saw(`early end: then ${answer}`, this.#putBack.length > 0);
+        this.#saw(
+          "held names: gone when the group is dropped",
+          answer !== "forget" && this.#isNamed,
+        );
 
         const isRepeated = output.answers.some(
           ({ outcome }) =>
@@ -1236,6 +1260,8 @@ export class Coverage implements Watcher {
     this.#groupHead = start.head;
     this.#madeInGroup.clear();
     const inGroup = new Map<string, Proposal>();
+    this.#isNamed = false;
+    let named = 0;
 
     for (const proposal of proposals) {
       const { edit, oldestOpenEdit } = proposal;
@@ -1249,6 +1275,18 @@ export class Coverage implements Watcher {
       const twin = inGroup.get(key);
       const { outcome } = decided.answer;
       const isRefused = outcome.case === "refused";
+
+      if (decided.inTheWay) {
+        named += 1;
+        this.#isNamed = true;
+        this.#sawHeldNames(copy, proposal, held, decided.inTheWay());
+        this.#saw("held names: for a ninth edit", named === 9);
+        this.#saw("held names: of an edit in a group with an entry", isHeldBack);
+        this.#saw("held names: of an edit in a group without an entry", !isHeldBack);
+      } else if (isRefused && outcome.value.reason === RefusalReason.held) {
+        this.#saw("held names: for the same edit again in the group", twin !== undefined);
+        this.#saw("held names: for the same edit in a later group", twin === undefined);
+      }
 
       if (isRefused && outcome.value.reason === RefusalReason.objectDeleted) {
         this.#sawDeletedAgain(start, edit.changes);
@@ -1540,6 +1578,64 @@ export class Coverage implements Watcher {
 
   #sawPoint({ x, y }: Point): void {
     this.#saw("point at the limit", Math.abs(x) === farthest || Math.abs(y) === farthest);
+  }
+
+  #sawHeldNames(
+    { document }: Copy,
+    { edit }: Proposal,
+    held: ReadonlySet<string>,
+    names: ReadonlyArray<string>,
+  ): void {
+    const kinds = edit.changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind]));
+
+    const touched = new Set(
+      kinds.flatMap((kind) => (kind.case === "create" ? [] : [kind.value.objectId])),
+    );
+
+    const parents = new Set(
+      kinds.flatMap((kind) =>
+        kind.case === "create" || kind.case === "move" ? [kind.value.place.parentId] : [],
+      ),
+    );
+
+    const isIn = (id: string, outer: string): boolean => {
+      const parentId = document.objects.get(id)?.place.parentId ?? "";
+
+      return parentId !== "" && (parentId === outer || isIn(parentId, outer));
+    };
+
+    const isOfParent = (id: string): boolean => any(parents, (one) => one === id || isIn(one, id));
+
+    const isOfObject = (id: string): boolean =>
+      any(touched, (one) => one === id || isIn(one, id) || isIn(id, one));
+
+    this.#saw("held names: exactly 8", names.length === 8);
+    this.#saw("held names: more than 8", names.length > 8);
+    this.#saw(
+      "held names: something inside the object",
+      names.some((id) => any(touched, (one) => isIn(id, one))),
+    );
+    this.#saw(
+      "held names: something around the object",
+      names.some((id) => any(touched, (one) => isIn(one, id))),
+    );
+    this.#saw(
+      "held names: only of the new parent",
+      names.some((id) => !isOfObject(id)),
+    );
+    this.#saw(
+      "held names: something around the new parent",
+      names.some((id) => !isOfObject(id) && any(parents, (one) => isIn(one, id))),
+    );
+    this.#saw(
+      "held names: inside the new parent, and not named",
+      any(held, (id) => any(parents, (one) => isIn(id, one)) && !isOfObject(id) && !isOfParent(id)),
+    );
+    this.#saw("held names: of two objects", touched.size > 1 && names.length > 1);
+    this.#saw(
+      "held names: an id that no object has",
+      any(held, (id) => !document.objects.has(id)),
+    );
   }
 
   #sawHeldTree(

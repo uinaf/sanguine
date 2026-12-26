@@ -198,11 +198,22 @@ export interface Batch {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** The held objects because of which an agent's edit was refused with HELD. See step 8 in section 4 of model/SPEC.md. */
+export interface HeldNames {
+  /** The place of the answer in Released.answers. The first one has 1. */
+  readonly answer: number;
+  /** From held_ids of the Decide, in its order. At least one. */
+  readonly heldIds: readonly string[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
 /** Always has at least one answer. For a Decide without entries, there is one for each edit that the group took, as in Batch. */
 export interface Released {
   readonly answers: readonly v1.Answer[];
   /** Absent when nothing new was confirmed. */
   readonly toSend?: v1.Entries | undefined;
+  /** Only for the first 8 edits that the group refused with HELD, in the order of their answers. */
+  readonly held: readonly HeldNames[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -996,9 +1007,56 @@ export const writeBatch = (writer: Writer, value: Batch): void => {
   }
 };
 
+export const readHeldNames = (reader: Reader, end: number): HeldNames => {
+  let answer: number = 0;
+  const heldIds: string[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        answer = reader.unsigned(end, 1, 256);
+        break;
+      case 18:
+        reader.room(heldIds.length, 8, start);
+        heldIds.push(reader.text(end, 1, 64));
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { answer, heldIds, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeHeldNames = (writer: Writer, value: HeldNames): void => {
+  writer.unknown(value.unknown, 6, "HeldNames.unknown");
+  writer.count(value.heldIds.length, 8, "HeldNames.heldIds");
+
+  for (let index = value.heldIds.length - 1; index >= 0; index -= 1) {
+    const item = value.heldIds[index];
+
+    if (item !== undefined) {
+      writer.text(18, item, 1, 64, "HeldNames.heldIds");
+    }
+  }
+  {
+    writer.unsigned(8, value.answer, 1, 256, "HeldNames.answer");
+  }
+};
+
 export const readReleased = (reader: Reader, end: number): Released => {
   const answers: v1.Answer[] = [];
   let toSend: v1.Entries | undefined = undefined;
+  const held: HeldNames[] = [];
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1015,17 +1073,32 @@ export const readReleased = (reader: Reader, end: number): Released => {
         seen = reader.once(seen, 4, 4, start);
         toSend = v1.readEntries(reader, reader.message(end, 9007199254740991));
         break;
+      case 26:
+        reader.room(held.length, 8, start);
+        held.push(readHeldNames(reader, reader.message(end, 9007199254740991)));
+        break;
       default:
-        reader.skip(key, 6, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  return { answers, toSend, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { answers, toSend, held, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeReleased = (writer: Writer, value: Released): void => {
-  writer.unknown(value.unknown, 6, "Released.unknown");
+  writer.unknown(value.unknown, 14, "Released.unknown");
+  writer.count(value.held.length, 8, "Released.held");
+
+  for (let index = value.held.length - 1; index >= 0; index -= 1) {
+    const item = value.held[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeHeldNames(writer, item);
+      writer.message(26, before);
+    }
+  }
   if (value.toSend !== undefined) {
     const before = writer.used;
     v1.writeEntries(writer, value.toSend);
@@ -1753,10 +1826,14 @@ export const hasUnknownBatch = (value: Batch): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.decided.some(hasUnknownDecided);
 
+export const hasUnknownHeldNames = (value: HeldNames): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 export const hasUnknownReleased = (value: Released): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.answers.some(v1.hasUnknownAnswer) ||
-  (value.toSend !== undefined && v1.hasUnknownEntries(value.toSend));
+  (value.toSend !== undefined && v1.hasUnknownEntries(value.toSend)) ||
+  value.held.some(hasUnknownHeldNames);
 
 export const hasUnknownKindReleased = (value: Released): boolean =>
   value.answers.some(v1.hasUnknownKindAnswer);
@@ -1863,9 +1940,13 @@ export const itemsInBatch = (value: Batch): number =>
   value.entries.length +
   value.decided.length;
 
+export const itemsInHeldNames = (value: HeldNames): number =>
+  value.heldIds.length;
+
 export const itemsInReleased = (value: Released): number =>
   value.answers.length +
-  (value.toSend === undefined ? 0 : v1.itemsInEntries(value.toSend));
+  (value.toSend === undefined ? 0 : v1.itemsInEntries(value.toSend)) +
+  total(value.held, itemsInHeldNames);
 
 export const itemsInKnown = (value: Known): number =>
   value.answers.length;

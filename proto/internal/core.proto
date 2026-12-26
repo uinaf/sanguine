@@ -172,12 +172,23 @@ message Batch {
   repeated Decided decided = 3 [(sanguine.limits.field) = {max_count: 256}];
 }
 
+// The held objects because of which an agent's edit was refused with HELD. See step 8 in section 4 of
+// model/SPEC.md.
+message HeldNames {
+  // The place of the answer in Released.answers. The first one has 1.
+  uint32 answer = 1 [(sanguine.limits.field) = {min: 1, max: 256}];
+  // From held_ids of the Decide, in its order. At least one.
+  repeated string held_ids = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 8}];
+}
+
 // Always has at least one answer. For a Decide without entries, there is one for each edit that the group
 // took, as in Batch.
 message Released {
   repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
   // Absent when nothing new was confirmed.
   sanguine.v1.Entries to_send = 2;
+  // Only for the first 8 edits that the group refused with HELD, in the order of their answers.
+  repeated HeldNames held = 3 [(sanguine.limits.field) = {max_count: 8}];
 }
 
 // What the confirmed copy already knows about the open edits of a preview. Always has at least one

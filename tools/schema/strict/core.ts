@@ -112,11 +112,19 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"decided","wire":2,"many":true,"message":"Decided"}],
     ]),
   }],
+  ["HeldNames", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"answer","wire":0}],
+      [2, {"name":"heldIds","wire":2,"many":true}],
+    ]),
+  }],
   ["Released", {
     kinds: [],
     fields: new Map([
       [1, {"name":"answers","wire":2,"many":true,"message":"Answer"}],
       [2, {"name":"toSend","wire":2,"message":"Entries"}],
+      [3, {"name":"held","wire":2,"many":true,"message":"HeldNames"}],
     ]),
   }],
   ["Known", {

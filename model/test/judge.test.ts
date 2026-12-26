@@ -242,10 +242,10 @@ test("shrinking does not change one failure into another", async () => {
     }
 
     if (output.kind.case === "released" && output.kind.value.answers.length > 1) {
-      const { answers, toSend } = output.kind.value;
+      const { answers } = output.kind.value;
       const wrong = answers.map((answer) => ({ ...answer, editNumber: answer.editNumber + 1 }));
 
-      return write({ kind: { case: "released", value: { answers: wrong, toSend } } });
+      return write({ kind: { case: "released", value: { ...output.kind.value, answers: wrong } } });
     }
 
     return bytes;

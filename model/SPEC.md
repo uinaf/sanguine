@@ -185,7 +185,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 1. If a group is open, the fault is `batch_open` (J1).
 2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit that the group **takes** gives exactly one answer. The group ends early when its **work** would get too large (below).
 3. If there is at least one entry, the group is now open. The output has only the part **to store**. Each entry has the time of this `decide`. Beside the entries, every edit that the group took is named in its order, with its client id, its number and the position of the entry that it made. The position is 0 when it made none: it was refused, or it was decided before, also earlier in the same group. So the host sees before it stores anything that no edit is missing. This is no answer. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
-4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has all answers, one for each edit that the group took. No group is open.
+4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has all answers, one for each edit that the group took, and the names of held objects (step 8 of section 4). No group is open.
 
 An empty group is allowed. Its output is empty, and it opens nothing.
 
@@ -222,7 +222,7 @@ An edit that the group did not take has no answer and leaves no trace: no settle
 1. If no group is open, the fault is `no_batch`.
 2. If the head is not the decided head, the fault is `wrong_head`. The answer belongs to an older batch.
 3. The confirmed copy becomes equal to the decided one. The group closes, and the oldest refusals above 10,000 go (section 4).
-4. The output has the held answers and, under **to send**, the entries of the group.
+4. The output has the held answers with the names of held objects (step 8 of section 4) and, under **to send**, the entries of the group.
 
 ### `dropped`
 
@@ -236,7 +236,7 @@ An edit that the group did not take has no answer and leaves no trace: no settle
 2. If the head is not the decided head, the fault is `wrong_head`.
 3. The decided copy becomes equal to the confirmed one. The group closes.
 4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors of its entries. So a number that such an entry made it forget has its answer again.
-5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has the answers. This never ends early: each edit is refused before the core looks at an object, so it opens none and makes no entry, and the objects that the group had opened are gone since step 3.
+5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has the answers, and no names of held objects. This never ends early: each edit is refused before the core looks at an object, so it opens none and makes no entry, and the objects that the group had opened are gone since step 3.
 
 **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -337,6 +337,13 @@ Take these steps in order. The first one that gives an answer ends the work on t
    So nothing is put into a held object or taken out of it. When only a card in a group is held, an agent can still put another card into that group. An id that no object has covers nothing. The parents count as they are at this edit, also when an earlier edit of the same group has moved something.
 
    An object that is not there gets its reason in section 5, also when somebody still holds it, because waiting would not help. The same is true for a new parent that is not there. A create with an id that is taken gets `held` only for its parent. **Chosen here.**
+
+   **The core names what is in the way.** So the host can tell the agent who holds it and for how long (H9). The names of an edit are ids from `held_ids`, in that order and at most the first 8. A held id is one of them when its object is there, in the copy as it was before this edit, and one of these is true:
+
+   - It is an object that a change other than a create names, or one of the two lies inside the other.
+   - It is a new parent that a create or a move names, or that parent lies inside it.
+
+   So an edit of a frame names the card in it that somebody holds. An edit that is refused with `held` has at least one name. **Only the first 8 edits of a group that this step refuses get names.** The output has them beside the answers, each with the place of its answer. An edit that was refused before has no names, also when that was earlier in the same group: the core remembers the answer and not the holds. An undo has none, because it is not refused for a hold. **Chosen here.**
 
    This comes before step 9, because the person who holds an object nearly always writes when they let go. So the agent waits once and reads once. After `held` it always reads again.
 
@@ -609,7 +616,7 @@ A run can be too large for its undo: at most 2,034 objects with one short field 
 | `too_large`        | yes                       |
 | `trapped`          | the core does not know it |
 
-`held` and `changed` name no object. The client reads all objects of the edit again and makes a new edit with a new number.
+`held` and `changed` name no object in the answer itself. For `held`, the core gives the host the names beside it (step 8 of section 4). The client reads all objects of the edit again and makes a new edit with a new number.
 
 `trapped` is for an edit that stops the core. Only the host gives it, never the core.
 
@@ -852,6 +859,19 @@ After step 5, the view has `x` = 3 and `z` = 1 by bot 4/ann, and `y` = 1, the pl
 | 7    | bot moves `s` from `q` to the top. `q` is held                                              | `held`                                |
 | 8    | In one group: ann moves `r` into `q`, then bot sets a field of `r`. `q` is held             | Saved, then `held`                    |
 | 9    | bot sets the point of `r`, but has not seen step 8, with the top as `from`. Nothing is held | `changed`, which comes before `moved` |
+
+**The names of what is in the way.** The same canvas. `p`, `q` and `r` are held, `nobody` too, and all of it is one group.
+
+| Step | Input                                             | Answer           | Names                                    |
+| ---- | ------------------------------------------------- | ---------------- | ---------------------------------------- |
+| 1    | bot sets the point of `s`                         | `held`           | `q`                                      |
+| 2    | bot sets the point of `q`                         | `held`           | `p`, `q`                                 |
+| 3    | bot creates `t` in `q`                            | `held`           | `q`. `p` lies beside `t`                 |
+| 4    | bot sets the point of `r`, and creates `u` in `p` | `held`           | `p`, `q`, `r`                            |
+| 5    | bot sends step 2 again                            | `held`           | None. The core remembers only the answer |
+| 6    | bot deletes `nobody`                              | `object_missing` | None                                     |
+
+The output has answers 1 to 6, and names for the answers 1 to 4.
 
 **A late copy**
 
