@@ -134,10 +134,6 @@ function versionsIn(database: Database): InferOutput<typeof Versions> | "none" |
   return parse(optional(Versions), database.prepare("SELECT * FROM journal").get()) ?? "none";
 }
 
-/**
- * After a move to a newer version, `oldest` says which servers still work with these tables. A file
- * from before there was an `oldest` takes only its own version.
- */
 function whyNot(present: ReturnType<typeof versionsIn>): string | undefined {
   if (present === undefined || present === "none" || present.version < version) {
     return "this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version";
@@ -171,11 +167,9 @@ function requireTables(database: Database): void {
 }
 
 type Checked = Database & {
-  /** Whether these tables still take this server. Ask it in the transaction of the write. */
   readonly takesUs: () => boolean;
 };
 
-/** Another process can move the tables on while this one has them open. Then it stores nothing more. */
 function withVersion(database: Database): Checked {
   const find = database.prepare("SELECT version, oldest FROM journal");
   const versions = () => parse(optional(Versions), find.get()) ?? "none";
@@ -220,10 +214,7 @@ const hasTwice = (ids: ReadonlyArray<EditId>): boolean =>
   new Set(ids.map(({ madeAt, random }) => `${madeAt} ${random.join()}`)).size < ids.length;
 
 /** Creates its tables when they are not there. */
-export function openJournal(
-  file: Database,
-  newHistory: () => string,
-): ClaimingJournal & Snapshots {
+export function openJournal(file: Database, newHistory: () => string): ClaimingJournal & Snapshots {
   requireTables(file);
 
   const database = withVersion(file);

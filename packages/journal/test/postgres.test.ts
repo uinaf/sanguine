@@ -481,10 +481,7 @@ test("a database with tables of another version is refused, and stays as it was"
       "UPDATE sanguine.journal SET version = 11, oldest = 10",
       "a newer release has moved the tables of the journal in this database on to the version 11, and they take no server below 10. This one has 9. Start the newer release again. Nothing was changed",
     ],
-    [
-      "UPDATE sanguine.journal SET version = 0, oldest = 0; DROP TABLE sanguine.edit",
-      other("0"),
-    ],
+    ["UPDATE sanguine.journal SET version = 0, oldest = 0; DROP TABLE sanguine.edit", other("0")],
     [
       "ALTER TABLE sanguine.journal DROP COLUMN oldest; UPDATE sanguine.journal SET version = 8",
       other("8"),
