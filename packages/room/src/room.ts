@@ -68,6 +68,7 @@ import { newTimes } from "./times.ts";
 import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 import type { Passes, PeerPass, Reached } from "./gate.ts";
 import { type Line, newTurns } from "./turns.ts";
+import { whenUnused } from "./unused.ts";
 import { openReader, type Reader, windowsOf } from "./window.ts";
 
 export type { Clock } from "./clock.ts";
@@ -122,6 +123,8 @@ export type Host = {
   readonly grantsHolds: boolean;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
+  /** `true` on a host that takes an unused canvas out of the memory itself. Then no room does. */
+  readonly keepsUnused?: boolean;
 };
 
 /** One connection, as the network gives it. `close` can be called more than once. */
@@ -302,7 +305,14 @@ function releasedFrom(output: CoreOutputKind): Released {
   return output.value;
 }
 
-type Shared = { readonly traps: Traps; readonly place: Place };
+type Shared = {
+  readonly traps: Traps;
+  readonly place: Place;
+  /** Somebody who is not in the room yet waits for it. */
+  readonly isAwaited: () => boolean;
+  /** Nobody has used the room for a while. It has nothing to do, and wants to be stopped. */
+  readonly unused: () => void;
+};
 
 function isDragPlace(bytes: Uint8Array): boolean {
   if (bytes.length > dragBytes) {
@@ -377,7 +387,8 @@ type Start = {
   host: Host;
 } & Shared;
 
-function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Room {
+function runRoom(start: Start): Room {
+  const { canvas, claim, kept, opened, host, traps, place } = start;
   const { core, log } = opened;
   const { clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
@@ -551,6 +562,14 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     return false;
   }
 
+  function noteUse(): void {
+    if (connections.size > 0) {
+      unused?.isOver();
+    } else {
+      unused?.begins();
+    }
+  }
+
   function drop(connection: Connection): void {
     const { peer } = connection;
 
@@ -567,6 +586,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     connection.line?.close();
     connection.debtor?.close();
     connections.delete(connection);
+    noteUse();
     waiters.leave(connection);
     forgetRefusals(connection);
 
@@ -1291,7 +1311,10 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
     saving.add(sent);
 
-    const { tag } = await sent.finally(() => saving.delete(sent));
+    const { tag } = await sent.finally(() => {
+      saving.delete(sent);
+      noteUse();
+    });
 
     if (tag === "stepped down" || tag === "known") {
       void stepDown();
@@ -1879,15 +1902,38 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
           },
         });
 
+  const unused =
+    host.keepsUnused === true
+      ? undefined
+      : whenUnused({
+          ...{ clock, stopped: stopped.signal, end: start.unused },
+          isBusy: () =>
+            isDeciding ||
+            waiting.length + saving.size > 0 ||
+            keeper?.isAtWork() === true ||
+            start.isAwaited(),
+        });
+
+  noteUse();
+
   return {
     state: () => state,
-    ...{ ended, reached },
+    ended,
+    reached: () => {
+      noteUse();
+
+      return reached();
+    },
     stepDown: () => {
       void stepDown();
     },
     stop: () => (stopping ??= stop()),
     door: {
-      ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
+      ...{ owner, ended: stopped.signal, send: sendSave },
+      renew: async () => {
+        noteUse();
+        await confirmClaim();
+      },
       isOpen: () =>
         stopping === undefined && opened.unreadUpTo === undefined && !stopped.signal.aborted,
     },
@@ -1911,6 +1957,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
           drop(connection);
         });
         connections.add(connection);
+        noteUse();
       }
 
       const line = turns.open(
