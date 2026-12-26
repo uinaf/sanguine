@@ -1002,7 +1002,7 @@ test("the longest pass fits into a hello that waits while the room opens", async
     case: "hello",
     value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass },
   });
-  await reacts(tab);
+  await settle();
   expect(tab.connection()).toBe("open");
   opened.resolve();
   await hears(tab, "welcome ann as A at 0");

@@ -190,6 +190,11 @@ test("what a newer peer sends is kept", () => {
   assert.deepEqual(encoded(encodeServerMessage(newReason.value)), futureReason);
   assert.equal(isKnownRefusalReason(999), false);
   assert.equal(isKnownRefusalReason(RefusalReason.unknownKind), true);
+
+  const known: ReadonlyArray<number> = Object.values(RefusalReason);
+  const numbers = Array.from({ length: Math.max(...known) + 2 }, (_, number) => number);
+
+  assert.deepEqual(numbers.filter(isKnownRefusalReason), known);
 });
 
 const text = (value: string): Uint8Array => new TextEncoder().encode(value);
