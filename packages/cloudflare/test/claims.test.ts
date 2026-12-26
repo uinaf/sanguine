@@ -7,16 +7,30 @@ import { objectStores } from "../../journal/test/object/store.ts";
 import { type Objects, startObjects } from "../../journal/test/object/workerd.ts";
 import { keepWithObject } from "../src/claims.ts";
 
+const holdMs = 4000;
+
 const { signal } = new AbortController();
 
 type Renew = ClaimingJournal["renew"];
 
-async function opened(renew: Renew) {
+function newStorage() {
+  const kept = new Map<string, string>();
+
+  return {
+    kept,
+    get: async (key: string) => kept.get(key),
+    put: async (key: string, value: string) => {
+      kept.set(key, value);
+    },
+  };
+}
+
+async function opened(renew: Renew, storage = newStorage(), time = { ms: 1000 }) {
   let questions = 0;
   let ids = 0;
-  const time = { ms: 1000 };
 
   const claims = keepWithObject({
+    storage,
     now: () => time.ms,
     newId: () => `${(ids += 1)}`,
     journal: {
@@ -96,6 +110,76 @@ test("while the disk does not answer the object is quiet, and an answer that too
   expect(await mayShow).toBe(true);
 });
 
+test("before a hold the object stores until when it can exist, and the next one waits so long", async () => {
+  const storage = newStorage();
+  const { kept, time, questions } = await opened(async () => "held", storage);
+
+  expect(kept.agentsWaitMs(), "nobody ever held something").toBe(0);
+
+  const answers = [kept.mayHold(holdMs), kept.mayHold(holdMs)];
+
+  expect(answers).not.toContain(true);
+  expect(await Promise.all(answers)).toEqual([true, true]);
+  expect(questions(), "one for both").toBe(1);
+  expect((await opened(async () => "held", storage, time)).kept.agentsWaitMs()).toBe(5000 + 1000);
+  time.ms += 1000;
+  expect(kept.mayHold(holdMs), "it ends with the proof").toBe(true);
+  expect((await opened(async () => "held", storage, time)).kept.agentsWaitMs()).toBe(4000 + 1000);
+  expect(kept.leftMs()).toBe(holdMs);
+  time.ms += 1;
+  expect(kept.mayHold(holdMs)).not.toBe(true);
+  await setImmediate();
+
+  const next = await opened(async () => "held", storage, time);
+
+  expect(next.kept.agentsWaitMs()).toBe(5000 + 1000);
+  time.ms += 5999;
+  expect(next.kept.agentsWaitMs()).toBe(1);
+  time.ms += 1;
+  expect(next.kept.agentsWaitMs()).toBe(0);
+
+  const later = await opened(async () => "held", storage, time);
+
+  expect(later.kept.agentsWaitMs(), "the hold is long over").toBe(0);
+});
+
+test("a clock that was set back or a moment that nobody can read costs agents one wait", async () => {
+  for (const moment of ["9000000", "soon"]) {
+    const storage = newStorage();
+
+    await storage.put("holds", moment);
+
+    const { kept, time } = await opened(async () => "held", storage);
+
+    expect(kept.agentsWaitMs()).toBe(6000);
+    time.ms += 6000;
+    expect(kept.agentsWaitMs()).toBe(0);
+  }
+});
+
+test("nobody gets a hold that the disk does not have", async () => {
+  const lost = await opened(async () => "lost");
+
+  expect(await lost.kept.mayHold(holdMs)).toBe(false);
+  expect(lost.kept.lost.aborted).toBe(true);
+
+  const storage = { ...newStorage(), put: () => Promise.reject(new Error("gone")) };
+  const { kept, questions } = await opened(async () => "held", storage);
+
+  expect(await kept.mayHold(holdMs)).toBe(false);
+  expect(kept.lost.aborted).toBe(true);
+  expect(questions()).toBe(0);
+
+  const answer = Promise.withResolvers<"held">();
+  const slow = await opened(() => answer.promise);
+  const mayHold = slow.kept.mayHold(holdMs);
+
+  slow.time.ms += 1001;
+  answer.resolve("held");
+  expect(await mayHold, "the moment is too near for a whole hold").toBe(false);
+  expect(slow.kept.lost.aborted).toBe(false);
+});
+
 test("after a crash the object has its canvas at once, with a new fence", async () => {
   const objects: Objects = await startObjects();
 
@@ -104,10 +188,10 @@ test("after a crash the object has its canvas at once, with a new fence", async 
     const journal = await store.open("canvas");
 
     const open = async () =>
-      keepWithObject({ journal, now: Date.now, newId: () => crypto.randomUUID() }).open(
-        "canvas",
-        signal,
-      );
+      keepWithObject({
+        ...{ journal, storage: newStorage() },
+        ...{ now: Date.now, newId: () => crypto.randomUUID() },
+      }).open("canvas", signal);
 
     const first = await open();
     const second = await open();
