@@ -28,13 +28,20 @@ let rowsOfClosed = 0;
 const { prototype } = DatabaseSync;
 const real = Object.getOwnPropertyDescriptors(prototype);
 
+function watch(database: DatabaseSync): void {
+  if (!open.has(database)) {
+    open.add(database);
+    database.function("unixepoch", { varargs: true }, () => (Date.now() + 0.5) / 1000);
+  }
+}
+
 prototype.exec = function watched(sql) {
-  open.add(this);
+  watch(this);
   real.exec.value?.call(this, sql);
 };
 
 prototype.prepare = function watched(...given) {
-  open.add(this);
+  watch(this);
 
   const statement = real.prepare.value?.apply(this, given);
 
@@ -52,6 +59,8 @@ prototype.close = function watched() {
 };
 
 const quietTurns = 20;
+
+const isCounted = process.env["BENCH_HOW"] === "counted";
 const held: Array<() => void> = [];
 const marks: Array<() => void> = [];
 let isHolding = false;
@@ -119,7 +128,7 @@ WebSocket.prototype.emit = function watched(name: string | symbol, ...given: Arr
     EventEmitter.prototype.emit.call(this, name, ...given);
   };
 
-  if (isMark(parse(Data, given[0]))) {
+  if (isCounted && isMark(parse(Data, given[0]))) {
     marks.push(deliver);
     void giveMarks();
   } else if (isHolding) {

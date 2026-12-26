@@ -185,14 +185,6 @@ export function openJournal(
   const find = database.prepare("SELECT history, fence, earlier FROM canvas WHERE id = ?");
   const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");
 
-  const claim = database.prepare(`
-    INSERT INTO canvas (id, history, fence, extended) VALUES (?, ?, 1, ${clock})
-    ON CONFLICT (id) DO UPDATE SET fence = fence + 1, address = '', attempt = '', for_stop = 0,
-      extended = excluded.extended
-    RETURNING history, fence, earlier,
-      coalesce((SELECT head FROM log WHERE log.canvas = canvas.id AND log.log = ''), 0) AS head
-  `);
-
   const take = database.prepare(`
     INSERT INTO canvas (id, history, fence, address, attempt, for_stop, extended)
     VALUES (?, ?, 1, ?, ?, ?, ${clock})
@@ -431,13 +423,11 @@ export function openJournal(
       ...{ inOneWrite, asOwner, inPlace, rangeOf },
       isPresent: ({ canvas, history }) => canvasOf(canvas)?.history === history,
     }),
-    claim: async (canvas): Promise<Claim> =>
-      parse(Claimed, claim.get(canvas, requireName(newHistory()))),
     commit: async (batch) => commit(batch),
     read: async (from, after) => read(from, after),
     find: async (from, ids) => findEdits(from, ids),
     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
-    claimFor: async (...question) => inTransaction(() => ask(...question)),
+    claim: async (...question) => inTransaction(() => ask(...question)),
     extend: async (owners) => inTransaction(() => owners.map(extendClaim)),
     giveBack: async ({ canvas, history, fence }) => {
       giveBack.run(canvas, history, fence);
