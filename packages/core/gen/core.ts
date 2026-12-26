@@ -97,7 +97,7 @@ export interface Decide {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Ends every pass of a person that was signed before (S16). It makes one entry, alone in its group. The core does not take it yet and answers UNREADABLE (#48). */
+/** Ends every pass of a person that was signed before. It makes one entry, alone in its group. The core does not take it yet and answers UNREADABLE (#48). */
 export interface EndAccess {
   readonly personId: string;
   readonly endsRuns: boolean;

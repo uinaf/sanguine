@@ -647,6 +647,7 @@ const sizeOfEntry = ({ kind }: Entry): number => {
     case "runStarted":
       return 1024 + bytesIn(kind.value.name);
     case "runEnded":
+    case "accessEnded":
     case "unknown":
       return 1024;
   }

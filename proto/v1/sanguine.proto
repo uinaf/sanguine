@@ -395,7 +395,7 @@ message Undo {
   repeated UndoneObject objects = 7 [(sanguine.limits.field) = {max_count: 4053}];
 }
 
-// Every pass of this person that was signed before this entry is over, also those of their agents (S16).
+// Every pass of this person that was signed before this entry is over, also those of their agents.
 // No edit makes it. The backend of the app asks for it.
 message AccessEnded {
   string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];

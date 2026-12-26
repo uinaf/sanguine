@@ -407,7 +407,7 @@ export interface UndoJson {
   readonly unknown?: string;
 }
 
-/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+/** Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it. */
 export interface AccessEndedJson {
   readonly personId: string;
   /** It also ends every open run that works for this person. True for a removal, and false when somebody only gets other permissions. */

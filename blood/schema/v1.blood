@@ -807,7 +807,7 @@ pub struct Undo {
     pub unknown: Vec<u8> = []
 }
 
-/// Every pass of this person that was signed before this entry is over, also those of their agents (S16).
+/// Every pass of this person that was signed before this entry is over, also those of their agents.
 /// No edit makes it. The backend of the app asks for it.
 @derive(Eq, Show)
 pub struct AccessEnded {

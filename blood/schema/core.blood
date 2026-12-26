@@ -140,7 +140,7 @@ pub struct Decide {
     pub unknown: Vec<u8> = []
 }
 
-/// Ends every pass of a person that was signed before (S16). It makes one entry, alone in its group. The
+/// Ends every pass of a person that was signed before. It makes one entry, alone in its group. The
 /// core does not take it yet and answers UNREADABLE (#48).
 @derive(Eq, Show)
 pub struct EndAccess {

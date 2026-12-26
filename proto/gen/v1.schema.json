@@ -1964,7 +1964,7 @@
       "additionalProperties": false
     },
     "AccessEnded": {
-      "description": "Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it.",
+      "description": "Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it.",
       "type": "object",
       "properties": {
         "personId": {
