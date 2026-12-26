@@ -154,6 +154,17 @@ test("a question about edits does not wait for a writer", async () => {
   theirs.exec("ROLLBACK");
 });
 
+test("a file that may not grow says that it is full, and stores nothing", async () => {
+  const { journal, batch, database } = await opened();
+  const large = { ...batch, entries: [new Uint8Array(100_000)] };
+
+  database.exec("PRAGMA max_page_count = 1");
+  expect(await journal.commit(large)).toEqual({ tag: "failed", reason: "full" });
+  database.exec("PRAGMA max_page_count = 1000000");
+  expect(await whatItReads(journal, batch)).toBe("");
+  expect(await journal.commit(large)).toEqual({ tag: "stored", head: 1 });
+});
+
 test("an entry above the limit of SQLite is too large", async () => {
   const { journal, batch, database } = await opened();
 

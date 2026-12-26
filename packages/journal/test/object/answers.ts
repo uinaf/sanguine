@@ -1,6 +1,7 @@
 import {
   array,
   boolean,
+  exactOptional,
   instance,
   literal,
   number,
@@ -15,8 +16,13 @@ import {
 import { Answers, Claimed, Place } from "../second-process.ts";
 
 const Blob = instance(Uint8Array);
-const Failed = object({ tag: literal("failed"), reason: picklist(["unavailable", "too_large"]) });
-const Unknown = object({ tag: literal("unknown") });
+
+const Failed = object({
+  tag: literal("failed"),
+  reason: picklist(["unavailable", "too_large", "full"]),
+});
+
+const Unknown = object({ tag: literal("unknown"), reason: exactOptional(literal("full")) });
 
 const elsewhere = [
   object({ tag: literal("restored"), history: string(), earlier: array(string()) }),
