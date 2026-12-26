@@ -1,7 +1,7 @@
 import type { Effect, Scope, Stream } from "effect";
 import { expect, test } from "vite-plus/test";
 
-import type { LiveCanvas, NodeOf, WriteResult } from "../src/effect.ts";
+import type { LiveCanvas, NodeId, NodeOf, WriteResult } from "../src/effect.ts";
 import { defineNode } from "../src/effect.ts";
 import type { Plan } from "./plan.ts";
 import { Task } from "./plan.ts";
@@ -14,11 +14,13 @@ type TaskNode = NodeOf<typeof Task>;
 
 type Method = Exclude<keyof Live, "canvas" | "id" | "loaded">;
 
-const methods = (canvas: Live, task: TaskNode) =>
+const methods = (canvas: Live, task: TaskNode, note: NodeId<"note">) =>
   ({
     get: [
       // @ts-expect-error a text is no id before a node had it
       () => canvas.get(Task, "one"),
+      // @ts-expect-error the id of a note
+      () => canvas.get(Task, note),
       // @ts-expect-error the node can be missing
       (): Effect.Effect<TaskNode> => canvas.get(Task, task.id),
     ],

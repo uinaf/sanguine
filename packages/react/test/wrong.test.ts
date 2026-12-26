@@ -42,6 +42,8 @@ const wrong = [
   (): ReadonlyArray<{ text: string }> => useNodes(Task),
   // @ts-expect-error nobody knows if the node is there
   (id: NodeId<"task">): { title: string } => useNode(Task, id),
+  // @ts-expect-error the id of a note
+  (id: NodeId<"note">) => useNode(Task, id),
   // @ts-expect-error a run needs its canvas
   () => useAgentRuns(),
   // @ts-expect-error the answer of an undo comes later
@@ -59,5 +61,5 @@ const wrong = [
 ];
 
 test("wrong uses of the React package do not compile", () => {
-  expect(wrong).toHaveLength(13);
+  expect(wrong).toHaveLength(14);
 });
