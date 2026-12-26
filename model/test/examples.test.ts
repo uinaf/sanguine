@@ -13,6 +13,7 @@ import {
   send,
 } from "../src/core.ts";
 import type { Changed, Core, Output } from "../src/core.ts";
+import { as } from "../src/fixed-types.ts";
 import {
   decodeEntry,
   decodeSnapshotPart,
@@ -876,6 +877,50 @@ const saying = (core: Core) => {
     return Object.entries(RefusalReason).find(([, number]) => number === reason)?.[0] ?? "";
   };
 };
+
+const card = (change: Change) => as("card", change);
+const list = (change: Change) => as("list", change);
+
+test("the type of an object", () => {
+  const core = openModel();
+  const say = saying(core);
+  const field = set("x", 1);
+  expect(
+    say(
+      edit("A1/a", "ann", [
+        card(create("card")),
+        list(create("list")),
+        card(make("inside", "list")),
+        create("gone"),
+      ]),
+    ),
+  ).toBe(1);
+  expect(say(edit("A2/b", "ann", [remove("gone", "")]))).toBe(2);
+  expect(say(startOf("R1/s", "bot 0/ann"))).toBe(3);
+
+  expect(say(edit("B1/a", "ben", [list(field)]))).toBe("wrongType");
+  expect(say(edit("B2/b", "ben", [as("Card", field)]))).toBe("wrongType");
+  expect(say(edit("B3/c", "ben", [list(set("x", 1, "gone"))]))).toBe("objectDeleted");
+  expect(say(edit("B4/d", "ben", [list(drag("inside", "", 1))]))).toBe("wrongType");
+  expect(say(edit("B5/e", "ben", [list(move("card", "", "gone"))]))).toBe("wrongType");
+  expect(say(edit("B6/f", "ben", [card(create("new")), list(field)]))).toBe("wrongType");
+  expect(readShown(core).some(({ id }) => id === "new")).toBe(false);
+  expect(say(edit("B7/g", "ben", [card(make("new", "card"))]))).toBe(4);
+  expect(say(edit("A3/c", "ann", [card(field)]))).toBe(5);
+  expect(say(upTo(edit("R2/t", "bot 3/ann", [list(field)]), 4))).toBe("changed");
+});
+
+test("a person's change while an undo waits survives the undo", () => {
+  const core = openModel();
+  const say = saying(core);
+  expect(say(edit("A1/a", "ann", [create("card", { x: 0 })]))).toBe(1);
+  expect(say(startOf("R1/s", "bot 0/ann"))).toBe(2);
+  expect(say(upTo(edit("R2/b", "bot 2/ann", [set("x", 1)]), 2))).toBe(3);
+  const waiting = undoOf("A2/u", "ann", 2);
+  expect(say(edit("A3/c", "ann", [set("x", 2)]))).toBe(4);
+  expect(say(waiting)).toBe(5);
+  expect(readShown(core)).toEqual([cardBy("ann", ["x", 2, "ann"])]);
+});
 
 test("an undo in a tree", () => {
   const bot = "bot 2/ann";
