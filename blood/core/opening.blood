@@ -23,6 +23,7 @@ pub fn Opening.new(position: u64) -> Opening {
 }
 
 /// The parents can come after their children, so only here the core can look for a tree.
+@cold
 pub fn Opening.finish(move o: Opening) -> core.state.State fails { BadPart } {
     let Opening { state, .. } = move o
     fits(core.tree.build(mut state.document))?
@@ -66,6 +67,7 @@ priv fn Opening.object(mut o: Opening, stored: schema.v1.SnapshotObject, authors
     o.state.document.objects.insert(stored.id.clone(), core.pack.pack(object))
 }
 
+@cold
 priv fn Opening.deleted(mut o: Opening, id: str) fails { BadPart } {
     o.enter(DELETED)?
     o.follow(id)?
@@ -74,6 +76,7 @@ priv fn Opening.deleted(mut o: Opening, id: str) fails { BadPart } {
 }
 
 /// `is_first` says that it is the first client of the part, so it can go on with the last one.
+@cold
 priv fn Opening.client(mut o: Opening, stored: schema.v1.SnapshotClient, is_first: bool) fails { BadPart } {
     o.enter(CLIENTS)?
     let goes_on = is_first && o.last == .Some(stored.client_id.clone())
@@ -95,6 +98,7 @@ priv fn Opening.client(mut o: Opening, stored: schema.v1.SnapshotClient, is_firs
 }
 
 /// The new run of a record that keeps to the rules for runs.
+@cold
 priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.writers.Writer) -> core.runs.Run fails { BadPart } {
     fits(o.is_place(author.run))?
     let stage: core.runs.Stage = match stored.stage {
@@ -111,11 +115,13 @@ priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.
     core.runs.Run { author: author.clone(), stage, is_final: stored.beyond_fields, before: core.map.Map.new() }
 }
 
+@cold
 priv fn keep(mut run: core.runs.Run, done: core.document.Object) {
     let id = done.id.clone()
     run.before.insert(move id, core.pack.pack(done))
 }
 
+@cold
 priv fn Opening.run(mut o: Opening, stored: schema.v1.SnapshotRun, authors: Vec<core.writers.Writer>, is_first: bool) fails { BadPart } {
     o.enter(RUNS)?
     let place = stored.author.to_u64() - 1

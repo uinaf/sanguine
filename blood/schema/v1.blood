@@ -2218,6 +2218,7 @@ priv fn write_change(m: Change, mut w: schema.wire.Writer) fails { schema.wire.W
     }
 }
 
+@cold
 priv fn read_start_run(data: [u8], mut r: schema.wire.Reader, end: u64) -> StartRun fails { schema.wire.ReadRefused } {
     let name_: str = ""
     let planned_objects_: u32 = 0
@@ -2247,6 +2248,7 @@ priv fn read_start_run(data: [u8], mut r: schema.wire.Reader, end: u64) -> Start
     StartRun { name: move name_, planned_objects: move planned_objects_, unknown: r.unknown(data, from, end, 6, newer) }
 }
 
+@cold
 priv fn write_start_run(m: StartRun, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 6, "StartRun.unknown")?
     if m.planned_objects != 0 {
@@ -2255,6 +2257,7 @@ priv fn write_start_run(m: StartRun, mut w: schema.wire.Writer) fails { schema.w
     w.text(10, m.name, 1, 128, "StartRun.name")?
 }
 
+@cold
 priv fn read_end_run(data: [u8], mut r: schema.wire.Reader, end: u64) -> EndRun fails { schema.wire.ReadRefused } {
     let run_: u64 = 0
     let reason_: RunEnd = RunEnd.from_number(0)
@@ -2285,6 +2288,7 @@ priv fn read_end_run(data: [u8], mut r: schema.wire.Reader, end: u64) -> EndRun 
     EndRun { run: move run_, reason: move reason_, unknown: r.unknown(data, from, end, 6, newer) }
 }
 
+@cold
 priv fn write_end_run(m: EndRun, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 6, "EndRun.unknown")?
     let number_reason = RunEnd.to_number(m.reason).to_u64()
@@ -2292,6 +2296,7 @@ priv fn write_end_run(m: EndRun, mut w: schema.wire.Writer) fails { schema.wire.
     w.unsigned(8, m.run, 1, 9007199254740991, "EndRun.run")?
 }
 
+@cold
 priv fn read_undo_run(data: [u8], mut r: schema.wire.Reader, end: u64) -> UndoRun fails { schema.wire.ReadRefused } {
     let run_: u64 = 0
     let seen: u32 = 0
@@ -2315,11 +2320,13 @@ priv fn read_undo_run(data: [u8], mut r: schema.wire.Reader, end: u64) -> UndoRu
     UndoRun { run: move run_, unknown: r.unknown(data, from, end, 2, newer) }
 }
 
+@cold
 priv fn write_undo_run(m: UndoRun, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 2, "UndoRun.unknown")?
     w.unsigned(8, m.run, 1, 9007199254740991, "UndoRun.run")?
 }
 
+@cold
 priv fn read_run_request(data: [u8], mut r: schema.wire.Reader, end: u64) -> RunRequest fails { schema.wire.ReadRefused } {
     let kind_: RunRequestKind = .Unknown
     let seen: u32 = 0
@@ -2355,6 +2362,7 @@ priv fn read_run_request(data: [u8], mut r: schema.wire.Reader, end: u64) -> Run
     RunRequest { kind: move kind_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
+@cold
 priv fn write_run_request(m: RunRequest, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 14, "RunRequest.unknown")?
     match m.kind {
@@ -3182,6 +3190,7 @@ priv fn write_saved_edit(m: SavedEdit, mut w: schema.wire.Writer) fails { schema
     w.text(10, m.client_id, 1, 64, "SavedEdit.client_id")?
 }
 
+@cold
 priv fn read_run_started(data: [u8], mut r: schema.wire.Reader, end: u64) -> RunStarted fails { schema.wire.ReadRefused } {
     let client_id_: str = ""
     let number_: u64 = 0
@@ -3235,6 +3244,7 @@ priv fn read_run_started(data: [u8], mut r: schema.wire.Reader, end: u64) -> Run
     RunStarted { client_id: move client_id_, number: move number_, digest: move digest_, name: move name_, oldest_open_edit: move oldest_open_edit_, planned_objects: move planned_objects_, unknown: r.unknown(data, from, end, 190, newer) }
 }
 
+@cold
 priv fn write_run_started(m: RunStarted, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 190, "RunStarted.unknown")?
     if m.planned_objects != 0 {
@@ -3247,6 +3257,7 @@ priv fn write_run_started(m: RunStarted, mut w: schema.wire.Writer) fails { sche
     w.text(10, m.client_id, 1, 64, "RunStarted.client_id")?
 }
 
+@cold
 priv fn read_run_ended(data: [u8], mut r: schema.wire.Reader, end: u64) -> RunEnded fails { schema.wire.ReadRefused } {
     let client_id_: str = ""
     let number_: u64 = 0
@@ -3301,6 +3312,7 @@ priv fn read_run_ended(data: [u8], mut r: schema.wire.Reader, end: u64) -> RunEn
     RunEnded { client_id: move client_id_, number: move number_, digest: move digest_, run: move run_, oldest_open_edit: move oldest_open_edit_, reason: move reason_, unknown: r.unknown(data, from, end, 190, newer) }
 }
 
+@cold
 priv fn write_run_ended(m: RunEnded, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 190, "RunEnded.unknown")?
     let number_reason = RunEnd.to_number(m.reason).to_u64()
@@ -3312,6 +3324,7 @@ priv fn write_run_ended(m: RunEnded, mut w: schema.wire.Writer) fails { schema.w
     w.text(10, m.client_id, 1, 64, "RunEnded.client_id")?
 }
 
+@cold
 priv fn read_field_back(data: [u8], mut r: schema.wire.Reader, end: u64) -> FieldBack fails { schema.wire.ReadRefused } {
     let name_: str = ""
     let value_: Option<Value> = .None
@@ -3356,6 +3369,7 @@ priv fn read_field_back(data: [u8], mut r: schema.wire.Reader, end: u64) -> Fiel
     FieldBack { name: move name_, value: move value_, writer: move writer_, replaced: move replaced_, unknown: r.unknown(data, from, end, 30, newer) }
 }
 
+@cold
 priv fn write_field_back(m: FieldBack, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 30, "FieldBack.unknown")?
     let before_replaced = w.used()
@@ -3372,6 +3386,7 @@ priv fn write_field_back(m: FieldBack, mut w: schema.wire.Writer) fails { schema
     w.text(10, m.name, 1, 64, "FieldBack.name")?
 }
 
+@cold
 priv fn read_kept(data: [u8], mut r: schema.wire.Reader, end: u64) -> Kept fails { schema.wire.ReadRefused } {
     let field_: str = ""
     let reason_: KeptReason = KeptReason.from_number(0)
@@ -3408,6 +3423,7 @@ priv fn read_kept(data: [u8], mut r: schema.wire.Reader, end: u64) -> Kept fails
     Kept { field: move field_, reason: move reason_, writer: move writer_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
+@cold
 priv fn write_kept(m: Kept, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 14, "Kept.unknown")?
     if m.writer != 0 {
@@ -3420,6 +3436,7 @@ priv fn write_kept(m: Kept, mut w: schema.wire.Writer) fails { schema.wire.Write
     }
 }
 
+@cold
 priv fn read_undone_object(data: [u8], mut r: schema.wire.Reader, end: u64) -> UndoneObject fails { schema.wire.ReadRefused } {
     let object_id_: str = ""
     let back_: Vec<FieldBack> = []
@@ -3457,6 +3474,7 @@ priv fn read_undone_object(data: [u8], mut r: schema.wire.Reader, end: u64) -> U
     UndoneObject { object_id: move object_id_, back: move back_, kept_parts: move kept_parts_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
+@cold
 priv fn write_undone_object(m: UndoneObject, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 14, "UndoneObject.unknown")?
     let count_kept_parts = m.kept_parts.len()
@@ -3476,6 +3494,7 @@ priv fn write_undone_object(m: UndoneObject, mut w: schema.wire.Writer) fails { 
     w.text(10, m.object_id, 1, 64, "UndoneObject.object_id")?
 }
 
+@cold
 priv fn read_undo(data: [u8], mut r: schema.wire.Reader, end: u64) -> Undo fails { schema.wire.ReadRefused } {
     let client_id_: str = ""
     let number_: u64 = 0
@@ -3530,6 +3549,7 @@ priv fn read_undo(data: [u8], mut r: schema.wire.Reader, end: u64) -> Undo fails
     Undo { client_id: move client_id_, number: move number_, digest: move digest_, run: move run_, oldest_open_edit: move oldest_open_edit_, objects: move objects_, unknown: r.unknown(data, from, end, 190, newer) }
 }
 
+@cold
 priv fn write_undo(m: Undo, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 190, "Undo.unknown")?
     let count_objects = m.objects.len()
@@ -3546,6 +3566,7 @@ priv fn write_undo(m: Undo, mut w: schema.wire.Writer) fails { schema.wire.Write
     w.text(10, m.client_id, 1, 64, "Undo.client_id")?
 }
 
+@cold
 priv fn read_access_ended(data: [u8], mut r: schema.wire.Reader, end: u64) -> AccessEnded fails { schema.wire.ReadRefused } {
     let person_id_: str = ""
     let ends_runs_: bool = false
@@ -3587,6 +3608,7 @@ priv fn read_access_ended(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ac
     AccessEnded { person_id: move person_id_, ends_runs: move ends_runs_, request_id: move request_id_, by: move by_, unknown: r.unknown(data, from, end, 30, newer) }
 }
 
+@cold
 priv fn write_access_ended(m: AccessEnded, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 30, "AccessEnded.unknown")?
     if m.by.len() > 0 {
@@ -3802,6 +3824,7 @@ priv fn write_snapshot_object(m: SnapshotObject, mut w: schema.wire.Writer) fail
     w.text(10, m.id, 1, 64, "SnapshotObject.id")?
 }
 
+@cold
 priv fn read_saved_number(data: [u8], mut r: schema.wire.Reader, end: u64) -> SavedNumber fails { schema.wire.ReadRefused } {
     let number_: u64 = 0
     let digest_: Vec<u8> = []
@@ -3837,6 +3860,7 @@ priv fn read_saved_number(data: [u8], mut r: schema.wire.Reader, end: u64) -> Sa
     SavedNumber { number: move number_, digest: move digest_, position: move position_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
+@cold
 priv fn write_saved_number(m: SavedNumber, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 14, "SavedNumber.unknown")?
     w.unsigned(24, m.position, 1, 9007199254740991, "SavedNumber.position")?
@@ -3844,6 +3868,7 @@ priv fn write_saved_number(m: SavedNumber, mut w: schema.wire.Writer) fails { sc
     w.unsigned(8, m.number, 1, 9007199254740991, "SavedNumber.number")?
 }
 
+@cold
 priv fn read_snapshot_client(data: [u8], mut r: schema.wire.Reader, end: u64) -> SnapshotClient fails { schema.wire.ReadRefused } {
     let client_id_: str = ""
     let floor_: u64 = 0
@@ -3880,6 +3905,7 @@ priv fn read_snapshot_client(data: [u8], mut r: schema.wire.Reader, end: u64) ->
     SnapshotClient { client_id: move client_id_, floor: move floor_, saved: move saved_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
+@cold
 priv fn write_snapshot_client(m: SnapshotClient, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 14, "SnapshotClient.unknown")?
     let count_saved = m.saved.len()
@@ -3893,6 +3919,7 @@ priv fn write_snapshot_client(m: SnapshotClient, mut w: schema.wire.Writer) fail
     w.text(10, m.client_id, 1, 64, "SnapshotClient.client_id")?
 }
 
+@cold
 priv fn read_earlier_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> EarlierField fails { schema.wire.ReadRefused } {
     let object_id_: str = ""
     let name_: str = ""
@@ -3935,6 +3962,7 @@ priv fn read_earlier_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> E
     EarlierField { object_id: move object_id_, name: move name_, value: move value_, writer: move writer_, unknown: r.unknown(data, from, end, 30, newer) }
 }
 
+@cold
 priv fn write_earlier_field(m: EarlierField, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 30, "EarlierField.unknown")?
     if m.writer != 0 {
@@ -3949,6 +3977,7 @@ priv fn write_earlier_field(m: EarlierField, mut w: schema.wire.Writer) fails { 
     w.text(10, m.object_id, 1, 64, "EarlierField.object_id")?
 }
 
+@cold
 priv fn read_snapshot_run(data: [u8], mut r: schema.wire.Reader, end: u64) -> SnapshotRun fails { schema.wire.ReadRefused } {
     let author_: u32 = 0
     let stage_: RunStage = RunStage.from_number(0)
@@ -3998,6 +4027,7 @@ priv fn read_snapshot_run(data: [u8], mut r: schema.wire.Reader, end: u64) -> Sn
     SnapshotRun { author: move author_, stage: move stage_, undone_at: move undone_at_, beyond_fields: move beyond_fields_, earlier: move earlier_, unknown: r.unknown(data, from, end, 62, newer) }
 }
 
+@cold
 priv fn write_snapshot_run(m: SnapshotRun, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 62, "SnapshotRun.unknown")?
     let count_earlier = m.earlier.len()

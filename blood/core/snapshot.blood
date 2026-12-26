@@ -82,6 +82,7 @@ priv fn Forms.drop(mut f: Forms, id: str) {
 }
 
 /// The place in `order`, or where a run that has not changed belongs.
+@cold
 priv fn Old.find_run(old: Old, run: u64) -> (bool, u64) {
     let low: u64 = 0
     let high = old.order.len()
@@ -118,6 +119,7 @@ pub fn Place.new() -> Place {
 }
 
 /// The runs are given in order, so this one is at the end if it has changed.
+@cold
 priv fn Old.drop_run(mut old: Old, run: u64) {
     let (found, place) = old.find_run(run)
     if !found { return }
@@ -165,6 +167,7 @@ pub fn Snapshot.keep_deleted(mut s: Snapshot, id: str) {
 }
 
 /// The client forgets every number below `floor`.
+@cold
 pub fn Snapshot.keep_client(mut s: Snapshot, id: str, client: core.state.Client, floor: u64) {
     if !s.is_going || floor <= client.floor || !s.place.is_before(.Clients, id) { return }
     let kept = match s.old.clients.remove(id) {
@@ -179,11 +182,13 @@ pub fn Snapshot.keep_client(mut s: Snapshot, id: str, client: core.state.Client,
 }
 
 /// Whether a change of this run must keep what was there.
+@cold
 pub fn Snapshot.wants_run(s: Snapshot, number: u64) -> bool {
     if !s.is_going || number > s.old.position || s.place.stage == .End { return false }
     s.place.stage != .Runs || number > s.place.run || (number == s.place.run && s.place.is_cut)
 }
 
+@cold
 pub fn Snapshot.keep_run(mut s: Snapshot, run: core.runs.Run) {
     let number = run.author.run
     let (found, place) = s.old.find_run(number)
@@ -201,6 +206,7 @@ pub fn Snapshot.keep_before(mut s: Snapshot, number: u64, move id: str, move was
     if !s.old.runs[at].before.has(id) { s.old.runs[at].before.keep(move id, move was) }
 }
 
+@cold
 priv fn is_saved(settled: core.state.Numbered, position: u64) -> bool {
     match settled.first.outcome {
         .Saved(at) => at <= position
@@ -240,6 +246,7 @@ priv fn Old.object(old: Old, base: core.state.State, id: str) -> Option<core.doc
 }
 
 /// The first saved number of the list above another one.
+@cold
 priv fn next_saved(settled: Vec<core.state.Numbered>, above: u64, position: u64) -> Option<core.state.Numbered> {
     for index in core.state.place_of(settled, above + 1)..settled.len() {
         if is_saved(settled[index], position) { return .Some(settled[index]) }
@@ -248,6 +255,7 @@ priv fn next_saved(settled: Vec<core.state.Numbered>, above: u64, position: u64)
 }
 
 /// The forgotten numbers are all below the ones that the client still has.
+@cold
 priv fn Old.next_saved(old: Old, base: core.state.State, id: str, above: u64) -> Option<core.state.Numbered> {
     if old.clients.get_view(id) is .Some(kept) {
         if next_saved(kept.settled, above, old.position) is .Some(found) { return .Some(found) }
@@ -304,6 +312,7 @@ priv fn Place.seek(mut p: Place, base: core.state.State, old: Old) -> bool {
 }
 
 /// As many saved numbers as there is room for, and at least one place for them.
+@cold
 priv fn Place.take_client(mut p: Place, base: core.state.State, old: Old, mut room: Room) -> schema.v1.SnapshotClient {
     let client_id = p.first()
     let floor = old.floor(base, client_id)
@@ -323,6 +332,7 @@ priv fn Place.take_client(mut p: Place, base: core.state.State, old: Old, mut ro
     schema.v1.SnapshotClient { client_id: move client_id, floor, saved: move saved }
 }
 
+@cold
 priv fn Old.earlier(old: Old, run: core.runs.Run, id: str) -> Option<core.document.Object> {
     let (found, place) = old.find_run(run.author.run)
     if found {
@@ -345,6 +355,7 @@ priv fn Old.kept_ids(old: Old, number: u64, last: Option<str>) -> Vec<str> {
 
 /// The next run, or as many of its earlier values as there is room for. Nothing means that the first one
 /// does not fit. Then nobody is on the list for it.
+@cold
 priv fn Place.take_run(mut p: Place, base: core.state.State, old: Old, mut room: Room, mut writers: core.writers.Listing) -> Option<schema.v1.SnapshotRun> {
     if !p.is_cut {
         let (_, next) = core.runs.place_of(base.runs, p.run + 1)
@@ -410,6 +421,7 @@ priv fn Place.take_run(mut p: Place, base: core.state.State, old: Old, mut room:
     .Some(record_of(author, stage, is_final, move earlier))
 }
 
+@cold
 priv fn record_of(author: u32, stage: core.runs.Stage, is_final: bool, move earlier: Vec<schema.v1.EarlierField>) -> schema.v1.SnapshotRun {
     let undone_at: u64 = 0
     let said: schema.v1.RunStage = match stage {
@@ -507,6 +519,7 @@ priv fn Use.is_right(mut u: Use, place: u32) -> bool {
     place >= 1 && place <= u.used
 }
 
+@cold
 priv fn has_right_writers(part: schema.v1.SnapshotPart) -> bool {
     let listing = core.writers.Listing.new()
     let u = Use { authors: part.writers.len().to_u32(), used: 0 }
@@ -532,6 +545,7 @@ priv fn has_right_writers(part: schema.v1.SnapshotPart) -> bool {
 }
 
 /// Nothing means that this is no part, or one that this core cannot read.
+@cold
 pub fn read_part(bytes: Vec<u8>) -> Option<schema.v1.SnapshotPart> {
     let count = bytes.len()
     let part = try { schema.v1.SnapshotPart.decode(bytes[0..count])? } catch {
@@ -546,6 +560,7 @@ pub fn read_part(bytes: Vec<u8>) -> Option<schema.v1.SnapshotPart> {
 
 /// What the snapshot of this copy has next, with as many items as the other part. Nothing means that it
 /// cannot be the same.
+@cold
 priv fn Place.mirror(mut p: Place, base: core.state.State, old: Old, other: schema.v1.SnapshotPart) -> Option<schema.v1.SnapshotPart> {
     let part = empty_part(old.position, other.number)
     let writers = core.writers.Listing.new()
@@ -582,6 +597,7 @@ priv fn Place.mirror(mut p: Place, base: core.state.State, old: Old, other: sche
 priv fn is_inside(p: Place, part: schema.v1.SnapshotPart) -> bool { p.number != 0 && part.clients.len() > 0 }
 
 /// Whether the part has what comes next in the snapshot of this copy.
+@cold
 pub fn Place.is_equal(mut p: Place, base: core.state.State, part: schema.v1.SnapshotPart) -> bool {
     if part.position != base.head { return false }
     let old = Old.new(base.head)
