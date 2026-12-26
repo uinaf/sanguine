@@ -53,6 +53,7 @@ import {
   type Problem,
   type Rooms,
   type SnapshotHost,
+  type Stranger,
 } from "../src/rooms.ts";
 import { takes } from "../../testing/src/takes.ts";
 
@@ -562,6 +563,11 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
 
     case "mark":
       return [];
+    case "rights": {
+      const can = Object.entries(kind.value).filter(([, may]) => may === true);
+
+      return [`rights ${can.map(([name]) => name).join(" ")}`];
+    }
 
     case "holdGranted":
       return [`hold ${kind.value.grab} for ${kind.value.lifeMs}`];
@@ -614,7 +620,12 @@ export function withDigest(edit: Edit): Edit {
   return encoded.ok ? { ...edit, digest: sha256(encoded.bytes) } : edit;
 }
 
-export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
+export function newTab(
+  { rooms }: World,
+  author: string | null = "ann",
+  canvas = "canvas",
+  getPass?: Stranger["getPass"],
+): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
@@ -628,7 +639,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
-    sender: senderOf(author).sender,
+    ...(author === null ? { getPass } : { sender: senderOf(author).sender }),
     send: (bytes) => {
       if (isBroken) {
         isBroken = false;

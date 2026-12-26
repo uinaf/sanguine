@@ -22,6 +22,7 @@ import {
   openRooms,
   type Problem,
   type Rooms,
+  type Stranger,
 } from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
@@ -30,6 +31,7 @@ import { type Access, openAccess } from "./access.ts";
 import { goodbyeMs, mostUnreadBytes, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
+import { openPasses } from "./passes.ts";
 import { Refusal } from "./refusal.ts";
 import { type AnyAgent, openRuns } from "./runs.ts";
 import { openStorage, type Place } from "./storage.ts";
@@ -94,9 +96,14 @@ function nameCanvases(canvases: ReadonlyArray<AnyCanvas>): ReadonlyMap<string, s
   return paths;
 }
 
-function seat(rooms: Rooms, canvas: string, { name }: Person, connection: WebSocket): void {
+function seat(
+  rooms: Rooms,
+  canvas: string,
+  getPass: Stranger["getPass"],
+  connection: WebSocket,
+): void {
   const { receive, leave } = rooms.join(canvas, {
-    sender: { id: name },
+    getPass,
     send: (message) => {
       connection.send(message);
     },
@@ -203,8 +210,10 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     mayLiveAt: () => !isAlone,
   });
 
+  const { passes, passFor } = openPasses(clock.now);
+
   const rooms = openRooms({
-    claims,
+    ...{ claims, passes },
     grantsHolds: true,
     ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
     newMark: () => new Uint8Array(randomBytes(8)),
@@ -228,7 +237,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       openTab: (canvas, sender) =>
         openInnerTab({
           ...{ clock, openCore: () => openCore(module) },
-          join: (peer) => rooms.join(canvas, { ...peer, sender }),
+          join: (peer) => rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
           report: (error) => {
             options.report({ canvas, error });
           },
@@ -296,7 +305,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
       if (isWelcome && canvas !== undefined) {
         sockets.handleUpgrade(request, socket, head, (connection) => {
-          seat(rooms, canvas, person, connection);
+          seat(rooms, canvas, passFor(canvas, { id: person.name }), connection);
         });
       } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
         socket.end(
