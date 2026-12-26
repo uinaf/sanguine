@@ -372,7 +372,7 @@ const textOf = (random: Uint8Array): string =>
 
 const replyKey = (random: Uint8Array, number: number): string => `${textOf(random)}:${number}`;
 
-const identity = ({ madeIn, madeAt, random, digest }: Edit): string =>
+export const identity = ({ madeIn, madeAt, random, digest }: Edit): string =>
   JSON.stringify([textOf(random), madeAt, madeIn, textOf(digest)]);
 
 function distinguish(existing: ReadonlyArray<Named>, incoming: ReadonlyArray<Named>): void {

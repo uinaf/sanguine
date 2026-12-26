@@ -4,7 +4,7 @@ import {
   type Device,
   type Difference,
   type Item,
-  keyOf,
+  identity,
   openClient,
   type OpenEdit,
   type Picture,
@@ -87,8 +87,11 @@ const itemOfHelper = (item: Item): Item =>
     ? item
     : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
-const itemOfBlocker = ({ undo: { edit } }: Blocker): Item => ({
-  ...{ key: keyOf(edit), work: workOf(edit), state: "unknown" },
+const blockerKey = ({ closed, undo }: Blocker): string =>
+  JSON.stringify([closed.name, identity(undo.edit)]);
+
+const itemOfBlocker = (blocker: Blocker): Item => ({
+  ...{ key: blockerKey(blocker), work: workOf(blocker.undo.edit), state: "unknown" },
   ...{ isFromBefore: false, old: "unproven" },
 });
 
@@ -217,18 +220,21 @@ export async function openPage(
     blockers = found.flat().filter(({ closed }) => untouched.includes(closed));
   }
 
-  async function dropBlocker({ closed }: Blocker, key: string): Promise<void> {
+  async function dropBlocker({ closed, undo }: Blocker): Promise<void> {
     const kept = await closed.device.load();
-    const isOther = ({ edit }: { edit: OpenEdit["edit"] }) => keyOf(edit) !== key;
+    const target = identity(undo.edit);
+    const isOther = ({ edit }: { edit: OpenEdit["edit"] }) => identity(edit) !== target;
 
-    if (kept !== undefined) {
-      await closed.device.keep({
-        ...kept,
-        ...{ edits: kept.edits.filter(isOther), unseen: kept.unseen.filter(isOther) },
-      });
+    if (kept === undefined || kept.person !== personNow()) {
+      throw new Error("the closed tab no longer belongs to this page");
     }
 
-    blockers = blockers.filter(({ undo }) => isOther(undo));
+    await closed.device.keep({
+      ...kept,
+      ...{ edits: kept.edits.filter(isOther), unseen: kept.unseen.filter(isOther) },
+    });
+
+    blockers = blockers.filter((each) => each.closed !== closed || isOther(each.undo));
     own.announce();
   }
 
@@ -576,14 +582,16 @@ export async function openPage(
     history: own.history,
     hold: own.hold,
     seen: async (key) => {
-      const blocker = blockers.find(({ undo }) => keyOf(undo.edit) === key);
+      const blocker = blockers.find((each) => blockerKey(each) === key);
 
       if (blocker !== undefined) {
-        await oneByOne(() =>
-          blockers.some(({ closed, undo }) => closed === blocker.closed && keyOf(undo.edit) === key)
-            ? dropBlocker(blocker, key)
-            : own.seen(key),
-        );
+        await oneByOne(async () => {
+          const current = blockers.find((each) => blockerKey(each) === key);
+
+          if (current !== undefined) {
+            await dropBlocker(current);
+          }
+        });
         await goOnAll();
 
         return;

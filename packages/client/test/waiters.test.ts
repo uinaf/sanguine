@@ -518,6 +518,74 @@ const ended = (clientId: string): ReadonlyArray<UnseenEdit> =>
     ...{ how: { state: "unknown" }, historyId: "history" },
   }));
 
+async function openFull(records: Store) {
+  const page = await newPage(records);
+  greet(await page.line(0));
+  await sees(() => page.client.picture().isClosedTabTooLarge, true);
+  await settle();
+
+  return page;
+}
+
+for (const hasOwn of [false, true]) {
+  test(`overflow drops only the selected origin across reload (own collision: ${hasOwn})`, async () => {
+    const full = (clientId: string, madeAt: number) =>
+      kept(
+        [{ edit: { ...colliding(1), clientId, madeAt }, state: "sent" }],
+        [
+          ...ended(clientId),
+          { edit: { ...colliding(1), madeAt: 0 }, how: { state: "unknown" }, historyId: "earlier" },
+        ],
+        clientId,
+      );
+
+    const one = full("B", 1);
+    const two = full("C", 2);
+
+    const own = kept(
+      hasOwn
+        ? [
+            { edit: old, state: "sent" },
+            { edit: later, state: "open", ...today },
+          ]
+        : [{ edit: later, state: "open", ...today }],
+      ended("A"),
+    );
+
+    const store = newStore({ one, two, own });
+
+    const page = await openFull(store);
+
+    const blockers = (tab: typeof page) =>
+      tab.client.picture().list.filter(({ old }) => old === "unproven");
+
+    const count = hasOwn ? 3 : 2;
+    expect(new Set(blockers(page).map(({ key }) => key)).size).toBe(count);
+    const first = blockers(page).at(-2)?.key ?? expect.fail();
+    const last = blockers(page).at(-1)?.key ?? expect.fail();
+    await page.client.seen(first);
+    expect(store.records.get("one")).toEqual({ ...one, edits: [] });
+    expect(store.records.get("two")).toEqual(two);
+    expect(blockers(page)).toHaveLength(count - 1);
+    expect(page.lines.flatMap(sentOn)).toEqual([]);
+    await page.client.close();
+    const copy = newStore(structuredClone(Object.fromEntries(store.records)));
+    const again = await openFull(copy);
+    expect(blockers(again)).toHaveLength(count - 1);
+    expect(blockers(again).at(-1)?.key).toBe(last);
+
+    if (hasOwn) {
+      await again.client.seen(keyFor("A/1"));
+      expect(copy.records.get("two")).toEqual(two);
+    }
+
+    expect(again.lines.flatMap(sentOn)).toEqual([]);
+    await again.client.seen(last);
+    expect(copy.records.get("two")).toEqual({ ...two, edits: [] });
+    await sees(() => again.lines.flatMap(randoms), [keyFor("A/2")]);
+  });
+}
+
 test("an old undo in a closed tab that does not fit holds the others, and the person can drop it", async () => {
   const full = kept([{ edit: asks("C", 1, undoOf(2)), state: "sent" }], ended("C"), "C");
   const store = newStore({ one: kept([], ended("B").slice(0, 1), "B"), two: full });
@@ -532,21 +600,22 @@ test("an old undo in a closed tab that does not fit holds the others, and the pe
   expect(store.records.has("one")).toBe(false);
   expect(store.records.get("own")?.unseen).toContainEqual(ended("B")[0]);
   expect(store.records.get("two")).toEqual(full);
-  expect(page.client.picture().list.find(({ key }) => key === keyFor("C/1"))).toMatchObject({
-    old: "unproven",
-  });
+
+  const key =
+    page.client.picture().list.find(({ old }) => old === "unproven")?.key ?? expect.fail();
+
   store.before = async (name, step) => {
     if (name === "two" && step === "keep") {
       throw new Error("no room for the drop");
     }
   };
 
-  await expect(page.client.seen(keyFor("C/1"))).rejects.toThrow("no room for the drop");
+  await expect(page.client.seen(key)).rejects.toThrow("no room for the drop");
   expect(store.records.get("two")).toEqual(full);
   expect(sentOn(server)).toEqual([]);
   store.before = async () => {};
 
-  await page.client.seen(keyFor("C/1"));
+  await page.client.seen(key);
   await sees(() => randoms(server), [keyFor("A/2")]);
   expect(store.records.get("two")).toEqual({ ...full, edits: [] });
 });

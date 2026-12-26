@@ -98,7 +98,13 @@ function recordOf(person: string, work: Pick<Edit, "changes" | "request">) {
 
   return {
     ...{ id: "", person, clientId: "closed", historyId: "history", nextNumber: 2, unseen: [] },
-    edits: [{ edit: new Uint8Array(edit.bytes), state: "open" }],
+    edits: [
+      {
+        edit: new Uint8Array(edit.bytes),
+        state: "open",
+        ...(work.request?.kind.case === "undoRun" && { undoMeans: 1 }),
+      },
+    ],
   };
 }
 
