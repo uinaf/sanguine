@@ -55,7 +55,8 @@
     "Failure": "type",
     "Lost": "value",
     "Outcome": "type",
-    "checkSnapshot": "value"
+    "checkSnapshot": "value",
+    "isLost": "value"
   },
   "@sanguine.build/checker/thread": {
     "openThread": "value"
@@ -139,10 +140,13 @@
   "@sanguine.build/cloudflare": {
     "AnyAgent": "type",
     "Bindings": "type",
-    "CanvasNamespace": "type",
     "CloudflareServerOptions": "type",
+    "ObjectNamespace": "type",
     "Person": "type",
     "cloudflareServer": "value"
+  },
+  "@sanguine.build/cloudflare/checker": {
+    "Checker": "value"
   },
   "@sanguine.build/core": {
     "Core": "type",
@@ -249,7 +253,7 @@
   "@sanguine.build/effect/cloudflare": {
     "AnyAgent": "type",
     "Bindings": "type",
-    "CanvasNamespace": "type",
+    "ObjectNamespace": "type",
     "Person": "type",
     "ServerOptions": "type",
     "cloudflareServer": "value"

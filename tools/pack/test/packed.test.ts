@@ -464,6 +464,7 @@ registerHooks({
 
 const onlyInWorkers: ReadonlySet<string> = new Set([
   "@sanguine.build/cloudflare",
+  "@sanguine.build/cloudflare/checker",
   "@sanguine.build/effect/cloudflare",
 ]);
 
