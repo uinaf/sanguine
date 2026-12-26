@@ -155,8 +155,9 @@ const whyOver = {
 };
 
 /**
- * Resolves when the start is saved. Rejects when it was not, and then no run began. It also rejects as
- * soon as the canvas can only be read (R4). A start that is saved later all the same ends as `failed`.
+ * Resolves when the start is saved. Rejects when it was not, and then no run began. It rejects
+ * at once on a canvas that can only be read (R4). When that begins while the start is on its way, it
+ * waits until the start has an answer, ends that run as `failed`, and rejects then.
  */
 export async function startRun<C extends AnyCanvas>(
   canvas: LiveCanvas<C>,
@@ -171,45 +172,59 @@ export async function startRun<C extends AnyCanvas>(
   const { edits, history, shows, isReadOnly } = inside;
   const seen = newSeen();
 
+  const untilShown = async (run: number, runOf: string): Promise<void> => {
+    const shown = Promise.withResolvers<void>();
+
+    const check = () => {
+      if (history() !== runOf || canvas.runs().some(({ number }) => number === run)) {
+        shown.resolve();
+      }
+    };
+
+    const leave = canvas.subscribe(check);
+
+    check();
+    await shown.promise.finally(leave);
+  };
+
   const endOf = async (
     run: number | undefined,
     runOf: string,
     reason: "finished" | "stopped" | "failed",
   ): Promise<void> => {
     if (run !== undefined) {
+      await untilShown(run, runOf);
       await edits.request({ kind: "end", target: run, reason, run, countsIn: runOf }, runOf);
     }
   };
 
-  const requireWritable = () => {
-    if (isReadOnly()) {
-      throw new Error(
-        "This canvas shows an older state and can only be read. Newer changes are saved, but they are missing here. Do not decide anything from it.",
-      );
-    }
-  };
+  const notNow = () =>
+    new Error(
+      canvas.saveState().isOlder
+        ? "This canvas shows an older state and can only be read. Newer changes are saved, but they are missing here. Do not decide anything from it."
+        : "This canvas can only be read right now, so no run can start.",
+    );
 
   await canvas.loaded;
-  requireWritable();
 
-  const begun = edits.request({ kind: "start", name, plannedObjects });
-  const refused = Promise.withResolvers<never>();
+  if (isReadOnly()) {
+    throw notNow();
+  }
+
+  let wasReadOnly = false;
 
   const unwatch = canvas.subscribe(() => {
-    try {
-      requireWritable();
-    } catch (error) {
-      begun
-        .then(({ position, history: runOf }) => endOf(position, runOf, "failed"))
-        .catch(() => {});
-      refused.reject(error);
-      unwatch();
-    }
+    wasReadOnly ||= isReadOnly();
   });
 
-  const { position: number, history: runOf } = await Promise.race([begun, refused.promise]).finally(
-    unwatch,
-  );
+  const { position: number, history: runOf } = await edits
+    .request({ kind: "start", name, plannedObjects })
+    .finally(unwatch);
+
+  if (wasReadOnly || isReadOnly()) {
+    await endOf(number, runOf, "failed").catch(() => {});
+    throw notNow();
+  }
 
   if (number === undefined) {
     throw new Error("the start of a run is saved, but has no position");

@@ -458,53 +458,59 @@ const stopsAtSecond =
     },
   });
 
-test("an agent whose canvas can only be read stops, and ends its run as failed after the repair", async () => {
-  let isPlanted = false;
+test.each(["waits for its signal", "has returned"])(
+  "an agent that %s stops when its canvas can only be read, and its run ends as failed after the repair",
+  async (how) => {
+    let isPlanted = false;
 
-  const {
-    openTab: openAgentTab,
-    reopen,
-    readLog: readAgentLog,
-  } = await newAgentTabs(stopsAtSecond(() => isPlanted));
+    const {
+      openTab: openAgentTab,
+      reopen,
+      readLog: readAgentLog,
+    } = await newAgentTabs(stopsAtSecond(() => isPlanted));
 
-  const notes: Array<string> = [];
+    const notes: Array<string> = [];
 
-  const agent = defineAgent(Weeks, {
-    ...{ name: "Reader", task: "Decide from what it sees" },
-    run: async (canvas, stopped) => {
-      await canvas.edit(Task.create({ title: "first", week: 1 }));
-      isPlanted = true;
-      void reopen();
-      void canvas.edit(Task.create({ title: "sent before it hears", week: 1 }));
-      await once(stopped, "abort");
-    },
-  });
+    const agent = defineAgent(Weeks, {
+      ...{ name: "Reader", task: "Decide from what it sees" },
+      run: async (canvas, stopped) => {
+        await canvas.edit(Task.create({ title: "first", week: 1 }));
+        isPlanted = true;
+        void reopen();
+        void canvas.edit(Task.create({ title: "sent before it hears", week: 1 }));
 
-  await using runs = openRuns({
-    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
-    note: (line) => {
-      notes.push(line);
-    },
-  });
+        if (how === "waits for its signal") {
+          await once(stopped, "abort");
+        }
+      },
+    });
 
-  runs.start(agent, "you");
-  await sees(
-    () => notes.at(-1),
-    'Reader stops: "weeks" can only be read now. What it has sent waits for the repair.',
-  );
-  expect(runs.isWorking(agent)).toBe(true);
-  isPlanted = false;
-  await reopen();
-  await sees(() => runs.isWorking(agent), false);
-  expect(notes.at(-1)).toBe(
-    "Reader was stopped, because the canvas could only be read. 2 edits saved.",
-  );
-  expect(await readAgentLog()).toEqual([
-    '1: Reader 1 for you starts "Decide from what it sees"',
-    ...["2", "3"].map((position) => `${position}: Reader 1 for you, edit`),
-    "4: Reader 1 for you ends 1, failed",
-  ]);
-});
+    await using runs = openRuns({
+      ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
+      note: (line) => {
+        notes.push(line);
+      },
+    });
+
+    runs.start(agent, "you");
+    await sees(
+      () => notes.at(-1),
+      'Reader stops: "weeks" can only be read now. What it has sent waits for the repair.',
+    );
+    expect(runs.isWorking(agent)).toBe(true);
+    isPlanted = false;
+    await reopen();
+    await sees(() => runs.isWorking(agent), false);
+    expect(notes.at(-1)).toBe(
+      "Reader was stopped, because the canvas could only be read. 2 edits saved.",
+    );
+    expect(await readAgentLog()).toEqual([
+      '1: Reader 1 for you starts "Decide from what it sees"',
+      ...["2", "3"].map((position) => `${position}: Reader 1 for you, edit`),
+      "4: Reader 1 for you ends 1, failed",
+    ]);
+  },
+);
 
 test("an agent does not start on a canvas that can only be read", async () => {
   let isPlanted = false;

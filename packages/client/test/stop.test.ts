@@ -412,27 +412,38 @@ const cutAndWait = async (
   return line(next);
 };
 
-test("a start that waits when the canvas can only be read again fails, and ends its run once it is saved", async () => {
+test("a start on its way when the canvas can only be read ends as failed, also when the log has it already", async () => {
   const plan = await openPlan();
   const server = await plan.line(0);
 
   welcomePlanner(server, 1);
   adds(server, 0, ...log.slice(0, 1));
+  await plan.canvas.loaded;
 
   const starting = startRun(plan.canvas, { name: "Move by a week", plannedObjects: 2 });
   const failed = expect(starting).rejects.toThrow("can only be read");
 
   await asks(server, 1);
-  welcomePlanner(await cutAndWait(plan, 1), 1, 3);
-  await failed;
+
+  const again = await cutAndWait(plan, 1);
+
+  welcomePlanner(again, 1, 3);
+  await asks(again, 1);
+  again.tell({
+    case: "answer",
+    value: { clientId: "P", editNumber: 1, outcome: { case: "saved", value: { position: 2 } } },
+  });
+  await settle();
+  expect(asked(again), "no end before the page has the run").toHaveLength(1);
 
   const repaired = await cutAndWait(plan, 2);
 
-  welcomePlanner(repaired, 1);
+  welcomePlanner(repaired, 2);
+  adds(repaired, 1, sentIn(again, 1, started("P1/p", planner, "Move by a week", 2)));
   await asks(repaired, 1);
-  adds(repaired, 1, sentIn(repaired, 1, started("P1/p", planner, "Move by a week", 2)));
-  await asks(repaired, 2);
-  expect(asked(repaired)[1]).toEqual({ case: "endRun", value: { run: 2, reason: RunEnd.failed } });
+  expect(asked(repaired)).toEqual([{ case: "endRun", value: { run: 2, reason: RunEnd.failed } }]);
+  adds(repaired, 2, sentIn(repaired, 1, ended("P2/p", planner, 2, "failed")));
+  await failed;
 });
 
 test("an agent in its run hears that the canvas can only be read, and what it sent before stays", async () => {

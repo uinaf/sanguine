@@ -178,12 +178,14 @@ export function openRuns(parts: Parts): Runs {
         return ended;
       };
 
+      const isReadOnly = () => run.stopped.reason === "read_only";
+
       const endNow = () => {
-        void end("stopped");
+        void end(isReadOnly() ? "failed" : "stopped");
       };
 
       const endedOnPage = () => {
-        if (run.stopped.reason === "read_only") {
+        if (isReadOnly()) {
           endedBy = "was stopped, because the canvas could only be read";
           note(
             `${name} stops: "${definition.name}" can only be read now. What it has sent waits for the repair.`,
@@ -211,7 +213,7 @@ export function openRuns(parts: Parts): Runs {
       const either = AbortSignal.any([stopped.signal, run.stopped]);
 
       if (either.aborted) {
-        await end(run.stopped.reason === "read_only" ? "failed" : "stopped");
+        await end(isReadOnly() ? "failed" : "stopped");
 
         return "was stopped";
       }
@@ -226,7 +228,7 @@ export function openRuns(parts: Parts): Runs {
           givenUp.promise,
         ]);
 
-        reason = run.stopped.reason === "read_only" ? "failed" : "finished";
+        reason = "finished";
 
         return value === undefined ? "is done" : `is done and returned ${inspect(value)}`;
       } catch (error) {
@@ -236,7 +238,7 @@ export function openRuns(parts: Parts): Runs {
           await Promise.allSettled(tally.open);
         }
 
-        await end(reason);
+        await end(isReadOnly() ? "failed" : reason);
         stopped.signal.removeEventListener("abort", endNow);
       }
     }
