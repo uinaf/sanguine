@@ -237,8 +237,9 @@ test("a core that answers nothing of a group is wrong, and the room does not ask
   await hears(ann, "A1 saved");
   most.edits = 0;
   ann.edit(move(2));
-  await becomes(() => here.problems.length, 1);
-  await settle();
-  expect(String(here.problems[0])).toContain('does not store edit 2 of client "A"');
+  await becomes(
+    () => here.problems.map(({ error }) => error.message),
+    ['"canvas" does not store edit 2 of client "A": the core answered another edit'],
+  );
   expect(groups).toEqual(["A1", "A2"]);
 });
