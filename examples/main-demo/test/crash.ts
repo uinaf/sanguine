@@ -204,7 +204,9 @@ async function play(
       wire.hearsUntil = moment === "after" ? position - 1 : Infinity;
     }
 
-    await until(`entry ${position - 1}`, () => watcher.wire.head >= position - 1);
+    if (!isInside) {
+      await until(`entry ${position - 1}`, () => watcher.wire.head >= position - 1);
+    }
 
     if (moment === "before" && isByAnn) {
       await until(
