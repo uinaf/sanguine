@@ -52,7 +52,7 @@ export default { fetch: app.fetch };
 
 The example above runs both classes in one Worker. They can share memory. If a check exhausts that memory, the canvas can restart too. To give checks a separate memory budget, use a second Worker in the same account. This uses **two isolates** in local `workerd`. It does not show that the workload fits in one, and several checks can still share an isolate.
 
-Use the same Sanguine version in both Workers. Set up `plan-checker` first. It needs no route, assets or binding to the canvas.
+Use the same core version in both Workers. Set up `plan-checker` first. It needs no route, assets or binding to the canvas.
 
 ```ts
 // checker.ts
@@ -79,7 +79,7 @@ In `plan`, keep `CANVAS` as it is. Replace the `CHECKER` binding with this one:
 - **Fresh install:** In `plan`, export only `Canvas` and the default request handler. Use only the `v1` migration for `Canvas`. The new Worker's `v1` belongs to `plan-checker` alone.
 - **Already at `v2`:** In `plan`, keep both migrations and the `Checker` export. Change only the binding. The old class can stay unused. To switch back, remove `script_name` from the binding.
 
-The canvas still reads its log and snapshot parts and records the verdict ([P2](../../docs/rules.md)). If the versions differ, Checker answers 409. If the check stops or the versions differ, the snapshot stays `stored`. The canvas can still save edits. After you fix the cause, the first eligible edit after the wait starts another check.
+The canvas still reads its log and snapshot parts and records the verdict ([P2](../../docs/rules.md)). If the core versions differ, Checker answers 409. In that case, or if the check stops without a verdict, the snapshot stays `stored`. The canvas can still save edits. After you fix the cause, the first eligible edit after the wait starts another check.
 
 ## Limits today
 
