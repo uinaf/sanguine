@@ -1,41 +1,52 @@
+import { is, string } from "valibot";
 import { parseSync } from "vite-plus";
 
 import { CouldNotRun } from "../../exit.ts";
 
-const isOwn = (from: string): boolean => from.startsWith(".") || from.startsWith("@sanguine.build");
+function parse(path: string, source: string) {
+  const parsed = parseSync(path, source);
+  const [error] = parsed.errors;
 
-const readText = (code: string): string | null =>
-  /^(?<quote>["'`])(?<from>[^$]*)\k<quote>$/u.exec(code)?.groups?.["from"] ?? null;
-
-/**
- * Where a file takes code of ours from: a package, or a file beside it. `null` stands for an `import()`
- * whose address is not a plain text.
- */
-export function ownImportsIn(path: string, source: string): ReadonlyArray<string | null> {
-  const { module, errors } = parseSync(path, source);
-
-  if (errors.length > 0) {
-    throw new CouldNotRun(`cannot read ${path}: ${errors[0]?.message ?? ""}`);
+  if (error !== undefined) {
+    throw new CouldNotRun(`cannot read ${path}: ${error.message}`);
   }
 
-  const fixed = [
-    ...module.staticImports.map(({ start, moduleRequest }) => ({
-      start,
-      from: moduleRequest.value,
-    })),
-    ...module.staticExports.flatMap(({ start, entries }) =>
-      entries
-        .slice(0, 1)
-        .flatMap(({ moduleRequest }) =>
-          moduleRequest === null ? [] : [{ start, from: moduleRequest.value }],
-        ),
-    ),
-    ...module.dynamicImports.map(({ start, moduleRequest }) => ({
-      ...{ start, from: readText(source.slice(moduleRequest.start, moduleRequest.end)) },
-    })),
-  ];
+  return parsed;
+}
 
-  return fixed
-    .toSorted((one, other) => one.start - other.start)
-    .flatMap(({ from }) => (from === null || isOwn(from) ? [from] : []));
+function readText(code: string): string | null {
+  const [only] = parse("text.js", `(${code})`).program.body;
+
+  if (only?.type !== "ExpressionStatement") {
+    return null;
+  }
+
+  const { expression } = only;
+  const inside = expression.type === "ParenthesizedExpression" ? expression.expression : expression;
+
+  if (inside.type === "Literal" && "value" in inside && inside.raw !== null) {
+    return is(string(), inside.value) ? inside.value : null;
+  }
+
+  return inside.type === "TemplateLiteral" && inside.expressions.length === 0
+    ? (inside.quasis[0]?.value.cooked ?? null)
+    : null;
+}
+
+/**
+ * Where a script takes code from. `null` stands for an `import()` whose address is not one plain text,
+ * so nobody knows it before it runs.
+ */
+export function importsIn(path: string, source: string): ReadonlyArray<string | null> {
+  const { staticImports, staticExports, dynamicImports } = parse(path, source).module;
+
+  return [
+    ...staticImports.map(({ moduleRequest }) => moduleRequest.value),
+    ...staticExports.flatMap(({ entries }) =>
+      entries.flatMap(({ moduleRequest }) => (moduleRequest === null ? [] : [moduleRequest.value])),
+    ),
+    ...dynamicImports.map(({ moduleRequest: { start, end } }) =>
+      readText(source.slice(start, end)),
+    ),
+  ];
 }

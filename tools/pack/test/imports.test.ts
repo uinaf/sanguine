@@ -1,81 +1,128 @@
 import { glob, readFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
-import { ownImportsIn } from "../src/imports.ts";
+import { importsIn } from "../src/imports.ts";
 
-const forApps = new Set(
-  [
-    ...["core/define", "client/agent", "client/browser", "client/canvas", "react"],
-    ...["effect", "effect/browser", "effect/server", "effect/cloudflare"],
-    ...["server", "cloudflare", "journal/postgres", "journal/storage"],
-  ].map((entry) => `@sanguine.build/${entry}`),
-);
+const own = "@sanguine.build/";
 
+const forApps = new Set([
+  ...["core/define", "core/core.wasm", "client/agent", "client/browser", "client/canvas", "react"],
+  ...["effect", "effect/browser", "effect/server", "effect/cloudflare", "access"],
+  ...["server", "cloudflare", "journal/postgres", "journal/sqlite", "journal/storage"],
+]);
+
+const scripts = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 const apps: Array<string> = [];
 
 for await (const file of glob("examples/*/package.json", { cwd: root })) {
   apps.push(dirname(file));
 }
 
-const problemsIn = (app: string, file: string, source: string): Array<string> =>
-  ownImportsIn(file, source).flatMap((from) => {
-    if (from === null) {
-      return [`${file} imports something that nobody can read before it runs`];
-    }
+const namedIn = (source: string): Array<string> => [
+  ...(source.match(/@sanguine\.build\/[\w./-]+/gu) ?? []),
+  ...(source.match(/(?:[\w.@-]+\/)*\.\.\/[^\s"'`()<>]*/gu) ?? []),
+];
 
-    if (from.startsWith("@sanguine.build")) {
-      return forApps.has(from) ? [] : [`${file} imports ${from}, which is not for apps`];
-    }
+function problemOf(app: string, file: string, from: string | null): Array<string> {
+  if (from === null) {
+    return [`${file} imports something that nobody can read before it runs`];
+  }
 
-    const isInside = !relative(app, join(dirname(file), from)).startsWith("..");
+  if (from.startsWith(own)) {
+    const [entry = ""] = from.slice(own.length).split("?", 1);
+    const isDependency = basename(file) === "package.json" && !entry.includes("/");
 
-    return isInside ? [] : [`${file} imports ${from}, which a copy of ${app} does not have`];
-  });
+    return forApps.has(entry) || isDependency
+      ? []
+      : [`${file} names ${from}, which is not for apps`];
+  }
+
+  const isOutside =
+    /^\.{1,2}\/|\/\.\.\//u.test(from) && relative(app, join(dirname(file), from)).startsWith("..");
+
+  return isOutside ? [`${file} names ${from}, which a copy of ${app} does not have`] : [];
+}
+
+const problemsIn = (app: string, file: string, source: string): Array<string> => {
+  const imports = scripts.has(extname(file)) ? importsIn(file, source) : [];
+
+  return [
+    ...new Set([...imports, ...namedIn(source)].flatMap((from) => problemOf(app, file, from))),
+  ];
+};
 
 test("the demo and the starter are among the apps", () => {
   expect(apps).toEqual(expect.arrayContaining(["examples/main-demo", "examples/starter"]));
 });
 
-test.each(apps)("%s imports only what an app of somebody else can", async (app) => {
+test.each(apps)("%s names only what an app of somebody else has", async (app) => {
   const problems: Array<string> = [];
-  let files = 0;
+  const kinds = new Set<string>();
 
-  for await (const file of glob(`${app}/**/*.{ts,tsx}`, {
+  for await (const file of glob(`${app}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,json,html,css}`, {
     cwd: root,
-    exclude: [`${app}/test/**`, "**/node_modules/**"],
+    exclude: [`${app}/test/**`, `${app}/dist/**`, "**/node_modules/**"],
   })) {
-    files += 1;
+    kinds.add(extname(file));
     problems.push(...problemsIn(app, file, await readFile(join(root, file), "utf8")));
   }
 
-  expect(files).toBeGreaterThan(5);
+  expect([...kinds]).toEqual(expect.arrayContaining([".ts", ".tsx", ".json", ".html", ".css"]));
   expect(problems).toEqual([]);
 });
 
-test("every way to import from inside of our packages is found", () => {
-  const source = `
-    import { openOn } from "@sanguine.build/client/inside";
-    import type { Tab } from "@sanguine.build/client";
-    export { openRoom } from "../../packages/room/src/room.ts";
-    import "../../../packages/server/src/start.ts";
-    const late = await import("@sanguine.build/server/inside");
-    const any = await import(late.name);
-    import { Plan } from "../plan.ts";
-    import { postgres } from "@sanguine.build/journal/postgres";
-    import { join } from "node:path";
-  `;
+const inside = `${own}client/inside`;
+const outside = "../../../packages/room/src/room.ts";
+const unknown = "imports something that nobody can read before it runs";
+const notForApps = `names ${inside}, which is not for apps`;
+const notThere = `names ${outside}, which a copy of examples/starter does not have`;
 
-  const file = "examples/starter/page/bad.ts";
+test.each([
+  ["page/bad.ts", `import { openOn } from "${inside}";`, notForApps],
+  ["page/bad.ts", `import type { Run } from "${inside}";`, notForApps],
+  ["page/bad.ts", `import "\\x40sanguine.build/client/inside";`, notForApps],
+  ["page/bad.ts", `import inside = require("${inside}");`, notForApps],
+  ["page/bad.ts", `export * from "${outside}";`, notThere],
+  ["page/bad.ts", `export { openRoom } from "${outside}";`, notThere],
+  ["page/bad.mjs", `import "${outside}";`, notThere],
+  ["page/bad.cjs", `require("${inside}");`, notForApps],
+  ["page/bad.ts", `await import("${inside}");`, notForApps],
+  ["page/bad.ts", `await import(\`${inside}\`);`, notForApps],
+  ["page/bad.ts", `await import("\\x40sanguine.build/client/inside");`, notForApps],
+  ["page/bad.ts", `await import("@sanguine." + "build/client/inside");`, unknown],
+  ["page/bad.ts", `await import("" + name + "");`, unknown],
+  ["page/bad.ts", "await import(`@sanguine.build/${name}`);", unknown],
+  ["page/bad.ts", "await import(name);", unknown],
+  ["page/vite.config.ts", `export default { alias: { room: "${outside}" } };`, notThere],
+  ["page/tsconfig.json", `{ "compilerOptions": { "paths": { "x": ["${outside}"] } } }`, notThere],
+  ["page/tsconfig.json", `{ "extends": "${outside}" }`, notThere],
+  ["page/package.json", `{ "imports": { "#x": "${inside}" } }`, notForApps],
+  ["page/package.json", `{ "dependencies": { "x": "file:${outside}" } }`, notThere],
+  ["page/index.html", `<script type="module" src="${outside}"></script>`, notThere],
+  ["page/style.css", `@import url(${outside});`, notThere],
+])("%s with %s is found", (name, source, problem) => {
+  const file = `examples/starter/${name}`;
 
-  expect(problemsIn("examples/starter", file, source)).toEqual([
-    `${file} imports @sanguine.build/client/inside, which is not for apps`,
-    `${file} imports @sanguine.build/client, which is not for apps`,
-    `${file} imports ../../packages/room/src/room.ts, which a copy of examples/starter does not have`,
-    `${file} imports ../../../packages/server/src/start.ts, which a copy of examples/starter does not have`,
-    `${file} imports @sanguine.build/server/inside, which is not for apps`,
-    `${file} imports something that nobody can read before it runs`,
-  ]);
+  expect(problemsIn("examples/starter", file, source)).toContain(`${file} ${problem}`);
+});
+
+test.each([
+  ["page/good.ts", `import { Plan } from "../plan.ts";`],
+  ["page/good.ts", `import { join } from "node:path"; await import("./late.ts");`],
+  ["page/good.ts", `import coreUrl from "@sanguine.build/core/core.wasm?url";`],
+  ["package.json", `{ "dependencies": { "@sanguine.build/client": "workspace:*" } }`],
+])("%s with %s is right", (name, source) => {
+  expect(problemsIn("examples/starter", `examples/starter/${name}`, source)).toEqual([]);
+});
+
+test("each entry for apps is in its package", async () => {
+  for (const entry of forApps) {
+    const [name = "", ...rest] = entry.split("/");
+    const about = await readFile(join(root, "packages", name, "package.json"), "utf8");
+
+    expect(about).toContain(`"${["."].concat(rest).join("/")}":`);
+  }
 });

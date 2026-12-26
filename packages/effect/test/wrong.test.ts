@@ -2,6 +2,7 @@ import type { Effect, Scope, Stream } from "effect";
 import { expect, test } from "vite-plus/test";
 
 import type { LiveCanvas, NodeId, NodeOf, WriteResult } from "../src/effect.ts";
+import type { Now } from "../src/canvas.ts";
 import { defineNode } from "../src/effect.ts";
 import type { Plan } from "./plan.ts";
 import { Task } from "./plan.ts";
@@ -13,6 +14,8 @@ type Live = LiveCanvas<typeof Plan>;
 type TaskNode = NodeOf<typeof Task>;
 
 type Method = Exclude<keyof Live, "canvas" | "id" | "loaded">;
+
+type Row = readonly [unknown, ...ReadonlyArray<unknown>];
 
 const methods = (canvas: Live, task: TaskNode, note: NodeId<"note">) =>
   ({
@@ -46,7 +49,7 @@ const methods = (canvas: Live, task: TaskNode, note: NodeId<"note">) =>
       // @ts-expect-error the plan has no stickers
       () => canvas.watch((now) => now.list(Sticker)),
       // @ts-expect-error what a watch reads cannot change the canvas
-      () => canvas.watch((now) => ({ now }) satisfies { now: Live }),
+      () => canvas.watch((now) => ({ now }) satisfies { now: { edit: unknown } }),
       // @ts-expect-error at first nobody knows who this is
       (): Stream.Stream<{ id: string }> => canvas.watch((now) => now.you()),
     ],
@@ -80,7 +83,12 @@ const methods = (canvas: Live, task: TaskNode, note: NodeId<"note">) =>
       // @ts-expect-error the work can be gone
       (): Effect.Effect<unknown> => canvas.sendAgain("A/1"),
     ],
-  }) satisfies Record<Method, ReadonlyArray<unknown>>;
+  }) satisfies Record<Method, Row>;
+
+type Changing = "edit" | "hold" | "stop" | "undo" | "drop" | "sendAgain";
+
+/** Does not compile once a watch can call one of them. */
+export const calledInWatch: Record<keyof Now<typeof Plan> & Changing, never> = {};
 
 /** What `hold` needs, so that the row above fails for that reason alone. */
 export const held = (canvas: Live, task: TaskNode): Effect.Effect<unknown, never, Scope.Scope> =>

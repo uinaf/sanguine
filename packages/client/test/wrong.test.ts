@@ -46,7 +46,9 @@ const uses = (canvas: Live, task: NodeOf<typeof Task>, note: NodeOf<typeof Note>
   () => "number" satisfies keyof typeof field,
 ];
 
-type Method = Exclude<keyof Live, "canvas" | "id" | "loaded" | symbol>;
+type Method = Exclude<keyof Live, "canvas" | "id" | "loaded">;
+
+type Row = readonly [unknown, ...ReadonlyArray<unknown>];
 
 const methods = (canvas: Live, task: NodeOf<typeof Task>, note: NodeOf<typeof Note>) =>
   ({
@@ -130,7 +132,11 @@ const methods = (canvas: Live, task: NodeOf<typeof Task>, note: NodeOf<typeof No
       // @ts-expect-error it can be refused again
       (): Promise<{ status: "saved" }> => canvas.sendAgain("A/1"),
     ],
-  }) satisfies Record<Method, ReadonlyArray<unknown>>;
+    [Symbol.asyncDispose]: [
+      // @ts-expect-error it has closed only later
+      (): void => canvas[Symbol.asyncDispose](),
+    ],
+  }) satisfies Record<Method, Row>;
 
 type Answer = EditResult<ReadonlyArray<string>>;
 
