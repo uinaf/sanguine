@@ -324,6 +324,18 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
     };
 
+    const afterAll = (way: Way, ms: number, what: string, act: () => void) => {
+      stage.after(ms, what, () => {
+        const { items, last } = line.pipes[way];
+
+        if ([...items].some(({ hasArrived }) => !hasArrived)) {
+          afterAll(way, last - stage.now(), what, act);
+        } else {
+          act();
+        }
+      });
+    };
+
     const stop = (way: Way) => {
       const pipe = line.pipes[way];
 
@@ -370,7 +382,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         const upLast = line.pipes.up.items.size > 0 ? line.pipes.up.last - stage.now() : 0;
 
         stage.after(stage.delay("cut"), `${name}: the tab notices the cut`, tabHears);
-        stage.after(Math.max(lateMs, upLast), `${name}: the server notices the cut`, () => {
+        afterAll("up", Math.max(lateMs, upLast), `${name}: the server notices the cut`, () => {
           closeWire("server");
           serverHears();
         });
@@ -391,10 +403,11 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         if (quietly) {
           isDead = true;
         } else {
-          const { last, items } = line.pipes[gone === "server" ? "down" : "up"];
+          const way = gone === "server" ? "down" : "up";
+          const { last, items } = line.pipes[way];
           const ms = Math.max(stage.delay("cut"), items.size > 0 ? last - stage.now() : 0);
 
-          stage.after(ms, `${name}: the ${other} notices that the ${gone} is gone`, () => {
+          afterAll(way, ms, `${name}: the ${other} notices that the ${gone} is gone`, () => {
             closeWire(other);
             (other === "tab" ? tabHears : serverHears)();
           });
