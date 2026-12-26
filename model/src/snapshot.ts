@@ -617,10 +617,28 @@ const isRightKnown = ({ objectId, what, run }: Of<"earlier">, last: number): boo
   }
 };
 
+const isOfDeleted = ({ what }: Of<"earlier">): boolean =>
+  what.case === "object" || what.case === "ancestors";
+
+const fitsBeside = ({ run, objectId, what }: Of<"earlier">, before: Item | undefined): boolean => {
+  if (before?.tag !== "earlier" || before.run !== run || before.objectId !== objectId) {
+    return true;
+  }
+
+  if (what.case !== "order" && what.case !== "point") {
+    return true;
+  }
+
+  return (
+    before.what.case !== "move" &&
+    !(before.what.case === "order" && !before.what.writer && !what.writer)
+  );
+};
+
 const isRightRecord = (
   { undoSize, undoItems }: Of<"run">,
   run: Run,
-  { deleted }: Copy["document"],
+  deleted: ReadonlySet<string>,
 ): boolean => {
   const size = sizeOfRun(run);
 
@@ -659,8 +677,17 @@ const areRight = (
     ? idsIn([...known, ...items])
     : new Set();
 
+  const gone = items.some(({ tag }) => tag === "earlier" || tag === "run")
+    ? new Set([...known, ...items].flatMap((item) => (item.tag === "deleted" ? [item.id] : [])))
+    : new Set<string>();
+
   let head = headOf(known);
   let before = known.at(-1);
+
+  const earlier =
+    head?.tag === "run" && items.some(({ tag }) => tag === "run")
+      ? known.slice(known.lastIndexOf(head) + 1).filter((one) => one.tag === "earlier")
+      : [];
 
   const isRight = (item: Item): boolean => {
     switch (item.tag) {
@@ -682,11 +709,29 @@ const areRight = (
       case "run":
         return isRightRun(item, last);
       case "earlier":
-        return isKept(head) && there.has(item.objectId) && isRightKnown(item, last);
+        return (
+          isKept(head) &&
+          there.has(item.objectId) &&
+          isRightKnown(item, last) &&
+          (!isOfDeleted(item) || gone.has(item.objectId)) &&
+          fitsBeside(item, before)
+        );
     }
   };
 
   for (const item of items) {
+    if (item.tag === "run" && head?.tag === "run") {
+      if (!readRun(head, earlier, gone)) {
+        return false;
+      }
+
+      earlier.length = 0;
+    }
+
+    if (item.tag === "earlier") {
+      earlier.push(item);
+    }
+
     head = isHead(item) ? item : head;
 
     if ((before && !isAfter(before, item)) || !isRight(item)) {
@@ -777,6 +822,22 @@ const recordOf = (items: ReadonlyArray<Of<"earlier">>): ReadonlyMap<string, Wrot
   return wrote;
 };
 
+const readRun = (
+  one: Of<"run">,
+  items: ReadonlyArray<Of<"earlier">>,
+  deleted: ReadonlySet<string>,
+): Run | null => {
+  const wrote = recordOf(items);
+
+  if (!wrote) {
+    return null;
+  }
+
+  const run = { author: one.author, state: stateOf(one), wrote: one.tooOld ? null : wrote };
+
+  return isRightRecord(one, run, deleted) ? run : null;
+};
+
 const copyOf = (
   items: ReadonlyArray<Item>,
   { position: head, forgottenRun }: Pick<ReadPart, "position" | "forgottenRun">,
@@ -829,15 +890,9 @@ const copyOf = (
   }
 
   for (const one of heads) {
-    const wrote = recordOf(known.get(runOf(one.author)) ?? []);
+    const run = readRun(one, known.get(runOf(one.author)) ?? [], deleted);
 
-    if (!wrote) {
-      return null;
-    }
-
-    const run = { author: one.author, state: stateOf(one), wrote: one.tooOld ? null : wrote };
-
-    if (!isRightRecord(one, run, { objects, deleted })) {
+    if (!run) {
       return null;
     }
 

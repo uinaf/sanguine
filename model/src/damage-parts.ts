@@ -814,6 +814,9 @@ const misfits = {
       ? { ...one, what: { case: "object", object: { ...one.what.object, id: "~" } } }
       : null,
   ),
+  deleted_before_its_start: earlierAs((one) =>
+    one.what.case === "ancestors" ? { ...one, what: { ...one.what, at: one.run } } : null,
+  ),
   deleted_after_the_snapshot: earlierAs((one) =>
     one.what.case === "ancestors" ? { ...one, what: { ...one.what, at: above } } : null,
   ),
