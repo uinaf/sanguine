@@ -519,9 +519,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     return kind === "end" || mayUndo === "yes"
       ? undefined
-      : { "saving first": savingFirst, "no connection": noConnection, "no device": noDevice }[
-          mayUndo
-        ];
+      : {
+          "not looked": tooEarly,
+          "saving first": savingFirst,
+          "no connection": noConnection,
+          "no device": noDevice,
+        }[mayUndo];
   }
 
   async function ask(work: Request): Promise<WriteResult> {

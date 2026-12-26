@@ -43,7 +43,8 @@ export type Run<C extends AnyCanvas> = Omit<SavedRun, "state"> & {
   readonly canUndo: boolean;
   /**
    * Why an undo of this run has to wait now, and what the person can do. Null when it can be undone,
-   * and when there is nothing to undo or a stop or an undo of it waits already.
+   * when there is nothing to undo or a stop or an undo of it waits already, and for the moment after a
+   * page loads in which it still looks for what closed tabs left.
    */
   readonly whyNoUndo: { readonly message: string; readonly next: string } | null;
 };
@@ -52,6 +53,7 @@ const wordsOf = ({ message, next }: Refusal) => ({ message, next });
 
 const whyNot = {
   yes: null,
+  "not looked": null,
   "saving first": wordsOf(savingFirst),
   "no connection": wordsOf(noConnection),
   "no device": wordsOf(noDevice),

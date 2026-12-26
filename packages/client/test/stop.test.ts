@@ -373,6 +373,10 @@ test("a run can be undone, says why it has to wait, or has nothing to undo", () 
     }
   }
 
+  expect(
+    read({ runs: [run], list: [], objects: new Map(), mayUndo: "not looked" }),
+    "nobody knows yet, so it says nothing",
+  ).toMatchObject([{ canUndo: false, whyNoUndo: null }]);
   expect([...reasons]).toEqual([
     "none",
     "A closed tab left changes that are saved first.",

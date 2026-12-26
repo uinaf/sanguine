@@ -553,8 +553,8 @@ test("after somebody else signs in, an undo waits for what their closed tab sent
   (await page.line(1)).tell(welcome(4, "N", "history", "bob"));
   (await page.line(2)).tell(welcome(4, "M", "history", "bob"));
   await sees(() => page.client.picture().connection, "live");
-  expect(page.client.picture().mayUndo).toBe("saving first");
-  await expect(page.client.add(undo)).rejects.toThrow("saved first");
+  expect(page.client.picture().mayUndo, "before its first look for bob").toBe("not looked");
+  await expect(page.client.add(undo)).rejects.toThrow("nobody can see");
 
   for (let looks = 0; looks < 2; looks += 1) {
     await settle();

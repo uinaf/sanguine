@@ -147,13 +147,6 @@ button[aria-disabled="true"] {
 
 .why {
   color: var(--quiet);
-  animation: comes 0.5s step-end;
-}
-
-@keyframes comes {
-  from {
-    visibility: hidden;
-  }
 }
 
 .kept {

@@ -51,7 +51,7 @@ export type PagePicture = Picture & {
    * An undo has to see what the person did before it, so it waits until the server has answered what a
    * closed tab sent (E14). Edits of this page need no waiting, because they go out in order.
    */
-  mayUndo: "yes" | "saving first" | "no connection" | "no device";
+  mayUndo: "yes" | "not looked" | "saving first" | "no connection" | "no device";
   /** A closed tab left work that this version cannot read. It stays on the device as it is. */
   isClosedTabUnreadable: boolean;
 };
@@ -377,12 +377,10 @@ export async function openPage(
     const hasLooked =
       looked !== undefined && looked.person !== undefined && looked.person === personNow();
 
-    if (
-      hasLooked &&
-      !hasMore &&
-      !helpers.some(({ client }) => client.picture().list.some(isWaiting))
-    ) {
-      return "yes";
+    const isSaving = hasMore || helpers.some(({ client }) => client.picture().list.some(isWaiting));
+
+    if (!isSaving) {
+      return hasLooked ? "yes" : "not looked";
     }
 
     return own.picture().isWelcome ? "saving first" : "no connection";
@@ -403,7 +401,7 @@ export async function openPage(
   function requireUndo(): void {
     const now = mayUndo();
 
-    if (now === "no device") {
+    if (now === "no device" || now === "not looked") {
       throw new Error("nobody can see now what a closed tab left, so this cannot be undone yet");
     }
 
