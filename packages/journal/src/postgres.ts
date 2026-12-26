@@ -241,8 +241,6 @@ export async function openPostgresJournal(
   }
 
   const journal = withNames(newHistory, (named) => ({
-    claim: (canvas) =>
-      rowOf(writes, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, named()]),
     commit: (batch) => commit(writes, batch),
     read: (from, after) => read(from.fence === undefined ? writes : reads, from, after),
     find: (from, ids) => find(from.fence === undefined ? writes : reads, from, ids),
@@ -253,13 +251,13 @@ export async function openPostgresJournal(
 
       return held ? "held" : "lost";
     },
-    claimFor: async (canvas, address, attempt, why) => {
+    claim: async (canvas, address, attempt, why) => {
       const own = why?.tag === "again" ? why.owner : undefined;
 
       const asked = await rowOf(
         writes,
         Asked,
-        "SELECT * FROM sanguine.claim_for($1, $2, $3, $4, $5, $6, $7)",
+        "SELECT * FROM sanguine.claim($1, $2, $3, $4, $5, $6, $7)",
         [
           ...[canvas, named(), address, attempt, why?.tag ?? null],
           ...[own?.history ?? null, own?.fence ?? null],

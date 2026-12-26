@@ -17,7 +17,6 @@ type Steps = ReadonlyArray<Step<State>>;
 
 const step = (name: string, next: State): Step<State> => ({ name, next });
 
-/** A wait is over before so many later moments are stored. */
 const mostLater = 3;
 
 const hasWork = ({ vic, storage }: State, { edit, removal }: Instance): boolean =>
@@ -204,7 +203,10 @@ const holdSteps = (
 ): Steps => {
   const { question } = state.ann;
   const { check, edit, hold, behind, write } = instance;
-  const steps: Array<Step<State>> = write ? momentSteps(config, has, state, name, instance, write) : [];
+
+  const steps: Array<Step<State>> = write
+    ? momentSteps(config, has, state, name, instance, write)
+    : [];
 
   if (question?.to !== name || check.left === 0 || edit === "sent") {
     return steps;

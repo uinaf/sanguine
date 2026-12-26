@@ -22,6 +22,7 @@ import { settings } from "../../journal/test/sqlite-file.ts";
 import { readBuilt } from "../../../tools/built.ts";
 import { type AwayCore, type Check, type Checked, checkSnapshot, Lost } from "../src/check.ts";
 import { openThread } from "../src/thread.ts";
+import { takes } from "../../testing/src/takes.ts";
 
 const module = await WebAssembly.compile(await readBuilt("core"));
 
@@ -66,7 +67,7 @@ async function newCanvas() {
 
   const journal = openSqliteJournal(database, () => "history");
   const core = await openCore(module);
-  const { history, fence } = await journal.claim("canvas");
+  const { history, fence } = await takes(journal, "canvas");
   const owner = { canvas: "canvas", history, fence };
   const asked: Array<string> = [];
   const { signal } = new AbortController();
@@ -282,7 +283,7 @@ test("a snapshot in a format of another version gets no verdict", async () => {
 });
 
 test.each<[string, string, (canvas: Canvas) => Promise<object> | void]>([
-  ["another server owns the canvas", "other_fence", ({ journal }) => journal.claim("canvas")],
+  ["another server owns the canvas", "other_fence", ({ journal }) => takes(journal, "canvas")],
   [
     "a restore came",
     "restored",

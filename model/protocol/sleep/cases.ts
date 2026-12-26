@@ -194,7 +194,11 @@ const withoutGuards: ReadonlyArray<Case> = [
     { ...ann, ...both, margin: 1 },
     { right: { ...ann, ...both }, ...seenByAnn, isWide: true },
   ),
-  breaks("a wait that gets longer with each moment", ["a later moment does not make a wait longer"], { ...ann, margin: 1 }),
+  breaks(
+    "a wait that gets longer with each moment",
+    ["a later moment does not make a wait longer"],
+    { ...ann, margin: 1 },
+  ),
   breaks(
     "an old instance stores a moment",
     ["the storage refuses an old instance"],

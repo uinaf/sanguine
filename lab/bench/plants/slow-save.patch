@@ -1,8 +1,8 @@
 diff --git a/packages/journal/src/sqlite-statements.ts b/packages/journal/src/sqlite-statements.ts
-index d18d8495..4afd1fc7 100644
+index c3d4599a..162a0430 100644
 --- a/packages/journal/src/sqlite-statements.ts
 +++ b/packages/journal/src/sqlite-statements.ts
-@@ -307,7 +307,7 @@ export function openJournal(
+@@ -299,7 +299,7 @@ export function openJournal(
      return { tag: "claimed", ...parse(Claimed, findClaim.get(canvas)) };
    }
  
@@ -11,10 +11,10 @@ index d18d8495..4afd1fc7 100644
      asOwner(batch, (): Answer => {
        const log = logOf(batch);
  
-@@ -433,7 +433,13 @@ export function openJournal(
+@@ -423,7 +423,13 @@ export function openJournal(
+       ...{ inOneWrite, asOwner, inPlace, rangeOf },
+       isPresent: ({ canvas, history }) => canvasOf(canvas)?.history === history,
      }),
-     claim: async (canvas): Promise<Claim> =>
-       parse(Claimed, claim.get(canvas, requireName(newHistory()))),
 -    commit: async (batch) => commit(batch),
 +    commit: async (batch) => {
 +      const end = performance.now() + 10;
