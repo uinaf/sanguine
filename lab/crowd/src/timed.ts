@@ -1,0 +1,223 @@
+import type { NodeId } from "@sanguine.build/core/define";
+import { parse, string } from "valibot";
+
+import { Card, partsOfAPixel, Sign } from "./board.ts";
+import { markOf } from "./load.ts";
+import { readLog } from "./log.ts";
+import { openShippedPage, type ShippedPage } from "./page.ts";
+import { serve } from "./part.ts";
+import { openReader, type Reader } from "./reader.ts";
+import { Setting, type TimedMade } from "./told.ts";
+import { inGroups, pace, pick, until } from "./work.ts";
+
+type CardId = NodeId<"card">;
+
+const inOneEdit = 100;
+const tickMs = 10;
+const pages: Array<ShippedPage> = [];
+const heard: Array<Uint8Array> = [];
+let setting: Setting | undefined;
+let witness: Reader | undefined;
+
+const known = () => setting ?? parse(Setting, undefined);
+
+const pageOf = (at: number): ShippedPage => {
+  const page = pages[at];
+
+  if (page === undefined) {
+    throw new Error(`the timed person ${at} is not here`);
+  }
+
+  return page;
+};
+
+const doorOf = (at: number) => {
+  const { doors } = known();
+  const door = doors[at % doors.length];
+
+  if (door === undefined) {
+    throw new Error("nobody can come in");
+  }
+
+  return door;
+};
+
+async function save(edited: Promise<{ readonly status: string }>): Promise<void> {
+  const answer = await edited;
+
+  if (answer.status !== "saved") {
+    throw new Error(`the crowd cannot prepare its canvas: ${JSON.stringify(answer)}`);
+  }
+}
+
+function watchTicks() {
+  const late: Array<number> = [];
+  let last = performance.now();
+
+  const timer = setInterval(() => {
+    const now = performance.now();
+
+    late.push(Math.max(0, now - last - tickMs));
+    last = now;
+  }, tickMs);
+
+  return () => {
+    clearInterval(timer);
+    late.sort((a, b) => a - b);
+
+    return { most99: late[Math.floor(late.length * 0.99)] ?? 0, longest: late.at(-1) ?? 0 };
+  };
+}
+
+async function edit(at: number, turn: number, ids: ReadonlyArray<CardId>): Promise<TimedMade> {
+  const { canvas, wire } = pageOf(at);
+  const mark = markOf("person", at, turn);
+  const card = canvas.get(Card, pick(ids));
+
+  if (card === undefined) {
+    throw new Error("a card is gone");
+  }
+
+  const began = performance.now();
+  const start = Date.now();
+
+  wire.sent = 0;
+
+  const answer = await canvas.edit(
+    Card.move(card, { x: mark / partsOfAPixel, y: Math.floor(Math.random() * 9000) }),
+  );
+
+  const over = performance.now();
+
+  return {
+    ...{ mark, cards: 1, who: "timed", at: start, ms: over - began },
+    end: answer.status === "refused" ? answer.code : answer.status,
+    hasAgent: at < known().plan.timedWithAgent,
+    ...{ before: wire.sent - began, way: wire.heard - wire.sent, after: over - wire.heard },
+  };
+}
+
+serve({
+  begin: async (given) => {
+    setting = parse(Setting, given);
+    witness = openReader(doorOf(0), {
+      keep: (entry) => {
+        heard.push(entry);
+      },
+    });
+    pages.push(await openShippedPage(doorOf(0)));
+
+    const { canvas } = pageOf(0);
+    const { cards, cardBytes } = setting.plan;
+
+    await save(canvas.edit(Sign.create({ says: "wait" })));
+
+    for (let from = 0; from < cards; from += inOneEdit) {
+      const [first, ...others] = Array.from(
+        { length: Math.min(inOneEdit, cards - from) },
+        (_, at) =>
+          Card.create(
+            { title: `Ask the neighbours ${from + at} `.padEnd(cardBytes, "and again ") },
+            { x: -(from + at + 1), y: 0 },
+          ),
+      );
+
+      if (first !== undefined) {
+        await save(canvas.edit([first, ...others]));
+      }
+    }
+
+    return { ids: canvas.list(Card).map(({ id }) => id), sign: canvas.list(Sign)[0]?.id ?? "" };
+  },
+
+  enter: async () => {
+    const others = Array.from({ length: known().plan.timed - 1 }, (_, at) => at + 1);
+
+    pages.push(...(await inGroups(others, 1, (at) => openShippedPage(doorOf(at)))));
+    await witness?.loaded;
+  },
+
+  sign: async (given) => {
+    const { canvas } = pageOf(0);
+    const [sign] = canvas.list(Sign);
+
+    if (sign === undefined) {
+      throw new Error("the sign is gone");
+    }
+
+    await save(canvas.edit(Sign.update(sign, { says: parse(string(), given) })));
+  },
+
+  work: async () => {
+    const { plan } = known();
+
+    const ids = pageOf(0)
+      .canvas.list(Card)
+      .map(({ id }) => id);
+
+    const made = new Map<number, TimedMade>();
+    const stop = watchTicks();
+    const from = Date.now();
+
+    await Promise.all(
+      pages.map((_, at) =>
+        pace({ from, seconds: plan.seconds, everyMs: plan.personEveryMs }, async (turn) => {
+          const mark = markOf("person", at, turn);
+
+          made.set(mark, {
+            ...{ mark, cards: 1, who: "timed", at: Date.now(), ms: null, end: "open" },
+            ...{ hasAgent: at < plan.timedWithAgent, before: 0, way: 0, after: 0 },
+          });
+          made.set(mark, await edit(at, turn, ids));
+        }),
+      ),
+    );
+
+    return { made: [...made.values()], late: stop() };
+  },
+
+  head: async () => {
+    const { canvas } = pageOf(0);
+    const [sign] = canvas.list(Sign);
+
+    if (sign === undefined || witness === undefined) {
+      throw new Error("the sign is gone");
+    }
+
+    const before = witness.position();
+
+    await save(canvas.edit(Sign.update(sign, { says: "home" })));
+    await until(() => (witness?.position() ?? 0) > before);
+
+    return {
+      position: witness.position(),
+      closes: pages.reduce((sum, { wire }) => sum + wire.closes, witness.closes()),
+    };
+  },
+
+  look: async () => {
+    const kept: Array<Uint8Array> = [];
+
+    const reader = openReader(doorOf(0), {
+      keep: (entry) => {
+        kept.push(entry);
+      },
+    });
+
+    const fresh = await openShippedPage(doorOf(0));
+
+    await reader.loaded;
+    await until(() => pages.every(({ canvas }) => canvas.saveState().state === "saved"));
+    await until(() => pages.every((page) => page.picture() === fresh.picture()));
+
+    const stored = readLog(kept);
+    const live = readLog(heard).prints;
+    const changedAt = live.findIndex((print, at) => print !== stored.prints[at]) + 1;
+
+    return {
+      ...{ stored: stored.stored, picture: stored.picture, freshPicture: fresh.picture() },
+      pictures: pages.map((page) => page.picture()),
+      ...{ changedAt, heard: heard.length, kept: kept.length },
+    };
+  },
+});

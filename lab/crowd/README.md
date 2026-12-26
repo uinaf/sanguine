@@ -1,0 +1,40 @@
+# The crowd
+
+Puts the crowd of [#42](https://github.com/uinaf/sanguine/issues/42) on one canvas, and says how long people wait for "saved" and whether anything was lost: 50 people, 20 agents and 200 viewers on 10,000 cards.
+
+```sh
+node lab/crowd/main.ts node                  # the local server, with SQLite
+node lab/crowd/main.ts workerd               # a Durable Object in the server that Cloudflare publishes
+node lab/crowd/main.ts node --tiny           # a few seconds, only to see that it works
+```
+
+`--cards`, `--card-bytes`, `--seconds` and `--agents outside` change the crowd. Ten minutes is the default. Take a Linux machine with 4 processors or more, and run nothing else there.
+
+## Who is there
+
+- **50 people** make 38 edits a second together. Each edit moves one card.
+- **20 agents** make 44 edits a second together. Each edit moves 20 to 80 cards. Every agent belongs to one of the 50 people.
+- **200 viewers** read everything.
+- **5 of the people are timed.** They run the shipped client in a process of their own, on a processor of its own, because a busy process measures itself. Three of them have an agent and two do not.
+- **A witness** keeps every entry that the server sends.
+
+Most of the others only speak the messages and have no core, so one computer can carry them.
+
+## What it checks
+
+Every edit moves its cards to a place that no other edit uses. At the end, the crowd kills the server, starts it again and reads the whole log.
+
+- Each edit that a page heard as saved is in the log once, with all its cards. A refused one is not.
+- The log is the same that the witness got before the kill.
+- Every page with a core shows what the log gives, also one that comes in at the end.
+
+## How it ends
+
+| Code | It means                                                                              |
+| ---- | ------------------------------------------------------------------------------------- |
+| 0    | Nothing was lost, and 99 of 100 timed edits were saved within 250 ms                  |
+| 1    | Nothing was lost, but it was too slow                                                 |
+| 2    | It could not measure: the crowd itself was too slow, or nobody could save. No verdict |
+| 20   | An edit was lost, doubled or changed, or two pages show another canvas                |
+
+The report names what the run did not have, for example a slow link. Say it with every number that you quote.

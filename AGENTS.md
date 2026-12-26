@@ -28,6 +28,7 @@ Run the row that fits while you work, and `pnpm verify` once before you open the
 | What a person sees                    | A real browser, server and file                          | `pnpm exec vp test lab/test`, `pnpm exec vp test lab/panel`                        |
 | Reconnects, crashes, late answers     | [Generated stories](lab/sim/README.md)                   | `node lab/sim/main.ts`, `pnpm exec vp test lab/sim`                                |
 | The order of two events in the rules  | [A search of every order](model/protocol/README.md)      | `pnpm exec vp test model/protocol`                                                 |
+| How many people fit on a canvas       | [A crowd](lab/crowd/README.md) on each host              | `node lab/crowd/main.ts node`, `pnpm exec vp test lab/crowd`                       |
 | The amount of work                    | [Exact counts](lab/bench/README.md)                      | `pnpm exec vp run @sanguine.build/bench#verify`                                    |
 | The guard, or code that a break names | [Deliberate breaks](lab/guard/README.md)                 | `pnpm guard`                                                                       |
 

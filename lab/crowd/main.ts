@@ -1,0 +1,200 @@
+import { execFileSync } from "node:child_process";
+import { availableParallelism } from "node:os";
+import { parseArgs } from "node:util";
+
+import { any, array, boolean, object, parse } from "valibot";
+
+import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
+import { judge } from "./src/check.ts";
+import { askToWork } from "./src/door.ts";
+import { type Host, openNode, openWorkerd } from "./src/hosts.ts";
+import { agentName, goal, MadeLine, ownersOf, type Plan, tiny } from "./src/load.ts";
+import { startPart } from "./src/part.ts";
+import { describe } from "./src/report.ts";
+import {
+  CrowdSeen,
+  CrowdWork,
+  Filled,
+  Head,
+  type Setting,
+  TimedSeen,
+  TimedWork,
+} from "./src/told.ts";
+import { until } from "./src/work.ts";
+
+const usage = `node lab/crowd/main.ts node|workerd [options]
+
+  --cards 10000        how many cards the canvas has
+  --card-bytes 24      how long the text of each is
+  --seconds 600        how long everybody works. A shorter run says less about the slowest edits
+  --agents inside      or outside: whether the 20 agents work in the server or come in like a page
+  --tiny               3 people, 1 agent and 3 viewers for 5 seconds. It judges no time`;
+
+const Agents = array(object({ isWorking: boolean() }));
+const Nothing = any();
+
+const count = (text: string | undefined, other: number): number => {
+  const value = text === undefined ? other : Number(text);
+
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new CouldNotRun(`"${text}" is not a whole number above 0\n\n${usage}`);
+  }
+
+  return value;
+};
+
+function readCommand(): Plan {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      cards: { type: "string" },
+      "card-bytes": { type: "string" },
+      seconds: { type: "string" },
+      agents: { type: "string" },
+      tiny: { type: "boolean", default: false },
+    },
+  });
+
+  const [host] = positionals;
+  const { agents = "inside" } = values;
+  const plan = values.tiny ? tiny : goal;
+
+  if (
+    (host !== "node" && host !== "workerd") ||
+    (agents !== "inside" && agents !== "outside") ||
+    positionals.length !== 1
+  ) {
+    throw new CouldNotRun(usage);
+  }
+
+  return {
+    ...{ ...plan, host, agentsAre: agents },
+    cards: count(values.cards, plan.cards),
+    cardBytes: count(values["card-bytes"], plan.cardBytes),
+    seconds: count(values.seconds, plan.seconds),
+  };
+}
+
+const divided =
+  process.platform === "linux" && availableParallelism() >= 4
+    ? {
+        server: "0,1",
+        crowd: 2,
+        timed: 3,
+        text: "2 for the server, 1 for the crowd, 1 for the timed people",
+      }
+    : undefined;
+
+async function isAnyoneWorking({ doors }: Host): Promise<boolean> {
+  const [door] = doors;
+  const answer = await fetch(`${door?.origin}/sanguine/agents`, { headers: door?.headers ?? {} });
+
+  return parse(Agents, await answer.json()).some(({ isWorking }) => isWorking);
+}
+
+const linesOf = (said: string) =>
+  [...said.matchAll(/^MADE (\{.*\})$/gmu)].map(([, line = ""]) =>
+    parse(MadeLine, JSON.parse(line)),
+  );
+
+const say = (what: string) => {
+  console.error(`${new Date().toISOString().slice(11, 19)} ${what}`);
+};
+
+async function run(): Promise<number> {
+  const plan = readCommand();
+
+  const divide = plan.isTiny ? undefined : divided;
+
+  if (divide !== undefined) {
+    execFileSync("taskset", ["-a", "-p", "-c", divide.server, String(process.pid)]);
+  }
+
+  await using host = await (plan.host === "node" ? openNode(plan) : openWorkerd(plan));
+  await using timed = startPart("timed.ts", divide?.timed);
+  await using crowd = startPart("crowd.ts", divide?.crowd);
+
+  const setting: Setting = {
+    plan: { ...plan, agentCards: [...plan.agentCards] },
+    doors: host.doors.map(({ origin, headers }) => ({ origin, headers })),
+  };
+
+  say(`makes ${plan.cards} cards`);
+
+  const filled = await timed.ask("begin", Filled, setting);
+
+  say("everybody comes in");
+  await timed.ask("enter", Nothing);
+  await crowd.ask("enter", Nothing, { ...setting, ...filled });
+
+  if (plan.agentsAre === "inside") {
+    for (const [at, owner] of ownersOf(plan).entries()) {
+      const door = host.doors[owner];
+
+      if (door !== undefined) {
+        await askToWork(door, agentName(at));
+      }
+    }
+  }
+
+  await timed.ask("sign", Nothing, "work");
+  say(`everybody works for ${plan.seconds} seconds`);
+
+  const [timedWork, crowdWork] = await Promise.all([
+    timed.ask("work", TimedWork),
+    crowd.ask("work", CrowdWork),
+  ]);
+
+  await timed.ask("sign", Nothing, "over");
+
+  for (let isBusy = true; isBusy; isBusy = await isAnyoneWorking(host)) {
+    await until(() => true);
+  }
+
+  const head = await timed.ask("head", Head);
+
+  say("compares what everybody has");
+
+  const crowdSeen = await crowd.ask("look", CrowdSeen, head);
+  const others = [...crowdWork.made, ...linesOf(host.said())];
+
+  await crowd[Symbol.asyncDispose]();
+  say("kills the server and looks again");
+  await host.restart();
+
+  const end = await timed.ask("look", TimedSeen);
+  const seen = { plan, timed: timedWork, others, crowd: crowdSeen, end };
+  const verdict = judge(seen);
+
+  const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+    ...{ cwd: import.meta.dirname, encoding: "utf8" },
+  }).trim();
+
+  console.log(
+    describe(
+      seen,
+      {
+        ...{
+          commit,
+          host: host.title,
+          cores: divide?.text ?? "",
+          snapshots: host.snapshots(),
+        },
+        closes: crowdSeen.closes + head.closes,
+      },
+      verdict,
+    ),
+  );
+
+  if (verdict.broken.length > 0) {
+    return exit.promiseBroken;
+  }
+
+  if (verdict.unsure.length > 0) {
+    return exit.couldNotRun;
+  }
+
+  return verdict.isSlow ? exit.failed : exit.ok;
+}
+
+await runMain(run);
