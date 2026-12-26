@@ -52,15 +52,12 @@ export function newLength(
   function tell(): void {
     const now = state();
 
-    if (now === told || (now === "half" && told === "full")) {
-      return;
+    if (told === "full" && now !== "full") {
+      told = "short";
+      hear("over", entries());
     }
 
-    if (now === "short") {
-      if (told === "full") {
-        hear("over", entries());
-      }
-    } else {
+    if (now !== "short" && now !== told) {
       hear(now, entries());
     }
 
@@ -76,6 +73,7 @@ export function newLength(
     },
     checked: (position) => {
       from = Math.max(from, position);
+      log.countFrom(from);
       bytes = log.bytesAfter(from);
       tell();
     },

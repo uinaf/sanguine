@@ -6,6 +6,7 @@ import {
   LaterReason,
   ReconnectReason,
   RefusalReason,
+  type Rights,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
@@ -135,10 +136,14 @@ const holds =
 type OnEdit = (editNumber: number, line: Line) => void;
 
 const serves =
-  (log: ReadonlyArray<Uint8Array>, onEdit: OnEdit = () => {}): Script =>
+  (log: ReadonlyArray<Uint8Array>, onEdit: OnEdit = () => {}, rights?: Rights): Script =>
   (message, line) => {
     if (message.case === "hello") {
       line.tell(welcome(log.length, message.value.clientId));
+
+      if (rights !== undefined) {
+        line.tell({ case: "rights", value: rights });
+      }
 
       if (log.length > 0 && message.value.position === 0) {
         line.tell({ case: "entries", value: { after: 0, entries: [...log] } });
@@ -176,13 +181,7 @@ const thenLoses = (next: Script, log: ReadonlyArray<Uint8Array> = cards): Script
   };
 };
 
-const onlyShows: Script = (message, line) => {
-  serves(cards)(message, line, 1);
-
-  if (message.case === "hello") {
-    line.tell({ case: "rights", value: { ...noRights, canView: true } });
-  }
-};
+const onlyShows = serves(cards, undefined, { ...noRights, canView: true });
 
 const slow: Script = (message, line) => {
   if (message.case === "hello") {

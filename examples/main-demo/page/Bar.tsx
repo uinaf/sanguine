@@ -1,5 +1,5 @@
 import { useAgents, useCanvas, useLeftOut, useNodes, useSaveState } from "@sanguine.build/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Plan, Task } from "../plan.ts";
 import { firstTasks } from "./firstTasks.ts";
@@ -43,13 +43,20 @@ export function Bar() {
   const agents = useAgents();
   const heading = useRef<HTMLHeadingElement>(null);
   const [answer, setAnswer] = useState<string | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
 
   const words = [
     ...(state === "saved" && why !== null ? [] : [states[state]]),
     ...(why === null || (isOlder && why === "read_only") ? [] : [reasons[why]]),
     ...(isOlder && why !== "loading" ? [older] : []),
     ...(isOlder && why === "read_only" ? ["New changes wait"] : []),
-  ];
+  ].join(". ");
+
+  useEffect(() => {
+    if (status.current !== null) {
+      status.current.textContent = words;
+    }
+  }, [words]);
 
   return (
     <header>
@@ -57,7 +64,7 @@ export function Bar() {
         <h1 ref={heading} tabIndex={-1}>
           Street party
         </h1>
-        <p role="status">{words.join(". ")}</p>
+        <p ref={status} role="status" />
         <div aria-live="polite">
           {agents
             .filter(({ isWorking }) => isWorking)

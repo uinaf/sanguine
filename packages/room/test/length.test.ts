@@ -11,8 +11,9 @@ import {
   startRun,
   undoRun,
 } from "../../core/test/words.ts";
-import { rate, snapshots } from "../src/budget.ts";
-import { longestOf } from "../src/length.ts";
+import { rate, snapshots, unusedMs } from "../src/budget.ts";
+import { longestOf, newLength } from "../src/length.ts";
+import { newLog } from "../src/log.ts";
 import type { Host } from "../src/rooms.ts";
 import { eventually, hears, joined, passesMs, settle, type Tab, type World } from "./harness.ts";
 import { type Changed, messagesIn, openWith, snapshotsIn } from "./with-snapshots.ts";
@@ -163,6 +164,54 @@ test("an edit that is saved already hears it at the limit, and without snapshots
   await passesMs(here, 3 * rate.tellMs);
   expect(ann.heard.filter((line) => line === "later 7")).toHaveLength(4);
   expect(messagesIn(here).at(-1)).toContain("This server takes no snapshots of it");
+});
+
+test.each([
+  ["above half of it", 4, "so its new ones wait", "At 6 changes"],
+  ["at it", 6, "At 6 changes", "so new ones wait for another snapshot"],
+])("a canvas that opens %s says so at once, without an edit", async (_, entries, not, says) => {
+  const { here, ann } = await atLimit(
+    { ...neverChecked, host: { longestLog: { entries: 6 } } },
+    entries,
+  );
+
+  ann.leaves();
+  await settle();
+  await passesMs(here, unusedMs + 1000);
+  here.problems.length = 0;
+  await joined(here, "B");
+  await settle();
+
+  const lines = messagesIn(here).filter((line) => line.includes("since its newest"));
+
+  expect(lines).toEqual([expect.stringContaining(says)]);
+  expect(lines[0]).not.toContain(not);
+});
+
+test("a snapshot that leaves more than half says that saving goes on, and warns of the half", () => {
+  const log = newLog(0, new Map(), 0);
+  const heard: Array<string> = [];
+
+  const length = newLength({ entries: 10, bytes: 1e6 }, log, (state, entries) => {
+    heard.push(`${state} at ${entries}`);
+  });
+
+  const add = (count: number) => {
+    const more = Array.from({ length: count }, () => new Uint8Array(10));
+
+    log.push(more);
+    length.grow(more);
+  };
+
+  add(10);
+  length.checked(4);
+  expect([length.isFull(), heard]).toEqual([false, ["full at 10", "over at 6", "half at 6"]]);
+  add(4);
+  length.checked(14);
+  add(5);
+  expect(heard.slice(3)).toEqual(["full at 10", "over at 0", "half at 5"]);
+  length.checked(19);
+  expect(log.bytesAfter(12), "the counts before the snapshot are gone").toBe(190);
 });
 
 test("a host can only make the limit lower", () => {

@@ -25,6 +25,8 @@ export type Log = {
    * has, this can be more by a quarter of what it keeps.
    */
   readonly bytesAfter: (position: number) => number;
+  /** Nobody asks for the bytes after an older position any more. A sum from there would be too large. */
+  readonly countFrom: (position: number) => void;
   readonly push: (entries: ReadonlyArray<Uint8Array>) => void;
   /** For an edit that this room stored just now. For an older one, `look` asks the journal first. */
   readonly has: (position: number, edit: Named) => boolean;
@@ -61,7 +63,7 @@ export function newLog(
   keptBytes = usualMemory.keptLogBytes,
 ): Log {
   const entries: Array<Uint8Array> = [];
-  const dropped = [{ base: openedAt, bytes: 0 }];
+  let dropped = [{ base: openedAt, bytes: 0 }];
   let base = openedAt;
   let kept = 0;
 
@@ -105,6 +107,14 @@ export function newLog(
       const before = dropped.findLast((each) => each.base <= position)?.bytes ?? 0;
 
       return (dropped.at(-1)?.bytes ?? 0) - before + sum(entries);
+    },
+    countFrom: (position) => {
+      dropped = dropped.slice(
+        Math.max(
+          0,
+          dropped.findLastIndex((each) => each.base <= position),
+        ),
+      );
     },
     push: (more) => {
       if (more.length > 0) {

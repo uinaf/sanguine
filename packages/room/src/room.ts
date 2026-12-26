@@ -34,15 +34,16 @@ import {
   eachBytes,
   heldPeople,
   leastMessageBytes,
+  limits,
+  logPageBytes,
   openEdits,
   type LongestLog,
-  type Memory,
   openNumbers,
   quiet as quietTimes,
   rate,
   silenceMs,
+  type Memory,
   type Windows,
-  logPageBytes,
 } from "./budget.ts";
 import { type Clock, later, withOwnSignals } from "./clock.ts";
 import type { Claims, Kept } from "./claims.ts";
@@ -455,6 +456,8 @@ function runRoom(start: Start): Room {
 
   let state: RoomState = "serving";
   let isDeciding = false;
+  let mostEdits = limits.proposals;
+  let needsTurn = false;
   let hasNews = false;
   let deciding: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
@@ -1204,6 +1207,9 @@ function runRoom(start: Start): Room {
 
   function keepOnly(group: Array<Submission>, count: number): void {
     const others = group.splice(count);
+    const most = others.length > 0 ? 0 : mostEdits;
+
+    mostEdits = Math.min(Math.max(most, count * limits.growth), limits.proposals);
 
     if (others.length > 0) {
       putBack(others);
@@ -1448,12 +1454,22 @@ function runRoom(start: Start): Room {
       positions: ReadonlyArray<number>;
     }> = [];
 
+    const startedAt = clock.now();
+    const isOver = () => Math.abs(clock.now() - startedAt) >= limits.roundMs;
     let isConfirmed = false;
+    let hasGroup = false;
 
-    while (!isConfirmed && stopping === undefined) {
+    while (!isConfirmed && stopping === undefined && !(hasGroup && isOver())) {
+      if (needsTurn && waiting.length > 0) {
+        await host.nextTurn();
+        needsTurn = false;
+
+        continue;
+      }
+
       endOldPasses();
 
-      const taken = takeGroup(waiting, isReady, ({ from, proposal }) =>
+      const taken = takeGroup(waiting, isReady, mostEdits, ({ from, proposal }) =>
         stops(from.peer, proposal.edit),
       );
 
@@ -1462,6 +1478,7 @@ function runRoom(start: Start): Room {
       }
 
       hasDecided = true;
+      hasGroup = true;
 
       for (const each of taken) {
         if (waitingByName.get(each.name) === each) {
@@ -1484,7 +1501,7 @@ function runRoom(start: Start): Room {
       const { released, isOwner, positions } = await decide(group);
 
       holds.closed();
-
+      needsTurn = true;
       isConfirmed = isOwner;
 
       if (released !== undefined && decided.length === 0 && released.answers.every(needsNoClaim)) {
@@ -1553,6 +1570,7 @@ function runRoom(start: Start): Room {
 
   async function decideAll(): Promise<void> {
     gaps.begin();
+    needsTurn = false;
 
     try {
       while (hasNews && stopping === undefined) {
@@ -2040,6 +2058,10 @@ function runRoom(start: Start): Room {
         });
 
   noteUse();
+
+  if (opened.unreadUpTo === undefined) {
+    length.tell();
+  }
 
   return {
     state: () => state,

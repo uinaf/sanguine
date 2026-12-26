@@ -16,6 +16,7 @@ const itemsOf = (edit: Edit): number =>
 export function takeGroup<T extends Waiting>(
   waiting: Array<T>,
   isReady: (next: T) => boolean = () => true,
+  most: number = limits.proposals,
   passesOwn: (next: T) => boolean = () => false,
 ): Array<T> {
   const group: Array<T> = [];
@@ -39,10 +40,7 @@ export function takeGroup<T extends Waiting>(
     bytes += next.bytes + proposalBytes;
 
     const isFull =
-      group.length === limits.proposals ||
-      items > limits.items ||
-      bytes > limits.bytes ||
-      ids.has(id);
+      group.length === most || items > limits.items || bytes > limits.bytes || ids.has(id);
 
     if (group.length > 0 && isFull) {
       break;
