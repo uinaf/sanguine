@@ -87,10 +87,10 @@ export function checkNames(journal: ClaimingJournal): ClaimingJournal {
 
       return owners.length === 0 ? [] : journal.extend(owners);
     },
-    giveBack: async (owner) => {
+    giveBack: async (owner, isFree) => {
       requirePlace(owner);
 
-      return journal.giveBack(owner);
+      return journal.giveBack(owner, isFree);
     },
   };
 }

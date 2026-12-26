@@ -152,7 +152,7 @@ export function openObjectJournal(
   const gated: ClaimingJournal & Snapshots = {
     claim: (...asked) => write(journal.claim(...asked)),
     extend: (owners) => write(journal.extend(owners)),
-    giveBack: (owner) => write(journal.giveBack(owner)),
+    giveBack: (owner, isFree) => write(journal.giveBack(owner, isFree)),
     renew: async (owner) => {
       try {
         await proveCurrent();

@@ -385,7 +385,7 @@ test("a room knows an entry that the old owner stored just before it lost its cl
       ...{ ...old, log: "", expectedHead: 0, batchId: "old" },
       entries: [bytesOf(entry("S1/s", "ann", [created("card", { x: 0 })]))],
     });
-    await here.journal.giveBack(old);
+    await here.journal.giveBack(old, true);
   });
 
   const ann = await joined(here, "A");

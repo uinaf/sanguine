@@ -124,6 +124,7 @@ const others: Cases<string> = allOften([
   ...["undo has to wait: saving first", "undo has to wait: no connection"],
   "refused again on one connection",
   "refused before an edit that waited for a look",
+  "refused before an edit that waited for holds",
   "stored after an undo, because an older server had refused it",
   "a dismissed note is still on the device",
   ...["message of a silent server", "page left with a silent server"],
