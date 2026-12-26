@@ -25,7 +25,7 @@ test("a break that is there to be missed changes nothing on the page", () => {
     ...first,
     name: "to-be-missed",
     rules: ["O4"],
-    expect: "missed" as const,
+    expect: "survived" as const,
   };
 
   expect(writePage(missed ? [missed, ...breaks] : [], rules)).toBe(page);
