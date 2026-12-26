@@ -10,6 +10,7 @@ import { looseTuple, parse } from "valibot";
 import { Inside, type Order } from "./orders.ts";
 import { reservePort } from "./port.ts";
 import type { SyncCounter } from "./syncs.ts";
+import type { How } from "./world.ts";
 
 const startLimitMs = 30_000;
 const holdLimitMs = 30_000;
@@ -52,6 +53,7 @@ export async function newServer(
   folder: string,
   syncs: SyncCounter,
   takesSnapshots: boolean,
+  how: How,
 ): Promise<Server> {
   const { port } = await reservePort();
   const last = join(folder, "last.json");
@@ -134,6 +136,7 @@ export async function newServer(
             SANGUINE_POSTGRES: undefined,
             ...syncs.env,
             BENCH_LAST: last,
+            BENCH_HOW: how,
             BENCH_START: String(starts),
             SANGUINE_CHECKOUT: "bench",
             SANGUINE_PORT: String(port),

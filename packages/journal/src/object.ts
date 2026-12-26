@@ -118,8 +118,7 @@ export function openObjectJournal(
   const { isCurrent, write, step, question } = gatesOf(storage);
 
   const gated: ClaimingJournal & Snapshots = {
-    claim: (canvas) => write(journal.claim(canvas)),
-    claimFor: (...asked) => write(journal.claimFor(...asked)),
+    claim: (...asked) => write(journal.claim(...asked)),
     extend: (owners) => write(journal.extend(owners)),
     giveBack: (owner) => write(journal.giveBack(owner)),
     renew: async (owner) => {
