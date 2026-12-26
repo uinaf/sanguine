@@ -20,7 +20,7 @@ import { damages } from "./snapshots.ts";
 
 type Fault = Exclude<
   Step["do"],
-  "damage" | "unreadable" | "edit" | "run" | "old copy" | "decide" | "still"
+  "damage" | "unreadable" | "edit" | "run" | "old copy" | "decide" | "still" | "outage"
 >;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
@@ -191,6 +191,19 @@ function newQuestionFaults(seed: number, lengthMs: number, servers: number): Arr
       how: others[upTo(questionTroubles.length, "question how") - 1] ?? first,
     },
   ];
+}
+
+function newOutage(seed: number, lengthMs: number, servers: number): Array<Step> {
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `outage ${name}`) * most);
+
+  return luckOf(seed, "outage") < 0.1
+    ? [
+        {
+          ...{ do: "outage", at: upTo(lengthMs, "at"), server: 1 + upTo(servers, "server") },
+          lasts: 1000 + upTo(45_000, "lasts"),
+        },
+      ]
+    : [];
 }
 
 function newSnapshotFaults(
@@ -563,6 +576,7 @@ export function newStory(seed: number, servers: number): Story {
       ...edits.map(spoil),
       ...decided,
       ...newQuestionFaults(seed, lengthMs, servers),
+      ...newOutage(seed, lengthMs, servers),
       ...newSnapshotFaults(seed, lengthMs, servers, homes !== undefined),
       ...claimFaults,
       ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
