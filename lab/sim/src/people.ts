@@ -455,11 +455,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           said.state === "saved" &&
           (edit.isRestored || before.state === "unknown" || isDone(edit, said))
         ) &&
-        !(
-          before.state === "saved" &&
-          before.position === undefined &&
-          (edit.isRestored || page.goalIn !== page.history)
-        ) &&
+        !(before.state === "saved" && (edit.isRestored || page.goalIn !== page.history)) &&
         (isEnd(before) || stepOf(said) < stepOf(before))
       ) {
         fail(
@@ -748,6 +744,16 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       return;
     }
 
+    if (history === "") {
+      page.position = 0;
+      page.shown.clear();
+      page.saved.clear();
+      devices.of(tab).readUpTo = 0;
+      page.history = "";
+
+      return;
+    }
+
     if (page.history !== "") {
       saw("a page follows a restore");
       page.position = 0;
@@ -809,6 +815,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       page.shown.clear();
       page.saved.clear();
       page.told.clear();
+      page.settled.clear();
       devices.of(tab).behind.clear();
     },
     finds: (tab, name, records) => {
