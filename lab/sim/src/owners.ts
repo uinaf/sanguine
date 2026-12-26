@@ -1129,6 +1129,12 @@ export function watchOwners(
           known.last = owner.arrived;
           known.waitsSince ??= owner.arrived;
         } else if (owner !== undefined) {
+          for (const [other, { edit }] of owner.arrivals) {
+            if (edit?.tab === tab && other.startsWith(`${hex(digest)} `)) {
+              owner.arrivals.delete(other);
+            }
+          }
+
           owner.arrivals.set(arrivalKey, {
             ...{ edit: people.editAt(tab, clientId, number), name: nameOfEdit(name) },
             ...{ first: owner.arrived, last: owner.arrived, waitsSince: owner.arrived },
