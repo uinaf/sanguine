@@ -150,14 +150,14 @@ test("an agent's edit that waits again keeps nobody from a hold", async () => {
   const ann = await joined(here, "A");
   const bot = await joined(here, "B", { author: "bot for ann" });
 
-  ann.edit(edit("A1/x", "ann", [create("card"), create("other")]));
+  ann.edit(edit("A1/x", "ann", [create("card"), create("other"), create("third")]));
   await hears(ann, "A1 saved");
   bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
   await hears(bot, "B1 saved");
 
   const first = holdsBack(here);
 
-  ann.edit(edit("A2/x", "ann", [set("other", "x", 1)]));
+  ann.edit(edit("A2/x", "ann", [set("third", "x", 1)]));
   await becomes(() => here.batches.length, 3);
   bot.edit(edit("B2/x", "bot 2/ann", [set("other", "x", 2)]));
   bot.edit(edit("B3/x", "bot 2/ann", [set("card", "x", 3)]));
