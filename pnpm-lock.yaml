@@ -504,6 +504,9 @@ importers:
 
   lab/sim:
     dependencies:
+      '@sanguine.build/checker':
+        specifier: workspace:*
+        version: link:../../packages/checker
       '@sanguine.build/client':
         specifier: workspace:*
         version: link:../../packages/client

@@ -109,8 +109,23 @@ const answer = (editNumber: number, outcome: AnswerOutcome): ServerMessageKind =
   value: { clientId: "page", editNumber, outcome },
 });
 
+const noRights = {
+  ...{ canView: false, canComment: false, canSuggest: false, canEdit: false },
+  ...{ canApprove: false, canExport: false, canAdmin: false },
+};
+
 const refuse = (editNumber: number, reason: RefusalReason): ServerMessageKind =>
   answer(editNumber, { case: "refused", value: { reason } });
+
+const holds =
+  (script: Script): Script =>
+  (message, line, connection) => {
+    if (message.case === "hold" && !message.value.over) {
+      line.tell({ case: "holdGranted", value: { grab: message.value.grab, lifeMs: 4000 } });
+    }
+
+    script(message, line, connection);
+  };
 
 type OnEdit = (editNumber: number, line: Line) => void;
 
@@ -156,6 +171,14 @@ const thenLoses = (next: Script, log: ReadonlyArray<Uint8Array> = cards): Script
   };
 };
 
+const onlyShows: Script = (message, line) => {
+  serves(cards)(message, line, 1);
+
+  if (message.case === "hello") {
+    line.tell({ case: "rights", value: { ...noRights, canView: true } });
+  }
+};
+
 const slow: Script = (message, line) => {
   if (message.case === "hello") {
     line.tell(welcome(cards.length + 1));
@@ -172,9 +195,11 @@ const savesLater = (reason: LaterReason): Server => ({
 
 export const servers = {
   never: { door: () => false, script: () => {} },
+  onlyShows: { script: onlyShows },
   slow: { script: slow },
   empty: { script: serves([]) },
   cards: { script: serves(cards) },
+  holds: { script: holds(serves(cards)) },
   stranger: { script: serves([...cards, stranger]) },
   full: { script: turnsAway(ReconnectReason.full) },
   newer: { script: turnsAway(ReconnectReason.pageTooOld) },
