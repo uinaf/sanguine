@@ -209,6 +209,14 @@ const whys: Record<Why, Row> = {
     says: ["Saving. This canvas can only be read right now. Your changes wait"],
     proof: room("read-only.test.ts", "a page that has more than the server can read stays"),
   },
+  storage_full: {
+    server: servers.noSpace,
+    setup: { change: "move", changesOnce: null },
+    says: [
+      "Saving. The server has no space left. Your changes are kept on this device and are saved when there is space",
+    ],
+    proof: demo("full.disk.test.ts", "a page says that the server has no space, stays connected"),
+  },
   device_full: {
     server: servers.cards,
     setup: { device: "full", change: "move", changesOnce: null },

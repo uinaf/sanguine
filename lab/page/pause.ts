@@ -3,9 +3,11 @@ import type { PagePicture } from "@sanguine.build/client/page";
 type Paused = Pick<PagePicture, "isPaused" | "isClosedTabPaused" | "whyLate">;
 
 const late = {
-  too_fast: "You write faster than this canvas can save",
-  server_quiet: "This canvas cannot save right now",
-  read_only: "This canvas can only be read right now",
+  too_fast: "You write faster than this canvas can save. Your changes wait",
+  server_quiet: "This canvas cannot save right now. Your changes wait",
+  read_only: "This canvas can only be read right now. Your changes wait",
+  storage_full:
+    "The server has no space left. Your changes are kept on this device and are saved when there is space",
 };
 
 export function pauseIn({ isPaused, isClosedTabPaused, whyLate }: Paused): string {
@@ -19,5 +21,5 @@ export function pauseIn({ isPaused, isClosedTabPaused, whyLate }: Paused): strin
     return ". The changes of a closed tab wait for a minute";
   }
 
-  return whyLate === null ? "" : `. ${late[whyLate]}. Your changes wait`;
+  return whyLate === null ? "" : `. ${late[whyLate]}`;
 }

@@ -54,6 +54,7 @@ export async function store(
   stopped: AbortSignal,
   onState: (state: BatchState) => void,
   beforeRetry: () => void,
+  onSpace: (isFull: boolean) => void = () => {},
 ): Promise<Outcome> {
   let isUnsure = false;
 
@@ -63,6 +64,8 @@ export async function store(
     const answer = (await answerTo(() => journal.commit(batch), clock, stopped)) ?? {
       tag: "unknown",
     };
+
+    onSpace("reason" in answer && answer.reason === "full");
 
     switch (answer.tag) {
       case "stored":
