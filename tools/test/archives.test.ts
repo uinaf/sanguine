@@ -70,6 +70,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   server.closeAllConnections();
   server.close();
@@ -176,6 +177,18 @@ test("a new archive takes the place of the old one, which somebody may still rea
 
   await reader.close();
   expect([read, await readFile(await keptFile(), "utf8")]).toEqual(["the first", "the second"]);
+});
+
+test("a kept archive stays when tar is missing, and setup says that", async () => {
+  const said = listen();
+
+  await installIn("first");
+  vi.stubEnv("PATH", root);
+  await expect(installIn("second")).rejects.toThrow("spawn tar ENOENT");
+  vi.unstubAllEnvs();
+  expect(await readFile(await keptFile())).toEqual(archive);
+  expect(said).not.toHaveBeenCalled();
+  expect(calls).toBe(1);
 });
 
 test("something else than a file is never read, and an archive takes its place", async () => {

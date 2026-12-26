@@ -7,6 +7,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  stat,
   symlink,
   utimes,
   writeFile,
@@ -61,7 +62,8 @@ function start(script: string, env: Record<string, string> = {}, ...args: Array<
     env: {
       ...process.env,
       SANGUINE_BROWSER: "chromium",
-      XDG_CACHE_HOME: join(root, "cache-of-the-user"),
+      HOME: join(root, "home"),
+      XDG_CACHE_HOME: join(root, "cache"),
       ...env,
     },
   });
@@ -161,13 +163,18 @@ test("what builds the core installs no browser and none of the tools for tests",
   const old = `${toolFolder(root, tools.blood)}-old`;
 
   await mkdir(old);
-  const unused = join(root, "cache-of-the-user/sanguine/unused.tar.gz");
+  const unused = join(root, "cache/sanguine/unused.tar.gz");
+  const ofAnother = join(root, "home/.cache/sanguine/unused.tar.gz");
 
-  await mkdir(dirname(unused), { recursive: true });
-  await writeFile(unused, "");
-  await utimes(unused, 0, 0);
+  for (const file of [unused, ofAnother]) {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, "");
+    await utimes(file, 0, 0);
+  }
+
   expect(start("setup.ts", {}, "--build")).toEqual({ code: 0, output: "" });
   await expect(access(unused), "setup removes what nobody used").rejects.toThrow("ENOENT");
+  expect((await stat(ofAnother)).mtimeMs, "and touches no other folder").toBe(0);
   await expect(access(old), "the old Blood").rejects.toThrow("ENOENT");
   expect(await installs()).toBe("");
   expect(start("setup.ts", {}, "--bild")).toMatchObject({

@@ -4,7 +4,9 @@ import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { Writable } from "node:stream";
 import { promisify } from "node:util";
+import { createGunzip } from "node:zlib";
 
 import { keptArchive } from "./archives.ts";
 import { bloodSource, hasSource, sourceFolder } from "./blood-source.ts";
@@ -83,6 +85,28 @@ async function digestOf(file: string): Promise<string> {
   return hash.digest("hex");
 }
 
+class WrongArchive extends Error {
+  static is(error: Error): error is WrongArchive {
+    return error.constructor === WrongArchive;
+  }
+}
+
+async function requireWhole(file: string, url: string): Promise<void> {
+  const nowhere = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const gunzip = createGunzip();
+  let isDamaged = false;
+
+  gunzip.once("error", () => {
+    isDamaged = true;
+  });
+
+  try {
+    await pipeline(createReadStream(file), gunzip, nowhere);
+  } catch (cause) {
+    throw isDamaged ? new WrongArchive(`${url} is damaged or not complete`, { cause }) : cause;
+  }
+}
+
 type Download = {
   name: string;
   key: string;
@@ -91,7 +115,7 @@ type Download = {
   strip: number;
   members: Array<string>;
   isComplete: () => boolean;
-  checkArchive: (digest: string) => void;
+  checkArchive: (digest: string, file: string) => Promise<void>;
   checkFiles: (folder: string) => Promise<void>;
 };
 
@@ -112,7 +136,7 @@ async function installDownload(wanted: Download, archives: string | undefined): 
     const kept = keptArchive(archives, key);
 
     const unpack = async (digest: string): Promise<void> => {
-      checkArchive(digest);
+      await checkArchive(digest, file);
       await rm(unpacked, { recursive: true, force: true });
       await mkdir(unpacked);
       await run("tar", ["-xzf", file, "-C", unpacked, `--strip-components=${strip}`, ...members]);
@@ -129,9 +153,13 @@ async function installDownload(wanted: Download, archives: string | undefined): 
 
         return true;
       } catch (error) {
-        const [why = ""] = (Error.isError(error) ? error.message : String(error)).split("\n");
+        if (!Error.isError(error) || !WrongArchive.is(error)) {
+          throw error;
+        }
 
-        console.error(`The kept archive of ${name} is removed and downloaded again: ${why}`);
+        console.error(
+          `The kept archive of ${name} is removed and downloaded again: ${error.message}`,
+        );
         await kept.remove();
 
         return false;
@@ -174,9 +202,9 @@ export async function install(
     key: `${tool.name}-${tool.version}-${sha256}`,
     ...{ strip: tool.strip, members: tool.members(platform) },
     isComplete: () => tool.programs.every(({ path }) => existsSync(join(target, path))),
-    checkArchive: (digest) => {
+    checkArchive: async (digest) => {
       if (digest !== sha256) {
-        throw new Error(`${url} has the wrong SHA-256. Expected ${sha256}, got ${digest}`);
+        throw new WrongArchive(`${url} has the wrong SHA-256. Expected ${sha256}, got ${digest}`);
       }
     },
     checkFiles: async () => {},
@@ -198,13 +226,13 @@ export async function installSource(
     key: `blood-source-${commit}`,
     ...{ strip: 1, members: Object.keys(folders).map((folder) => `blood-${commit}/${folder}`) },
     isComplete: () => hasSource(root, source),
-    checkArchive: () => {},
+    checkArchive: (_digest, file) => requireWhole(file, url),
     checkFiles: async (unpacked) => {
       for (const [folder, expected] of Object.entries(folders)) {
         const id = await treeId(join(unpacked, folder));
 
         if (id !== expected) {
-          throw new Error(
+          throw new WrongArchive(
             `${url} has other files in ${folder} than commit ${commit}. Expected the tree ${expected}, got ${id}`,
           );
         }

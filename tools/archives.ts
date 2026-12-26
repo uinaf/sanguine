@@ -32,6 +32,12 @@ const isDone = (work: Promise<unknown>): Promise<boolean> =>
     () => false,
   );
 
+const isFile = (path: string): Promise<boolean> =>
+  lstat(path).then(
+    (found) => found.isFile(),
+    () => false,
+  );
+
 /** One archive in the folder. Every problem with the folder only means a download. */
 export type Kept = {
   /** Makes a copy that no other process knows. The caller checks and unpacks only this copy. */
@@ -49,20 +55,16 @@ export function keptArchive(folder: string | undefined, name: string): Kept {
 
   return {
     copyTo: async (file) => {
-      const now = new Date();
+      const isCopied =
+        (await isFile(path)) && (await isDone(copyFile(path, file, constants.COPYFILE_FICLONE)));
 
-      const isFile = await lstat(path).then(
-        (found) => found.isFile(),
-        () => false,
-      );
+      if (isCopied) {
+        const now = new Date();
 
-      if (!isFile) {
-        return false;
+        await isDone(utimes(path, now, now));
       }
 
-      await isDone(utimes(path, now, now));
-
-      return isDone(copyFile(path, file, constants.COPYFILE_FICLONE));
+      return isCopied;
     },
     keep: async (file) => {
       const fresh = join(folder, `${temporary}${randomUUID()}`);

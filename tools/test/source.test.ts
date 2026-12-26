@@ -47,6 +47,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   server.closeAllConnections();
   server.close();
@@ -191,7 +192,7 @@ test("a kept source whose files are wrong is downloaded once, and wrong again is
   expect(calls).toBe(2);
   expect(await readFile(join(archives, name))).toEqual(right);
 
-  await writeFile(join(archives, name), "half of it");
+  await writeFile(join(archives, name), right.subarray(0, right.length / 2));
   answer = (response) => {
     response.end(wrong);
   };
@@ -206,6 +207,28 @@ test("a kept source whose files are wrong is downloaded once, and wrong again is
     "The kept archive of the source of blood 1 is removed and downloaded again",
   ]);
   expect(said.mock.calls.some(([line]) => String(line).includes("\n"))).toBe(false);
+});
+
+test("a kept source stays when tar is missing, and setup says that", async () => {
+  const said = listen();
+  const source = await commitFiles();
+
+  answer = (response) => {
+    response.end(gzipSync(archiveOf(source.commit)));
+  };
+
+  await installSource(join(root, "first"), archives, source);
+
+  const kept = await readdir(archives);
+
+  vi.stubEnv("PATH", root);
+  expect(await endOf(installSource(join(root, "second"), archives, source))).toBe(
+    "Error: spawn tar ENOENT",
+  );
+  vi.unstubAllEnvs();
+  expect(await readdir(archives)).toEqual(kept);
+  expect(said).not.toHaveBeenCalled();
+  expect(calls).toBe(1);
 });
 
 test("two installs at once leave the folder of the first one alone", async () => {
