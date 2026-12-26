@@ -1,4 +1,4 @@
-import { type Owned, planOf } from "./edits.ts";
+import { graceMs, type Owned, planOf } from "./edits.ts";
 import type { Made, Plan, Who } from "./load.ts";
 import { type Waited, waitsOf } from "./waits.ts";
 import type { Samples, Settled, TimedSeen, TimedWork } from "./told.ts";
@@ -188,7 +188,9 @@ export function authorsOf(seen: Seen): ReadonlyArray<Author> {
 
     return {
       ...{ name, waits, planned: waits.length, made: made.length, saved: during.length },
-      savedLate: during.filter((each) => answeredAt(each) > till - lastPartMs(plan)).length,
+      savedLate: saved.filter(
+        (each) => answeredAt(each) > till - lastPartMs(plan) && answeredAt(each) <= till + graceMs,
+      ).length,
       savedAfter: saved.length - during.length,
       open: made.filter(isOpen).length,
     };
@@ -202,9 +204,13 @@ function askTheActors(seen: Seen): Array<string> {
   const planned = planOf(seen.plan);
   const made = allOf(seen);
 
+  const tailFrom = seen.plan.seconds * 1000 - lastPartMs(seen.plan);
+
   return [
     ...say(
-      authorsOf(seen).flatMap(({ name, savedLate }) => (savedLate === 0 ? [name] : [])),
+      authorsOf(seen).flatMap(({ name, savedLate, waits }) =>
+        savedLate === 0 && waits.some(({ planned }) => planned.at >= tailFrom) ? [name] : [],
+      ),
       "of them saved nothing in the last part of the work",
     ),
     ...say(

@@ -265,6 +265,12 @@ const hundred = (bad: number, change: (each: TimedMade) => ReadonlyArray<TimedMa
 
 const slow = (each: TimedMade) => [{ ...each, ms: 251 }];
 
+test("a short run where everybody saved what was planned is not inconclusive", () => {
+  const brief = perfect({ ...goal, seconds: 2, perSecond: { people: 38, agents: 44 } });
+
+  expect(judge(brief)).toEqual({ broken: [], unsure: [], slow: [] });
+});
+
 test("the runs about the limit have 100 timed edits", () => {
   expect(short.timed.made).toHaveLength(100);
 });

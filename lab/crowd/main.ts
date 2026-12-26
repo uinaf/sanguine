@@ -69,6 +69,8 @@ function readCommand(): Plan {
   const { agents = "inside" } = values;
   const plan = values.tiny ? tiny : goal;
   const fault = faults.find((each) => each === values.fault);
+  const cards = count(values.cards, plan.cards);
+  const agentFaults = ["idle", "silent", "small"];
 
   if (
     (host !== "node" && host !== "workerd") ||
@@ -80,9 +82,21 @@ function readCommand(): Plan {
     throw new CouldNotRun(usage);
   }
 
+  if (fault !== undefined && agentFaults.includes(fault) && agents === "outside") {
+    throw new CouldNotRun(
+      `the planted mistake "${fault}" works only with agents inside the server, not with --agents outside\n\n${usage}`,
+    );
+  }
+
+  if (cards < plan.agentCards[1]) {
+    throw new CouldNotRun(
+      `--cards must be at least ${plan.agentCards[1]}, the most cards that one agent edit moves\n\n${usage}`,
+    );
+  }
+
   return {
     ...{ ...plan, host, agentsAre: agents, fault },
-    cards: count(values.cards, plan.cards),
+    cards,
     cardBytes: count(values["card-bytes"], plan.cardBytes),
     seconds: count(values.seconds, plan.seconds),
     seed: count(values.seed, plan.seed),

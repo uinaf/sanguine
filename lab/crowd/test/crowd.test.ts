@@ -19,6 +19,16 @@ test.for(["node", "workerd"])("a tiny crowd on %s loses nothing", (host) => {
   expect(run(host)).toEqual({ status: exit.ok, said: expect.stringContaining("GOOD: ") });
 });
 
+test.for<[string, ReadonlyArray<string>, string]>([
+  ["an idle agent outside the server", ["--agents", "outside", "--fault", "idle"], "outside"],
+  ["cards fewer than an agent edit", ["--cards", "5"], "at least 6"],
+])("a plan that cannot do what it says is refused: %s", ([, more, said]) => {
+  const { status, said: told } = run("node", ...more);
+
+  expect(status).toBe(exit.couldNotRun);
+  expect(told).toContain(said);
+});
+
 test.for<[string, number, string]>([
   ["drop", exit.promiseBroken, "BROKEN: 1 edits are lost"],
   ["refuse", exit.couldNotRun, "COULD NOT MEASURE: 1 edits of people were refused"],
