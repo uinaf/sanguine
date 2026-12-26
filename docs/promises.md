@@ -54,6 +54,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### Every edit ends as saved or refused, or as unknown after a restore, and that is true
 
+- Checked by: [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts)
+  - Caught this mistake: [A canvas leaves the memory before the edit of a person who left is stored](../lab/guard/breaks/a-canvas-ends-with-an-open-edit.patch)
 - Checked by: [a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts)
   - Caught this mistake: [A second open page goes on with the client id of the first](../lab/guard/breaks/a-copied-tab-takes-the-same-client-id.patch)
 - Checked by: [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts)
@@ -115,6 +117,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### A canvas opens only from a snapshot that was checked, and never empty because one is damaged
 
+- Checked by: [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts)
+  - Caught this mistake: [A Durable Object does not store that a check began, so a checker that ends it does so again after each start](../lab/guard/breaks/a-checker-ends-the-canvas-again-and-again.patch)
 - Checked by: [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [A part of a snapshot that the disk has damaged is read as good](../lab/guard/breaks/a-damaged-part-is-read-as-good.patch)
 - Checked by: [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts)
@@ -332,6 +336,8 @@ What one person sends, or does not receive, has a limit. So the others can go on
 
 #### Many edits of one person do not hold up the edits of the others
 
+- Checked by: [while many edits that are refused wait on one canvas, another canvas of the server goes on](../packages/room/test/between-groups.test.ts)
+  - Caught this mistake: [The room decides one group after another and lets nobody in between](../lab/guard/breaks/a-group-lets-nobody-in.patch)
 - Checked by: [one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts)
   - Caught this mistake: [The room reads everything that one connection sent before it reads the next one](../lab/guard/breaks/one-connection-takes-every-turn.patch)
 
@@ -458,6 +464,7 @@ What an app can expect of our packages, and what an operator can.
 | R3 | [for a minute after a trap, only the new edits of its sender get no answer](../packages/room/test/room.test.ts) (kept) |
 | R4 | [on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again](../packages/room/test/read-only.test.ts) (kept)<br>[says to somebody who only looks that the canvas can only be read and that newer changes are missing](../packages/client/test/canvas.test.ts) (kept) |
 | R5 | [an edit that reaches the core damaged is not stored: another text](../packages/room/test/held.test.ts) (kept) |
+| R6 | [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts) (kept) |
 
 ### [4. Edits and reconnecting](rules.md#4-edits-and-reconnecting)
 
@@ -549,7 +556,7 @@ What an app can expect of our packages, and what an operator can.
 | Rule | Its test |
 | --- | --- |
 | P1 | [the next snapshot waits until the log since the last one is as large as that one](../packages/room/test/snapshots.test.ts) |
-| P2 | [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept) |
+| P2 | [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts) (kept)<br>[a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept) |
 | P3 | [a snapshot stays as it was at its first part, whatever is saved between two parts](../packages/core/test/snapshots.test.ts) |
 | P4 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | P5 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |

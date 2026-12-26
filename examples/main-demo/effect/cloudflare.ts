@@ -12,4 +12,6 @@ const app = cloudflareServer({
 
 export const { Canvas } = app;
 
+export { Checker } from "@sanguine.build/cloudflare/checker";
+
 export default { fetch: app.fetch };

@@ -32,9 +32,19 @@ export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000
  * and one of 8 MiB took 128. The largest edit alone took 9, and the largest undo 4.
  *
  * These numbers do not bound what a group makes the core open and store, because a small delete stores
- * a whole object. The core bounds that itself, and ends the group early.
+ * a whole object. The core bounds that itself, and ends the group early. The next group then has at most
+ * `growth` times as many edits as the core took, because the room sends the others again.
+ *
+ * Refusals of several groups wait for one question about the claim, but the room begins no further group
+ * after `roundMs`. A page hangs up after 10 seconds without a word.
  */
-export const limits = { proposals: 256, items: 32_000, bytes: 2 * 1024 * 1024 };
+export const limits = {
+  proposals: 256,
+  items: 32_000,
+  bytes: 2 * 1024 * 1024,
+  growth: 4,
+  roundMs: 1000,
+};
 
 /** S17. After this, every pass from before the call has ended, also one from a clock that is ahead. */
 export const out = { keptMs: (seconds.longest + seconds.ahead) * 1000 };
@@ -94,6 +104,11 @@ export type Memory = {
   readonly sharedBytes: number;
   /** Encoded pieces for the readers that are behind. */
   readonly keptPieceBytes: number;
+  /**
+   * The newest entries of the log, with `eachEntryBytes` for each. The room reads older ones from the
+   * journal. One batch, or one page of the log while it opens, comes on top.
+   */
+  readonly keptLogBytes: number;
   /** How many objects of one client can move at the same time. The others jump when they are dropped. */
   readonly dragObjects: number;
 };
@@ -102,8 +117,15 @@ export type Memory = {
 export const usualMemory: Memory = {
   ...{ connections: 512, placeBytes: 32 * 1024, sharedBytes: 16 * 1024 * 1024 },
   keptPieceBytes: 8 * 1024 * 1024,
+  keptLogBytes: 32 * 1024 * 1024,
   dragObjects: 100,
 };
+
+/**
+ * What an entry in memory counts beside its own bytes. In Node, 1,000,000 entries of 122 bytes took 329
+ * bytes for each, their own bytes among them.
+ */
+export const eachEntryBytes = 210;
 
 /** What each edit in the backlog counts beside its message. */
 export const eachBytes = 1536;
@@ -203,17 +225,19 @@ export const usualWindows: Windows = {
  * For one canvas in a process with 128 MB, which are 122 MiB. `test/small-host.test.ts` has the sum. The
  * 320 connections are the 270 of the finish line (#1), and places for pages that come back while their
  * old connection still counts. The core is measured after each step, so one group can still take more
- * (#128). The log is not in the sum: the room keeps all of it until #41. Places of drags
- * take what edits leave free, and what stays of a drag that was shown takes up to 272 bytes in Node.
- * The sum counts that for pages that are connected. One that left keeps it until its drop has an answer.
+ * (#128). Places of drags take what edits leave free, and what stays of a drag that was shown takes up to
+ * 272 bytes in Node. The sum counts that for pages that are connected. One that left keeps it until its
+ * drop has an answer.
  *
- * When step 9 of #41 takes the log out of memory, `limitBytes` goes to 18 MiB and `dragObjects` to 100.
+ * `limitBytes` and `dragObjects` rise only when a full canvas has held with agents and a check of a
+ * snapshot in the same 128 MB (#41).
  */
 export const smallHost = {
   windows: { bytes: 32 * 1024, openingBytes: 1024 * 1024, openingPlaces: 4 },
   memory: {
     ...{ connections: 320, placeBytes: 16 * 1024, sharedBytes: 4 * 1024 * 1024 },
     keptPieceBytes: 2 * 1024 * 1024,
+    keptLogBytes: 4 * 1024 * 1024,
     dragObjects: 32,
   },
   /** For `openCore`. */
@@ -258,6 +282,12 @@ export const helloBytes = 8 * 1024;
 
 /** How many edits of one connection the room decides before their answers are confirmed. */
 export const openEdits = 64;
+
+/**
+ * A canvas that nobody uses for this long leaves the memory. It is longer than a reload or a short
+ * outage of a team, so these do not load the canvas again. The number is a guess.
+ */
+export const unusedMs = 60_000;
 
 /** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
 export const stopPlaces = 4;
