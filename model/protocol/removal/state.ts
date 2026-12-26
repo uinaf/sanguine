@@ -1,3 +1,5 @@
+import { callGuards } from "./calls.ts";
+
 export const serverNames = ["A", "B"] as const;
 
 export type ServerName = (typeof serverNames)[number];
@@ -22,6 +24,7 @@ export const guards = [
   "a new pass does not let in somebody who is out",
   "a stored removal ends the time outside",
   "the time outside ends with the old passes",
+  ...callGuards,
 ] as const;
 
 export type Guard = (typeof guards)[number];

@@ -1,4 +1,5 @@
 import type { SavedStories } from "../case.ts";
+import { callStories } from "./call-cases.ts";
 
 /** The shortest story for each missing guard. */
 export const removalStories: SavedStories = {
@@ -213,4 +214,5 @@ export const removalStories: SavedStories = {
       "A sends Ben away with the new pass",
     ],
   },
+  ...callStories,
 };

@@ -1,5 +1,6 @@
 import { caseOf, storyOf } from "../case.ts";
 import type { Case } from "../case.ts";
+import { callCases } from "./call-cases.ts";
 import { removalModel } from "./model.ts";
 import type { Config, Guard, RemovalPromise } from "./state.ts";
 import { removalStories } from "./stories.ts";
@@ -153,4 +154,9 @@ const withoutGuards: ReadonlyArray<Case> = [
   breaks("the time outside has no end", trap, ["the time outside ends with the old passes"]),
 ];
 
-export const removalCases: ReadonlyArray<Case> = [...allGuards, ...notNeeded, ...withoutGuards];
+export const removalCases: ReadonlyArray<Case> = [
+  ...allGuards,
+  ...notNeeded,
+  ...withoutGuards,
+  ...callCases,
+];
