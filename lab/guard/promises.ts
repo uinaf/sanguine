@@ -79,9 +79,12 @@ export const promises: Array<Promised> = [
     promise: "A second click on Undo or Stop makes no second edit",
   },
   {
-    id: "removed-means-out",
-    promise: "After a removal, the person receives and saves nothing",
-    alsoIn: ["lab/server.ts"],
+    id: "a-restore-ends-every-run",
+    promise: "After a restore, no older run goes on, and its work never counts for another run",
+  },
+  {
+    id: "a-pass-that-is-over-counts-no-more",
+    promise: "When a pass is over, its page hears and saves nothing more, and loses no work",
   },
   {
     id: "everybody-gets-a-turn",
@@ -99,6 +102,16 @@ export const promises: Array<Promised> = [
   {
     id: "bad-log-is-refused",
     promise: "A stored log that does not fit is refused, and nothing of it is loaded",
+  },
+  {
+    id: "a-snapshot-is-checked-first",
+    promise:
+      "A canvas opens only from a snapshot that was checked, and never empty because one is damaged",
+  },
+  {
+    id: "a-broken-log-can-be-read",
+    promise:
+      "A canvas with an entry that stops the core can still be read, and says that it saves nothing",
   },
   {
     id: "a-revision-never-changes",
@@ -133,6 +146,7 @@ export const promises: Array<Promised> = [
   {
     id: "only-our-own-page-comes-in",
     promise: "The local server has no login, so it answers only this computer and its own page",
+    alsoIn: ["lab/server.ts"],
   },
   {
     id: "an-empty-list-is-true",
@@ -215,7 +229,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "an-agent-stays-below-its-person",
-    promise: "An agent never has more permissions than its person",
+    promise: "A pass never gives an agent more permissions than its person",
   },
   {
     id: "licenses-fit",

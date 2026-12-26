@@ -125,6 +125,19 @@ test("a room opens from the newest checked snapshot, and reads its last entry an
   expect(here.problems).toEqual([]);
 });
 
+test("a canvas never opens from a snapshot that nobody has checked", async () => {
+  const here = await closed();
+
+  here.database.exec("UPDATE snapshot SET state = 'stored'");
+
+  const ann = await comesBack(here);
+
+  expect(here.askedAfter[0], "it reads its log from the first entry").toBe(0);
+  ann.edit(move(3));
+  await hears(ann, "A3 saved");
+  expect(ann.savedAt).toEqual(["A3 at 5"]);
+});
+
 test("agents wait for the holds of a dead owner, also when the room opens from a snapshot", async () => {
   const here = await closed();
 
