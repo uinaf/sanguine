@@ -1,5 +1,5 @@
 import { printed } from "@sanguine.build/access/inside";
-import { fileSpace } from "@sanguine.build/journal/full";
+import { fileSpace } from "@sanguine.build/journal/inside";
 import type { Problem } from "@sanguine.build/room";
 
 const inColumns = (rows: ReadonlyArray<readonly [string, string]>): string => {

@@ -3,8 +3,6 @@ import { is, literal, object, union } from "valibot";
 import { fullForMs } from "./budget.ts";
 import type { ClaimingJournal } from "./journal.ts";
 
-export { fileSpace, objectSpace } from "./budget.ts";
-
 type Hearing = {
   readonly steady: () => number;
   readonly began: (canvas: string) => void;

@@ -139,13 +139,8 @@ function databaseOf(database: DatabaseSync, freeBytes: () => number): Database {
   };
 }
 
-export type SqliteHost = {
+type SqliteHost = {
   readonly platform?: string;
-  /**
-   * How much the disk of the file has left. While that is less than 32 MiB, a save is `failed` with
-   * `full`. Without it, saving goes on until SQLite itself finds no space, and then a claim finds none
-   * either.
-   */
   readonly freeBytes?: () => number;
 };
 

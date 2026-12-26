@@ -47,7 +47,7 @@ test("an object that is nearly full stays up and can be read, and saves everythi
   expect(says("The object has only 8 MB of 16 MB left."), "before the next save").toBe(0);
   await add(ann, "middle");
   await sees(() => isSaved(ann), true);
-  expect(says("The object has only 8 MB of 16 MB left."), "after it").toBe(1);
+  await sees(() => says("The object has only 8 MB of 16 MB left."), 1);
   expect((await ask({ port, path: "/save-many" })).text, "a save that needs the reserve").toBe(
     "stored, far above the line",
   );

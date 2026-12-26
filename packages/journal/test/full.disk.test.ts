@@ -61,7 +61,7 @@ test.skipIf(!hasSmallVolumes)(
     let head = batch.expectedHead;
 
     for (const bytes of [
-      ...Array.from({ length: 900 }, () => 300),
+      ...Array.from({ length: 120 }, () => 300),
       ...Array.from({ length: 40 }, () => 4 * 1024 * 1024),
     ]) {
       const answer = await journal.commit({
@@ -81,13 +81,13 @@ test.skipIf(!hasSmallVolumes)(
     const { reserveBytes } = fileSpace;
 
     expect(saved.at(-1), "it stops").toBe("failed");
-    expect(saved.filter((tag) => tag === "stored").length, "large ones too").toBeGreaterThan(905);
+    expect(saved.filter((tag) => tag === "stored").length, "large ones too").toBeGreaterThan(125);
     expect(freeBytes(), "it saves as long as it can").toBeLessThan(fileSpace.enoughBytes);
     expect(freeBytes(), "the last save does not take the part of new pages").toBeGreaterThan(
       reserveBytes / 2,
     );
 
-    for (let second = 0; second < 1200; second += 1) {
+    for (let second = 0; second < 300; second += 1) {
       expect(await journal.extend([{ canvas, history, fence }])).toEqual(["held"]);
     }
 

@@ -288,6 +288,10 @@
     "isFull": "value",
     "openSpace": "value"
   },
+  "@sanguine.build/journal/inside": {
+    "fileSpace": "value",
+    "objectSpace": "value"
+  },
   "@sanguine.build/journal/names": {
     "checkNames": "value",
     "checkSnapshotNames": "value",
