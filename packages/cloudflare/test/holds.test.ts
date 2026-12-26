@@ -7,6 +7,7 @@ import { comeToCanvas, startCloudflare } from "./harness.ts";
 
 const holdMs = 4000;
 const marginMs = 1000;
+const storedMs = 5000;
 const restarts = 20;
 
 async function openWriter() {
@@ -56,7 +57,7 @@ test("after a crash an agent waits as long as a person may count on a hold, and 
   await start();
   await write();
   await sees(() => saved().length > 0, true);
-  expect(performance.now() - granted).toBeGreaterThan(holdMs);
+  expect(performance.now() - granted, "the moment and the margin").toBeGreaterThan(storedMs);
 });
 
 test(

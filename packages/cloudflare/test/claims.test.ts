@@ -121,8 +121,10 @@ test("before a hold the object stores until when it can exist, and the next one 
   expect(answers).not.toContain(true);
   expect(await Promise.all(answers)).toEqual([true, true]);
   expect(questions(), "one for both").toBe(1);
+  expect((await opened(async () => "held", storage, time)).kept.agentsWaitMs()).toBe(5000 + 1000);
   time.ms += 1000;
   expect(kept.mayHold(holdMs), "it ends with the proof").toBe(true);
+  expect((await opened(async () => "held", storage, time)).kept.agentsWaitMs()).toBe(4000 + 1000);
   expect(kept.leftMs()).toBe(holdMs);
   time.ms += 1;
   expect(kept.mayHold(holdMs)).not.toBe(true);
@@ -174,7 +176,7 @@ test("nobody gets a hold that the disk does not have", async () => {
 
   slow.time.ms += 1001;
   answer.resolve("held");
-  expect(await mayHold, "the page asks again in a second").toBe(false);
+  expect(await mayHold, "the moment is too near for a whole hold").toBe(false);
   expect(slow.kept.lost.aborted).toBe(false);
 });
 
