@@ -1,4 +1,3 @@
-import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { describe, expect, test, vi } from "vite-plus/test";
 
@@ -25,6 +24,9 @@ import {
   work,
   clientOn,
   lineOf,
+  keyFor,
+  madeAs,
+  tellFound,
 } from "./harness.ts";
 
 const move = (clientId: string, number: number, x: number): Edit => ({
@@ -32,7 +34,7 @@ const move = (clientId: string, number: number, x: number): Edit => ({
   changes: [set("card", "x", x)],
   run: 0,
   countsIn: "",
-  ...largestName,
+  ...madeAs(clientId, number),
 });
 
 const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
@@ -94,14 +96,16 @@ test("moves that closed tabs never sent wait for the person, from all tabs at on
 
   page.clock.pass(patience.longestPauseMs);
   await settle();
-  expect(page.lines.map(clientOn), "who says hello").toEqual(["", "N"]);
-  expect(page.lines.map(wordsOf), "what goes out by itself").toEqual([["hello"], ["hello"]]);
+  expect(page.lines.map(clientOn), "who says hello").toEqual([""]);
+  expect(page.lines.map(wordsOf), "what goes out by itself").toEqual([
+    ["hello", "question", "question", "question"],
+  ]);
   expect(listOf(page)).toEqual(["A/1 left", "B/1 left", "C/1 unknown", "C/2 left"]);
   expect(recordsIn(store)).toEqual({ own: "A/1 left,B/1 left,C/1 unknown,C/2 left" });
   expect(page.shows()).toEqual({ card: { x: 0 } });
 
-  await page.client.add(work([set("card", "x", 2)]), "B/1");
-  await page.client.seen("A/1");
+  await page.client.add(work([set("card", "x", 2)]), keyFor("B/1"));
+  await page.client.seen(keyFor("A/1"));
   expect(listOf(page)).toEqual(["C/1 unknown", "C/2 left", "N/1 waiting"]);
   expect(recordsIn(store)).toEqual({ own: "N/1 sent,C/1 unknown,C/2 left" });
 });
@@ -129,7 +133,7 @@ describe("two people at one computer", () => {
 
     expect(listOf(page)).toEqual(["A/1 left"]);
     expect(page.client.picture().hasMore).toBe(false);
-    expect(page.lines.map(clientOn), "who says hello").toEqual(["", "N"]);
+    expect(page.lines.map(clientOn), "who says hello").toEqual([""]);
     expect(store.records.get("bob")).toBe(ofBob);
     expect(store.records.get("nobody")).toBe(ofNobody);
   });
@@ -365,7 +369,7 @@ test("a move that a closed tab sent goes on with its number, and its refusal sta
 
   const next = await livePage(store, newDevice(undefined, store, "next"));
 
-  expect(unseen(next.client).map(({ key }) => key)).toEqual(["A/2", "A/1"]);
+  expect(unseen(next.client).map(({ key }) => key)).toEqual([keyFor("A/2"), keyFor("A/1")]);
 });
 
 test("an edit of a closed tab that trapped holds back that tab, and not the page", async () => {
@@ -411,7 +415,7 @@ test("a move that a closed tab sent says saved only when its entry is there", as
   await settle();
   expect(listOf(page)).toEqual(["A/1 saved"]);
   expect(recordsIn(store)).toEqual({ own: "" });
-  await page.client.seen("A/1");
+  await page.client.seen(keyFor("A/1"));
   expect(listOf(page)).toEqual([]);
 });
 
@@ -437,7 +441,7 @@ test("a saved move of a closed tab leaves the device once it has room", async ()
   expect(listOf(page)).toEqual(["A/1 saved"]);
 });
 
-test("a page reads the log again for what a closed tab calls refused", async () => {
+test("a page asks about what a closed tab calls refused, and does not read the log again", async () => {
   const edit = move("A", 1, 1);
 
   const mine = bytesOf(
@@ -447,7 +451,9 @@ test("a page reads the log again for what a closed tab calls refused", async () 
   const store = storeOf({});
   const page = await newPage(store);
 
-  greet(await page.line(0), "N", mine);
+  const server = await page.line(0);
+
+  greet(server, "N", mine);
   await settle();
   store.records.set(
     "one",
@@ -469,15 +475,8 @@ test("a page reads the log again for what a closed tab calls refused", async () 
   expect(listOf(page)).toEqual(["A/1 refused"]);
   page.clock.pass(patience.longestPauseMs);
   await settle();
-  expect(
-    page.lines.flatMap(({ said }) =>
-      said.map(({ kind }) =>
-        kind.case === "hello" ? `hello at ${kind.value.position}` : `${kind.case}`,
-      ),
-    ),
-    "what the page says on its connections",
-  ).toEqual(["hello at 0", "hello at 0"]);
-  greet(await page.line(1), "N", mine);
+  expect(page.lines.map(wordsOf)).toEqual([["hello", "question"]]);
+  tellFound(server, { case: "saved", value: { position: 2 } });
   await settle();
   expect(listOf(page)).toEqual(["A/1 saved"]);
   expect(recordsIn(store)).toEqual({ own: "" });
@@ -561,9 +560,9 @@ test("the page hears of every end of a closed tab, and shows each move once", as
   await sees(() => sights.at(-1), "B/1 refused, A/1 waiting", "after a refusal");
   page.first.tell(entries(1, mine));
   await sees(() => sights.at(-1), "B/1 refused, A/1 saved", "after an entry");
-  await page.client.seen("A/1");
+  await page.client.seen(keyFor("A/1"));
   await sees(() => sights.at(-1), "B/1 refused", "once the person has seen it");
-  expect(sights.filter((sight) => sight.split("B/1").length > 2)).toEqual([]);
+  expect(sights.filter((sight) => sight.split(keyFor("B/1")).length > 2)).toEqual([]);
 });
 
 async function looks({ clock }: Awaited<ReturnType<typeof livePage>>): Promise<void> {

@@ -1,6 +1,7 @@
 import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
+import type { Kept } from "../../client/src/client.ts";
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { asks, create, edit, endRun, set } from "../../core/test/words.ts";
 import { clockMarginMs, dragsMs, holdMs, quiet } from "../src/budget.ts";
@@ -9,14 +10,17 @@ import {
   becomes,
   hears,
   joined,
+  named,
   newTab,
   openWorld,
   passesMs,
   passUntil,
   settle,
+  withDigest,
   type World,
 } from "./harness.ts";
 import { keptEachTime } from "./kept.ts";
+import { arrives, passes, type Person } from "./people.ts";
 
 const helloOf = (clientId = "", historyId = "") => ({
   ...{ protocol: 6, clientId, historyId, position: 0 },
@@ -566,6 +570,58 @@ test.each(["before the page comes", "while the room looks up the page"])(
     expect(ann.heard[0]).toContain("welcome ann");
   },
 );
+
+type Left = Pick<Kept, "edits" | "unseen">;
+
+async function comesBackInAnOutage(left: Left): Promise<{ here: World; gate: Gate; ann: Person }> {
+  const { here, gate } = openGated();
+  const before = await joined(here, "A");
+
+  before.say({ case: "edit", value: named(card.edit) });
+  await hears(before, "A1 saved");
+  await here.another();
+  before.say({ case: "edit", value: named(edit("A9/x", "ann", [create("late")]).edit) });
+  await hears(before, "reconnect");
+  here.finds(async () => {
+    throw new Error("the journal is away");
+  });
+
+  const kept = { person: "ann", clientId: "A", historyId: "history", nextNumber: 3, ...left };
+  const ann = await arrives(here, "ann", kept);
+
+  gate.shut();
+  await passes(here, 25_000);
+  expect(ann.dials(), "connections in 25 seconds").toBe(1);
+  expect(ann.client.picture()).toMatchObject({
+    whyLate: "server_quiet",
+    list: [{ state: "waiting" }],
+  });
+  here.finds((really) => really());
+  gate.open();
+  await passes(here, 6000);
+  expect(ann.dials(), "connections").toBe(1);
+
+  return { here, gate, ann };
+}
+
+test("a page that only asks for an edit hears that the room is quiet, and gets one true answer", async () => {
+  const { here, ann } = await comesBackInAnOutage({
+    edits: [],
+    unseen: [{ edit: named(move.edit), how: { state: "asked" }, historyId: "history" }],
+  });
+
+  expect(ann.client.picture().list).toMatchObject([{ state: "refused", reason: "not saved" }]);
+  expect(here.batches, "the card, and what the old server could not store").toHaveLength(2);
+});
+
+test("a page whose edit waits for the look hears that the room is quiet, and does not hang up", async () => {
+  const { ann } = await comesBackInAnOutage({
+    edits: [{ edit: withDigest({ ...named(move.edit), madeAt: 0 }), state: "sent" }],
+    unseen: [],
+  });
+
+  expect(ann.client.picture().list).toMatchObject([{ state: "saved", position: 2 }]);
+});
 
 test("a room without space says so at once and every 5 seconds, only to who waits, and saves once there is space", async () => {
   const { here } = openGated();

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Cause, Effect, Exit, Fiber, Logger, Scope, Stream } from "effect";
 import { expect, test } from "vite-plus/test";
 
-import { entries, newDevice, refused, sees } from "../../client/test/harness.ts";
+import { entries, keyFor, newDevice, refused, sees } from "../../client/test/harness.ts";
 import { note, stored, task } from "../../client/test/plan.ts";
 import { fieldSet } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
@@ -137,7 +137,7 @@ test("a canvas that closes first leaves the edit undecided, and later edits are 
 
   expect(Exit.isFailure(ended) && Cause.squash(ended.cause)).toMatchObject({
     _tag: "EditUndecided",
-    id: "A/1",
+    id: keyFor("A/1"),
   });
   expect(device.kept?.edits).toHaveLength(1);
 

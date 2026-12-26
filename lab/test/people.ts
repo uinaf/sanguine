@@ -490,7 +490,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   function endAsked(who: string, question: string): void {
     const names = namesIn(storedIn(lab));
 
-    const wasSent = /^(The server refused|Nobody knows)/u.test(question);
+    const wasSent = /^(The server refused|Nobody can tell)/u.test(question);
 
     const open = moves
       .filter((move) => move.place === placeAsked(question) && !isIn(names, move))
