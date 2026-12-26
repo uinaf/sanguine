@@ -777,7 +777,7 @@ export const fixed: ReadonlyArray<Fixed> = [
         { do: "full", at: 8600, tab: 1, times: 1, stays: true },
         { do: "decide", at: 12_000, tab: 1, how: "see", item: 0, id: 31 },
       ]),
-      ...{ seed: 29_177, calm: false, tabs: 1, lasts: 12_001 },
+      ...{ seed: 112, calm: false, tabs: 1, lasts: 12_001 },
     },
   },
 ];
