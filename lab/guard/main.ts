@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdtemp, realpath } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -10,6 +10,7 @@ import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { makeBase, requireUntouched } from "./copy.ts";
 import { chooseJobs } from "./jobs.ts";
 import { checkNames, describePromises, findBare, readContract } from "./list.ts";
+import { findOdd, readSections, writePage } from "./page.ts";
 import { buildGood, runGood, tryBreak } from "./plant.ts";
 import { stopEverything } from "./run.ts";
 import { exitCode, type Verdict } from "./verdict.ts";
@@ -86,16 +87,30 @@ async function tryAll(
   return seen;
 }
 
+async function renewPage(breaks: Array<Break>): Promise<number> {
+  const rules = await readFile(join(source, "docs/rules.md"), "utf8");
+  const odd = findOdd(breaks, readSections(rules));
+
+  if (odd.length > 0) {
+    console.log(odd.join("\n"));
+
+    return exit.failed;
+  }
+
+  await writeFile(join(source, "docs/promises.md"), writePage(breaks, rules));
+
+  return exit.ok;
+}
+
 await runMain(async () => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       list: { type: "boolean", default: false },
+      page: { type: "boolean", default: false },
       jobs: { type: "string" },
     },
   });
-
-  const jobs = chooseJobs(values.jobs, availableParallelism(), process.getuid?.() === 0);
 
   const readings = await readAll(positionals);
   const breaks = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));
@@ -111,6 +126,11 @@ await runMain(async () => {
     return unreadable.length > 0 ? exit.couldNotRun : exit.ok;
   }
 
+  if (values.page) {
+    return unreadable.length > 0 ? exit.couldNotRun : renewPage(breaks);
+  }
+
+  const jobs = chooseJobs(values.jobs, availableParallelism(), process.getuid?.() === 0);
   const folder = await realpath(await mkdtemp(join(tmpdir(), "sanguine-guard-")));
 
   process.once("exit", () => {
