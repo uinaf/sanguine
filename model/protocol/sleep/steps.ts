@@ -17,6 +17,9 @@ type Steps = ReadonlyArray<Step<State>>;
 
 const step = (name: string, next: State): Step<State> => ({ name, next });
 
+/** A wait is over before so many later moments are stored. */
+const mostLater = 3;
+
 const hasWork = ({ vic, storage }: State, { edit, removal }: Instance): boolean =>
   (edit === "waits" && storage.wait > 0) || (removal === "stored here" && vic.removal === "stored");
 
@@ -201,7 +204,7 @@ const holdSteps = (
 ): Steps => {
   const { question } = state.ann;
   const { check, edit, hold, behind, write } = instance;
-  const steps: Array<Step<State>> = write ? momentSteps(has, state, name, write) : [];
+  const steps: Array<Step<State>> = write ? momentSteps(config, has, state, name, instance, write) : [];
 
   if (question?.to !== name || check.left === 0 || edit === "sent") {
     return steps;
@@ -247,9 +250,11 @@ const holdSteps = (
 };
 
 const momentSteps = (
+  config: Config,
   has: Has,
   state: State,
   name: InstanceName,
+  { edit, later, behind }: Instance,
   { moment, isStored }: NonNullable<Instance["write"]>,
 ): Array<Step<State>> => {
   if (isStored) {
@@ -261,15 +266,26 @@ const momentSteps = (
     ];
   }
 
+  const isNewest = name === "the object";
+
+  if (!isNewest && has("the storage refuses an old instance")) {
+    return [step(`the storage refuses the moment of ${name}`, end(state, name))];
+  }
+
+  const isWaiting = isNewest && edit === "waits" && state.storage.wait > 0;
+  const passed = isWaiting ? later + 1 : later;
+  const isLonger = isNewest && !has("a later moment does not make a wait longer");
+
+  const stored = withStorage(
+    withInstance(state, name, { write: { moment, isStored: true }, later: passed }),
+    { moment, wait: isLonger ? moment + behind + config.margin : state.storage.wait },
+  );
+
   return [
-    name === "the object" || !has("the storage refuses an old instance")
-      ? step(
-          `the storage gets the moment of ${name}`,
-          withStorage(withInstance(state, name, { write: { moment, isStored: true } }), {
-            moment,
-          }),
-        )
-      : step(`the storage refuses the moment of ${name}`, end(state, name)),
+    step(
+      `the storage gets the moment of ${name}`,
+      passed === mostLater ? breaking(stored, "an agent waits as long as Ann drags") : stored,
+    ),
   ];
 };
 

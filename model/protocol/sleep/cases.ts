@@ -86,28 +86,29 @@ const seenByVic = {
 
 const allGuards: ReadonlyArray<Case> = [
   holds("holds", ann, [41_491, 352_883]),
-  holds("a hold of 2 ticks", longer, [384_397, 3_355_388], wide),
+  holds("a margin of 1 tick", { ...ann, margin: 1 }, [174_382, 1_470_483], wide),
+  holds("a hold of 2 ticks", longer, [541_808, 4_695_960], wide),
   holds(
     "a check that lasts longer than a hold",
     { ...longer, check: 3 },
-    [1_126_737, 10_141_334],
+    [1_676_709, 14_946_864],
     wide,
   ),
   holds(
     "a moment that is no later than a hold",
     { ...longer, ahead: 2 },
-    [234_828, 2_051_262],
+    [334_936, 2_908_952],
     wide,
   ),
-  holds("a moment that is far ahead", { ...longer, ahead: 5 }, [746_231, 6_561_558], wide),
-  holds("two clocks that differ", { ...ann, ...apart }, [671_120, 5_827_933], wide),
-  holds("slow clocks", { ...ann, ...slow }, [493_735, 4_779_011], wide),
-  holds("slow clocks that differ", { ...ann, ...both }, [6_901_598, 67_761_765], wide),
+  holds("a moment that is far ahead", { ...longer, ahead: 5 }, [1_016_956, 8_870_800], wide),
+  holds("two clocks that differ", { ...ann, ...apart }, [982_798, 8_463_711], wide),
+  holds("slow clocks", { ...ann, ...slow }, [798_655, 7_655_850], wide),
+  holds("slow clocks that differ", { ...ann, ...both }, [13_379_932, 130_397_086], wide),
   holds("holds and a restore", { ...ann, ...restore }, [470_513, 4_568_611], wide),
   holds(
     "holds, a restore and two clocks that differ",
     { ...ann, ...restore, ...apart },
-    [9_040_247, 88_190_482],
+    [13_305_525, 128_878_814],
     wide,
   ),
   holds(
@@ -141,14 +142,14 @@ const notTaken: ReadonlyArray<Case> = [
 ];
 
 const notNeeded: ReadonlyArray<Case> = [
-  holds("a stored moment, and a hold that outlasts the check", longer, [486_796, 4_278_627], {
+  holds("a stored moment, and a hold that outlasts the check", longer, [795_811, 6_921_533], {
     isWide: true,
     without: ["a hold ends before the check runs out"],
   }),
   holds(
     "a stored moment, and a get that memory answers, for a hold",
     longer,
-    [891_774, 7_910_080],
+    [1_790_188, 15_853_122],
     {
       ...seenByAnn,
       isWide: true,
@@ -193,6 +194,7 @@ const withoutGuards: ReadonlyArray<Case> = [
     { ...ann, ...both, margin: 1 },
     { right: { ...ann, ...both }, ...seenByAnn, isWide: true },
   ),
+  breaks("a wait that gets longer with each moment", ["a later moment does not make a wait longer"], { ...ann, margin: 1 }),
   breaks(
     "an old instance stores a moment",
     ["the storage refuses an old instance"],

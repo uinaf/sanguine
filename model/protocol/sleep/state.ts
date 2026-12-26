@@ -8,6 +8,7 @@ export const guards = [
   "a grant waits until the moment is stored",
   "a renewal looks at the moment too",
   "agents wait after a start until the stored moment",
+  "a later moment does not make a wait longer",
   "a restore stores the latest moment",
   "work that waits keeps the object awake",
   "nothing else keeps the object awake",
@@ -71,6 +72,8 @@ export interface Instance {
   readonly hold: number;
   /** An edit of the agent. It waits in memory, or it is on its way to the storage. */
   readonly edit: "none" | "waits" | "sent";
+  /** How many later moments were stored while this edit waited. */
+  readonly later: number;
   readonly removal: "unknown" | "stored here" | "read in the log";
   readonly history: 1 | 2;
   /** How many ticks its clock is behind the fastest one. */
@@ -117,6 +120,7 @@ export type SleepPromise =
   | "an old instance stores an edit"
   | "an edit from before a restore is stored after it"
   | "an edit is forgotten in a sleep, and nobody sends it again"
+  | "an agent waits as long as Ann drags"
   | "a quiet canvas can not sleep"
   | "an old instance still sends when its time is over"
   | "a removed person gets something after the removal returned"
@@ -154,6 +158,7 @@ export const startOf = (config: Config): State => {
       answer: null,
       hold: 0,
       edit: "none",
+      later: 0,
       removal: "unknown",
       history: 1,
       behind: 0,

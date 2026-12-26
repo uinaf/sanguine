@@ -105,6 +105,7 @@ export const start = (config: Config, has: Has, state: State, behind: number): S
         answer: null,
         hold: 0,
         edit: "none",
+        later: 0,
         removal: isRemoved ? "read in the log" : "unknown",
         history: storage.history,
         behind,
@@ -120,9 +121,11 @@ export const start = (config: Config, has: Has, state: State, behind: number): S
 /** Drops what can not matter any more, so that equal states become one. */
 export const forget = (state: State): State => {
   const { now, old, storage } = state;
+  const isWaiting = now?.edit === "waits" && storage.wait > 0;
 
   return {
     ...state,
+    now: now && !isWaiting ? { ...now, later: 0 } : now,
     storage: {
       ...storage,
       sinceStart: old ? storage.sinceStart : 0,
