@@ -1,6 +1,5 @@
 import type { Author, Change, Proposal } from "./messages.ts";
-import { drag, move, reorder } from "./placing.ts";
-import * as placing from "./placing.ts";
+import { drag, make as putIn, move, reorder } from "./placing.ts";
 import type { Op } from "./run.ts";
 import {
   ann,
@@ -51,7 +50,7 @@ const byPeople = (
 const twoCards = [
   as("card", make("card", ["week"])),
   as("list", make("list")),
-  as("card", placing.make("inside", "list")),
+  as("card", putIn("inside", "list")),
 ];
 
 const eachKind = byPeople((say) =>
@@ -104,7 +103,7 @@ const otherReasonsFirst = byPeople((say) =>
 const parentIsNotCompared = byPeople((say) =>
   each(
     say(ann, ...twoCards),
-    say(ben, as("card", placing.make("new", "card"))),
+    say(ben, as("card", putIn("new", "card"))),
     say(ben, as("card", move("inside", "list", "card"))),
     say(ben, as("card", drag("inside", "card", 64))),
   ),
