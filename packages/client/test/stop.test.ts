@@ -1,5 +1,5 @@
 import { largestName } from "@sanguine.build/core/inside";
-import type { Entry } from "@sanguine.build/proto/v1";
+import { type Entry, RunEnd } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import {
@@ -14,7 +14,7 @@ import {
   undone,
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
-import { lookMs } from "../src/budget.ts";
+import { lookMs, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
 import { startRun } from "../src/inside.ts";
 import {
@@ -343,17 +343,21 @@ function sentIn({ said }: Line, number: number, entry: Entry): Entry {
     : { ...entry, kind: { ...kind, value: { ...kind.value, digest: sent.digest } } };
 }
 
-const planRun = async () => {
-  const plan = await openPlan();
-  const server = await plan.line(0);
-
+const welcomePlanner = (server: Line, position: number, unreadUpTo = 0): void => {
   server.tell({
     case: "welcome",
     value: {
       ...{ you: { id: "planner", agent: { personId: "ann" } }, clientId: "P" },
-      ...{ historyId: "history", position: 1 },
+      ...{ historyId: "history", position, unreadUpTo },
     },
   });
+};
+
+const planRun = async () => {
+  const plan = await openPlan();
+  const server = await plan.line(0);
+
+  welcomePlanner(server, 1);
   adds(server, 0, ...log.slice(0, 1));
   await plan.canvas.loaded;
 
@@ -394,4 +398,104 @@ test("an agent that ends its own run was not stopped", async () => {
   adds(server, 2, sentIn(server, 2, ended("P2/p", planner, 2, "finished")));
   await over;
   expect(run.stopped.aborted).toBe(false);
+});
+
+test("a run does not start on a canvas that can only be read, and nothing of it is sent", async () => {
+  const plan = await openPlan();
+  const server = await plan.line(0);
+  const starting = startRun(plan.canvas, { name: "Move by a week" });
+
+  welcomePlanner(server, 1, 3);
+  adds(server, 0, ...log.slice(0, 1));
+  await expect(starting).rejects.toThrow("Do not decide anything from it");
+  await settle();
+  expect(asked(server)).toEqual([]);
+});
+
+const cutAndWait = async (
+  { canvas, line, clock }: Awaited<ReturnType<typeof openPlan>>,
+  next: number,
+): Promise<Line> => {
+  (await line(next - 1)).cut();
+  await sees(() => canvas.saveState().why, "offline");
+  clock.pass(patience.longestPauseMs);
+
+  return line(next);
+};
+
+test("a run that cannot start does not speak of missing changes when the page has all of them", async () => {
+  const plan = await openPlan();
+  const server = await plan.line(0);
+
+  welcomePlanner(server, 1, 1);
+  adds(server, 0, ...log.slice(0, 1));
+  await expect(startRun(plan.canvas, { name: "Move by a week" })).rejects.toThrow(
+    "This canvas can only be read right now, so no run can start.",
+  );
+});
+
+test("a start on its way when the canvas can only be read ends as failed, also when the log has it already", async () => {
+  const plan = await openPlan();
+  const server = await plan.line(0);
+
+  welcomePlanner(server, 1);
+  adds(server, 0, ...log.slice(0, 1));
+  await plan.canvas.loaded;
+
+  const starting = startRun(plan.canvas, { name: "Move by a week", plannedObjects: 2 });
+  const failed = expect(starting).rejects.toThrow("can only be read");
+
+  await asks(server, 1);
+
+  const again = await cutAndWait(plan, 1);
+
+  welcomePlanner(again, 1, 3);
+  await asks(again, 1);
+  again.tell({
+    case: "answer",
+    value: { clientId: "P", editNumber: 1, outcome: { case: "saved", value: { position: 2 } } },
+  });
+  await settle();
+  expect(asked(again), "it waits for the entry").toHaveLength(1);
+
+  const repaired = await cutAndWait(plan, 2);
+
+  welcomePlanner(repaired, 2);
+  adds(repaired, 1, sentIn(again, 1, started("P1/p", planner, "Move by a week", 2)));
+  await asks(repaired, 1);
+  expect(asked(repaired)).toEqual([{ case: "endRun", value: { run: 2, reason: RunEnd.failed } }]);
+  adds(repaired, 2, sentIn(repaired, 1, ended("P2/p", planner, 2, "failed")));
+  await failed;
+});
+
+test("an agent in its run hears that the canvas can only be read, and what it sent before stays", async () => {
+  const plan = await planRun();
+  const { server, run, canvas } = plan;
+  const [first = expect.fail()] = run.canvas.list(Task);
+
+  run.canvas.edit(Task.update(first, { week: 9 })).catch(() => {});
+
+  await asks(server, 2);
+
+  const again = await cutAndWait(plan, 1);
+
+  welcomePlanner(again, 2, 3);
+  await sees(() => run.stopped.aborted, true);
+  expect(run.stopped.reason).toBe("read_only");
+  await expect(run.canvas.edit(Task.update(first, { week: 10 }))).rejects.toThrow(
+    "can only be read",
+  );
+  expect(canvas.saveState()).toMatchObject({ waiting: 1, why: "read_only", isOlder: true });
+
+  const repaired = await cutAndWait(plan, 2);
+
+  welcomePlanner(repaired, 2);
+  await asks(repaired, 1);
+  repaired.tell({
+    case: "answer",
+    value: { clientId: "P", editNumber: 2, outcome: { case: "saved", value: { position: 3 } } },
+  });
+  await sees(() => canvas.saveState().state, "saved");
+  await settle();
+  expect(asked(repaired)).toHaveLength(1);
 });

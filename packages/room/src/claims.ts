@@ -19,6 +19,13 @@ export interface Kept {
    * hold (H5). 0 when they need not. The host knows it, because only the host can tell what a start is.
    */
   readonly agentsWaitMs: () => number;
+  /**
+   * Whether the next owner will know of a hold that begins now and lasts so long (H5). The room asks
+   * before each grant and each renewal. After a promise with `true` it asks again.
+   */
+  readonly mayHold: (ms: number) => true | Promise<boolean>;
+  /** So much earlier than the room, a page stops believing in its hold (H6). */
+  readonly marginMs: number;
   /** Milliseconds with which the room counts its holds. They never go back where the host has such a clock. */
   readonly steady: () => number;
   /** Call it before a commit, and what it returns when the journal has `stored` that. */
@@ -188,6 +195,8 @@ export function keepWithTimer(host: TimerHost): Claims {
       ...{ lost: lost.signal, steady },
       leftMs: () => (lost.signal.aborted ? 0 : times.lastsMs - since(last)),
       agentsWaitMs,
+      mayHold: () => true,
+      marginMs: clockMarginMs,
       mayShow: () => {
         if (lost.signal.aborted) {
           return Promise.resolve(false);

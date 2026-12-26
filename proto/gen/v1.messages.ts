@@ -801,6 +801,8 @@ export interface Welcome {
   readonly historyId: string;
   /** Newest confirmed entry. The client is live once it has it. */
   readonly position: number;
+  /** The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot read all of them, so a client below it shows an older state. */
+  readonly unreadUpTo: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -4702,6 +4704,7 @@ export const readWelcome = (reader: Reader, end: number): Welcome => {
   let clientId: string = "";
   let historyId: string = "";
   let position: number = 0;
+  let unreadUpTo: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -4726,8 +4729,12 @@ export const readWelcome = (reader: Reader, end: number): Welcome => {
         seen = reader.once(seen, 16, 16, start);
         position = reader.unsigned(end, 0, 9007199254740991);
         break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        unreadUpTo = reader.unsigned(end, 0, 9007199254740991);
+        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 62, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -4735,11 +4742,14 @@ export const readWelcome = (reader: Reader, end: number): Welcome => {
   if ((seen & 12) !== 12) return reader.stop("missing", end);
   if (you === undefined) return reader.stop("missing", end);
 
-  return { you, clientId, historyId, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { you, clientId, historyId, position, unreadUpTo, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeWelcome = (writer: Writer, value: Welcome): void => {
-  writer.unknown(value.unknown, 30, "Welcome.unknown");
+  writer.unknown(value.unknown, 62, "Welcome.unknown");
+  if (value.unreadUpTo !== 0) {
+    writer.unsigned(40, value.unreadUpTo, 0, 9007199254740991, "Welcome.unreadUpTo");
+  }
   if (value.position !== 0) {
     writer.unsigned(32, value.position, 0, 9007199254740991, "Welcome.position");
   }

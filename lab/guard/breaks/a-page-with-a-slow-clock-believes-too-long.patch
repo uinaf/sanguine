@@ -7,11 +7,11 @@ diff --git a/packages/room/src/holds.ts b/packages/room/src/holds.ts
 index 0cf98b6b..72488a88 100644
 --- a/packages/room/src/holds.ts
 +++ b/packages/room/src/holds.ts
-@@ -121,7 +121,7 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
+@@ -166,7 +166,7 @@ export function newHolds(
  
-     if (ms > clockMarginMs) {
+     if (ms > marginMs) {
        grab.until = now() + ms;
--      grab.tell({ grab: grab.number, lifeMs: ms - clockMarginMs });
+-      grab.tell({ grab: grab.number, lifeMs: ms - marginMs });
 +      grab.tell({ grab: grab.number, lifeMs: ms });
      }
    }

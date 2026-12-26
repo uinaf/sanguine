@@ -237,7 +237,7 @@ export function openBooks(
     }
   }
 
-  function findEnd({ clientId, number, about }: Stored): Edit | undefined {
+  function findEnd({ clientId, number, about, digest }: Stored): Edit | undefined {
     const same = [...edits.values()].filter(
       ({ client, number: own, task }) =>
         client === clientId &&
@@ -246,7 +246,9 @@ export function openBooks(
         sayTask({ ...task, run: 0 }) === about,
     );
 
-    return same.find(({ id }) => !places.has(id)) ?? same[0];
+    const free = same.filter(({ id }) => !places.has(id));
+
+    return free.find((edit) => edit.digest === hex(digest)) ?? free[0] ?? same[0];
   }
 
   return {

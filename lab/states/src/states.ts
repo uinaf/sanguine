@@ -77,6 +77,7 @@ type Canvas =
   | "in_hand"
   | "in_hand_without_answer"
   | "left_out"
+  | "older"
   | "unreadable";
 
 const canvas: Record<Canvas, Row> = {
@@ -113,6 +114,14 @@ const canvas: Record<Canvas, Row> = {
     proof: {
       test: "packages/effect/test/both.test.ts > reads what was saved, in pixels, and counts what does not fit",
     },
+  },
+  older: {
+    server: servers.older,
+    says: [
+      "You see an older state of this canvas. Newer changes are saved, but cannot be shown right now. New changes wait",
+    ],
+    hears: [],
+    proof: room("read-only.test.ts", "a stored entry that stops the core leaves the canvas"),
   },
   unreadable: {
     server: servers.cards,
@@ -196,9 +205,9 @@ const whys: Record<Why, Row> = {
   },
   read_only: {
     server: servers.readOnly,
-    setup: { change: "move", changesOnce: null },
+    setup: { change: "move", changesOnce: "read_only" },
     says: ["Saving. This canvas can only be read right now. Your changes wait"],
-    proof: { gap: "No room gives this reason yet." },
+    proof: room("read-only.test.ts", "a page that has more than the server can read stays"),
   },
   device_full: {
     server: servers.cards,

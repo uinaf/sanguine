@@ -439,11 +439,12 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
       try {
         return await deviceOf(tabs, own.name, written).load();
       } catch (error) {
-        if (!isBlocked(error)) {
+        if (isBlocked(error)) {
+          tabs.gate.shut();
+        } else if (!Error.isError(error) || error.name !== "KeptUnreadable") {
           throw error;
         }
 
-        tabs.gate.shut();
         report(error);
         await startAnew();
 
