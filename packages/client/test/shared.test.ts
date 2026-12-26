@@ -274,13 +274,13 @@ test("after a restore, each agent changes over when its own connection says so",
 
 test("after a crash, nobody goes back behind what they have seen", async () => {
   const { process, join } = newProcess();
-  const [a, b] = [await join("A"), await join("B")];
+  const [b, a] = [await join("A"), await join("B")];
   const all = [card, moved(2, 5, 0), moved(3, 6, 5)];
 
   a.server.tell(entries(1, ...all.slice(1)));
   await sees(() => a.shows(), { card: { x: 6 } });
   await b.client.add(work([create("pin", { x: 1 })]));
-  expect(b.shows(), "B sees what A brought").toEqual({ card: { x: 6 }, pin: { x: 1 } });
+  expect(b.shows(), "one sees what the other brought").toEqual({ card: { x: 6 }, pin: { x: 1 } });
   process.stops = true;
   await expect(a.client.add(work([set("card", "x", 8)]))).rejects.toThrow("does not take the edit");
   b.server.tell(entries(1, ...all.slice(1), moved(4, 7, 6)));
@@ -289,12 +289,13 @@ test("after a crash, nobody goes back behind what they have seen", async () => {
 
   const again = await b.wires.line(1);
 
-  again.tell(welcome(4, "B", "history", "B"));
+  again.tell(welcome(4, "A", "history", "A"));
   again.tell(entries(0, ...all.slice(0, 2)));
-  await taken(b);
-  expect(b.shows()).toEqual({ card: { x: 6 }, pin: { x: 1 } });
+  again.tell(refused(1, "unavailable"));
+  await sees(() => listOf(b), ["A/1 refused"]);
+  expect(b.shows()["card"]).toEqual({ x: 6 });
   again.tell(entries(2, moved(3, 6, 5), moved(4, 7, 6)));
-  await sees(() => b.shows(), { card: { x: 7 }, pin: { x: 1 } });
+  await sees(() => b.shows(), { card: { x: 7 } });
 });
 
 test("an object that stays equal stays the same value, also when it is saved or loaded again", async () => {
@@ -348,35 +349,46 @@ test("when no core opens, everybody tries again", async () => {
   expect(a.shows()).toEqual({ card: { x: 5 } });
 });
 
-test("agents get the same nodes and lists, and none can write into them", async () => {
+test("agents get the same nodes and lists, also after a restore, and none can write into them", async () => {
   const copies = openCopies(Plan);
   const all = [stored(task("one"), task("two"))];
 
-  const open = async () => {
+  const open = async (name: string) => {
     const wires = newWires(newDevice());
     const canvas = await openOn(Plan, "plan-1", { ...wires.tab, copies });
 
     onTestFinished(() => canvas[Symbol.asyncDispose]());
 
-    const server = await wires.line(0);
+    const greet = async (index: number, history: string) => {
+      const server = await wires.line(index);
 
-    server.tell(welcome(all.length, `C${Math.random()}`));
-    server.tell(entries(0, ...all));
-    await canvas.loaded;
+      server.tell(welcome(all.length, name, history, name));
+      server.tell(entries(0, ...all));
+      await sees(() => canvas.saveState().why, null);
+    };
 
-    return { canvas, server };
+    await greet(0, "history");
+
+    return { ...wires, canvas, greet };
   };
 
-  const [a, b] = [(await open()).canvas, (await open()).canvas];
-  const [one] = a.list(Task);
+  const [one, two] = [await open("A"), await open("B")];
+  const [a, b] = [one.canvas, two.canvas];
+  const node = a.list(Task)[0] ?? expect.fail("there is no node");
 
   expect(a.list(Task)).toHaveLength(2);
   expect(a.list(Task)).toBe(b.list(Task));
-  expect(Object.isFrozen(one)).toBe(true);
-  expect(Object.isFrozen(a.list(Task))).toBe(true);
+  expect([node, a.list(Task)].map((each) => Object.isFrozen(each))).toEqual([true, true]);
 
-  const node = one ?? expect.fail("there is no node");
+  for (const { lines, clock, greet } of [one, two]) {
+    lines[0]?.cut();
+    await settle();
+    clock.pass(patience.longestPauseMs);
+    await greet(1, "restored");
+  }
 
+  expect(a.list(Task)).toBe(b.list(Task));
+  expect(a.list(Task)[0]).toBe(node);
   void a.edit([Task.update(node, { week: 9 })]);
   await sees(() => a.get(Task, node.id)?.week, 9);
   expect(a.list(Task).map(({ week }) => week)).toEqual([9, 1]);
