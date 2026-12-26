@@ -35,6 +35,7 @@ type From = {
   readonly journal: Pick<Journal, "read">;
   readonly snapshots: SnapshotHost | undefined;
   readonly clock: Clock;
+  readonly keptLogBytes: number;
   readonly report: (error: Error) => void;
 };
 
@@ -267,7 +268,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
   try {
     const { position: base, saved, again, ...start } = await findStart(from, damaged);
     let { core } = start;
-    const log = newLog(base, saved);
+    const log = newLog(base, saved, from.keptLogBytes);
     let newest: Uint8Array | undefined;
 
     for (let after = Math.max(0, base - 1); ;) {
@@ -294,7 +295,17 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
         const upToHere = async (): Promise<Core> => {
           const other = await again();
 
-          feed(other, canvas, base, log.after(base));
+          for (let at = base; at < log.head();) {
+            const old = await readPage(at);
+
+            if (old.entries.length === 0) {
+              throw new Broken(`the log of "${canvas}" ends after ${at}`);
+            }
+
+            feed(other, canvas, at, old.entries.slice(0, log.head() - at));
+            at += old.entries.length;
+            await clock.sleep(0, signal);
+          }
 
           return other;
         };

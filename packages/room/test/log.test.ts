@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, created, entry } from "../../core/test/words.ts";
+import { eachEntryBytes } from "../src/budget.ts";
 import { newLog, type SavedEdits } from "../src/log.ts";
 
 const digest = (text: string): Uint8Array => new TextEncoder().encode(text.repeat(32));
@@ -39,5 +40,39 @@ test("the room finds an edit in the snapshot and in the entries after it", () =>
   expect(log.find(named("A", 2, "z"))).toEqual({ position: 5, digest: digest("x").join() });
   expect(log.find(named("B", 1, "z"))).toEqual({ position: 8, digest: digest("y").join() });
   expect(log.find(named("A", 3, "x"))).toBeUndefined();
-  expect([log.base, log.head(), log.at(7), log.after(0).length]).toEqual([7, 8, undefined, 1]);
+  expect([log.base(), log.head(), log.at(7)]).toEqual([7, 8, undefined]);
+});
+
+test("the room forgets its oldest entries, never the newest batch, and still knows how much came after a place", () => {
+  const kept = 10 * (100 + eachEntryBytes);
+  const log = newLog(7, saved, kept);
+
+  const add = (count: number) => {
+    log.push(Array.from({ length: count }, () => new Uint8Array(100)));
+  };
+
+  for (let round = 0; round < 50; round += 1) {
+    add(3);
+    expect(log.head() - log.base(), `round ${round}`).toBeLessThanOrEqual(10 + 3);
+    expect(log.at(log.head() - 2), "the newest batch").toBeDefined();
+    expect(log.at(log.base()), "what the journal has").toBeUndefined();
+    expect(log.at(log.base() + 1)).toBeDefined();
+  }
+
+  expect(log.head()).toBe(157);
+  expect(log.bytesAfter(7), "since the room opened").toBe(15_000);
+  expect(log.bytesAfter(0), "from before it opened").toBe(15_000);
+  expect(log.bytesAfter(155), "of what it has").toBe(200);
+
+  for (let position = 8; position < 157; position += 1) {
+    const over = log.bytesAfter(position) - (157 - position) * 100;
+
+    expect(over, `after ${position}`).toBeGreaterThanOrEqual(0);
+    expect(over, `after ${position}`).toBeLessThanOrEqual(600);
+  }
+
+  add(100);
+  expect(log.at(158), "all of a large batch").toBeDefined();
+  add(0);
+  expect(log.at(158), "after a group that stored nothing").toBeDefined();
 });

@@ -89,10 +89,10 @@ export function sharePieces(
   let isTidying = false;
 
   const at = (position: number): Uint8Array | undefined =>
-    position > log.base ? log.at(position) : older.at(position);
+    position > log.base() ? log.at(position) : older.at(position);
 
   const nameOf = ({ position, offset }: Place): string =>
-    position < log.base || (log.at(position + 1)?.length ?? 0) > pieceBytes
+    position < log.base() || (log.at(position + 1)?.length ?? 0) > pieceBytes
       ? `${position} ${offset}`
       : `${position} of ${log.head()}`;
 
