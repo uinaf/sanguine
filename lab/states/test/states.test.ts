@@ -85,7 +85,9 @@ test.for(states)(
     const { buttons = [], hears = state.says } = state;
 
     await says(page, state.says);
-    expect(await buttonsOf(page)).toEqual(buttons.map(({ name }) => name));
+    await expect
+      .poll(() => buttonsOf(page), { timeout: patienceMs })
+      .toEqual(buttons.map(({ name }) => name));
 
     const isHeard = () => hears.every((words) => heard.some((each) => each.startsWith(words)));
 
