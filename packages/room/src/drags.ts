@@ -1,6 +1,6 @@
 import type { Edit, PeerDrag } from "@sanguine.build/proto/v1";
 
-import { dragBytes, dragObjects, dragRoomBytes, dragsMs, leastMessageBytes } from "./budget.ts";
+import { dragBytes, dragRoomBytes, dragsMs, leastMessageBytes } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 import type { Pending } from "./pending.ts";
 import { Broken, encode } from "./sending.ts";
@@ -39,6 +39,8 @@ export type Drags = {
   readonly answered: (edit: Edit, isSaved: boolean) => void;
   /** Ends every drag of a client that is gone. */
   readonly leaves: (client: string) => void;
+  /** Call it when the room is no longer quiet. The newest places have waited. */
+  readonly goOn: () => void;
   /** Forgets the oldest places until all fit beside the edits. An end that is due stays. */
   readonly makeRoom: (client: string) => void;
 };
@@ -115,7 +117,9 @@ export function relayDrags(
   report: (error: Error) => void,
   openRound: () => ReadonlyArray<RoundReader>,
   pending: Pending,
+  mayShow: () => boolean,
   left: Shares["left"],
+  mostObjects: number,
 ): Drags {
   const clients = new Map<string, Mine>();
   let isRunning = false;
@@ -202,7 +206,7 @@ export function relayDrags(
     isRunning = true;
 
     try {
-      while (clients.values().some(hasNews) && !stopped.aborted) {
+      while (clients.values().some(hasNews) && !stopped.aborted && mayShow()) {
         sendRound();
         await clock.sleep(dragsMs, stopped);
       }
@@ -227,7 +231,7 @@ export function relayDrags(
     const { objectId, nextEdit } = value.drag;
     const known = objects.get(objectId);
 
-    if (known === undefined && objects.size >= dragObjects) {
+    if (known === undefined && objects.size >= mostObjects) {
       return;
     }
 
@@ -262,6 +266,9 @@ export function relayDrags(
   }
 
   return {
+    goOn: () => {
+      void run();
+    },
     take: (place, bytes) => {
       const { sender, clientId: client, drag } = place;
 

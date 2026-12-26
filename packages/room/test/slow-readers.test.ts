@@ -24,6 +24,7 @@ test("a reader whose next piece does not fit does not look for it again", () => 
     write: () => {},
     isSilent: () => {},
     borrow: () => undefined,
+    mayShow: () => true,
   });
 
   reader.more();

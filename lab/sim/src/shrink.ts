@@ -35,6 +35,13 @@ function* simplerSteps(step: Step): Generator<Step> {
       }
 
       break;
+    case "still":
+    case "outage":
+      if (step.lasts > 1000) {
+        yield { ...step, lasts: rounded(step.lasts / 2, 1000) };
+      }
+
+      break;
     case "close":
       if (step.forGood) {
         yield { ...step, forGood: false };

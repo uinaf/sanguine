@@ -49,12 +49,11 @@ async function bundle(file: string): Promise<string> {
 
 const workers = new Map<string, Promise<string>>();
 
-type Program = { readonly file?: string; readonly flags?: ReadonlyArray<string> };
-
 /** Our Worker in the server that Cloudflare publishes. It ends with the test. */
 export async function startCloudflare(
   port: number,
-  { file = "worker.ts", flags = [] }: Program = {},
+  file = "worker.ts",
+  flags: ReadonlyArray<string> = [],
 ): Promise<Hosted> {
   const worker = workers.get(file) ?? bundle(file);
 

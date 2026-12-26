@@ -4,7 +4,7 @@ import { openCore } from "@sanguine.build/core";
 import module from "@sanguine.build/core/core.wasm";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
-import { type Clock, openRooms, type Rooms } from "@sanguine.build/room";
+import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
 import { instance, is } from "valibot";
 
@@ -41,6 +41,8 @@ const clock: Clock = {
     }),
 };
 
+const { windows, memory, coreBytes } = smallHost;
+
 const newId = () => crypto.randomUUID();
 
 function report(canvas: string, error: Error): void {
@@ -53,7 +55,8 @@ function note(line: string): void {
   console.log(line);
 }
 
-function seat(rooms: Rooms, { canvas, person }: Asked): Response {
+/** Gives a page its place in a room, or tells it why it gets none. */
+export function seat(rooms: Rooms, { canvas, person }: Asked): Response {
   const { answer, socket } = openSocket();
   const answerText = openQuestions(socket);
 
@@ -112,6 +115,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
       const rooms = openRooms({
         claims: keepWithObject({ journal, now: Date.now, newId }),
         journal,
+        ...{ windows, memory },
         grantsHolds: false,
         clients: openObjectClients(storage, objectBytes),
         clock,
@@ -122,7 +126,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
           new Promise((resolve) => {
             setTimeout(resolve, 0);
           }),
-        openCore: () => openCore(module),
+        openCore: () => openCore(module, coreBytes),
         report: ({ canvas, error }) => {
           report(canvas, error);
         },
