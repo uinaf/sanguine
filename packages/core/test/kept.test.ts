@@ -32,11 +32,10 @@ const Kept = object({
 
 const fromHex = (text: string): Uint8Array => Uint8Array.from(Buffer.from(text, "hex"));
 
-async function readKept(name: string) {
-  const { entries, snapshots } = parse(
-    Kept,
-    JSON.parse(await readFile(new URL(name, folder), "utf8")),
-  );
+const readText = (name: string): Promise<string> => readFile(new URL(name, folder), "utf8");
+
+function readKept(text: string) {
+  const { entries, snapshots } = parse(Kept, JSON.parse(text));
 
   return {
     entries: entries.map(fromHex),
@@ -83,8 +82,8 @@ const canvas = [
   ],
 ];
 
-async function checkKept(name: string): Promise<void> {
-  const { entries, snapshots } = await readKept(name);
+async function checkKept(text: string): Promise<void> {
+  const { entries, snapshots } = readKept(text);
 
   const starts = [{ after: 0, parts: [] }, ...snapshots];
   expect(starts.length, "ways to open it").toBeGreaterThan(1);
@@ -112,7 +111,9 @@ async function checkKept(name: string): Promise<void> {
   }
 }
 
-test.each(names)("a canvas that was saved as %s opens and can be edited", checkKept);
+test.each(names)("a canvas that was saved as %s opens and can be edited", async (name) => {
+  await checkKept(await readText(name));
+});
 
 const inHex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
@@ -144,8 +145,8 @@ test("a canvas is kept in the formats of today, and its bytes are still the same
   )}\n`;
 
   if (!names.includes(name) && process.env["SANGUINE_KEEP"] === "1") {
+    await checkKept(text);
     await writeFile(new URL(name, folder), text, { flag: "wx" });
-    await checkKept(name);
 
     return;
   }
@@ -158,5 +159,5 @@ test("a canvas is kept in the formats of today, and its bytes are still the same
   expect(
     text,
     "The core stores other bytes than before. When an older core would misunderstand them, raise the format. Never write into a kept file",
-  ).toBe(await readFile(new URL(name, folder), "utf8"));
+  ).toBe(await readText(name));
 });
