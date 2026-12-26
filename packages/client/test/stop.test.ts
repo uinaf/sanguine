@@ -412,6 +412,17 @@ const cutAndWait = async (
   return line(next);
 };
 
+test("a run that cannot start does not speak of missing changes when the page has all of them", async () => {
+  const plan = await openPlan();
+  const server = await plan.line(0);
+
+  welcomePlanner(server, 1, 1);
+  adds(server, 0, ...log.slice(0, 1));
+  await expect(startRun(plan.canvas, { name: "Move by a week" })).rejects.toThrow(
+    "This canvas can only be read right now, so no run can start.",
+  );
+});
+
 test("a start on its way when the canvas can only be read ends as failed, also when the log has it already", async () => {
   const plan = await openPlan();
   const server = await plan.line(0);

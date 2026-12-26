@@ -458,7 +458,7 @@ const stopsAtSecond =
     },
   });
 
-test.each(["waits for its signal", "has returned"])(
+test.each(["waits for its signal", "has returned", "waits while its server ends"])(
   "an agent that %s stops when its canvas can only be read, and its run ends as failed after the repair",
   async (how) => {
     let isPlanted = false;
@@ -479,14 +479,15 @@ test.each(["waits for its signal", "has returned"])(
         void reopen();
         void canvas.edit(Task.create({ title: "sent before it hears", week: 1 }));
 
-        if (how === "waits for its signal") {
+        if (how !== "has returned") {
           await once(stopped, "abort");
         }
       },
     });
 
     await using runs = openRuns({
-      ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
+      ...{ agents: [agent], canvases: [Weeks] },
+      openTab: (...given) => ({ ...openAgentTab(...given), random: () => 0 }),
       note: (line) => {
         notes.push(line);
       },
@@ -498,8 +499,12 @@ test.each(["waits for its signal", "has returned"])(
       'Reader stops: "weeks" can only be read now. What it has sent waits for the repair.',
     );
     expect(runs.isWorking(agent)).toBe(true);
+
+    const over = how === "waits while its server ends" ? runs[Symbol.asyncDispose]() : undefined;
+
     isPlanted = false;
     await reopen();
+    await over;
     await sees(() => runs.isWorking(agent), false);
     expect(notes.at(-1)).toBe(
       "Reader was stopped, because the canvas could only be read. 2 edits saved.",
