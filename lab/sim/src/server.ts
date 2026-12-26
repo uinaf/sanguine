@@ -498,7 +498,13 @@ export function newServer(number: number, setting: Setting): Server {
 
     const unheard = new Map<
       string,
-      { isLost: boolean; readonly standstills: number; isOver: boolean }
+      {
+        isLost: boolean;
+        readonly standstills: number;
+        isOver: boolean;
+        lostClaim: { attempt: string; history: string } | undefined;
+        wasRestored: boolean;
+      }
     >();
 
     const guarded: ClaimingJournal = {
@@ -509,6 +515,8 @@ export function newServer(number: number, setting: Setting): Server {
 
         const asked = {
           isLost: isCutOff(),
+          lostClaim: previous?.isOver ? undefined : previous?.lostClaim,
+          wasRestored: false,
           standstills:
             previous !== undefined && !previous.isOver ? previous.standstills : standstills,
           isOver: false,
@@ -532,6 +540,18 @@ export function newServer(number: number, setting: Setting): Server {
           }
 
           asked.isLost = answer.tag === "claimed" && takeClaimTrouble("claim") !== undefined;
+
+          if (answer.tag === "claimed" && asked.isLost) {
+            asked.lostClaim = { attempt: question[1], history: answer.history };
+          }
+
+          asked.wasRestored =
+            answer.tag === "held" &&
+            answer.address === "" &&
+            answer.attempt === "" &&
+            answer.leftMs === 0 &&
+            asked.lostClaim?.attempt === question[1] &&
+            asked.lostClaim.history !== judgeOf(wanted).present();
 
           return answer;
         });
@@ -856,10 +876,12 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw("canvas not opened, no answer to the claim");
         } else if (
           question !== undefined &&
-          question.standstills < standstills &&
+          (question.wasRestored || question.standstills < standstills) &&
           sayError(error).includes("another server has the canvas")
         ) {
-          stage.saw("canvas not opened, the server stood still too long");
+          if (!question.wasRestored) {
+            stage.saw("canvas not opened, the server stood still too long");
+          }
         } else if (
           me.isAlive &&
           sayError(error).includes("the list of client ids gave no answer")

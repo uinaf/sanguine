@@ -48,6 +48,7 @@ export type Judge = Omit<
     readonly arrives: (mail: Mail) => void;
     readonly reported: (who: string, problem: Error, from?: From) => void;
     readonly stored: () => number;
+    readonly present: () => string;
     /** Compares everything again. Called after each event. */
     readonly look: () => void;
     readonly mustBeLive: (tab: number) => void;
@@ -146,6 +147,7 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       talks.opens(tab);
     },
     stored: () => books.entries.length,
+    present: books.present,
     asks: (tab, id, task, replaces) => {
       saw("edit asked");
       books.add(tab, id, task, people.listedAs(tab, replaces));
