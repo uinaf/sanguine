@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { describe, expect, onTestFinished, test } from "vite-plus/test";
 
 import {
@@ -293,7 +294,14 @@ describe.each(sdks)("$name", ({ Task, open, runAgent }) => {
         {
           state: "sent",
           edit: {
-            ...{ clientId: "C", number: 1, digest: new Uint8Array(32), run: 0, countsIn: "" },
+            ...{
+              clientId: "C",
+              number: 1,
+              digest: new Uint8Array(32),
+              run: 0,
+              countsIn: "",
+              ...largestName,
+            },
             changes: [],
           },
         },
