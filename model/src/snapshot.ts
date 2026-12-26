@@ -617,6 +617,24 @@ const isRightKnown = ({ objectId, what, run }: Of<"earlier">, last: number): boo
   }
 };
 
+const isOfDeleted = ({ what }: Of<"earlier">): boolean =>
+  what.case === "object" || what.case === "ancestors";
+
+const fitsBeside = ({ run, objectId, what }: Of<"earlier">, before: Item | undefined): boolean => {
+  if (before?.tag !== "earlier" || before.run !== run || before.objectId !== objectId) {
+    return true;
+  }
+
+  if (what.case !== "order" && what.case !== "point") {
+    return true;
+  }
+
+  return (
+    before.what.case !== "move" &&
+    !(before.what.case === "order" && !before.what.writer && !what.writer)
+  );
+};
+
 const isRightRecord = (
   { undoSize, undoItems }: Of<"run">,
   run: Run,
@@ -659,6 +677,10 @@ const areRight = (
     ? idsIn([...known, ...items])
     : new Set();
 
+  const gone = items.some(({ tag }) => tag === "earlier")
+    ? new Set([...known, ...items].flatMap((item) => (item.tag === "deleted" ? [item.id] : [])))
+    : new Set();
+
   let head = headOf(known);
   let before = known.at(-1);
 
@@ -682,7 +704,13 @@ const areRight = (
       case "run":
         return isRightRun(item, last);
       case "earlier":
-        return isKept(head) && there.has(item.objectId) && isRightKnown(item, last);
+        return (
+          isKept(head) &&
+          there.has(item.objectId) &&
+          isRightKnown(item, last) &&
+          (!isOfDeleted(item) || gone.has(item.objectId)) &&
+          fitsBeside(item, before)
+        );
     }
   };
 

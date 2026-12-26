@@ -852,6 +852,8 @@ The output is empty after each part.
 
 - **Each earlier value names an object of the snapshot or a deleted id,** whatever its kind is. The part in which the value stands is a `bad_part` otherwise, also when it is not the last one: all objects and all deleted ids come before the first run.
 - **The earlier values of a run can be read as section 2 has them.** An object with a home has no earlier key and no earlier point. A deleted object and its ancestors come together, and only for an id that is among the deleted ones. An own writer stands only in a home, on one side of it, or in a deleted object. The fields of a deleted object are in byte order of the name, and it is not above the object limit.
+  The newest move of a home and the position of a delete are after the start of the run, and not after the snapshot.
+- **What one earlier value breaks, alone or with the values before it, is a `bad_part` in the part where it stands,** also when more parts follow. What is only missing shows at the end of the run: the object or the ancestors of a delete, the other value beside an earlier key or point that has none, and the size.
 - **The size of each run is the one that follows from its earlier values,** and it is within the limits of an undo.
 
 The core does not check more. Whether the snapshot is right, only a comparison shows.
