@@ -376,6 +376,7 @@ export function openOutsideRuns({
       (await open.get(keyOf(definition, name))?.close("finished")) ?? true,
     [Symbol.asyncDispose]: async () => {
       isClosing = true;
+
       for (const late of starting.values()) {
         late.abort();
       }
