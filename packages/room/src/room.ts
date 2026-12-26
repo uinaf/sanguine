@@ -629,7 +629,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
   }
 
-  const reached = (): Reached => ({ history: claim.history, position: log.head() });
+  const storedUpTo = (): number => Math.max(log.head(), opened.unreadUpTo ?? 0);
+
+  const reached = (): Reached => ({ history: claim.history, position: storedUpTo() });
 
   async function signAgain(
     connection: Connection,
@@ -1915,7 +1917,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       connection.line = line;
 
       peer.pass?.enter(
-        { history: claim.history, position: log.head },
+        { history: claim.history, position: storedUpTo },
         {
           wanted: () => {
             const { pass } = connection.peer;
