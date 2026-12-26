@@ -6,7 +6,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "each object has a place and a point with their writers, and the core looks at both",
+        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 102,
@@ -16,7 +16,7 @@
           "disk syncs": 10,
           "database transactions": 9,
           "database rows written": 8,
-          "allocations in the server's core": 2341,
+          "allocations in the server's core": 2342,
           "allocations in the tabs' cores": 5
         }
       },
@@ -60,7 +60,7 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "each object has a place and a point with their writers, and the core looks at both",
+        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 53,
           "bytes to the server": 13681,
@@ -71,7 +71,7 @@
           "database transactions": 57,
           "database rows written": 207,
           "allocations in the server's core": 2760,
-          "allocations in the tabs' cores": 10917
+          "allocations in the tabs' cores": 10915
         }
       },
       "move 100 objects, one by one": {
@@ -90,7 +90,7 @@
         }
       },
       "write 50 texts, one by one": {
-        "why": "each object has a place and a point with their writers, and the core looks at both",
+        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 53,
           "bytes to the server": 19794,
@@ -100,12 +100,12 @@
           "disk syncs": 57,
           "database transactions": 57,
           "database rows written": 207,
-          "allocations in the server's core": 2701,
-          "allocations in the tabs' cores": 11004
+          "allocations in the server's core": 2700,
+          "allocations in the tabs' cores": 11003
         }
       },
       "delete 20 objects, one by one": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 22,
           "bytes to the server": 3149,
@@ -116,11 +116,11 @@
           "database transactions": 27,
           "database rows written": 87,
           "allocations in the server's core": 1012,
-          "allocations in the tabs' cores": 3682
+          "allocations in the tabs' cores": 3683
         }
       },
       "change 40 objects in one edit": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 1295,
@@ -130,8 +130,8 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 435,
-          "allocations in the tabs' cores": 2299
+          "allocations in the server's core": 432,
+          "allocations in the tabs' cores": 2303
         }
       },
       "the server stops at the end": {
@@ -159,7 +159,7 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1487,
@@ -169,12 +169,12 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 29,
-          "allocations in the server's core": 334,
+          "allocations in the server's core": 336,
           "allocations in the tabs' cores": 2741
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 69,
           "bytes to the server": 10802,
@@ -184,7 +184,7 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 141,
-          "allocations in the server's core": 2031,
+          "allocations in the server's core": 2032,
           "allocations in the tabs' cores": 40816
         }
       },
@@ -204,7 +204,7 @@
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 499,
@@ -214,12 +214,12 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 17,
-          "allocations in the server's core": 141,
+          "allocations in the server's core": 140,
           "allocations in the tabs' cores": 1001
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1654,
@@ -229,7 +229,7 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 25,
-          "allocations in the server's core": 315,
+          "allocations in the server's core": 314,
           "allocations in the tabs' cores": 2612
         }
       },
@@ -258,7 +258,7 @@
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 39,
           "bytes to the server": 230291,
@@ -268,12 +268,12 @@
           "disk syncs": 10,
           "database transactions": 10,
           "database rows written": 19,
-          "allocations in the server's core": 230,
-          "allocations in the tabs' cores": 1476
+          "allocations in the server's core": 220,
+          "allocations in the tabs' cores": 1444
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 203336,
@@ -283,12 +283,12 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 635,
-          "allocations in the tabs' cores": 6103
+          "allocations in the server's core": 624,
+          "allocations in the tabs' cores": 6076
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "these 40 cards have more than 8 MiB together, so each edit is a group of its own, and gets its own disk sync. This keeps the memory of the core bounded",
+        "why": "these 40 cards have more than 8 MiB together, so each edit is a group of its own, and gets its own disk sync. This keeps the memory of the core bounded; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 41,
           "bytes to the server": 43328,
@@ -298,8 +298,8 @@
           "disk syncs": 40,
           "database transactions": 40,
           "database rows written": 139,
-          "allocations in the server's core": 13068,
-          "allocations in the tabs' cores": 104789
+          "allocations in the server's core": 13005,
+          "allocations in the tabs' cores": 104665
         }
       },
       "the server stops at the end": {
@@ -318,10 +318,10 @@
         }
       },
       "the whole workload": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
-          "peak KiB of the server's core": 8512,
-          "peak KiB of the largest tab's core": 12992
+          "peak KiB of the server's core": 9728,
+          "peak KiB of the largest tab's core": 13248
         }
       }
     },
@@ -381,7 +381,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "each object has a place and a point with their writers, and the core looks at both",
+        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 204,
@@ -391,7 +391,7 @@
           "disk syncs": 10,
           "database transactions": 9,
           "database rows written": 8,
-          "allocations in the server's core": 2502,
+          "allocations in the server's core": 2504,
           "allocations in the tabs' cores": 8
         }
       },
@@ -435,7 +435,7 @@
     },
     "again": {
       "one person makes 40 edits, and the server starts, looks for them and saves them": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 43,
           "bytes to the server": 6833,
@@ -445,8 +445,8 @@
           "disk syncs": 11,
           "database transactions": 11,
           "database rows written": 90,
-          "allocations in the server's core": 2474,
-          "allocations in the tabs' cores": 46969
+          "allocations in the server's core": 2473,
+          "allocations in the tabs' cores": 46951
         }
       },
       "the server stops at the end": {
@@ -474,7 +474,7 @@
     },
     "small": {
       "create 400 objects in one edit": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 7,
           "bytes to the server": 54513,
@@ -484,8 +484,8 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 5791,
-          "allocations in the tabs' cores": 32892
+          "allocations in the server's core": 5793,
+          "allocations in the tabs' cores": 32891
         }
       },
       "move 10 objects, one by one": {
@@ -528,7 +528,7 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "a group ends before the core opens more than 8 MiB of the canvas",
+        "why": "a group ends before the core opens more than 8 MiB of the canvas; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 199,
           "bytes to the server": 1362559,
@@ -538,8 +538,8 @@
           "disk syncs": 128,
           "database transactions": 128,
           "database rows written": 203,
-          "allocations in the server's core": 143937,
-          "allocations in the tabs' cores": 820757
+          "allocations in the server's core": 143952,
+          "allocations in the tabs' cores": 820887
         }
       },
       "move 10 objects, one by one": {
@@ -558,7 +558,7 @@
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 88,
           "bytes to the server": 1242,
@@ -569,11 +569,11 @@
           "database transactions": 8,
           "database rows written": 8,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 184104
+          "allocations in the tabs' cores": 184113
         }
       },
       "restart the server, and three people come back": {
-        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync",
+        "why": "giving a canvas back and keeping a client id read the version of the tables in the same transaction, without another disk sync; Blood 0.0.23 makes other allocations for the same work",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 306,
@@ -583,7 +583,7 @@
           "disk syncs": 13,
           "database transactions": 11,
           "database rows written": 9,
-          "allocations in the server's core": 113282,
+          "allocations in the server's core": 113265,
           "allocations in the tabs' cores": 13
         }
       },
