@@ -13,7 +13,7 @@ Open-source infrastructure for building collaborative canvases that people and a
 
 ## Work on it
 
-Install Node, in the version of [`.node-version`](.node-version), and [pnpm](https://pnpm.io/installation). Then run one of these. CI proves the last two on Linux with x86-64. They are made for Linux on ARM and a Mac with Apple silicon too, but no check runs there. On a small Linux, Chromium can miss system packages, and then `pnpm verify` does not start. The message names the command that adds them, and that command needs root.
+Install Node, in the version of [`.node-version`](.node-version), and [pnpm](https://pnpm.io/installation). Then run one of these. CI proves the last two on Linux with x86-64, and runs most of their tests once a day on Linux on ARM. They are made for a Mac with Apple silicon too, but no check runs there. On a small Linux, Chromium can miss system packages, and then `pnpm verify` does not start. The message names the command that adds them, and that command needs root.
 
 ```sh
 pnpm starter # start a small canvas to build on, with an agent beside you
