@@ -1558,3 +1558,23 @@ test("the age of a client is the same, however the canvas opens", () => {
     expect(forgetsAt(backup, 1001 + day)).toBe(1);
   }
 });
+
+test("a restore to a place before the entry takes the forgetting back", () => {
+  const { core, logged } = savedAtTimes();
+  const savedAt = 2001 + 24 * 60 * 60 * 1000;
+  const { toStore } = step(core, { case: "forgetClients", value: { savedAt } }).output;
+  const log = [...logged, ...(toStore?.entries ?? []).map(bytesOf)];
+  expect(log).toHaveLength(4);
+  stored(core, 4);
+
+  const [after, before] = [openModel(), openModel()];
+  load(after, 0, log);
+  load(before, 0, log.slice(0, 3));
+
+  expect(timesIn(core)).toEqual([["B", 3000]]);
+  expect(timesIn(after)).toEqual([["B", 3000]]);
+  expect(timesIn(before)).toEqual([
+    ["A", 2000],
+    ["B", 3000],
+  ]);
+});

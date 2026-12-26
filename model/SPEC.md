@@ -101,8 +101,8 @@ Children of one parent are sorted by order key, and equal keys by object id in b
 - The floor is the oldest number that the client may still ask about. No settled number below the floor is kept (E4). It is the number in the last entry of this client, so every core that has read the same entries has the same floor. Nothing else moves it.
 - **The core keeps the newest 10,000 refusals and answers `undone`, of all clients together** (#128). It remembers in which order it settled them. Whenever no group is open, only the newest 10,000 are left, and the core has forgotten the numbers of the older ones. A client record without a settled number is then gone too.
 
-- **The time** is that of the last entry of this client. A refusal and the answer `undone` do not change it. No view shows it. `forget_clients` compares it, and nothing else does (section 3).
-- **A client that is forgotten has no record any more** (E10): no floor, no answer and no time, also none of its refusals. Its next edit begins a new record. A client of which nothing was ever saved is never forgotten this way, because only its refusals are kept, and the next line limits those.
+- **The time** is that of the last entry of this client. A refusal and the answer `undone` do not change it. No view shows it. `forget_clients` compares it (section 3), and so does loading an entry that forgets clients (section 6).
+- **A client that is forgotten has no record any more** (E10): no floor, no answer and no time, also none of its refusals. Its next edit begins a new record. A client of which nothing was ever saved is never forgotten this way, because only its refusals are kept, and their number has the limit above.
 
 **A run record** has the author of the run and its state: **open**, **ended** or **undone** with the position of the undo. It exists from the start of the run. An ended run never opens again. Only an undo changes the state of an ended run, and nothing changes that of an undone one.
 
@@ -246,7 +246,7 @@ An edit that the group did not take has no answer and leaves no trace: no settle
 - **A hold can be granted in between, and then an agent's edit that was put back is refused with `held`. This is right and wanted:** a hold that waits goes before the next group (H12), and an edit is held to what is held when it is decided (H1).
 - **An edit that was put back needs no second look into the log for its edit id (E3).** Only this host stores, and an edit id never stands twice in a group, so what the group stored cannot be this edit.
 
-**The core copies the time, and keeps it as the time of the client.** Only `forget_clients` compares two times. No answer to an edit depends on one, except that a forgotten client counts as a new one. Only the position says which entry came first.
+**The core copies the time, and keeps it as the time of the client.** Only `forget_clients` and the loading of an entry that forgets clients compare two times. No answer to an edit depends on one, except that a forgotten client counts as a new one. Only the position says which entry came first.
 
 **What the core does with a bad sender, author or time:**
 
@@ -979,7 +979,7 @@ These follow from the sections above. A test can check them without the model.
 - Where the core cuts a reading into pages is free. Fixed are the joined pages and the rules for pages in section 3. For `changes`, the joined pages are the number, whole, the objects with the author of each property, and the removed ids.
 - After any input without a fault that is not a `preview`, a `read` or a `changes`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
 - Read the entries alone, from position 1 to the confirmed head, and note who wrote each property. An undo gives back the writers that it names. These are the writers in the view of the confirmed copy. Go on with the entries of the open group, and they are those of the decided copy. The shown copy is a guess, so nothing is promised for it.
-- Take the inputs before the first one that forgets a client, and give each `decide` another time: all answers and views stay the same, and the entries differ only in the time. After that a time can decide who is forgotten.
+- Take the inputs before the first `forget_clients` and the first loaded entry that forgets clients, and give each `decide` another time: all answers and views stay the same, and the entries differ only in the time. After that a time can decide who is forgotten.
 - Take a saved change of an agent, except a create, and the copy before its edit. Every property that it wrote had the agent itself as its author, or a position that is not above the `seen_up_to` of the change. If it wrote a field that was not there, or deleted the object, the gone position was not above that number either.
 - Take a saved change of an agent, and the copy before its edit. If its object was there, it was not covered by a hold (section 4). If the change put it into a parent that was there, nobody held that parent or an ancestor of it.
 - An edit of a person is never refused with `held` or `changed`.
@@ -992,7 +992,7 @@ These follow from the sections above. A test can check them without the model.
 - If `compare_part` finds every part equal and the last one was there, `load_part` takes the same parts in a new core.
 - **A group ends where its work gets too large, and nowhere else.** The entries, the confirmed copy before the group and the edits say where that is.
 - Send the edits that a group did not take again, in front of the next ones. Then each edit gets the same answer as in groups that never end early, if nobody holds something new, nothing else comes in between, and no old refusal goes (section 4).
-- An edit is saved at most once, if the host never sends one that the log has and the core has forgotten. A new edit can have the number of an edit from before its client was forgotten.
+- An edit is saved at most once, if the host looks into the log for each edit (E3). The core alone knows an edit only by its client and number, and only until the client is forgotten. After that, a new edit can have an old number.
 - An object id is created at most once. It is there again only after an undo.
 - In every copy, also the shown one, each parent is an object of the same copy, nothing lies inside itself, and no level is above 64.
 - A saved set point, set order or delete found its object in the parent that the person saw.
