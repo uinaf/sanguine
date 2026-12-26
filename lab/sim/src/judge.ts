@@ -19,6 +19,17 @@ export type Judge = Omit<
     /** `replaces` is the key of the item that the person sends again. */
     readonly asks: (tab: number, id: number, task: Task, replaces?: string) => void;
     readonly doesNotTake: (id: number, error: Error) => void;
+    /** A person took these cards in the hand. `isGranted` asks the page, at any time. */
+    readonly holds: (
+      tab: number,
+      id: number,
+      cards: ReadonlyArray<string>,
+      isGranted: () => boolean,
+    ) => void;
+    /** The edits that the page made before this still belong to the hold. */
+    readonly letsGo: (tab: number, id: number) => void;
+    /** A side of the connection knows that it is over. */
+    readonly losesHolds: (tab: number) => void;
     readonly leavesPage: (mail: Omit<Mail, "server">) => void;
     readonly arrives: (mail: Mail) => void;
     readonly reported: (who: string, problem: Error, from?: From) => void;
@@ -90,6 +101,9 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
       }
     },
+    holds: () => {},
+    letsGo: () => {},
+    losesHolds: () => {},
     leavesPage: talks.sends,
     arrives: owners.arrived,
     reported: (name, problem, from) => {

@@ -26,7 +26,9 @@ export type Caller = {
   readonly process: Process;
 };
 
-type Item = { bytes: Uint8Array | "close"; forget: () => void };
+type Stall = Extract<Step, { do: "stall" }>["way"];
+
+type Item = { bytes: Uint8Array | "close"; at: number; hasArrived: boolean; forget: () => void };
 
 type Pipe = {
   last: number;
@@ -46,6 +48,7 @@ type Line = {
   readonly lose: (end: End, quietly: boolean) => void;
   readonly notice: () => void;
   readonly sever: () => void;
+  readonly stall: (way: Way, until: number) => void;
   readonly isDead: () => boolean;
   readonly isLeft: () => boolean;
   isSilent: boolean;
@@ -58,6 +61,8 @@ export type Network = {
   readonly sever: (tab: number) => void;
   readonly tamper: (tab: number, way: Way, how: How) => void;
   readonly slow: (tab: number, ms: number, until: number) => void;
+  /** Nothing goes through this way for a while, and then everything in its order. */
+  readonly stall: (tab: number, way: Stall, lasts: number) => void;
   readonly loseServer: (process: Process, quietly: boolean) => void;
   readonly loseTab: (tab: number, quietly: boolean) => void;
   /** Cuts the connection. On the next one, the tab hears one message and then nothing. */
@@ -83,12 +88,15 @@ export type Watch = {
   /** Only while the tab has not closed the connection, since it hears nothing after that. */
   readonly isTold: (mail: Mail) => void;
   readonly left: (mail: Mail) => void;
+  /** Once for each connection of a page, when the first of its two sides knows that it is over. */
+  readonly ends: (tab: number) => void;
 };
 
 export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
   const lines = new Set<Line>();
   const tampering = new Map<string, How>();
   const slowed = new Map<number, { ms: number; until: number }>();
+  const stalled = new Map<string, number>();
   const silenced = new Set<number>();
   const left = new Set<Line>();
   let calls = 0;
@@ -117,10 +125,19 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
 
     let isDead = false;
     let isClosing = false;
+    let isKnownToEnd = false;
     let seat: Seat | undefined;
     let wire: Wire | undefined;
 
     const isOver = () => states.tab === "closed" && states.server === "closed";
+
+    const end = () => {
+      if (!isKnownToEnd && client === 1) {
+        watch.ends(tab);
+      }
+
+      isKnownToEnd = true;
+    };
 
     const finish = () => {
       if (isOver()) {
@@ -131,6 +148,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     const tabHears = () => {
       if (states.tab !== "closed") {
         states.tab = "closed";
+        end();
         finish();
 
         if (process.isAlive) {
@@ -143,6 +161,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       whenAwake(stage, line.server, "news", () => {
         if (states.server !== "closed") {
           states.server = "closed";
+          end();
           finish();
 
           if (line.server.isAlive) {
@@ -202,23 +221,32 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
     };
 
-    const put = (way: Way, bytes: Uint8Array | "close", extra = 0) => {
-      const pipe = line.pipes[way];
-      const at = Math.max(pipe.last, stage.now() + delayOf(tab, way) + extra);
+    const send = (way: Way, item: Item, until = 0) => {
+      if (until > item.at) {
+        stage.saw(`message stalled ${way}`);
+      }
 
-      const forget = stage.after(at - stage.now(), `${name}: ${way} arrives`, () => {
+      item.at = Math.max(item.at, until);
+      item.forget = stage.after(item.at - stage.now(), `${name}: ${way} arrives`, () => {
+        item.hasArrived = true;
         whenAwake(stage, way === "up" ? line.server : process, "news", () => {
-          pipe.items.delete(item);
+          line.pipes[way].items.delete(item);
 
           if (!isDead) {
             deliver(way, item);
           }
         });
       });
+    };
 
-      const item: Item = { bytes, forget };
+    const put = (way: Way, bytes: Uint8Array | "close", extra = 0) => {
+      const pipe = line.pipes[way];
+      const at = Math.max(pipe.last, stage.now() + delayOf(tab, way) + extra);
+      const item: Item = { bytes, at, hasArrived: false, forget: () => {} };
 
-      pipe.last = at;
+      send(way, item, stalled.get(`${way} ${tab}`));
+
+      pipe.last = item.at;
       pipe.items.add(item);
 
       if (bytes !== "close" && wire !== undefined) {
@@ -347,28 +375,43 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           serverHears();
         });
       },
-      lose: (end, quietly) => {
-        const other = end === "server" ? "tab" : "server";
+      lose: (gone, quietly) => {
+        const other = gone === "server" ? "tab" : "server";
 
-        states[end] = "closed";
+        states[gone] = "closed";
+
+        if (gone === "tab") {
+          end();
+        }
 
         if (stage.luck("last words") < 0.5) {
-          stop(end === "server" ? "down" : "up");
+          stop(gone === "server" ? "down" : "up");
         }
 
         if (quietly) {
           isDead = true;
         } else {
-          const { last, items } = line.pipes[end === "server" ? "down" : "up"];
+          const { last, items } = line.pipes[gone === "server" ? "down" : "up"];
           const ms = Math.max(stage.delay("cut"), items.size > 0 ? last - stage.now() : 0);
 
-          stage.after(ms, `${name}: the ${other} notices that the ${end} is gone`, () => {
+          stage.after(ms, `${name}: the ${other} notices that the ${gone} is gone`, () => {
             closeWire(other);
             (other === "tab" ? tabHears : serverHears)();
           });
         }
 
         finish();
+      },
+      stall: (way, until) => {
+        const pipe = line.pipes[way];
+
+        for (const item of pipe.items) {
+          if (!item.hasArrived) {
+            item.forget();
+            send(way, item, until);
+            pipe.last = Math.max(pipe.last, item.at);
+          }
+        }
       },
       sever: () => {
         stop("up");
@@ -398,6 +441,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       close: () => {
         if (states.server === "open" && line.server.isAlive) {
           states.server = "closed";
+          end();
           put("down", "close");
           stage.after(stage.delay("close"), `${name}: the server is told of its close`, () => {
             whenAwake(stage, line.server, "news", () => {
@@ -472,6 +516,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       close: () => {
         if (process.isAlive && !isClosing && states.tab !== "closed") {
           isClosing = true;
+          end();
 
           if (isDead) {
             stage.after(3000, `${name}: gives up closing`, tabHears);
@@ -513,6 +558,22 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     slow: (tab, ms, until) => {
       slowed.set(tab, { ms, until });
     },
+    stall: (tab, way, lasts) => {
+      if (isHealed) {
+        return;
+      }
+
+      for (const each of way === "both" ? (["up", "down"] as const) : [way]) {
+        const name = `${each} ${tab}`;
+        const until = Math.max(stalled.get(name) ?? 0, stage.now() + lasts);
+
+        stalled.set(name, until);
+
+        for (const line of linesOf(tab)) {
+          line.stall(each, until);
+        }
+      }
+    },
     loseServer: (process, quietly) => {
       for (const line of [...lines].filter(({ server }) => server === process)) {
         line.lose("server", quietly);
@@ -537,6 +598,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       tampering.clear();
       silenced.clear();
       slowed.clear();
+      stalled.clear();
     },
     notice: () => {
       for (const line of [...lines].filter((each) => each.isDead() || each.isSilent)) {

@@ -15,7 +15,10 @@ import {
   troubles,
 } from "./story.ts";
 
-type Fault = Exclude<Step["do"], "edit" | "run" | "old copy" | "decide" | "still">;
+type Fault = Exclude<
+  Step["do"],
+  "edit" | "run" | "old copy" | "decide" | "still" | "hold" | "stall"
+>;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
   "cut",
