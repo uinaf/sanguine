@@ -318,7 +318,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
 
           report(
             new Broken(
-              `entry ${log.head() + 1} of "${canvas}" stops the core, so the canvas can only be read, up to entry ${log.head()} (R4). After the repair, open it again with rooms.reopen("${canvas}")`,
+              `entry ${log.head() + 1} of "${canvas}" stops the core, so the canvas can only be read, up to entry ${log.head()} (R4). After the repair, open it again with reopen("${canvas}")`,
               { cause },
             ),
           );
