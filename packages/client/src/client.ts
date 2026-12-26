@@ -40,8 +40,9 @@ export type { WrittenObject } from "@sanguine.build/core";
 const protocol = 6;
 
 /** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
- * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4). */
-export type WhyLate = "too_fast" | "server_quiet" | "read_only";
+ * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4).
+ * `storage_full`: the server has no space left. */
+export type WhyLate = "too_fast" | "server_quiet" | "read_only" | "storage_full";
 
 function whyLateFor(reason: LaterReason): WhyLate {
   switch (reason) {
@@ -50,6 +51,8 @@ function whyLateFor(reason: LaterReason): WhyLate {
       return "too_fast";
     case LaterReason.readOnly:
       return "read_only";
+    case LaterReason.storageFull:
+      return "storage_full";
     default:
       return "server_quiet";
   }
@@ -200,8 +203,11 @@ export type Picture = {
   isFull?: boolean;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
-  /** The device takes nothing more. What it lacks waits on this page and is not sent. */
-  isDeviceFull: boolean;
+  /**
+   * Why the device takes nothing more. What it lacks waits on this page and is not sent. `blocked`:
+   * another tab stands still in the middle of a write or a read, and keeps the others out.
+   */
+  noDevice: "full" | "blocked" | null;
   /**
    * Why the server has open edits of this page and does not save them yet. Nothing is lost, and the
    * page need not send anything again.
@@ -297,6 +303,14 @@ type Connection = {
 type Saved = { key: string; work: Work; position: number };
 
 type Request = Extract<Work, { target: number }>;
+
+/** A device rejects with it when nothing gets in or out. The write is then surely not kept. */
+export class DeviceBlocked extends Error {
+  override readonly name = "DeviceBlocked";
+}
+
+export const isBlocked = (error: unknown): error is Error =>
+  Error.isError(error) && error.name === "DeviceBlocked";
 
 const isSameRecord = (one: Kept, other: Kept): boolean =>
   one.person === other.person &&
@@ -494,6 +508,7 @@ export async function openClient(
   let connection: Connection | undefined;
   let pause: symbol | undefined;
   let isKeepingLater = false;
+  let isHeldUp = false;
   let lacksRoom = false;
   let tooOld: Picture["tooOld"];
   let isFull = false;
@@ -594,6 +609,16 @@ export async function openClient(
     };
   }
 
+  function hearFailure(isNow: boolean): void {
+    const isOther = isNow !== isHeldUp;
+
+    isHeldUp = isNow;
+
+    if (isKeepingLater && isOther) {
+      announce();
+    }
+  }
+
   async function keepIfPossible(): Promise<boolean> {
     try {
       await keep();
@@ -601,6 +626,8 @@ export async function openClient(
 
       return true;
     } catch (error) {
+      hearFailure(isBlocked(error));
+
       if (!isKeepingLater) {
         report(
           new Broken("the device did not take a note, and the next one brings it", {
@@ -612,6 +639,10 @@ export async function openClient(
       if (isCovered()) {
         recorded = { edits, unseen, saved };
         lacksRoom = false;
+
+        if (isHeldUp) {
+          void keepLater();
+        }
 
         return true;
       }
@@ -642,7 +673,7 @@ export async function openClient(
         showKept();
         await sendNow();
 
-        if (!lacksRoom) {
+        if (!lacksRoom && written !== undefined) {
           isKeepingLater = false;
           announce();
         }
@@ -1211,6 +1242,7 @@ export async function openClient(
     } catch (error) {
       ({ edits, unseen, saved } = before);
       showKept();
+      hearFailure(isBlocked(error));
       void keepLater();
       lost.add(item);
       throw new Broken("the device did not keep the edit", { cause: error });
@@ -1720,7 +1752,7 @@ export async function openClient(
       ...{ tooOld, isFull, access: access() },
       whyLate: connection !== undefined && hasSent(connection.later) ? connection.whyLate : null,
       isPaused: pause !== undefined,
-      isDeviceFull: isKeepingLater,
+      noDevice: isKeepingLater ? (isHeldUp ? "blocked" : "full") : null,
       unreadUpTo,
       you: sender,
       objects: copy.objects,

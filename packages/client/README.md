@@ -130,8 +130,7 @@ const page = await openPage(tab, () => draw());
 - **`core.wasm` is found without a setting** in Vite 8 and on a page without a bundler. The dev server of Vite 7 does not find it. Then give its address: `import coreUrl from "@sanguine.build/core/core.wasm?url"`. The server must send it as `application/wasm`.
 - **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
 - **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
-- **An error with the name `KeptUnreadable`** comes from `openPage` and `openOn`. The device has work of this page that this version cannot read, and it stays there as it is.
-- **Work of a closed tab that this version cannot read** stays on the device too, and the page goes on. `picture().isClosedTabUnreadable` is true then, but only for the person who made the change.
+- **Work that this version cannot read** stays on the device as it is, and the page opens without it. `report` hears of it when this tab had made it. `picture().isClosedTabUnreadable` is true then, but only for the person who made the change.
 
 ## Saving a change
 
@@ -149,6 +148,7 @@ if (answer.status !== "saved") {
 - **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.
 - **Show `next` before `sendAgain`.** An edit with the status `undecided` was never sent, or it may already be saved, and then sending it again saves it twice.
 - **A full device does not stop a page.** It stays connected and shows the work of others. A new edit is refused, one that the device has not marked goes out later, and `saveState().why` says `device_full`.
+- **A tab that stands still in the middle of a write or a read keeps the others off the device,** for example in a debugger or on a phone. After 5 seconds, the others go on as with a full device: they show the work of others and refuse new edits, and `saveState().why` says `device_blocked`. A page that opens meanwhile does the same. What it had on the device before a reload comes back as the work of a closed tab. It ends within 2 seconds after the other tab goes on or closes.
 - **A page takes new edits until 500 are unsaved, or 512 KiB of them.** Only one edit alone can be larger. After that, `edit` refuses with `too_many_unsaved`, and `saveState().why` says so, or `offline` without a network. Such an edit is not on the list, so keep what you asked for. `drop` and `sendAgain` still work. What a closed tab left waits on the device until it fits. [`src/budget.ts`](src/budget.ts) has the reason for the numbers.
 
 ## One list for all work
@@ -170,7 +170,7 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`picture().isFull`** says that the canvas has as many people as the server takes. The page goes on trying, and a free place lets it in. With `openOn` this is `saveState().why`, which is `too_many_people`.
 - **At most 64 edits are on their way at once.** The others are at the step `kept`, and a stop goes before them ([W4](../../docs/rules.md)).
 - **`picture().whyLate`** says why the server has edits of this page and does not save them yet. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`.
-- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). `openOn` says this also when nothing waits, and `saveState().isOlder` is true while newer changes are saved but missing on this page. Without `openOn`, compare `picture().unreadUpTo` with `confirmed().position`.
+- **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). `openOn` says this also when nothing waits, and `saveState().isOlder` is true while newer changes are saved but missing on this page. Without `openOn`, compare `picture().unreadUpTo` with `confirmed().position`. **`storage_full`**: the server has no space left. The edits stay on this device, and the server saves them by itself when there is space.
 - **`too_fast`**: the author saves more than everybody can follow. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds.
 
 ### Stop and undo a run
@@ -185,6 +185,6 @@ await page.add({ kind: "undo", target: run.number });
 - **Somebody else can do it for you.** An undo is `saved` when the log has an undo of that run, and an end when the run is not open any more.
 - **Until then, the canvas and the run stay as they are.** Only the list shows that an undo waits.
 - **`kept` says what an undo left alone,** with the value that it had at that moment. `gone` has the last state of an object that is deleted.
-- **Ask `picture().mayUndo` first.** `add` rejects an undo until the server has answered what a closed tab sent. An undo that a closed tab never sent waits for the person, as an edit does. Its stop goes out by itself. A tab can close just before the click: then `add` rejects too, and the undo is on the list as `not kept`.
+- **Ask `picture().mayUndo` first.** `add` rejects an undo until the server has answered what a closed tab sent. An undo that a closed tab never sent waits for the person, as an edit does. Its stop goes out by itself. A tab can close just before the click: then `add` rejects too, and the undo is on the list as `not kept`. While another tab holds up the device, `mayUndo` is `no device`, because nobody can see what closed tabs left.
 - **After a restore, an old request cannot be sent again,** because the number can mean another run. Choose the run in the new list.
 - **`picture().you`** is who this page is for the server. It is absent before the first welcome.

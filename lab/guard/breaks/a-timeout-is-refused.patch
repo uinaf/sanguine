@@ -5,7 +5,7 @@ Test: packages/room/test/room.test.ts > an edit is never refused while the journ
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -56,7 +56,8 @@ export async function store(
+@@ -62,7 +62,8 @@ export async function store(
  
    for (let attempt = 1; !stopped.aborted; attempt += 1) {
      const answer = (await answerTo(() => journal.commit(batch), clock, stopped)) ?? {
@@ -14,4 +14,4 @@ Test: packages/room/test/room.test.ts > an edit is never refused while the journ
 +      reason: "too_large",
      };
  
-     switch (answer.tag) {
+     onSpace("reason" in answer && answer.reason === "full");

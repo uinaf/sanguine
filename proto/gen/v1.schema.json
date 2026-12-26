@@ -1964,7 +1964,7 @@
       "additionalProperties": false
     },
     "AccessEnded": {
-      "description": "Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it.",
+      "description": "Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it.",
       "type": "object",
       "properties": {
         "personId": {
@@ -3713,8 +3713,13 @@
               "description": "The canvas can be read, and nobody can change it (R4)."
             },
             {
+              "const": 4,
+              "title": "storageFull",
+              "description": "The storage of the server has no space left. The edit is saved when there is some."
+            },
+            {
               "type": "integer",
-              "minimum": 4,
+              "minimum": 5,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }

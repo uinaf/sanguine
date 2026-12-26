@@ -407,7 +407,7 @@ export interface UndoJson {
   readonly unknown?: string;
 }
 
-/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+/** Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it. */
 export interface AccessEndedJson {
   readonly personId: string;
   /** It also ends every open run that works for this person. True for a removal, and false when somebody only gets other permissions. */
@@ -749,7 +749,7 @@ export interface PongJson {
 /** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export interface LaterJson {
   readonly editNumber: number;
-  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly. */
+  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly, 4 storageFull. */
   readonly reason: number;
   readonly unknown?: string;
 }

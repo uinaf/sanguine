@@ -24,7 +24,7 @@ message Decide {
   repeated string held_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 10000}];
 }
 
-// Ends every pass of a person that was signed before (S16). It makes one entry, alone in its group. The
+// Ends every pass of a person that was signed before. It makes one entry, alone in its group. The
 // core does not take it yet and answers UNREADABLE (#48).
 message EndAccess {
   string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];

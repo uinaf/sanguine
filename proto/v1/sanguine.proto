@@ -395,7 +395,7 @@ message Undo {
   repeated UndoneObject objects = 7 [(sanguine.limits.field) = {max_count: 4053}];
 }
 
-// Every pass of this person that was signed before this entry is over, also those of their agents (S16).
+// Every pass of this person that was signed before this entry is over, also those of their agents.
 // No edit makes it. The backend of the app asks for it.
 message AccessEnded {
   string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
@@ -804,6 +804,8 @@ enum LaterReason {
   LATER_REASON_QUIET = 2;
   // The canvas can be read, and nobody can change it (R4).
   LATER_REASON_READ_ONLY = 3;
+  // The storage of the server has no space left. The edit is saved when there is some.
+  LATER_REASON_STORAGE_FULL = 4;
 }
 
 // The server has the edits of this client up to this number, and they wait. It says so again while

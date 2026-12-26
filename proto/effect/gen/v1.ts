@@ -562,10 +562,10 @@ export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   objects: list(UndoneObject, 4053),
 });
 
-/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+/** Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it. */
 export type AccessEnded = v1.AccessEnded;
 
-/** Every pass of this person that was signed before this entry is over, also those of their agents (S16). No edit makes it. The backend of the app asks for it. */
+/** Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it. */
 export const AccessEnded: Schema.Codec<v1.AccessEnded, AccessEndedJson> = message("AccessEnded", {
   personId: text(1, 64),
   endsRuns: flag,
