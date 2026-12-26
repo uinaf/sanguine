@@ -55,6 +55,30 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 - **On a canvas that can only be read, no agent works** ([R4](../../docs/rules.md)). One that starts there fails and says why. One that works gets `stopped` with the reason `read_only`. What it has sent waits until the operator has repaired the canvas, and then its run ends as `failed`. Until then it counts as working. When the server ends before the repair, the end of the run is missing, as after a crash.
 - **An undo puts back every field that the run changed and nobody changed later.** A run that made or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)).
 
+## Agents of other programs
+
+A program on this computer can work on a canvas too, with four calls. Each is a `POST` with JSON and answers with a text for a model.
+
+```sh
+curl http://localhost:4000/sanguine/canvas/plan/tools/start \
+  -H 'content-type: application/json' \
+  -d '{"agent":"Claude","task":"Move every task one week later"}'
+```
+
+| Call     | Gets                                                    | Answers                                                            |
+| -------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
+| `start`  | `agent`, `task`                                         | The number of the run, the types of node and what each field takes |
+| `read`   | `run`, `type`, and `where`, `nodes`, `after` or `place` | At most 200 nodes, with short ids such as `n12`                    |
+| `edit`   | `run`, `changes`: each a `create`, `update` or `remove` | All of it is saved, or nothing and why                             |
+| `finish` | `run`                                                   | How many changes it saved                                          |
+
+- **A refusal has the status 409, and says what to do now.** A call with a wrong form has 400.
+- **People see the run and can stop it.** An undo of the whole run works only when it made, moved and removed nothing.
+- **After a Stop, `start` is refused once** and names that Stop. The agent should ask its person. To go on, it sends the number as `after_stop`. This only reminds an agent, because every program here can send it.
+- **Send a call again when its answer got lost.** Each new node has a name (`as`), and the same name in one run makes no second node.
+- **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.
+- **A run ends as `failed`** after 30 minutes without a call, or with the server.
+
 ## Who can come in
 
 **There is no login. Everybody who opens the page is one person, `you`.** To try things out as several people, name them:

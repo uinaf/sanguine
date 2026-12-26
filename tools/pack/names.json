@@ -201,6 +201,7 @@
   },
   "@sanguine.build/core/inside": {
     "askAway": "value",
+    "describeFields": "value",
     "formatIn": "value",
     "largestName": "value",
     "version": "value"
