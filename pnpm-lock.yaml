@@ -297,6 +297,9 @@ importers:
       '@sanguine.build/effect':
         specifier: 0.0.0
         version: link:../../packages/effect
+      '@sanguine.build/journal':
+        specifier: 0.0.0
+        version: link:../../packages/journal
       '@sanguine.build/react':
         specifier: 0.0.0
         version: link:../../packages/react

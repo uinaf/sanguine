@@ -227,7 +227,6 @@ const lists = [
       ".": { types: "./src/effect.d.ts", default: "./src/effect.js" },
       "./browser": { types: "./src/browser.d.ts", default: "./src/browser.js" },
       "./cloudflare": { types: "./src/cloudflare.d.ts", default: "./src/cloudflare.js" },
-      "./inside": { types: "./src/inside.d.ts", default: "./src/inside.js" },
       "./server": { types: "./src/server.d.ts", default: "./src/server.js" },
     },
     files: [
@@ -242,7 +241,6 @@ const lists = [
         "define",
         "effect",
         "errors",
-        "inside",
         "open",
         "server",
       ].flatMap((name) => module(`src/${name}`)),

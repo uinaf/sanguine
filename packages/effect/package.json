@@ -11,7 +11,6 @@
     ".": "./src/effect.ts",
     "./browser": "./src/browser.ts",
     "./cloudflare": "./src/cloudflare.ts",
-    "./inside": "./src/inside.ts",
     "./server": "./src/server.ts"
   },
   "dependencies": {

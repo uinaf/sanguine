@@ -7,29 +7,27 @@ import { Cause, Context, Effect, Exit, Layer, Option, Predicate } from "effect";
 import { type AnyAgent, type ServicesOf, toPromiseAgent } from "./agent.ts";
 import { ServerProblem } from "./errors.ts";
 
+export type { Storage } from "@sanguine.build/server";
+
 export { ServerProblem };
 
 export type { AnyAgent } from "./agent.ts";
 
-export type ServerOptions<Agents extends ReadonlyArray<AnyAgent> = ReadonlyArray<AnyAgent>> = Omit<
-  LocalServerOptions,
-  "agents"
-> & { readonly agents?: Agents };
+type WithoutAgents<Each> = Each extends unknown ? Omit<Each, "agents"> : never;
 
-export type Pool = Extract<Options, { postgres: unknown }>["postgres"];
-
-type Given = ServerOptions & { readonly postgres?: Pool };
+export type ServerOptions<Agents extends ReadonlyArray<AnyAgent> = ReadonlyArray<AnyAgent>> =
+  WithoutAgents<LocalServerOptions> & { readonly agents?: Agents };
 
 const withDefaults = ({
   agents = [],
   port = 4000,
   file = join(".sanguine", "canvas.db"),
-  postgres,
+  storage,
   ...others
-}: Given) => ({
-  options: { ...others, port, ...(postgres === undefined ? { file } : { postgres }) },
+}: ServerOptions) => ({
+  options: { ...others, port, ...(storage === undefined ? { file } : { storage }) },
   agents,
-  savedIn: postgres === undefined ? file : "Postgres",
+  savedIn: storage?.name ?? file,
 });
 
 const start = (options: Options): Effect.Effect<Opened, ServerProblem> =>
@@ -50,7 +48,7 @@ export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url"
     options: ServerOptions<Agents>,
   ): Layer.Layer<LocalServer, ServerProblem, ServicesOf<Agents>>;
 
-  static layer(given: Given): Layer.Layer<LocalServer, ServerProblem, unknown> {
+  static layer(given: ServerOptions): Layer.Layer<LocalServer, ServerProblem, unknown> {
     const { agents, options } = withDefaults(given);
 
     return Layer.effect(
@@ -88,7 +86,7 @@ export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url"
     options: ServerOptions<Agents>,
   ): Effect.Effect<never, ServerProblem, ServicesOf<Agents>>;
 
-  static launch(given: Given): Effect.Effect<never, ServerProblem, unknown> {
+  static launch(given: ServerOptions): Effect.Effect<never, ServerProblem, unknown> {
     const { agents, options, savedIn } = withDefaults(given);
     const canvases = options.canvases.map(({ name }) => name);
 
