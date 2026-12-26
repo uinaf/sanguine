@@ -33,7 +33,7 @@ const add = (tab: Tab, objectId: string, length = 1) =>
 test("an object that is nearly full stays up and can be read, and saves everything once there is space", async () => {
   const port = await freePort();
 
-  const host = await startCloudflare(port, "full-worker.ts", ["experimental"]);
+  const host = await startCloudflare(port, "full-worker.ts", { flags: ["experimental"] });
 
   const starts = () => host.said().match(/the object starts/gu)?.length ?? 0;
   const says = (words: string) => host.said().split(words).length - 1;
