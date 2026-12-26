@@ -385,6 +385,25 @@ function newCopies(
   ];
 }
 
+function newLateClientId(seed: number, lengthMs: number, servers: number): Array<Step> {
+  if (luckOf(seed, "late client id") >= 0.12) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) =>
+    Math.floor(luckOf(seed, `late client id ${name}`) * most);
+
+  return [
+    {
+      do: "journal",
+      at: 1000 + upTo(lengthMs, "at"),
+      server: 1 + upTo(servers, "server"),
+      how: "client id answers late",
+      times: 1 + upTo(2, "times"),
+    },
+  ];
+}
+
 function newRestores(seed: number, tabs: number, lengthMs: number, servers: number): Array<Step> {
   if (luckOf(seed, "restore") >= 0.15) {
     return [];
@@ -673,6 +692,7 @@ export function newStory(seed: number, servers: number): Story {
 
   const copies = newCopies(seed, authors, lengthMs, firstCopiedId);
   const restores = homes === undefined ? newRestores(seed, tabs, lengthMs, servers) : [];
+  const lateClientIds = newLateClientId(seed, lengthMs, servers);
 
   const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
@@ -695,7 +715,9 @@ export function newStory(seed: number, servers: number): Story {
     ...(agent && { agents: agent.agents }),
     lasts: Math.max(
       lasts,
-      ...[...copies, ...restores, ...(agent?.steps ?? [])].map(({ at }) => at + 1),
+      ...[...copies, ...restores, ...lateClientIds, ...(agent?.steps ?? [])].map(
+        ({ at }) => at + 1,
+      ),
     ),
     steps: [
       ...edits.map(spoil),
@@ -707,6 +729,7 @@ export function newStory(seed: number, servers: number): Story {
       ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
       ...copies,
       ...restores,
+      ...lateClientIds,
       ...(agent?.steps ?? []),
     ].toSorted((one, other) => one.at - other.at),
   };
