@@ -3,7 +3,7 @@ import type { Edit } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, set } from "../../core/test/words.ts";
-import { joinAnswerMs, looks } from "../src/budget.ts";
+import { joinAnswerMs, looks, unusedMs } from "../src/budget.ts";
 import { type Asked, openLook } from "../src/look.ts";
 import {
   becomes,
@@ -13,6 +13,7 @@ import {
   named,
   newTab,
   openWorld,
+  passesMs,
   passUntil,
   settle,
   type Tab,
@@ -229,6 +230,27 @@ test.for([
     await hears(again, answer);
   },
 );
+
+test("a canvas that nobody uses stays while an edit of a page that left waits for the look", async () => {
+  const { here, ann } = await withCard();
+  const move = named(edit("A2/x", "ann", [set("card", "x", 1)]).edit);
+
+  await takeOver(here, ann);
+
+  const answer = holdFinds(here);
+  const again = await joined(here, "A");
+
+  send(again, move);
+  await becomes(() => here.looks.length, 1);
+  again.leaves();
+  await passesMs(here, 3 * unusedMs);
+  expect(here.rooms.state("canvas")).toBe("serving");
+  expect(entriesIn(here)).toBe(1);
+  answer();
+  await passesMs(here, unusedMs);
+  await becomes(() => here.rooms.state("canvas"), "closed");
+  expect(entriesIn(here), "the edit is stored first").toBe(2);
+});
 
 test("after a restore, the position to which the canvas went back counts", async () => {
   const here = openWorld();

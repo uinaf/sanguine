@@ -145,6 +145,7 @@ const others: Cases<string> = {
     "stored after an undo, because an older server had refused it",
     ...["message of a silent server", "page left with a silent server"],
     ...["a canvas was given back", "a server stood still"],
+    "a canvas that nobody used left the memory",
     "a planned stop with a save on its way",
     ...["page sent away, no answer to knows", "page sent away, no answer to remember"],
     ...[

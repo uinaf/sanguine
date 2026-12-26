@@ -8,9 +8,10 @@ import {
   claims,
   clockMarginMs,
   holdMs,
-  strangers,
-  usualMemory,
   joinAnswerMs,
+  strangers,
+  unusedMs,
+  usualMemory,
 } from "../src/budget.ts";
 import { endAccess, newOut } from "../src/out.ts";
 import { openRooms, type Passes, type Reached } from "../src/rooms.ts";
@@ -962,6 +963,26 @@ test("a connection that the room closed is not kept, also when its host never sa
   expect(watched).toBe(1);
   real.shut("canvas", "ben");
   expect([tab.connection(), watched]).toEqual(["closed", 0]);
+});
+
+test("whoever is removed stays out when the canvas leaves the memory and opens again", async () => {
+  const { here } = world({ watches: false });
+  const tab = await enters(here, ben, "B");
+
+  await passesMs(here, 1000);
+  await removes(here);
+  expect(tab.connection()).toBe("closed");
+  await passesMs(here, unusedMs);
+  await becomes(() => here.rooms.state("canvas"), "closed");
+
+  const again = visits(
+    here,
+    passOf(here, { ...ben, iat: Math.floor(here.clock.now() / 1000) - 120 }),
+    "B",
+  );
+
+  await becomes(again.connection, "closed");
+  expect(again.reason()).toBe(ReconnectReason.passNeeded);
 });
 
 test("a removal is for one canvas", async () => {
