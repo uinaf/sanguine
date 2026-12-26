@@ -398,7 +398,6 @@ type Answer =
 - An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
-- E14 while a frozen tab blocks the device. The page cannot see what closed tabs left. If the device is free again in the moment of the click, an undo can go out before a sent edit of a closed tab. The edit still lands and stays ([#500](https://github.com/uinaf/sanguine/issues/500)).
 - P3, P5 and E13. No model shows them. [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) test them.
 - An edit id, `find` before each decision, `known`, `forgotten` with a position, forgetting a client, and the earliest place of an edit (E1 to E7, E10 to E12, P4 and P9). The model has them, and [#39](https://github.com/uinaf/sanguine/issues/39) builds them. Until then, this holds:
   - The room does its part: it computes the digest, looks into the log, answers a question about an edit, and decides nothing from an older connection of the same page. An entry does not name its edit. Only the journal does, in the same transaction.
