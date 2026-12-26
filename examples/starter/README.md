@@ -16,15 +16,16 @@ Open <http://localhost:4000>, add the cards and press **Move every task one week
 
 ## Use Effect instead
 
-The default starter uses Promises and installs no Effect. Once the packages are on npm, run these commands in a fresh copy of this folder:
+The default starter uses Promises and installs no Effect. Once the packages are on npm, start with a fresh copy of this folder.
+
+Copy `plan.ts`, `planner.ts` and `server.ts` from `effect` into the top folder of your copy. Replace the three files with the same names. In that top folder, run:
 
 ```sh
-cp effect/*.ts .
-npm install @sanguine.build/effect 'effect@^4.2.0'
+npm install @sanguine.build/effect "effect@^4.2.0"
 npm start
 ```
 
-The copy replaces `plan.ts`, `planner.ts` and `server.ts`. The same React page opens the Promise client with the Effect definitions.
+The same React page opens the Promise client with the Effect definitions.
 
 ## Where to begin
 
