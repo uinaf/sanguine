@@ -17,6 +17,7 @@ export default defineConfig({
   resolve: { alias: { effect: "effect-oldest" } },
   test: {
     include: ["test/**/*.test.ts"],
+    globalSetup: "../../tools/run-folder.ts",
     exclude: ["test/{browser,cloudflare,runs}.test.ts"],
     env: { EFFECT: "effect-oldest" },
     testTimeout: 120_000,

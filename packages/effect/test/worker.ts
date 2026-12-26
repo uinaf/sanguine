@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import { type Bindings, cloudflareServer } from "../src/cloudflare.ts";
-import { defineAgent, defineCanvas, defineNode } from "../src/effect.ts";
-import { Plan, Task } from "./plan.ts";
+import { defineAgent } from "../src/effect.ts";
+import { Other, Plan, Task } from "./plan.ts";
 
 class Model extends Context.Service<Model, { readonly ask: Effect.Effect<string> }>()("Model") {
   static readonly live = Layer.effect(
@@ -15,23 +15,18 @@ class Model extends Context.Service<Model, { readonly ask: Effect.Effect<string>
         return yield* Effect.fail(new Error("MODEL_KEY is not set."));
       }
 
-      yield* Effect.acquireRelease(Effect.log("the model is open"), () =>
-        Effect.log("the model is closed"),
-      );
+      let isOpen = true;
 
-      return { ask: Effect.succeed(`Asked with ${key}`) };
+      yield* Effect.acquireRelease(Effect.log("the model is open"), () => {
+        isOpen = false;
+
+        return Effect.log("the model is closed");
+      });
+
+      return { ask: Effect.sync(() => (isOpen ? `Asked with ${key}` : "Asked too late")) };
     }),
   );
 }
-
-const Other = defineCanvas("other", {
-  nodes: [
-    defineNode("task", {
-      fields: { title: Schema.String },
-      size: { width: 180, height: 80 },
-    }),
-  ],
-});
 
 const asker = defineAgent(Plan, {
   name: "Asker",
@@ -45,11 +40,19 @@ const asker = defineAgent(Plan, {
 
 const neighbour = defineAgent(Other, {
   name: "Neighbour",
-  task: "Ask the model from another canvas",
-  run: Effect.fn(function* () {
+  task: "Write what the model says on the first task, and stay",
+  run: Effect.fn(function* (other) {
     const { ask } = yield* Model;
+    let [task] = yield* other.list(Task);
 
-    return yield* ask;
+    while (task === undefined) {
+      yield* Effect.sleep("20 millis");
+      [task] = yield* other.list(Task);
+    }
+
+    yield* other.edit(Task.update(task, { title: yield* ask }));
+
+    return yield* Effect.never;
   }),
 });
 
@@ -67,8 +70,15 @@ const app = cloudflareServer({
   canvases: [Plan, Other],
   agents: [asker, neighbour, sleeper],
   layer: Model.live,
-  person: (request: Request, _: Bindings) =>
-    Effect.succeed(new URL(request.url).searchParams.has("nobody") ? null : { id: "ann" }),
+  person: Effect.fn(function* (request: Request, _: Bindings) {
+    const { searchParams } = new URL(request.url);
+
+    if (searchParams.has("broken")) {
+      return yield* Effect.die(new Error("nobody can say who this is"));
+    }
+
+    return searchParams.has("nobody") ? null : { id: "ann" };
+  }),
 });
 
 export const { Canvas } = app;

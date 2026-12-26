@@ -34,7 +34,7 @@ These start in this folder, after the first `pnpm demo`:
 | `DATABASE_URL=postgres://... npm run postgres`        | Promise | A Postgres of your own |
 | `DATABASE_URL=postgres://... npm run effect:postgres` | Effect  | A Postgres of your own |
 
-With Effect, the canvas, the agent and the server are in [`effect/`](effect), and the page is the same. The two for Postgres use `/inside`, which is not public. A public way comes before the first release ([#49](https://github.com/uinaf/sanguine/issues/49)).
+With Effect, the canvas, the agent and the server are in [`effect/`](effect), and the page is the same.
 
 ## On Cloudflare
 

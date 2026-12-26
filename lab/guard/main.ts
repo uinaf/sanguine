@@ -1,11 +1,10 @@
-import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
 import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { exit, runMain } from "../../tools/exit.ts";
+import useRunFolder from "../../tools/run-folder.ts";
 import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { makeBase, requireUntouched } from "./copy.ts";
 import { chooseJobs } from "./jobs.ts";
@@ -131,13 +130,12 @@ await runMain(async () => {
   }
 
   const jobs = chooseJobs(values.jobs, availableParallelism(), process.getuid?.() === 0);
+
+  useRunFolder();
+
   const folder = await realpath(await mkdtemp(join(tmpdir(), "sanguine-guard-")));
 
-  process.once("exit", () => {
-    stopEverything();
-    spawnSync("chmod", ["-R", "u+w", folder]);
-    rmSync(folder, { recursive: true, force: true });
-  });
+  process.prependOnceListener("exit", stopEverything);
 
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.once(signal, () => process.exit(exit.couldNotRun));
