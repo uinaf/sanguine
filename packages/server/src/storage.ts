@@ -41,7 +41,7 @@ export type Storage = Disposable & {
 function diskOf(file: string): Storage["disk"] {
   const ask = () => {
     try {
-      const { bavail, bsize, blocks } = statfsSync(dirname(file));
+      const { bavail, bsize, blocks } = statfsSync(file);
 
       return blocks === 0 ? undefined : { size: blocks * bsize, free: bavail * bsize };
     } catch {
@@ -67,11 +67,11 @@ function prepare(
     PRAGMA foreign_keys = ON;
   `);
 
-  const journal = openSqliteJournal(database, randomUUID, process.platform, freeBytes);
+  const journal = openSqliteJournal(database, randomUUID, { freeBytes });
 
   database.exec("PRAGMA journal_mode = WAL");
 
-  return { journal, clients: openSqliteClients(database, freeBytes) };
+  return { journal, clients: openSqliteClients(database, { freeBytes }) };
 }
 
 function openFile(file: string): Storage {
@@ -80,11 +80,11 @@ function openFile(file: string): Storage {
   try {
     mkdirSync(dirname(file), { recursive: true });
 
-    const disk = diskOf(file);
-
     const database = opened.adopt(new DatabaseSync(file), (each) => {
       each.close();
     });
+
+    const disk = diskOf(file);
 
     return {
       ...prepare(database, disk.freeBytes),

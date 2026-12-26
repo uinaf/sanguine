@@ -454,7 +454,7 @@ test("a change of the tables or of a format gives them a new version", async () 
 
 function startWith(database: DatabaseSync, platform?: string): string {
   try {
-    openSqliteJournal(database, () => "history", platform);
+    openSqliteJournal(database, () => "history", platform === undefined ? {} : { platform });
 
     return "the journal starts";
   } catch (error) {

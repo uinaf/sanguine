@@ -1,16 +1,18 @@
-import { statfsSync } from "node:fs";
+import { statfsSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { hasSmallVolumes, openSmallVolume } from "../../testing/src/volume.ts";
+import { openStorage } from "../src/storage.ts";
 import {
   addTask,
   ask,
   deadlineMs,
   freePort,
   isSaved,
+  newFolder,
   openTab,
   sees,
   start,
@@ -220,5 +222,22 @@ test.skipIf(!hasSmallVolumes)(
     volume.makeSpace();
     await sees(() => titles(late).toSorted(), ["one", "two"]);
     expect([said(app, "There is space again."), said(app, "MiB left")]).toEqual([1, 1]);
+  },
+);
+
+test.skipIf(!hasSmallVolumes)(
+  "a file that is a link to another disk counts the space of that disk",
+  async () => {
+    using volume = openSmallVolume();
+
+    const link = join(newFolder(), "canvas.db");
+
+    writeFileSync(join(volume.folder, "canvas.db"), "");
+    symlinkSync(join(volume.folder, "canvas.db"), link);
+
+    using storage = await openStorage({ file: link }, () => {});
+
+    expect(storage.disk.sizeBytes).toBeLessThan(32 * mib);
+    expect(storage.disk.freeBytes()).toBeLessThan(32 * mib);
   },
 );

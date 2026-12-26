@@ -139,6 +139,16 @@ function databaseOf(database: DatabaseSync, freeBytes: () => number): Database {
   };
 }
 
+export type SqliteHost = {
+  readonly platform?: string;
+  /**
+   * How much the disk of the file has left. While that is less than 32 MiB, a save is `failed` with
+   * `full`. Without it, saving goes on until SQLite itself finds no space, and then a claim finds none
+   * either.
+   */
+  readonly freeBytes?: () => number;
+};
+
 /**
  * Creates its tables in this file when they are not there. The file is for the journal alone.
  *
@@ -146,15 +156,11 @@ function databaseOf(database: DatabaseSync, freeBytes: () => number): Database {
  * confirm before the disk has the data (J6): `synchronous` has to be FULL or more, `fullfsync` has to
  * be on under macOS, and `journal_mode` has to be WAL, DELETE, TRUNCATE or PERSIST. It also refuses a
  * limit for a row that is too small for the largest entry.
- *
- * `freeBytes` asks the disk. While less than 32 MiB is free, a save is `failed` with `full`. Without it,
- * saving goes on until SQLite itself finds no space, and then a claim finds none either.
  */
 export const openSqliteJournal = (
   database: DatabaseSync,
   newHistory: () => string,
-  platform: string = process.platform,
-  freeBytes: () => number = () => Infinity,
+  { platform = process.platform, freeBytes = () => Infinity }: SqliteHost = {},
 ): ClaimingJournal & Snapshots => {
   requireLimits(database);
   requireDurable(database, platform);
@@ -165,5 +171,5 @@ export const openSqliteJournal = (
 /** The client ids in the file of a journal that is open. */
 export const openSqliteClients = (
   database: DatabaseSync,
-  freeBytes: () => number = () => Infinity,
+  { freeBytes = () => Infinity }: Pick<SqliteHost, "freeBytes"> = {},
 ): ClientIds => openClients(databaseOf(database, freeBytes));

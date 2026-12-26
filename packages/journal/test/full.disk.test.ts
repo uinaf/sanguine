@@ -52,10 +52,10 @@ test.skipIf(!hasSmallVolumes)(
     database.exec(`PRAGMA locking_mode = EXCLUSIVE; ${settings}`);
 
     const { journal, batch } = await claimed(
-      openSqliteJournal(database, () => "history", process.platform, freeBytes),
+      openSqliteJournal(database, () => "history", { freeBytes }),
     );
 
-    const clients = openSqliteClients(database, freeBytes);
+    const clients = openSqliteClients(database, { freeBytes });
     const { canvas, history, fence } = batch;
     const saved = [];
     let head = batch.expectedHead;
