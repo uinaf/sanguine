@@ -54,6 +54,8 @@ function seat(rooms: Rooms, { canvas, person }: Asked): Response {
   const { answer, socket } = openSocket();
   const answerText = openQuestions(socket);
 
+  socket.accept();
+
   const { receive, leave } = rooms.join(canvas, {
     sender: { id: person },
     send: (message) => {
@@ -86,7 +88,6 @@ function seat(rooms: Rooms, { canvas, person }: Asked): Response {
     socket.close();
   });
   socket.addEventListener("error", leave);
-  socket.accept();
 
   return answer;
 }
