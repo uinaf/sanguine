@@ -23,7 +23,10 @@ export const versionIn = (address: string): string =>
 export function openFar(checkers: ObjectNamespace, canvas: string): AwayCore {
   let lost: Lost | undefined;
   let waiting: PromiseWithResolvers<Uint8Array> | undefined;
+  let open: WebSocket | undefined;
   let isOver = false;
+
+  const over = new AbortController();
 
   const lose = (why: Lost["why"], message: string, cause?: unknown): void => {
     lost ??= new Lost(why, message, { cause });
@@ -33,9 +36,12 @@ export function openFar(checkers: ObjectNamespace, canvas: string): AwayCore {
 
   async function connect(): Promise<WebSocket | undefined> {
     try {
-      const answer = await checkers
-        .getByName(canvas)
-        .fetch(new Request(addressOf(version), { headers: { upgrade: "websocket" } }));
+      const answer = await checkers.getByName(canvas).fetch(
+        new Request(addressOf(version), {
+          headers: { upgrade: "websocket" },
+          signal: over.signal,
+        }),
+      );
 
       const socket = takeSocket(answer);
 
@@ -69,6 +75,8 @@ export function openFar(checkers: ObjectNamespace, canvas: string): AwayCore {
         socket.close();
       }
 
+      open = socket;
+
       return socket;
     } catch (error) {
       lose("gone", `the object of the check does not answer: ${String(error)}`, error);
@@ -81,7 +89,12 @@ export function openFar(checkers: ObjectNamespace, canvas: string): AwayCore {
 
   const end = async (): Promise<void> => {
     isOver = true;
-    (await connected)?.close();
+
+    if (open === undefined) {
+      over.abort();
+    } else {
+      open.close();
+    }
   };
 
   return {

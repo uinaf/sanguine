@@ -1,6 +1,6 @@
 import { type CheckedJournal, checkSnapshot } from "@sanguine.build/checker";
 import type { CheckSnapshot } from "@sanguine.build/room";
-import { boolean, number, object, parse, parseJson, pipe, string } from "valibot";
+import { boolean, is, literal, number, object, parse, parseJson, pipe, string } from "valibot";
 
 import { nextCheckMs } from "./budget.ts";
 import { onlyOne, openFar } from "./far.ts";
@@ -23,8 +23,9 @@ type Parts = {
   readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
 };
 
-const isLeft = (stopped: AbortSignal): boolean =>
-  stopped.aborted && Error.isError(stopped.reason) && stopped.reason.name === "AbortError";
+const Left = object({ name: literal("AbortError") });
+
+const isLeft = (stopped: AbortSignal): boolean => stopped.aborted && is(Left, stopped.reason);
 
 /**
  * Checks a snapshot with a core in another object (P2). Cloudflare can keep both objects in one memory,
@@ -48,19 +49,21 @@ export function checkElsewhere({ storage, journal, checkers, now, sleep }: Parts
     const damaged: ReadonlySet<string> = new Set();
 
     if (before !== undefined) {
-      const passed = now() - before.at;
+      const at = Math.min(before.at, now());
       const wait = nextCheckMs[Math.min(before.tries, nextCheckMs.length) - 1] ?? 0;
 
-      if (passed >= 0 && passed < wait) {
-        if (before.isTold) {
-          return { outcome: { tag: "later" }, damaged };
-        }
+      if (at !== before.at || !before.isTold) {
+        await write({ ...before, at, isTold: true });
+      }
 
-        await write({ ...before, isTold: true });
-
+      if (!before.isTold) {
         const message = "the last check ended without an answer, maybe with this object";
 
         return { outcome: { tag: "failed", message }, damaged };
+      }
+
+      if (now() - at < wait) {
+        return { outcome: { tag: "later" }, damaged };
       }
     }
 

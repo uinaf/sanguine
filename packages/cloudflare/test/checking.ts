@@ -7,7 +7,11 @@ import { type Bindings, cloudflareServer } from "../src/server.ts";
 
 const app = cloudflareServer<Bindings>({
   ...hosted,
-  person: () => ({ id: person }),
+  person: async (_request, { CANVAS }) => {
+    const answer = await CANVAS.getByName("plan").fetch(new Request("https://test.invalid/person"));
+
+    return { id: await answer.text() };
+  },
 });
 
 const MiB = 1024 * 1024;
@@ -49,6 +53,10 @@ export class Canvas extends app.Canvas {
       this.#sql.exec("INSERT INTO test VALUES (?, ?, ?)", time.ahead, checker, person);
 
       return new Response("done");
+    }
+
+    if (pathname === "/person") {
+      return new Response(person);
     }
 
     if (pathname === "/snapshots") {

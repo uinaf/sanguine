@@ -24,13 +24,15 @@ export class Checker {
       try {
         const output = (await core)?.step(input);
 
-        if (output !== undefined) {
+        if (output !== undefined && socket.readyState === WebSocket.OPEN) {
           socket.send(new Uint8Array(output));
         }
       } catch (error) {
         const isTooLarge = Error.isError(error) && error.name === "CoreTooLarge";
 
-        socket.send(textOf(isTooLarge ? "memory" : "trap", String(error)));
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.send(textOf(isTooLarge ? "memory" : "trap", String(error)));
+        }
       }
     };
 
