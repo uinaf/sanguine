@@ -678,7 +678,7 @@ test.each(strangeNames)("the operator hears of a stranger with %s", async (_, na
   tab.say({
     case: "hello",
     value: {
-      ...{ protocol: 5, clientId: "", historyId: "", position: 0, pass: "wrong" },
+      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass: "wrong" },
       page: new Uint8Array(16),
     },
   });
