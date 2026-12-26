@@ -26,6 +26,7 @@ import {
   line,
   load,
   loadPart,
+  move,
   type NamedChange,
   type NamedLine,
   newCore,
@@ -273,6 +274,40 @@ test.each<[what: string, changes: ReadonlyArray<NamedChange>]>([
   expect(objectsOf(core).map(({ id }) => id)).toEqual(["card"]);
   expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
   expect(objectsOf((await newLog(...log)).core)).toEqual(objectsOf(core));
+});
+
+test("an undo keeps a card when a person edited a field that the run created", async () => {
+  const { core, log, save } = await newLog(started("A1/a", "bot 1/ann"));
+
+  save(edit("A2/b", "bot 1/ann", [create("card", { title: "Cups", week: 10 })]));
+  save(edit("B1/b", "ben", [set("card", "title", "Mugs")]));
+
+  expect(save(asks("C1/c", "ann", undoRun(1)))).toEqual(
+    undone("C1/c", "ann", 1, (place) => ({
+      ...line("card", {})(place),
+      objectStays: KeptReason.inUse,
+      objectWriter: place("ben"),
+    })),
+  );
+
+  for (const copy of [core, (await newLog(...log)).core]) {
+    expect(cardOf(copy)).toEqual({ title: "Mugs by ben", week: "10 by bot 1/ann" });
+  }
+});
+
+test("an undo moves a card home before removing the group that the run made", async () => {
+  const { core, log, save } = await newLog(...begun);
+  const before = objectsOf(core);
+
+  save(edit("A2/b", "bot 2/ann", [create("group")]));
+  save(edit("A3/c", "bot 2/ann", [move("card", { in: "group", x: 64 }, "")]));
+  expect(objectsOf(core).map(({ place }) => place.parentId)).toEqual(["group", ""]);
+  expect(save(asks("B1/b", "ben", undoRun(2)))).toBeTypeOf("object");
+
+  for (const copy of [core, (await newLog(...log)).core]) {
+    expect(objectsOf(copy)).toEqual(before);
+    expect(view(copy, "confirmed").whole.deletedIds).toEqual(["group"]);
+  }
 });
 
 const all = (to: number) => ["c", "b", "a"].map((name) => set("card", name, to));
