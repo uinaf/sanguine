@@ -1155,19 +1155,19 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 
 **A snapshot while edits go on.** `card` with `x` = 1 by ann is saved at 1 as A1, and `note` without fields at 2 as A2. A3 was refused. Every part here has one object, or all the rest. A real part takes much more.
 
-| Step | Input                                                                 | Output                                                                                                  |
-| ---- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 1    | `snapshot`, part 0                                                    | Position 2, more: `card` with `x` = 1 by ann, written at 1                                              |
-| 2    | A4 by ann sets `card.x` to 5 and deletes `note`. Then `stored`        | A4 saved at 3                                                                                           |
-| 3    | `snapshot`, part 1                                                    | Position 2, more: `note`, as it was at step 1                                                           |
-| 4    | `snapshot`, part 2                                                    | Position 2, the last one: client A with the floor 1 and the time of A2, A1 saved at 1 and A2 at 2. Not A3, and not A4      |
-| 5    | `snapshot`, part 3                                                    | Fault `read_interrupted`                                                                                |
-| 6    | A new core: `load_part` with part 0. Then `read` the confirmed copy   | Nothing. Then fault `opening`                                                                           |
-| 7    | The same core: `load_part` with part 2                                | Fault `bad_part`, because part 1 is missing                                                             |
-| 8    | The same core: `load_part` with parts 0, 1 and 2                      | Nothing. The head is 2                                                                                  |
-| 9    | The same core: `load` after position 2, entry 3                       | Nothing. The views are the same as in the first core, except that this one does not know the refusal A3 |
-| 10   | A core that has loaded entries 1 and 2: `compare_part` with all parts | Equal, three times. More, more, and no more                                                             |
-| 11   | A core that has loaded entries 1 to 3: `compare_part` with part 0     | Not equal, because its head is 3. More                                                                  |
+| Step | Input                                                                 | Output                                                                                                                |
+| ---- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 1    | `snapshot`, part 0                                                    | Position 2, more: `card` with `x` = 1 by ann, written at 1                                                            |
+| 2    | A4 by ann sets `card.x` to 5 and deletes `note`. Then `stored`        | A4 saved at 3                                                                                                         |
+| 3    | `snapshot`, part 1                                                    | Position 2, more: `note`, as it was at step 1                                                                         |
+| 4    | `snapshot`, part 2                                                    | Position 2, the last one: client A with the floor 1 and the time of A2, A1 saved at 1 and A2 at 2. Not A3, and not A4 |
+| 5    | `snapshot`, part 3                                                    | Fault `read_interrupted`                                                                                              |
+| 6    | A new core: `load_part` with part 0. Then `read` the confirmed copy   | Nothing. Then fault `opening`                                                                                         |
+| 7    | The same core: `load_part` with part 2                                | Fault `bad_part`, because part 1 is missing                                                                           |
+| 8    | The same core: `load_part` with parts 0, 1 and 2                      | Nothing. The head is 2                                                                                                |
+| 9    | The same core: `load` after position 2, entry 3                       | Nothing. The views are the same as in the first core, except that this one does not know the refusal A3               |
+| 10   | A core that has loaded entries 1 and 2: `compare_part` with all parts | Equal, three times. More, more, and no more                                                                           |
+| 11   | A core that has loaded entries 1 to 3: `compare_part` with part 0     | Not equal, because its head is 3. More                                                                                |
 
 **One click puts a run back.** `card 1` to `card 3` exist with `week` = 10 by ann. `planner` works for ann. Every group is stored at once.
 

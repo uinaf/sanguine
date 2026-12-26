@@ -17,8 +17,11 @@ const isOld = ({ lastSavedAt }: Client, now: number): boolean => now - lastSaved
 /** The position up to which clients can be forgotten at this time, or 0. */
 export const oldUpTo = (clients: Clients, now: number): number => {
   const savers = [...clients.values()]
-    .map((client) => ({ client, position: lastSavedOf(client) }))
-    .filter(({ position }) => position > 0)
+    .flatMap((client) => {
+      const position = lastSavedOf(client);
+
+      return position > 0 ? [{ client, position }] : [];
+    })
     .toSorted((a, b) => a.position - b.position);
 
   const young = savers.findIndex(({ client }) => !isOld(client, now));

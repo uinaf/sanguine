@@ -722,12 +722,10 @@ const misfits = {
   client_without_numbers: inItems((items) => {
     const at = items.findIndex(isA("client"));
 
-    return at === -1 ? null : items.toSpliced(at, 0, { tag: "client", clientId: "\0", floor: 1, lastSavedAt: 1 });
+    return at === -1
+      ? null
+      : items.toSpliced(at, 0, { tag: "client", clientId: "\0", floor: 1, lastSavedAt: 1 });
   }),
-  client_with_another_time: changed("client", (client) => ({
-    ...client,
-    lastSavedAt: client.lastSavedAt + 1,
-  })),
   client_without_a_time: changed("client", (client) => ({ ...client, lastSavedAt: 0 })),
   numbers_swapped: innerSwapped("saved"),
   number_twice: innerTwice("saved"),

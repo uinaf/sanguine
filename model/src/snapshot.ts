@@ -171,17 +171,19 @@ export const itemsIn = ({
     }),
   ),
   ...[...document.deleted].toSorted(byBytes).map((id): Item => ({ tag: "deleted", id })),
-  ...inOrder(clients).flatMap(([clientId, { floor, settled, lastSavedAt }]): ReadonlyArray<Item> => {
-    const saved = [...settled]
-      .toSorted(([a], [b]) => a - b)
-      .flatMap(([number, { digest, outcome }]): ReadonlyArray<Item> =>
-        outcome.case === "saved"
-          ? [{ tag: "saved", clientId, number, digest, position: outcome.value.position }]
-          : [],
-      );
+  ...inOrder(clients).flatMap(
+    ([clientId, { floor, settled, lastSavedAt }]): ReadonlyArray<Item> => {
+      const saved = [...settled]
+        .toSorted(([a], [b]) => a - b)
+        .flatMap(([number, { digest, outcome }]): ReadonlyArray<Item> =>
+          outcome.case === "saved"
+            ? [{ tag: "saved", clientId, number, digest, position: outcome.value.position }]
+            : [],
+        );
 
-    return saved.length === 0 ? [] : [{ tag: "client", clientId, floor, lastSavedAt }, ...saved];
-  }),
+      return saved.length === 0 ? [] : [{ tag: "client", clientId, floor, lastSavedAt }, ...saved];
+    },
+  ),
   ...[...runs].toSorted(([a], [b]) => a - b).flatMap(([, run]) => itemsOfRun(run)),
   ...[...lastStops.values()]
     .toSorted((a, b) => byBytes(a.agentId, b.agentId) || byBytes(a.personId, b.personId))

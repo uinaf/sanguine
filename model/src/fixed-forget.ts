@@ -5,7 +5,6 @@ import type { InputOp, Op } from "./run.ts";
 import {
   ann,
   ben,
-  decide,
   each,
   forget,
   forgetClients,
@@ -23,7 +22,7 @@ const first = 1000;
 const dayAfter = (time: number): number => time + longestMemory;
 
 const at = (savedAt: number, ...proposals: ReadonlyArray<Proposal>): ReadonlyArray<Op> => [
-  { ...decide(...proposals), savedAt } as Op,
+  { tag: "decide", proposals, savedAt },
   stored,
 ];
 

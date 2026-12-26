@@ -673,6 +673,9 @@ export interface Totals {
   readonly changes: number;
 }
 
+const hasRefusal = ({ settled }: Client): boolean =>
+  [...settled.values()].some(({ outcome }) => outcome.case !== "saved");
+
 export class Coverage implements Watcher {
   readonly counts = new Map<Case, number>(cases.map((name) => [name, 0]));
   inputs = 0;
@@ -1342,8 +1345,6 @@ export class Coverage implements Watcher {
     const savers = [...clients.values()].filter((client) => lastSavedOf(client) > 0);
     const old = savers.filter((client) => lastSavedOf(client) <= upTo);
     const others = savers.filter((client) => lastSavedOf(client) > upTo);
-    const hasRefusal = ({ settled }: Client): boolean =>
-      [...settled.values()].some(({ outcome }) => outcome.case !== "saved");
     const isExact = others.some(({ lastSavedAt }) => now - lastSavedAt === longestMemory);
     const isHidden = others.some(({ lastSavedAt }) => now - lastSavedAt > longestMemory);
     this.#saw("clients forgotten: 1", old.length === 1);

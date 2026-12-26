@@ -24,6 +24,7 @@ import {
   RefusalReason,
   RunEnd,
   usualTime,
+  decodeEntry,
 } from "./messages.ts";
 import type { Author, Proposal, SettledNumber } from "./messages.ts";
 import { chunks, entriesOf, needsAnother, Run } from "./run.ts";
