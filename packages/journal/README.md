@@ -39,7 +39,7 @@ const journal = openSqliteJournal(database, () => crypto.randomUUID());
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | SQLite         | Mostly `unknown`, because it writes when it commits. `failed` when it notices before                                                                                                                                                                                 |
 | Postgres       | `failed`, when the disk of its tables is full. Small saves, claims and reads can still work then. When the disk of its own log (`pg_wal`) is full, [Postgres stops](https://www.postgresql.org/docs/current/continuous-archiving.html), and the answer has no reason |
-| Durable Object | No reason yet ([#449](https://github.com/uinaf/sanguine/issues/449))                                                                                                                                                                                                 |
+| Durable Object | `failed`, and it stops before the object is full: see [below](#durable-object)                                                                                                                                                                                       |
 
 **Tell the operator once:** `openSpace` from `@sanguine.build/journal/full` watches a journal. It calls `began` at the first save without space, and `ended` when saving goes on, however often a room tries. A claim that finds no space throws an error instead, and so does a new client id: ask `isFull` about each error of a room, and give it to `hearFull`.
 
@@ -103,6 +103,10 @@ const clients = openObjectClients(ctx.storage);
 
 - **The class of the object needs SQLite:** name it in `new_sqlite_classes`. The tables in it are for the journal alone.
 - **It says `stored` only after `storage.sync()`,** so the disk has the batch.
+- **It stops before the object is full,** because `workerd` starts a full object again at each save, and everybody loses the connection. The default limit is 1 GB, as on the Free plan. On a paid plan [an object has 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/): give both functions `10_000_000_000` as their last value. Too high a number switches this protection off.
+  - **What stops:** entries and parts of a snapshot, a hundredth before the limit, and at least 8 MiB. New client ids go on until half of that is left, so that pages can still open. After that, only a page that was here before comes in. With usual names that takes tens of thousands of new pages.
+  - **What goes on:** reads, claims, `renew`, everything that deletes, and the first batch of a claim for a Stop or a removal, until a quarter is left. Any other batch waits, also one with a Stop in it, because the journal cannot read an entry. Nothing gets worse while that Stop waits: no edit of the agent is saved either.
+  - **What it counts:** `databaseSize`, without free pages, and the bytes of the entries. So deleting makes space at once. SQLite needs more than these bytes: about 2.4 times for small edits, and in our worst case 2.8 MB more for one save. The reserve covers that.
 - **`renew` writes a small value and waits for the disk,** because only a write proves that this instance is still the object. When another one has taken its place, it says `lost`. Every other question asks the platform with `storage.get` first, and throws an error when that fails. That can answer from memory, so an old object may still give old answers. **Show nobody anything from a question before `renew` has said `held`,** and ask it again once per claim lifetime (O6).
 
 ## Test an adapter

@@ -27,6 +27,17 @@ export const claimTimes = { lastsMs: 5000, goneMs: 2000 };
  */
 export const fullForMs = 20_000;
 
+/**
+ * Of one Durable Object. When its SQLite is full, `workerd` ends the object at each save, so the journal
+ * stops before that. The reserve is a hundredth of the limit, and at least `leastReserveBytes`. It covers
+ * what a save takes above the bytes of its entries, and every write that is not checked. Client ids may
+ * use half of it, so that a page can still open, and a Stop three quarters.
+ *
+ * The usual limit is the one of the Free plan. Too low a limit makes edits wait. Too high a one lets the
+ * object start again and again.
+ */
+export const objectSpace = { usualBytes: 1_000_000_000, leastReserveBytes: 8 * 1024 * 1024 };
+
 /** Of one question to `extend`. */
 export const mostOwners = 1000;
 

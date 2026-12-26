@@ -30,6 +30,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import {
+  dragBytes,
   eachBytes,
   heldPeople,
   leastMessageBytes,
@@ -60,6 +61,7 @@ import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { memoryOf, newShares } from "./shares.ts";
+import { newWaiters } from "./read-only.ts";
 import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
 import { newTimes } from "./times.ts";
 import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
@@ -301,6 +303,18 @@ function releasedFrom(output: CoreOutputKind): Released {
 
 type Shared = { readonly traps: Traps; readonly place: Place };
 
+function isDragPlace(bytes: Uint8Array): boolean {
+  if (bytes.length > dragBytes) {
+    return false;
+  }
+
+  const message = decodeClientMessage(bytes);
+
+  return (
+    message.ok && message.value.kind.case === "drag" && message.value.kind.value.fields.length > 0
+  );
+}
+
 /** Compares the versions of our packages before it takes the canvas. Claims first and reads second (O1). */
 export async function openRoom(
   canvas: string,
@@ -338,7 +352,13 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
 
   const room = runRoom({
     ...opening,
-    opened: opened ?? { core, log: newLog(), newest: undefined, damaged: new Set() },
+    opened: opened ?? {
+      core,
+      log: newLog(),
+      newest: undefined,
+      damaged: new Set(),
+      unreadUpTo: undefined,
+    },
   });
 
   if (opened === undefined) {
@@ -363,6 +383,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   const clock = withOwnSignals(host.clock);
   const nextTime = newTimes(clock.now, opened.newest);
   const connections = new Set<Connection>();
+  const waiters = newWaiters<Connection>(clock);
   const waiting: Array<Submission> = [];
   const waitingByName = new Map<string, Submission>();
   const refusals = new Map<string, Refusal>();
@@ -454,7 +475,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       void stepDown();
     },
     nextTurn: host.nextTurn,
-    head: () => log.head(),
+    head: () => Math.max(log.head(), opened.unreadUpTo ?? 0),
     goOn: () => {
       questions.goOn();
       answerAll();
@@ -525,6 +546,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     connection.line?.close();
     connection.debtor?.close();
     connections.delete(connection);
+    waiters.leave(connection);
     forgetRefusals(connection);
 
     for (const { free, cost } of connection.held.splice(0)) {
@@ -544,8 +566,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     sendBytes(connection, encode(kind));
   }
 
-  const isWelcome = ({ peer }: Connection): boolean =>
-    peer.pass === undefined || peer.pass.may("read") === "yes";
+  const isWelcome = ({ peer: { pass } }: Connection, now = clock.now()): boolean =>
+    pass === undefined || pass.isGood(now);
 
   function forgetAndGoOn(isIts: (submission: Submission) => boolean): void {
     if (waiting.some(isIts)) {
@@ -560,9 +582,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   }
 
   function endOldPasses(): void {
-    [...connections].forEach(isWelcome);
+    const now = clock.now();
 
-    forgetAndGoOn(({ from }) => clock.now() >= from.countsUntil);
+    for (const connection of connections) {
+      isWelcome(connection, now);
+    }
+
+    forgetAndGoOn(({ from }) => now >= from.countsUntil);
   }
 
   async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
@@ -949,6 +975,19 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     }
   }
 
+  function keepWaiting(submission: Submission): void {
+    const { from, proposal, cost } = submission;
+
+    forget(submission);
+    cost(0);
+
+    if (from.state === "live") {
+      waiters.wait(from, proposal.edit.number, (number) => {
+        from.reader?.later(number, LaterReason.readOnly);
+      });
+    }
+  }
+
   function setAside(group: ReadonlyArray<Submission>, why: string): Decision {
     const [only] = group;
 
@@ -1165,7 +1204,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       throw new Error("a save names no artifact, and the log without a name is the canvas");
     }
 
-    if (stopping !== undefined) {
+    if (stopping !== undefined || opened.unreadUpTo !== undefined) {
       return "stepped down";
     }
 
@@ -1227,7 +1266,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
       const group = answerKnown(taken);
 
-      if (group.length === 0) {
+      if (opened.unreadUpTo !== undefined) {
+        for (const each of group) {
+          keepWaiting(each);
+        }
+      }
+
+      if (group.length === 0 || opened.unreadUpTo !== undefined) {
         continue;
       }
 
@@ -1378,7 +1423,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     const after = hello.historyId === claim.history ? hello.position : 0;
     const page = hello.page.join();
 
-    if (after > log.head()) {
+    const head = Math.max(log.head(), Math.min(after, opened.unreadUpTo ?? 0));
+
+    if (after > head) {
       drop(connection);
 
       return;
@@ -1428,7 +1475,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
         case: "welcome",
         value: {
           ...{ you: sender, clientId: client },
-          ...{ historyId: claim.history, position: log.head() },
+          ...{ historyId: claim.history, position: head },
         },
       },
       pass === undefined ? undefined : rightsOf(pass),
@@ -1733,7 +1780,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
   }
 
   const keeper =
-    host.snapshots === undefined || traps.hasLostSnapshots
+    host.snapshots === undefined || traps.hasLostSnapshots || opened.unreadUpTo !== undefined
       ? undefined
       : keepSnapshots({
           ...{
@@ -1767,7 +1814,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     stop: () => (stopping ??= stop()),
     door: {
       ...{ owner, ended: stopped.signal, renew: confirmClaim, send: sendSave },
-      isOpen: () => stopping === undefined && !stopped.signal.aborted,
+      isOpen: () =>
+        stopping === undefined && opened.unreadUpTo === undefined && !stopped.signal.aborted,
     },
     join: (peer) => {
       const connection: Connection = {
@@ -1815,6 +1863,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
             drop(connection);
           }
         },
+        isDragPlace,
       );
 
       connection.line = line;

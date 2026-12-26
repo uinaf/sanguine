@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { openCore } from "@sanguine.build/core";
 import module from "@sanguine.build/core/core.wasm";
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
 import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
@@ -16,6 +17,7 @@ import { type AgentState, type Asked, readAsked } from "./asked.ts";
 type Parts = {
   readonly canvases: ReadonlyArray<AnyCanvas>;
   readonly agents: ReadonlyArray<AnyAgent>;
+  readonly objectBytes: number | undefined;
 };
 
 const clock: Clock = {
@@ -43,6 +45,11 @@ const clock: Clock = {
 const { windows, memory, coreBytes } = smallHost;
 
 const newId = () => crypto.randomUUID();
+
+const objectIsFull =
+  'The object is nearly full. Nothing is saved until there is space. Nothing that was saved is lost. If your plan gives an object more, set "objectBytes" higher and deploy again: on a paid plan, 10_000_000_000.';
+
+const hasSpaceAgain = "There is space again. Saving goes on.";
 
 function report(canvas: string, error: Error): void {
   // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
@@ -103,20 +110,38 @@ export type CanvasClass = new (state: ObjectState) => {
 };
 
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
-export function canvasClass({ canvases, agents }: Parts): CanvasClass {
+export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasClass {
   return class Canvas {
     readonly #rooms: Rooms;
     readonly #runs: Runs;
 
     constructor({ storage }: ObjectState) {
-      const journal = openObjectJournal(storage, newId);
+      const space = openSpace({
+        steady: Date.now,
+        began: (canvas) => {
+          report(canvas, new Error(objectIsFull));
+        },
+        ended: () => {
+          note(hasSpaceAgain);
+        },
+      });
+
+      const journal = space.watch(openObjectJournal(storage, newId, objectBytes));
+
+      const tell = (canvas: string, error: Error): void => {
+        if (isFull(error)) {
+          space.hearFull(canvas);
+        } else {
+          report(canvas, error);
+        }
+      };
 
       const rooms = openRooms({
         claims: keepWithObject({ journal, now: Date.now, newId }),
         journal,
         ...{ windows, memory },
         grantsHolds: false,
-        clients: openObjectClients(storage),
+        clients: openObjectClients(storage, objectBytes),
         clock,
         newId,
         newMark: () => crypto.getRandomValues(new Uint8Array(8)),
@@ -127,7 +152,7 @@ export function canvasClass({ canvases, agents }: Parts): CanvasClass {
           }),
         openCore: () => openCore(module, coreBytes),
         report: ({ canvas, error }) => {
-          report(canvas, error);
+          tell(canvas, error);
         },
       });
 
@@ -139,7 +164,7 @@ export function canvasClass({ canvases, agents }: Parts): CanvasClass {
             ...{ clock, openCore: () => openCore(module) },
             join: (peer) => rooms.join(canvas, { ...peer, sender }),
             report: (error) => {
-              report(canvas, error);
+              tell(canvas, error);
             },
           }),
       });

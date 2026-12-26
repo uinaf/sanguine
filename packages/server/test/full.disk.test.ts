@@ -30,6 +30,8 @@ const press = (port: number, name: string) =>
     origin: `http://localhost:${port}`,
   });
 
+const large = Array.from({ length: 12 }, (_, index) => `large ${index}`);
+
 type App = ReturnType<typeof startApp>;
 
 const said = ({ texts }: App, words: string): number =>
@@ -59,7 +61,7 @@ test.skipIf(!hasSmallVolumes)(
     first.kill("SIGKILL");
     await first.ended;
     await volume.fill();
-    await addTask(tab, "two");
+    await Promise.all(large.map((id) => addTask(tab, id, "x".repeat(30_000))));
 
     const second = startApp(folder, String(port), file);
 
@@ -76,7 +78,8 @@ test.skipIf(!hasSmallVolumes)(
 
     const other = await openTab(port);
 
-    await sees(() => titles(other).toSorted(), ["one", "two"]);
+    await sees(() => titles(other).filter((title) => title.length === 30_000).length, large.length);
+    expect(titles(other)).toContain("one");
     expect(said(second, "There is space again.")).toBe(1);
   },
 );

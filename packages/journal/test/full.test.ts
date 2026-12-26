@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
-import { isFull, openSpace } from "../src/full.ts";
+import { isFull, NoSpace, openSpace } from "../src/full.ts";
 import type { Answer, Batch } from "../src/journal.ts";
 
 const stored = { tag: "stored", head: 1 } as const;
@@ -119,5 +119,8 @@ test("knows a full disk in what caused an error, and nothing else", () => {
       new Error("the room does not open", { cause: new Error("", { cause: postgres }) }),
     ].map(isFull),
   ).toEqual([true, true]);
+  expect(isFull(new Error("a client could not join", { cause: new NoSpace("no space") }))).toBe(
+    true,
+  );
   expect([locked, new Error("full")].map(isFull)).toEqual([false, false]);
 });

@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 
-import { type Core, CoreTrapped, openCore, type Proposal } from "@sanguine.build/core";
+import { type Core, CoreTrapped, openCore, type Proposal, settledIn } from "@sanguine.build/core";
 import { version } from "@sanguine.build/core/inside";
 import { type AwayCore, checkSnapshot } from "@sanguine.build/checker";
 import type { Answer, Batch, Claim, ClaimingJournal } from "@sanguine.build/journal";
@@ -15,6 +15,7 @@ import {
 
 import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
 import { sayError } from "./errors.ts";
+import { hex } from "./books.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage, whenAwake } from "./stage.ts";
@@ -63,6 +64,8 @@ export type Setting = {
   readonly lost: (process: Process, quietly: boolean) => void;
   /** The canvases of which the story damaged a snapshot. */
   readonly damaged: ReadonlySet<string>;
+  /** The digests of the edits that no core can load. */
+  readonly unreadable: ReadonlySet<string>;
 };
 
 const graceMs = 3000;
@@ -89,6 +92,14 @@ const tagOf = (answer: Answer): string =>
 const isAboutDamage = ({ message }: Error): boolean =>
   message.startsWith("the snapshot ") && message.endsWith(" is damaged (P8)");
 
+const lastReadable = ({ message }: Error): number | undefined => {
+  const position = /^entry (?<position>\d+) of .* stops the core/u.exec(message)?.groups?.[
+    "position"
+  ];
+
+  return position === undefined ? undefined : Number(position) - 1;
+};
+
 const simplePacker: Packer = {
   pack: async (part) => new Uint8Array(gzipSync(part)),
   unpack: async (packed) => {
@@ -111,7 +122,8 @@ function coreOf(module: WebAssembly.Module): AwayCore {
 }
 
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judges, judgeOf, module, newId, newMark, digest, lost, damaged } = setting;
+  const { stage, disk, judges, judgeOf, module, newId, newMark, digest, lost } = setting;
+  const { damaged, unreadable } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
   let rooms: Rooms | undefined;
@@ -370,6 +382,14 @@ export function newServer(number: number, setting: Setting): Server {
       return true;
     }
 
+    if (decoded.ok && decoded.value.kind.case === "load") {
+      return decoded.value.kind.value.entries.some((entry) => {
+        const saved = settledIn(entry);
+
+        return saved !== undefined && unreadable.has(hex(saved.digest));
+      });
+    }
+
     if (!decoded.ok || decoded.value.kind.case !== "decide") {
       return false;
     }
@@ -558,7 +578,15 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
-      find: (from, ids) => toJournal("find", () => journal.find(from, ids), stage.delay("read")),
+      find: async (from, ids) => {
+        const hears = judgeOf(from.canvas).looks(me.name, ids);
+
+        const finding = await toJournal("find", () => journal.find(from, ids), stage.delay("read"));
+
+        hears();
+
+        return finding;
+      },
       renew: (owner) => {
         const hears = judgeOf(owner.canvas).asksIfOwner(me.name);
         const trouble = isCutOff() ? "question unanswered" : takeTrouble(isAboutQuestion);
@@ -716,6 +744,9 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw("canvas not opened, another server has it");
         } else if (me.isAlive && damaged.has(canvas) && isAboutDamage(error)) {
           stage.saw("damaged snapshot reported");
+        } else if (me.isAlive && lastReadable(error) !== undefined) {
+          stage.saw("a canvas can only be read");
+          judgeOf(canvas).canOnlyRead(me.name, lastReadable(error) ?? 0, unreadable);
         } else if (me.isAlive && isAnswerLost && sayError(error).includes("gave no answer in")) {
           stage.saw("canvas not opened, the journal gave no answer");
         } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {

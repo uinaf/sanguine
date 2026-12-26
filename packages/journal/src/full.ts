@@ -16,7 +16,19 @@ export type Space = {
   readonly hearFull: (canvas: string) => void;
 };
 
-const Full = union([object({ errcode: literal(13) }), object({ code: literal("53100") })]);
+/** For a host that stops before its storage is really full. */
+export class NoSpace extends Error {
+  readonly code = "no_space";
+}
+
+const sqliteFull = 13;
+const postgresDiskFull = "53100";
+
+const Full = union([
+  object({ code: literal("no_space") }),
+  object({ errcode: literal(sqliteFull) }),
+  object({ code: literal(postgresDiskFull) }),
+]);
 
 /** If this error, or one that caused it, says that the storage has no space left. */
 export const isFull = (error: Error): boolean =>
