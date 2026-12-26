@@ -14,6 +14,14 @@ export const claims = {
   most: 1000,
 };
 
+/**
+ * O3 and O7. A room that may not show anything says so after `tellAfterMs`, and then every `tellMs`. A page
+ * hangs up after 10 s without a word about its edit. When its save and the claim lose the database
+ * together, the room asks after 6.3 s at most. When the claim is extended after that, it can be too late.
+ * A shorter pause is no news for anybody. After `leaveMs` the room sends its pages away.
+ */
+export const quiet = { tellAfterMs: 2000, tellMs: 5000, leaveMs: 30_000 };
+
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
@@ -35,7 +43,7 @@ export const maxEntries = 10_000;
 export const maxEntriesBytes = 64 * 1024;
 
 /** The most that a core may take after it loaded 10,000 objects and 10,000 entries. */
-export const loadedCoreBytes = 16 * 1024 * 1024;
+export const loadedCoreBytes = 12 * 1024 * 1024;
 
 /** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;

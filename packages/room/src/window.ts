@@ -31,7 +31,7 @@ export type Reader = {
   readonly begin: (welcome: ServerMessageKind, rights?: () => ServerMessageKind) => void;
   /** Sends what fits. The log can be longer than it was. */
   readonly more: () => void;
-  /** Goes out at once, ahead of the entries that wait. */
+  /** Goes out ahead of the entries that wait. */
   readonly answer: (value: Answer) => void;
   /** Goes out when the reader was sent every entry up to this position. */
   readonly answerAfter: (position: number, value: Answer, held?: ReadonlyArray<Held>) => void;
@@ -71,6 +71,7 @@ type Way = {
   readonly write: (message: Uint8Array) => void;
   readonly isSilent: () => void;
   readonly borrow: () => (() => void) | undefined;
+  readonly mayShow: () => boolean;
 };
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
@@ -94,11 +95,14 @@ const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
 
 export function openReader(
   after: number,
-  { pieces, clock, newMark, windows, write, isSilent, borrow }: Way,
+  { pieces, clock, newMark, windows, write, isSilent, borrow, mayShow }: Way,
 ): Reader {
   const refused: Array<{ after: number; value: Answer; held: ReadonlyArray<Held> }> = [];
+  const saved: Array<Answer> = [];
   const grants = new Map<number, HoldGranted>();
   const notes = new Map<string, () => ServerMessageKind>();
+  const findings: Array<Found> = [];
+  let first: ServerMessageKind | undefined;
   let marks: ReadonlyArray<Mark> = [];
   let place: Place = { position: after, offset: 0 };
   let isOpen = true;
@@ -181,10 +185,38 @@ export function openReader(
   const takesRound = (): boolean => isOpen && has(roundNeedsBytes) && pieces.isEnd(place);
 
   const nextRefused = () =>
-    refused[0] !== undefined && refused[0].after <= place.position ? refused.shift() : undefined;
+    refused[0] !== undefined && refused[0].after <= place.position && mayShow()
+      ? refused.shift()
+      : undefined;
+
+  function tellSaved(): void {
+    while (saved[0] !== undefined && mayShow()) {
+      postAnswer(saved[0]);
+      saved.shift();
+    }
+  }
+
+  function tellFound(): void {
+    while (findings[0] !== undefined && first === undefined && mayShow()) {
+      answers += 1;
+      post(encode({ case: "found", value: findings[0] }));
+      findings.shift();
+    }
+  }
 
   function more(): void {
     widen();
+
+    if (first !== undefined && isOpen && mayShow()) {
+      post(encode(first));
+      first = undefined;
+    }
+
+    if (first !== undefined) {
+      return;
+    }
+
+    tellFound();
 
     while (isOpen) {
       for (let next = nextRefused(); next !== undefined; next = nextRefused()) {
@@ -204,7 +236,7 @@ export function openReader(
       }
 
       for (const [grab, value] of has(leastMessageBytes) ? grants : []) {
-        if (has(leastMessageBytes)) {
+        if (has(leastMessageBytes) && mayShow()) {
           grants.delete(grab);
           post(encode({ case: "holdGranted", value }));
         }
@@ -214,7 +246,7 @@ export function openReader(
 
       needed = piece === undefined ? needed : costOf(piece.bytes);
 
-      if (piece === undefined || !has(needed)) {
+      if (piece === undefined || !has(needed) || !mayShow()) {
         break;
       }
 
@@ -223,9 +255,10 @@ export function openReader(
       post(piece.bytes);
     }
 
+    tellSaved();
     widen();
 
-    if (hasMissedDrags && takesRound()) {
+    if (hasMissedDrags && takesRound() && mayShow()) {
       hasMissedDrags = false;
       post(encode({ case: "dragsOver", value: {} }));
     }
@@ -233,7 +266,7 @@ export function openReader(
 
   return {
     begin: (welcome, rights) => {
-      post(encode(welcome));
+      first = welcome;
 
       if (rights !== undefined) {
         notes.set("rights", rights);
@@ -243,7 +276,8 @@ export function openReader(
     },
     more,
     answer: (value) => {
-      postAnswer(value);
+      saved.push(value);
+      tellSaved();
     },
     granted: (value) => {
       if (grants.has(value.grab) || grants.size < holdObjects) {
@@ -260,8 +294,8 @@ export function openReader(
       more();
     },
     found: (value) => {
-      answers += 1;
-      post(encode({ case: "found", value }));
+      findings.push(value);
+      tellFound();
     },
     pong: () => {
       hasPing = true;
@@ -274,7 +308,7 @@ export function openReader(
       const takesAll = !hasMissedDrags && takesRound();
 
       return (message) => {
-        if (takesAll) {
+        if (takesAll && mayShow()) {
           post(message);
         } else {
           hasMissedDrags = true;

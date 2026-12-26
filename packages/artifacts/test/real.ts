@@ -59,7 +59,7 @@ export async function openReal(
   };
 
   const renew = async (): Promise<void> => {
-    if (!(await stillOwns(journal, owner, clock, ended.signal))) {
+    if (!(await stillOwns(journal, owner, clock, ended.signal, () => {}))) {
       ended.abort();
     }
   };
@@ -75,6 +75,7 @@ export async function openReal(
         { ...batch, entries: [entry], edits: [edit] },
         clock,
         ended.signal,
+        () => {},
         () => {},
       );
 
