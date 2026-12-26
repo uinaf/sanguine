@@ -132,7 +132,10 @@ test("an unknown field in a stored entry is ignored and not stored again", async
       () => ({
         kind: {
           case: "created",
-          value: { objectId: "card", type: "card", fields: [], unknown: strange },
+          value: {
+            ...{ objectId: "card", type: "card", fields: [], unknown: strange },
+            ...{ place: { parentId: "", order: Uint8Array.of(0x80) }, point: { x: 0, y: 0 } },
+          },
         },
       }),
     ]),
@@ -254,7 +257,7 @@ test("the log gives the same canvas again", async () => {
   expect(head).toBe(4);
   expect(objects).toEqual([
     object("card", { x: [3, "ann"] }),
-    object("last", { a: [true, "bot"], z: ["z", "bot"] }),
+    object("last", { a: [true, "bot"], z: ["z", "bot"] }, "card", "bot"),
   ]);
   expect(view(again, "confirmed").whole).toMatchObject({ head, objects, deletedIds });
   expect(view(again, "confirmed").whole.clients).toMatchObject([
@@ -416,7 +419,7 @@ test("deleted ids of an open group stand between the others, also on the second 
 
 test("a client that needs two pages has its floor on both", async () => {
   const core = await newCore();
-  const [long, rest] = ["a".repeat(65_536), "a".repeat(64_000)];
+  const [long, rest] = ["a".repeat(65_536), "a".repeat(63_000)];
 
   const objects = Array.from({ length: 15 }, (_, index) =>
     edit(
@@ -451,19 +454,19 @@ test("the settled numbers behind many deleted ids take only the room that is lef
   const core = await newCore();
   const ids = Array.from({ length: 57_000 }, (_, index) => String(index).padStart(64, "0"));
 
-  for (let at = 0; at < 57; at += 1) {
-    ask(core, decide(drop(at + 1, ids.slice(at * 1000, at * 1000 + 1000))));
+  for (let at = 0; at < 114; at += 1) {
+    ask(core, decide(drop(at + 1, ids.slice(at * 500, at * 500 + 500))));
     ask(core, stored(at + 1));
   }
 
-  saveMany(core, "B", 20_000, 57);
+  saveMany(core, "B", 20_000, 114);
 
   expect(measure(core, "confirmed")).toEqual(["fits", "fits"]);
 
   const { whole } = view(core, "confirmed");
 
   expect(whole.deletedIds).toEqual(ids);
-  expect(whole.clients.map(({ settled }) => settled.length)).toEqual([57, 20_000]);
+  expect(whole.clients.map(({ settled }) => settled.length)).toEqual([114, 20_000]);
 }, 60_000);
 
 test("deleted ids behind objects that leave room for none, one or two of them", async () => {
@@ -479,7 +482,7 @@ test("deleted ids behind objects that leave room for none, one or two of them", 
   };
 
   for (let index = 0; index < 15; index += 1) {
-    save([create(`o${index + 10}`, { a: long, b: long, c: long, d: "d".repeat(64_000) })]);
+    save([create(`o${index + 10}`, { a: long, b: long, c: long, d: "d".repeat(63_000) })]);
   }
 
   save([create("o9", { a: "a".repeat(30_000), b: "" })]);

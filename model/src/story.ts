@@ -2,8 +2,11 @@ import { largestName } from "@sanguine.build/core/inside";
 import { objectSize } from "./document.ts";
 import { idLimit } from "./messages.ts";
 import type { Author, Change, Edit, Field, Proposal, RunRequest, Value } from "./messages.ts";
+import { atTop } from "./placing.ts";
 import type { InputOp, Op } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
+
+export { remove } from "./placing.ts";
 
 /** What most fixed cases need to tell a story of several people and agents. */
 
@@ -27,18 +30,18 @@ export const make = (
 ): Change => ({
   kind: {
     case: "create",
-    value: { objectId, type: "t", fields: names.map((name): Field => ({ name, value })) },
+    value: {
+      objectId,
+      type: "t",
+      ...atTop,
+      fields: names.map((name): Field => ({ name, value })),
+    },
   },
   seenUpTo: 0,
 });
 
 export const set = (objectId: string, name: string, value = whole(1)): Change => ({
   kind: { case: "setField", value: { objectId, field: { name, value } } },
-  seenUpTo: 0,
-});
-
-export const remove = (objectId: string): Change => ({
-  kind: { case: "delete", value: { objectId } },
   seenUpTo: 0,
 });
 
@@ -55,7 +58,10 @@ export const filled = (objectId: string, size: number): Change => {
     return { name, value: textOf("x".repeat(length)) };
   });
 
-  return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
+  return {
+    kind: { case: "create", value: { objectId, type: "t", ...atTop, fields } },
+    seenUpTo: 0,
+  };
 };
 
 /** Short names, all different. The first 128 have one byte, the others two. */

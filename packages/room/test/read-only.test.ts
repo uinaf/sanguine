@@ -179,7 +179,7 @@ test("a page that has more than the server can read stays, and nobody comes in f
   other.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId: "A",
       historyId: "history",
       position: 6,
@@ -242,7 +242,7 @@ async function comes(here: World, position: number, sub = "bo"): Promise<Tab> {
   tab.say({
     case: "hello",
     value: {
-      ...{ protocol: 5, clientId: "", historyId: "", position: 0, pass },
+      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass },
       page: new Uint8Array(16),
     },
   });

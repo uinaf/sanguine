@@ -587,7 +587,7 @@ test("an entry says whom an undo names, in the order of its lines", async () => 
 });
 
 const long = "t".repeat(65_536);
-const free = maxSize.canvasObject - 256 - 8 - 5 * 257 - 3 * long.length;
+const free = maxSize.canvasObject - 512 - 8 - 5 * 257 - 3 * long.length;
 
 test("an undo that makes an object too large is refused, and the smallest that fits is saved", async () => {
   const { core, save } = await newLog(
