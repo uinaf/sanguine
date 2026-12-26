@@ -1,3 +1,5 @@
+import { seconds } from "@sanguine.build/access/inside";
+
 /**
  * O2 and O9. `lastsMs` is the time of the journal, counted from the question. `everyMs`: the timer of a
  * server extends all its claims so often. While another server has the canvas, a room asks again after
@@ -33,6 +35,9 @@ export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000
  * (#128).
  */
 export const limits = { proposals: 256, items: 32_000, bytes: 2 * 1024 * 1024 };
+
+/** S17. After this, every pass from before the call has ended, also one from a clock that is ahead. */
+export const out = { keptMs: (seconds.longest + seconds.ahead) * 1000 };
 
 export const maxEntries = 10_000;
 
