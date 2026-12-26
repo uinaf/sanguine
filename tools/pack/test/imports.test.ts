@@ -14,7 +14,11 @@ const forApps = new Set(
   ].map((entry) => `@sanguine.build/${entry}`),
 );
 
-const apps = await Array.fromAsync(glob("examples/*/package.json", { cwd: root }), dirname);
+const apps: Array<string> = [];
+
+for await (const file of glob("examples/*/package.json", { cwd: root })) {
+  apps.push(dirname(file));
+}
 
 const problemsIn = (app: string, file: string, source: string): Array<string> =>
   ownImportsIn(file, source).flatMap((from) => {
