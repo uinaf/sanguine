@@ -259,11 +259,11 @@ export function openJournal(
       return owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
     });
 
-  const isForStop = (canvas: string): boolean =>
-    parse(optional(Holder), findHolder.get(canvas))?.for_stop === 1;
-
   const extendClaim = ({ canvas, history, fence }: Owner): Extension =>
     extend.run(canvas, history, fence).changes === 1 ? "held" : "lost";
+
+  const isForStop = (canvas: string): boolean =>
+    parse(optional(Holder), findHolder.get(canvas))?.for_stop === 1;
 
   function ask(
     canvas: string,
