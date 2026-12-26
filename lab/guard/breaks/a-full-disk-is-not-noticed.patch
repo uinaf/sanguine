@@ -3,30 +3,17 @@ Promise: every-edit-ends
 Rule: E5
 Test: lab/test/browser.test.ts > a drop that the device cannot keep goes back
 
-diff --git a/packages/client/src/browser/device.ts b/packages/client/src/browser/device.ts
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -240,7 +240,7 @@
-     return kept;
-   },
-   keep: (kept, closed) =>
--    new Promise((resolve, reject) => {
-+    new Promise((resolve) => {
-       const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
-       const tabs = writing.objectStore("tabs");
-       const { id = "", kept: last } = written.get(name) ?? {};
-@@ -253,14 +253,6 @@
+@@ -309,11 +309,6 @@ const deviceOf = (
          mine.kept = kept;
          resolve();
        });
 -      writing.addEventListener("abort", () => {
--        if (last !== undefined) {
--          Object.assign(mine, { id, kept: last });
--        }
--
+-        clearTimeout(timer);
+-        forget();
 -        reject(new Error("the device did not keep the record", { cause: writing.error }));
 -      });
--
+ 
        if (areSteps) {
-         tabs.put({ of: id, states: kept.edits.map(({ state }) => state) }, stepsOf(name));
-       } else {
+         stays(tabs.put({ of: id, states: kept.edits.map(({ state }) => state) }, stepsOf(name)));
