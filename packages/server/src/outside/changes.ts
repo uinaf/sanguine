@@ -119,6 +119,12 @@ function write(work: Work, asked: Asked): ReadonlyArray<Change> {
   }
 
   if ("remove" in asked) {
+    if (!observation.place) {
+      throw new WrongCall(
+        `Read ${short} with "place": true and use its new ref before removing it.`,
+      );
+    }
+
     return [{ kind: "remove", type: type.name, node: id }];
   }
 

@@ -180,10 +180,10 @@ test("E15: an identical partial reread invalidates only that row, even for a rem
   const run = runIn(await call("start", claude));
 
   const [first = expect.fail("first"), second = expect.fail("second")] = rowsIn(
-    await call("read", { run, ...all }),
+    await call("read", { run, ...all, place: true }),
   );
 
-  const newer = refIn(await call("read", { run, ...all, nodes: [first[0]] }));
+  const newer = refIn(await call("read", { run, ...all, nodes: [first[0]], place: true }));
   expect(newer).not.toBe(first[3]);
 
   const change = (remove: string) =>
@@ -487,6 +487,32 @@ test("a node that a person holds is refused, and can be edited after that", asyn
   expect((await move(first)).text).toContain("stale_observation");
   await expect.poll(async () => (await move(fresh)).status, { timeout: 10_000 }).toBe(200);
   await sees(() => page.get(Task, task.id)?.week, 3);
+});
+
+test("E15: a field-only reread cannot authorize removal after a human move", async () => {
+  const { page, call } = await openWeeks("Paint");
+  const run = runIn(await call("start", claude));
+  const read = (place: boolean) => call("read", { run, ...all, place });
+  const remove = (ref: string) => call("edit", { run, changes: [{ remove: ref }] });
+  const [task = expect.fail("missing task")] = page.list(Task);
+  const original = refIn(await read(true));
+
+  expect(await page.edit(Task.move(task, { x: 300 }))).toMatchObject({ status: "saved" });
+  const fields = await read(false);
+  expect(rowsIn(fields)[0]?.[2]).toEqual({ title: "Paint", week: 1 });
+  expect((await remove(original)).text).toContain("stale_observation");
+  const update = refIn(fields);
+  const refusal = await remove(update);
+
+  expect(refusal).toMatchObject({ status: 400, text: expect.stringContaining('"place": true') });
+  expect(page.get(Task, task.id)?.x).toBe(300);
+  expect((await call("edit", { run, changes: [{ update, set: { week: 2 } }] })).status).toBe(200);
+  await sees(() => page.get(Task, task.id)?.week, 2);
+  const placed = await read(true);
+  expect(rowsIn(placed)[0]?.[2]).toMatchObject({ x: 300, week: 2 });
+  expect((await remove(update)).text).toContain("stale_observation");
+  expect((await remove(refIn(placed))).status).toBe(200);
+  await sees(() => page.list(Task).length, 0);
 });
 
 test("an agent moves a node only when it has seen where it lies", async () => {

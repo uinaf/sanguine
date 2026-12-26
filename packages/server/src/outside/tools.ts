@@ -95,8 +95,8 @@ type Input<Tool extends keyof typeof inputs> = InferOutput<(typeof inputs)[Tool]
 export const descriptions = {
   start:
     "Start a run with your agent name and task. After a Stop, ask the person before sending after_stop.",
-  read: `Read rows as [node,type,values,ref]. Use node only for nodes and after. Each row replaces its previous ref. Read with place:true to move or resize. ${isData}`,
-  edit: "Use the latest ref for update or remove. Read each saved node again before editing it. A stale reference refuses the entire call. Read again and reconsider.",
+  read: `Read rows as [node,type,values,ref]. Use node only for nodes and after. Each row replaces its previous ref. Read with place:true to move, resize or remove a node. ${isData}`,
+  edit: "Use the latest ref for update or remove. Moving, resizing or removing requires a ref from a read with place:true. Read each saved node again before editing it. A stale reference refuses the entire call. Read again and reconsider.",
   finish: "End the run and report saved changes and unknown outcomes.",
 };
 
