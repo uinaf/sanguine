@@ -214,6 +214,37 @@ export async function openTab(port: number, canvas = "plan", device = newDevice(
   return client;
 }
 
+/** A tab that counts its connections, and keeps every state that its edits were in. */
+export async function openCountedTab(port: number) {
+  const tab = newTab(() => `http://localhost:${port}`, "plan");
+  const states = new Set<string>();
+  let connections = 0;
+
+  const opened: { client?: Page } = {};
+
+  const client = await openClient(
+    {
+      ...tab,
+      device: newDevice(),
+      connect: (events) => {
+        connections += 1;
+
+        return tab.connect(events);
+      },
+    },
+    () => {
+      for (const { state } of opened.client?.picture().list ?? []) {
+        states.add(state);
+      }
+    },
+  );
+
+  opened.client = client;
+  onTestFinished(() => client.close());
+
+  return { tab: client, connections: () => connections, states: () => states };
+}
+
 export const titles = (tab: Page): Array<string> =>
   [...tab.picture().objects.values()].flatMap(({ fields }) =>
     fields.flatMap(({ name, value: { kind } }) =>
