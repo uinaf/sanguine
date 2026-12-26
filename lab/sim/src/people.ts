@@ -1,6 +1,5 @@
 import type { Difference, Item, Kept, WrittenObject } from "@sanguine.build/client";
 import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
-import { RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
@@ -15,7 +14,7 @@ import {
   shown,
   taskOf,
 } from "./canvas.ts";
-import { about, type Devices, lineOf, nameOfReason, sayEnd } from "./devices.ts";
+import { about, type Devices, lineOf, nameOfReason, sayEnd, undoAgain } from "./devices.ts";
 import type { Stage } from "./stage.ts";
 import { nameOf, presentHistory } from "./story.ts";
 import { idIn } from "./texts.ts";
@@ -70,8 +69,11 @@ export type People = {
   /** Was this page live? It takes no edit that the person makes before that. */
   readonly wasLive: (tab: number) => boolean;
   readonly editAt: (tab: number, client: string, number: number) => Edit | undefined;
+  readonly editNamed: (tab: number, name: string) => Edit | undefined;
   /** The edit that the person sends again. */
   readonly listedAs: (tab: number, key: string | undefined) => Edit | undefined;
+  /** The page has not drawn this try of an edit yet. */
+  readonly triesAgain: (tab: number, edit: Edit) => void;
   readonly look: (tab: number, watched: Watched) => void;
   /** The server and the network are well, and this page had time enough. */
   readonly mustBeLive: (tab: number, watched: Watched) => void;
@@ -101,8 +103,6 @@ const saidIn = (item: Item): Said => {
   }
 };
 
-const keyInList = ({ client, number }: Edit): string => `${client}/${number}`;
-
 const sizeOf = (differences: ReturnType<typeof compare>): number =>
   differences.reduce((sum, { place }) => sum + (place.includes(" of ") ? 1 : 3), 0);
 
@@ -120,10 +120,31 @@ const isSameRequest = (other: Edit, edit: Edit): boolean =>
   other.number !== undefined &&
   sayTask({ ...other.task, run: 0 }) === sayTask({ ...edit.task, run: 0 });
 
+function lieAbout(edit: Edit, { state, reason }: Said): string | undefined {
+  if (state === "refused" && reason === "not saved") {
+    return edit.isDenied ? undefined : "no server said that the log does not have it";
+  }
+
+  if (state === "refused") {
+    return reason !== "numberReused" &&
+      [...edit.refusals].some((heard) => nameOfReason(heard) === reason)
+      ? undefined
+      : "no server said so";
+  }
+
+  if (state === "left") {
+    return edit.wasLeft && (!edit.wasSent || edit.isRestored)
+      ? undefined
+      : "no tab closed before it was sent";
+  }
+
+  return edit.isUntold ? undefined : "no server said that it cannot tell";
+}
+
 export function watchPeople(stage: Stage, books: Books, devices: Devices): People {
   const { fail, saw } = stage;
   const { edits, entries, canvases, editsOf, placeOf, donePlacesOf, who, floorOf } = books;
-  const { isUsed, saidOf, twinsOf } = devices;
+  const { isUsed, saidOf } = devices;
   const pages = new Map<number, Page>();
 
   const pageOf = (tab: number): Page => {
@@ -184,27 +205,6 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     }
   }
 
-  function lieAbout(edit: Edit, { state, reason }: Said): string | undefined {
-    if (state === "refused") {
-      return reason !== "numberReused" &&
-        [...edit.refusals].some((heard) => nameOfReason(heard) === reason)
-        ? undefined
-        : "no server said so";
-    }
-
-    if (state === "left") {
-      return edit.wasLeft && (!edit.wasSent || edit.isRestored)
-        ? undefined
-        : "no tab closed before it was sent";
-    }
-
-    return twinsOf(edit).some(({ isForgotten }) => isForgotten) ||
-      edit.refusals.has(RefusalReason.numberReused) ||
-      isUsed(edit, entries.length)
-      ? undefined
-      : "nobody else used its number";
-  }
-
   function hearProblem(edit: Edit, said: Said): void {
     const place = placeOf(edit);
     const lie = lieAbout(edit, said);
@@ -217,7 +217,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       );
     } else if (lie !== undefined) {
       fail(
-        said.state === "refused" && said.reason !== "not sent"
+        said.state === "refused" && said.reason !== "not saved"
           ? "an answer that nobody gave"
           : "gave up on an edit",
         `the page says that ${who(edit)} is ${sayEnd(said)}, and ${lie}`,
@@ -241,7 +241,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       said.state === "saved" &&
       devices.of(edit.tab).behind.has(devices.of(edit.tab).held.get(edit)?.tab ?? "")
     ) {
-      return edit.isRestored || stepOf(now) >= steps.indexOf("sent");
+      return edit.isRestored || isDone(edit, said) || stepOf(now) >= steps.indexOf("sent");
     }
 
     if (said.state === "sent" && goesByItself(edit)) {
@@ -336,6 +336,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     tab: number,
     page: Page,
     { list, hasMore, connection }: PagePicture,
+    isBusy: boolean,
   ): Map<Edit, Item> {
     const isLive = connection === "live";
     const all = editsOf(tab);
@@ -362,7 +363,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
       const edit = isNew
         ? (fresh.find((each) => each === page.listed.get(item.key)) ?? fresh[0])
-        : (free.find((each) => each.number !== undefined && keyInList(each) === item.key) ??
+        : (free.find((each) => each.number !== undefined && each.name === item.key) ??
           free.find((each) => each === page.listed.get(item.key)) ??
           free.find((each) => each.number === undefined && each.state === "asking"));
 
@@ -375,6 +376,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           { tab, about: known === undefined ? item.key : `edit ${known.id}` },
         );
       } else {
+        if (!isNew && edit.state === "not taken") {
+          undoAgain(edit);
+        }
+
         items.set(edit, item);
         listed.set(item.key, edit);
       }
@@ -412,10 +417,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           about(edit),
         );
       } else if (isKnown && sayEnd(before) === sayEnd(said)) {
-        if (isLive && isProblem(said) && (placeOf(edit) ?? Infinity) <= page.goal) {
+        if (isLive && !isBusy && isProblem(said) && edit.isKnownSaved) {
           fail(
             "refused but stored",
-            `the page has read entry ${placeOf(edit)}, and still says that ${who(edit)} is ${sayEnd(said)}`,
+            `the page has heard of entry ${placeOf(edit)}, and still says that ${who(edit)} is ${sayEnd(said)}`,
             about(edit),
           );
         }
@@ -477,13 +482,19 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   const isBelowFloor = ({ client, number }: Edit, position: number): boolean =>
     number !== undefined && number < floorOf(client, position);
 
-  function expected(position: number, layer: ReadonlyArray<Edit>) {
+  const isOlderCopy = (own: Kept | undefined, position: number): boolean =>
+    own !== undefined &&
+    entries
+      .slice(0, position)
+      .some(({ entry }) => entry.clientId === own.clientId && entry.number >= own.nextNumber);
+
+  function expected(position: number, layer: ReadonlyArray<Edit>, own: Kept | undefined) {
+    const getsNewId = isOlderCopy(own, position) || layer.some((edit) => isUsed(edit, position));
+
     return layer
       .filter(
         (edit) =>
-          (placeOf(edit) ?? Infinity) > position &&
-          !isUsed(edit, position) &&
-          !isBelowFloor(edit, position),
+          (placeOf(edit) ?? Infinity) > position && (getsNewId || !isBelowFloor(edit, position)),
       )
       .toSorted(inOrder)
       .reduce((canvas, edit) => {
@@ -511,11 +522,12 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     const seen = shown([...objects.values()]);
     const text = sayCanvas(seen);
+    const own = devices.of(tab).records.get(page.own);
     const layers = layersOf(tab, page, items, isWithoutCore);
 
     const find = (from: number, to: number): number | undefined => {
       for (let position = from; position <= to; position += 1) {
-        const fits = layers.find((layer) => sayCanvas(expected(position, layer)) === text);
+        const fits = layers.find((layer) => sayCanvas(expected(position, layer, own)) === text);
 
         if (fits !== undefined) {
           for (const edit of fits) {
@@ -543,7 +555,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const [differences = []] = layers
       .flatMap((layer) =>
         Array.from({ length: entries.length - least + 1 }, (_, index) =>
-          compare(seen, expected(entries.length - index, layer)),
+          compare(seen, expected(entries.length - index, layer, own)),
         ),
       )
       .toSorted((one, other) => sizeOf(one) - sizeOf(other));
@@ -716,6 +728,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       for (const edit of editsOf(tab)) {
         const now = held.get(edit);
 
+        undoAgain(edit);
+
         const hasLeft = edit.isKnownSaved && now === undefined;
 
         edit.drops = 0;
@@ -760,9 +774,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       if (edit.number === undefined && isJoined(all, edit)) {
         const { listed } = pageOf(edit.tab);
 
-        const hasJoined = all.some(
-          (other) => isSameRequest(other, edit) && keyInList(other) === key,
-        );
+        const hasJoined = all.some((other) => isSameRequest(other, edit) && other.name === key);
 
         if (!hasJoined && donePlacesOf(edit).length === 0) {
           fail(
@@ -782,13 +794,15 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }
 
       if (edit.state === "asking") {
+        undoAgain(edit);
         edit.state = "waiting";
+        edit.said = undefined;
       }
 
-      if (keyInList(edit) !== key) {
+      if (edit.name !== key) {
         fail(
           "the device lost an edit",
-          `the page took ${who(edit)} as ${key}, and the device has it as ${keyInList(edit)}`,
+          `the page took ${who(edit)} as ${key}, and the device has it as ${edit.name}`,
           about(edit),
         );
       }
@@ -815,6 +829,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         for (const each of line) {
           each.drops -= 1;
 
+          if (!isDone && each.choice === "asked") {
+            undoAgain(each);
+          }
+
           if (each.choice === "asked" && !isSentAgain && (isDone || each.number === undefined)) {
             each.choice = "done";
           } else if (each.choice === "asked" && each.drops === 0) {
@@ -839,7 +857,11 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       page.goal = position;
     },
     wasLive: (tab) => pageOf(tab).wasLive,
-    editAt: (tab, client, number) => devices.of(tab).mine.get(keyOf(client, number)),
+    editAt: (tab, client, number) => devices.of(tab).tried.get(keyOf(client, number)),
+    editNamed: (tab, name) => devices.of(tab).mine.get(name),
+    triesAgain: (tab, edit) => {
+      pageOf(tab).shown.delete(edit);
+    },
     listedAs: (tab, key) => {
       const edit = key === undefined ? undefined : pageOf(tab).listed.get(key);
 
@@ -903,7 +925,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
       page.judged = known;
 
-      const items = hearList(tab, page, picture);
+      const items = hearList(tab, page, picture, isBusy());
 
       if (picture.connection === "live" && isWithoutCore() && !isBusy()) {
         fail(
@@ -957,6 +979,14 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
       for (const item of picture?.list ?? []) {
         const edit = listed.get(item.key);
+
+        if (edit !== undefined && isProblem(saidIn(item)) && placeOf(edit) !== undefined) {
+          fail(
+            "refused but stored",
+            `${who(edit)} is entry ${placeOf(edit)}, and the page says ${sayEnd(saidIn(item))}`,
+            about(edit),
+          );
+        }
 
         if (edit !== undefined && item.state === "saved" && item.position === undefined) {
           fail("never ended", `${who(edit)} is saved, and its entry never came`, about(edit));

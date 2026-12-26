@@ -657,7 +657,7 @@ test("a sent move without an answer is not called unsaved", { timeout: limitMs }
     await ann.reloads();
     await ann.sees({
       ...{ card: "80 80", status: "Needs your answer" },
-      question: "Nobody knows if a move to 280 180 was saved. The card is at 80 80",
+      question: "Nobody can tell any more if a move to 280 180 was saved. The card is at 80 80",
     });
     await ann.clicks("Move it to 280 180");
     await ann.sees({ card: "280 180", status: "Saved", question: "" });
@@ -714,7 +714,7 @@ test("a move that nobody saved stays until it is saved", { timeout: limitMs }, (
     await lab.start();
     await ann.sees({
       ...{ card: "80 80", status: "Needs your answer" },
-      question: "Nobody sent a move to 280 180. The card is at 80 80",
+      question: "Nobody can tell any more if a move to 280 180 was saved. The card is at 80 80",
     });
 
     const bob = await opensTab("bob");
@@ -724,7 +724,7 @@ test("a move that nobody saved stays until it is saved", { timeout: limitMs }, (
     await bob.sees({ card: "100 120", status: "Saved" });
     await ann.sees({
       ...{ card: "100 120", status: "Needs your answer" },
-      question: "Nobody sent a move to 280 180. The card is at 100 120",
+      question: "Nobody can tell any more if a move to 280 180 was saved. The card is at 100 120",
     });
     await ann.digestsWait();
     await ann.clicks("Move it to 280 180");
@@ -762,7 +762,7 @@ test("a question stays when its answer cannot be kept", { timeout: limitMs }, ({
     await ann.reloads();
     await ann.sees({
       ...{ card: "80 80", status: "Needs your answer" },
-      question: "Nobody sent a move to 280 180. The card is at 80 80",
+      question: "Nobody can tell any more if a move to 280 180 was saved. The card is at 80 80",
     });
     expect(placesIn(lab)).toEqual(["80 80"]);
   }),

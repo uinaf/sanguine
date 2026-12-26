@@ -10,11 +10,12 @@
   "exports": {
     ".": "./src/effect.ts",
     "./browser": "./src/browser.ts",
-    "./inside": "./src/inside.ts",
+    "./cloudflare": "./src/cloudflare.ts",
     "./server": "./src/server.ts"
   },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/cloudflare": "workspace:*",
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/server": "workspace:*"
   },

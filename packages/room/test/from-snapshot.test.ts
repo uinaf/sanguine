@@ -20,6 +20,7 @@ import {
 import { takes } from "../../testing/src/takes.ts";
 import { claims, clockMarginMs } from "../src/budget.ts";
 import {
+  pageOf,
   eventually,
   hears,
   joined,
@@ -276,7 +277,7 @@ test("a page that has nothing gets the older entries from the journal, and pages
         clientId: name,
         historyId: "",
         position: 0,
-        page: new Uint8Array(16),
+        page: pageOf(name),
         pass: "",
       },
     });
@@ -507,7 +508,7 @@ test("a canvas with a cut log and no snapshot that works does not open, and says
       clientId: "A",
       historyId: "history",
       position: 4,
-      page: new Uint8Array(16),
+      page: pageOf("A"),
       pass: "",
     },
   });

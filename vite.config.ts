@@ -87,6 +87,7 @@ export default defineConfig({
   },
   test: {
     include: ["**/*.test.ts"],
+    globalSetup: "./tools/run-folder.ts",
     exclude: ignoredByGit,
     passWithNoTests: false,
     maxWorkers: "100%",
