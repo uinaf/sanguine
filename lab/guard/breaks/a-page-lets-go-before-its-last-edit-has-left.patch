@@ -6,12 +6,12 @@ Test: packages/client/test/holds.test.ts > while the last edit cannot leave, the
 diff --git a/packages/client/src/holds.ts b/packages/client/src/holds.ts
 --- a/packages/client/src/holds.ts
 +++ b/packages/client/src/holds.ts
-@@ -103,7 +103,7 @@
+@@ -121,7 +121,7 @@
      for (const grab of grabs) {
        const after = grab.release?.after;
  
 -      if (after !== undefined && waiting.every((number) => number > after)) {
-+      if (after !== undefined) {
++      if (after !== undefined && waiting.length >= 0) {
          finish(grab);
        }
      }

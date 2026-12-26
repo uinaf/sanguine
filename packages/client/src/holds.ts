@@ -93,7 +93,7 @@ export function newHolds(parts: Parts): Holds {
   }
 
   function renew(grab: Grab): void {
-    if (grab.release === undefined ? isInSight : grab.until > clock.now()) {
+    if (grab.release === undefined ? isInSight : grab.asked === undefined) {
       ask(grab);
     }
   }
@@ -252,6 +252,11 @@ export function newHolds(parts: Parts): Holds {
 
       grab.asked = undefined;
       grab.until = asked + lifeMs;
+
+      if (clock.now() - asked >= renewMs) {
+        renew(grab);
+      }
+
       announce();
     },
     sent: (numbers) => {
