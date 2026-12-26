@@ -578,9 +578,9 @@ const lastEntries: ReadonlyArray<readonly [ReadonlyArray<Damage>, Last]> = [
     [...named(/^start/), "writer_unused", "no_writers"],
     ({ start }, first) => [start(bot(first + entriesOfAStory))],
   ],
-  [["number_twice", "format_5", "format_7"], ({ undo }, first) => [undo(ann, first)]],
-  [["number_twice", "format_5"], ({ end }, first) => [end(ann, first)]],
-  [["number_twice", "format_5"], ({ start }, first) => [start(bot(first + entriesOfAStory))]],
+  [["number_twice", "format_6", "format_8"], ({ undo }, first) => [undo(ann, first)]],
+  [["number_twice", "format_6"], ({ end }, first) => [end(ann, first)]],
+  [["number_twice", "format_6"], ({ start }, first) => [start(bot(first + entriesOfAStory))]],
   [["unknown_field", ...runsAsStored], ({ undo }, first) => [undo(ann, first)]],
   [["none"], ({ undo }, first) => [undo(ann, first + 1), undo(ann, first)]],
 ];

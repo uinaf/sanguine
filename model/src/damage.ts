@@ -65,8 +65,8 @@ const oneChange = [
 
 /** What is only wrong in the frame around the changes, or in the list of writers. */
 export const frameDamages = [
-  "format_5",
-  "format_7",
+  "format_6",
+  "format_8",
   "unknown_entry",
   "author_other",
   "author_twice",
@@ -358,10 +358,10 @@ const damageFrame = (entry: Entry, kind: FrameDamage): Entry => {
   const { writers } = entry;
 
   switch (kind) {
-    case "format_5":
-      return { ...entry, format: 5 };
-    case "format_7":
-      return { ...entry, format: 7 };
+    case "format_6":
+      return { ...entry, format: 6 };
+    case "format_8":
+      return { ...entry, format: 8 };
     case "unknown_entry":
       return { ...entry, kind: { case: "unknown" }, unknown: strangeField };
     case "author_other":
