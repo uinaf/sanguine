@@ -28,6 +28,8 @@ Keeps one open page in step with its server, and keeps each edit on the device u
     "lib": ["ES2020", "DOM", "ESNext.Disposable"],
     "types": [],
     "strict": true,
+    "skipLibCheck": false,
+    "allowImportingTsExtensions": true,
     "noEmit": true
   }
 }
