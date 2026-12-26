@@ -504,9 +504,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           edit.number !== undefined &&
           edit.client === client &&
           !isHidden(edit) &&
-          item !== undefined &&
-          ((item.state === "waiting" && item.step !== "keeping") ||
-            (item.state === "saved" && item.position === undefined))
+          (page.saved.has(edit) || (item?.state === "waiting" && item.step !== "keeping"))
         );
       })
       .toSorted(inOrder);
@@ -573,7 +571,18 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const isBehind = page.goalIn !== page.history;
 
     const mustHide = (edit: Edit) => isAsked(edit) || isFromBefore(page, edit);
-    const mayHide = isBehind ? [mustHide, isAsked, () => false] : [mustHide];
+
+    const hideNotes = (edit: Edit): boolean => {
+      const item = items.get(edit);
+
+      return (
+        isAsked(edit) ||
+        item === undefined ||
+        (item.state === "saved" && item.position !== undefined)
+      );
+    };
+
+    const mayHide = isBehind ? [mustHide, isAsked, hideNotes, () => false] : [mustHide];
     const layers = mayHide.flatMap((each) => layersOf(tab, page, items, isWithoutCore, each));
     const canKeep = devices.of(tab).behind.has(page.own) ? [true, false] : [true];
 
