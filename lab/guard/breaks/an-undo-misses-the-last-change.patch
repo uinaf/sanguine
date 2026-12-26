@@ -3,22 +3,14 @@ Promise: undo-waits-its-turn
 Rule: U2
 Test: packages/core/test/runs.test.ts > an undo takes back what the same group decided just before it
 
-diff --git a/blood/core/runs.blood b/blood/core/runs.blood
-index a6ee30db9..c57a22e97 100644
---- a/blood/core/runs.blood
-+++ b/blood/core/runs.blood
-@@ -246,13 +246,13 @@ priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: cor
+--- a/blood/core/undo.blood
++++ b/blood/core/undo.blood
+@@ -630,7 +630,7 @@ priv fn Names.line(mut n: Names, mut line: schema.v1.UndoneObject, object: core.
+ pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run: u64, mut writers: core.writers.Listing) -> Undone fails { core.document.Refusal } {
+     let w = Work { run, author: writers.at(1).to_owned(), lines: [], cases: [], closed: core.map.Set.new(), highest: core.map.Map.new(), check: [], by_move: [], by_key: [] }
+     let author = core.runs.author_of(base, top, run)
+-    for id in core.runs.ids_of(base, top, run) {
++    for id in core.runs.ids_of(base, core.state.Layer.new(0), run) {
+         let past = core.runs.take_past(base, mut top, run, id)
+         w.look(mut d, base, mut top, move past)?
      }
-     if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
- }
- 
- /// Puts everything back that only this run changed and no hold covers, and says what the log stores about it.
- pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, number: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.UndoneObject> fails { core.document.Refusal } {
--    let ids = ids_of(base, top, number)
-+    let ids = ids_of(base, core.state.Layer.new(0), number)
-     measure(mut d, base, mut top, number, ids)?
-     let lines: Vec<schema.v1.UndoneObject> = []
-     for id in ids {
-         if core.document.is_deleted(base.document, top.document, id) {
-             let whole = schema.v1.Kept { field: "", reason: .Deleted, writer: 0 }
-             let kept: Vec<schema.v1.Kept> = [move whole]

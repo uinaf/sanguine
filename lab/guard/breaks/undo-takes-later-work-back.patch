@@ -3,23 +3,14 @@ Promise: undo-keeps-later-work
 Rule: U1
 Test: packages/core/test/runs.test.ts > one click puts a run back, as in the specification
 
---- a/blood/core/runs.blood
-+++ b/blood/core/runs.blood
-@@ -185,7 +185,7 @@ priv fn sizes_after(object: core.document.Object, before: core.document.Object,
-         let (found, at) = object.find(field.name)
-         if !found { continue }
-         line += PART_BASE + field.name.len()
--        if is_held || object.writer_at(at).run != number { continue }
-+        if is_held { continue }
-         let old = object.fields[at].value.size()
-         let new = field.value.size()
-         line += old + new
-@@ -205,7 +205,7 @@ priv fn put_back(mut object: core.document.Object, before: core.document.Object,
-         let field = before.fields[index]
-         let (found, at) = object.find(field.name)
-         if !found { continue }
--        if is_held || object.writer_at(at).run != number {
-+        if is_held {
-             stays.push(index)
-             continue
-         }
+--- a/blood/core/undo.blood
++++ b/blood/core/undo.blood
+@@ -85,7 +85,7 @@ priv fn put_fields_back(mut object: core.document.Object, before: core.document.
+         for index in 0..before.fields.len() {
+             let field = before.fields[index]
+             let (found, at) = object.find(field.name)
+-            if !found || went[index] || object.writer_at(at).run != run { continue }
++            if !found || went[index] { continue }
+             if before.writer_at(index).id == "" {
+                 let _ = object.take_out(at, position)
+                 went[index] = true

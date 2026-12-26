@@ -5,12 +5,12 @@ Test: packages/core/test/runs.test.ts > a run that wrote nothing is undone witho
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -102,7 +102,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
-         match request.kind {
+@@ -198,7 +198,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
              .StartRun(_) => { is_start = true }
              .UndoRun(undo) => {
--                if core.runs.stage_of(base, top, undo.run) is .Some(.Undone(position)) { return Decided { outcome: .Undone(position), saved: .None } }
-+                if core.runs.stage_of(base, top, undo.run) is .Some(.Undone(position)) { if position == 0 { return Decided { outcome: .Undone(position), saved: .None } } }
+                 if core.runs.find(base, top, undo.run) is .Some(known) {
+-                    if known.stage == .Undone { return Decided { outcome: .Undone(known.closed_at), saved: .None } }
++                    if known.stage == .Undone && known.closed_at == 0 { return Decided { outcome: .Undone(known.closed_at), saved: .None } }
+                 }
              }
              _ => {}
-         }

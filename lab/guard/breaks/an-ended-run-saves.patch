@@ -5,15 +5,15 @@ Test: packages/core/test/runs.test.ts > an ended run takes no edit and no second
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood
-@@ -64,9 +64,9 @@ pub fn stage_of(base: core.state.State, top: core.state.Layer, number: u64) -> O
- 
- /// Whether an open run has exactly this author.
+@@ -176,9 +176,9 @@ pub fn is_forgotten(base: core.state.State, top: core.state.Layer, number: u64)
+ @cold
  pub fn is_open(base: core.state.State, top: core.state.Layer, author: core.writers.Writer) -> bool {
--    if changed_at(top.runs, author.run) is .Some(at) { return top.runs[at].stage == .Open && top.runs[at].author == author }
-+    if changed_at(top.runs, author.run) is .Some(at) { return top.runs[at].author == author }
-     let (found, at) = place_of(base.runs, author.run)
--    found && base.runs[at].stage == .Open && base.runs[at].author == author
-+    found && base.runs[at].author == author
+     let (has_changed, here) = changed_at(top.runs.all, author.run)
+-    if has_changed { return top.runs.all[here].stage == .Open && top.runs.all[here].author == author }
++    if has_changed { return top.runs.all[here].author == author }
+     let (found, at) = place_of(base.runs.all, author.run)
+-    found && base.runs.all[at].stage == .Open && base.runs.all[at].author == author
++    found && base.runs.all[at].author == author
  }
  
- pub fn is_final(base: core.state.State, top: core.state.Layer, number: u64) -> bool {
+ @cold
