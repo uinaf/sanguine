@@ -236,7 +236,10 @@ serve({
 
     return {
       position: witness.position(),
-      closes: pages.reduce((sum, { wire }) => sum + wire.closes, witness.closes()),
+      gone: [
+        ...pages.map(({ wire }, at) => ({ name: `person ${at}`, lost: wire.closes })),
+        { name: "the reader of the log", lost: witness.closes() },
+      ].filter(({ lost }) => lost > 0),
       again: pages.reduce((sum, { wire }) => sum + wire.again, 0),
     };
   },

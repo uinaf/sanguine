@@ -96,6 +96,17 @@ serve({
 
   work: async (given) => {
     const { from } = parse(Start, given);
+    const { plan } = about();
+
+    if (plan.fault === "away") {
+      const [viewer] = viewers;
+
+      if (viewer === undefined) {
+        throw new Error("there is no viewer who can leave");
+      }
+
+      setTimeout(viewer.leave, from - Date.now() + (plan.seconds * 1000) / 4);
+    }
 
     const made = await Promise.all([
       work(from, { who: "person", readers: people }),
@@ -113,12 +124,20 @@ serve({
     await until(() => !readers.some(isBehind));
     await until(() => new Set(pages.map((page) => page.picture())).size < 2);
 
+    const all = [
+      ...people.map((reader, at) => ({
+        name: `person ${about().plan.timed + at}`,
+        lost: reader.closes(),
+      })),
+      ...agents.map((reader, at) => ({ name: `agent ${at}`, lost: reader.closes() })),
+      ...pages.map(({ wire }, at) => ({ name: `viewer ${at}`, lost: wire.closes })),
+      ...viewers.map((reader, at) => ({ name: `viewer ${withACore + at}`, lost: reader.closes() })),
+    ];
+
     return {
       pictures: pages.map((page) => page.picture()),
       behind: readers.filter(isBehind).length,
-      closes:
-        readers.reduce((sum, reader) => sum + reader.closes(), 0) +
-        pages.reduce((sum, { wire }) => sum + wire.closes, 0),
+      gone: all.filter(({ lost }) => lost > 0),
       again:
         readers.reduce((sum, reader) => sum + reader.again(), 0) +
         pages.reduce((sum, { wire }) => sum + wire.again, 0),

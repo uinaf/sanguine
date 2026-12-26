@@ -29,6 +29,8 @@ export type Reader = {
   readonly ask: () => Promise<number>;
   readonly edit: (changes: ReadonlyArray<Change>) => Promise<Answered>;
   readonly close: () => void;
+  /** Loses the connection, and comes back like after any loss. */
+  readonly leave: () => void;
 };
 
 type Options = {
@@ -250,6 +252,9 @@ export function openReader(door: Door, { keep }: Options = {}): Reader {
       }
 
       return promise;
+    },
+    leave: () => {
+      socket.close();
     },
     close: () => {
       isOver = true;

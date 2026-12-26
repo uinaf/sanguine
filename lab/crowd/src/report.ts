@@ -15,7 +15,6 @@ export type About = {
   readonly commit: string;
   readonly host: string;
   readonly cores: string;
-  readonly closes: number;
   readonly again: number;
   readonly snapshots: string;
 };
@@ -182,7 +181,10 @@ export function describe(seen: Seen, about: About, { broken, unsure, slow }: Ver
       "Sent again",
       `${about.again} edits${plan.agentsAre === "inside" ? ". What agents inside send again, nobody sees" : ""}`,
     ),
-    line("Lost connections", String(about.closes)),
+    line(
+      "Lost connections",
+      `${seen.gone.reduce((sum, { lost }) => sum + lost, 0)} before the server was killed`,
+    ),
     line("Made anew", "never: whoever is refused goes on with the next edit of the list"),
     line("Snapshots", about.snapshots),
     "",

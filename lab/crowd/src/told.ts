@@ -69,14 +69,16 @@ export const TimedWork = object({
 /** When everybody begins, in milliseconds since 1970. */
 export const Start = object({ from: number() });
 
-export const Head = object({ position: number(), closes: number(), again: number() });
+const Gone = array(object({ name: string(), lost: number() }));
+
+export const Head = object({ position: number(), gone: Gone, again: number() });
 
 export const CrowdWork = object({ made: array(MadeGiven) });
 
 export const CrowdSeen = object({
   pictures: array(string()),
   behind: number(),
-  closes: number(),
+  gone: Gone,
   again: number(),
   waits: number(),
 });

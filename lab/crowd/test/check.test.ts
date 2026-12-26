@@ -24,7 +24,8 @@ function perfect(plan: Plan): Seen {
       ...{ late: { most99: 1, longest: 5 }, deaf: { half: 1, most99: 2, longest: 3 } },
     },
     others: all.flatMap((each) => (isTimed(each) ? [] : [madeOf(each, each.kind)])),
-    crowd: { pictures: ["same"], behind: 0, closes: 0, waits: 0, again: 0 },
+    crowd: { pictures: ["same"], behind: 0, gone: [], waits: 0, again: 0 },
+    gone: [],
     end: {
       ...{ pictures: ["same", "same"], picture: "same", freshPicture: "same" },
       ...{ changedAt: 0, heard: all.length, kept: all.length },
@@ -114,6 +115,13 @@ test.for<[string, Seen, string]>([
   ],
 ])("finds %s", ([, seen, said]) => {
   expect(judge(seen)).toMatchObject({ broken: [said], unsure: [] });
+});
+
+test("a viewer who left and caught up again makes the run prove nothing", () => {
+  expect(judge({ ...full, gone: [{ name: "viewer 9", lost: 1 }] })).toEqual({
+    ...{ broken: [], slow: [] },
+    unsure: ["1 of them were not there all the time, so the server had less to do: viewer 9"],
+  });
 });
 
 const short = perfect({ ...goal, seconds: 27 });

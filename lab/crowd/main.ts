@@ -30,9 +30,9 @@ const usage = `node lab/crowd/main.ts node|workerd [options]
   --seconds 600        how long everybody works. A shorter run says less about the slowest edits
   --seed 42            which list of edits. The same number gives the same edits
   --agents inside      or outside: whether the 20 agents work in the server or come in like a page
-  --tiny               3 people, 1 agent and 3 viewers for 5 seconds. It judges no time
+  --tiny               3 people, 1 agent and 4 viewers for 5 seconds. It judges no time
   --fault silent       plants a mistake that the crowd has to find: silent, idle or small in an agent,
-                       drop or refuse in the server on node`;
+                       away in a viewer, drop or refuse in the server on node`;
 
 const Agents = array(object({ isWorking: boolean() }));
 const Nothing = any();
@@ -101,7 +101,11 @@ const divided =
 
 async function isAnyoneWorking({ doors }: Host): Promise<boolean> {
   const [door] = doors;
-  const answer = await fetch(`${door?.origin}/sanguine/agents`, { headers: door?.headers ?? {} });
+
+  const answer = await fetch(`${door?.origin}/sanguine/agents`, {
+    headers: door?.headers ?? {},
+    signal: AbortSignal.timeout(patienceMs),
+  });
 
   return parse(Agents, await answer.json()).some(({ isWorking }) => isWorking);
 }
@@ -175,7 +179,8 @@ async function run(): Promise<number> {
   await host.restart();
 
   const end = await timed.ask("look", TimedSeen);
-  const seen = { plan, from, timed: timedWork, others, crowd: crowdSeen, end };
+  const gone = [...head.gone, ...crowdSeen.gone];
+  const seen = { plan, from, timed: timedWork, others, crowd: crowdSeen, gone, end };
   const verdict = judge(seen);
 
   const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
@@ -192,7 +197,6 @@ async function run(): Promise<number> {
           cores: divide?.text ?? "",
           snapshots: host.snapshots(),
         },
-        closes: crowdSeen.closes + head.closes,
         again: crowdSeen.again + head.again,
       },
       verdict,

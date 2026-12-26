@@ -38,7 +38,9 @@ The report says how many planned edits of everybody, of the people, of the agent
 
 An agent inside the server prints when an edit begins and when it has an answer. So an edit that never gets one is found too.
 
-`--fault` plants a mistake that the crowd has to find, and the tests play all of them: `drop` and `refuse` in the server on Node, `silent`, `idle` and `small` in an agent.
+`--fault` plants a mistake that the crowd has to find, and the tests play all of them: `drop` and `refuse` in the server on Node, `silent`, `idle` and `small` in an agent, `away` in a viewer.
+
+Everybody has to stay connected until the canvases are compared. Whoever loses the connection makes the run prove nothing, also when they catch up. The kill comes after that and does not count.
 
 ## How it ends
 

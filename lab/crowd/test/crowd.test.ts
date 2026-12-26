@@ -24,6 +24,11 @@ test.for<[string, number, string]>([
   ["refuse", exit.couldNotRun, "COULD NOT MEASURE: 1 edits of people were refused"],
   ["silent", exit.couldNotRun, "COULD NOT MEASURE: 1 edits have no answer"],
   ["idle", exit.couldNotRun, "of them saved nothing in the last part of the work: agent 0"],
+  [
+    "away",
+    exit.couldNotRun,
+    "of them were not there all the time, so the server had less to do: viewer",
+  ],
   ["small", exit.couldNotRun, "COULD NOT MEASURE: 1 edits had another number of cards"],
 ])("the planted mistake `%s` is found", ([fault, status, said]) => {
   expect(run("node", "--fault", fault)).toEqual({ status, said: expect.stringContaining(said) });

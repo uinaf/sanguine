@@ -11,6 +11,8 @@ export type Seen = {
   /** Of everybody whose edits are not timed. */
   readonly others: ReadonlyArray<Made>;
   readonly crowd: CrowdSeen;
+  /** Who lost the connection before the server was killed. */
+  readonly gone: CrowdSeen["gone"];
   readonly end: TimedSeen;
 };
 
@@ -61,7 +63,7 @@ const marksOf = (list: ReadonlyArray<Made>) => list.map(({ mark }) => mark);
 const allOf = ({ timed, others }: Seen): ReadonlyArray<Made> => [...timed.made, ...others];
 
 function compare(seen: Seen) {
-  const { crowd, end } = seen;
+  const { crowd, gone, end } = seen;
   const made = allOf(seen);
   const places = Map.groupBy(end.stored, ({ mark }) => mark);
   const known = new Set(marksOf(made));
@@ -105,6 +107,10 @@ function compare(seen: Seen) {
       ...say(
         [...places.keys()].filter((mark) => !known.has(mark)),
         "edits are in the log, and nobody said that they made them",
+      ),
+      ...say(
+        gone.map(({ name }) => name),
+        "of them were not there all the time, so the server had less to do",
       ),
       ...(crowd.behind > 0 ? [`${crowd.behind} readers did not get to the end`] : []),
     ],
