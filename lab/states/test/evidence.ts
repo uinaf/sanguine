@@ -33,7 +33,7 @@ const nameOf = (payload: string | Buffer, isFromPage: boolean): string => {
 };
 
 /** Writes down what a page does from now on. `keep` puts it where CI looks for it. */
-export async function watchPage(page: Page, name: string): Promise<{ keep: () => Promise<void> }> {
+export async function watchPage(page: Page): Promise<{ keep: (test: string) => Promise<void> }> {
   const start = performance.now();
   const seen: Array<string> = [];
   const wire: Array<string> = [];
@@ -87,15 +87,19 @@ export async function watchPage(page: Page, name: string): Promise<{ keep: () =>
   await page.addInitScript(tellWords, mark);
 
   return {
-    keep: async () => {
-      const folder = join(root, `states-${name}`);
+    keep: async (test) => {
+      const folder = join(root, `states-${test.replaceAll(/[^a-z0-9_]+/giu, "-")}`);
 
       note(seen, `the test failed. Still loading: ${[...loading].join(" ") || "nothing"}`);
       await rm(folder, { recursive: true, force: true });
       await mkdir(folder, { recursive: true });
+      await page
+        .screenshot({ path: join(folder, "seen-by-page.png"), timeout: 5000 })
+        .catch((error: unknown) => {
+          note(seen, `gives no picture: ${String(error)}`);
+        });
       await writeFile(join(folder, "wire.txt"), `${wire.join("\n")}\n`);
       await writeFile(join(folder, "seen.txt"), `${seen.join("\n")}\n`);
-      await page.screenshot({ path: join(folder, "seen-by-page.png"), timeout: 5000 });
     },
   };
 }

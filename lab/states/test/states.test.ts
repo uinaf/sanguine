@@ -36,11 +36,11 @@ async function open({ name }: State) {
     ...{ locale: "en-GB", timezoneId: "UTC" },
   });
 
-  const evidence = await watchPage(page, name);
+  const evidence = await watchPage(page);
 
   onTestFinished(async ({ task }) => {
     if (task.result?.state === "fail") {
-      await evidence.keep();
+      await evidence.keep(task.name);
     }
 
     await page.close();
