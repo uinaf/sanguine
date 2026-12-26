@@ -196,6 +196,70 @@ test(
     }),
 );
 
+const endAsBefore = (mustChange: boolean): Promise<Array<string>> =>
+  new Promise((resolve, reject) => {
+    const opening = indexedDB.open("sanguine board");
+
+    opening.addEventListener("error", () => {
+      reject(new Error("the device does not open", { cause: opening.error }));
+    });
+    opening.addEventListener("success", () => {
+      const writing = opening.result.transaction("tabs", "readwrite");
+      const cursor = writing.objectStore("tabs").openCursor();
+      const ends: Array<string> = [];
+
+      cursor.addEventListener("success", () => {
+        const record:
+          | {
+              id: string;
+              historyId: string;
+              edits: Array<{ edit: Uint8Array }>;
+              unseen: Array<{ edit: Uint8Array; how: { reason?: unknown }; historyId: string }>;
+            }
+          | undefined = cursor.result?.value;
+
+        const [first] = record?.edits ?? [];
+
+        if (mustChange && record !== undefined && first !== undefined) {
+          const how = { state: "refused", reason: "not sent" };
+
+          record.id = "";
+          record.edits = [];
+          record.unseen = [{ edit: first.edit, how, historyId: record.historyId }];
+          cursor.result?.update(record);
+        }
+
+        ends.push(...(record?.unseen ?? []).map(({ how }) => String(how.reason)));
+        cursor.result?.continue();
+      });
+      writing.addEventListener("complete", () => {
+        opening.result.close();
+        resolve(ends);
+      });
+    });
+  });
+
+test(
+  "a page opens beside a record from before edit ids, and does not call its change saved",
+  { timeout: limitMs },
+  ({ task }) =>
+    withBoard(task.name, async (story) => {
+      const { ann, version } = await getsOld(story);
+
+      const cannot =
+        "This page cannot read changes that this device keeps. They stay on the device";
+
+      expect(await ann.page.evaluate(endAsBefore, true)).toEqual(["not sent"]);
+      version.isOld = false;
+      await ann.clicks(reload);
+      expect(await lookFor(ann.status, cannot)).toBe(cannot);
+      expect(await ann.page.evaluate(endAsBefore, false), "what the device has").toEqual([
+        "not sent",
+      ]);
+      expect(weeksOfAnn(story.lab)).toEqual([]);
+    }),
+);
+
 test(
   "a page says that it cannot read what a closed tab left, and takes over the other closed tab",
   { timeout: limitMs },
