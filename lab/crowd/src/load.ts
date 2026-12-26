@@ -28,8 +28,8 @@ export type Plan = {
   readonly agents: number;
   readonly agentsAre: "inside" | "outside";
   readonly viewers: number;
-  readonly personEveryMs: number;
-  readonly agentEveryMs: number;
+  /** Edits a second, from all people together and from all agents together. */
+  readonly perSecond: { readonly people: number; readonly agents: number };
   readonly agentCards: readonly [number, number];
   /** A planted mistake, which the crowd must find. */
   readonly fault?: Fault | undefined;
@@ -54,14 +54,11 @@ export const StartLine = object({ mark: number(), cards: number(), at: number() 
 
 export const MadeLine = object({ mark: number(), end: string(), ms: number() });
 
-const perSecond = { people: 38, agents: 44 };
-
 /** The load of the goal: 50 people, 20 agents and 200 viewers. */
 export const goal: Plan = {
   ...{ host: "node", cards: 10_000, cardBytes: 24, seconds: 600, seed: 42 },
   ...{ people: 50, timed: 5, timedWithAgent: 3, agents: 20, agentsAre: "inside", viewers: 200 },
-  personEveryMs: (50 / perSecond.people) * 1000,
-  agentEveryMs: (20 / perSecond.agents) * 1000,
+  perSecond: { people: 38, agents: 44 },
   agentCards: [20, 80],
   isTiny: false,
 };
@@ -69,7 +66,7 @@ export const goal: Plan = {
 export const tiny: Plan = {
   ...goal,
   ...{ cards: 60, seconds: 5, people: 3, timed: 2, timedWithAgent: 1, agents: 1, viewers: 4 },
-  ...{ personEveryMs: 200, agentEveryMs: 400, agentCards: [2, 6], isTiny: true },
+  ...{ perSecond: { people: 15, agents: 2 }, agentCards: [2, 6], isTiny: true },
 };
 
 export const agentName = (at: number): string => `Agent ${at}`;
@@ -82,13 +79,17 @@ export function ownersOf({ people, timed, timedWithAgent, agents }: Plan): Reado
   return all.filter((at) => at < timedWithAgent || at >= timed).slice(0, agents);
 }
 
-export const turnsOf = (everyMs: number, { seconds }: Pick<Plan, "seconds">): number =>
-  Math.floor((seconds * 1000) / everyMs);
-
 /** How many edits everybody together has to make. */
-export function wantedOf(plan: Plan) {
-  return {
-    people: plan.people * turnsOf(plan.personEveryMs, plan),
-    agents: plan.agents * turnsOf(plan.agentEveryMs, plan),
-  };
+export function wantedOf({ perSecond, seconds }: Plan) {
+  const wanted = { people: perSecond.people * seconds, agents: perSecond.agents * seconds };
+
+  if (!Number.isSafeInteger(wanted.people) || !Number.isSafeInteger(wanted.agents)) {
+    throw new Error("the plan has a part of an edit");
+  }
+
+  return wanted;
 }
+
+/** The part of one author. All parts together give the whole, and no two differ by more than one edit. */
+export const partOf = (whole: number, among: number, author: number): number =>
+  Math.floor(((author + 1) * whole) / among) - Math.floor((author * whole) / among);

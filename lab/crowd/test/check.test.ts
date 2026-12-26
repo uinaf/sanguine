@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import { judge, type Seen } from "../src/check.ts";
 import { type Owned, planOf } from "../src/edits.ts";
+import { describe } from "../src/report.ts";
 import { goal, type Made, type Plan, tiny } from "../src/load.ts";
 import type { TimedMade } from "../src/told.ts";
 
@@ -90,6 +91,15 @@ test.for<[string, Seen]>([
   ["full", full],
 ])("a %s run in which everything is right is good", ([, seen]) => {
   expect(judge(seen)).toEqual({ broken: [], unsure: [], slow: [] });
+});
+
+test("the report counts against the whole load of ten minutes", () => {
+  const about = { commit: "0", host: "a host", cores: "", snapshots: "none" };
+  const said = describe(full, about, judge(full));
+
+  expect(said).toContain("22800 of 22800 edits");
+  expect(said).toContain("26400 of 26400 edits: 26400 saved");
+  expect(said).toContain("49200 of 49200 saved within 250 ms");
 });
 
 test.for<[string, Seen, string]>([
@@ -189,7 +199,7 @@ test("the last edit has to be where the server said", () => {
   });
 });
 
-const short = perfect({ ...goal, seconds: 27 });
+const short = perfect({ ...goal, seconds: 25, perSecond: { people: 40, agents: 44 } });
 
 const hundred = (bad: number, change: (each: TimedMade) => ReadonlyArray<TimedMade>): Seen => ({
   ...short,

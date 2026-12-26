@@ -63,9 +63,9 @@ export async function settle(
     ...{ tookMs, backs },
     late: late().map((member) => `${member.name} at ${positionOf(member)}`),
     pages: members.flatMap(({ name, page }) => (page === undefined ? [] : [page.shown(name)])),
-    gone: members
-      .map((member) => ({ name: member.name, lost: member.wire.closes() }))
-      .filter(({ lost }) => lost > 0),
+    gone: members.flatMap(({ name, wire }) =>
+      wire.closes() > 0 ? [{ name, lost: wire.closes() }] : [],
+    ),
     again: sum((member) => member.wire.again()),
     waits: sum(({ wire }) => wire.waits()),
   };

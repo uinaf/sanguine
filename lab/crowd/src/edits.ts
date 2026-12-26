@@ -1,4 +1,4 @@
-import { type Plan, turnsOf } from "./load.ts";
+import { partOf, type Plan, wantedOf } from "./load.ts";
 
 export type Kind = "person" | "agent";
 
@@ -40,11 +40,18 @@ function randomFrom(seed: number): () => number {
 export function editsOf(plan: Plan, kind: Kind, author: number): ReadonlyArray<Planned> {
   const own = kinds[kind] + author;
   const random = randomFrom(Math.imul(plan.seed, 65_537) + own);
-  const everyMs = kind === "agent" ? plan.agentEveryMs : plan.personEveryMs;
+  const wanted = wantedOf(plan);
+
+  const turns =
+    kind === "agent"
+      ? partOf(wanted.agents, plan.agents, author)
+      : partOf(wanted.people, plan.people, author);
+
+  const everyMs = (plan.seconds * 1000) / turns;
   const [least, most] = kind === "agent" ? plan.agentCards : [1, 1];
   const below = (limit: number) => Math.floor(random() * limit);
 
-  return Array.from({ length: turnsOf(everyMs, plan) }, (_, turn) => {
+  return Array.from({ length: turns }, (_, turn) => {
     const [size, first] = [least + below(most - least + 1), below(plan.cards)];
 
     return {
