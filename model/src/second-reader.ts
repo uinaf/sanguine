@@ -1,7 +1,18 @@
 import type { CopyView } from "./core.ts";
 import { RuleBroken } from "./failure.ts";
 import { decodeEntry, KeptReason, RefusalReason } from "./messages.ts";
-import type { Author, Decide, Entry, Proposal, StoredChange, Undo, Value } from "./messages.ts";
+import type {
+  Author,
+  Change,
+  Decide,
+  Entry,
+  Place,
+  Point,
+  Proposal,
+  StoredChange,
+  Undo,
+  Value,
+} from "./messages.ts";
 import { byBytes, same } from "./values.ts";
 
 interface Note {
@@ -38,10 +49,20 @@ interface Places {
   readonly gone: number;
 }
 
+interface Tree {
+  readonly place: Place;
+  readonly placeWriter: Author;
+  readonly placeAt: number;
+  readonly point: Point;
+  readonly pointWriter: Author;
+  readonly pointAt: number;
+}
+
 interface Read {
   readonly position: number;
   readonly notes: Notes;
   readonly places: ReadonlyMap<string, Places>;
+  readonly trees: ReadonlyMap<string, Tree>;
   readonly changed: ReadonlyMap<string, Changed>;
   readonly runs: ReadonlyMap<number, RunNotes>;
   readonly clients: ReadonlyMap<string, ClientNotes>;
@@ -60,6 +81,7 @@ export const runRules = {
   floors: "the entries alone say the floor and the saved numbers of each client",
   seen: "an agent never overwrites what it has not seen",
   missed: "only an agent that has not seen a write is refused because of it",
+  seenParent: "a saved change found its object where the person saw it",
   held: "no agent and no undo changes what somebody holds",
   free: "only a hold stops an agent or an undo with the reason held",
 } as const;
@@ -81,6 +103,7 @@ const start: Read = {
   position: 0,
   notes: new Map(),
   places: new Map(),
+  trees: new Map(),
   changed: new Map(),
   runs: new Map(),
   clients: new Map(),
@@ -207,6 +230,7 @@ const write = (
   const ids: Array<string> = [];
   const own = author.agent && read.runs.get(author.agent.run);
   const wrote = new Map(own?.wrote);
+  const trees = new Map(read.trees);
   let isUndoable = own?.isUndoable ?? false;
 
   for (const { kind } of changes) {
@@ -219,7 +243,40 @@ const write = (
         objectId,
         new Map(fields.map(({ name, value }) => [name, { value, writer: author }])),
       );
+      const { place, point } = kind.value;
+      const byAuthor = { placeWriter: author, pointWriter: author };
+      trees.set(objectId, { place, point, ...byAuthor, placeAt: position, pointAt: position });
       isUndoable = false;
+    }
+
+    if (kind.case === "pointSet" || kind.case === "orderSet" || kind.case === "moved") {
+      const { objectId } = kind.value;
+      const old = trees.get(objectId);
+
+      if (!old) {
+        throw new RuleBroken(runRules.order, "an object that is there", objectId);
+      }
+
+      const parentId = kind.case === "moved" ? kind.value.place.parentId : old.place.parentId;
+      const order = kind.case === "orderSet" ? kind.value.order : null;
+
+      const place =
+        kind.case === "moved" ? kind.value.place : { parentId, order: order ?? old.place.order };
+
+      const point = kind.case === "orderSet" ? old.point : kind.value.point;
+      ids.push(objectId);
+      isUndoable = false;
+
+      trees.set(objectId, {
+        place,
+        ...(kind.case === "pointSet"
+          ? { placeWriter: old.placeWriter, placeAt: old.placeAt }
+          : { placeWriter: author, placeAt: position }),
+        point,
+        ...(kind.case === "orderSet"
+          ? { pointWriter: old.pointWriter, pointAt: old.pointAt }
+          : { pointWriter: author, pointAt: position }),
+      });
     }
 
     if (kind.case === "fieldSet") {
@@ -240,6 +297,7 @@ const write = (
     if (kind.case === "deleted") {
       ids.push(kind.value.object.id);
       notes.delete(kind.value.object.id);
+      trees.delete(kind.value.object.id);
       isUndoable = false;
     }
   }
@@ -249,6 +307,7 @@ const write = (
   return {
     notes,
     places,
+    trees,
     changed: noteChanged(read, ids, run),
     runs: own ? new Map(read.runs).set(run, { ...own, wrote, isUndoable }) : read.runs,
   };
@@ -353,6 +412,7 @@ const undo = (
   return {
     notes,
     places,
+    trees: read.trees,
     changed: noteChanged(read, ids, 0),
     runs: withState(read, run, target, "undone"),
   };
@@ -364,7 +424,7 @@ const listOf = (fields: Fields | undefined) =>
   fields && inOrder(fields).map(([name, { value, writer }]) => ({ name, value, writer }));
 
 /**
- * Reads the entries alone and notes who wrote what in each field. It uses nothing of `document.ts`
+ * Reads the entries alone and notes what each property is and who wrote it. It uses nothing of `document.ts`
  * and `runs.ts` and believes no replaced writer, so a mistake that the core and the model share is
  * seen here.
  */
@@ -422,6 +482,7 @@ export class SecondReader {
       if (next && entry) {
         expect(runRules.held, false, isStopped);
         expect(runRules.seen, false, missed);
+        checkFrom(read, proposal);
         checkUndo(read, entry, held);
         read = after(read, [next]);
         left = left.slice(1);
@@ -443,8 +504,11 @@ export class SecondReader {
 
   /** The fields after the entries of a group that is still open. */
   fields(open: ReadonlyArray<Uint8Array> = []) {
-    return inOrder(after(this.#read, open).notes).map(([id, fields]) => ({
+    const { notes, trees } = after(this.#read, open);
+
+    return inOrder(notes).map(([id, fields]) => ({
       id,
+      ...treeOf(trees.get(id)),
       fields: listOf(fields),
     }));
   }
@@ -461,21 +525,74 @@ const entryOf = (bytes: Uint8Array, { edit }: Proposal): Entry | null => {
     : null;
 };
 
-const touches = ({ notes }: Read, { edit }: Proposal, held: ReadonlySet<string>): boolean =>
-  edit.changes.some(
-    ({ kind }) =>
-      (kind.case === "setField" || kind.case === "delete") &&
-      held.has(kind.value.objectId) &&
-      notes.has(kind.value.objectId),
-  );
+const treeOf = (tree: Tree | undefined) =>
+  tree && {
+    place: tree.place,
+    placeWriter: tree.placeWriter,
+    point: tree.point,
+    pointWriter: tree.pointWriter,
+  };
 
-const checkUndo = ({ notes }: Read, { kind }: Entry, held: ReadonlySet<string>): void => {
+const pathOf = ({ trees }: Read, id: string): ReadonlyArray<string> => {
+  const path: Array<string> = [];
+
+  for (let at = id; trees.has(at); at = trees.get(at)?.place.parentId ?? "") {
+    path.push(at);
+  }
+
+  return path;
+};
+
+const isInHeld = (read: Read, id: string, held: ReadonlySet<string>): boolean =>
+  pathOf(read, id).some((one) => held.has(one));
+
+const holdsHeld = (read: Read, id: string, held: ReadonlySet<string>): boolean =>
+  read.trees.has(id) && [...held].some((one) => pathOf(read, one).includes(id));
+
+const isStoppedAt = (read: Read, id: string, held: ReadonlySet<string>): boolean =>
+  isInHeld(read, id, held) || holdsHeld(read, id, held);
+
+const touches = (read: Read, { edit }: Proposal, held: ReadonlySet<string>): boolean =>
+  held.size > 0 &&
+  edit.changes.some(({ kind }) => {
+    if (kind.case === "unknown") {
+      return false;
+    }
+
+    const isInto =
+      (kind.case === "create" || kind.case === "move") &&
+      isInHeld(read, kind.value.place.parentId, held);
+
+    return isInto || (kind.case !== "create" && isStoppedAt(read, kind.value.objectId, held));
+  });
+
+const checkFrom = ({ trees }: Read, { edit }: Proposal): void => {
+  const parents = new Map([...trees].map(([id, { place }]) => [id, place.parentId]));
+
+  for (const { kind } of edit.changes) {
+    if (kind.case === "unknown" || kind.case === "setField") {
+      continue;
+    }
+
+    const { objectId } = kind.value;
+
+    if (kind.case !== "create" && kind.value.from) {
+      expect(runRules.seenParent, kind.value.from.parentId, parents.get(objectId));
+    }
+
+    if (kind.case === "create" || kind.case === "move") {
+      parents.set(objectId, kind.value.place.parentId);
+    }
+  }
+};
+
+const checkUndo = (read: Read, { kind }: Entry, held: ReadonlySet<string>): void => {
   if (kind.case !== "undo") {
     return;
   }
 
   for (const { objectId, back, keptParts } of kind.value.objects) {
-    if (held.has(objectId) && notes.has(objectId)) {
+    if (isStoppedAt(read, objectId, held)) {
       expect(runRules.held, [], back);
     } else {
       const isHeld = keptParts.some(({ reason }) => reason === KeptReason.held);
@@ -484,31 +601,57 @@ const checkUndo = ({ notes }: Read, { kind }: Entry, held: ReadonlySet<string>):
   }
 };
 
-const missedBy = ({ position, notes, places }: Read, { sender, edit }: Proposal): boolean =>
+const missedBy = (read: Read, { sender, edit }: Proposal): boolean =>
   edit.changes.some(({ kind, seenUpTo }) => {
-    if (kind.case !== "setField" && kind.case !== "delete") {
+    if (kind.case === "create" || kind.case === "unknown") {
       return false;
     }
 
-    const { objectId } = kind.value;
-    const { fields, gone } = places.get(objectId) ?? noPlaces;
-    const held = notes.get(objectId);
+    const held = read.notes.get(kind.value.objectId);
+    const tree = read.trees.get(kind.value.objectId);
 
-    if (!held) {
+    if (!held || !tree) {
       return false;
     }
 
-    const names = kind.case === "delete" ? [...held.keys()] : [kind.value.field.name];
+    const { fields, gone } = read.places.get(kind.value.objectId) ?? noPlaces;
 
-    const isMissed = names.some((name) => {
-      const writer = held.get(name)?.writer;
-      const isOwn = writer?.id === sender.id && writer.agent?.run === edit.run;
+    const isMissed = (writer: Author, at: number): boolean =>
+      at > seenUpTo && !(writer.id === sender.id && writer.agent?.run === edit.run);
 
-      return !isOwn && (writer ? (fields.get(name) ?? 0) : gone) > seenUpTo;
-    });
+    const written = namesOf(kind, held);
+    const overwrites = overwritten[kind.case];
 
-    return isMissed || (kind.case === "delete" && gone > seenUpTo) || seenUpTo > position;
+    return (
+      seenUpTo > read.position ||
+      (overwrites.includes("place") && isMissed(tree.placeWriter, tree.placeAt)) ||
+      (overwrites.includes("point") && isMissed(tree.pointWriter, tree.pointAt)) ||
+      (overwrites.includes("gone") && gone > seenUpTo) ||
+      written.some((name) => {
+        const writer = held.get(name)?.writer;
+
+        return writer ? isMissed(writer, fields.get(name) ?? 0) : gone > seenUpTo;
+      })
+    );
   });
+
+const overwritten: Readonly<
+  Record<"setField" | "setPoint" | "setOrder" | "move" | "delete", ReadonlyArray<string>>
+> = {
+  setField: [],
+  setPoint: ["point"],
+  setOrder: ["place"],
+  move: ["place", "point"],
+  delete: ["place", "point", "gone"],
+};
+
+const namesOf = (kind: Change["kind"], held: Fields): ReadonlyArray<string> => {
+  if (kind.case === "setField") {
+    return [kind.value.field.name];
+  }
+
+  return kind.case === "delete" ? [...held.keys()] : [];
+};
 
 const after = (read: Read, entries: ReadonlyArray<Uint8Array>): Read =>
   entries.reduce((sum, bytes) => {
@@ -534,7 +677,8 @@ export const clientsIn = ({ clients }: Pick<CopyView, "clients">) =>
     .filter(({ floor, saved }) => floor !== 1 || saved.length > 0);
 
 export const fieldsIn = ({ objects }: Pick<CopyView, "objects">) =>
-  objects.map(({ id, fields }) => ({
+  objects.map(({ id, place, placeWriter, point, pointWriter, fields }) => ({
     id,
+    ...{ place, placeWriter, point, pointWriter },
     fields: fields.map(({ name, value, writer }) => ({ name, value, writer })),
   }));

@@ -64,7 +64,7 @@ test.each<[string, Step]>([
       tab.say({
         case: "hello",
         value: {
-          protocol: 5,
+          protocol: 6,
           clientId: "A",
           historyId: "",
           position: 0,
@@ -130,7 +130,7 @@ test.each<[string, Step]>([
       tab.say({
         case: "hello",
         value: {
-          protocol: 5,
+          protocol: 6,
           clientId: `P${time}`,
           historyId: "",
           position: 0,
@@ -168,7 +168,7 @@ test.each<[string, Step]>([
       tab.say({
         case: "hello",
         value: {
-          protocol: 5,
+          protocol: 6,
           clientId: "",
           historyId: "",
           position: 0,
@@ -278,7 +278,7 @@ test.each([
       say({
         case: "hello",
         value: {
-          protocol: 5,
+          protocol: 6,
           clientId: client,
           historyId: "history",
           position: 0,

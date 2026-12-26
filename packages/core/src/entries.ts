@@ -1,12 +1,14 @@
 import {
   type Author,
   type CanvasObject,
+  type Place,
+  type Point,
   decodeEntry,
   type SavedEdit,
   type Value,
 } from "@sanguine.build/proto/v1";
 
-/** An object with the whole writer in each field, in place of a number. */
+/** An object with each writer whole, in place of a number. */
 export type WrittenObject = {
   readonly id: string;
   readonly type: string;
@@ -15,6 +17,10 @@ export type WrittenObject = {
     readonly value: Value;
     readonly writer: Author;
   }>;
+  readonly place: Place;
+  readonly placeWriter: Author;
+  readonly point: Point;
+  readonly pointWriter: Author;
 };
 
 /** The number of a writer counts only in the message that has it. So do this before joining pages. */
@@ -29,16 +35,18 @@ export function withWriters({
     const writer = writers[place - 1];
 
     if (writer === undefined) {
-      throw new RangeError(`a field names writer ${place} of ${writers.length}`);
+      throw new RangeError(`an object names writer ${place} of ${writers.length}`);
     }
 
     return writer;
   };
 
-  return objects.map(({ id, type, fields }) => ({
+  return objects.map(({ id, type, fields, place, placeWriter, point, pointWriter }) => ({
     id,
     type,
     fields: fields.map(({ name, value, writer }) => ({ name, value, writer: writerAt(writer) })),
+    ...{ place, placeWriter: writerAt(placeWriter) },
+    ...{ point, pointWriter: writerAt(pointWriter) },
   }));
 }
 

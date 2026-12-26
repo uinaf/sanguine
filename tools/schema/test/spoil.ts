@@ -18,7 +18,7 @@ const spoiled = (type: FieldType, random: Random): ReadonlyArray<PlainValue> => 
     }
 
     case "signed":
-      return [2 ** 53, -(2 ** 53)];
+      return [type.max + 1, -type.max - 1];
     case "enum":
       return [0, 2 ** 31, 2 ** 32 - 1];
     case "text":

@@ -3,22 +3,25 @@ import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
 import { fullCases } from "./fixed-full.ts";
 import { floorCases } from "./fixed-floor.ts";
+import { heldTreeCases } from "./fixed-held-tree.ts";
 import { holdCases } from "./fixed-holds.ts";
 import { refusalCases } from "./fixed-refusals.ts";
 import { partCases } from "./fixed-parts.ts";
 import { runCases } from "./fixed-runs.ts";
 import { seenCases } from "./fixed-seen.ts";
+import { treeCases } from "./fixed-tree.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
 import { idLimit, maxCount, maxItems, maxSize } from "./messages.ts";
-import type { Change, Field, Proposal, Value } from "./messages.ts";
+import type { Change, Field, Proposal } from "./messages.ts";
 import { aboveCounts } from "./raw.ts";
 import { badTurns, changesTurns } from "./run.ts";
 import type { BadTurn, InputOp, Op, Target } from "./run.ts";
 import type { CopyName } from "./core.ts";
 import { seeing } from "./seen.ts";
 import { nothing, valueOf } from "./values.ts";
+import { atTop, drag, make, remove } from "./placing.ts";
 
 const id = "o";
 const field: Field = { name: "x", value: valueOf({ case: "text", value: "v".repeat(2000) }) };
@@ -43,7 +46,7 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
 });
 
 const create: Change = {
-  kind: { case: "create", value: { objectId: id, type: "t", fields: [field] } },
+  kind: { case: "create", value: { objectId: id, type: "t", ...atTop, fields: [field] } },
   seenUpTo: 0,
 };
 
@@ -71,13 +74,11 @@ const wholeObject = (
     return { name, value: valueOf({ case: "text", value: "x".repeat(length) }) };
   });
 
-  return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
+  return {
+    kind: { case: "create", value: { objectId, type: "t", ...atTop, fields } },
+    seenUpTo: 0,
+  };
 };
-
-const remove = (objectId: string): Change => ({
-  kind: { case: "delete", value: { objectId } },
-  seenUpTo: 0,
-});
 
 const { canvasObject, entry } = maxSize;
 
@@ -90,7 +91,10 @@ const largeObject = (objectId: string): Change => {
   const value = valueOf({ case: "data", value: new Uint8Array(65_000).fill(1) });
   const fields = ["a", "b", "c", "d"].map((name) => ({ name, value }));
 
-  return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
+  return {
+    kind: { case: "create", value: { objectId, type: "t", ...atTop, fields } },
+    seenUpTo: 0,
+  };
 };
 
 const longText = (first: string): string => first.padEnd(idLimit, "-");
@@ -116,7 +120,7 @@ const longObject = (first: string, size: number): Change => {
     return { name, value: valueOf({ case: "text", value: "x".repeat(length) }) };
   });
 
-  return { kind: { case: "create", value: { objectId, type, fields } }, seenUpTo: 0 };
+  return { kind: { case: "create", value: { objectId, type, ...atTop, fields } }, seenUpTo: 0 };
 };
 
 const deletes = (over: number): ReadonlyArray<Op> => {
@@ -141,7 +145,7 @@ const writes = (over: number): ReadonlyArray<Op> => {
   const left = entry - 1024 - twice.length * (change + 2 * size) - change;
 
   return [
-    decide(1, [longObject("1", 1664 + 4 * size), longObject("2", 1664)]),
+    decide(1, [longObject("1", 1920 + 4 * size), longObject("2", 1920)]),
     stored,
     decide(2, [...twice, set(longText("2"), longText("e"), left + over)]),
   ];
@@ -271,24 +275,19 @@ const manyNumbers: ReadonlyArray<Op> = [
 const times = (count: number, change: Change): ReadonlyArray<Change> =>
   Array.from({ length: count }, () => change);
 
-const setText: Change = {
-  kind: {
-    case: "setField",
-    value: { objectId: id, field: { name: "y", value: valueOf({ case: "text", value: "a" }) } },
-  },
-  seenUpTo: 0,
-};
-
 const { changes: mostChanges, entries: mostEntries, fields: mostFields } = maxCount;
 
+const dragged = drag(id, "", 1);
+const draggedLonger = drag("oo", "", 1);
+
 const manyChanges = (): ReadonlyArray<Op> => [
-  group([proposal(1, [create, ...times(999, setNothing)])]),
+  group([proposal(1, [create, make("oo"), ...times(998, setNothing)])]),
   stored,
-  group([proposal(2, times(mostChanges, setNothing))]),
+  group([proposal(2, times(mostChanges, dragged))]),
   stored,
   reloaded,
-  group([proposal(3, times(mostChanges, setText))]),
-  group([proposal(4, [...times(mostChanges - 1, setText), missing])]),
+  group([proposal(3, times(mostChanges, draggedLonger))]),
+  group([proposal(4, [...times(mostChanges - 1, draggedLonger), missing])]),
 ];
 
 const manyTogether = (): ReadonlyArray<Op> => {
@@ -296,8 +295,8 @@ const manyTogether = (): ReadonlyArray<Op> => {
   const rest = maxItems.coreInput - edits * (mostChanges + 1) - 1;
 
   const all = [
-    ...numbers(2, edits).map((number) => proposal(number, times(mostChanges, setNothing))),
-    proposal(edits + 2, times(rest, setNothing)),
+    ...numbers(2, edits).map((number) => proposal(number, times(mostChanges, dragged))),
+    proposal(edits + 2, times(rest, dragged)),
   ];
 
   return [
@@ -313,7 +312,12 @@ const manyTogether = (): ReadonlyArray<Op> => {
 const objectWithFields = (names: ReadonlyArray<string>): Change => ({
   kind: {
     case: "create",
-    value: { objectId: id, type: "t", fields: names.map((name) => ({ name, value: nothing })) },
+    value: {
+      objectId: id,
+      type: "t",
+      ...atTop,
+      fields: names.map((name) => ({ name, value: nothing })),
+    },
   },
   seenUpTo: 0,
 });
@@ -337,7 +341,7 @@ const manyObjects = (): ReadonlyArray<Op> => {
   const ids = numbers(1, 1200).map((at) => `o${at}`);
 
   const creates = ids.map((objectId): Change => ({
-    kind: { case: "create", value: { objectId, type: "t", fields: [] } },
+    kind: { case: "create", value: { objectId, type: "t", ...atTop, fields: [] } },
     seenUpTo: 0,
   }));
 
@@ -351,19 +355,19 @@ const manyObjects = (): ReadonlyArray<Op> => {
 
 const shortNames = numbers(0, 128).map((code) => String.fromCodePoint(code));
 
-const manyItems = (value: Value): ReadonlyArray<Op> => {
+const manyItems = ((): ReadonlyArray<Op> => {
   const count = 32;
 
   const objects = shortNames.slice(0, count).map((objectId, at): Change => {
     const left = maxItems.edit - count - at * shortNames.length;
     const names = shortNames.slice(0, Math.max(0, Math.min(shortNames.length, left)));
-    const fields = names.map((name) => ({ name, value }));
+    const fields = names.map((name) => ({ name, value: nothing }));
 
-    return { kind: { case: "create", value: { objectId, type: "t", fields } }, seenUpTo: 0 };
+    return make(objectId, "", { fields });
   });
 
   return [group([proposal(1, objects)])];
-};
+})();
 
 const manyEntries = (): ReadonlyArray<Op> => {
   const groups = Math.ceil(mostEntries / groupLimit);
@@ -426,7 +430,17 @@ const readingsInterrupted: ReadonlyArray<Op> = [
   longGuess,
   { tag: "read", copy: "shown", turn: "after_a_wrong_page" },
   { tag: "read", copy: "shown", turn: "page_again" },
-  interrupt("shown", previewOf(...largeIds.map((ids, at) => proposal(20 + at, ids.map(remove))))),
+  interrupt(
+    "shown",
+    previewOf(
+      ...largeIds.map((ids, at) =>
+        proposal(
+          20 + at,
+          ids.map((one) => remove(one)),
+        ),
+      ),
+    ),
+  ),
 ];
 
 const ask: Op = { tag: "changes", after: "own", isLost: false };
@@ -510,7 +524,10 @@ const deletedOverPages: ReadonlyArray<Op> = [
       const objectId = longText(`${at}`);
 
       return [
-        { kind: { case: "create", value: { objectId, type: "t", fields: [] } }, seenUpTo: 0 },
+        {
+          kind: { case: "create", value: { objectId, type: "t", ...atTop, fields: [] } },
+          seenUpTo: 0,
+        },
         remove(objectId),
       ];
     }),
@@ -529,6 +546,8 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...partCases,
   ...seenCases,
   ...holdCases,
+  ...heldTreeCases,
+  ...treeCases,
   ...fullCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
@@ -564,8 +583,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "as many changes as an edit can have": manyChanges(),
   "as many fields as an object can have": manyFields(),
   "more than 1,000 objects, and a preview of more than 1,000 edits": manyObjects(),
-  "as many items as an entry can have": [...manyItems(nothing), stored, reloaded],
-  "as many items as an edit can have, too large": manyItems(valueOf({ case: "text", value: "a" })),
+  "as many items as an edit can have, too large": manyItems,
   "as many items as an input can have": manyTogether(),
   "1 above each limit on counts": aboveCounts.map((what): Op => ({ tag: "strange", what })),
   "as many entries as a load can have": manyEntries(),
@@ -593,10 +611,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     decide(1, [missing]),
   ],
   "an object that was created and deleted in a group that got lost": [
-    decide(1, [
-      { kind: { case: "create", value: { objectId: "lost", type: "t", fields: [] } }, seenUpTo: 0 },
-      remove("lost"),
-    ]),
+    decide(1, [make("lost"), remove("lost")]),
     reloaded,
     decide(2, [set("lost", "x", 1)]),
   ],

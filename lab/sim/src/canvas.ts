@@ -590,6 +590,17 @@ export function shown(objects: ReadonlyArray<WrittenObject>): Canvas {
   return { ...empty, cards };
 }
 
+/** Everything that a page can draw of an object, also its place and its point, which no canvas here has. */
+export function sayObject(object: WrittenObject): string {
+  const { place, placeWriter, point, pointWriter } = object;
+
+  return [
+    sayCanvas(shown([object])),
+    `in "${place.parentId}" at ${place.order.join(".")} by ${sayAuthor(placeWriter)}`,
+    `on ${point.x}, ${point.y} by ${sayAuthor(pointWriter)}`,
+  ].join("\n");
+}
+
 export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
   const found: Array<Difference> = [];
 
