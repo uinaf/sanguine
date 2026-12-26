@@ -3,22 +3,14 @@ Promise: a-page-says-why-it-waits
 Rule: E5
 Test: packages/client/test/edits.test.ts > a full server and a blocked device: the page never says that the device keeps what it does not have
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index bc16b71a8..3e4a0c1cc 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -1749,13 +1749,13 @@ export async function openClient(
-       connection: connectionState(),
-       isWelcome: connection?.state === "live",
-       isStuck: copy.failures() >= patience.coreTries,
-       ...{ tooOld, isFull, access: access() },
-       whyLate: connection !== undefined && hasSent(connection.later) ? connection.whyLate : null,
+@@ -1939,7 +1939,7 @@
+           ? connection.whyLate
+           : null,
        isPaused: pause !== undefined,
 -      noDevice: isKeepingLater ? (isHeldUp ? "blocked" : "full") : null,
 +      noDevice: isKeepingLater ? "full" : null,
        unreadUpTo,
        you: sender,
        objects: copy.objects,
-       list: listAll(),
-       runs: visible.runs,
-     }),
