@@ -1,5 +1,5 @@
 import { openOn } from "@sanguine.build/client/inside";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { startCloudflare } from "../../cloudflare/test/harness.ts";
@@ -7,7 +7,7 @@ import { ask, comeIn, freePort, openTab, sees, titles } from "../../server/test/
 import { newTab } from "../../testing/src/tab.ts";
 import { type Bindings, cloudflareServer, type ServerOptions } from "../src/cloudflare.ts";
 import { Other, Plan, Task } from "./plan.ts";
-import { maker } from "./serve.ts";
+import { maker, Step } from "./serve.ts";
 
 const worker = "../../effect/test/worker.ts";
 
@@ -111,6 +111,20 @@ test("a server asks in its type for the layer of its agents, and takes no person
   const alone: ServerOptions = { canvases, person };
 
   expect(cloudflareServer(alone)).toHaveProperty("Canvas");
+
+  const agents = [maker] as const;
+
+  // @ts-expect-error: options that name an agent ask for its layer too
+  const unready: ServerOptions<Bindings, typeof agents> = { canvases, agents, person };
+
+  const ready: ServerOptions<Bindings, typeof agents> = {
+    canvases,
+    agents,
+    person,
+    layer: Layer.succeed(Step, { weeks: 7 }),
+  };
+
+  expect([unready, ready].map((options) => "layer" in options)).toEqual([false, true]);
 
   const wrong = [
     // @ts-expect-error: nobody gives the service Step
