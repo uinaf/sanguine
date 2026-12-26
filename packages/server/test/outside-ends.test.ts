@@ -242,7 +242,9 @@ test.each([
     before.gate.letGo(then);
 
     if (then === "open") {
-      expect((await raced).text).toContain("stopped_by_person");
+      const refusal = stopIn(await raced);
+
+      expect(stopIn(await before.start())).toBe(refusal);
     }
 
     await sees(
