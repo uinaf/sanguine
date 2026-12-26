@@ -15,6 +15,7 @@ import {
   object,
   plain,
   plainFields,
+  pointSet,
   set,
   started,
   undone,
@@ -361,9 +362,13 @@ test("the list says why each part of a run stayed, and what came back elsewhere"
 
   const more = entry("P3/p", planner, [
     deleted(cups(9, "ben")),
-    created("new"),
+    created("new", { title: "Plan" }),
     created("free"),
-    moved("one", {}, {}, "ann"),
+    moved("one", { order: "90" }, {}, "ann"),
+  ]);
+  const later = entry("B2/b", "ben", [
+    pointSet("one", 64, 0, { x: 0, y: 0 }, planner),
+    fieldSet("new", "title", "Plans", "Plan", planner),
   ]);
 
   const last = undoneWith(
@@ -374,7 +379,7 @@ test("the list says why each part of a run stayed, and what came back elsewhere"
     lineWith("free", { removed: true }),
     (place) => ({
       ...line("new", {})(place),
-      ...{ objectStays: KeptReason.inUse, objectWriter: place(planner) },
+      ...{ objectStays: KeptReason.inUse, objectWriter: place("ben") },
     }),
     (place) => ({
       ...line("one", {}, { x: { held: planner } })(place),
@@ -384,11 +389,11 @@ test("the list says why each part of a run stayed, and what came back elsewhere"
     }),
   );
 
-  tab.server.tell(entries(log.length, bytesOf(more), bytesOf(last)));
+  tab.server.tell(entries(log.length, bytesOf(more), bytesOf(later), bytesOf(last)));
   await sees(
     () => keptOf(tab),
     [
-      "new: inUse by planner",
+      "new: inUse by ben",
       "one: place blocked by planner",
       "one: point changed by ben",
       "one: x held, is 5 by planner",

@@ -86,7 +86,7 @@ function opens(here: World): Tab {
   tab.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "",
       historyId: "",
       position: 0,
@@ -454,7 +454,7 @@ test("the 513th person hears that the canvas is full, and one of the others can 
   more.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "",
       historyId: "",
       position: 0,

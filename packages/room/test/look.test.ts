@@ -383,7 +383,7 @@ test("a page that goes on under a new client id gives up what still waits under 
   again.say({
     case: "hello",
     value: {
-      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass: "" },
+      ...{ protocol: 7, clientId: "", historyId: "", position: 0, pass: "" },
       page: new Uint8Array(16).fill(1),
     },
   });
@@ -442,7 +442,7 @@ test("a second open page with the same client id gets a new one, and the first p
   second.say({
     case: "hello",
     value: {
-      ...{ protocol: 6, clientId: "B", historyId: "", position: 0, pass: "" },
+      ...{ protocol: 7, clientId: "B", historyId: "", position: 0, pass: "" },
       page: new Uint8Array(16).fill(2),
     },
   });
@@ -464,7 +464,7 @@ test("of two pages that come at once with the same client id, one gets a new one
     tab.say({
       case: "hello",
       value: {
-        ...{ protocol: 6, clientId: "B", historyId: "", position: 0, pass: "" },
+        ...{ protocol: 7, clientId: "B", historyId: "", position: 0, pass: "" },
         page: new Uint8Array(16).fill(index + 1),
       },
     });
@@ -513,7 +513,7 @@ const saysHello = (tab: Tab, clientId: string): void => {
   tab.say({
     case: "hello",
     value: {
-      ...{ protocol: 6, clientId, historyId: "", position: 0, pass: "" },
+      ...{ protocol: 7, clientId, historyId: "", position: 0, pass: "" },
       page: new Uint8Array(16).fill(1),
     },
   });

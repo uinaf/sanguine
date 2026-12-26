@@ -132,7 +132,7 @@ test("the core takes no end of an access yet, neither asked for nor in the log",
   );
 
   for (const writers of [[], [{ id: "ann" }]]) {
-    expect(brief(core, load(0, bytesOf({ format: 5, writers, savedAt: 1000, kind })))).toBe(
+    expect(brief(core, load(0, bytesOf({ format: 6, writers, savedAt: 1000, kind })))).toBe(
       "fault badEntry",
     );
   }

@@ -1,7 +1,7 @@
 import { formatIn } from "@sanguine.build/core/inside";
 
 /** The format that this server writes and reads. */
-export const format = 5;
+export const format = 6;
 
 /**
  * Says why this version cannot read the log, or null. The format is always the first field of an

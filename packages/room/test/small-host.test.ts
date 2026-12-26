@@ -142,7 +142,7 @@ test("a small host turns away the page above its number of connections", async (
   late.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "",
       historyId: "",
       position: 0,

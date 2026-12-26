@@ -317,7 +317,7 @@ function court(authors?: Array<number>) {
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
     const value = {
-      protocol: 6,
+      protocol: 7,
       clientId: "id",
       historyId: "history",
       position: 0,
@@ -844,7 +844,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           kind: {
             case: "hello",
             value: {
-              protocol: 6,
+              protocol: 7,
               clientId: "id",
               historyId: "history",
               position: 0,

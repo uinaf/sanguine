@@ -24,6 +24,7 @@ import {
   lineWith,
   line,
   load,
+  loadPart,
   type NamedChange,
   type NamedLine,
   newCore,
@@ -38,6 +39,7 @@ import {
   started,
   startRun,
   stored,
+  takeAll,
   tell,
   undone,
   undoRun,
@@ -456,6 +458,42 @@ test("a guess knows the runs of the decided entries, and says what became of an 
     "B2 undone at 3",
   );
   expect(shown(core)).toEqual({ card: { x: 1, y: 1 } });
+});
+
+test("a snapshot keeps an open run and the last 1,000 closings, including an undo", async () => {
+  const core = await newCore();
+  const entries = [
+    started("A1/a", "bot 1/ann"),
+    started("B1/b", "cat 2/ben"),
+    undone("C1/c", "cid", 2),
+    started("B2/b", "cat 4/ben"),
+    undone("C2/c", "cid", 4),
+  ];
+
+  for (let number = 0; number < 999; number += 1) {
+    const run = entries.length + 1;
+    const agent = `cat ${run}/ben`;
+    entries.push(started(`B${run}/b`, agent), ended(`B${run + 1}/b`, agent, run));
+  }
+
+  let after = 0;
+  for (const group of inParts(entries, 100)) {
+    expect(brief(core, load(after, ...group.map(bytesOf)))).toBe("nothing");
+    after += group.length;
+  }
+
+  const opened = await newCore();
+  for (const part of takeAll(core)) {
+    expect(brief(opened, loadPart(part))).toMatch(/^(nothing|loaded)$/u);
+  }
+
+  for (const copy of [core, opened]) {
+    const undo = (run: number) => brief(copy, decide(asks(`D${run}/d`, "dan", undoRun(run))));
+    expect(undo(2)).toBe("D2 refused runTooOld");
+    expect(undo(3)).toBe("D3 refused runMissing");
+    expect(undo(4)).toBe("D4 undone at 5");
+    expect(undo(1)).toBe(`1 to store after ${after}`);
+  }
 });
 
 test("a group that is dropped takes its starts, ends and undos with it", async () => {

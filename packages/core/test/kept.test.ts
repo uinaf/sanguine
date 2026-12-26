@@ -80,6 +80,7 @@ const canvas = [
     "5 6 by bob",
     { color: ["green", "bob"], text: ["from Bob", "bob"] },
   ],
+  ["returned", "in the canvas at dc by ann", "0 0 by ann", { text: ["original", "ann"] }],
 ];
 
 async function checkKept(text: string): Promise<void> {
@@ -97,7 +98,7 @@ async function checkKept(text: string): Promise<void> {
 
     const { objects, deletedIds, head } = view(core, "confirmed").whole;
     expect(objects.map(inWords), `from position ${after}`).toEqual(canvas);
-    expect(deletedIds).toEqual(["gone", "late", "torn"]);
+    expect(deletedIds).toEqual(["gone", "late", "temporary", "torn"]);
     expect(head).toBe(entries.length);
     expect(view(core, "confirmed").whole).toEqual(view(whole, "confirmed").whole);
     expect(takeAll(core)).toEqual(takeAll(whole));

@@ -81,7 +81,7 @@ function visits(here: World, pass: string, clientId = "A") {
 
   tab.say({
     case: "hello",
-    value: { protocol: 6, clientId, historyId: "", position: 0, pass, page: pageOf(clientId) },
+    value: { protocol: 7, clientId, historyId: "", position: 0, pass, page: pageOf(clientId) },
   });
 
   return tab;
@@ -377,7 +377,7 @@ test("a new pass before the hello, and a second hello, end the connection", asyn
   ann.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "A",
       historyId: "",
       position: 0,
@@ -466,7 +466,7 @@ function signsFor(here: World) {
   tab.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "A",
       historyId: "",
       position: 0,
@@ -688,7 +688,7 @@ test.each(strangeNames)("the operator hears of a stranger with %s", async (_, na
   tab.say({
     case: "hello",
     value: {
-      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass: "wrong" },
+      ...{ protocol: 7, clientId: "", historyId: "", position: 0, pass: "wrong" },
       page: pageOf(""),
     },
   });

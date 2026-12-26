@@ -93,11 +93,11 @@ test("a group has at most 32,000 items: its edits and what is in them", () => {
   ).toEqual([32_000, 28_007, 28_007, 28_007]);
 });
 
-test("a group has at most three undos, because each one can make the largest entry", () => {
+test("a group has at most one undo, because it can make the largest entry", () => {
   const undos = Array.from({ length: 5 }, (_, at) => asks(`A${at + 1}/x`, "ann", undoRun(1)));
   const ends = Array.from({ length: 300 }, (_, at) => asks(`A${at + 1}/x`, "ann", endRun(1)));
 
-  expect(firstGroup(undos)).toHaveLength(3);
+  expect(firstGroup(undos)).toHaveLength(1);
   expect(firstGroup(ends)).toHaveLength(256);
 });
 

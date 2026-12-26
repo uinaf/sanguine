@@ -71,6 +71,7 @@ export async function saveEveryKind(): Promise<Saved> {
         createAt("note", { order: "c0" }, { text: "first", color: "red" }),
         createAt("loose", { order: "d0" }, { text: "by hand" }),
         createAt("torn", { order: "d8" }, { text: "whole" }),
+        createAt("returned", { order: "dc" }, { text: "original" }),
         createAt("gone", { order: "e0" }, { text: "old" }),
       ]),
     ),
@@ -86,6 +87,9 @@ export async function saveEveryKind(): Promise<Saved> {
     set("frame", "name", "Bot's plan"),
     set("loose", "text", "by the bot"),
     set("loose", "extra", true),
+    create("temporary", { text: "draft" }),
+    remove("returned"),
+    move("loose", { in: "", order: "cc", x: 10, y: 20 }, ""),
     set("torn", "text", "by the bot"),
   ]);
   save(decide(edit("B3/g", "bob", [set("note", "color", "green"), remove("torn")])));

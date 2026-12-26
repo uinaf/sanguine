@@ -205,7 +205,8 @@ await page.add({ kind: "undo", target: run.number });
 
 - **Somebody else can do it for you.** An undo is `saved` when the log has an undo of that run, and an end when the run is not open any more.
 - **Until then, the canvas and the run stay as they are.** Only the list shows that an undo waits.
-- **`kept` says what an undo left alone,** with the value that it had at that moment. `gone` has the last state of an object that is deleted.
+- **`state.kept` says what stayed and why.** Each item names an object and says whether the undo skipped the whole object, a field, its place or its point. A field has its value at the undo. `gone` has the last state of a deleted object.
+- **`state.elsewhere` lists objects that came back under a different parent.** `state.back` counts objects removed or restored and fields, places and points put back.
 - **Ask `picture().mayUndo` first.** `add` rejects an undo until the server has answered what a closed tab sent. An undo that a closed tab never sent waits for the person, as an edit does. Its stop goes out by itself. A tab can close just before the click: then `add` rejects too, and the undo is on the list as `not kept`. While another tab holds up the device, `mayUndo` is `no device`, because nobody can see what closed tabs left.
 - **After a restore, an old request cannot be sent again,** because the number can mean another run. Choose the run in the new list.
 - **`picture().you`** is who this page is for the server. It is absent before the first welcome.

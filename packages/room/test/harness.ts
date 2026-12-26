@@ -768,7 +768,7 @@ async function arrives(
   tab.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId,
       historyId: position === 0 ? "" : "history",
       position,

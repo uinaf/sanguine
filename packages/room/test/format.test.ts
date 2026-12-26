@@ -48,7 +48,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   ann.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "A",
       historyId: "history",
       position: 0,
@@ -61,7 +61,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   expect(here.problems.map(({ error }) => error.cause)).toEqual([
     expect.objectContaining({
       message:
-        "This canvas was saved in format 1. This version needs format 5. If it is only data of the lab, you can delete it.",
+        "This canvas was saved in format 1. This version needs format 6. If it is only data of the lab, you can delete it.",
     }),
   ]);
   expect(ann.heard).toEqual([]);
@@ -72,15 +72,15 @@ test("a log of an older format does not open, says why, and keeps every byte", a
 });
 
 const inNewer = (named: string): string =>
-  `This canvas was saved in format ${named}. This version needs format 5.`;
+  `This canvas was saved in format ${named}. This version needs format 6.`;
 
 const inOlder = (named: string): string =>
   `${inNewer(named)} If it is only data of the lab, you can delete it.`;
 
 test.for<[name: string, log: Array<Array<number>>, said: string | null]>([
   ["nothing", [], null],
-  ["this format", [[8, 5]], null],
-  ["a newer format", [[8, 6]], inNewer("6")],
+  ["this format", [[8, 6]], null],
+  ["a newer format", [[8, 7]], inNewer("7")],
   ["a format of two bytes", [[8, 0xac, 0x02]], inNewer("300")],
   ["the largest format", [[8, 0xff, 0xff, 0xff, 0xff, 0x0f]], inNewer("4294967295")],
   ["a format above 32 bits", [[8, 0xff, 0xff, 0xff, 0xff, 0x10]], null],
@@ -88,26 +88,26 @@ test.for<[name: string, log: Array<Array<number>>, said: string | null]>([
   [
     "an old format after this one",
     [
-      [8, 5],
+      [8, 6],
       [8, 1],
     ],
-    inOlder("1 and 5"),
+    inOlder("1 and 6"),
   ],
   [
     "a new format after this one",
     [
-      [8, 5],
       [8, 6],
+      [8, 7],
     ],
-    inNewer("5 and 6"),
+    inNewer("6 and 7"),
   ],
   [
     "an old and a new format",
     [
-      [8, 6],
+      [8, 7],
       [8, 1],
     ],
-    inNewer("1 and 6"),
+    inNewer("1 and 7"),
   ],
   ["an entry without a format", [[18, 1]], null],
   ["an entry that is cut", [[8]], null],

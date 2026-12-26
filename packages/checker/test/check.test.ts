@@ -202,7 +202,7 @@ test.each<[string, (parts: Array<Uint8Array>) => Array<Uint8Array>, string]>([
   ["no last part", oneLess, "is not the last one"],
   [
     "a part that nobody can read",
-    ([, ...others]) => [new Uint8Array([8, 1, 255]), ...others],
+    ([, ...others]) => [new Uint8Array([8, 2, 255]), ...others],
     "cannot read part 0",
   ],
   ["its parts in another order", (parts) => parts.toReversed(), "has the number of another part"],
@@ -274,11 +274,11 @@ test("a snapshot in a format of another version gets no verdict", async () => {
 
   await addCards(canvas, 200);
   await canvas.snapshot("a", (parts) =>
-    parts.map((part) => changed(part, (whole) => ({ ...whole, format: 2 }))),
+    parts.map((part) => changed(part, (whole) => ({ ...whole, format: 3 }))),
   );
   expect((await canvas.check("a")).outcome).toEqual({
     ...{ tag: "failed", why: "format" },
-    message: 'The snapshot "a" has format 2. This version needs format 1.',
+    message: 'The snapshot "a" has format 3. This version needs format 2.',
   });
 });
 

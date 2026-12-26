@@ -126,7 +126,7 @@ const Runs = () =>
           Undo
         </button>
         {whyNoUndo && `${whyNoUndo.message} ${whyNoUndo.next}`}
-        {state.case === "undone" && `${state.kept.length} later changes stay`}
+        {state.case === "undone" && `${state.kept.length} skipped`}
       </p>
     ),
   );
@@ -134,6 +134,6 @@ const Runs = () =>
 
 - **An undo is final.** Nobody can take it back, so tell people before they click.
 - **`whyNoUndo` says why an undo has to wait,** for example until the changes of a closed tab are saved. It is `null` when the run can be undone, and when there is nothing to undo.
-- **It never takes back what somebody changed later.** `state.kept` says what stayed: the node, the field, its value and who wrote it. Of a node that somebody removed, `gone` has the last fields.
+- **It never takes back what somebody changed later.** `state.kept` says which nodes, fields, places and points stayed and why. `gone` has the last fields of a removed node. `state.elsewhere` lists nodes that came back under a different parent.
 - **`waiting` is `stop` or `undo` after a click,** until the canvas has it. Without a connection that can take hours, and it is still there after a reload.
 - **A click that did not work comes to `useUnsaved`,** with `work.kind` `stop` or `undo`. If `id` is null in the answer, it is not on that list, so show its `message` and `next` yourself.

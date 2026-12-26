@@ -594,7 +594,7 @@ test("a change of the schema or of a format gives it a new version", async () =>
   const [row] = parse(array(object({ version: number() })), rows);
 
   expect(`${row?.version} for ${await formatsInUse()}: ${digestOf(schema)}`).toBe(
-    "10 for entries of format 6 and snapshots of format 2: abe4a07f17483a6e",
+    "10 for entries of format 6 and snapshots of format 2: 06a0b77f54983ec3",
   );
 });
 
