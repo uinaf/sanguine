@@ -113,7 +113,7 @@ const answers: Cases<string> = {
 
 const others: Cases<string> = {
   "undo has to wait: no connection": "rare",
-  "a dismissed note is still on the device": "rare",
+  "a dismissed note is still on the device": "often",
   ...allOften([
     ...[
       "batch sent again",

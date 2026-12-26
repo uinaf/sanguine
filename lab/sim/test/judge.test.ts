@@ -1765,6 +1765,25 @@ test.each([
   expect(whats(now).filter((what) => what.startsWith("refused"))).toEqual(seen);
 });
 
+test("a refusal under a number that the page has left is wrong when the edit was in the log before it came", () => {
+  const now = court();
+
+  now.asks(1, "create");
+
+  const edits = now.recordOf({}).edits.map(({ edit }) => ({ edit, state: "sent" }) as const);
+
+  now.keeps(edits.map((open) => ({ ...open, edit: { ...open.edit, number: 2 } })));
+  now.leaves(2);
+  now.stores(entryOf(1, "create", { number: 2 }));
+  now.keeps(edits);
+  now.leaves(1);
+  now.keeps(edits.map((open) => ({ ...open, edit: { ...open.edit, number: 2 } })));
+  now.leaves(2);
+  now.answers(1, refusedFor(RefusalReason.tooLarge));
+
+  expect(whats(now).filter((what) => what.startsWith("refused"))).toEqual(["refused but stored"]);
+});
+
 const secondCopies: Record<string, { does: (now: Court) => void; seen: Array<string> }> = {
   "no new question": {
     does: (now) => {

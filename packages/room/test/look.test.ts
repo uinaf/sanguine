@@ -344,6 +344,43 @@ test("a page that connects again gives up what its older connection still waits 
   expect(entriesIn(here)).toBe(3);
 });
 
+test("a page that goes on under a new client id gives up what still waits under the old one", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const letGo = holdFinds(here);
+  const [bob, eve] = [await joined(here, "B", { page: 1 }), await joined(here, "E", { page: 2 })];
+
+  send(bob, note);
+  send(eve, { ...other, clientId: "E" });
+  await becomes(() => here.looks, [2]);
+
+  const again = newTab(here, "ann");
+
+  again.say({
+    case: "hello",
+    value: {
+      ...{ protocol: 6, clientId: "", historyId: "", position: 0, pass: "" },
+      page: new Uint8Array(16).fill(1),
+    },
+  });
+  await eventually("a welcome", () => again.heard.length > 0);
+  expect(bob.connection()).toBe("closed");
+  letGo();
+  await hears(eve, "E1 saved");
+  await settle();
+  expect(entriesIn(here)).toBe(2);
+});
+
+test("a page id of another person ends no connection", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A", { page: 1 });
+
+  await joined(here, "B", { author: "bob", page: 1 });
+  expect(ann.connection()).toBe("open");
+});
+
 test("an edit keeps its turn when its page connects again and sends it again", async () => {
   const { here, ann } = await withCard();
 

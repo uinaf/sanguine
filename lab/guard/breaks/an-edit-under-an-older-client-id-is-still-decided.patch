@@ -1,0 +1,16 @@
+Break: The room still decides an edit that a page left under its older client id
+Promise: every-edit-ends
+Rule: E7
+Test: packages/room/test/look.test.ts > a page that goes on under a new client id gives up what still waits under the old one
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1514,7 +1514,7 @@
+     connection.state = "live";
+ 
+     for (const each of waiting) {
+-      if (each.from.page === page) {
++      if (each.from.page === page && each.from.client === client) {
+         each.isAway = true;
+         connection.away.add(each);
+       }

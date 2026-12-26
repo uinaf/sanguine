@@ -920,11 +920,12 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     }
   }
 
-  const isFrom = ({ from }: Submission, { client, page }: Connection): boolean =>
-    from.client === client && from.page === page;
-
-  function forgetAway({ away }: Connection, below: number): void {
-    const gone = new Set([...away].filter(({ proposal }) => proposal.edit.number < below));
+  function forgetAway({ away, client }: Connection, below: number): void {
+    const gone = new Set(
+      [...away].filter(
+        ({ from, proposal }) => from.client !== client || proposal.edit.number < below,
+      ),
+    );
 
     if (gone.size > 0) {
       forgetWaiting((each) => gone.has(each));
@@ -1461,7 +1462,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     }
 
     const { sender, pass } = connection.peer;
-    const page = hello.page.join();
+    const page = JSON.stringify([sender.id, sender.agent?.personId, hello.page.join()]);
 
     const isKnown =
       hello.clientId !== "" &&
@@ -1489,8 +1490,10 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     }
 
     for (const older of connections) {
-      if (older !== connection && older.client === client) {
-        if (older.page === page) {
+      const isSamePage = older.page === page;
+
+      if (older !== connection && (older.client === client || isSamePage)) {
+        if (isSamePage) {
           older.away.clear();
         }
 
@@ -1511,7 +1514,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     connection.state = "live";
 
     for (const each of waiting) {
-      if (isFrom(each, connection)) {
+      if (each.from.page === page) {
         each.isAway = true;
         connection.away.add(each);
       }

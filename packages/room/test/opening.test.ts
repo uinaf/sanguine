@@ -18,6 +18,7 @@ import {
 import { loadedCoreBytes } from "../src/budget.ts";
 import type { Clock } from "../src/clock.ts";
 import {
+  pageOf,
   hears,
   joined,
   newTab,
@@ -71,7 +72,7 @@ function arrives(here: World, position: number, clientId = "A"): Tab {
       historyId: "history",
       position,
       pass: "",
-      page: new Uint8Array(16),
+      page: pageOf(clientId),
     },
   });
 

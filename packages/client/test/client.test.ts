@@ -918,6 +918,57 @@ test("a page asks about at most 16 edits at a time, and new edits go out beside 
   expect(count()).toBe(20);
 });
 
+test("edits that waited for a place go out as soon as questions are answered", async () => {
+  const { client, clock, server, line } = await liveTab();
+
+  for (let number = 1; number <= 16; number += 1) {
+    await client.add(work([set("card", "x", number)]));
+    server.tell(refused(number, "unavailable"));
+  }
+
+  await settle();
+  server.cut();
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(1));
+  await settle();
+
+  for (let number = 17; number <= 76; number += 1) {
+    await client.add(work([set("card", "x", number)]));
+  }
+
+  await settle();
+  expect(sentOn(again), "beside 16 questions").toHaveLength(48);
+  tellFound(again, ...Array.from({ length: 16 }, () => notInLog));
+  await settle();
+  expect(sentOn(again)).toHaveLength(60);
+});
+
+test("an edit stays on the list when the device does not take what the server found", async () => {
+  const { client, clock, device, server, line } = await liveTab();
+  const age = { isFromBefore: true };
+
+  await client.add(work([set("card", "x", 64)]));
+  server.cut();
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(1, "A", "restored"));
+  again.tell(entries(0, card));
+  await settle();
+  device.isFull = true;
+  tellFound(again, notInLog);
+  await settle();
+  expect(edit(client, 1), "while the device is full").toBeDefined();
+  device.isFull = false;
+  clock.pass(patience.fullMs);
+  await settle();
+  expect(edit(client, 1)).toEqual({ state: "refused", reason: "not saved", ...age });
+});
+
 const second = bytesOf(entry("S2/s", "ann", [created("second")]));
 const third = bytesOf(entry("S3/s", "ann", [created("third")]));
 

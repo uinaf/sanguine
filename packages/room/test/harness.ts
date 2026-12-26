@@ -736,12 +736,23 @@ export function newTab(
   };
 }
 
+let pages = 0;
+
+/** The page of a tab: always the same for one client id, and a new one for a tab without any. */
+export const pageOf = (clientId: string): Uint8Array =>
+  Uint8Array.from(
+    createHash("sha256")
+      .update(clientId === "" ? `page ${(pages += 1)}` : `client ${clientId}`)
+      .digest()
+      .subarray(0, 16),
+  );
+
 type Arrival = { author?: string; position?: number; canvas?: string; page?: number };
 
 async function arrives(
   world: World,
   clientId: string,
-  { author = "ann", position = 0, canvas = "canvas", page = 0 }: Arrival,
+  { author = "ann", position = 0, canvas = "canvas", page }: Arrival,
 ): Promise<{ tab: Tab; requireWelcome: () => void }> {
   const tab = newTab(world, author, canvas);
 
@@ -754,7 +765,7 @@ async function arrives(
       historyId: position === 0 ? "" : "history",
       position,
       pass: "",
-      page: new Uint8Array(16).fill(page),
+      page: page === undefined ? pageOf(clientId) : new Uint8Array(16).fill(page),
     },
   });
   await happens(() => tab.heard.length > 0);

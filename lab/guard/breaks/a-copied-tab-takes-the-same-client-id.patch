@@ -1,5 +1,5 @@
 Break: A second open page goes on with the client id of the first
-Promise: no-edit-twice
+Promise: every-edit-ends
 Rule: E1
 Test: packages/room/test/look.test.ts > a second open page with the same client id gets a new one, and the first page goes on
 

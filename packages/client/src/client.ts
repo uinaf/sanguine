@@ -613,15 +613,18 @@ export async function openClient(
       return recorded;
     }
 
+    const still = new Set(unseen.map(({ edit }) => edit));
+    const ended = onDevice.unseen.filter(({ edit }) => still.has(edit));
+
     const over = new Set([
       ...edits.flatMap(({ edit, state }) => (state === "saved" ? [edit] : [])),
       ...saved.map(({ key }) => key),
-      ...unseen.flatMap((each) => (onDevice.unseen.includes(each) ? [each.edit] : [])),
+      ...ended.map(({ edit }) => edit),
     ]);
 
     return {
       saved,
-      unseen: unseen.filter((each) => onDevice.unseen.includes(each)),
+      unseen: ended,
       edits: [
         ...edits.filter(({ state }) => state === "saved"),
         ...onDevice.edits.filter(
@@ -1434,6 +1437,7 @@ export async function openClient(
         break;
       case "found":
         await hearFound(now, kind.value);
+        await sendNext(now);
         break;
       case "drag":
       case "dragsOver":
