@@ -1,0 +1,15 @@
+Break: A Durable Object does not store that a check began, so a checker that ends it does so again after each start
+Promise: a-snapshot-is-checked-first
+Rule: P2
+Test: packages/cloudflare/test/checks.test.ts > a checker that takes all memory costs the canvas one start for each try, and the tries get rare
+
+--- a/packages/cloudflare/src/checks.ts
++++ b/packages/cloudflare/src/checks.ts
+@@ -66,7 +66,6 @@
+ 
+     const begun = { tries: (before?.tries ?? 0) + 1, at: now(), isTold: before?.isTold ?? false };
+ 
+-    await write(begun);
+ 
+     const checked = await checkSnapshot({
+       ...{ journal, place, name, stopped, sleep },

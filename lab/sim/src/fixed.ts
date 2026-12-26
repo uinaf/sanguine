@@ -775,6 +775,21 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "everybody leaves for longer than a minute, one of them with an edit on its way",
+    rule: "R6",
+    story: {
+      ...calm(1, 1, [
+        ...fill(1000, 5, 1),
+        edit(3990, "Ann", 6, "move", 1),
+        { do: "close", at: 4000, tab: 1, lasts: 70_000, crashes: false, forGood: false },
+        { do: "close", at: 4000, tab: 2, lasts: 70_000, crashes: true, forGood: false },
+        edit(76_000, "Bo", 7, "move", 1),
+        edit(76_000, "Ann", 8, "move", 2),
+      ]),
+      lasts: 80_000,
+    },
+  },
+  {
     name: "a saved edit of a closed tab stays away once the person has seen it",
     rule: "E4",
     story: calm(1, 1, [
