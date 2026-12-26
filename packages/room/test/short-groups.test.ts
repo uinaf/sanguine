@@ -7,7 +7,6 @@ import { becomes, hears, joined, openWorld, settle, type Tab, type World } from 
 
 type Options = NonNullable<Parameters<typeof openWorld>[0]>;
 
-/** A real core that takes at most `most.edits` of a group, and what it was asked to decide. */
 function shortCore(edits: number) {
   const groups: Array<string> = [];
   const most = { edits };
@@ -37,7 +36,10 @@ function shortCore(edits: number) {
         }
 
         const less = encodeCoreInput({
-          kind: { case: "decide", value: { ...value, proposals: value.proposals.slice(0, most.edits) } },
+          kind: {
+            case: "decide",
+            value: { ...value, proposals: value.proposals.slice(0, most.edits) },
+          },
         });
 
         return core.step(less.ok ? less.bytes : bytes);
@@ -62,8 +64,11 @@ function holdsBack(here: World) {
   };
 }
 
-/** Everything that `work` sends waits behind one save, so it comes to the core as one group. */
-async function together(most: number, work: (ann: Tab, here: World) => void, options: Options = {}) {
+async function together(
+  most: number,
+  work: (ann: Tab, here: World) => void,
+  options: Options = {},
+) {
   const { groups, openCore } = shortCore(most);
   const here = openWorld({ ...options, openCore });
   const ann = await joined(here, "A");
@@ -180,9 +185,9 @@ test("an agent's edit that waits again keeps nobody from a hold", async () => {
   ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
   ann.say({ case: "hold", value: { grab: 2, objectIds: ["other"], over: false } });
   await settle();
-  expect(ann.heard.filter((line) => line.startsWith("hold")).map((line) => line.slice(0, 6))).toEqual([
-    "hold 1",
-  ]);
+  expect(
+    ann.heard.filter((line) => line.startsWith("hold")).map((line) => line.slice(0, 6)),
+  ).toEqual(["hold 1"]);
   second();
   await hears(bot, "B2 saved");
   await becomes(() => bot.heard.some((line) => line.startsWith("B3 refused held")), true);

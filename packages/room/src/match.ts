@@ -131,6 +131,7 @@ export function findWrongBatch(
   savedAt: number,
 ): string | undefined {
   const proposals = group.slice(0, decided.length);
+
   const areTheirs = proposals.every(({ edit }, index) => {
     const named = decided[index];
 

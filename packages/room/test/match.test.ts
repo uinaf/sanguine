@@ -112,9 +112,9 @@ test("a group in which the core names other edits, or other positions, is wrong"
     right.map((each, index) => ({ ...each, position: positions[index] ?? 0 }));
 
   expect(why(right)).toBeUndefined();
-  expect(
-    [[], right.slice(1), [...right, ...right.slice(2)], right.toReversed()].map(why),
-  ).toEqual(Array.from({ length: 4 }, () => "the core decided another edit"));
+  expect([[], right.slice(1), [...right, ...right.slice(2)], right.toReversed()].map(why)).toEqual(
+    Array.from({ length: 4 }, () => "the core decided another edit"),
+  );
   expect(
     [placed(1, 0, 0), placed(1, 2, 0), placed(1, 0, 3), placed(2, 0, 1), placed(1, 2, 3)].map(why),
   ).toEqual(Array.from({ length: 5 }, () => "the core made an entry with other content"));

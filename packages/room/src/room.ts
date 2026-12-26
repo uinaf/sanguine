@@ -1021,7 +1021,6 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     return { released, isOwner: false, positions: [] };
   }
 
-  /** The core took only so many edits of the group. The others leave it and wait again. */
   function keepOnly(group: Array<Submission>, count: number): void {
     const others = group.splice(count);
 
