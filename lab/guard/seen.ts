@@ -70,7 +70,7 @@ export const seen: Readonly<Record<string, Seen>> = {
   S12: { open: [47] },
   S13: { open: [47] },
   H2: {
-    test: "packages/room/test/holds.test.ts > while the change of an agent is being stored, nobody gets a new hold on its card",
+    test: "packages/room/test/holds.test.ts > while the change of an agent is being stored, nobody gets a new hold",
     open: [45],
   },
   H3: { test: "packages/room/test/holds.test.ts > no hold outlives a claim with 250 ms left" },
