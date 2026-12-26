@@ -70,6 +70,11 @@ type Keeping = {
 /** For a server whose processes stay awake: one timer extends the claims of all its canvases (O2). */
 export function keepWithTimer(host: TimerHost): Claims {
   const { journal, steady, address, mayLiveAt, newId } = host;
+
+  if (address === "") {
+    throw new Error("a server needs an address, or the next one cannot tell that agents have to wait");
+  }
+
   const clock = withOwnSignals(host.clock);
   const kept = new Set<Keeping>();
   const left = new Map<string, { readonly owner: Owner; readonly at: Moment }>();

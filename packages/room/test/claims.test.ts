@@ -346,6 +346,19 @@ test("a room that ends gives the canvas back only when it says so", async () => 
   expect(server.extensions(), "nothing is left to extend").toBe(before);
 });
 
+test("a server without an address does not start", () => {
+  expect(() =>
+    keepWithTimer({
+      ...{ clock: newClock(), steady: () => 0, address: "", mayLiveAt: () => true, newId: () => "1" },
+      journal: {
+        claim: async () => claimed,
+        extend: async () => [],
+        giveBack: async () => {},
+      },
+    }),
+  ).toThrow("a server needs an address");
+});
+
 test("a canvas is free only without holds, and after its own owner has waited", async () => {
   const wasFree = [true, true, false, false];
 

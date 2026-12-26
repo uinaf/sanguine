@@ -36,7 +36,8 @@ export type Holds = {
   readonly closed: () => void;
   /**
    * Whether a page can still count on a hold (H5). A page whose connection the room has closed may not
-   * know that yet, so its holds count until they run out. What a page released itself does not.
+   * know that yet, so its holds count until they run out. What a page released itself counts only
+   * while an edit from before it waits (H11).
    */
   readonly areLeft: () => boolean;
   /** Call it when the room is no longer quiet. Grants what waited for a sure claim (H3). */
@@ -255,9 +256,7 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
           [...new Set(objectsOf(edit))].flatMap((id) => held.get(id) ?? []).slice(0, toldHolds),
       };
     },
-    areLeft: () =>
-      [...connections.values()].flat().some(({ until = 0 }) => until > now()) ||
-      closedUntil > now(),
+    areLeft: () => granted().some(isLive) || closedUntil > now(),
     goOn: grant,
     closed: () => {
       open = new Set();

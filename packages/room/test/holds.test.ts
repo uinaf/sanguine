@@ -592,6 +592,38 @@ test.each(["let go", "ran out"])(
   },
 );
 
+test("a drop that a planned stop leaves undecided keeps agents away on the next server", async () => {
+  const { here, ann } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+
+  hold(ann, 1, "card");
+  await hears(ann, `hold 1 for ${toldMs}`);
+
+  const goOn = stops(here);
+
+  ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+  release(ann, 1);
+  await settle();
+
+  const stopping = here.rooms.stop();
+
+  goOn();
+  await stopping;
+
+  const { next, bot } = await stopped(here);
+
+  expect(answersOf(ann), "the drop was not decided").toEqual(["A1 saved"]);
+  expect(answersOf(bot)).toEqual([]);
+
+  const back = await joined(next, "A", { position: 3 });
+
+  back.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+  await hears(back, "A2 saved");
+  expect(answersOf(bot)).toEqual([]);
+});
+
 test("a server that stops before it has waited does not make the canvas free", async () => {
   const here = await takenFromTheDead();
   const ann = await joined(here, "A");
