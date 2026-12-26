@@ -7,9 +7,8 @@ export const removalStories: SavedStories = {
     story: [
       "the edit of Ben reaches A",
       "the journal stores the edit of Ben from A",
-      "A opens the canvas again",
-      "Ben comes to A with the old pass",
       "the call of the app reaches A",
+      "A hears that the edit of Ben is stored",
       "A sends the removal",
       "the journal stores the removal from A",
       "A hears that the removal is stored",
@@ -145,6 +144,14 @@ export const removalStories: SavedStories = {
       "A opens the canvas again",
       "Ben comes to A with the old pass",
       "the call of the app reaches A: not removed yet, but out here",
+    ],
+  },
+  "a removal returns, and nobody has stored it": {
+    promise: "a removal has returned, and it is not stored",
+    story: [
+      "a change of Ann is stored",
+      "A opens the canvas again",
+      "the call of the app reaches A: removed",
     ],
   },
   '"not removed yet" is answered as "removed"': {

@@ -62,18 +62,18 @@ const removalTraps: Input = { trap: "the removal" };
 const unreadable: Input = { ...removalTraps, isUnreadable: true };
 
 const allGuards: ReadonlyArray<Case> = [
-  holds("a removal and an open edit", edit, [586, 2432]),
+  holds("a removal and an open edit", edit, [585, 2437]),
   holds("a removal and an agent", agent, [403, 1829]),
   holds("fewer permissions and an agent", fewer, [499, 2267]),
-  holds("two servers, a removal and an open edit", { ...two, ...edit }, [7092, 51_074]),
+  holds("two servers, a removal and an open edit", { ...two, ...edit }, [7101, 51_267]),
   holds("two servers, a removal and an agent", { ...two, ...agent }, [7500, 57_520]),
   holds(
     "two servers, a removal, an open edit and an agent",
     { ...two, ...both },
-    [74_628, 599_788],
+    [74_775, 601_675],
   ),
   holds("an entry that traps", trap, [739, 3264]),
-  holds("an entry that traps, and an open edit", { ...trap, ...edit }, [6408, 29_708]),
+  holds("an entry that traps, and an open edit", { ...trap, ...edit }, [6494, 30_359]),
   holds("an entry that traps, and an agent", { ...trap, ...agent }, [4301, 21_445]),
   holds("a removal that traps", removalTraps, [157, 660]),
   holds("an entry that nobody can read", { ...trap, isUnreadable: true }, [671, 2912]),
@@ -82,17 +82,18 @@ const allGuards: ReadonlyArray<Case> = [
   holds(
     "two servers, an entry that traps and an open edit",
     { ...two, ...trap, ...edit },
-    [117_745, 894_600],
+    [118_879, 908_551],
   ),
   holds(
     "two servers, an entry that traps, an open edit and an agent",
     { ...two, ...trap, ...both },
-    [1_277_906, 10_677_378],
+    [1_288_332, 10_800_061],
     { isWide: true },
   ),
 ];
 
 const together = "an agent is checked together with its person";
+const success = "a removal that nobody can store is not a success";
 const core = "the core stores nothing under a pass that is over";
 const saved: ReadonlyArray<RemovalPromise> = ["an edit is stored under a pass that is over"];
 
@@ -133,9 +134,13 @@ const withoutGuards: ReadonlyArray<Case> = [
   breaks("a person stays connected while nobody can store the removal", trap, [
     "a removal that nobody can store shuts the person out at once",
   ]),
-  breaks('"not removed yet" is answered as "removed"', trap, [
-    "a removal that nobody can store is not a success",
-  ]),
+  breaks("a removal returns, and nobody has stored it", trap, [success]),
+  breaks(
+    '"not removed yet" is answered as "removed"',
+    trap,
+    [success],
+    ["somebody hears something with an older pass after the removal returned"],
+  ),
   breaks("a room that opens again forgets who is out", trap, [
     "a room that opens again does not forget who is out",
   ]),

@@ -106,7 +106,8 @@ In two cases Ann does more ([#45](https://github.com/uinaf/sanguine/issues/45)):
 `removal` asks what a person hears after the app has called "remove this person", and what the canvas keeps of them. The rules for one entry that ends every pass, and for a canvas that can only be read, come with [#48](https://github.com/uinaf/sanguine/issues/48). What the cases show:
 
 - **After "removed", nobody with an older pass hears anything.** That counts for the agents of the person too. The call waits until an older server is quiet, also when it finds the removal in the log and stores nothing.
-- **The truth comes before the end of the connection (S5), also after a crash.** When the server crashes between the removal and the truth, the person comes back with an old pass. The server then answers a question about their edit, and sends nothing else. Without that, the edit is saved and its author never hears it.
+- **The truth comes before the end of the connection (S5), also after a crash.** When the server crashes between the removal and the truth, the person comes back with an old pass, or with a new one from before the removal. The server then answers a question about their edit, and sends nothing else. While the door is closed, the person hears nothing about a stored edit either (S9). The truth comes when the removal is stored. Without that, the edit is saved and its author never hears it.
+- **"Removed" is only said about a stored removal (S1).**
 - **An open edit is not refused.** The person can be let in again, and a refusal is final.
 - **The removal and the end of the runs are one entry.** With two, a crash comes between them. The repeated call finds the removal and returns, and the run stays open for ever.
 - **The core is a second lock.** When the door lets an agent through with an old pass, the core stores nothing of it. So an edit under such a pass needs two mistakes.

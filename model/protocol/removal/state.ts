@@ -106,6 +106,7 @@ export interface App {
 
 export type RemovalPromise =
   | "somebody hears something with an older pass after the removal returned"
+  | "a removal has returned, and it is not stored"
   | "somebody who is out here hears something with an older pass"
   | "a person is sent away, and does not hear that the edit was saved"
   | "an edit of a removed person is refused"

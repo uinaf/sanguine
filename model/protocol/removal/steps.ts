@@ -138,7 +138,9 @@ const turnAway = (has: Has, state: State, name: ServerName, who: Who, pass: Pass
       room?.isOwner === true &&
       (isStored ? state.passes.new?.isAfterRemoval === true : out?.isOver === true);
 
-    return counts ? [step(title, breaking(state, "somebody who was let in again stays out"))] : [];
+    if (counts) {
+      return [step(title, breaking(state, "somebody who was let in again stays out"))];
+    }
   }
 
   if (state.edit !== "open") {
@@ -265,12 +267,14 @@ const hears = (
   has: Has,
   state: State,
   name: ServerName,
-  { batch }: Room,
+  { batch, removal }: Room,
 ): State => {
   const next = withRoom(state, name, { batch: null });
 
   if (batch?.entry === "the edit of Ben") {
-    return state.connections.Ben?.at === name ? tellBen(next) : next;
+    const isHeard = state.connections.Ben?.at === name && removal === "none";
+
+    return isHeard ? tellBen(next) : next;
   }
 
   if (batch?.entry === "the end of the run") {

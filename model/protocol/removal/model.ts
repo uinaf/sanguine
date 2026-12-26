@@ -60,6 +60,9 @@ const brokenBy = (config: Config, has: Has, state: State): ReadonlyArray<Removal
   return [
     ...(state.broken ? [state.broken] : []),
     ...heard,
+    ...(isReturned && removal === 0
+      ? ["a removal has returned, and it is not stored" as const]
+      : []),
     ...(config.has.agent && config.endsRuns && isReturned && removal > 0 && isOpen
       ? ["a removal has returned, and a run of the person is still open" as const]
       : []),
