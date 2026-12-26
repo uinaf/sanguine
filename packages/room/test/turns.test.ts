@@ -203,3 +203,31 @@ test("only spare messages are forgotten when there is no room, the oldest first,
   await becomes(() => read.length, 5);
   expect({ read, lost }).toEqual({ read: ["e0", "e2", "e4", "e6", "e8"], lost: [] });
 });
+
+test("the room looks at each waiting message once, however many places it has to forget", () => {
+  const looked = new Map<Uint8Array, number>();
+
+  const line = newTurns(
+    () => new Promise(() => {}),
+    newShares({ ...usualMemory, connections: 1 }),
+    (problem) => expect.fail(problem.message),
+  ).open(
+    () => "ann",
+    () => {},
+    (message) => expect.fail(`the room lost ${firstOf(message)}`),
+    (message) => {
+      looked.set(message, (looked.get(message) ?? 0) + 1);
+
+      return firstOf(message).startsWith("p");
+    },
+  );
+
+  line.arrive(new Uint8Array(turnBytes));
+
+  for (let index = 0; index < 20_000; index += 1) {
+    line.arrive(new TextEncoder().encode(index < 5000 ? "edit" : "place"));
+  }
+
+  expect(looked.size).toBe(20_000);
+  expect(new Set(looked.values())).toEqual(new Set([1]));
+});

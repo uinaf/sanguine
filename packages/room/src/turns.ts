@@ -1,4 +1,5 @@
 import { eachBytes, turnBytes } from "./budget.ts";
+import { newQueue } from "./queue.ts";
 import { Broken } from "./sending.ts";
 import type { Shares } from "./shares.ts";
 
@@ -18,7 +19,11 @@ export type Turns = {
   ) => Line;
 };
 
-type Waiting = { readonly message: Uint8Array; readonly free: () => void };
+type Waiting = {
+  readonly number: number;
+  readonly message: Uint8Array;
+  readonly free: () => void;
+};
 
 /**
  * Lets the connections of a room take turns, so that nobody waits for all messages of another one.
@@ -70,8 +75,9 @@ export function newTurns(
 
   return {
     open: (client, read, lose, isSpare) => {
-      const waiting = new Set<Waiting>();
-      const spare = new Set<Waiting>();
+      const spare = newQueue<Waiting>();
+      const others = newQueue<Waiting>();
+      let arrived = 0;
       let used = 0;
       let usedIn = 0;
       let isFull = false;
@@ -89,39 +95,38 @@ export function newTurns(
         }
       };
 
-      const forget = (each: Waiting) => {
-        waiting.delete(each);
-        spare.delete(each);
-        each.free();
+      const isWaiting = () => spare.size() + others.size() > 0;
+
+      const takeNext = (): Waiting | undefined => {
+        const [place, other] = [spare.first(), others.first()];
+        const isPlace = place !== undefined && (other === undefined || place.number < other.number);
+
+        return (isPlace ? spare : others).take();
       };
 
       const serve = (): boolean => {
         begin();
 
         while (used < turnBytes) {
-          const [next] = waiting;
+          const next = takeNext();
 
           if (next === undefined) {
             return false;
           }
 
-          forget(next);
+          next.free();
           take(next.message);
         }
 
-        return waiting.size > 0;
+        return isWaiting();
       };
 
       const forgetOldest = (): boolean => {
-        const [oldest] = spare;
+        const oldest = spare.take();
 
-        if (oldest === undefined) {
-          return false;
-        }
+        oldest?.free();
 
-        forget(oldest);
-
-        return true;
+        return oldest !== undefined;
       };
 
       const takePlace = (bytes: number): (() => void) | undefined => {
@@ -144,7 +149,7 @@ export function newTurns(
 
           begin();
 
-          if (waiting.size === 0 && used < turnBytes) {
+          if (!isWaiting() && used < turnBytes) {
             take(message);
             goOn();
 
@@ -152,7 +157,6 @@ export function newTurns(
           }
 
           const free = takePlace(message.length + eachBytes);
-
           const mayForget = isSpare(message);
 
           if (free === undefined && mayForget) {
@@ -166,21 +170,17 @@ export function newTurns(
             return;
           }
 
-          const each = { message, free };
-
-          waiting.add(each);
-
-          if (mayForget) {
-            spare.add(each);
-          }
-
+          arrived += 1;
+          (mayForget ? spare : others).add({ number: arrived, message, free });
           inTurn.add(serve);
           goOn();
         },
         close: () => {
           inTurn.delete(serve);
 
-          waiting.forEach(forget);
+          for (let next = takeNext(); next !== undefined; next = takeNext()) {
+            next.free();
+          }
         },
       };
     },
