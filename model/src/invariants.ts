@@ -921,7 +921,6 @@ const checkAgain = async (open: OpenCore, steps: Played["steps"]): Promise<Failu
 
   const inputs = steps.filter((step) => !isQuestion(step));
 
-  // Whom an entry forgets is the only thing that depends on a time (E10).
   const forgets = steps.some(
     ({ sent }) =>
       sent?.kind?.case === "forgetClients" ||

@@ -337,7 +337,10 @@ class World {
     const savedAt = Math.min(lastNumber, last + longestMemory + passes.pick([0, 1, 1, 1, 1000]));
 
     if (passes.chance(15)) {
-      const forgetsUpTo = Math.max(1, (client ? lastSavedOf(client) : 1) + passes.pick([0, 0, 1, -1]));
+      const forgetsUpTo = Math.max(
+        1,
+        (client ? lastSavedOf(client) : 1) + passes.pick([0, 0, 1, -1]),
+      );
 
       return { tag: "load", proposals: [], damage: "none", afterOff: 0, savedAt, forgetsUpTo };
     }

@@ -80,7 +80,6 @@ const whoIsOld = (): ReadonlyArray<Op> => {
   ];
 };
 
-/** The host gave an older time to a later entry. The order is that of the positions. */
 const oldBehindYoung = (): ReadonlyArray<Op> => {
   const [a, b, c] = [new Story("A"), new Story("B"), new Story("C")];
 
@@ -96,7 +95,6 @@ const oldBehindYoung = (): ReadonlyArray<Op> => {
   ];
 };
 
-/** The time is that of the newest saved edit, and neither a refusal nor a repeat makes it newer. */
 const newestCounts = (): ReadonlyArray<Op> => {
   const [a, b] = [new Story("A"), new Story("B")];
   const made = a.edit(ann, make("card"));
@@ -117,7 +115,6 @@ const newestCounts = (): ReadonlyArray<Op> => {
   ];
 };
 
-/** A clock jumps ahead, and a page is forgotten that has edits on their way. */
 const tooEarly = (): ReadonlyArray<Op> => {
   const a = new Story("A");
   const made = a.edit(ann, make("card"));

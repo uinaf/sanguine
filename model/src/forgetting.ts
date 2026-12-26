@@ -8,7 +8,8 @@ type Clients = ReadonlyMap<string, Client>;
 /** The position of its newest saved edit, or 0. */
 export const lastSavedOf = ({ settled }: Client): number =>
   [...settled.values()].reduce(
-    (last, { outcome }) => (outcome.case === "saved" ? Math.max(last, outcome.value.position) : last),
+    (last, { outcome }) =>
+      outcome.case === "saved" ? Math.max(last, outcome.value.position) : last,
     0,
   );
 

@@ -1522,3 +1522,39 @@ test("a snapshot with a wrong time opens, and one without a time does not", () =
     output({ fault: Fault.badPart }),
   );
 });
+
+const forgetsAt = (canvas: Core, savedAt: number) => {
+  const { toStore } = step(canvas, { case: "forgetClients", value: { savedAt } }).output;
+  const kind = toStore?.entries[0]?.kind;
+
+  if (toStore) {
+    const value = { head: toStore.after + 1, reason: DropReason.forget };
+    step(canvas, { case: "dropped", value });
+  }
+
+  return kind?.case === "clientsForgotten" ? kind.value.upTo : "nobody";
+};
+
+test("the age of a client is the same, however the canvas opens", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const { core, logged } = savedAtTimes();
+
+  const replayed = (count: number): Core => {
+    const opened = openModel();
+    load(opened, 0, logged.slice(0, count));
+
+    return opened;
+  };
+
+  for (const canvas of [core, openedFrom(askAllParts(core)), replayed(3)]) {
+    expect(forgetsAt(canvas, 2000 + day)).toBe("nobody");
+    expect(forgetsAt(canvas, 2001 + day)).toBe(2);
+    expect(forgetsAt(canvas, 3000 + day)).toBe(2);
+    expect(forgetsAt(canvas, 3001 + day)).toBe(3);
+  }
+
+  for (const backup of [replayed(1), openedFrom(askAllParts(replayed(1)))]) {
+    expect(forgetsAt(backup, 1000 + day)).toBe("nobody");
+    expect(forgetsAt(backup, 1001 + day)).toBe(1);
+  }
+});

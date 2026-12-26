@@ -171,12 +171,11 @@ const isAlone = ({ changed }: Read, id: string, run: number, from: number): bool
   return true;
 };
 
-const noteNumber = ({ clients, position }: Read, { kind, savedAt: time }: Entry): Read["clients"] => {
-  if (
-    kind.case === "unknown" ||
-    kind.case === "accessEnded" ||
-    kind.case === "clientsForgotten"
-  ) {
+const noteNumber = (
+  { clients, position }: Read,
+  { kind, savedAt: time }: Entry,
+): Read["clients"] => {
+  if (kind.case === "unknown" || kind.case === "accessEnded" || kind.case === "clientsForgotten") {
     return clients;
   }
 

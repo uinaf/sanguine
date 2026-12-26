@@ -160,22 +160,22 @@ A new core has empty copies and no open group.
 
 There are thirteen inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
 
-| Input           | Carries                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------ |
-| `load`          | The position before the first entry, and entries in order. Their positions follow from it without gaps |
-| `decide`        | A group of edits in order, and one time                                                                |
-| `stored`        | The head that the group reaches                                                                        |
-| `dropped`       | The head that the group reaches, and what to tell the clients: `forget` or `too_large`                 |
-| `preview`       | A client's open edits in order                                                                         |
-| `read`          | Which copy to read                                                                                     |
-| `changes`       | The number of the last answer that the host applied, and the page that it wants                        |
-| `snapshot`      | The number of the part that the host wants (section 8a)                                                |
-| `stop_snapshot` | Nothing                                                                                                |
-| `load_part`     | One part of a snapshot                                                                                 |
-| `compare_part`  | One part of a snapshot                                                                                 |
-| `end_access`    | A person, whether their runs end too, 16 random bytes, who did it, and one time                        |
-| `forget_clients` | One time                                                                                              |
-| `access_ends`   | The page that the host wants                                                                           |
+| Input            | Carries                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `load`           | The position before the first entry, and entries in order. Their positions follow from it without gaps |
+| `decide`         | A group of edits in order, and one time                                                                |
+| `stored`         | The head that the group reaches                                                                        |
+| `dropped`        | The head that the group reaches, and what to tell the clients: `forget` or `too_large`                 |
+| `preview`        | A client's open edits in order                                                                         |
+| `read`           | Which copy to read                                                                                     |
+| `changes`        | The number of the last answer that the host applied, and the page that it wants                        |
+| `snapshot`       | The number of the part that the host wants (section 8a)                                                |
+| `stop_snapshot`  | Nothing                                                                                                |
+| `load_part`      | One part of a snapshot                                                                                 |
+| `compare_part`   | One part of a snapshot                                                                                 |
+| `end_access`     | A person, whether their runs end too, 16 random bytes, who did it, and one time                        |
+| `forget_clients` | One time                                                                                               |
+| `access_ends`    | The page that the host wants                                                                           |
 
 | Output part | Meaning                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -1180,6 +1180,17 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 5    | The core of step 2 loads A4, saved at 4 with the time 6000 | 6000          | 3000          |
 
 A part that says 1001 for A in step 4 opens, but `compare_part` says that it is not equal. A part without a time for a client is a `bad_part`.
+
+**`forget_clients` finds the same age, however the core opened.** D is 86,400,000. The cores of steps 1, 2 and 3 above all give these answers:
+
+| `forget_clients` with the time | Output                                |
+| ------------------------------ | ------------------------------------- |
+| 2000 + D                       | Nothing. A is exactly 24 hours old    |
+| 2001 + D                       | To store: forgets up to 2, so only A  |
+| 3000 + D                       | To store: forgets up to 2, so only A  |
+| 3001 + D                       | To store: forgets up to 3, so A and B |
+
+After step 4, the core finds nobody with 1000 + D, and forgets up to 1 with 1001 + D.
 
 **One click puts a run back.** `card 1` to `card 3` exist with `week` = 10 by ann. `planner` works for ann. Every group is stored at once.
 

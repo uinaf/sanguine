@@ -428,7 +428,6 @@ export class Run<C extends Core> {
     }
   }
 
-  /** The host looks into the log first, and the core never hears of what it finds there (E3). */
   readonly #isUnknown = ({ edit }: Proposal): boolean => {
     this.#lookUp.read(this.log);
 
@@ -952,6 +951,7 @@ export class Run<C extends Core> {
     }
 
     send(other, load(0, this.log).bytes);
+
     const input = encodeInput(
       ends
         ? endOfAccess({ ...group, ...ends })
