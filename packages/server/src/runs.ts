@@ -138,16 +138,23 @@ function describe(name: string, how: string, { saved, others, open, run }: Tally
   ].join("\n");
 }
 
-function watchSpace(canvas: LiveCanvas<AnyCanvas>, ms: number, giveUp: () => void): () => void {
+function watchSpace(
+  canvas: LiveCanvas<AnyCanvas>,
+  { ms, saved, giveUp }: { ms: number; saved: () => number; giveUp: () => void },
+): () => void {
   let waiting: AbortController | undefined;
+  let before = 0;
 
   const look = () => {
-    const isFull = canvas.saveState().why === "storage_full";
+    const { state, why } = canvas.saveState();
 
-    if (!isFull) {
+    if (state === "saved" || saved() > before) {
       waiting?.abort();
       waiting = undefined;
-    } else if (waiting === undefined) {
+    }
+
+    if (why === "storage_full" && waiting === undefined) {
+      before = saved();
       waiting = new AbortController();
       sleep(ms, undefined, { signal: waiting.signal }).then(giveUp, () => {});
     }
@@ -213,10 +220,14 @@ export function openRuns(parts: Parts): Runs {
       copies,
     });
 
-    const unwatch = watchSpace(canvas, patienceMs, () => {
-      endedBy ||= "stopped, because the server has no space left";
-      full.abort(noSpace);
-      cutLater();
+    const unwatch = watchSpace(canvas, {
+      ms: patienceMs,
+      saved: () => tally.saved,
+      giveUp: () => {
+        endedBy ||= "stopped, because the server has no space left";
+        full.abort(noSpace);
+        cutLater();
+      },
     });
 
     async function finish(): Promise<string> {

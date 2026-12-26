@@ -286,6 +286,8 @@ export async function newAgentTabs() {
 
   let isSilent = false;
   let isFull = false;
+  let isCut = false;
+  const cuts = new Set<() => void>();
 
   const journal: typeof real = {
     ...real,
@@ -327,6 +329,13 @@ export async function newAgentTabs() {
     empty: () => {
       isFull = false;
     },
+    cut: () => {
+      isCut = true;
+
+      for (const end of cuts) {
+        end();
+      }
+    },
     readLog: async () => {
       await parts.disposeAsync();
 
@@ -339,7 +348,7 @@ export async function newAgentTabs() {
           throw error;
         },
         join: ({ send, close }) => {
-          return rooms.join(canvas, {
+          const seat = rooms.join(canvas, {
             ...{ sender, close },
             send: (message) => {
               if (!isSilent) {
@@ -347,6 +356,19 @@ export async function newAgentTabs() {
               }
             },
           });
+
+          const end = () => {
+            seat.leave();
+            close();
+          };
+
+          cuts.add(end);
+
+          if (isCut) {
+            queueMicrotask(end);
+          }
+
+          return seat;
         },
       }),
   };

@@ -438,7 +438,7 @@ test("an edit without an answer at the end is not called saved, and not left out
 });
 
 async function openOnFullServer(noSpaceMs: number) {
-  const { openTab: openAgentTab, fill, empty, readLog: read } = await newAgentTabs();
+  const { openTab: openAgentTab, fill, empty, cut, readLog: read } = await newAgentTabs();
   const notes: Array<string> = [];
   const heard: Array<string> = [];
 
@@ -466,7 +466,7 @@ async function openOnFullServer(noSpaceMs: number) {
   runs.start(agent, "you");
   await sees(() => notes.length, 1);
 
-  return { runs, agent, notes, heard, empty, read };
+  return { runs, agent, notes, heard, empty, cut, read };
 }
 
 test("the run of an agent ends when the server has no space for too long, and says why", async () => {
@@ -502,6 +502,15 @@ test("once there is space, the last edit of such a run is saved and then its end
     "4: Writer 1 for you ends 1, stopped",
   ]);
   expect(notes).toHaveLength(2);
+});
+
+test("the wait of an agent goes on when a full server also closes the canvas", async () => {
+  const { notes, cut } = await openOnFullServer(1500);
+
+  await sleep(500);
+  cut();
+  await sees(() => notes.length, 2);
+  expect(notes[1]).toContain("Writer stopped, because the server has no space left.");
 });
 
 test("an agent goes on when the server has space again in time", async () => {
