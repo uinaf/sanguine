@@ -28,7 +28,7 @@ import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 
 import { type Access, openLocalAccess } from "./access.ts";
-import { goodbyeMs, lowDisk, mostUnreadBytes, pageMs } from "./budget.ts";
+import { goodbyeMs, lowBelow, lowDisk, mostUnreadBytes, pageMs } from "./budget.ts";
 import { listen } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { openPasses } from "./passes.ts";
@@ -206,8 +206,8 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       options.note(hasSpaceAgain);
     },
     low: {
-      leftBytes: storage.freeBytes,
-      below: lowDisk.bytes,
+      leftBytes: storage.disk.freeBytes,
+      below: lowBelow(storage.disk.sizeBytes),
       tell: (leftBytes) => {
         options.report(new Error(diskIsLow(leftBytes)));
       },

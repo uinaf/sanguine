@@ -34,21 +34,24 @@ export type Storage = Disposable & {
   readonly clients: Clients;
   /** Whether no other server can have a canvas, because this one has locked the file. */
   readonly isAlone: boolean;
-  /** What the disk has left. A database that is another program says nothing, so it is `Infinity`. */
-  readonly freeBytes: () => number;
+  /** Both are `Infinity` for a database that is another program, and for a file system that does not say. */
+  readonly disk: { readonly sizeBytes: number; readonly freeBytes: () => number };
 };
 
-function freeBytesFor(file: string): () => number {
-  const folder = dirname(file);
-
-  return () => {
+function diskOf(file: string): Storage["disk"] {
+  const ask = () => {
     try {
-      const { bavail, bsize, blocks } = statfsSync(folder);
+      const { bavail, bsize, blocks } = statfsSync(dirname(file));
 
-      return blocks === 0 ? Infinity : bavail * bsize;
+      return blocks === 0 ? undefined : { size: blocks * bsize, free: bavail * bsize };
     } catch {
-      return Infinity;
+      return undefined;
     }
+  };
+
+  return {
+    sizeBytes: ask()?.size ?? Infinity,
+    freeBytes: () => ask()?.free ?? Infinity,
   };
 }
 
@@ -77,15 +80,15 @@ function openFile(file: string): Storage {
   try {
     mkdirSync(dirname(file), { recursive: true });
 
-    const freeBytes = freeBytesFor(file);
+    const disk = diskOf(file);
 
     const database = opened.adopt(new DatabaseSync(file), (each) => {
       each.close();
     });
 
     return {
-      ...prepare(database, freeBytes),
-      freeBytes,
+      ...prepare(database, disk.freeBytes),
+      disk,
       isAlone: true,
       [Symbol.dispose]: () => {
         opened.dispose();
@@ -117,7 +120,7 @@ async function openPostgres(
       journal: await openPostgresJournal(pool, randomUUID, report),
       clients: openPostgresClients(pool),
       isAlone: false,
-      freeBytes: () => Infinity,
+      disk: { sizeBytes: Infinity, freeBytes: () => Infinity },
       [Symbol.dispose]: () => {},
     };
   } catch (error) {

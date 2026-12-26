@@ -41,7 +41,9 @@ export const diskIsFull =
 const mebibytes = (bytes: number): string => `${Math.floor(bytes / 1024 / 1024)} MiB`;
 
 export const diskIsLow = (leftBytes: number): string =>
-  `The disk has only ${mebibytes(leftBytes)} left. Below ${mebibytes(fileSpace.reserveBytes)} nothing is saved until there is space.`;
+  leftBytes < fileSpace.reserveBytes
+    ? `The disk has only ${mebibytes(leftBytes)} left, so nothing is saved. Delete something or make the disk larger until ${mebibytes(fileSpace.reserveBytes)} are free. Then saving goes on by itself.`
+    : `The disk has only ${mebibytes(leftBytes)} left. Below ${mebibytes(fileSpace.reserveBytes)} nothing is saved until there is space.`;
 
 export const hasSpaceAgain = "There is space again. Saving goes on.";
 

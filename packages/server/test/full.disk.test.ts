@@ -82,7 +82,9 @@ test.skipIf(!hasSmallVolumes)(
     expect(await Promise.race([isReady, second.ended])).toBe("it starts");
     await sees(() => said(second, "The disk is full."), 1);
     await sleep(5000);
-    expect(said(second, "MiB left. Below 32 MiB nothing is saved until there is space.")).toBe(1);
+    expect(
+      said(second, "MiB left, so nothing is saved. Delete something or make the disk larger"),
+    ).toBe(1);
     expect([said(second, "The disk is full."), second.texts.problems.split("\n").length]).toEqual([
       1, 3,
     ]);
