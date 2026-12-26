@@ -1,11 +1,4 @@
 {
-  "extends": "./starter/tsconfig.json",
-  "compilerOptions": {
-    "paths": {
-      "@sanguine.build/effect": ["../packages/effect/src/effect.ts"],
-      "@sanguine.build/effect/server": ["../packages/effect/src/server.ts"],
-      "effect": ["../packages/effect/node_modules/effect/dist/index.d.ts"]
-    }
-  },
+  "extends": "../tsconfig.json",
   "include": ["starter/effect/*.ts"]
 }
