@@ -67,7 +67,7 @@ export type Edit = {
   isKnownSaved: boolean;
   /** Reasons that a server gave this person for it. */
   refusals: Set<number>;
-  /** The fence of the server that refused it, and how many entries the log had then. */
+  /** The fence of the server that refused it, and how many entries the log had at most by then. */
   readonly refusedAt: Array<{ readonly fence: number; readonly head: number }>;
 };
 

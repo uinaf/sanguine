@@ -412,6 +412,27 @@ export function watchOwners(
     return false;
   }
 
+  function decisionOf(server: string, edit: Edit): Edit["refusedAt"][number] {
+    const owner = owners.get(server);
+    const since = owner?.arrivals.get(edit.digest)?.first ?? Infinity;
+
+    const later = [...(owner?.arrivals.values() ?? [])].flatMap(({ edit: each, first }) => {
+      if (each === undefined || each.client !== edit.client || first <= since) {
+        return [];
+      }
+
+      const place = placeOf(each);
+      const isOwn = owner?.tries.some((open) => holds(open, each)) === true;
+
+      return place !== undefined && isOwn ? [place - 1] : [];
+    });
+
+    return {
+      fence: owner?.claim.fence ?? 0,
+      head: Math.min(entries.length, ...later),
+    };
+  }
+
   function refuse(mail: Mail, edit: Edit, value: number): void {
     const { tab, line, server } = mail;
 
@@ -421,10 +442,7 @@ export function watchOwners(
     saw(`refused ${reason}`);
 
     edit.refusals.add(value);
-    edit.refusedAt.push({
-      fence: owners.get(server)?.claim.fence ?? 0,
-      head: entries.length,
-    });
+    edit.refusedAt.push(decisionOf(server, edit));
 
     const lie = lieIn(tab, server, edit, reason);
 
