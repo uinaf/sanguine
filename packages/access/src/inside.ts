@@ -9,3 +9,5 @@ export {
 } from "./held.ts";
 
 export { pathOf, type Place, readQuestion } from "./question.ts";
+
+export { checkSecrets } from "./token.ts";

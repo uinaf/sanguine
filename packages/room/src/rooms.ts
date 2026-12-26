@@ -4,7 +4,7 @@ import { tellSeldom, type WhyEnded } from "@sanguine.build/access/inside";
 import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
-import { openGate, type PeerPass } from "./gate.ts";
+import { openGate, type PeerPass, type Reached } from "./gate.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -57,6 +57,11 @@ export interface Rooms {
   readonly join: (canvas: string, visitor: Peer | Stranger) => Seat;
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
   readonly door: (canvas: string) => Promise<Door>;
+  /**
+   * The newest entry that is stored. A backend signs a pass for it. It opens the room, so check first who
+   * asks. It fails when the room does not open.
+   */
+  readonly reached: (canvas: string) => Promise<Reached>;
   readonly state: (canvas: string) => RoomState | "closed";
   /**
    * Call it before the server ends, and wait for it. Every room takes no new edit, waits 5 seconds at
@@ -213,26 +218,29 @@ export function openRooms(host: Host): Rooms {
     return next;
   }
 
+  async function openRoomOf(canvas: string): Promise<Room> {
+    if (!isShut(canvas)) {
+      const room = await roomOf(canvas);
+
+      if (room.door.isOpen()) {
+        return room;
+      }
+    }
+
+    if (closed.signal.aborted) {
+      throw new Error("the server is closed");
+    }
+
+    throw new Error(
+      isShut(canvas)
+        ? `this server keeps the canvas "${canvas}" closed`
+        : `the room "${canvas}" ended while it opened`,
+    );
+  }
+
   return {
-    door: async (canvas) => {
-      if (!isShut(canvas)) {
-        const { door } = await roomOf(canvas);
-
-        if (door.isOpen()) {
-          return door;
-        }
-      }
-
-      if (closed.signal.aborted) {
-        throw new Error("the server is closed");
-      }
-
-      throw new Error(
-        isShut(canvas)
-          ? `this server keeps the canvas "${canvas}" closed`
-          : `the room "${canvas}" ended while it opened`,
-      );
-    },
+    door: async (canvas) => (await openRoomOf(canvas)).door,
+    reached: async (canvas) => (await openRoomOf(canvas)).reached(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     stop: async () => {
       closed.abort();
