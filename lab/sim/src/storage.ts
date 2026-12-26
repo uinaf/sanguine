@@ -41,6 +41,7 @@ type Canvas = {
   attempt: string;
   isForStop: boolean;
   extendedAt: number | undefined;
+  isFree: boolean;
   batch: string | undefined;
   log: Array<Uint8Array>;
   edits: Array<EditId & Known>;
@@ -207,6 +208,7 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
         fence: (known?.fence ?? 0) + 1,
         isForStop: why?.tag === "stop" || (isOwn && known?.isForStop === true),
         extendedAt: now(),
+        isFree: false,
       };
 
       canvases.set(wanted, next);
@@ -218,7 +220,7 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
           fence: next.fence,
           head: next.log.length,
           earlier: [],
-          wasFree: known?.extendedAt === undefined,
+          wasFree: known?.isFree ?? true,
         },
       };
     },
@@ -238,13 +240,14 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       })),
     renew: async (owner) => (ownedBy(owner) === undefined ? "lost" : "held"),
     extend: async (owners) => owners.map(extendOne),
-    giveBack: async (owner) => {
+    giveBack: async (owner, isFree) => {
       const known = ownedBy(owner);
 
       if (known !== undefined) {
         known.fence += 1;
         known.isForStop = false;
         known.extendedAt = undefined;
+        known.isFree = isFree;
       }
     },
   };

@@ -132,7 +132,7 @@ async function commit(way: Way, batch: Batch): Promise<Answer> {
     }
 
     case "refused":
-      return { tag: "failed", reason: "unavailable" };
+      return { tag: "failed", reason: heard.reason };
     case "unheard":
       return { tag: "unknown" };
   }
@@ -280,9 +280,9 @@ export async function openPostgresJournal(
 
       return answers;
     },
-    giveBack: async ({ canvas, history, fence }) => {
-      await rowOf(writes, unknown(), "SELECT sanguine.give_back($1, $2, $3)", [
-        ...[canvas, history, fence],
+    giveBack: async ({ canvas, history, fence }, isFree) => {
+      await rowOf(writes, unknown(), "SELECT sanguine.give_back($1, $2, $3, $4)", [
+        ...[canvas, history, fence, isFree],
       ]);
     },
   }));

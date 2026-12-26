@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { newHolds as newPageHolds } from "../../client/src/holds.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
@@ -15,6 +15,7 @@ import {
   releasedMs,
 } from "../src/budget.ts";
 import { compareBytes } from "../src/holds.ts";
+import { openRooms } from "../src/rooms.ts";
 import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
 
 const toldMs = holdMs - clockMarginMs;
@@ -521,6 +522,92 @@ test("after the last owner gave the canvas back, an agent waits for nothing", as
   bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
   bot.edit(edit("B2/x", "bot 1/ann", [create("theirs")]));
   await hears(bot, "B2 saved");
+});
+
+async function stopped(here: World) {
+  await here.stops();
+
+  const rooms = openRooms(here.host("the next server"));
+
+  onTestFinished(() => rooms.stop());
+
+  const next = { ...here, rooms };
+  const bot = await joined(next, "D", { author: "bot for ann" });
+
+  bot.edit(edit("D1/x", "bot 2/ann", [set("card", "x", 1)]));
+  await settle();
+
+  return { next, bot };
+}
+
+test("a page that does not hear of a planned stop keeps its card", async () => {
+  const { here, ann } = await working();
+  const page = heldBySlowPage(here, ann, 1);
+
+  await page.hears();
+
+  const { next, bot } = await stopped(here);
+
+  expect(page.isGranted(), "nobody told the page").toBe(true);
+  expect(answersOf(bot)).toEqual([]);
+  await passes(next, claims.lastsMs);
+  expect(page.isGranted()).toBe(false);
+  expect(answersOf(bot)).toEqual([]);
+  await passes(next, clockMarginMs);
+  await hears(bot, "D1 saved");
+});
+
+test("a hold counts at a planned stop, also when its connection was closed just before", async () => {
+  const { here, ann } = await working();
+
+  hold(ann, 1, "card");
+  await hears(ann, `hold 1 for ${toldMs}`);
+  ann.leaves();
+  await settle();
+
+  const { bot } = await stopped(here);
+
+  expect(answersOf(bot)).toEqual([]);
+});
+
+test.each(["let go", "ran out"])(
+  "a hold that was %s does not count at a planned stop",
+  async (how) => {
+    const { here, ann } = await working();
+
+    hold(ann, 1, "card");
+    await hears(ann, `hold 1 for ${toldMs}`);
+
+    if (how === "let go") {
+      release(ann, 1);
+    } else {
+      here.clock.pass(holdMs);
+    }
+
+    await settle();
+
+    const { bot } = await stopped(here);
+
+    await hears(bot, "D1 saved");
+  },
+);
+
+test("a server that stops before it has waited does not make the canvas free", async () => {
+  const here = await takenFromTheDead();
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+
+  const starter = await joined(here, "B", { author: "bot for ann" });
+
+  starter.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(starter, "B1 saved");
+  await passes(here, claims.lastsMs - 1000);
+
+  const { bot } = await stopped(here);
+
+  expect(answersOf(bot), "the holds of the first server").toEqual([]);
 });
 
 test.each([

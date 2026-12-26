@@ -42,7 +42,7 @@ export type Pass = {
 
 export type NoPass = NoToken | "other_canvas" | "other_history";
 
-type Read =
+export type Read =
   | { readonly tag: "pass"; readonly pass: Pass }
   | { readonly tag: "refused"; readonly why: NoPass };
 
@@ -79,19 +79,10 @@ function passOf({ canvas, history, sub, name, act, scope, position, exp }: Claim
 
 const kind = { typ: "sanguine-pass+jwt", claims: Claims, longest: seconds.longest };
 
-/**
- * Checks everything that does not change while a connection is open. `may` checks the rest, again for
- * every operation. `why` is for the operator. A stranger only hears that a new pass is needed.
- */
-export async function readPass(
-  signed: string,
-  at: {
-    readonly secrets: Secrets;
-    readonly canvas: string;
-    readonly history: string;
-    readonly now?: number;
-  },
-): Promise<Read> {
+type At = { readonly secrets: Secrets; readonly canvas: string; readonly now?: number };
+
+/** Everything that a server can check before it opens the canvas (S14). */
+export async function readPassOfAnyHistory(signed: string, at: At): Promise<Read> {
   const read = await readToken(kind, signed, at.secrets, at.now ?? Date.now());
 
   if (read.tag === "refused") {
@@ -104,9 +95,22 @@ export async function readPass(
     return { tag: "refused", why: "other_canvas" };
   }
 
-  return pass.history === at.history
-    ? { tag: "pass", pass }
-    : { tag: "refused", why: "other_history" };
+  return { tag: "pass", pass };
+}
+
+/**
+ * Checks everything that does not change while a connection is open. `may` checks the rest, again for
+ * every operation. `why` is for the operator. A stranger only hears that a new pass is needed.
+ */
+export async function readPass(
+  signed: string,
+  at: At & { readonly history: string },
+): Promise<Read> {
+  const read = await readPassOfAnyHistory(signed, at);
+
+  return read.tag === "pass" && read.pass.history !== at.history
+    ? { tag: "refused", why: "other_history" }
+    : read;
 }
 
 function endOf(iat: number, lasts: number): number {

@@ -44,6 +44,27 @@ testJournal(adapter);
 
 testSnapshots(adapter);
 
+test("a full disk of Postgres is told apart, and the work is stored once there is space", async () => {
+  const { journal, batch, client, store } = await opened();
+  const snapshots = await store.open("canvas");
+  const full = { tag: "failed", reason: "full" };
+
+  await client.query(`
+    CREATE FUNCTION full_disk() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'could not extend file' USING ERRCODE = 'disk_full'; END $$;
+    CREATE TRIGGER full_disk BEFORE INSERT ON sanguine.entry
+      FOR EACH STATEMENT EXECUTE FUNCTION full_disk();
+    CREATE TRIGGER full_disk BEFORE INSERT OR UPDATE OR DELETE ON sanguine.snapshot
+      FOR EACH STATEMENT EXECUTE FUNCTION full_disk();
+  `);
+  expect(await journal.commit(batch)).toEqual(full);
+  await client.query("DROP TRIGGER full_disk ON sanguine.entry");
+  expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
+  expect(await snapshots.beginSnapshot(batch, "a", 2)).toEqual(full);
+  await client.query("DROP TRIGGER full_disk ON sanguine.snapshot");
+  expect(await snapshots.beginSnapshot(batch, "a", 2)).toEqual({ tag: "done" });
+});
+
 async function opened() {
   const store = await adapter.newStore();
   const client = new pg.Client(cluster.at(store.database));
@@ -489,7 +510,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("8: 4a1c4a5c8f2c30f2");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("8: a77fdc631b6f90d1");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -818,7 +839,7 @@ test("after a restart a save is there without a standby, and no call that writes
       journal.claim("canvas", "a", "1", { tag: "stop" }).then(({ tag }) => tag),
     ),
     return: await without(() =>
-      journal.giveBack({ ...batch, fence: batch.fence + 1 }).then(() => "given back"),
+      journal.giveBack({ ...batch, fence: batch.fence + 1 }, true).then(() => "given back"),
     ),
   };
 

@@ -34,6 +34,11 @@ export type Holds = {
   readonly opened: (group: ReadonlyArray<Proposal>) => HeldNow;
   /** The group is stored or dropped. Grants what waited for it, before the next group (H12). */
   readonly closed: () => void;
+  /**
+   * Whether a page can still count on a hold (H5). A page whose connection the room has closed may not
+   * know that yet, so its holds count until they run out. What a page released itself does not.
+   */
+  readonly areLeft: () => boolean;
   /** Call it when the room is no longer quiet. Grants what waited for a sure claim (H3). */
   readonly goOn: () => void;
 };
@@ -87,6 +92,7 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
   const connections = new Map<object, Array<Grab>>();
   let released: Array<Grab> = [];
   let open: Open = new Set();
+  let closedUntil = -Infinity;
 
   const isLive = ({ client, until, after }: Grab): boolean =>
     after === undefined
@@ -209,6 +215,10 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
       grant();
     },
     leaves: (connection) => {
+      for (const { until = closedUntil } of connections.get(connection) ?? []) {
+        closedUntil = Math.max(closedUntil, until);
+      }
+
       release(connection, () => true);
     },
     opened: (group) => {
@@ -245,6 +255,9 @@ export function newHolds(now: () => number, claimMs: () => number, pending: Pend
           [...new Set(objectsOf(edit))].flatMap((id) => held.get(id) ?? []).slice(0, toldHolds),
       };
     },
+    areLeft: () =>
+      [...connections.values()].flat().some(({ until = 0 }) => until > now()) ||
+      closedUntil > now(),
     goOn: grant,
     closed: () => {
       open = new Set();

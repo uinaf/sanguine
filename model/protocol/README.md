@@ -97,6 +97,8 @@ A **hold** counts while the owner counts it, while its grant is on its way to An
 
 When Ann lets the card go, her release ends the hold at once. Only a release of an earlier grab is ignored (H4).
 
+A server can stop as planned and give the canvas back. The model takes the worst case: Ann hears nothing of it, and counts on her hold until it runs out. So the canvas is free only when the server counts no hold and has no wait of its own left (H5). Without the first, an agent of the next server changes the card in her hand. Without the second, two quick stops hide the hold of the server before both.
+
 In two cases Ann does more ([#45](https://github.com/uinaf/sanguine/issues/45)):
 
 - **She sends an edit, and right after it her release.** The server counts the release only when it has decided the edit (H11). Otherwise an agent gets in between.
