@@ -10,4 +10,10 @@ Holds the open canvases of one server. It decides edits in groups, stores them, 
 
 **For an app that drags more, turn `dragBytes` in [`src/budget.ts`](src/budget.ts).** It is what all drags of one round (60 ms) may send to one reader. 8 KiB are 32 small objects, so a step of 100 objects takes four rounds, or about 240 ms. With 16 KiB it takes two. The window has to grow with it, because an edit must still fit behind a full round: `windows.bytes` then needs 38,144 or more, and the room refuses a smaller one when it starts. Above 112 connections `dragRoomBytes` is the smaller limit, 896 KiB for all readers together. A higher one costs the server time in each round. The host cannot set these two yet.
 
+**When a saved entry stops the core, the canvas can only be read** ([R4](../../docs/rules.md)), and `report` names the entry. After the repair, open it again. The pages connect again by themselves:
+
+```ts
+process.on("SIGHUP", () => void rooms.reopen("Plan"));
+```
+
 With `snapshots`, the room also takes snapshots of a canvas ([P1, P2, P7](../../docs/rules.md)). The host brings their journal and a check that runs in another core, such as [`@sanguine.build/checker`](../checker/README.md). One canvas of a server takes or checks at a time. The room looks only after it has stored edits, so an opening and a quiet canvas cost nothing. After a failure it waits at least 1 minute, then 2, up to an hour, and `report` hears of each kind of failure once. After two wrong ones it takes no more until the operator calls `allowSnapshots` of the journal. It sees that within a minute, with the next stored edit. No canvas opens from a snapshot yet ([#41](https://github.com/uinaf/sanguine/issues/41)).

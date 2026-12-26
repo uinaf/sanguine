@@ -652,6 +652,8 @@ export interface WelcomeJson {
   readonly historyId: string;
   /** Newest confirmed entry. The client is live once it has it. */
   readonly position: number;
+  /** The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot read all of them, so a client below it shows an older state. */
+  readonly unreadUpTo: number;
   readonly unknown?: string;
 }
 
@@ -1884,13 +1886,14 @@ const readClientMessage = (r: JsonReader, json: Json): v1.ClientMessage => {
 const readWelcome = (r: JsonReader, json: Json): v1.Welcome => {
   const from = r.fields(json);
 
-  r.only(from, "you", "clientId", "historyId", "position", "unknown");
+  r.only(from, "you", "clientId", "historyId", "position", "unreadUpTo", "unknown");
 
   return {
     you: r.inside(from, "you", readSender),
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
     historyId: r.inside(from, "historyId", (r, json) => r.text(json, 1, 64)),
     position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
+    unreadUpTo: r.inside(from, "unreadUpTo", (r, json) => r.whole(json, 0, 9007199254740991)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -2731,6 +2734,7 @@ const writeWelcome = (value: v1.Welcome): WelcomeJson => ({
   clientId: value.clientId,
   historyId: value.historyId,
   position: value.position,
+  unreadUpTo: value.unreadUpTo,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

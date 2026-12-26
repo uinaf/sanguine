@@ -25,7 +25,13 @@ const editsIn = ({ said }: Line): Array<Edit> =>
 const greeting = (clientId: string, historyId: string) =>
   ({
     case: "welcome",
-    value: { you: { id: "bot", agent: { personId: "ann" } }, clientId, historyId, position: 1 },
+    value: {
+      you: { id: "bot", agent: { personId: "ann" } },
+      clientId,
+      historyId,
+      position: 1,
+      unreadUpTo: 0,
+    },
   }) satisfies ReturnType<typeof welcome>;
 
 const startOf = ({ digest }: Edit): Entry =>

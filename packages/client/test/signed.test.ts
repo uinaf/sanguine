@@ -141,7 +141,13 @@ test("a page connects only with a pass, and says why it waits for one", async ()
   expect([page.lines.length, page.canvas.saveState().why]).toEqual([0, "offline"]);
   await page.fails(1);
   expect(page.canvas.saveState()).toEqual({
-    ...{ state: "on_this_device", waiting: 1, why: "no_pass", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 1,
+      why: "no_pass",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   await page.after(asking.firstPauseMs);
   await page.gives(2, passFor("first"));
@@ -167,7 +173,13 @@ test("no edit is lost or refused because a pass ended", async () => {
   const later = page.canvas.edit(Task.update(page.first, { week: 5 }));
 
   await sees(page.canvas.saveState, {
-    ...{ state: "on_this_device", waiting: 2, why: "no_pass", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 2,
+      why: "no_pass",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   expect(page.canvas.unsaved(), "nothing has ended").toEqual([]);
   await page.after(asking.firstPauseMs);
@@ -237,7 +249,13 @@ test("who has no access any more is cut off at once, and keeps the work", async 
   await page.gives(2, null);
   expect(page.server.state).toBe("closed");
   expect(page.canvas.saveState()).toEqual({
-    ...{ state: "on_this_device", waiting: 1, why: "no_access", hasUnreadable: false },
+    ...{
+      state: "on_this_device",
+      waiting: 1,
+      why: "no_access",
+      hasUnreadable: false,
+      isOlder: false,
+    },
   });
   void page.canvas.edit(Task.update(page.first, { week: 5 }));
   await sees(() => page.device.kept?.edits.length, 2);
