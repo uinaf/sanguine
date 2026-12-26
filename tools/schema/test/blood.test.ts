@@ -87,13 +87,15 @@ const signedNumbers: ReadonlyArray<readonly [bigint, string | undefined]> = [
   [-(2n ** 53n), "number_too_large"],
 ];
 
+const named = [18, 1, 104, 34, 16, ...editName.random];
+
 for (const [x, reason] of signedNumbers) {
   test(`both codecs ${reason === undefined ? "read" : "refuse"} ${x} as the x of a point`, () => {
     const number = varint(x < 0n ? -2n * x - 1n : 2n * x);
     const point = [26, 1 + number.length, 8, ...number];
     const setPoint = [10, 1, 111, 18, 0, ...point];
     const change = [42, setPoint.length, ...setPoint];
-    const answer = compare("EditContent", Uint8Array.of(10, change.length, ...change));
+    const answer = compare("EditContent", Uint8Array.of(10, change.length, ...change, ...named));
     assert.equal(answer.kind === "unreadable" ? answer.reason : undefined, reason);
     assert.equal(answer.kind, reason === undefined ? "value" : "unreadable");
   });

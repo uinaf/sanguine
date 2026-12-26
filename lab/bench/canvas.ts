@@ -72,7 +72,10 @@ export function apply(canvas: Canvas, { kind }: Change, author: string): void {
 export function hasChange(
   objects: ReadonlyMap<
     string,
-    { readonly fields: ReadonlyArray<{ readonly name: string; readonly value: Value }> }
+    {
+      readonly point: Point;
+      readonly fields: ReadonlyArray<{ readonly name: string; readonly value: Value }>;
+    }
   >,
   { kind }: Change,
 ): boolean {
@@ -86,6 +89,13 @@ export function hasChange(
       const shown = objects.get(objectId)?.fields.find(({ name }) => name === field.name);
 
       return shown !== undefined && show(shown.value) === show(field.value);
+    }
+
+    case "setPoint": {
+      const { objectId, point } = kind.value;
+      const shown = objects.get(objectId)?.point;
+
+      return shown?.x === point.x && shown.y === point.y;
     }
 
     default:

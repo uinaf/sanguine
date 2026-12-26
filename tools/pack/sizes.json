@@ -4,13 +4,13 @@
   "@sanguine.build/checker": 21050,
   "@sanguine.build/client": 156324,
   "@sanguine.build/cloudflare": 22529,
-  "@sanguine.build/core": 94383,
+  "@sanguine.build/core": 120867,
   "@sanguine.build/effect": 31263,
   "@sanguine.build/journal": 119040,
   "@sanguine.build/react": 26820,
   "@sanguine.build/room": 161383,
   "@sanguine.build/server": 43401,
   "@sanguine.build/testing": 81875,
-  "@sanguine.build/proto": 406477,
+  "@sanguine.build/proto": 528468,
   "@sanguine.build/proto-effect": 39439
 }
