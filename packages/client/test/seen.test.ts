@@ -14,6 +14,7 @@ import {
   setPoint,
   withEdit,
 } from "../../core/test/words.ts";
+import { settle } from "../../room/test/harness.ts";
 import type { OpenCanvas } from "../src/canvas.ts";
 import { openOn, startRun } from "../src/inside.ts";
 import { newSeen } from "../src/seen.ts";
@@ -108,6 +109,7 @@ async function working() {
         seen: sent.changes.map(({ seenUpTo }) => seenUpTo),
       };
     },
+    sent: () => editsIn(server).length,
     moves: async (personWritesToo = false) => {
       const answered = agent.edit(Task.update(nodes.one, { week: 8 }));
 
@@ -190,6 +192,19 @@ test("get counts for one node, and an older list stays", async () => {
   await personWrites("one", 5);
   agent.get(Task, nodes.one.id);
   expect((await says()).seen).toEqual([3, 2, 0]);
+});
+
+test("an agent sends nothing when one of its changes names another type", async () => {
+  const { agent, nodes, sent } = await working();
+
+  const answered = agent.edit([
+    Task.update(nodes.two, { week: 8 }),
+    { kind: "update", type: "note", node: "one", fields: { text: "of a note" } },
+  ]);
+
+  await settle();
+  expect(sent()).toBe(1);
+  expect(await answered).toMatchObject({ status: "refused", code: "invalid" });
 });
 
 test("the answer to an edit shows its nodes, and that counts too", async () => {

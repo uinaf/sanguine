@@ -7,10 +7,20 @@ import { array, object, parse, string } from "valibot";
 import { expect, test, vi } from "vite-plus/test";
 
 import { sayLenient } from "../src/command.ts";
-import { heldStories } from "../src/fixed.ts";
+import { fixed, heldStories } from "../src/fixed.ts";
 import { toToken } from "../src/story.ts";
 import { broken } from "../src/verdict.ts";
 import { breaks, plants, sim, simIn } from "./run.ts";
+
+function storyOf(name: string): string {
+  const found = fixed.find((each) => each.name === name);
+
+  if (found === undefined) {
+    throw new Error(`there is no story "${name}"`);
+  }
+
+  return toToken(found.story);
+}
 
 const doubledWelcome = toToken({
   ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 8000 },
@@ -243,6 +253,37 @@ test.each([
     code: 2,
     args: ["--promise", "all-is-well", "--stories", "1", "--partial"],
     says: 'could not run: the judge does not know the promise "all-is-well"',
+  },
+  {
+    name: "a room gives up a client id too early, after an answer of a snapshot was lost",
+    code: 3,
+    args: [
+      ...["--break", join(plants, "the-room-gives-up-a-client-id-too-early.patch"), "--replay"],
+      storyOf("a canvas opens late because an answer is lost, and then a client id answers late"),
+    ],
+    says: "a client could not join, because the list of client ids gave no answer in 3 seconds",
+  },
+  {
+    name: "a room never gives up a client id",
+    code: 3,
+    args: [
+      ...["--break", join(plants, "the-room-waits-for-ever-for-a-client-id.patch"), "--replay"],
+      storyOf(
+        "two pages that come back in an outage are both sent away, and each edit is stored once",
+      ),
+    ],
+    says: "a page waits for knows for more than 5 seconds",
+  },
+  {
+    name: "a room never gives up a client id, after the server before it died in a long standstill",
+    code: 3,
+    args: [
+      ...["--break", join(plants, "the-room-waits-for-ever-for-a-client-id.patch"), "--replay"],
+      storyOf(
+        "a server is killed while it stands still, and in the next one a client id answers late",
+      ),
+    ],
+    says: "server 1.2: a page waits for knows for more than 5 seconds",
   },
   {
     name: "the product throws",

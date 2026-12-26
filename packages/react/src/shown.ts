@@ -97,8 +97,14 @@ const useIsLate = (ms: number): boolean => {
 const say = (words: ReactNode): ReactNode => createElement("p", { role: "status" }, words);
 
 function Loading({ open }: { readonly open: Opened }): ReactNode {
-  const { why }: SaveState = useRead(open, open.saveState);
+  const { state, why }: SaveState = useRead(open, open.saveState);
   const isLate = useIsLate(offlineAfterMs);
+
+  if (why === "cannot_load") {
+    const waiting = state === "on_this_device" ? " Your changes wait on this device." : "";
+
+    return `This page cannot show the canvas right now. A saved change stops it. It tries again by itself.${waiting}`;
+  }
 
   if (why === "page_too_old") {
     return "This page is too old for its server. Load it again.";
