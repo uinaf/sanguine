@@ -78,7 +78,7 @@ test("two runs at the same time keep a folder each", async () => {
 
   first.send("go on");
   await firstEnded;
-  await expect.poll(() => readdir(parent), "only the folder of the first one goes").toEqual([
+  await expect.poll(() => readdir(parent), { message: "only the folder of the first one goes" }).toEqual([
     theirs,
   ]);
   expect(await readdir(join(parent, theirs))).toHaveLength(3);
