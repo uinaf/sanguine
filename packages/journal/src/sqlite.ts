@@ -134,7 +134,7 @@ function databaseOf(database: DatabaseSync): Database {
     exec: (sql) => {
       database.exec(sql);
     },
-    ...{ inOneWrite, inTransaction, inOneMoment },
+    ...{ inOneWrite, inTransaction, inOneMoment, hasSpaceFor: () => true },
   };
 }
 

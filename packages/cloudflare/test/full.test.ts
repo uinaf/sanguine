@@ -1,0 +1,74 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { expect, test } from "vite-plus/test";
+
+import { ask, freePort, isSaved, openTab, sees } from "../../server/test/harness.ts";
+import { startCloudflare } from "./harness.ts";
+
+type Tab = Awaited<ReturnType<typeof openTab>>;
+
+const idsOf = (tab: Tab): Array<string> => [...tab.picture().objects.keys()].toSorted();
+
+const add = (tab: Tab, objectId: string, length = 1) =>
+  tab.add({
+    kind: "changes",
+    changes: [
+      {
+        seenUpTo: 0,
+        kind: {
+          case: "create",
+          value: {
+            ...{ objectId, type: "task" },
+            fields: [
+              { name: "title", value: { kind: { case: "text", value: "x".repeat(length) } } },
+            ],
+          },
+        },
+      },
+    ],
+  });
+
+test("an object that is nearly full stays up and can be read, and saves everything once there is space", async () => {
+  const port = await freePort();
+
+  const host = await startCloudflare(port, "full-worker.ts", ["experimental"]);
+
+  const starts = () => host.said().match(/the object starts/gu)?.length ?? 0;
+  const ann = await openTab(port);
+  const reader = await openTab(port);
+
+  await sees(() => [ann.picture().connection, reader.picture().connection], ["live", "live"]);
+  await add(ann, "small");
+  await sees(() => isSaved(ann), true);
+  await ask({ port, path: "/fill?leave=100000" });
+  expect((await ask({ port, path: "/save-many" })).text, "a save that needs the reserve").toBe(
+    "stored, far above the line",
+  );
+  await add(ann, "large", 30_000);
+
+  for (let look = 0; look < 40; look += 1) {
+    expect([ann.picture().connection, reader.picture().connection]).toEqual(["live", "live"]);
+    await sleep(100);
+  }
+
+  expect(starts(), "starts of the object when an edit does not fit").toBe(1);
+  expect(isSaved(ann), "an edit that does not fit").toBe(false);
+
+  const late = await openTab(port);
+
+  await sees(() => idsOf(late), ["small"]);
+  await host.kill();
+  await host.start();
+  await sees(() => ann.picture().connection, "live");
+  expect(isSaved(ann), "after a kill").toBe(false);
+  await ask({ port, path: "/empty" });
+  await sees(() => isSaved(ann), true);
+
+  const wanted = ["large", "small"];
+
+  for (const tab of [ann, reader, late, await openTab(port)]) {
+    await sees(() => idsOf(tab), wanted);
+  }
+
+  expect(starts(), "starts after the kill").toBe(1);
+});
