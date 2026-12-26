@@ -277,11 +277,13 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm run verify:browser
 
+      - name: Test the model
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm exec vp run test-model
+
       - name: Compare the core with the model
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          pnpm exec vp run test-model
-          pnpm exec vp run "@sanguine.build/model#part"
+        run: pnpm exec vp run "@sanguine.build/model#part"
 
       - name: Keep what the browser test saw, sent and stored
         if: failure() && steps.browser.outcome == 'failure'
