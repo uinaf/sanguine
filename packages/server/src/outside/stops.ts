@@ -13,21 +13,16 @@ export type Who = { readonly agent: string; readonly person: string };
 export type Stop = { readonly position: number; readonly at: number };
 
 /** The last Stop. An undo of a run that was still open counts as one (S13). */
-export function lastStop(runs: Runs, wasOver: (run: Run<AnyCanvas>) => boolean): Stop | undefined {
-  const stops = runs.flatMap((run): ReadonlyArray<Stop> => {
-    const { state } = run;
+export function lastStop(runs: Runs): Stop | undefined {
+  let latest: Stop | undefined;
 
-    if (state.case === "undone") {
-      return wasOver(run) ? [] : [state];
+  for (const { stoppedAt } of runs) {
+    if (stoppedAt !== undefined && stoppedAt.position > (latest?.position ?? 0)) {
+      latest = stoppedAt;
     }
+  }
 
-    const isStop =
-      state.case === "ended" && state.reason === "stopped" && state.by.agent === undefined;
-
-    return isStop ? [state] : [];
-  });
-
-  return stops.toSorted((one, other) => other.position - one.position)[0];
+  return latest;
 }
 
 /**

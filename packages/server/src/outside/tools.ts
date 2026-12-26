@@ -41,6 +41,7 @@ import {
   asData,
   countsOf,
   done,
+  endUnconfirmed,
   invalid,
   isData,
   notKnown,
@@ -184,6 +185,13 @@ function show(work: Work, known: Known, row: ReturnType<typeof rowOf>): string {
 }
 
 function readNodes(work: Work, input: Input<"read">): Answer {
+  if (work.sending || work.live.saveState().waiting > 0) {
+    return refused(
+      "Not done: busy. The canvas may show an edit that the server has not saved.",
+      "Now: Wait and call read again. Do not repeat the edit.",
+    );
+  }
+
   const { where, nodes: wanted, after, place } = input;
   const type = typeOf(work.definition, input.type);
   const names = [...type["~definition"].fields.keys()];
@@ -393,7 +401,7 @@ async function finishEdit(
 
 const stillWaits = refused(
   "Not known yet: the server has not answered your last edit. It can still be saved.",
-  "Now: Do not send it again. Wait a minute, then read these nodes to see if it is saved.",
+  "Matching values cannot prove who saved them. Do not send it again. Report the uncertain outcome.",
 );
 
 const waitForHold = (signal: AbortSignal) =>
@@ -426,17 +434,28 @@ function send(
 
     const ref = "update" in each ? each.update : each.remove;
 
-    return [nodeOf(work, ref.split(".", 1)[0] ?? "")];
+    return [{ target: nodeOf(work, ref.split(".", 1)[0] ?? ""), ref }];
   });
 
   const retire = () => {
-    for (const target of targets) {
-      delete target.observation;
+    for (const { target, ref } of targets) {
+      if (target.observation?.ref === ref) {
+        delete target.observation;
+      }
     }
   };
 
-  return work.canvas
-    .edit(written.changes)
+  const submit = async () => {
+    work.sending = true;
+
+    try {
+      return await work.canvas.edit(written.changes);
+    } finally {
+      work.sending = false;
+    }
+  };
+
+  return submit()
     .then(async (answer) => {
       if (answer.status !== "refused") {
         retire();
@@ -485,9 +504,11 @@ async function editNodes(
 
   const answered = send(work, asked, wait);
 
-  work.saving = answered.then(() => {
+  const clear = () => {
     work.saving = undefined;
-  });
+  };
+
+  work.saving = answered.then(clear, clear);
 
   return (await endsWithin(editMs, answered)) ? answered : stillWaits;
 }
@@ -523,10 +544,9 @@ export const finish = (at: At, input: Input<"finish">) =>
 
     const isSaid = await at.runs.finish(work);
 
-    return done(
-      `Your work has ended. ${countsOf(work.tally)}`,
-      ...(isSaid ? [] : ["The canvas does not say so yet, so people can still see it as open."]),
-    );
+    return isSaid
+      ? done(`Your work has ended. ${countsOf(work.tally)}`)
+      : endUnconfirmed(work.tally);
   });
 
 /** A wrong call is an answer too, because the agent can put it right. */

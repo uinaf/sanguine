@@ -59,11 +59,21 @@ export const countsOf = ({ saved, unknown }: Over["tally"]): string =>
     ...(unknown === 0
       ? []
       : [
-          `Calls that nobody knows the end of: ${unknown}. They can be saved. Read the canvas to see.`,
+          `Calls that nobody knows the end of: ${unknown}. Matching values cannot prove who saved them.`,
         ]),
   ].join(" ");
 
-export function runEnded({ why, tally }: Over): Answer {
+export const endUnconfirmed = (tally: Over["tally"]) =>
+  refused(
+    `Not done: run_ended. This agent stopped working. The end of the run is not confirmed. ${countsOf(tally)}`,
+    "The canvas may still show this run as not finished. Tell the person. Do not repeat edits.",
+  );
+
+export function runEnded({ why, tally, unconfirmed }: Over): Answer {
+  if (unconfirmed ?? (why !== "stopped" && why !== "undone" && why !== "restored")) {
+    return endUnconfirmed(tally);
+  }
+
   const [what, next] = whyOver[why];
 
   return refused(
@@ -76,8 +86,8 @@ export function runEnded({ why, tally }: Over): Answer {
 /** After an edit went out, only an answer of the server says that it was not saved. */
 export const notKnown = (isOver: boolean): Answer =>
   refused(
-    "Not known: nobody can say if this call was saved. It can be saved.",
+    "Not known: this call may have been saved. Matching values cannot prove who saved them.",
     isOver
       ? "Now: Do not send it again. Your work has ended. Tell the person you work for to look at the canvas."
-      : "Now: Do not send it again. Read these nodes to see if it was saved.",
+      : "Now: Do not send it again. Report the uncertain outcome. Read again before deciding what to do next.",
   );

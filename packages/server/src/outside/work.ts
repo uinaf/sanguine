@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { printed } from "@sanguine.build/access/inside";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
-import { historyOf, type LiveCanvas, type Run, startRun } from "@sanguine.build/client/inside";
+import { historyOf, type LiveCanvas, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 import { parse, picklist } from "valibot";
@@ -24,7 +24,11 @@ export type Why =
 /** `unknown`: calls that were sent, and nobody knows if they were saved. */
 export type Tally = { saved: number; unknown: number };
 
-export type Over = { readonly why: Why; readonly tally: Readonly<Tally> };
+export type Over = {
+  readonly why: Why;
+  readonly tally: Readonly<Tally>;
+  readonly unconfirmed?: boolean;
+};
 
 /** One open run of an agent of another program. */
 export type Work = Who & {
@@ -46,6 +50,7 @@ export type Work = Who & {
   readonly report: (problem: Error) => void;
   /** The one edit that has no answer yet. */
   saving: Promise<void> | undefined;
+  sending: boolean;
   over: Why | undefined;
 };
 
@@ -112,14 +117,14 @@ export function openOutsideRuns({
   const starting = new Map<Promise<Started>, AbortController>();
   let isClosing = false;
 
-  function remember(key: string, { person, tally }: Work, why: Why): void {
+  function remember(key: string, { person, tally }: Work, why: Why, unconfirmed: boolean): void {
     const [oldest] = closed.keys();
 
     if (closed.size >= outside.closed && oldest !== undefined) {
       closed.delete(oldest);
     }
 
-    closed.set(key, { why, tally, person });
+    closed.set(key, { why, tally, person, unconfirmed });
   }
 
   function rememberAnswer(stop: string): void {
@@ -136,35 +141,99 @@ export function openOutsideRuns({
     const key = keyOf(work.definition, work.name);
     let quiet = new AbortController();
     let closing: Promise<boolean> | undefined;
+    const cancel = new AbortController();
+
+    async function store(reason: "finished" | "failed"): Promise<boolean> {
+      for (let attempt = 0; attempt < outside.endAttempts; attempt += 1) {
+        if (attempt > 0) {
+          await sleep(outside.endRetryMs, undefined, { signal: cancel.signal }).catch(() => {});
+        }
+
+        const { live } = work;
+        const state = () => live.runs().find(({ number }) => number === run.number)?.state;
+
+        if (
+          cancel.signal.aborted ||
+          historyOf(live).now !== run.history ||
+          state()?.case !== "open"
+        ) {
+          return false;
+        }
+
+        try {
+          await run.end(reason);
+          const stored = state();
+
+          return (
+            historyOf(live).now === run.history &&
+            stored?.case === "ended" &&
+            stored.reason === reason
+          );
+        } catch (error) {
+          if (isClosing || cancel.signal.aborted || attempt + 1 === outside.endAttempts) {
+            if (!cancel.signal.aborted) {
+              report(new Error("the end of the run was not confirmed", { cause: error }));
+            }
+
+            return false;
+          }
+        }
+      }
+
+      return false;
+    }
+
+    async function confirm(why: Why): Promise<boolean> {
+      if (why === "stopped" || why === "undone" || why === "restored") {
+        return true;
+      }
+
+      const ms = why === "closing" || why === "read_only" ? stopMs : outside.endMs;
+      const deadline = sleep(ms, false, { signal: cancel.signal }).catch(() => false);
+
+      try {
+        return await Promise.race([store(endOf[why]), deadline]);
+      } finally {
+        cancel.abort();
+      }
+    }
 
     async function end(why: Why): Promise<boolean> {
       quiet.abort();
-      remember(key, work, why);
-      open.delete(key);
 
       if (work.saving !== undefined) {
         await endsWithin(stopMs, work.saving);
       }
 
-      const isSaid =
-        why === "stopped" ||
-        why === "undone" ||
-        why === "restored" ||
-        (await endsWithin(stopMs, run.end(endOf[why])).catch(() => false));
+      const isSaid = await confirm(why);
 
       await work.live[Symbol.asyncDispose]();
       await work.saving;
+      remember(key, work, why, !isSaid);
+      open.delete(key);
 
       const { saved, unknown } = work.tally;
 
+      const outcome = isSaid
+        ? howOf[why]
+        : "stopped working, but the end of the run is not confirmed";
+
       note(
-        `${printed(work.agent)} ${howOf[why]}. ${saved} changes saved.${unknown === 0 ? "" : ` Nobody knows the end of ${unknown} more.`}`,
+        `${printed(work.agent)} ${outcome}. ${saved} changes saved.${unknown === 0 ? "" : ` Nobody knows the end of ${unknown} more.`}`,
       );
 
       return isSaid;
     }
 
-    const close = (why: Why) => {
+    const close = async (why: Why) => {
+      if (closing !== undefined && why === "closing" && !(await endsWithin(stopMs, closing))) {
+        cancel.abort();
+      }
+
+      if (closing !== undefined && why === "restored") {
+        cancel.abort();
+      }
+
       work.over ??= why;
       work.ending.abort();
       closing ??= end(work.over);
@@ -237,13 +306,7 @@ export function openOutsideRuns({
         return { tag: "late" };
       }
 
-      const wasOver = (run: Run<AnyCanvas>) => {
-        const why = closed.get(keyOf(definition, nameRun(history, run)))?.why;
-
-        return why !== undefined && why !== "stopped" && why !== "undone";
-      };
-
-      const stopNow = () => lastStop(runsOf(live.runs(), { agent, person }), wasOver);
+      const stopNow = () => lastStop(runsOf(live.runs(), { agent, person }));
 
       const nameOf = (stop: Stop) =>
         nameStop({ canvas: definition.name, history, agent, person }, stop);
@@ -317,6 +380,7 @@ export function openOutsideRuns({
             drop: (id) => live.drop(id).catch(report),
             report,
             saving: undefined,
+            sending: false,
             over: undefined,
           },
         },
@@ -366,6 +430,15 @@ export function openOutsideRuns({
           return undefined;
         }
 
+        const { over, tally, sending } = kept.work;
+
+        if (over !== undefined) {
+          return {
+            why: over,
+            tally: sending ? { ...tally, unknown: tally.unknown + 1 } : tally,
+          };
+        }
+
         kept.wake();
 
         return kept.work;
@@ -375,8 +448,11 @@ export function openOutsideRuns({
 
       return over?.person === person ? over : undefined;
     },
-    finish: async ({ definition, name }) =>
-      (await open.get(keyOf(definition, name))?.close("finished")) ?? true,
+    finish: async ({ definition, name }) => {
+      const closing = open.get(keyOf(definition, name))?.close("finished");
+
+      return closing !== undefined && (await endsWithin(stopMs, closing)) && closing;
+    },
     [Symbol.asyncDispose]: async () => {
       isClosing = true;
 
