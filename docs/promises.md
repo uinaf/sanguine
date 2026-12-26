@@ -121,6 +121,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### A canvas opens only from a snapshot that was checked, and never empty because one is damaged
 
+- Checked by: [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts)
+  - Caught this mistake: [A Durable Object does not store that a check began, so a checker that ends it does so again after each start](../lab/guard/breaks/a-checker-ends-the-canvas-again-and-again.patch)
 - Checked by: [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [A part of a snapshot that the disk has damaged is read as good](../lab/guard/breaks/a-damaged-part-is-read-as-good.patch)
 - Checked by: [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts)
@@ -556,7 +558,7 @@ What an app can expect of our packages, and what an operator can.
 | Rule | Its test |
 | --- | --- |
 | P1 | [the next snapshot waits until the log since the last one is as large as that one](../packages/room/test/snapshots.test.ts) |
-| P2 | [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept) |
+| P2 | [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts) (kept)<br>[a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept) |
 | P3 | [a snapshot stays as it was at its first part, whatever is saved between two parts](../packages/core/test/snapshots.test.ts) |
 | P4 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | P5 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |

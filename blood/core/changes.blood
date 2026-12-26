@@ -3,7 +3,7 @@
 namespace core.changes
 
 /// The core has no number before the first complete answer, and then it lists nothing.
-pub struct Listed { priv number: u64, priv ids: std.BTreeSet<str> }
+pub struct Listed { priv number: u64, priv ids: core.map.Set }
 
 /// Where an answer goes on. No other input can come between two pages.
 pub struct Answer {
@@ -16,7 +16,7 @@ pub struct Answer {
     priv next_removed: u64
 }
 
-pub fn Listed.new() -> Listed { Listed { number: 0, ids: std.BTreeSet.new() } }
+pub fn Listed.new() -> Listed { Listed { number: 0, ids: core.map.Set.new() } }
 
 /// Lists every object that a layer has changed. A layer has only those.
 pub fn Listed.add(mut listed: Listed, layer: core.document.Layer) {
@@ -59,6 +59,6 @@ pub fn Answer.next(mut a: Answer, mut listed: Listed, base: core.state.State, to
     a.page += 1
     let number = number_behind(a.after)
     let more = a.next_object < a.objects.len() || a.next_removed < a.removed.len()
-    if !more { listed = Listed { number, ids: std.BTreeSet.new() } }
+    if !more { listed = Listed { number, ids: core.map.Set.new() } }
     schema.v1.Changes { number, whole: a.whole, objects: move objects, removed_ids: move removed_ids, more, writers: writers.to_schema() }
 }

@@ -14,10 +14,10 @@ export class Canvas {
   #isAsked = false;
   #isRefused = false;
 
-  constructor(state: ObjectState) {
+  constructor(state: ObjectState, env: Bindings) {
     const { storage } = state;
 
-    this.#canvas = new app.Canvas({
+    const ours: ObjectState = {
       abort: (reason) => {
         state.abort(reason);
       },
@@ -38,7 +38,9 @@ export class Canvas {
           await storage.put(key, value);
         },
       },
-    });
+    };
+
+    this.#canvas = new app.Canvas(ours, env);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -65,6 +67,8 @@ export class Canvas {
     return new Response(this.#isAsked ? "asked" : "not asked");
   }
 }
+
+export { Checker } from "../src/checker.ts";
 
 export default {
   fetch: (request: Request, env: Bindings) =>
