@@ -27,12 +27,12 @@ const main :Workerd.Worker = (
 );
 `;
 
-async function bundle(): Promise<string> {
+async function bundle(file: string): Promise<string> {
   const built = await build({
     ...{ configFile: false, logLevel: "error", root: import.meta.dirname },
     ssr: { noExternal: true, target: "webworker" },
     build: {
-      ...{ write: false, minify: false, ssr: join(import.meta.dirname, "worker.ts") },
+      ...{ write: false, minify: false, ssr: join(import.meta.dirname, file) },
       rolldownOptions: {
         external: [/\.wasm$/u, /^node:/u],
         output: { paths: (id) => (id.endsWith(".wasm") ? "./core.wasm" : id) },
@@ -43,11 +43,13 @@ async function bundle(): Promise<string> {
   return parse(Built, [built].flat())[0]?.output[0]?.code ?? "";
 }
 
-let worker: Promise<string> | undefined;
+const workers = new Map<string, Promise<string>>();
 
 /** Our Worker in the server that Cloudflare publishes. It ends with the test. */
-export async function startCloudflare(port: number): Promise<Hosted> {
-  worker ??= bundle();
+export async function startCloudflare(port: number, file = "worker.ts"): Promise<Hosted> {
+  const worker = workers.get(file) ?? bundle(file);
+
+  workers.set(file, worker);
 
   const server = await startWorkerd({
     ...{ "worker.js": await worker, "core.wasm": await readBuilt("core") },

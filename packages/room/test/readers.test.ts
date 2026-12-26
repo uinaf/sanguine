@@ -3,10 +3,10 @@ import { expect, test } from "vite-plus/test";
 import { create, edit, set } from "../../core/test/words.ts";
 import {
   dragBytes,
-  dragObjects,
   dragRoomBytes,
   dragsMs,
   leastMessageBytes,
+  usualMemory,
 } from "../src/budget.ts";
 import {
   becomes,
@@ -20,6 +20,7 @@ import {
   newClock,
 } from "./harness.ts";
 
+const { dragObjects } = usualMemory;
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
 const drag = (tab: Tab, objectId: string, ...places: Array<number>): void => {
@@ -556,29 +557,32 @@ test("the drags of a page that leaves end", async () => {
   expect(bot.heard.slice(1)).toEqual(["A drags card to 1", "A ends its drag of card"]);
 });
 
-test("one client moves a limited number of objects, and dropped ones make room", async () => {
-  const here = openWorld();
-  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
-  const names = Array.from({ length: dragObjects }, (_, index) => `card${index}`);
+test.for([dragObjects, 32])(
+  "one client moves %d objects at most, and dropped ones make room",
+  async (most) => {
+    const here = openWorld({ memory: { dragObjects: most } });
+    const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+    const names = Array.from({ length: most }, (_, index) => `card${index}`);
 
-  for (let time = 0; time < 5000; time += 1) {
-    ends(ann, `never seen ${time}`);
-  }
+    for (let time = 0; time < 5000; time += 1) {
+      ends(ann, `never seen ${time}`);
+    }
 
-  for (const name of [...names, "one more"]) {
-    drag(ann, name, 1);
-  }
+    for (const name of [...names, "one more"]) {
+      drag(ann, name, 1);
+    }
 
-  await rounds(here, 5);
-  expect(objectsIn(bot.heard).slice(1)).toEqual(names.map((name) => `drags ${name}`));
-  ann.edit(edit("A1/x", "ann", [create("card0", { x: 0 })]));
-  await hears(ann, "A1 saved");
-  drag(ann, "one more", 2);
-  await round(here);
-  drag(ann, "one more", 3);
-  await round(here);
-  expect(bot.heard).toEqual(["entry 1 is A1", "A drags one more to 2", "A drags one more to 3"]);
-});
+    await rounds(here, 5);
+    expect(objectsIn(bot.heard).slice(1)).toEqual(names.map((name) => `drags ${name}`));
+    ann.edit(edit("A1/x", "ann", [create("card0", { x: 0 })]));
+    await hears(ann, "A1 saved");
+    drag(ann, "one more", 2);
+    await round(here);
+    drag(ann, "one more", 3);
+    await round(here);
+    expect(bot.heard).toEqual(["entry 1 is A1", "A drags one more to 2", "A drags one more to 3"]);
+  },
+);
 
 test("all drags of a round share one limit, and a person among pages that drag a lot still moves", async () => {
   const here = openWorld();

@@ -127,8 +127,10 @@ type Seen = {
   readonly network: ReturnType<typeof openNetwork>;
 };
 
-async function connect(client: number): Promise<Seen> {
-  const run = newRun(storyOf(), new Map(), { keepLines: false, isLenient: false });
+const seedWithLastWords = 3;
+
+async function connect(client: number, seed = 1): Promise<Seen> {
+  const run = newRun({ ...storyOf(), seed }, new Map(), { keepLines: false, isLenient: false });
 
   const network = openNetwork(run.stage, memoryWires(), {
     ...{ left: () => {}, leavesPage: () => {}, arrives: () => {}, isTold: () => {} },
@@ -200,12 +202,35 @@ test("a shorter stall does not end a longer one", async () => {
   expect(seen.got[0]?.at).toBeGreaterThanOrEqual(9000);
 });
 
-test("nothing that a late cut lets through is lost in a stall", async () => {
-  const seen = await connect(1);
+test.each(["before", "after"] as const)(
+  "a stall %s a late cut loses nothing that was sent",
+  async (when) => {
+    const seen = await connect(1);
+
+    seen.say(1);
+
+    if (when === "after") {
+      seen.network.cut(1, "late");
+    }
+
+    seen.network.stall(1, "up", 9000);
+
+    if (when === "before") {
+      seen.network.cut(1, "late");
+    }
+
+    await seen.run();
+    expect(seen.got).toHaveLength(1);
+    expect(seen.ends).toBe(1);
+  },
+);
+
+test("a stall after a page has gone loses nothing that it sent", async () => {
+  const seen = await connect(1, seedWithLastWords);
 
   seen.say(1);
+  seen.network.loseTab(1, false);
   seen.network.stall(1, "up", 9000);
-  seen.network.cut(1, "late");
   await seen.run();
   expect(seen.got).toHaveLength(1);
 });

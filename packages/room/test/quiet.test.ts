@@ -1,6 +1,7 @@
 import { LaterReason, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
+import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { asks, create, edit, endRun, set } from "../../core/test/words.ts";
 import { dragsMs, holdMs, quiet } from "../src/budget.ts";
 import { type Claims, type Host, openRooms } from "../src/rooms.ts";
@@ -389,3 +390,156 @@ test("two servers: the one that stood still says nothing of a canvas that the ot
   await passesMs(here, 1000);
   await stopped;
 });
+
+async function openSigned(changed: Partial<Host> = {}) {
+  const { here, gate } = openGated({
+    ...changed,
+    passes: { secrets: [secret], watches: true, reach: "this_computer" },
+  });
+
+  const signs = (lasts: number, scope = "view edit", key = secret): string => {
+    const iat = Math.floor(here.clock.now() / 1000);
+
+    return signByHand(
+      {
+        ...{ sub: "ann", name: "Ann", canvas: "canvas", history: "history", position: 0 },
+        ...{ iat, exp: iat + lasts, scope },
+      },
+      undefined,
+      key,
+    );
+  };
+
+  const comes = (pass: string) => {
+    const tab = newTab(here, null);
+
+    tab.say({ case: "hello", value: { ...helloOf(), pass } });
+
+    return tab;
+  };
+
+  const bo = await joined(here, "B", { author: "bo" });
+
+  const changes = async (name: string) => {
+    const before = here.batches.length;
+
+    bo.edit(edit(`${name}/x`, "bo", [create(name)]));
+    await becomes(() => here.batches.length, before + 1);
+    await settle();
+  };
+
+  return { here, gate, signs, comes, changes };
+}
+
+test.each([
+  ["ends", (_: string) => undefined],
+  ["is followed by a wrong one", (wrong: string) => wrong],
+])("a page whose pass %s while the room is quiet goes, and hears nothing else", async (_, next) => {
+  const { here, gate, signs, comes, changes } = await openSigned();
+  const ann = comes(signs(4));
+
+  await hears(ann, "rights canView canEdit");
+  gate.shut();
+
+  const had = ann.heard.length;
+  const wrong = next(signs(600, "view edit", otherSecret));
+
+  await changes("B1");
+  expect(ann.heard.slice(had)).toEqual([]);
+
+  if (wrong === undefined) {
+    here.clock.pass(4000);
+  } else {
+    ann.say({ case: "newPass", value: { pass: wrong } });
+  }
+
+  await becomes(ann.connection, "closed");
+  expect(ann.reason()).toBe(ReconnectReason.passNeeded);
+  gate.open();
+  await settle();
+  expect(ann.heard.slice(had)).toEqual(["reconnect"]);
+});
+
+test.each([
+  ["with a wrong pass", 600, otherSecret],
+  ["whose pass ends before its welcome", 4, secret],
+])(
+  "a page %s that comes to a quiet room hears only that it needs a pass",
+  async (_, lasts, key) => {
+    const { here, gate, signs, comes, changes } = await openSigned();
+
+    gate.shut();
+    await changes("B1");
+
+    const ann = comes(signs(lasts, "view edit", key));
+
+    await settle();
+    here.clock.pass(4000);
+    await becomes(ann.connection, "closed");
+    gate.open();
+    await settle();
+    expect([ann.reason(), ...ann.heard]).toEqual([ReconnectReason.passNeeded, "reconnect"]);
+  },
+);
+
+test("a quiet room takes a new pass and says what it allows, and nothing about the canvas", async () => {
+  const { here, gate, signs, comes, changes } = await openSigned();
+  const ann = comes(signs(8));
+
+  await hears(ann, "rights canView canEdit");
+  gate.shut();
+
+  const had = ann.heard.length;
+
+  await changes("B1");
+  here.clock.pass(4000);
+  await hears(ann, "passWanted");
+  ann.say({ case: "newPass", value: { pass: signs(600, "view") } });
+  await hears(ann, "rights canView");
+  here.clock.pass(4000);
+  await settle();
+  expect(ann.heard.slice(had)).toEqual(["passWanted", "rights canView"]);
+  expect(ann.connection()).toBe("open");
+  gate.open();
+  await hears(ann, "entry 1 is B1");
+  expect(ann.heard.slice(had)).toEqual(["passWanted", "rights canView", "entry 1 is B1"]);
+});
+
+test.each(["before the page comes", "while the room looks up the page"])(
+  "a room that falls silent %s says the rights after the welcome, and not before",
+  async (when) => {
+    const lookup = Promise.withResolvers<undefined>();
+    let lookups = 0;
+
+    const { gate, signs, comes } = await openSigned({
+      clients: {
+        knows: async () => true,
+        remember: async (_, _client, { id }) => {
+          if (id === "ann") {
+            lookups += 1;
+            await lookup.promise;
+          }
+        },
+      },
+    });
+
+    if (when === "before the page comes") {
+      gate.shut();
+    }
+
+    const ann = comes(signs(600));
+
+    if (when !== "before the page comes") {
+      await becomes(() => lookups, 1);
+      gate.shut();
+    }
+
+    lookup.resolve(undefined);
+    await settle();
+    expect(ann.heard).toEqual([]);
+    gate.open();
+    await hears(ann, "rights canView canEdit");
+    expect(ann.heard).toHaveLength(2);
+    expect(ann.heard[0]).toContain("welcome ann");
+  },
+);
