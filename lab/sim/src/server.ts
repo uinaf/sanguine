@@ -602,18 +602,22 @@ export function newServer(number: number, setting: Setting): Server {
         stage.saw(`journal: ${trouble}`);
       }
 
-      const answer = toJournal(what, async () => {
-        if (trouble === "snapshot step fails") {
-          throw new Planted(trouble);
-        }
+      const answer = toJournal(
+        what,
+        async () => {
+          if (trouble === "snapshot step fails") {
+            throw new Planted(trouble);
+          }
 
-        const said = await act();
+          const said = await act();
 
-        stage.saw(`${what}: ${said.tag}`);
-        dieIf("after a snapshot step");
+          stage.saw(`${what}: ${said.tag}`);
+          dieIf("after a snapshot step");
 
-        return said;
-      }, stage.delay("snapshot"));
+          return said;
+        },
+        stage.delay("snapshot"),
+      );
 
       if (trouble === "snapshot answer lost") {
         isAnswerLost = true;
