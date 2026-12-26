@@ -63,7 +63,14 @@ const cards = titles.map((title, index) =>
     entry(`S${index + 1}/s`, "you", [
       created(
         `card-${index + 1}`,
-        { height: 80 * px, title, week: 10, width: 194 * px, x: 210 * px * index, y: 0 },
+        {
+          height: 80 * px,
+          title,
+          week: 10,
+          width: 194 * px,
+          x: 210 * px * (titles.length - 1 - index),
+          y: 0,
+        },
         "task",
       ),
     ]),
@@ -193,6 +200,16 @@ export const servers = {
       }
     }, openRun),
   },
+  /** With the first change of the page comes one of Ben, who puts the first card behind the others. */
+  moves: {
+    script: serves(cards, (number, line) => {
+      if (number === 1) {
+        const moved = entry("B1/b", "Ben", [fieldSet("card-3", "x", 630 * px, 0, "you")]);
+
+        line.tell({ case: "entries", value: { after: cards.length, entries: [bytesOf(moved)] } });
+      }
+    }),
+  },
   forgets: {
     script: serves(cards, (number, line) => {
       if (number === 1) {
@@ -251,7 +268,7 @@ export const bensRemoval = entry("B2/b", "Ben", [
       "card-1",
       {
         ...{ height: [80 * px, "you"], title: ["Choose the date", "you"], week: [11, planner] },
-        ...{ width: [194 * px, "you"], x: [0, "you"], y: [0, "you"] },
+        ...{ width: [194 * px, "you"], x: [420 * px, "you"], y: [0, "you"] },
       },
       "task",
     ),
