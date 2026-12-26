@@ -316,6 +316,8 @@ export const thenHears = (...news: ReadonlyArray<Entry>): Server => {
 export const ends = (by: string, reason: "finished" | "stopped" | "failed"): Entry =>
   ended("E1/e", by, run, reason);
 
+export const finishedRun = [...openRun, bytesOf(ends(planner, "finished"))];
+
 export const bensWeek = entry("B1/b", "Ben", [fieldSet("card-2", "week", 20, 11, planner)]);
 
 export const bensRemoval = entry("B2/b", "Ben", [

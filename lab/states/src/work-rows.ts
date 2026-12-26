@@ -7,6 +7,7 @@ import {
   isOlder,
   isOpen,
   lab,
+  line,
   noWayBack,
   olderButtons,
   type Proof,
@@ -15,7 +16,7 @@ import {
   stop,
   undo,
 } from "./row.ts";
-import { openRun, refuses, type Server, servers } from "./script.ts";
+import { finishedRun, openRun, refuses, type Server, servers } from "./script.ts";
 import type { Setup } from "./shape.ts";
 
 const onlyClient: Proof = {
@@ -37,6 +38,8 @@ type Refused = {
 };
 
 const withRun = { rest: ["Saved", isOpen, noWayBack], others: [stop, undo] };
+
+const finished = line("2 of 3 cards. Finished 00:00");
 
 const withOlderRun = { rest: ["Saved", isOlder, noWayBack], others: olderButtons };
 
@@ -172,23 +175,24 @@ export const unsaved: Record<Code | Others, Row> = {
     proof: onlyClient,
   }),
   undo: refused({
-    ...{ server: refuses(RefusalReason.runTooOld, openRun), setup: onceLive("undo") },
+    ...{ server: refuses(RefusalReason.runTooOld, finishedRun), setup: onceLive("undo") },
     ...{
       what: "the undo of an agent's work",
       words:
-        "This run made or removed nodes, and an undo puts back only changed fields. Put it back by hand.",
-      ...withRun,
+        "This run is too old. The server does not have what an undo needs any more. Put it back by hand.",
+      rest: ["Saved", finished, noWayBack],
+      others: [{ ...undo, then: ["Saving", finished, "Undoing"] }],
     },
-    proof: onlyCore("nobody undoes a run that made an object"),
+    proof: onlyCore("a snapshot keeps an open run and the last 1,000 closings, including an undo"),
   }),
   undo_too_large: refused({
-    ...{ server: refuses(RefusalReason.objectTooLarge, openRun), setup: onceLive("undo") },
+    ...{ server: refuses(RefusalReason.tooLarge, openRun), setup: onceLive("undo") },
     ...{
       what: "the undo of an agent's work",
       words: "This run changed too much to be put back in one step. Put it back by hand.",
       ...withRun,
     },
-    proof: onlyCore("an undo that makes an object too large is refused"),
+    proof: onlyClient,
   }),
   restored: again(
     refused({
