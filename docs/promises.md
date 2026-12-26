@@ -208,6 +208,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 #### An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page
 
+- Checked by: [an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts)
+  - Caught this mistake: [The page takes an undo while a frozen tab hides what closed tabs left](../lab/guard/breaks/an-undo-goes-out-unseen.patch)
 - Checked by: [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts)
   - Caught this mistake: [An undo misses what its run changed just before it, in the same group](../lab/guard/breaks/an-undo-misses-the-last-change.patch)
 - Checked by: [an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts)
@@ -461,7 +463,7 @@ What an app can expect of our packages, and what an operator can.
 | E11 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>[after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts) (kept) |
 | E12 | [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
 | E13 | [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
-| E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
+| E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
 | E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept) |
 
 ### [5. Stop, removal and passes](rules.md#5-stop-removal-and-passes)
