@@ -22,6 +22,7 @@ type Open = {
 
 type Arrival = {
   readonly bytesBefore: number;
+  line: string;
   readonly edit: Edit | undefined;
   readonly name: string;
   readonly at: number;
@@ -68,7 +69,7 @@ type Owner = {
   before?: { readonly at: number; readonly surely: number };
   untold: ReadonlyArray<{
     readonly head: number;
-    readonly tab: number;
+    readonly line: string;
     readonly forget: () => void;
   }>;
 };
@@ -171,7 +172,8 @@ export function watchOwners(
   const partOf = new Map<string, { position: number; bytes: number }>();
   const marksOn = new Map<string, Array<string>>();
   const arrivals = new Map<string, string>();
-  const cutOff = new Set<number>();
+  const lastLines = new Map<number, string>();
+  const endedLines = new Set<string>();
   const loads = new Map<string, { readonly at: number; readonly bytes: number }>();
   const answered = new Set<string>();
   const cameAt = new Map<string, Array<number>>();
@@ -528,7 +530,7 @@ export function watchOwners(
     const { arrivals: came, claim } = owner;
     const all = [...came.values()];
 
-    for (const { edit: undo, first } of all) {
+    for (const { edit: undo, first, line } of all) {
       const place = undo === undefined ? 0 : (placeOf(undo) ?? 0);
 
       if (place <= before || undo?.task.request?.kind.case !== "undoRun") {
@@ -550,7 +552,7 @@ export function watchOwners(
             edit.refusedAt.splice(edit.refusedAt.indexOf(refusal), 1);
           };
 
-          owner.untold = [...owner.untold, { head: before, tab: edit.tab, forget }];
+          owner.untold = [...owner.untold, { head: before, line, forget }];
         }
       }
     }
@@ -1067,8 +1069,8 @@ export function watchOwners(
           }
 
           if (answer.tag === "stored") {
-            for (const { head, tab, forget } of owner.untold) {
-              if (head === batch.expectedHead && !cutOff.has(tab)) {
+            for (const { head, line, forget } of owner.untold) {
+              if (head === batch.expectedHead && !endedLines.has(line)) {
                 forget();
               }
             }
@@ -1192,7 +1194,7 @@ export function watchOwners(
       stopped.add(server);
     },
     losesHolds: (tab) => {
-      cutOff.add(tab);
+      endedLines.add(lastLines.get(tab) ?? "");
     },
     coreStops: (server, digests) => {
       const [only, ...others] = digests;
@@ -1206,7 +1208,7 @@ export function watchOwners(
       const load = loads.get(line);
       const bytesBefore = load?.at === time() ? load.bytes : 0;
 
-      cutOff.delete(tab);
+      lastLines.set(tab, line);
       loads.set(line, { at: time(), bytes: bytesBefore + bytes.length });
 
       if (message.ok && message.value.kind.case === "hello") {
@@ -1256,10 +1258,11 @@ export function watchOwners(
 
         if (owner !== undefined && known !== undefined) {
           known.last = owner.arrived;
+          known.line = line;
           known.waitsSince ??= owner.arrived;
         } else if (owner !== undefined) {
           owner.arrivals.set(hex(digest), {
-            bytesBefore,
+            ...{ bytesBefore, line },
             edit: people.editAt(tab, clientId, number),
             name: nameOfEdit(name),
             at: time(),
