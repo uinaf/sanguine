@@ -25,10 +25,15 @@ function newOrigin() {
           const over = Promise.withResolvers<void>();
 
           last = before.then(() => over.promise);
+          let isGranted = false;
+
           stopped.addEventListener("abort", () => {
-            over.resolve();
+            if (!isGranted) {
+              over.resolve();
+            }
           });
           await before;
+          isGranted = true;
 
           return over.resolve;
         },
@@ -354,8 +359,8 @@ test("a second call that is still open when the first one answers does no harm",
 });
 
 test("a late pass is there at once, also while the page waits for its turn again", async () => {
-  const [origin, clock] = [newOrigin(), newClock()];
-  const [tab, slow] = [openTab(origin.turns(), clock), openTab(origin.turns(), clock)];
+  const origin = newOrigin();
+  const tab = openTab(origin.turns());
   let got: unknown;
 
   void tab.passes.next().then((grant) => {
@@ -363,9 +368,10 @@ test("a late pass is there at once, also while the page waits for its turn again
   });
   await settle();
   await tab.after(asking.answerMs);
-  void slow.passes.next();
-  await tab.after(asking.firstPauseMs);
-  expect([tab.calls.length, slow.calls.length], "the other one has the turn").toEqual([1, 1]);
+  await tab.after(asking.tellMs);
+  await origin.turns().take(new AbortController().signal);
+  await tab.after(asking.firstPauseMs - asking.tellMs);
+  expect(tab.calls, "somebody else has the turn").toHaveLength(1);
   tab.calls[0]?.resolve(passFor(600));
   await settle();
   expect(got).toEqual({ pass: passFor(600) });
