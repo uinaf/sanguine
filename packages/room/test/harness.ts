@@ -44,7 +44,7 @@ import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
-import { newOut, type Out } from "../src/out.ts";
+import { type Newest, newOut, type Out } from "../src/out.ts";
 import {
   type Claims,
   type Clock,
@@ -262,7 +262,7 @@ type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Rea
 type Find = (really: () => Promise<Finding>) => Promise<Finding>;
 
 export type World = {
-  rooms: Rooms;
+  rooms: Rooms & Newest;
   /** Who is shut out of a canvas. */
   out: Out;
   /** For a second server on the same journal and the same clocks. */

@@ -1,0 +1,16 @@
+Break: A page whose device takes nothing more does not say so
+Promise: a-page-says-why-it-waits
+Rule: E5
+Test: packages/client/test/edits.test.ts > a page that waits for nothing says why it takes no edit on a full device
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1939,7 +1939,7 @@
+           ? connection.whyLate
+           : null,
+       isPaused: pause !== undefined,
+-      noDevice: isKeepingLater ? (isHeldUp ? "blocked" : "full") : null,
++      noDevice: null,
+       unreadUpTo,
+       you: sender,
+       objects: copy.objects,
