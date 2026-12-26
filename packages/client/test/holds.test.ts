@@ -1,8 +1,10 @@
-import type { ClientMessageKind, ServerMessageKind } from "@sanguine.build/proto/v1";
+import type { ClientMessageKind, HoldGranted, ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { set } from "../../core/test/words.ts";
+import { edit, set } from "../../core/test/words.ts";
 import { holdMs } from "../../room/src/budget.ts";
+import { newHolds as newRoomHolds } from "../../room/src/holds.ts";
+import { newPending } from "../../room/src/pending.ts";
 import { settle } from "../../room/test/harness.ts";
 import { holdObjects, places, renewMs } from "../src/budget.ts";
 import { newNow } from "../src/clock.ts";
@@ -128,27 +130,34 @@ test("a frozen tab does not believe in its old hold when it wakes up, and asks f
   expect(clock.sleeping(), "no timer has rung yet").toContain(renewMs);
   expect(hold.isGranted()).toBe(false);
   await pass(renewMs);
-  expect(hears()).toEqual(["over 1", "hold 2: card"]);
+  expect(hears()).toEqual(["hold 1: card"]);
+  expect(hold.isGranted(), "before the answer").toBe(false);
   server.tell(granted(1));
-  await taken(tab);
-  expect(hold.isGranted(), "an answer to the old question").toBe(false);
-  server.tell(granted(2));
   await taken(tab);
   expect(hold.isGranted()).toBe(true);
 });
 
-test("without an answer the page asks each second anew, and a person can still edit", async () => {
+test("without an answer the page asks anew after 4 seconds, and a person can still edit", async () => {
   const tab = await liveTab();
   const hears = newEar(tab.server);
   const hold = tab.client.hold(["card"]);
 
   expect(hears()).toEqual(["hold 1: card"]);
+
+  for (let second = 1; second < holdMs / renewMs; second += 1) {
+    tab.clock.pass(renewMs);
+    await settle();
+  }
+
+  expect(hears(), "while an answer can still come").toEqual([]);
   tab.clock.pass(renewMs);
   await settle();
   expect(hears()).toEqual(["over 1", "hold 2: card"]);
   await move(tab.client);
   expect(hears()).toEqual(["edit 1"]);
-  expect(hold.isGranted()).toBe(false);
+  tab.server.tell(granted(1));
+  await taken(tab);
+  expect(hold.isGranted(), "a late answer to the first question").toBe(false);
   tab.server.tell(granted(2));
   await taken(tab);
   expect(hold.isGranted()).toBe(true);
@@ -238,7 +247,7 @@ test("a socket that breaks while a hold is renewed is replaced, and the next lin
 });
 
 test.for([
-  { name: "granted", isGranted: true, before: ["hold 1: card"], renewals: 3 },
+  { name: "granted", isGranted: true, before: ["hold 1: card"], renewals: 1 },
   { name: "not granted", isGranted: false, before: ["hold 1: card"], renewals: 0 },
 ])(
   "a $name hold that waits for its last edit takes no new number, however long that is",
@@ -271,6 +280,90 @@ test.for([
     await taken(tab);
     await settle();
     expect(hears()).toEqual([`edit ${places.edits + 1}`, "over 1"]);
+  },
+);
+
+const agentsEdit = edit("B1/x", "bot 2/ann", [set("card", "x", 1)]);
+
+function newSlowRoom(tab: Awaited<ReturnType<typeof liveTab>>, trip: number) {
+  const room = newRoomHolds(tab.clock.now, newPending());
+  const grants = new Map<number, HoldGranted>();
+  const connection = {};
+  let onWay: Array<{ at: number; arrive: () => void }> = [];
+  let read = tab.server.said.length;
+
+  const later = (arrive: () => void) => {
+    onWay.push({ at: tab.clock.now() + trip / 2, arrive });
+  };
+
+  const tell = (grant: HoldGranted) => {
+    if (!grants.has(grant.grab)) {
+      later(() => {
+        const value = grants.get(grant.grab) ?? grant;
+
+        grants.delete(grant.grab);
+        tab.server.tell({ case: "holdGranted", value });
+      });
+    }
+
+    grants.set(grant.grab, grant);
+  };
+
+  return {
+    pass: async (ms: number) => {
+      for (const { kind } of tab.server.said.slice(read)) {
+        if (kind.case === "hold") {
+          later(() => {
+            room.ask(connection, { client: "A", sender: { id: "ann" }, tell }, kind.value);
+          });
+        }
+      }
+
+      read = tab.server.said.length;
+      tab.clock.pass(ms);
+
+      const isHere = ({ at }: { at: number }) => at <= tab.clock.now();
+      const here = onWay.filter(isHere);
+
+      onWay = onWay.filter((each) => !isHere(each));
+
+      for (const { arrive } of here) {
+        arrive();
+      }
+
+      await settle();
+    },
+    held: () => {
+      const { ids } = room.opened([agentsEdit]);
+
+      room.closed();
+
+      return ids;
+    },
+  };
+}
+
+test.for([
+  { trip: 100, isAlwaysGranted: true },
+  { trip: 1500, isAlwaysGranted: true },
+  { trip: 3000, isAlwaysGranted: false },
+])(
+  "the room keeps agents away while each round trip takes $trip ms",
+  async ({ trip, isAlwaysGranted }) => {
+    const tab = await liveTab();
+    const room = newSlowRoom(tab, trip);
+    const hold = tab.client.hold(["card"]);
+
+    for (let ms = 0; !hold.isGranted(); ms += 50) {
+      expect(ms, "the first grant").toBeLessThan(trip + 100);
+      await room.pass(50);
+    }
+
+    for (let ms = 0; ms < 20_000; ms += 50) {
+      await room.pass(50);
+      expect(room.held(), `after ${ms} ms`).toEqual(["card"]);
+      expect(hold.isGranted() || !isAlwaysGranted, `the page after ${ms} ms`).toBe(true);
+    }
   },
 );
 

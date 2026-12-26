@@ -1,6 +1,6 @@
 import type { Hold as Asked, HoldGranted } from "@sanguine.build/proto/v1";
 
-import { holdObjects, renewMs } from "./budget.ts";
+import { answerMs, holdObjects, renewMs } from "./budget.ts";
 import type { Clock } from "./client.ts";
 
 /** What a person has in the hand. No agent changes it while `isGranted`. */
@@ -26,7 +26,7 @@ type Release = { after: number | undefined };
 type Grab = {
   readonly objectIds: ReadonlyArray<string>;
   number: number | undefined;
-  asked: Array<number>;
+  asked: number | undefined;
   until: number;
   release: Release | undefined;
   isOver: boolean;
@@ -43,14 +43,14 @@ export type Holds = {
 };
 
 /**
- * A question that the server did not grant gets no answer (H4), and a late grant does not say which
- * question it is for. So each new try has a new number, and only a granted hold is renewed under its
- * own.
+ * A grant does not say which question it is for, and a slow connection gets one for several. So each
+ * hold has one open question at most. Nothing says that a question was not granted (H4), so after
+ * `answerMs` the page asks under a new number, and an old grant cannot count for it.
  */
 export function newHolds(parts: Parts): Holds {
   const { clock, stopped, openEdits, newestEdit, announce } = parts;
   const grabs = new Set<Grab>();
-  const sent = new Set<number>();
+  let sent: ReadonlySet<number> = new Set();
   let newest = 0;
   let isConnected = false;
   let isInSight = true;
@@ -60,7 +60,7 @@ export function newHolds(parts: Parts): Holds {
 
   function forget(grab: Grab): void {
     grab.number = undefined;
-    grab.asked = [];
+    grab.asked = undefined;
     grab.until = 0;
   }
 
@@ -75,7 +75,11 @@ export function newHolds(parts: Parts): Holds {
   function ask(grab: Grab): void {
     const now = clock.now();
 
-    if (grab.until <= now) {
+    if (grab.asked !== undefined && now - grab.asked < answerMs) {
+      return;
+    }
+
+    if (grab.asked !== undefined) {
       endOnServer(grab);
     }
 
@@ -84,8 +88,14 @@ export function newHolds(parts: Parts): Holds {
     }
 
     grab.number ??= newest += 1;
-    grab.asked.push(now);
+    grab.asked = now;
     parts.send({ grab: grab.number, objectIds: [...grab.objectIds], over: false });
+  }
+
+  function renew(grab: Grab): void {
+    if (grab.release === undefined ? isInSight : grab.until > clock.now()) {
+      ask(grab);
+    }
   }
 
   function finish(grab: Grab): void {
@@ -102,6 +112,10 @@ export function newHolds(parts: Parts): Holds {
   }
 
   function finishReady(): void {
+    if (grabs.size === 0) {
+      return;
+    }
+
     const waiting = openEdits().filter((number) => !sent.has(number));
 
     for (const grab of grabs) {
@@ -131,15 +145,13 @@ export function newHolds(parts: Parts): Holds {
     finishReady();
 
     for (const grab of grabs) {
-      if (grab.release === undefined ? isInSight : grab.until > clock.now()) {
-        ask(grab);
-      }
+      renew(grab);
     }
 
     announce();
   }
 
-  async function renew(): Promise<void> {
+  async function keepRenewing(): Promise<void> {
     if (isRenewing) {
       return;
     }
@@ -187,7 +199,7 @@ export function newHolds(parts: Parts): Holds {
       const unique = [...new Set(objectIds)];
 
       const grab: Grab = {
-        ...{ objectIds: unique, number: undefined, asked: [], until: 0 },
+        ...{ objectIds: unique, number: undefined, asked: undefined, until: 0 },
         ...{ release: undefined, isOver: false },
       };
 
@@ -198,7 +210,7 @@ export function newHolds(parts: Parts): Holds {
           ask(grab);
         }
 
-        void renew();
+        void keepRenewing();
       }
 
       return {
@@ -223,7 +235,7 @@ export function newHolds(parts: Parts): Holds {
     },
     ended: () => {
       isConnected = false;
-      sent.clear();
+      sent = new Set();
 
       for (const grab of grabs) {
         finish(grab);
@@ -231,18 +243,22 @@ export function newHolds(parts: Parts): Holds {
     },
     granted: ({ grab: number, lifeMs }) => {
       const grab = [...grabs].find((each) => each.number === number);
-      const asked = grab?.asked.shift();
 
-      if (grab !== undefined && asked !== undefined) {
-        grab.until = Math.max(grab.until, asked + lifeMs);
-        announce();
+      if (grab?.asked === undefined) {
+        return;
       }
+
+      const { asked } = grab;
+
+      grab.asked = undefined;
+      grab.until = asked + lifeMs;
+
+      announce();
     },
     sent: (numbers) => {
-      for (const number of numbers) {
-        sent.add(number);
-      }
+      const open = new Set(openEdits());
 
+      sent = new Set([...sent, ...numbers].filter((number) => open.has(number)));
       finishReady();
     },
   };
