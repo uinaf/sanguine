@@ -71,6 +71,12 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   runEnded: "often",
   runMissing: { never: "a page asks only for a run that it shows. The tests of the core do" },
   fieldsOnly: "often",
+  otherContent: {
+    never: "no page gives the id of an edit to another one. The tests of the room do",
+  },
+  placeAboveHead: {
+    never: "no page names a position that it has not read. The tests of the room do",
+  },
   ...{
     notAllowed: { never: "the core checks no pass yet (#47)" },
     startNeedsNewPass: { never: "the core checks no pass yet (#47)" },

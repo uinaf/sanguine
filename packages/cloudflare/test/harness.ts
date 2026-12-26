@@ -34,7 +34,7 @@ async function bundle(): Promise<string> {
     build: {
       ...{ write: false, minify: false, ssr: join(import.meta.dirname, "worker.ts") },
       rolldownOptions: {
-        external: [/\.wasm$/u],
+        external: [/\.wasm$/u, /^node:/u],
         output: { paths: (id) => (id.endsWith(".wasm") ? "./core.wasm" : id) },
       },
     },

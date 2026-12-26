@@ -1,3 +1,4 @@
+import { largestName } from "../name.ts";
 import {
   type Change as SavedChange,
   encodeEditContent,
@@ -227,7 +228,7 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
 }
 
 function requireSendable(changes: ReadonlyArray<SavedChange>): void {
-  if (encodeEditContent({ run: 0, countsIn: "", changes }).ok) {
+  if (encodeEditContent({ run: 0, countsIn: "", ...largestName, changes }).ok) {
     return;
   }
 
@@ -243,6 +244,7 @@ function requireSendable(changes: ReadonlyArray<SavedChange>): void {
       const alone = encodeEditContent({
         run: 0,
         countsIn: "",
+        ...largestName,
         changes: [
           { seenUpTo: 0, kind: { case: "setField", value: { objectId: "any", field: each } } },
         ],

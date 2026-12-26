@@ -8,6 +8,7 @@ import { helloBytes, usualMemory, patience, silenceMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import { takes } from "../../testing/src/takes.ts";
 import {
+  named,
   becomes,
   eventually,
   hears,
@@ -47,7 +48,14 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
 
   stranger.say({
     case: "hello",
-    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+    value: {
+      protocol: 5,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   await until(stranger.heard, "welcome ann as id-1 at 0");
   expect(here.clients).toEqual(new Map([["id-1", "ann"]]));
@@ -81,7 +89,14 @@ test("a client id that the server never gave out is not used", async () => {
 
   tab.say({
     case: "hello",
-    value: { protocol: 4, clientId: "Z", historyId: "", position: 0, pass: "" },
+    value: {
+      protocol: 5,
+      clientId: "Z",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   await until(tab.heard, "welcome ann as id-1 at 0");
 });
@@ -95,7 +110,14 @@ test("nobody takes the connection of another person with the id of its client", 
 
     tab.say({
       case: "hello",
-      value: { protocol: 4, clientId, historyId: "", position: 0, pass: "" },
+      value: {
+        protocol: 5,
+        clientId,
+        historyId: "",
+        position: 0,
+        pass: "",
+        page: new Uint8Array(16),
+      },
     });
     await eventually("a welcome", () => tab.heard.length > 0);
 
@@ -446,7 +468,8 @@ test("an edit that traps the core is refused alone, and the room stops at most t
     (kind) =>
       kind.case === "decide" &&
       kind.value.proposals.some(
-        (each) => nameOf(each) === "A2" && each.edit.digest.join() === poison.edit.digest.join(),
+        (each) =>
+          nameOf(each) === "A2" && each.edit.digest.join() === named(poison.edit).digest.join(),
       ),
   );
 
@@ -606,7 +629,7 @@ test("a stored edit that comes again in the minute does not hold back a new one 
   next.edit(later(3));
   next.edit(card);
   await hears(next, "A1 saved");
-  expect(next.savedAt).toEqual(["A3 at 2", "A1 at 1"]);
+  expect(next.savedAt).toEqual(["A1 at 1", "A3 at 2"]);
 });
 
 test("the minute after a trap ends with the server", async () => {
@@ -669,12 +692,18 @@ test("an edit that is stored is never refused, also when the core traps on it", 
   const again = await joined(here, "A");
 
   again.edit(card);
+  await until(again.heard, "A1 saved");
+  expect(here.problems, "the core does not see a stored edit").toHaveLength(1);
+
+  const other = edit("A1/y", "ann", [create("card")]);
+
+  again.edit(other);
   await until(again.heard, "reconnect");
 
   const last = await joined(here, "A", { position: 1 });
 
   last.edit(card);
-  last.edit(edit("A1/y", "ann", [create("card")]));
+  last.edit(other);
   await until(last.heard, "A1 refused numberReused");
   expect(last.heard).toEqual(["welcome ann as A at 1", "A1 saved", "A1 refused numberReused"]);
   expect(here.problems, "the times that the room stopped").toHaveLength(2);
@@ -743,13 +772,9 @@ test("an edit that is stored is never refused, also when others were stored afte
   const again = await joined(here, "A", { position: 2 });
 
   again.edit(card);
-  await until(again.heard, "reconnect");
-
-  const last = await joined(here, "A", { position: 2 });
-
-  last.edit(card);
-  await hears(last, "A1 saved");
-  expect(last.heard).toEqual(["welcome ann as A at 2", "A1 saved"]);
+  await hears(again, "A1 saved");
+  expect(again.heard).toEqual(["welcome ann as A at 2", "A1 saved"]);
+  expect(here.problems, "the core does not see a stored edit").toEqual([]);
 });
 
 test("after a trap, a number still belongs to the edit that is stored under it", async () => {
@@ -758,7 +783,9 @@ test("after a trap, a number still belongs to the edit that is stored under it",
   const here = worldWithTraps(
     (kind) =>
       kind.case === "decide" &&
-      kind.value.proposals.some((each) => each.edit.digest.join() === other.edit.digest.join()),
+      kind.value.proposals.some(
+        (each) => each.edit.digest.join() === named(other.edit).digest.join(),
+      ),
   );
 
   const ann = await joined(here, "A");
@@ -880,7 +907,14 @@ test("a ping before the welcome closes its connection", async () => {
   early.say({ case: "ping", value: {} });
   joining.say({
     case: "hello",
-    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+    value: {
+      protocol: 5,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   joining.say({ case: "ping", value: {} });
   await becomes(
@@ -902,7 +936,15 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   });
 
   const early = newTab(here);
-  const hello = { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" };
+
+  const hello = {
+    protocol: 5,
+    clientId: "",
+    historyId: "",
+    position: 0,
+    pass: "",
+    page: new Uint8Array(16),
+  };
 
   early.say({ case: "hello", value: hello });
   await becomes(() => reads, 1);
@@ -939,7 +981,14 @@ test("a room that hears its log after the stop welcomes nobody, and leaves the c
 
   early.say({
     case: "hello",
-    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+    value: {
+      protocol: 5,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   await becomes(() => reads, 1);
   await here.stops();
@@ -966,7 +1015,15 @@ test("a room that hears its log after the stop welcomes nobody, and leaves the c
 test("while a room opens, a connection can leave one hello there and no more", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();
-  const hello = { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" };
+
+  const hello = {
+    protocol: 5,
+    clientId: "",
+    historyId: "",
+    position: 0,
+    pass: "",
+    page: new Uint8Array(16),
+  };
 
   here.beforeClaim(() => opened.promise);
 
@@ -1001,7 +1058,14 @@ test("the longest pass fits into a hello that waits while the room opens", async
   here.clients.set("A", "ann");
   tab.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass },
+    value: {
+      protocol: 5,
+      clientId: "A",
+      historyId: "",
+      position: 0,
+      pass,
+      page: new Uint8Array(16),
+    },
   });
   await settle();
   expect(tab.connection()).toBe("open");
@@ -1012,7 +1076,15 @@ test("the longest pass fits into a hello that waits while the room opens", async
 test("while a room opens, 512 connections wait for it, and one more hears that the canvas is full", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();
-  const hello = { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" };
+
+  const hello = {
+    protocol: 5,
+    clientId: "",
+    historyId: "",
+    position: 0,
+    pass: "",
+    page: new Uint8Array(16),
+  };
 
   here.beforeClaim(() => opened.promise);
 
@@ -1054,7 +1126,14 @@ test("while a room opens, a connection that says no hello for 10 seconds ends", 
 
   ann.say({
     case: "hello",
-    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+    value: {
+      protocol: 5,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   await settle();
   here.clock.pass(silenceMs);
@@ -1090,11 +1169,25 @@ test("a message that a client may not send closes its connection and changes not
   early.edit(card);
   ahead.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "history", position: 9, pass: "" },
+    value: {
+      protocol: 5,
+      clientId: "A",
+      historyId: "history",
+      position: 9,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   newer.say({
     case: "hello",
-    value: { protocol: 1, clientId: "", historyId: "", position: 0, pass: "" },
+    value: {
+      protocol: 1,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   await becomes(
     () => ({

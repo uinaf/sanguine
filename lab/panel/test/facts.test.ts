@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -73,7 +74,15 @@ const edit = bytesOf(
     oldestOpenEdit: 1,
     kind: {
       case: "edit",
-      value: { clientId, number: 1, digest, changes: [setX(5)], run: 0, countsIn: "" },
+      value: {
+        clientId,
+        number: 1,
+        digest,
+        changes: [setX(5)],
+        run: 0,
+        countsIn: "",
+        ...largestName,
+      },
     },
   }),
 );
@@ -90,6 +99,7 @@ const secondTry = bytesOf(
         changes: [setX(9)],
         run: 0,
         countsIn: "",
+        ...largestName,
       },
     },
   }),

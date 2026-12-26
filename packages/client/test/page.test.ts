@@ -1,3 +1,4 @@
+import { largestName } from "@sanguine.build/core/inside";
 import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { describe, expect, test, vi } from "vite-plus/test";
 
@@ -31,6 +32,7 @@ const move = (clientId: string, number: number, x: number): Edit => ({
   changes: [set("card", "x", x)],
   run: 0,
   countsIn: "",
+  ...largestName,
 });
 
 const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({

@@ -245,6 +245,7 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
       await openClient(
         {
           ...{ openCore: newCore, device: newDevice(), clock: here.clock, random },
+          newName: () => crypto.getRandomValues(new Uint8Array(16)),
           report: (error) => here.problems.push({ canvas: "canvas", error }),
           digest: async (content) =>
             new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),

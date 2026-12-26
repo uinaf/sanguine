@@ -67,7 +67,14 @@ test("nobody gets a hold, because the object would forget it at its next start",
   await once(socket, "open");
   say({
     case: "hello",
-    value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
+    value: {
+      protocol: 5,
+      clientId: "",
+      historyId: "",
+      position: 0,
+      pass: "",
+      page: new Uint8Array(16),
+    },
   });
   await sees(() => heard.includes("welcome"), true);
   say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });

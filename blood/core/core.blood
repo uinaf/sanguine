@@ -70,7 +70,7 @@ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> sch
         .Saved(position) => .Saved(schema.v1.Saved { position })
         .Refused(reason) => .Refused(schema.v1.Refused { reason })
         .Undone(position) => .Undone(schema.v1.Undone { position })
-        .Forgotten => .Forgotten(schema.v1.Forgotten {})
+        .Forgotten => .Forgotten(schema.v1.Forgotten { up_to: 0 })
     }
     schema.v1.Answer { client_id: asked.edit.client_id.clone(), edit_number: asked.edit.number, outcome: move said }
 }
