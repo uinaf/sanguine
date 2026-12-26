@@ -81,6 +81,27 @@ In `plan`, keep `CANVAS` as it is. Replace the `CHECKER` binding with this one:
 
 The canvas still reads its log and snapshot parts and records the verdict ([P2](../../docs/rules.md)). If the core versions differ, Checker answers 409. In that case, or if the check stops without a verdict, the snapshot stays `stored`. The canvas can still save edits. After you fix the cause, the first eligible edit after the wait starts another check.
 
+## Which cores share memory?
+
+The [inventory test](test/inventory.test.ts) opens one canvas and starts 20 agents on the same history. They all stay until a snapshot passes its check. The test counts distinct WebAssembly memories in each Worker as they open.
+
+| During the check in local `workerd` | Canvas Worker            | Separate Checker Worker |
+| ----------------------------------- | ------------------------ | ----------------------- |
+| Default                             | 3: room, agents, checker | None                    |
+| External `CHECKER` binding          | 2: room, agents          | 1: checker              |
+
+These are peak counts for this check. A page runs its own core outside the Worker.
+
+- The [room](src/canvas.ts) keeps its core while the canvas stays open. If a snapshot fails to load, the room can [open another core](../room/src/opening.ts) during the same startup.
+- The [agents](../client/src/shared.ts) share a core for one definition and history. A late arrival can use it while one agent remains. After the last one leaves, the next run opens a new core. Old and new histories can overlap, and a failed preview can leave an agent with a private copy.
+- The [checker](src/checker.ts) opens a core for a matching request and drops its reference when the socket closes or fails. Other canvases can check at the same time.
+
+Memory can remain until garbage collection. The room and checker [check their core sizes after each step](../core/src/core.ts). The agents' core has no such limit.
+
+The count says nothing about peak bytes. For example, undo can grow the room core. The [room](../room/src/room.ts) then holds the encoded entries while it waits for the journal. The agents' core can still be live throughout that wait. Adding peaks from separate runs cannot tell you how much memory the Worker used at once.
+
+The [one-Worker](https://github.com/uinaf/sanguine/issues/580#issuecomment-8090105454) and [two-Worker](https://github.com/uinaf/sanguine/issues/580#issuecomment-8090332915) trials sampled core memory, JavaScript heap and backing storage together. They can miss short peaks and leave native overhead unmeasured.
+
 ## Limits today
 
 **This host is not finished.** Use it only in tests. These parts are missing:
