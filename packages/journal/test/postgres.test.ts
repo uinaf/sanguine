@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import pg from "pg";
 import { array, number, object, parse, string, tuple } from "valibot";
@@ -14,7 +15,7 @@ import type { Answer, Batch, Journal } from "../src/journal.ts";
 import { schema } from "../src/postgres-schema.ts";
 import { lateWrites, patience as shipped } from "../src/budget.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
-import { patience, poolTimes } from "./budget.ts";
+import { patience, poolTimes, soonMs } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, holdAt, pidOf, postgresIn, unconfirmed } from "./postgres-store.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
@@ -306,7 +307,50 @@ test("a connection that lost its network does not hold up the next question", as
   ]);
 });
 
-test("a journal says once which time a pool forgot", async () => {
+test("connections that never open give their places back, also in a pool without a limit", async () => {
+  const { store } = await opened();
+  const network = await startNetwork(cluster.at(store.database).host);
+
+  const pool = new pg.Pool({
+    ...{ ...cluster.at(store.database), host: network.folder, max: 3 },
+    statement_timeout: poolTimes.statement_timeout,
+  });
+
+  onTestFinished(async () => {
+    vi.useRealTimers();
+    await network.stop();
+    await pool.end();
+  });
+
+  const journal = await openPostgresJournal(pool, () => "history", fail);
+  const { history, fence } = await takes(journal, "canvas");
+
+  const heads = async (count: number): Promise<Array<string>> =>
+    Promise.all(
+      Array.from({ length: count }, () =>
+        journal.read({ canvas: "canvas", log: "", history, fence }, 0).then(
+          (reading) => reading.tag,
+          () => "no answer",
+        ),
+      ),
+    );
+
+  network.goesSilent();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+  const lost = heads(3);
+
+  await network.hasLost(3);
+  vi.advanceTimersByTime(shipped.answerMs);
+  vi.useRealTimers();
+  network.isBack();
+  expect(await Promise.race([lost, sleep(soonMs, "they still wait")])).toEqual([
+    ...["no answer", "no answer", "no answer"],
+  ]);
+  expect(await heads(3)).toEqual(["entries", "entries", "entries"]);
+});
+
+test("a journal says once that a pool has no statement_timeout, or a late one", async () => {
   const { store } = await opened();
 
   const saidWith = async (times: Partial<typeof poolTimes>): Promise<string> => {
@@ -331,7 +375,7 @@ test("a journal says once which time a pool forgot", async () => {
   const late = { ...poolTimes, statement_timeout: shipped.answerMs };
 
   expect(await saidWith(poolTimes), "both").toBe("nothing");
-  expect(await saidWith({}), "none").toBe("connectionTimeoutMillis, statement_timeout");
+  expect(await saidWith({}), "none").toBe("statement_timeout");
   expect(await saidWith(late), "later than the journal gives up").toBe("statement_timeout");
 });
 
