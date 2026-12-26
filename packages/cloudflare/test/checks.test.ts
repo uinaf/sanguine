@@ -15,12 +15,15 @@ async function openChecking() {
   const host = await startCloudflare(port, "checking.ts", { memoryMb: 128 });
   const said = { before: "" };
 
-  const set = (query: string) => ask({ port, path: `/test?${query}` });
+  const set = async (query: string) => {
+    expect(await ask({ port, path: `/test?${query}` })).toEqual({ status: 200, text: "done" });
+  };
 
-  const come = async (): Promise<Tab> => {
+  const come = async (person = "you"): Promise<Tab> => {
     const tab = await openTab(port);
 
     await sees(() => tab.picture().connection, "live");
+    expect(tab.picture().you?.id).toBe(person);
 
     return tab;
   };
@@ -29,9 +32,11 @@ async function openChecking() {
     ...{ set, come },
     fill: async (query: string) => {
       for (let person = 1; person <= 5; person += 1) {
-        await set(`${query}&person=person-${person}`);
+        const id = person === 5 ? "you" : `person-${person}`;
 
-        const tab = await come();
+        await set(`${query}&person=${id}`);
+
+        const tab = await come(id);
 
         for (let card = 1; card <= 4; card += 1) {
           await addTask(tab, `card-${person}-${card}`, long);
@@ -40,8 +45,6 @@ async function openChecking() {
 
         await tab.close();
       }
-
-      await set(query);
     },
     count: (words: string): number => (said.before + host.said()).split(words).length - 1,
     spoilLog: () => ask({ port, path: "/spoil-log" }),
@@ -86,8 +89,11 @@ test("a checker that takes all memory costs the canvas one start for each try, a
   const works = async (): Promise<void> => {
     for (let edit = 0; edit < 3; edit += 1) {
       number += 1;
-      await addTask(ann, `small-${number}`);
-      await sees(() => isSaved(ann), true);
+      const id = `small-${number}`;
+
+      await addTask(ann, id);
+      await sees(() => isSaved(ann) && ann.picture().objects.has(id), true);
+      expect(ann.picture().you?.id).toBe("you");
     }
   };
 

@@ -1,0 +1,21 @@
+Break: A change from before the page had loaded goes out under another type than its node has
+Promise: wrong-edits-change-nothing
+Rule: #31
+Test: packages/client/test/edits.test.ts > a change that was put aside before the canvas has loaded goes nowhere when its type is wrong
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -474,13 +474,6 @@
+ 
+     const wrongType = own && findWrongType(own.meant);
+ 
+-    if (wrongType !== undefined) {
+-      untaken = untaken.map((each) => (each === own ? { ...each, end: wrongType } : each));
+-      announce();
+-
+-      return answer(id, wrongType);
+-    }
+-
+     untaken = untaken.filter((each) => each !== own);
+ 
+     const refusal = work.kind === "end" || work.kind === "undo" ? whyNot(work) : undefined;
