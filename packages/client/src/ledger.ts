@@ -215,6 +215,7 @@ export function newLedger(): Ledger {
         touched.delete(kind.value.run);
         keptAt.set(position, readUndo(kind.value, writers));
         break;
+      case "accessEnded":
       case "unknown":
         break;
     }
