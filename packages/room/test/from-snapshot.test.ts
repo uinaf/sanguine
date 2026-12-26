@@ -521,3 +521,60 @@ test("a canvas with a cut log and no snapshot that works does not open, and says
   });
   expect(here.askedAfter).toEqual([]);
 });
+
+test("a room without a snapshot keeps only its newest entries, and everybody still gets all of them once", async () => {
+  const here = openWith({ host: { memory: { keptLogBytes: 0 }, snapshots: undefined } });
+  const reads: Array<number> = [];
+  const ann = await joined(here, "A");
+  const first = edit("A1/x", "ann", [create("card", { x: 0 })]);
+
+  here.reads((from, after, really) => {
+    reads.push(after);
+
+    return really(from, after);
+  });
+  ann.edit(first);
+
+  for (let number = 2; number <= 40; number += 1) {
+    ann.edit(move(number));
+    await hears(ann, `A${number} saved`);
+  }
+
+  expect(reads, "a page that is not behind needs no read").toEqual([]);
+
+  const ben = await joined(here, "B", { author: "ben", position: 0 });
+
+  await hears(ben, "entry 40 is A40");
+  expect(ben.heard.filter((line) => line.startsWith("entry"))).toEqual(
+    Array.from({ length: 40 }, (_, index) => `entry ${index + 1} is A${index + 1}`),
+  );
+  expect(reads[0]).toBe(0);
+
+  ann.edit(first);
+  await eventually("a second answer", () => ann.savedAt.length === 41);
+  expect(ann.savedAt.at(-1)).toBe("A1 at 1");
+  ann.edit(move(41));
+  await hears(ann, "A41 saved");
+  await hears(ben, "entry 41 is A41");
+  expect(here.problems).toEqual([]);
+});
+
+test("a room that forgot most of its log while it opened still knows that a snapshot is due", async () => {
+  const growth = { leastBytes: 64 * 1024 * 1024 };
+  const here = openWith({ growth, host: { memory: { keptLogBytes: 0 } } });
+  const ann = await joined(here, "A");
+
+  await fills(here, [1, 2, 3]);
+  await settle();
+  expect(await snapshotsIn(here)).toEqual([]);
+  growth.leastBytes = 2.5 * 1024 * 1024;
+  await here.another();
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await eventually("the end of the first room", () => ann.connection() === "closed");
+
+  const again = await comesBack(here, 0);
+
+  again.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(again, "A1 saved");
+  await eventually("a checked snapshot", () => isChecked(here));
+});

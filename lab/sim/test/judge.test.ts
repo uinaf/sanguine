@@ -2327,6 +2327,77 @@ test("an entry that comes in parts counts from its last part on", () => {
   expect(whats(half.now)).toEqual(["saved before its entry"]);
 });
 
+const forgets = { forgets: true, unreadable: new Set<string>() };
+const second = entryOf(2, "create", { author: Bo, clientId: "other" });
+
+const stopsAt = (digest: Uint8Array) => ({
+  forgets: false,
+  unreadable: new Set([Buffer.from(digest).toString("hex")]),
+});
+
+test.for([
+  ["an older entry, in a room that forgets", 0, forgets, false],
+  ["the newest batch, in a room that forgets", 2, forgets, true],
+  ["an older entry, in a room that keeps all", 0, undefined, true],
+  [
+    "what stands before an entry that stops the core",
+    0,
+    stopsAt(digestOf(changesOf("create", 1, 2), 2)),
+    false,
+  ],
+  ["that entry", 1, stopsAt(digestOf(changesOf("create", 1, 2), 2)), true],
+  ["with an entry of another canvas that stops the core", 0, stopsAt(new Uint8Array(32)), true],
+] as const)("a room reads only what it does not have: %s", ([, after, may, isTrouble]) => {
+  const now = court();
+
+  now.stores(entryOf(1, "create", { author: Bo, clientId: "other" }));
+  now.stores(second);
+  now.judge.asksToRead("server", "canvas", "history", after, may);
+  expect(whats(now).some((line) => line.endsWith("what it has (W1)"))).toBe(isTrouble);
+});
+
+test("a room that has said where the canvas stops reads nothing before it again", () => {
+  const now = court();
+  const digest = digestOf(changesOf("create", 1, 2), 2);
+
+  now.stores(entryOf(1, "create", { author: Bo, clientId: "other" }));
+  now.stores(second);
+  now.judge.canOnlyRead("server", 1, stopsAt(digest).unreadable);
+  now.judge.asksToRead("server", "canvas", "history", 0, stopsAt(digest));
+  expect(whats(now).some((line) => line.endsWith("what it has (W1)"))).toBe(true);
+});
+
+test.for([
+  ["while the room reads them", ["asks"], []],
+  ["without a read", [], ["saved before its entry"]],
+  ["after the read", ["asks", "gets"], ["saved before its entry"]],
+  ["while the room reads for somebody else", ["asks", "stores"], ["saved before its entry"]],
+] as const)("saved comes before older entries %s", ([, steps, trouble]) => {
+  const now = court();
+  const own = entryOf(1, "create");
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(own);
+
+  const does = {
+    asks: () => now.judge.asksToRead("server", "canvas", "history", 0, forgets),
+    gets: () => {
+      now.judge.hasReadOlder("server", 0);
+    },
+    stores: () => {
+      now.judge.sends("server", batchOf(1, "own", own)).hears({ tag: "stored", head: 1 });
+    },
+  };
+
+  for (const step of steps) {
+    does[step]();
+  }
+
+  now.answers(1, savedAt(1));
+  expect(whats(now)).toEqual(trouble);
+});
+
 test("saved may come before its entry only while the reader has something to confirm", () => {
   const { now, first } = largeEntry();
 
