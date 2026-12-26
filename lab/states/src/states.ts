@@ -56,7 +56,7 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
   },
 };
 
-type Canvas = "empty" | "with_cards" | "left_out" | "unreadable";
+type Canvas = "empty" | "with_cards" | "card_moves" | "left_out" | "unreadable";
 
 const canvas: Record<Canvas, Row> = {
   empty: {
@@ -67,6 +67,10 @@ const canvas: Record<Canvas, Row> = {
     proof: mark,
   },
   with_cards: { server: servers.cards, says: ["Saved"], hears: [], proof: mark },
+  card_moves: {
+    ...{ server: servers.moves, says: ["Saved"], hears: [] },
+    proof: { gap: "No test of a room looks at the order of the Tab key." },
+  },
   left_out: {
     server: servers.stranger,
     says: ["Saved", "Saved cards that do not fit plan.ts, so they are not shown: 1"],
