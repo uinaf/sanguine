@@ -24,7 +24,7 @@ test("a break that is there to be missed changes nothing on the page", () => {
   const missed = first && {
     ...first,
     name: "to-be-missed",
-    rules: ["O4"],
+    rules: ["J1"],
     expect: "survived" as const,
   };
 
