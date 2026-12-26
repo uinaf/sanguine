@@ -147,10 +147,13 @@ test("a canvas is kept in the formats of today, and its bytes are still the same
     return;
   }
 
-  expect(names, "a new format: run this test once with SANGUINE_KEEP=1").toContain(name);
+  expect(
+    names,
+    "a new format: run this test once with SANGUINE_KEEP=1. The files of released formats stay for ever. Only one that was never released may go, in the pull request that raises the format",
+  ).toContain(name);
 
   expect(
     text,
-    "The core stores other bytes than before. When an older core would misunderstand them, raise the format. Never change the kept file",
+    "The core stores other bytes than before. When an older core would misunderstand them, raise the format. Never write into a kept file",
   ).toBe(await readFile(new URL(name, folder), "utf8"));
 });
