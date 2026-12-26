@@ -19,7 +19,7 @@ export const seen: Readonly<Record<string, Seen>> = {
   },
   J11: {
     test: "packages/journal/test/postgres.test.ts > a database is checked again on each write, and a copy answers nothing",
-    open: [48],
+    open: [41],
   },
   O1: {
     test: "packages/room/test/opening.test.ts > a server that loses its claim while it opens a room steps down, and the next one opens",
@@ -99,7 +99,7 @@ export const seen: Readonly<Record<string, Seen>> = {
     open: [46],
   },
   P1: {
-    test: "packages/room/test/snapshots.test.ts > a canvas gets its first snapshot once its log has 1 MiB, and another core finds it right",
+    test: "packages/room/test/snapshots.test.ts > the next snapshot waits until the log since the last one is as large as that one",
   },
   P3: {
     test: "packages/core/test/snapshots.test.ts > a snapshot stays as it was at its first part, whatever is saved between two parts",
@@ -115,12 +115,15 @@ export const seen: Readonly<Record<string, Seen>> = {
     test: "packages/room/test/sending.test.ts > a piece is encoded once while somebody is behind, and forgotten after that",
   },
   W3: {
-    test: "packages/room/test/window.test.ts > 16 pages have the larger window at once, and the others open more slowly",
+    test: "packages/room/test/window.test.ts > readers that are behind at the same place share their bytes",
   },
   W5: {
     test: "packages/room/test/window.test.ts > a page that guesses a mark loses its connection",
   },
-  W7: { open: [48] },
+  W7: {
+    test: "packages/room/test/quiet.test.ts > a quiet room sends nothing about its canvas, and then everything in order",
+    open: [48],
+  },
   W8: {
     test: "packages/room/test/window.test.ts > the 513th person hears that the canvas is full, and one of the others can come back",
   },

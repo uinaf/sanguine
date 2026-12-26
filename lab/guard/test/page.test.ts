@@ -4,14 +4,25 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import { readFolder } from "../break.ts";
-import { findOdd, readSections, writePage } from "../page.ts";
+import { checkNames, findBare, readContract } from "../list.ts";
+import { anchor, findOdd, readSections, writePage } from "../page.ts";
 import { seen } from "../seen.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const read = (path: string): string => readFileSync(join(root, path), "utf8");
-const readings = await readFolder(join(import.meta.dirname, "../breaks"));
+const contract = await readContract(root);
+
+const readings = (await readFolder(join(import.meta.dirname, "../breaks"))).map((each) =>
+  checkNames(each, contract),
+);
+
 const breaks = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));
 const page = read("docs/promises.md");
+
+test("each break can be read, and each promise has one", () => {
+  expect(readings.filter(({ tag }) => tag === "unreadable")).toEqual([]);
+  expect(findBare(breaks)).toEqual([]);
+});
 
 test("docs/promises.md is what `pnpm guard --page` writes", () => {
   expect(page).toBe(writePage(breaks, read("docs/rules.md")));
@@ -67,7 +78,7 @@ test("each test that seen.ts names is there", () => {
 });
 
 test("each link leads to a file, and to a heading of the rules", () => {
-  const headings = readSections(read("docs/rules.md")).map(({ title }) => title);
+  const headings = readSections(read("docs/rules.md")).map(({ title }) => anchor(title));
   const targets = [...page.matchAll(/\]\((?!https:)([^)]+)\)/gu)].map(([, target = ""]) => target);
 
   expect(targets.length).toBeGreaterThan(headings.length);
@@ -75,4 +86,8 @@ test("each link leads to a file, and to a heading of the rules", () => {
   for (const target of new Set(targets.map((each) => each.split("#")[0] ?? ""))) {
     expect(() => read(join("docs", target)), target).not.toThrow();
   }
+
+  const anchors = targets.flatMap((each) => each.split("#").slice(1));
+
+  expect(anchors.filter((each) => !headings.includes(each))).toEqual([]);
 });

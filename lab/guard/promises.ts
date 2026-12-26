@@ -73,7 +73,7 @@ export const promises: Array<Promised> = [
   {
     id: "undo-waits-its-turn",
     promise:
-      "An undo sees all that its run changed until then, and never overtakes an earlier change of the same person",
+      "An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page",
   },
   {
     id: "one-click-counts",

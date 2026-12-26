@@ -141,7 +141,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)
   - Caught this mistake: [An undo also takes back what somebody else wrote after the run](../lab/guard/breaks/undo-takes-later-work-back.patch)
 
-### An undo sees all that its run changed until then, and never overtakes an earlier change of the same person
+### An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page
 
 - Checked by: [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts)
   - Caught this mistake: [An undo misses what its run changed just before it, in the same group](../lab/guard/breaks/an-undo-misses-the-last-change.patch)
@@ -381,7 +381,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | J8 | [a room that lost its claim does not say refused objectMissing, also not again](../packages/room/test/refusals.test.ts) (kept) |
 | J9 | [a client that came back while the room asked hears refused only after a new question](../packages/room/test/refusals.test.ts) |
 | J10 | [an owner with another fence reads and finds nothing, and the history counts first](../packages/journal/test/sqlite.test.ts) (kept) |
-| J11 | [a database is checked again on each write, and a copy answers nothing](../packages/journal/test/postgres.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| J11 | [a database is checked again on each write, and a copy answers nothing](../packages/journal/test/postgres.test.ts)<br>Partly built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | J12 | [a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept) |
 
 ### [2. Ownership](rules.md#2-ownership)
@@ -424,7 +424,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |
 | E9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E10 | Not built: [#39](https://github.com/uinaf/sanguine/issues/39) |
-| E11 | [after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts) (kept) |
+| E11 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>[after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts) (kept) |
 | E12 | [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
 | E13 | [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
 | E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
@@ -499,7 +499,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 | Rule | Its test |
 | --- | --- |
-| P1 | [a canvas gets its first snapshot once its log has 1 MiB, and another core finds it right](../packages/room/test/snapshots.test.ts) |
+| P1 | [the next snapshot waits until the log since the last one is as large as that one](../packages/room/test/snapshots.test.ts) |
 | P2 | [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept) |
 | P3 | [a snapshot stays as it was at its first part, whatever is saved between two parts](../packages/core/test/snapshots.test.ts) |
 | P4 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
@@ -516,10 +516,10 @@ Under each promise you find the test that checks it, and the mistakes that this 
 | --- | --- |
 | W1 | [a piece is encoded once while somebody is behind, and forgotten after that](../packages/room/test/sending.test.ts) |
 | W2 | [a reader that reads nothing gets one window and no more, and the others go on](../packages/room/test/window.test.ts) (kept) |
-| W3 | [16 pages have the larger window at once, and the others open more slowly](../packages/room/test/window.test.ts) |
+| W3 | [readers that are behind at the same place share their bytes](../packages/room/test/window.test.ts) |
 | W4 | [a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept) |
 | W5 | [a page that guesses a mark loses its connection](../packages/room/test/window.test.ts) |
 | W6 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
-| W7 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| W7 | [a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | W8 | [the 513th person hears that the canvas is full, and one of the others can come back](../packages/room/test/window.test.ts) |
 | W9 | [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept) |

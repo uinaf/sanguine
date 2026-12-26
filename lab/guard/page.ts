@@ -12,7 +12,7 @@ function plain(text: string): string {
   return text.replaceAll(/[\\`*_[\]<>|]/gu, String.raw`\$&`);
 }
 
-function anchor(title: string): string {
+export function anchor(title: string): string {
   return title
     .toLowerCase()
     .replaceAll(/[^\p{L}\p{N}\s_-]/gu, "")
