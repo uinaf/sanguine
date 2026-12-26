@@ -81,6 +81,15 @@ function keyOf(secret: string): Uint8Array {
   return key;
 }
 
+/** Call it at the start of a server. Otherwise a bad secret shows only when the first person comes. */
+export function checkSecrets(secrets: ReadonlyArray<string>): void {
+  if (secrets.length === 0) {
+    throw new Error("A server that reads passes needs at least one secret.");
+  }
+
+  secrets.forEach(keyOf);
+}
+
 const Failure = object({ code: pipe(string(), startsWith("ERR_J")) });
 
 const whyByCode: ReadonlyMap<string, NoToken> = new Map([

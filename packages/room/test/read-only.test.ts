@@ -1,9 +1,12 @@
 import { CoreTrapped } from "@sanguine.build/core";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
+import { secret, signByHand } from "../../access/test/by-hand.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
 import { settledIn } from "@sanguine.build/core";
+import type { Host } from "../src/rooms.ts";
 import {
   eventually,
   hears,
@@ -18,11 +21,17 @@ import { fills, isChecked, messagesIn, openWith } from "./with-snapshots.ts";
 
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
-async function broken(bad: number | "once", hasSnapshot = false, more: ReadonlyArray<number> = []) {
+async function broken(
+  bad: number | "once",
+  hasSnapshot = false,
+  more: ReadonlyArray<number> = [],
+  changed: Partial<Host> = {},
+) {
   let isPlanted = false;
 
   const here = openWith({
     host: {
+      ...changed,
       openCore: async () => {
         const core = await newCore();
 
@@ -218,4 +227,50 @@ test("when a core stops while it loads and the next one does not, the canvas has
   expect(messagesIn(here)).toEqual([
     'a core stopped while it loaded "canvas", and another one did not',
   ]);
+});
+
+test("whoever is new comes in to read, with a pass for the newest stored entry", async () => {
+  const here = await broken(4, false, [], {
+    passes: { secrets: [secret], watches: true, reach: "this_computer" },
+  });
+
+  const comes = async (position: number): Promise<Tab> => {
+    const tab = newTab(here, null);
+    const iat = Math.floor(here.clock.now() / 1000);
+
+    const pass = signByHand({
+      ...{ sub: "bo", name: "Bo", canvas: "canvas", history: "history", position },
+      ...{ scope: "view", iat, exp: iat + 600 },
+    });
+
+    tab.say({
+      case: "hello",
+      value: {
+        ...{ protocol: 5, clientId: "", historyId: "", position: 0, pass },
+        page: new Uint8Array(16),
+      },
+    });
+    await eventually("an answer to the hello", () => {
+      here.clock.pass(0);
+
+      return tab.heard.length > 0;
+    });
+
+    return tab;
+  };
+
+  const at = await here.rooms.reached("canvas");
+
+  expect(at).toEqual({ history: "history", position: 5 });
+
+  const bo = await comes(at.position);
+
+  await hears(bo, "entry 3 is A3");
+  expect(bo.heard).toContain("rights canView");
+  expect(bo.connection()).toBe("open");
+
+  const ahead = await comes(at.position + 1);
+
+  expect([ahead.reason(), ahead.connection()]).toEqual([ReconnectReason.passNeeded, "closed"]);
+  await expect(here.rooms.door("canvas")).rejects.toThrow("can only be read");
 });
