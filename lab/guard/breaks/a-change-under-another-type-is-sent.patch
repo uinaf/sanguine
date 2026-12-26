@@ -1,0 +1,18 @@
+Break: A page sends a change that names another type than its node has
+Promise: wrong-edits-change-nothing
+Rule: #31
+Test: packages/client/test/seen.test.ts > an agent sends nothing when one of its changes names another type
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -397,10 +397,6 @@
+ 
+     const wrongType = findWrongType(list);
+ 
+-    if (wrongType !== undefined) {
+-      return refuse(wrongType);
+-    }
+-
+     if (client.picture().you === undefined) {
+       return putAside(notLoaded, readWork(written.changes), list, written.changes);
+     }

@@ -70,6 +70,7 @@ type Untaken = {
   readonly id: string;
   readonly end: End;
   readonly work: UnsavedChanges;
+  readonly asked: ReadonlyArray<Change>;
   readonly changes: ReadonlyArray<SavedChange>;
   readonly bytes: number;
 };
@@ -217,7 +218,26 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     ...untaken.map(({ bytes }) => bytes),
   ];
 
-  function putAside(end: Refusal, work: UnsavedChanges, changes: ReadonlyArray<SavedChange>) {
+  function findWrongType(asked: ReadonlyArray<Change>): Refusal | undefined {
+    const { objects } = client.picture();
+
+    for (const change of asked) {
+      const type = change.kind === "create" ? undefined : objects.get(change.node)?.type;
+
+      if (type !== undefined && type !== change.type) {
+        return invalid(`This change is for a ${change.type} node, but the node is a ${type} node.`);
+      }
+    }
+
+    return undefined;
+  }
+
+  function putAside(
+    end: Refusal,
+    work: UnsavedChanges,
+    asked: ReadonlyArray<Change>,
+    changes: ReadonlyArray<SavedChange>,
+  ) {
     const bytes = new TextEncoder().encode(JSON.stringify(work.changes)).length;
 
     if (!hasRoomFor(held(), [bytes])) {
@@ -226,7 +246,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     const id = `here/${(lastId += 1)}`;
 
-    untaken = [...untaken, { id, end, work, changes, bytes }];
+    untaken = [...untaken, { id, end, work, asked, changes, bytes }];
     announce();
 
     return answer(id, end);
@@ -368,16 +388,21 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const list: ReadonlyArray<Change> = "kind" in changes ? [changes] : changes;
     const written = writeChanges(canvas, list, newId);
 
+    const refuse = (end: Refusal) =>
+      putAside(end, { kind: "changes", changes: list.map(readAsked) }, list, []);
+
     if (written.tag === "invalid") {
-      return putAside(
-        invalid(written.message),
-        { kind: "changes", changes: list.map(readAsked) },
-        [],
-      );
+      return refuse(invalid(written.message));
+    }
+
+    const wrongType = findWrongType(list);
+
+    if (wrongType !== undefined) {
+      return refuse(wrongType);
     }
 
     if (client.picture().you === undefined) {
-      return putAside(notLoaded, readWork(written.changes), written.changes);
+      return putAside(notLoaded, readWork(written.changes), list, written.changes);
     }
 
     const work: Asked =
@@ -445,6 +470,15 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     if (client.picture().you === undefined) {
       return answer(id, notLoaded);
+    }
+
+    const wrongType = own && findWrongType(own.asked);
+
+    if (wrongType !== undefined) {
+      untaken = untaken.map((each) => (each === own ? { ...each, end: wrongType } : each));
+      announce();
+
+      return answer(id, wrongType);
     }
 
     untaken = untaken.filter((each) => each !== own);

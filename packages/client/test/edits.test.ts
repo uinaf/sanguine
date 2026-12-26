@@ -25,7 +25,7 @@ import {
   notInLog,
   cannotTell,
 } from "./harness.ts";
-import { livePlan, Note, openPlan, Plan, stored, Task, task } from "./plan.ts";
+import { livePlan, Note, note, openPlan, Plan, stored, Task, task } from "./plan.ts";
 
 type Opened = Awaited<ReturnType<typeof livePlan>>;
 
@@ -301,6 +301,41 @@ test("a change before the canvas has loaded can be sent later", async () => {
   saves(server, 1);
   expect(await again).toMatchObject({ status: "saved", nodes: [{ text: "early" }] });
   expect(plan.canvas.unsaved()).toEqual([]);
+});
+
+const asTask = (node: string) =>
+  ({ kind: "update", type: "task", node, fields: { week: 9 } }) as const;
+
+test("a change that was put aside before the canvas has loaded goes nowhere when its type is wrong", async () => {
+  const plan = await openPlan();
+
+  await plan.canvas.edit(asTask("two"));
+
+  const [early] = plan.canvas.unsaved();
+  const server = await plan.line(0);
+
+  expect(early).toMatchObject({ code: "unavailable", canSendAgain: true });
+  server.tell(welcome(1));
+  server.tell(entries(0, stored(note("two"))));
+  await plan.canvas.loaded;
+
+  for (const _ of ["once", "twice"]) {
+    const again = plan.canvas.sendAgain(early?.id ?? "none");
+
+    await settle();
+    expect(sentTo(server)).toEqual([]);
+    expect(await again).toMatchObject({ code: "invalid" });
+    expect(plan.canvas.unsaved()).toMatchObject([{ code: "invalid", canSendAgain: false }]);
+  }
+});
+
+test("the server decides about a node that the page does not have", async () => {
+  const plan = await livePlan(task("one"));
+  const answered = plan.canvas.edit(asTask("two"));
+
+  await arrives(plan.server, 1);
+  plan.server.tell(refused(1, "objectMissing"));
+  expect(await answered).toMatchObject({ status: "refused", code: "missing" });
 });
 
 test("somebody else who signs in gets no list and no answer of the person before", async () => {
