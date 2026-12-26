@@ -200,7 +200,9 @@ test("the judge undoes a run as the example of SPEC.md says", () => {
     "title of card goes from B back to A by Ann",
     "week of card goes from 22 back to 20 by Ann",
   ]);
-  expect(sayCanvas(undone.canvas)).toBe("card card { title: A by Ann, week: 20 by Ann }");
+  expect(sayCanvas(undone.canvas)).toBe(
+    'card card in "" at 128 by Ann, on 0, 0 by Ann { title: A by Ann, week: 20 by Ann }',
+  );
 
   for (const [name, seen, answer] of [
     ["week", 8, "changed"],

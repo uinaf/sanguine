@@ -59,8 +59,6 @@ const rooms: Cases<ReturnType<Rooms["state"]> | "down"> = {
   "stepped down": { never: "it needs a second server that lives" },
 };
 
-const noGroups = { never: "a story keeps its cards on the canvas itself" };
-
 const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   ...{ noChanges: "often", objectDeleted: "often", objectExists: "often", objectMissing: "often" },
   ...{ fieldTwice: "often", trapped: "often", tooLarge: "often" },
@@ -87,8 +85,9 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
     notAllowed: { never: "the core checks no pass yet (#47)" },
     startNeedsNewPass: { never: "the core checks no pass yet (#47)" },
   },
-  ...{ parentDeleted: noGroups, parentMissing: noGroups, wouldLoop: noGroups },
-  ...{ tooDeep: noGroups, moved: noGroups, hasChildren: noGroups },
+  ...{ parentDeleted: "often", parentMissing: "often", wouldLoop: "often" },
+  ...{ moved: "often", hasChildren: "often" },
+  tooDeep: { never: "a story has few objects. The tests of the core fill 64 levels" },
   unknownKind: { never: "the page and the server have the same version" },
 };
 

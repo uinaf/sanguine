@@ -16,15 +16,13 @@ type Grab = {
   isToRenew: boolean;
 };
 
-type Open = "every object" | ReadonlySet<string>;
-
 export type Holds = {
   /** Asks for a hold, renews it or releases it. `connection` is any value that stands for it. */
   readonly ask: (connection: object, who: Holder, hold: Hold) => void;
   readonly leaves: (connection: object) => void;
   /**
-   * Call it right before the core decides this group. Gives what is held then. Until `closed`, nobody
-   * gets a new hold on what an agent or an undo of the group touches (H2).
+   * Call it right before the core decides this group. Gives what is held then. While a change of an agent
+   * or an undo is in the open group, nobody gets a new hold (H2). `tookOnly` and `closed` can end that.
    */
   readonly opened: (group: ReadonlyArray<Proposal>) => HeldNow;
   /** The core took only these of the group. The others keep nobody away any more. */
@@ -78,16 +76,6 @@ export function compareBytes(one: string, other: string): number {
 const sizeOf = (grabs: ReadonlyArray<Grab>): number =>
   grabs.reduce((sum, { objects }) => sum + objects.size, 0);
 
-const isUndo = ({ edit }: Proposal): boolean => edit.request?.kind.case === "undoRun";
-
-const changedByAgents = (group: ReadonlyArray<Proposal>): ReadonlyArray<Edit> =>
-  group.flatMap(({ sender, edit }) =>
-    sender.agent === undefined || edit.changes.length === 0 ? [] : [edit],
-  );
-
-const openedBy = (group: ReadonlyArray<Proposal>): Open =>
-  group.some(isUndo) ? "every object" : new Set(changedByAgents(group).flatMap(objectsOf));
-
 /** H2, H5. A person never waits for a hold, and an undo and what an agent changes do. */
 export const mayMeetHold = ({ sender, edit }: Proposal): boolean =>
   (sender.agent !== undefined && edit.changes.length > 0) || edit.request?.kind.case === "undoRun";
@@ -103,7 +91,7 @@ export function newHolds(
   const { steady: now, leftMs: claimMs, marginMs } = kept;
   const connections = new Map<object, Array<Grab>>();
   let released: Array<Grab> = [];
-  let open: Open = new Set();
+  let isOpen = false;
   let closedUntil = -Infinity;
   let isAsking = false;
 
@@ -128,12 +116,6 @@ export function newHolds(
 
   const granted = (): ReadonlyArray<Grab> =>
     [...connections.values(), released].flat().filter(({ until }) => until !== undefined);
-
-  const isBusy = ({ objects }: Grab): boolean => {
-    const busy = open;
-
-    return busy === "every object" || [...objects].some((id) => busy.has(id));
-  };
 
   function mayHold(): boolean {
     if (isAsking) {
@@ -179,7 +161,7 @@ export function newHolds(
   }
 
   function grant(): void {
-    if (connections.size === 0) {
+    if (isOpen || connections.size === 0) {
       return;
     }
 
@@ -206,7 +188,7 @@ export function newHolds(
       const isRoom = count + size <= mostHeldObjects;
       const isIts = (counts.get(grab.client) ?? 0) + size <= holdObjects;
 
-      if (isRoom && isIts && !isBusy(grab) && mayHold()) {
+      if (isRoom && isIts && mayHold()) {
         add(grab);
         begin(grab);
       }
@@ -273,9 +255,9 @@ export function newHolds(
       release(connection, () => true);
     },
     opened: (group) => {
-      open = openedBy(group);
+      isOpen = group.some(mayMeetHold);
 
-      if (changedByAgents(group).length === 0 && !group.some(isUndo)) {
+      if (!isOpen) {
         return nothingHeld;
       }
 
@@ -301,12 +283,12 @@ export function newHolds(
       };
     },
     tookOnly: (group) => {
-      open = openedBy(group);
+      isOpen = group.some(mayMeetHold);
     },
     areLeft: () => granted().some(isLive) || closedUntil > now(),
     goOn: grant,
     closed: () => {
-      open = new Set();
+      isOpen = false;
       grant();
     },
   };
