@@ -211,7 +211,9 @@ export function whenAwake(
 
   const isSecond = (kind === "timer") !== still.timersFirst;
 
-  stage.after(still.until - stage.now() + (isSecond ? 1 : 0), `${process.name} goes on`, act);
+  stage.after(still.until - stage.now() + (isSecond ? 1 : 0), `${process.name} goes on`, () => {
+    whenAwake(stage, process, kind, act);
+  });
 }
 
 export function answerLater<T>(

@@ -196,6 +196,19 @@ test("a server that stands still for longer than its claim loses the canvas", as
   ).toEqual([]);
 });
 
+test("a second pause makes the first one longer", async () => {
+  const story = taken(3000);
+
+  story.steps.push({ do: "still", at: 5000, server: 1, lasts: 6000 });
+
+  const { lines } = await runStory(story, { module, keepLines: true });
+  const says = lines.filter((line) => line.includes("server 1.1 says"));
+
+  expect(
+    says.map((line) => Number.parseInt(line, 10)).filter((at) => at > 3000 && at < 11_000),
+  ).toEqual([]);
+});
+
 test("a server that stands still for a moment keeps the canvas", async () => {
   const counts = new Map<string, number>();
 

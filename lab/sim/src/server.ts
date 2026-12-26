@@ -76,6 +76,7 @@ export function newServer(number: number, setting: Setting): Server {
   let planned: Kill | undefined;
   let trap: Trap | undefined;
   let life = 0;
+  let standstills = 0;
   let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
   const saving = new Map<string, Process>();
@@ -231,6 +232,8 @@ export function newServer(number: number, setting: Setting): Server {
         }
 
         const hear = () => {
+          saving.delete(batch.batchId);
+
           if (!me.isAlive) {
             return;
           }
@@ -244,8 +247,6 @@ export function newServer(number: number, setting: Setting): Server {
           }
 
           const isLate = attempt.isOld();
-
-          saving.delete(batch.batchId);
 
           stage.saw(`answer${isLate ? " late" : ""}: ${tagOf(heard)}`);
           attempt.hears(heard);
@@ -376,13 +377,16 @@ export function newServer(number: number, setting: Setting): Server {
     const address = `server ${number}`;
     const claimed = new Map<string, Claim>();
     const isElsewhere = new Set<string>();
-    const isUnanswered = new Set<string>();
+    /** The last question for each canvas, until the server heard its answer without a standstill. */
+    const unheard = new Map<string, { isLost: boolean; readonly standstills: number }>();
 
     const guarded: ClaimingJournal = {
       claim: (wanted, ...question) => {
         dieIf("at the claim");
 
-        let isLost = false;
+        const question = { isLost: false, standstills };
+
+        unheard.set(wanted, question);
 
         const answered = ask("claim", "claim fails", async () => {
           const answer = await journal.claim(wanted, ...question);
@@ -399,20 +403,22 @@ export function newServer(number: number, setting: Setting): Server {
             judgeOf(wanted).claims(me.name, answer);
           }
 
-          isLost = answer.tag === "claimed" && takeClaimTrouble("claim") !== undefined;
-
-          if (isLost) {
-            isUnanswered.add(wanted);
-          }
+          question.isLost = answer.tag === "claimed" && takeClaimTrouble("claim") !== undefined;
 
           return answer;
         });
 
         return new Promise((resolve, reject) => {
           answered.then((answer) => {
-            if (!isLost) {
-              resolve(answer);
+            if (question.isLost) {
+              return;
             }
+
+            if (unheard.get(wanted) === question && question.standstills === standstills) {
+              unheard.delete(wanted);
+            }
+
+            resolve(answer);
           }, reject);
         });
       },
@@ -542,12 +548,14 @@ export function newServer(number: number, setting: Setting): Server {
         );
       },
       report: ({ canvas, error }) => {
+        const question = unheard.get(canvas);
+
+        const isExplained =
+          question !== undefined && (question.isLost || question.standstills < standstills);
+
         if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
           stage.saw("canvas not opened, another server has it");
-        } else if (
-          (isUnanswered.has(canvas) || me.still !== undefined) &&
-          sayError(error).includes("nobody answers who has the canvas")
-        ) {
+        } else if (isExplained && sayError(error).includes("nobody answers who has the canvas")) {
           stage.saw("canvas not opened, no answer to the claim");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
@@ -601,6 +609,7 @@ export function newServer(number: number, setting: Setting): Server {
           until: Math.max(process.still?.until ?? 0, stage.now() + ms),
           timersFirst: stage.luck("timers first") < 0.5,
         };
+        standstills += 1;
         stage.saw("a server stood still");
       }
     },
