@@ -135,7 +135,7 @@ export const unsaved: Record<Code | Others, Row> = {
     refused({
       server: servers.forgets,
       words:
-        "Nobody knows if this was saved. Look at the canvas first. It may already be saved, and then sending it again saves it twice.",
+        "Nobody can tell any more if this was saved. Look at the canvas first. If you send it again, it may happen twice.",
       proof: onlyCore("a refusal that depended on an entry that was dropped and forgotten"),
     }),
     "Saving",
@@ -195,7 +195,7 @@ export const unsaved: Record<Code | Others, Row> = {
       ...withOlderRun,
       ...{ server: servers.restored, setup: { change: "move", changesOnce: "offline" } },
       words:
-        "This was never sent, because the canvas was restored from an older copy. Send it now, or drop it. It can undo newer work.",
+        "The canvas was set back to an older version. This is not in it. Send it again, or drop it. It can undo newer work.",
       proof: onlyClient,
     }),
     "Saving",
@@ -207,7 +207,7 @@ export const unsaved: Record<Code | Others, Row> = {
     ...{
       what: "the stop of an agent",
       words:
-        "This was never sent, because the canvas was restored from an older copy. The canvas was restored since then. Look at the runs that it has now.",
+        "The canvas was set back to an older version. This is not in it. Look at the runs that the canvas has now.",
       ...withOlderRun,
     },
     proof: onlyClient,
