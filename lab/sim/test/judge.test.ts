@@ -39,14 +39,14 @@ const claim = { history: "history", fence: 1, head: 0, earlier: [], wasFree: tru
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
-const card = (name: string, mark: string, writer = Ann): WrittenObject => ({
+const card = (name: string, mark: string, writer = Ann, maker = writer): WrittenObject => ({
   ...{
     id: name,
     type: "card",
     place: { parentId: "", order: Uint8Array.of(128) },
     point: { x: 0, y: 0 },
   },
-  ...{ placeWriter: writer, pointWriter: writer },
+  ...{ placeWriter: maker, pointWriter: maker },
   fields: ["mark", "place"].map((field) => ({ name: field, value: text(mark), writer })),
 });
 
@@ -113,8 +113,9 @@ function storedAs(
         const object = {
           ...{ id: kind.value.objectId, type: "card" },
           fields: fields.map((field) => ({ ...field, writer: placeOf(field.writer) })),
-          ...{ place: { parentId: "", order: Uint8Array.of(128) }, placeWriter: 1 },
-          ...{ point: { x: 0, y: 0 }, pointWriter: 1 },
+          ...{ place: { parentId: "", order: Uint8Array.of(128) }, point: { x: 0, y: 0 } },
+          placeWriter: placeOf(before?.placeWriter ?? writer),
+          pointWriter: placeOf(before?.pointWriter ?? writer),
         };
 
         return { kind: { case: "deleted", value: { object, ancestors: [] } } };
@@ -522,7 +523,7 @@ function goesBackToARefusal(now: Court): void {
   now.judge.goesBack(1, old);
   now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
-  now.stores(entryOf(1, "move", { before: card("card 1", "edit 2", Bo) }));
+  now.stores(entryOf(1, "move", { before: card("card 1", "edit 2", Bo, Ann) }));
   now.judge.opens(1);
   now.judge.finds(1, "own", old);
   now.draws({ connection: "hello" });
@@ -926,7 +927,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "went back": (now) => {
     savesOne(now);
     now.getsFromBo(2, "move", card("card 1", "edit 1"));
-    now.draws({ objects: mapOf([card("card 1", "edit 2", Bo)]) });
+    now.draws({ objects: mapOf([card("card 1", "edit 2", Bo, Ann)]) });
     now.draws({ objects: mapOf([card("card 1", "edit 1")]) });
 
     return ["went back"];
@@ -1017,7 +1018,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
     found: "refused but stored",
     play: (now) => {
       goesBackToARefusal(now);
-      now.draws({ connection: "live", objects: mapOf([card("card 1", "edit 1")]) });
+      now.draws({ connection: "live", objects: mapOf([card("card 1", "edit 1", Ann, Bo)]) });
     },
   },
   "an edit is refused before one that came earlier": {
@@ -1303,7 +1304,7 @@ test("a device that went back may call a stored edit refused until its page is l
   goesBackToARefusal(now);
   expect(whats(now)).toEqual([]);
   now.keeps([], []);
-  now.ends(1, saved(2), card("card 1", "edit 1"));
+  now.ends(1, saved(2), card("card 1", "edit 1", Ann, Bo));
   now.draws({ connection: "live" });
   expect(whats(now)).toEqual([]);
 });
@@ -1467,13 +1468,14 @@ test.each([
   ["who moved it", { pointWriter: Bo }],
   ["its point", { point: { x: 1, y: 0 } }],
   ["its order", { place: { parentId: "", order: Uint8Array.of(129) } }],
-])("a page may hear of a card when only %s changed", (_, change) => {
+  ["its group", { place: { parentId: "card 2", order: Uint8Array.of(128) } }],
+])("the judge finds a card of which only %s is wrong", (_, change) => {
   const now = court();
 
   savesOne(now);
   now.draws({ objects: mapOf([{ ...card("card 1", "edit 1"), ...change }]) });
 
-  expect(whats(now)).toEqual([]);
+  expect(whats(now)).toEqual(["shows a wrong canvas"]);
 });
 
 test("a drop that worked counts, also when sending the same edit again failed", () => {
