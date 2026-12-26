@@ -23,11 +23,14 @@ export type Place = InferOutput<typeof Place>;
 
 const Answer = pipe(string(), parseJson(), Place);
 
+/** No pass and no question can name another canvas. */
+export const canBePlace = (canvas: string): boolean => is(text(limits.placeBytes), canvas);
+
 export const pathOf = (canvas: string): string =>
   `sanguine/canvas/${encodeURIComponent(canvas)}/position`;
 
 function addressOf(url: string, canvas: string): URL {
-  if (!is(text(limits.placeBytes), canvas) || canvas === "." || canvas === "..") {
+  if (!canBePlace(canvas) || canvas === "." || canvas === "..") {
     throw new CannotSign(`No address can have the canvas ${JSON.stringify(canvas)}.`);
   }
 
