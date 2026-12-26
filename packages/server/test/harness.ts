@@ -8,7 +8,14 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 
 import { type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
-import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
+import {
+  decodeClientMessage,
+  decodeEntry,
+  encodeServerMessage,
+  LaterReason,
+  RunEnd,
+  type Sender,
+} from "@sanguine.build/proto/v1";
 import { keepWithTimer, openRooms } from "@sanguine.build/room";
 import { instance, number, object, parse } from "valibot";
 import { expect, onTestFinished } from "vite-plus/test";
@@ -305,9 +312,22 @@ export async function newAgentTabs() {
 
   parts.defer(rooms.stop);
 
+  const held: Array<() => void> = [];
+  let isFull = false;
+
   return {
     silence: () => {
       isSilent = true;
+    },
+    fill: () => {
+      isFull = true;
+    },
+    empty: () => {
+      isFull = false;
+
+      for (const deliver of held.splice(0)) {
+        deliver();
+      }
     },
     readLog: async () => {
       await parts.disposeAsync();
@@ -320,15 +340,44 @@ export async function newAgentTabs() {
         report: (error) => {
           throw error;
         },
-        join: ({ send, close }) =>
-          rooms.join(canvas, {
+        join: ({ send, close }) => {
+          const seat = rooms.join(canvas, {
             ...{ sender, close },
             send: (message) => {
               if (!isSilent) {
                 send(message);
               }
             },
-          }),
+          });
+
+          return {
+            ...seat,
+            receive: (message) => {
+              const said = decodeClientMessage(message);
+              const kind = said.ok ? said.value.kind : undefined;
+
+              if (!isFull || kind?.case !== "edit") {
+                seat.receive(message);
+
+                return;
+              }
+
+              const editNumber = kind.value.number;
+
+              const later = encodeServerMessage({
+                kind: { case: "later", value: { editNumber, reason: LaterReason.storageFull } },
+              });
+
+              held.push(() => {
+                seat.receive(message);
+              });
+
+              if (later.ok) {
+                send(later.bytes);
+              }
+            },
+          };
+        },
       }),
   };
 }

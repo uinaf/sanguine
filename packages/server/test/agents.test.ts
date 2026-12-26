@@ -437,6 +437,68 @@ test("an edit without an answer at the end is not called saved, and not left out
   );
 });
 
+async function openOnFullServer(noSpaceMs: number) {
+  const { openTab: openAgentTab, fill, empty, readLog: read } = await newAgentTabs();
+  const notes: Array<string> = [];
+  const heard: Array<string> = [];
+
+  const agent = defineAgent(Weeks, {
+    name: "Writer",
+    task: "Write until the end",
+    run: async (canvas, stopped) => {
+      await canvas.edit(Task.create({ title: "first", week: 1 }));
+      fill();
+      void canvas.edit(Task.create({ title: "second", week: 1 }));
+      await once(stopped, "abort");
+      await canvas.edit(Task.create({ title: "third", week: 1 })).catch((error: unknown) => {
+        heard.push(String(error));
+      });
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(() => notes.length, 1);
+
+  return { runs, agent, notes, heard, empty, read };
+}
+
+test("the run of an agent ends when the server has no space for too long, and says why", async () => {
+  const { runs, agent, notes, heard, read } = await openOnFullServer(200);
+
+  await sees(() => notes.length, 2);
+  expect(notes[1]).toBe(
+    [
+      "Writer stopped, because the server has no space left. 1 edit saved, 1 not:",
+      "The server has not answered. Look at the canvas: it may be saved or not.",
+      "The canvas does not say that this run has ended.",
+    ].join("\n"),
+  );
+  expect(heard).toEqual([
+    "Error: The server has no space left. Nothing is saved until there is. Do not send it again.",
+  ]);
+  expect(runs.isWorking(agent)).toBe(false);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toHaveLength(2);
+});
+
+test("an agent goes on when the server has space again in time", async () => {
+  const { runs, agent, notes, heard, empty } = await openOnFullServer(1500);
+
+  await sleep(500);
+  empty();
+  await sleep(2000);
+  expect([runs.isWorking(agent), notes.length, heard]).toEqual([true, 1, []]);
+  await runs[Symbol.asyncDispose]();
+  expect(notes[1]).toBe("Writer was stopped. 2 edits saved.");
+});
+
 test("an agent that does not listen is cut off after Ctrl+C", async () => {
   const folder = newFolder();
   const app = await startAgents(folder);

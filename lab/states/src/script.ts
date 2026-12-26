@@ -215,6 +215,7 @@ export const servers = {
   owes: savesLater(LaterReason.tooFast),
   quiet: savesLater(LaterReason.quiet),
   readOnly: savesLater(LaterReason.readOnly),
+  noSpace: savesLater(LaterReason.storageFull),
   /** Its connection ends, and the canvas comes back from an older copy. */
   restored: {
     door: (connection) => connection !== 2,

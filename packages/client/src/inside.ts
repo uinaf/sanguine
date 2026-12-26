@@ -34,7 +34,8 @@ export type SaveState = {
    * this person or their agents save more than everybody can follow. `server_quiet`: the server has the
    * edits and does not know if the canvas is still its own, so it saves them later or another server
    * does. `read_only`: a saved change cannot be read, so nobody can save until the operator has
-   * repaired the canvas. `device_full`: the browser takes
+   * repaired the canvas. `storage_full`: the server has no space left, and it saves the edits by itself
+   * when there is some. `device_full`: the browser takes
    * nothing more, so what it lacks waits on this page. The page tries again by itself. `no_pass`: the app
    * gives no pass now, and the page asks again by itself. `no_access`: the app says that this person may
    * not come in, and only a reload asks again. `view_only`: the server saves nothing of this person. Only
@@ -54,6 +55,7 @@ export type SaveState = {
     | "too_fast"
     | "server_quiet"
     | "read_only"
+    | "storage_full"
     | "device_full"
     | null;
   /**

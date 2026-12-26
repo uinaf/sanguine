@@ -200,6 +200,14 @@ const whys: Record<Why, Row> = {
     says: ["Saving. This canvas can only be read right now. Your changes wait"],
     proof: { gap: "No room gives this reason yet." },
   },
+  storage_full: {
+    server: servers.noSpace,
+    setup: { change: "move", changesOnce: null },
+    says: [
+      "Saving. The server has no space left. Your changes are kept on this device and are saved when there is space",
+    ],
+    proof: { gap: "No room gives this reason yet." },
+  },
   device_full: {
     server: servers.cards,
     setup: { device: "full", change: "move", changesOnce: null },

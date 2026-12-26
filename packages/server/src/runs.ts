@@ -4,11 +4,11 @@ import { inspect } from "node:util";
 import type { Tab } from "@sanguine.build/client";
 import type { Agent } from "@sanguine.build/client/agent";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
-import { openOn, startRun } from "@sanguine.build/client/inside";
+import { type LiveCanvas, openOn, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
-import { stopMs, taskBytes } from "./budget.ts";
+import { noSpaceMs, stopMs, taskBytes } from "./budget.ts";
 import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -20,6 +20,7 @@ type Parts = {
   readonly canvases: ReadonlyArray<AnyCanvas>;
   readonly openTab: (canvas: string, sender: Sender) => Tab;
   readonly note: (line: string) => void;
+  readonly noSpaceMs?: number;
 };
 
 export interface Runs extends AsyncDisposable {
@@ -29,6 +30,9 @@ export interface Runs extends AsyncDisposable {
   /** The number of the run while it works. Before its start is saved, there is none yet. */
   readonly runOf: (agent: AnyAgent) => number | null;
 }
+
+const noSpace =
+  "The server has no space left. Nothing is saved until there is. Do not send it again.";
 
 type Work = { run: number | null; readonly done: Promise<void> };
 
@@ -79,7 +83,8 @@ function counted<C extends AnyCanvas>(
     ...canvas,
     edit: (changes) => {
       if (stopped.aborted) {
-        const refused = Promise.reject(new Error("the agent was stopped"));
+        const why = stopped.reason === noSpace ? noSpace : "the agent was stopped";
+        const refused = Promise.reject(new Error(why));
 
         refused.catch(() => {});
 
@@ -126,9 +131,33 @@ function describe(name: string, how: string, { saved, others, open, run }: Tally
   ].join("\n");
 }
 
+function watchSpace(canvas: LiveCanvas<AnyCanvas>, ms: number, giveUp: () => void): () => void {
+  let waiting: AbortController | undefined;
+
+  const look = () => {
+    const isFull = canvas.saveState().why === "storage_full";
+
+    if (!isFull) {
+      waiting?.abort();
+      waiting = undefined;
+    } else if (waiting === undefined) {
+      waiting = new AbortController();
+      sleep(ms, undefined, { signal: waiting.signal }).then(giveUp, () => {});
+    }
+  };
+
+  const unsubscribe = canvas.subscribe(look);
+
+  return () => {
+    unsubscribe();
+    waiting?.abort();
+  };
+}
+
 /** Runs agents in this process, and each only when a person asks for it. */
 export function openRuns(parts: Parts): Runs {
   const { openTab, note } = parts;
+  const patienceMs = parts.noSpaceMs ?? noSpaceMs;
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
 
@@ -143,6 +172,7 @@ export function openRuns(parts: Parts): Runs {
     const tally: Tally = { saved: 0, others: new Map(), open: new Set(), run: "none" };
     const over = new AbortController();
     const cut = Promise.withResolvers<void>();
+    const full = new AbortController();
     let endedBy = "";
 
     const cutLater = () => {
@@ -151,6 +181,12 @@ export function openRuns(parts: Parts): Runs {
 
     const sender = { id: name, agent: { personId } };
     const canvas = await openOn(definition, definition.name, openTab(definition.name, sender));
+
+    const unwatch = watchSpace(canvas, patienceMs, () => {
+      endedBy ||= "stopped, because the server has no space left";
+      full.abort(noSpace);
+      cutLater();
+    });
 
     async function finish(): Promise<string> {
       await canvas.loaded;
@@ -197,7 +233,7 @@ export function openRuns(parts: Parts): Runs {
 
       note(`${name} started on "${definition.name}".`);
 
-      const either = AbortSignal.any([stopped.signal, run.stopped]);
+      const either = AbortSignal.any([stopped.signal, run.stopped, full.signal]);
 
       if (either.aborted) {
         await end("stopped");
@@ -206,6 +242,7 @@ export function openRuns(parts: Parts): Runs {
       }
 
       stopped.signal.addEventListener("abort", endNow, { once: true });
+      full.signal.addEventListener("abort", endNow, { once: true });
 
       let reason: "finished" | "failed" = "failed";
 
@@ -243,6 +280,7 @@ export function openRuns(parts: Parts): Runs {
       );
     } finally {
       over.abort();
+      unwatch();
       stopped.signal.removeEventListener("abort", cutLater);
       await canvas[Symbol.asyncDispose]();
     }

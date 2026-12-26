@@ -21,6 +21,12 @@ export const nameBytes = 512;
  */
 export const claimTimes = { lastsMs: 5000, goneMs: 2000 };
 
+/**
+ * A canvas that has not asked for space for so long does not wait for it any more. A room asks again after
+ * 5 s at most, and an answer can take 10 s.
+ */
+export const fullForMs = 20_000;
+
 /** Of one question to `extend`. */
 export const mostOwners = 1000;
 
