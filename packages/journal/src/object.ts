@@ -17,8 +17,11 @@ export type ObjectStorage = {
   };
   readonly transactionSync: <Done>(work: () => Done) => Done;
   readonly get: (key: string) => Promise<string | undefined>;
+  readonly put: (key: string, value: string) => Promise<void>;
   readonly sync: () => Promise<void>;
 };
+
+const key = "current";
 
 const Blob = instance(ArrayBuffer);
 const tooBig = /SQLITE_TOOBIG|too big/iu;
@@ -69,10 +72,11 @@ function databaseOf(storage: ObjectStorage): Database {
 }
 
 function gatesOf(storage: ObjectStorage) {
-  const isCurrent = () => storage.get("current");
-
   return {
-    isCurrent,
+    proveCurrent: async (): Promise<void> => {
+      await storage.put(key, crypto.randomUUID());
+      await storage.sync();
+    },
     write: async <Done>(work: Promise<Done>): Promise<Done> => {
       const done = await work;
 
@@ -92,7 +96,7 @@ function gatesOf(storage: ObjectStorage) {
       return done;
     },
     question: async <Done>(ask: () => Promise<Done>): Promise<Done> => {
-      await isCurrent();
+      await storage.get(key);
 
       const answer = await ask();
 
@@ -107,15 +111,16 @@ function gatesOf(storage: ObjectStorage) {
  * Creates its tables in the SQLite of this object when they are not there. They are for the journal
  * alone. Open it once in each object, and let nothing else call `transactionSync` around it.
  *
- * It answers only when the disk has what it says (J6), and asks the platform first whether this
- * instance is still the object (O6). `renew` answers `lost` when it is not (J8).
+ * It answers only when the disk has what it says (J6). `renew` writes a new value each time, because
+ * only a write proves that this instance is still the object (J8). SQLite can skip one that changes
+ * nothing. A question asks the platform with `get`, which may answer from memory.
  */
 export function openObjectJournal(
   storage: ObjectStorage,
   newHistory: () => string,
 ): ClaimingJournal & Snapshots {
   const journal = openJournal(databaseOf(storage), newHistory);
-  const { isCurrent, write, step, question } = gatesOf(storage);
+  const { proveCurrent, write, step, question } = gatesOf(storage);
 
   const gated: ClaimingJournal & Snapshots = {
     claim: (...asked) => write(journal.claim(...asked)),
@@ -123,7 +128,7 @@ export function openObjectJournal(
     giveBack: (owner) => write(journal.giveBack(owner)),
     renew: async (owner) => {
       try {
-        await isCurrent();
+        await proveCurrent();
       } catch {
         return "lost";
       }
