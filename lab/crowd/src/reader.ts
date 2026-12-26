@@ -241,6 +241,7 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
     },
     loaded: loaded.promise,
     edit: async (changes) => {
+      const began = performance.now();
       const { clientId } = me;
 
       const asked = {
@@ -257,7 +258,6 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
       const name = await digest(content.bytes);
       const { promise, resolve } = Promise.withResolvers<Answered>();
       const number = (counts.number += 1);
-      const began = performance.now();
       let sentMs: number | null = null;
 
       const sayIt = () => {

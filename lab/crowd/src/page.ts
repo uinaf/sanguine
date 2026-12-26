@@ -92,6 +92,10 @@ export async function openShippedPage(
 
         counts.answered = Math.max(counts.answered, editNumber);
 
+        if (mark !== undefined) {
+          answered.set(mark, performance.now());
+        }
+
         if (outcome.case !== "saved") {
           break;
         }
@@ -100,7 +104,6 @@ export async function openShippedPage(
         counts.lastSavedAt = Date.now();
 
         if (mark !== undefined) {
-          answered.set(mark, performance.now());
           page.when(outcome.value.position, (at) => back?.({ mark, at }));
         }
 

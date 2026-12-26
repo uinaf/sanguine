@@ -15,7 +15,7 @@ const [first = { name: personName(0) }, ...others] = Array.from(
 if (plan.fault === "drop" || plan.fault === "refuse") {
   const { plant } = await import("./fault.ts");
 
-  plant(plan.fault);
+  plant(plan.fault, plan.timed);
 }
 
 await startLocalServer({

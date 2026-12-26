@@ -40,6 +40,19 @@ export async function pace(
   await Promise.race([Promise.all(open), sleep(patienceMs, undefined, { ref: false })]);
 }
 
+/** Waits until every mark has an answer, or `forMs` has passed since it started. */
+export async function waitForAnswers(
+  marks: ReadonlyArray<number>,
+  isAnswered: (mark: number) => boolean,
+  forMs: number,
+): Promise<void> {
+  const stop = Date.now() + forMs;
+
+  while (Date.now() < stop && !marks.every(isAnswered)) {
+    await sleep(5);
+  }
+}
+
 export async function until(isTrue: () => boolean): Promise<void> {
   const from = performance.now();
 

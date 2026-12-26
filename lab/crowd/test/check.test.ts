@@ -386,7 +386,11 @@ test("the runs about the limit have 100 timed edits", () => {
 test.for<[string, Seen, boolean]>([
   ["99 of 100 edits are in time", hundred(1, slow), false],
   ["98 of 100 edits are in time", hundred(2, slow), true],
-  ["2 of 100 are refused at once", hundred(2, (each) => [{ ...each, ms: 3, end: "full" }]), true],
+  [
+    "2 of 100 are refused at once",
+    hundred(2, (each) => [{ ...each, ms: 3, answeredMs: 3, end: "full" }]),
+    true,
+  ],
   [
     "2 of 100 have no answer",
     hundred(2, (each) => [{ ...each, ms: null, answeredMs: null, end: "open" }]),

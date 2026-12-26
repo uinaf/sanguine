@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { planOf } from "../src/edits.ts";
 import { type Made, tiny } from "../src/load.ts";
 import { waitsOf } from "../src/waits.ts";
+import { waitForAnswers } from "../src/work.ts";
 
 const [first] = planOf(tiny).values();
 const { mark, at } = first ?? { mark: 0, at: 0 };
@@ -34,4 +35,24 @@ test("an edit that nobody made is in the list, and endless", () => {
 
   expect(all).toHaveLength(planOf(tiny).size);
   expect(all.every(({ made, whole }) => made === undefined && whole === Infinity)).toBe(true);
+});
+
+test("waiting for answers returns as soon as every mark has one", async () => {
+  const answered = new Set<number>();
+  const began = Date.now();
+
+  setTimeout(() => {
+    answered.add(1);
+  }, 20);
+  await waitForAnswers([1], (mark) => answered.has(mark), 500);
+
+  expect(answered.has(1)).toBe(true);
+  expect(Date.now() - began).toBeLessThan(300);
+});
+
+test("waiting for answers stops at its limit when one never comes", async () => {
+  const began = Date.now();
+  await waitForAnswers([1, 2], (mark) => mark === 1, 40);
+
+  expect(Date.now() - began).toBeGreaterThanOrEqual(35);
 });

@@ -43,6 +43,14 @@ test("a page that catches up only after the deadline is still late", async () =>
   expect(waited.tookMs).toBeGreaterThanOrEqual(30);
 });
 
+test("no look inside the deadline proves nothing, however complete the first look is", async () => {
+  const whole = memberAt(() => 3);
+  const waited = await settle([whole], { last: 3, since: Date.now() - 100, forMs: 30, backs: [] });
+
+  expect(waited.late).toEqual(["viewer 0: applied 3, received 3"]);
+  expect(waited.tookMs).toBeGreaterThanOrEqual(100);
+});
+
 test("a page that catches up before the deadline is accepted", async () => {
   let applied = 0;
   const soon = memberAt(() => applied);

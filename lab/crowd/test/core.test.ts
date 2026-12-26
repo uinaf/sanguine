@@ -125,3 +125,59 @@ test("a failed load does not move loaded", async () => {
   await Promise.resolve();
   expect(published).toEqual([0]);
 });
+
+test("a changes response that the client cannot reconcile does not publish", async () => {
+  const published: Array<number> = [];
+  const broken = coreOf([false]);
+
+  const core = watchCore(
+    {
+      version: "0",
+      step: (input) => {
+        const asked = decodeCoreInput(input);
+
+        if (asked.ok && asked.value.kind.case === "changes") {
+          const said = encodeCoreOutput({
+            kind: {
+              case: "changes",
+              value: {
+                number: 1,
+                whole: false,
+                objects: [
+                  {
+                    id: "a",
+                    type: "card",
+                    fields: [],
+                    place: { parentId: "", order: new Uint8Array([1]), unknown: undefined },
+                    placeWriter: 1,
+                    point: { x: 1, y: 1, unknown: undefined },
+                    pointWriter: 1,
+                  },
+                ],
+                removedIds: [],
+                more: false,
+                writers: [],
+              },
+            },
+          });
+
+          if (!said.ok) {
+            throw new Error("bad output");
+          }
+
+          return said.bytes;
+        }
+
+        return broken.step(input);
+      },
+    },
+    (loaded) => {
+      published.push(loaded);
+    },
+  );
+
+  core.step(call({ case: "load", value: { after: 0, entries: [new Uint8Array([1])] } }));
+  core.step(call({ case: "changes", value: { after: 0, page: 0 } }));
+  await Promise.resolve();
+  expect(published).toEqual([]);
+});

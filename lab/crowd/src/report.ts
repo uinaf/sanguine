@@ -282,6 +282,11 @@ export function describe(seen: Seen, about: About, { broken, unsure, slow }: Ver
 
   const work = { from: seen.from, seconds: plan.seconds };
   const authors = authorsOf(seen);
+  const allAnswers = answersOf(seen);
+  const timedAnswers = allAnswers.slice(0, timed.made.length);
+  const otherAnswers = allAnswers.slice(timed.made.length);
+  const answeredPeople = otherAnswers.filter(({ who }) => who === "person");
+  const answeredAgents = otherAnswers.filter(({ who }) => who === "agent");
 
   const missing = [
     "no slow link",
@@ -329,8 +334,8 @@ export function describe(seen: Seen, about: About, { broken, unsure, slow }: Ver
     line("  timed", ends(timed.made)),
     line("  others", ends(people)),
     line("Agents made", `${agents.length} of ${wanted.agents} edits: ${ends(agents)}`),
-    ...flowLines("People", [...timed.made, ...people], work, wanted.people),
-    ...flowLines("Agents", agents, work, wanted.agents),
+    ...flowLines("People", [...timedAnswers, ...answeredPeople], work, wanted.people),
+    ...flowLines("Agents", answeredAgents, work, wanted.agents),
     line(
       "Saved later",
       `${count(({ waits: times }) => times)} times, because somebody saved too much or the server was quiet`,

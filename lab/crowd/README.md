@@ -35,7 +35,7 @@ A run counts only when everybody did all of it:
 - A timed edit is in time when the server’s answer that saved it reached the page within 250 ms after its planned moment. This is the wire answer, not when the client’s promise resolved. So whatever holds it back counts, a busy crowd too. A refused edit, one without an answer and one that nobody made are not in time.
 - A timed edit that the client settled from its log entry, but whose answer never arrived, has no answer and makes the run prove nothing.
 
-The report says how many planned edits of everybody, of the people, of the agents and of the timed people were saved within 250 ms, and each of these four needs 99 of 100.
+The report says how many planned edits of everybody, of the people, of the agents and of the timed people were saved within 250 ms, and each of these four needs 99 of 100. In a tiny run (`--tiny`) the report still gives these numbers, but only completeness is judged: a late answer does not make a tiny run slow.
 
 ## Saved, and seen by others
 
@@ -60,13 +60,13 @@ In the report, “planned until sent” is the wire send for pages and simple re
 
 `--fault` plants a mistake that the crowd has to find, and the tests play all of them: `drop` and `refuse` in the server on Node, `silent`, `idle` and `small` in an agent, `away` in a viewer, `late` in the reader of the log and in the viewers with a core.
 
-Everybody needs the last edit within 30 seconds, and has to stay connected until the canvases are compared. Whoever loses the connection makes the run prove nothing, also when they catch up. The kill comes after that and does not count.
+Everybody needs the last edit within 30 seconds (10 seconds in a tiny run), and has to stay connected until the canvases are compared. Whoever loses the connection makes the run prove nothing, also when they catch up. The kill comes after that and does not count.
 
 ## How it ends
 
 | Code | It means                                                                                  |
 | ---- | ----------------------------------------------------------------------------------------- |
-| 0    | Nothing was lost, and 99 of 100 edits were saved within 250 ms                            |
+| 0    | Nothing was lost, and 99 of 100 edits were saved within 250 ms (a tiny run judges none of the times) |
 | 1    | Nothing was lost, but it was too slow                                                     |
 | 2    | It proves nothing: the crowd itself was too slow, or somebody did less than the list says |
 | 20   | An edit was lost, doubled or changed, or two pages show another canvas                    |

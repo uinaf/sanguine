@@ -12,8 +12,14 @@ import { WebSocket } from "ws";
 const which = 3;
 const Message = tuple([instance(ArrayBuffer), unknown()]);
 let moves = 0;
+let refusedOnce = false;
 
-function answered(socket: WebSocket, bytes: ArrayBuffer, outcome: AnswerOutcome): boolean {
+function answered(
+  socket: WebSocket,
+  bytes: ArrayBuffer,
+  outcome: AnswerOutcome,
+  timed: number,
+): boolean {
   const message = decodeClientMessage(new Uint8Array(bytes));
 
   if (!message.ok || message.value.kind.case !== "edit") {
@@ -28,7 +34,19 @@ function answered(socket: WebSocket, bytes: ArrayBuffer, outcome: AnswerOutcome)
 
   moves += 1;
 
-  if (moves !== which) {
+  if (outcome.case === "refused") {
+    if (refusedOnce) {
+      return false;
+    }
+
+    const mark = changes[0].kind.value.point?.x ?? 0;
+
+    if (mark % 1000 >= timed) {
+      return false;
+    }
+
+    refusedOnce = true;
+  } else if (moves !== which) {
     return false;
   }
 
@@ -43,8 +61,10 @@ function answered(socket: WebSocket, bytes: ArrayBuffer, outcome: AnswerOutcome)
   return answer.ok;
 }
 
-/** The server answers one edit wrongly, and drops it. */
-export function plant(fault: "drop" | "refuse"): void {
+/**
+ * The server answers one edit wrongly, and drops it. `refuse` refuses the first edit of a timed person.
+ */
+export function plant(fault: "drop" | "refuse", timed = 0): void {
   const outcome: AnswerOutcome =
     fault === "drop"
       ? { case: "saved", value: { position: 1 } }
@@ -52,7 +72,7 @@ export function plant(fault: "drop" | "refuse"): void {
 
   WebSocket.prototype.emit = function emitOrDrop(event: string | symbol, ...given: Array<unknown>) {
     return (
-      (event === "message" && is(Message, given) && answered(this, given[0], outcome)) ||
+      (event === "message" && is(Message, given) && answered(this, given[0], outcome, timed)) ||
       EventEmitter.prototype.emit.call(this, event, ...given)
     );
   };

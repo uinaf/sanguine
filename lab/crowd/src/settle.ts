@@ -91,8 +91,8 @@ export async function settle(
 ): Promise<Settled> {
   const elapsed = () => Math.max(0, Date.now() - since);
   const late = () => members.filter((member) => !hasAll(member, last));
-  let missed = late();
-  let accepted = missed.length === 0;
+  let missed = elapsed() > forMs ? [...members] : late();
+  const accepted = missed.length === 0;
 
   while (!accepted) {
     const left = forMs - elapsed();
@@ -107,7 +107,6 @@ export async function settle(
     const nowMissed = late();
 
     if (nowMissed.length === 0 && at <= forMs) {
-      accepted = true;
       missed = [];
       break;
     }

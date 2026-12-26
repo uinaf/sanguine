@@ -1,4 +1,4 @@
-import type { Core } from "@sanguine.build/core";
+import { type Core, withWriters } from "@sanguine.build/core";
 
 import { decodeCoreInput, decodeCoreOutput } from "../../../packages/core/gen/core.ts";
 
@@ -31,10 +31,19 @@ export function watchCore(core: Core, onPublished: (loaded: number) => void): Co
 
           if (said.ok && said.value.kind.case === "changes" && !said.value.kind.value.more) {
             const reached = loaded;
+            let isPublished = true;
 
-            queueMicrotask(() => {
-              onPublished(reached);
-            });
+            try {
+              withWriters(said.value.kind.value);
+            } catch {
+              isPublished = false;
+            }
+
+            if (isPublished) {
+              queueMicrotask(() => {
+                onPublished(reached);
+              });
+            }
           }
         }
       }

@@ -5,14 +5,14 @@ import { parse, string } from "valibot";
 
 import { Card, inOrder, partsOfAPixel, placeAtFirst, Sign, workIsOver } from "./board.ts";
 import { share } from "./check.ts";
-import { editsOf, planOf, type Planned } from "./edits.ts";
+import { editsOf, graceMs, planOf, type Planned } from "./edits.ts";
 import { differsAt, matchesPlan, readLog } from "./log.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
 import { openReader, type Reader } from "./reader.ts";
 import { type Member, pageMember, readerMember, settle, watch } from "./settle.ts";
 import { type Back, Head, Setting, Start, type TimedMade } from "./told.ts";
-import { inGroups, lateFault, pace, settleFor, until } from "./work.ts";
+import { inGroups, lateFault, pace, settleFor, until, waitForAnswers } from "./work.ts";
 
 type CardId = NodeId<"card">;
 
@@ -217,6 +217,16 @@ serve({
           made.set(mark, { ...mine, end, ms: performance.now() - began });
         }),
       ),
+    );
+
+    await waitForAnswers(
+      [...made.keys()],
+      (mark) => {
+        const start = starts.get(mark);
+
+        return start === undefined ? true : pageOf(start.at).wire.answered.has(mark);
+      },
+      graceMs,
     );
 
     const withWire = [...made.values()].map((each) => {
