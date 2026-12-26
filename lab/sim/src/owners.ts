@@ -533,13 +533,34 @@ export function watchOwners(
     };
   }
 
-  function refuse(mail: Mail, edit: Edit, value: number): void {
+  function refuse(
+    mail: Mail,
+    edit: Edit,
+    value: number,
+    under: { readonly client: string; readonly number: number },
+  ): void {
     const { tab, line, server } = mail;
 
     const [reason = String(value)] =
       Object.entries(RefusalReason).find(([, known]) => known === value) ?? [];
 
     saw(`refused ${reason}`);
+
+    if (edit.client !== under.client || edit.number !== under.number) {
+      saw("refused under a number that the page has left");
+      edit.older.refusals.add(value);
+
+      const lie =
+        reason === "numberReused" || placeOf(edit) === undefined
+          ? lieIn(tab, server, { ...edit, ...under }, reason)
+          : undefined;
+
+      if (lie !== undefined) {
+        failRefusal("refused a good edit", tab, edit, reason, lie);
+      }
+
+      return;
+    }
 
     edit.refusals.add(value);
     edit.refusedAt.push(decisionOf(server, edit));
@@ -789,7 +810,7 @@ export function watchOwners(
             );
           }
         } else if (outcome.case === "refused" && edit?.digest === digest && edit !== undefined) {
-          refuse(mail, edit, outcome.value.reason);
+          refuse(mail, edit, outcome.value.reason, { client: clientId, number: editNumber });
         } else if (outcome.case === "forgotten" && edit?.digest === digest && edit !== undefined) {
           const floor = floorOf(clientId, knows);
 

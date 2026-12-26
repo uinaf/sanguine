@@ -1240,7 +1240,7 @@ test("after a write that failed, the next one goes out, also when nothing change
   server.tell(refused(1, "unavailable"));
   await settle();
   device.isFull = true;
-  await expect(client.seen("A/1")).rejects.toThrow("did not take the change");
+  await expect(client.seen(keyFor("A/1"))).rejects.toThrow("did not take the change");
   expect(await hears(1), "after a change that did not fit and went back").toBe(1);
   expect(await hears(2), "after a write without a change").toBe(1);
   device.isFull = false;

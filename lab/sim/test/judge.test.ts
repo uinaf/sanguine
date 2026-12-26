@@ -1744,6 +1744,27 @@ test.each([
   expect(whats(now)).toEqual(each.seen);
 });
 
+test.each([
+  { name: "one that the page has left", number: 1, seen: [] },
+  { name: "the one of now", number: 2, seen: ["refused but stored"] },
+])("a refusal of an edit that is stored counts by its number: $name", ({ number, seen }) => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+
+  const edits = now.recordOf({}).edits.map(({ edit }) => ({
+    ...{ edit: { ...edit, number: 2 }, state: "sent" as const },
+  }));
+
+  now.keeps(edits);
+  now.leaves(2);
+  now.stores(entryOf(1, "create", { number: 2 }));
+  now.answers(number, refusedFor(RefusalReason.tooLarge));
+
+  expect(whats(now).filter((what) => what.startsWith("refused"))).toEqual(seen);
+});
+
 const secondCopies: Record<string, { does: (now: Court) => void; seen: Array<string> }> = {
   "no new question": {
     does: (now) => {

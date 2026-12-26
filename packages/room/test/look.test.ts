@@ -383,7 +383,7 @@ test("a second open page with the same client id gets a new one, and the first p
   second.say({
     case: "hello",
     value: {
-      ...{ protocol: 5, clientId: "B", historyId: "", position: 0, pass: "" },
+      ...{ protocol: 6, clientId: "B", historyId: "", position: 0, pass: "" },
       page: new Uint8Array(16).fill(2),
     },
   });
