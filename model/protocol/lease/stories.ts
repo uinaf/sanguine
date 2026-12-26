@@ -389,10 +389,29 @@ export const leaseStories: SavedStories = {
   },
   "a planned stop while Ann holds the card": {
     promise: "an agent overwrites a held card",
-    story: ["?"],
+    story: [
+      "Ann grabs the card",
+      "Ann asks for a hold",
+      "A answers Ann's question",
+      "A stops and gives the canvas back",
+      "A claims",
+      "A sends an agent's edit",
+      "Ann hears that the hold is granted",
+      "the journal gets the open edit",
+    ],
   },
   "a planned stop while the server still waits": {
     promise: "an agent overwrites a held card",
-    story: ["?"],
+    story: [
+      "B claims",
+      "B stops and gives the canvas back",
+      "B claims",
+      "B sends an agent's edit",
+      "Ann grabs the card",
+      "Ann asks for a hold",
+      "A answers Ann's question",
+      "Ann hears that the hold is granted",
+      "the journal gets the open edit",
+    ],
   },
 };

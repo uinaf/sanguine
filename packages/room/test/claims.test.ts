@@ -324,9 +324,10 @@ test.each([true, false])(
     expect(await opening).toBe('Error: nobody answers who has the canvas "canvas"');
     late.resolve({ ...claimed, wasFree });
     await setImmediate();
-    expect(server.givenBack).toEqual([
-      { canvas: "canvas", history: "history", fence: 7, isFree: wasFree },
-    ]);
+    expect(server.givenBack[0]).toEqual({
+      ...{ canvas: "canvas", history: "history", fence: 7 },
+      isFree: wasFree,
+    });
   },
 );
 

@@ -598,8 +598,11 @@ test("a server that stops before it has waited does not make the canvas free", a
 
   ann.edit(edit("A1/x", "ann", [create("card")]));
   await hears(ann, "A1 saved");
-  ann.edit(asks("A2/x", "ann", startRun("Tidy up")));
-  await hears(ann, "A2 saved");
+
+  const starter = await joined(here, "B", { author: "bot for ann" });
+
+  starter.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(starter, "B1 saved");
   await passes(here, claims.lastsMs - 1000);
 
   const { bot } = await stopped(here);
