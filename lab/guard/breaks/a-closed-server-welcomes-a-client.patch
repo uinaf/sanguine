@@ -5,8 +5,8 @@ Test: packages/room/test/room.test.ts > a room that hears its log after the stop
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -45,9 +45,6 @@ export function openRooms(host: Host): Rooms {
-       open.set(canvas, room);
+@@ -222,9 +222,6 @@
+       out.opened(canvas, room.endedAt);
        void room.ended.then(forget);
  
 -      if (closed.signal.aborted) {

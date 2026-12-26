@@ -1,0 +1,24 @@
+Break: A server without space does not tell the page why its changes wait
+Promise: a-page-says-why-it-waits
+Rule: #449
+Test: packages/room/test/quiet.test.ts > a room without space says so at once and every 5 seconds, only to who waits, and saves once there is space
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 2695efe5d..8584f3d4d 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1217,13 +1217,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
+       clock,
+       stopped.signal,
+       (next) => {
+         state = stopped.signal.aborted ? state : next;
+       },
+       mayShow,
+-      hearSpace,
++      () => {},
+     );
+ 
+     if (stopped.signal.aborted || outcome.tag === "stepped down") {
+       void stepDown();
+ 
+       return nothing;
