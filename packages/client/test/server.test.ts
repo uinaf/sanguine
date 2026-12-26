@@ -345,6 +345,31 @@ const byOthers = (count: number): Array<Uint8Array> =>
     bytesOf(entry(`S${at + 2}/s`, "bob", [created(`other ${at}`, { x: at })])),
   );
 
+test.each([
+  { who: "the next person who signs in", person: "bob", line: 2 },
+  { who: "a page that the server knows no more", person: "ann", line: 1 },
+])("$who does not wait for the trap of the client before", async ({ person, line }) => {
+  const tab = await liveTab();
+
+  await tab.client.add(work([set("card", "x", 64)]));
+  tab.server.tell(refused(1, "trapped"));
+  await sees(() => tab.client.picture().isPaused, true);
+
+  const other = await reconnected(tab);
+
+  other.tell(welcome(1, "B", "history", person));
+
+  const own = await tab.line(line);
+
+  if (own !== other) {
+    own.tell(welcome(1, "B", "history", person));
+  }
+
+  await sees(() => tab.client.picture().isPaused, false);
+  await tab.client.add(work([set("card", "x", 65)]));
+  await sees(() => wordsOf(own).filter((word) => word.startsWith("edit")).length, 1);
+});
+
 test("a pong that comes late, behind a long download, does not end the connection", async () => {
   const { client, clock, lines, server } = await liveTab();
 

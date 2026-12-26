@@ -898,19 +898,20 @@ test("a ping before the welcome closes its connection", async () => {
 test("a room that opens after the server closed welcomes nobody", async () => {
   const here = world();
   const opened = Promise.withResolvers<void>();
-  let claims = 0;
+  let reads = 0;
 
-  here.beforeClaim(() => {
-    claims += 1;
+  here.reads(async (from, after, really) => {
+    reads += 1;
+    await opened.promise;
 
-    return opened.promise;
+    return really(from, after);
   });
 
   const early = newTab(here);
   const hello = { protocol: 5, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) };
 
   early.say({ case: "hello", value: hello });
-  await becomes(() => claims, 1);
+  await becomes(() => reads, 1);
   void here.rooms.stop();
   opened.resolve();
   await reacts(early);
@@ -923,7 +924,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   late.say({ case: "hello", value: hello });
   await reacts(late);
   expect(late.connection()).toBe("closed");
-  expect(claims).toBe(1);
+  expect(reads).toBe(1);
 });
 
 test("a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server", async () => {
