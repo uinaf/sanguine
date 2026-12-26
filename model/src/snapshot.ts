@@ -683,7 +683,7 @@ const isRightKnown = ({ objectId, what, run }: Of<"earlier">, last: number): boo
 const isRightRecord = (
   { undoSize, undoItems }: Of<"run">,
   run: Run,
-  { objects, deleted }: Copy["document"],
+  { deleted }: Copy["document"],
 ): boolean => {
   const size = sizeOfRun(run);
 
@@ -696,7 +696,6 @@ const isRightRecord = (
     const isHalf = order === onlyWritten || point === onlyWritten;
 
     return (
-      (objects.has(id) || deleted.has(id)) &&
       (!gone || deleted.has(id)) &&
       !(home && (order || point)) &&
       !isBothWritten &&
@@ -704,6 +703,11 @@ const isRightRecord = (
     );
   });
 };
+
+const idsIn = (items: ReadonlyArray<Item>): ReadonlySet<string> =>
+  new Set(
+    items.flatMap((item) => (item.tag === "object" || item.tag === "deleted" ? [item.id] : [])),
+  );
 
 const areRight = (
   known: ReadonlyArray<Item>,
@@ -713,6 +717,11 @@ const areRight = (
   const isPlace = (position: number): boolean => position >= 1 && position <= last;
   const all = items.some(({ tag }) => tag === "deleted") ? [...known, ...items] : [];
   const ids = new Set(all.flatMap((item) => (item.tag === "object" ? [item.id] : [])));
+
+  const there = items.some(({ tag }) => tag === "earlier")
+    ? idsIn([...known, ...items])
+    : new Set();
+
   let head = headOf(known);
   let before = known.at(-1);
 
@@ -736,7 +745,7 @@ const areRight = (
       case "run":
         return isRightRun(item, last);
       case "earlier":
-        return isKept(head) && isRightKnown(item, last);
+        return isKept(head) && there.has(item.objectId) && isRightKnown(item, last);
       case "stop":
       case "access":
         return isPlace(item.position);

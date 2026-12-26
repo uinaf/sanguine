@@ -921,6 +921,7 @@ The output is empty after each part.
 - Each saved number has its place at the floor or above it. Each client has a time. The core does not compare it with anything.
 - The author of a run is an agent, and its run is from 1 to the position of the snapshot. A closed run has the position at which it closed, which is above the number of the run, and an open one has 0. At most 1,000 are closed. When two closed at the same position, both are ended and work for the same person, and the end of access of this person is that position or a later one. An undone run, and one that has given up its earlier values, has none and the size 0. An open run has not given them up.
 
+- **Each earlier value names an object of the snapshot or a deleted id,** whatever its kind is. The part in which the value stands is a `bad_part` otherwise, also when it is not the last one: all objects and all deleted ids come before the first run.
 - **The earlier values of a run can be read as section 2 has them.** An object with a home has no earlier key and no earlier point. A deleted object and its ancestors come together, and only for an id that is among the deleted ones. An own writer stands only in a home, on one side of it, or in a deleted object. The fields of a deleted object are in byte order of the name, and it is not above the object limit.
 - **The size of each run is the one that follows from its earlier values,** and it is within the limits of an undo.
 
