@@ -22,19 +22,29 @@ Most of the others only speak the messages and have no core, so one computer can
 
 ## What it checks
 
-Every edit moves its cards to a place that no other edit uses. At the end, the crowd kills the server, starts it again and reads the whole log.
+The list of edits gives each edit a place that no other edit uses, and its cards go there. At the end, the crowd kills the server, starts it again and reads the whole log.
 
 - Each edit that a page heard as saved is in the log once, with all its cards. A refused one is not.
 - The log is the same that the witness got before the kill.
 - Every page with a core shows what the log gives, also one that comes in at the end.
 
+A run counts only when everybody did all of it:
+
+- Each person and each agent saved something in the last minute, or in the second half of a shorter run.
+- Everybody made each edit of the list, with as many cards as the list says, and all were saved. Only what began while everybody had to work counts.
+- A timed edit is in time when it was saved within 250 ms. A fast refusal is not.
+
+An agent inside the server prints when an edit begins and when it has an answer. So an edit that never gets one is found too.
+
+`--fault` plants a mistake that the crowd has to find, and the tests play all of them: `drop` and `refuse` in the server on Node, `silent`, `idle` and `small` in an agent.
+
 ## How it ends
 
-| Code | It means                                                                              |
-| ---- | ------------------------------------------------------------------------------------- |
-| 0    | Nothing was lost, and 99 of 100 timed edits were saved within 250 ms                  |
-| 1    | Nothing was lost, but it was too slow                                                 |
-| 2    | It could not measure: the crowd itself was too slow, or nobody could save. No verdict |
-| 20   | An edit was lost, doubled or changed, or two pages show another canvas                |
+| Code | It means                                                                                  |
+| ---- | ----------------------------------------------------------------------------------------- |
+| 0    | Nothing was lost, and 99 of 100 timed edits were saved within 250 ms                      |
+| 1    | Nothing was lost, but it was too slow                                                     |
+| 2    | It proves nothing: the crowd itself was too slow, or somebody did less than the list says |
+| 20   | An edit was lost, doubled or changed, or two pages show another canvas                    |
 
 The report names what the run did not have, for example a slow link. Say it with every number that you quote.
