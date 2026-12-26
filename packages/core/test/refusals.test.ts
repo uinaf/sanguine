@@ -61,7 +61,15 @@ test.for<[string, ReadonlyArray<Change>, string]>([
   ],
   [
     "an unknown field deep inside",
-    [{ seenUpTo: 0, kind: { case: "delete", value: { objectId: "card", unknown: strange } } }],
+    [
+      {
+        seenUpTo: 0,
+        kind: {
+          case: "delete",
+          value: { objectId: "card", from: { parentId: "" }, unknown: strange },
+        },
+      },
+    ],
     "unknownKind",
   ],
   ["an unknown part before a wrong change", [remove("none"), unknownChange], "unknownKind"],
@@ -87,6 +95,7 @@ test.for<[string, ReadonlyArray<Change>, string]>([
           value: {
             objectId: "new",
             type: "card",
+            ...{ place: { parentId: "", order: Uint8Array.of(0x80) }, point: { x: 0, y: 0 } },
             fields: [1, 2].map((whole) => ({
               name: "x",
               value: { kind: { case: "whole", value: whole } },

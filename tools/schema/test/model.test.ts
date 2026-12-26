@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import { blood } from "../src/blood.ts";
 import { readSchema } from "../src/model.ts";
+import { typescript } from "../src/typescript.ts";
 
 const file = (body: string): string => `syntax = "proto3";\npackage sanguine.v9;\n${body}`;
 const root = "option (sanguine.limits.message) = {root: true, max_bytes: 10, max_depth: 1};";
@@ -69,6 +70,16 @@ const refused: ReadonlyArray<readonly [string, string, RegExp]> = [
     `message A { ${root} string a = 1 ${limit('max_bytes: 1, encodes: "A"')}; }`,
     /encodes does not fit/u,
   ],
+  [
+    "a smallest signed number",
+    `message A { ${root} sint64 a = 1 ${limit("min: 1")}; }`,
+    /min does not fit/u,
+  ],
+  [
+    "a signed number that is always 0",
+    `message A { ${root} sint64 a = 1 ${limit("max: 0")}; }`,
+    /A\.a: max of a signed number is 0/u,
+  ],
   ["an enum without zero", `message A { ${root} } enum E { E_ONE = 1; }`, /E/u],
 ];
 
@@ -86,4 +97,12 @@ test("Blood gets the limit of a list as a constant only where the core counts", 
   const constants = blood(readSchema(file(`message A { ${root} ${lists} }`)), "a.proto", "v9");
 
   assert.deepEqual(constants.match(/^pub const .*$/gmu), ["pub const MAX_A_OLD_IDS: u64 = 7"]);
+});
+
+test("the limit on levels is a constant for the core and for others", () => {
+  const levels = root.replace("max_depth: 1", "max_depth: 1, max_levels: 9");
+  const schema = readSchema(file(`message A { ${levels} }`));
+
+  assert.match(blood(schema, "a.proto", "v9"), /^pub const MAX_A_LEVELS: u64 = 9$/mu);
+  assert.match(typescript(schema, "a.proto", "v9").open, /^ {2}maxLevels,$/mu);
 });

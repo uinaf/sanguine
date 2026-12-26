@@ -1,7 +1,7 @@
 import { boolean, custom, is, number, object, parse, string } from "valibot";
 
 import { strangeField, unknownValue } from "./damage.ts";
-import { encodeSnapshotPart, maxCount, RunStage } from "./messages.ts";
+import { encodeSnapshotPart, maxCount, maxLevels, RunStage } from "./messages.ts";
 import type { Author, SnapshotPart, Value } from "./messages.ts";
 import { readPart, repack } from "./snapshot.ts";
 import type { Item } from "./snapshot.ts";
@@ -299,6 +299,8 @@ const nothingBefore = ({ author }: Of<"run">): Item => ({
 
 const above = 2 ** 40;
 
+const lastId = (at: number): string => `\u{10ffff}${String(at).padStart(2, "0")}`;
+
 const misfits = {
   one_missing: (parts) => (parts.length > 2 ? parts.toSpliced(1, 1) : null),
   first_missing: (parts) => (parts.length > 1 ? parts.slice(1) : null),
@@ -350,7 +352,7 @@ const misfits = {
     last,
   ]),
   run_again_with_nothing: runAgain(
-    ({ stage, hasObjects }) => stage !== RunStage.undone && !hasObjects,
+    ({ stage, beyondFields }) => stage !== RunStage.undone && !beyondFields,
     () => [],
   ),
   run_cut_before_its_first_and_nothing: inPieces((items) => {
@@ -374,11 +376,11 @@ const misfits = {
     (run) => [nothingBefore(run)],
   ),
   marked_run_again: runAgain(
-    ({ hasObjects }) => hasObjects,
+    ({ beyondFields }) => beyondFields,
     () => [],
   ),
   marked_run_goes_on: runAgain(
-    ({ hasObjects }) => hasObjects,
+    ({ beyondFields }) => beyondFields,
     (run) => [nothingBefore(run)],
   ),
   run_comes_back: comesBack("run"),
@@ -403,27 +405,16 @@ const misfits = {
     ),
   writer_twice: (parts) =>
     firstOf(parts, (part) => {
-      const uses = part.objects.flatMap(({ fields }) => fields);
+      const last = part.objects.at(-1);
+      const author = last && part.writers[last.pointWriter - 1];
 
-      const last = uses.findLast(
-        ({ writer }, at) => uses.findIndex((o) => o.writer === writer) < at,
-      );
-
-      const author = last && part.writers[last.writer - 1];
-
-      if (!last || !author || part.runs.length > 0) {
-        return null;
-      }
-
-      const own = part.writers.length + 1;
-      const isLater = uses.slice(uses.indexOf(last)).every(({ writer }) => writer === last.writer);
-
-      const objects = part.objects.map((object) => ({
-        ...object,
-        fields: object.fields.map((field) => (field === last ? { ...field, writer: own } : field)),
-      }));
-
-      return isLater ? { ...part, objects, writers: [...part.writers, author] } : null;
+      return last && author && part.runs.length === 0
+        ? {
+            ...part,
+            objects: part.objects.with(-1, { ...last, pointWriter: part.writers.length + 1 }),
+            writers: [...part.writers, author],
+          }
+        : null;
     }),
   writers_swapped: (parts) =>
     firstOf(parts, (part) => {
@@ -439,6 +430,8 @@ const misfits = {
         objects: part.objects.map((object) => ({
           ...object,
           fields: object.fields.map((field) => ({ ...field, writer: swap(field.writer) })),
+          placeWriter: swap(object.placeWriter),
+          pointWriter: swap(object.pointWriter),
         })),
         runs: part.runs.map((run) => ({
           ...run,
@@ -481,6 +474,58 @@ const misfits = {
     const [first, ...rest] = object.fields;
 
     return first ? { ...object, fields: [{ ...first, position: above }, ...rest] } : null;
+  }),
+  place_after_the_snapshot: changed("object", (object) => ({ ...object, placePosition: above })),
+  point_after_the_snapshot: changed("object", (object) => ({ ...object, pointPosition: above })),
+  place_writer_missing: (parts) =>
+    firstOf(parts, (part) => withObject(part, { placeWriter: part.writers.length + 1 })),
+  point_writer_missing: (parts) =>
+    firstOf(parts, (part) => withObject(part, { pointWriter: part.writers.length + 1 })),
+  parent_missing: changed("object", (object) => ({
+    ...object,
+    place: { ...object.place, parentId: "~nowhere" },
+  })),
+  parent_deleted: (parts) => {
+    const gone = itemsOf(parts).find(isA("deleted"));
+
+    const object = itemsOf(parts).find(isA("object"));
+
+    return gone && object ? withParents(parts, new Map([[object.id, gone.id]])) : null;
+  },
+  object_in_itself: changed("object", (object) => ({
+    ...object,
+    place: { ...object.place, parentId: object.id },
+  })),
+  objects_in_each_other: (parts) => {
+    const ids = itemsOf(parts).flatMap((item) => (item.tag === "object" ? [item.id] : []));
+    const [first, last] = [ids[0], ids.at(-1)];
+
+    return first !== undefined && last !== undefined && first !== last
+      ? withParents(
+          parts,
+          new Map([
+            [first, last],
+            [last, first],
+          ]),
+        )
+      : null;
+  },
+  one_level_too_many: inItems((items) => {
+    const at = items.findLastIndex(isA("object"));
+    const last = items[at];
+
+    if (last?.tag !== "object") {
+      return null;
+    }
+
+    const deep = Array.from({ length: maxLevels.canvasObject + 1 }, (_, index) => ({
+      ...last,
+      id: lastId(index),
+      fields: [],
+      place: { ...last.place, parentId: index === 0 ? "" : lastId(index - 1) },
+    }));
+
+    return items.toSpliced(at + 1, 0, ...deep);
   }),
   gone_after_the_snapshot: changed("object", (object) => ({ ...object, gonePosition: above })),
   object_too_large: changed("object", (object) => {
@@ -553,10 +598,10 @@ const misfits = {
     run.stage === RunStage.undone ? { ...run, undoneAt: above } : null,
   ),
   undone_with_objects: changed("run", (run) =>
-    run.stage === RunStage.undone ? { ...run, hasObjects: true } : null,
+    run.stage === RunStage.undone ? { ...run, beyondFields: true } : null,
   ),
   undone_with_earlier: inItems((items) => withEarlier(items, (run) => run.undoneAt > 0)),
-  objects_with_earlier: inItems((items) => withEarlier(items, (run) => run.hasObjects)),
+  objects_with_earlier: inItems((items) => withEarlier(items, (run) => run.beyondFields)),
   earlier_swapped: innerSwapped("earlier"),
   earlier_twice: innerTwice("earlier"),
   earlier_value_without_writer: (parts) =>
@@ -566,6 +611,36 @@ const misfits = {
       writer === 0 || value === undefined ? null : { ...rest, writer },
     ),
 } satisfies Readonly<Record<string, (parts: Parts) => Parts | null>>;
+
+const itemsOf = (parts: Parts): Items => parts.flatMap((one) => readPart(one)?.items ?? []);
+
+const withParents = (parts: Parts, parents: ReadonlyMap<string, string>): Parts =>
+  parts.flatMap((bytes) => {
+    const part = readPart(bytes);
+
+    const next =
+      part &&
+      repack(part, (items) =>
+        items.map((item) => {
+          const parentId = item.tag === "object" ? parents.get(item.id) : undefined;
+
+          return item.tag === "object" && parentId !== undefined
+            ? { ...item, place: { ...item.place, parentId } }
+            : item;
+        }),
+      );
+
+    return (next && encoded(next)) ?? [];
+  });
+
+const withObject = (
+  part: SnapshotPart,
+  change: Partial<SnapshotPart["objects"][number]>,
+): SnapshotPart | null => {
+  const [first, ...rest] = part.objects;
+
+  return first ? { ...part, objects: [{ ...first, ...change }, ...rest] } : null;
+};
 
 const withEarlier = (items: Items, wanted: (run: Of<"run">) => boolean): Items | null => {
   const at = items.findIndex((item) => item.tag === "run" && wanted(item));

@@ -25,7 +25,7 @@ import {
 } from "./story.ts";
 import { nothing } from "./values.ts";
 
-type Edit = readonly [Author, ...Array<Change>];
+export type Edit = readonly [Author, ...Array<Change>];
 
 const both = [bot(1), bot(2)];
 
@@ -37,8 +37,9 @@ class Told extends Story {
     together(...edits.map((edit) => this.edit(...edit)));
 }
 
-const told = (tell: (story: Told) => ReadonlyArray<ReadonlyArray<Op> | Op>): ReadonlyArray<Op> =>
-  tell(new Told()).flat();
+export const told = (
+  tell: (story: Told) => ReadonlyArray<ReadonlyArray<Op> | Op>,
+): ReadonlyArray<Op> => tell(new Told()).flat();
 
 const mixed: ReadonlyArray<Edit> = [
   [ann, make("o", ["a", "b", "c", "e"])],
@@ -217,7 +218,7 @@ export const frameCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     save([bot(2), set("o", "a", whole(0))]),
     ask,
   ]),
-  "frame: an author that no change names, and a page without fields": told(({ save }) => [
+  "frame: an author that no change names, and a page without objects": told(({ save }) => [
     save([ann, make("o")]),
     ask,
     save([ben, remove("o")]),

@@ -9,10 +9,10 @@ import { expect, test } from "vite-plus/test";
 import { eventually, openWorld } from "./harness.ts";
 
 test.for([
-  [4, 0, ReconnectReason.pageTooOld],
-  [5, 0, undefined],
-  [5, 15, undefined],
-  [6, 16, ReconnectReason.serverTooOld],
+  [5, 0, ReconnectReason.pageTooOld],
+  [6, 0, undefined],
+  [6, 15, undefined],
+  [7, 16, ReconnectReason.serverTooOld],
   [4_294_967_295, 0, ReconnectReason.serverTooOld],
 ] as const)(
   "a page of protocol %i that names itself with %i bytes hears who is too old",

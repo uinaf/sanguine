@@ -1,7 +1,7 @@
 Break: `load` accepts entries after a gap
 Promise: bad-log-is-refused
 Rule: SPEC 3
-Script: model/src/guard.ts bad-log-is-refused 3471
+Script: model/src/guard.ts bad-log-is-refused 3501
 
 diff --git a/blood/core/core.blood b/blood/core/core.blood
 --- a/blood/core/core.blood

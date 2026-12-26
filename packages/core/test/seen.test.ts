@@ -129,11 +129,11 @@ test.each<[what: string, asked: Proposal, answer: string]>([
   ["nothing of an object that is not there", bot(9, set("x", "week", 1)), "refused objectMissing"],
   ["nothing of what it creates", bot(9, create("new", { week: 1 })), "saved at 3"],
   ["nothing of a new field", bot(0, set("card", "size", 1)), "saved at 3"],
-  ["nothing of an object without fields", bot(0, remove("empty")), "saved at 3"],
+  ["nothing of an object without fields", bot(0, remove("empty")), "refused changed"],
   ["one of two objects", bot(0, set("empty", "x", 1), week(11)), "refused changed"],
   [
     "what only an earlier change of the edit made",
-    bot(0, remove("empty"), create("n"), set("n", "x", 1)),
+    bot(0, create("n"), set("n", "x", 1)),
     "saved at 3",
   ],
 ])("an agent that has seen %s", async (_, asked, answer) => {

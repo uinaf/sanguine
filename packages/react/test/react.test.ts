@@ -42,10 +42,12 @@ const Stranger = defineNode("stranger", { fields: {}, size: { width: 1, height: 
 const px = 64;
 
 const task = (id: string, title: string, x = 0, y = 0) =>
-  created(id, { x: x * px, y: y * px, width: 180 * px, height: 80 * px, title, week: 10 }, "task");
+  created(id, { width: 180 * px, height: 80 * px, title, week: 10 }, "task", {
+    ...{ x: x * px, y: y * px },
+  });
 
 const note = (id: string, text: string) =>
-  created(id, { x: 0, y: 0, width: 100 * px, height: 100 * px, text }, "note");
+  created(id, { width: 100 * px, height: 100 * px, text }, "note");
 
 const stored = (number: number, ...changes: Parameters<typeof entry>[2]) =>
   bytesOf(entry(`S${number}/s`, "ann", changes));
@@ -55,8 +57,6 @@ const savedTask = (title: string): Parameters<typeof object>[1] => ({
   title: [title, "ann"],
   week: [10, "ann"],
   width: [180 * px, "ann"],
-  x: [0, "ann"],
-  y: [0, "ann"],
 });
 
 const style = (element: Element | null | undefined) => element?.getAttribute("style");

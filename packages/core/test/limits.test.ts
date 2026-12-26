@@ -180,7 +180,7 @@ function loadUpTo(core: Core, log: ReadonlyArray<Uint8Array>, from: number, to: 
   }
 }
 
-const deletedInOneEdit = 1000;
+const deletedInOneEdit = 500;
 
 test("deleted ids of 64 bytes, as many as fit in one page and 1 more", async () => {
   const core = await newCore();
@@ -554,7 +554,7 @@ const filledWithData = {
 
 const roomAfter = (longest: number, nameBytes: number): number =>
   maxSize.canvasObject -
-  (256 + "card".length + "card".length) -
+  (512 + "card".length + "card".length) -
   3 * (256 + 1 + longest) -
   (256 + nameBytes);
 

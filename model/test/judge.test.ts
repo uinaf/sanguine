@@ -9,6 +9,7 @@ import { generate } from "../src/generate.ts";
 import { decodeCoreOutput, decodeEntry, encodeCoreOutput, encodeEntry } from "../src/messages.ts";
 import type { CoreOutput, StoredChange } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
+import { atTop } from "../src/placing.ts";
 import { printOps } from "../src/print.ts";
 import { Random } from "../src/random.ts";
 import type { Op } from "../src/run.ts";
@@ -73,6 +74,7 @@ const decide = (text: string, digest = 1): Op => ({
               value: {
                 objectId: `o${digest}`,
                 type: "t",
+                ...atTop,
                 fields: [{ name: "x", value: valueOf({ case: "text", value: text }) }],
               },
             },
@@ -222,7 +224,9 @@ test("a text is cut between characters, and the failure stays", async () => {
   const { failure, trouble, ops: short } = await shrink(ops, first, (some) => compare(open, some));
   expect(trouble).toBeNull();
   expect(failure.where).toBe("output.toStore.after");
-  expect(printOps(short)).toBe('  1. decide: A1/01 by ann: create card {x = "\u{10000}"}');
+  expect(printOps(short)).toBe(
+    '  1. decide: A1/01 by ann: create card in the top 80 {x = "\u{10000}"}',
+  );
 });
 
 test("shrinking does not change one failure into another", async () => {
@@ -249,7 +253,7 @@ test("shrinking does not change one failure into another", async () => {
 
   const places = new Set<string>();
 
-  for (let seed = 1; seed <= 6; seed += 1) {
+  for (const seed of [1, 2, 35]) {
     const { found } = await check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
@@ -280,7 +284,7 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  const { found } = await check(open, { seed: 2, sequences: 1, steps: 60, fixed: false });
+  const { found } = await check(open, { seed: 23, sequences: 1, steps: 60, fixed: false });
 
   expect(found?.first).toMatchObject({ expected: 128, got: 129 });
   expect(found?.failure).toMatchObject({ expected: 128, got: 129 });

@@ -5,11 +5,11 @@ Test: packages/core/test/seen.test.ts > what an agent has not seen, as in the sp
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -152,7 +152,6 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, held: Vec<str>,
+@@ -187,7 +187,6 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
      if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
      let d = core.document.Draft.new(top.head + 1)
-     if author.run != 0 && is_held(held, base, top, edit.changes) { fail core.document.Refusal { reason: .Held } }
+     if author.run != 0 && is_held(base.document, mut top.document, edit.changes) { fail core.document.Refusal { reason: .Held } }
 -    if author.run != 0 && is_unseen(mut d, base, mut top, asked, author) { fail core.document.Refusal { reason: .Changed } }
      let writers = core.writers.Listing.new()
      let _ = writers.place_of(author)
-     let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, held, edit, floor, request, mut writers)? } else {
+     let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, edit, floor, request, mut writers)? } else {
