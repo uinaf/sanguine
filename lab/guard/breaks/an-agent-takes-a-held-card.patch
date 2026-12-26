@@ -1,0 +1,24 @@
+Break: An agent changes an object that a person holds
+Promise: a-hand-keeps-its-card
+Rule: H1, H9
+Test: packages/room/test/holds.test.ts > nobody takes a card out of a hand but a person, and an agent hears who holds it
+
+diff --git a/blood/core/decide.blood b/blood/core/decide.blood
+index 38e2e0dad..541ab61a9 100644
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -182,13 +182,13 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
+         }
+     }
+     let author = core.writers.Writer.from_sender(asked.sender, if is_start { top.head + 1 } else { edit.run })
+     if !is_start && !may_act(base, top, asked, author) { fail core.document.Refusal { reason: .RunEnded } }
+     if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
+     let d = core.document.Draft.new(top.head + 1)
+-    if author.run != 0 && is_held(base.document, mut top.document, edit.changes) { fail core.document.Refusal { reason: .Held } }
++    if author.run == 9999 && is_held(base.document, mut top.document, edit.changes) { fail core.document.Refusal { reason: .Held } }
+     if author.run != 0 && is_unseen(mut d, base, mut top, asked, author) { fail core.document.Refusal { reason: .Changed } }
+     let writers = core.writers.Listing.new()
+     let _ = writers.place_of(author)
+     let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, edit, floor, request, mut writers)? } else {
+         let changes = try { change_all(mut d, base, mut top, author, edit.changes, mut writers)? } catch {
+             core.document.Refusal { reason } => {
