@@ -113,7 +113,7 @@ export class Reader {
     return value < min || value > max ? this.stop("out_of_range", start) : value;
   }
 
-  signed(end: number): number {
+  signed(end: number, max: number): number {
     const start = this.at;
     let byte = this.byte(end);
     const negative = (byte & 1) === 1;
@@ -139,6 +139,10 @@ export class Reader {
 
     if (size > Number.MAX_SAFE_INTEGER) {
       return this.stop("number_too_large", start);
+    }
+
+    if (size > max) {
+      return this.stop("out_of_range", start);
     }
 
     return negative ? -size : size;
@@ -469,8 +473,8 @@ export class Writer {
     this.varint(key);
   }
 
-  signed(key: number, value: number, field: string): void {
-    if (!Number.isSafeInteger(value)) {
+  signed(key: number, value: number, max: number, field: string): void {
+    if (!Number.isSafeInteger(value) || value > max || value < -max) {
       this.stop("out_of_range", field);
     }
 

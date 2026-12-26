@@ -19,6 +19,8 @@ const add = (tab: Tab, objectId: string, length = 1) =>
           case: "create",
           value: {
             ...{ objectId, type: "task" },
+            place: { parentId: "", order: Uint8Array.of(128) },
+            point: { x: 0, y: 0 },
             fields: [
               { name: "title", value: { kind: { case: "text", value: "x".repeat(length) } } },
             ],

@@ -159,8 +159,8 @@ for (const [what, field, why] of refused) {
 test("what the codec alone can count is refused with its reason", () => {
   const change = '{"kind":{"case":"unknown"},"seenUpTo":0}';
   const field = `{"name":"n","value":{"kind":{"case":"unknown"}}}`;
-  const create = `{"kind":{"case":"create","value":{"objectId":"o","type":"t","fields":[${Array(1015).fill(field).join()}]}},"seenUpTo":0}`;
-  const changes = [...Array(4).fill(create), ...Array(12).fill(change)].join();
+  const create = `{"kind":{"case":"create","value":{"objectId":"o","type":"t","place":{"parentId":"","order":"gA=="},"point":{"x":0,"y":0},"fields":[${Array(1014).fill(field).join()}]}},"seenUpTo":0}`;
+  const changes = [...Array(4).fill(create), ...Array(17).fill(change)].join();
 
   const json = readJson(
     `{"changes":[${changes}],"run":0,"countsIn":"","madeIn":"history","madeAt":0,"random":"AAAAAAAAAAAAAAAAAAAAAA=="}`,
