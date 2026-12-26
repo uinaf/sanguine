@@ -2396,11 +2396,11 @@ test.for([
 
 test("saved does not come before the newest entry while the room reads older ones for somebody else", () => {
   const now = court();
-  const own = entryOf(1, "create");
+  const own = entryOf(1, "move", { before: card("card 1", "edit 2", Bo, Ann) });
 
-  now.asks(1, "create");
-  now.sends(1);
   now.getsFromBo(2, "create");
+  now.asks(1, "move");
+  now.sends(1);
 
   const batch = now.judge.sends("server", batchOf(1, "own", own, 1));
 
