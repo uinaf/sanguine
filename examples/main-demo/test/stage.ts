@@ -274,14 +274,19 @@ export async function tabOf(page: Page): Promise<Tab> {
   };
 }
 
-/** The demo in two real tabs of one browser, with a real server and a real database. */
-export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
+/**
+ * The demo in two real tabs of one browser, with a real server and a real database. With `standsAfter`,
+ * the agent does so many edits and then stands still, so that a kill finds it at the same step each time.
+ */
+export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): Promise<Stage> {
   const { program, settings, readLog, settle, slowDown, speedUp, isInside, canLandLate } =
     await openPlace();
 
-  const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
-    env: settings,
-  });
+  const app = await (standsAfter === undefined
+    ? startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), { env: settings })
+    : startApp(new URL(sdk.bare, import.meta.url), {
+        env: { ...settings, STANDS_AFTER: String(standsAfter) },
+      }));
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 
