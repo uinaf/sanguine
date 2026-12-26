@@ -1,11 +1,14 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { openLocalServer, tell } from "@sanguine.build/server/inside";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { browserName } from "../../../tools/browser.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
+import { lookMs } from "../../../packages/client/src/budget.ts";
 import { page } from "../page.ts";
 import { Plan } from "../plan.ts";
 import { planner } from "../planner.ts";
@@ -147,28 +150,42 @@ test("a tab in the background gives its card back, and holds it again when Ann i
   expect(await weekOf(other, held)()).toBe("11");
 });
 
-test.for(["dies", "freezes"] as const)(
-  "a page that %s gives its card back after 4 seconds at most",
-  async (how, { skip }) => {
-    skip(how === "freezes", "https://github.com/uinaf/sanguine/issues/476");
+const endings =
+  browserName() === "chromium" ? (["dies", "freezes"] as const) : (["freezes"] as const);
 
-    const { ann, other } = await setStage(promiseOnSqlite);
+test.for(endings)("a page that %s gives its card back after 4 seconds at most", async (how) => {
+  const { ann, other } = await setStage(promiseOnSqlite);
 
-    await ann.clicks("Add 40 cards");
-    expect(await lookFor(ann.status, "Saved")).toBe("Saved");
-    await ann.beginsToType(held);
-    expect(await lookFor(ann.holds, held)).toBe(held);
-    await other.clicks(askPlanner);
-    expect(await lookFor(weekOf(other, "Thank everybody"), "11")).toBe("11");
-    expect(await weekOf(other, held)()).toBe("10");
-    await ann[how]();
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.beginsToType(held);
+  expect(await lookFor(ann.holds, held)).toBe(held);
+  await other.clicks(askPlanner);
+  expect(await lookFor(weekOf(other, "Thank everybody"), "11")).toBe("11");
+  expect(await weekOf(other, held)()).toBe("10");
+  await ann[how]();
 
-    const since = performance.now();
+  const since = performance.now();
 
-    expect(await lookFor(weekOf(other, held), "11")).toBe("11");
-    expect(performance.now() - since, "how long the agent waited").toBeLessThan(5000);
-  },
-);
+  expect(await lookFor(weekOf(other, held), "11")).toBe("11");
+  expect(performance.now() - since, "how long the agent waited").toBeLessThan(5000);
+});
+
+test("no tab takes the work of one that sleeps, and it is still on the device after that", async () => {
+  const { ann, other } = await setStage(promiseOnSqlite);
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.disconnects();
+  await ann.sets("Choose the date", 30);
+  expect(await lookFor(ann.status, offline)).toBe(offline);
+  await ann.sleeps(5 * lookMs);
+  await sleep(4 * lookMs);
+  expect(await other.unsaved(), "while the first tab sleeps").toBe("");
+  expect(await ann.status(), "after it woke up").toBe(offline);
+  await ann.closes();
+  expect(await lookFor(other.unsaved, asks(30))).toBe(asks(30));
+});
 
 test("what a closed page could not send stays in sight, until Ann sends or drops it", async () => {
   const { log, ann, other, open, kill, start } = await setStage(promiseOnSqlite);

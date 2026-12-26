@@ -629,7 +629,9 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
   }
 
-  const reached = (): Reached => ({ history: claim.history, position: log.head() });
+  const storedUpTo = (): number => Math.max(log.head(), opened.unreadUpTo ?? 0);
+
+  const reached = (): Reached => ({ history: claim.history, position: storedUpTo() });
 
   async function signAgain(
     connection: Connection,
@@ -1034,20 +1036,40 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     return nothing;
   }
 
-  function decided(released: Released, group: ReadonlyArray<Submission>): Decision {
-    const wrong = findWrong(released.answers, group, log);
+  function decided(released: Released, group: Array<Submission>): Decision {
+    const { length } = released.answers;
+    const wrong = findWrong(released.answers, group.slice(0, Math.max(length, 1)), log);
 
-    return wrong === undefined
-      ? { released, isOwner: false, positions: [] }
-      : setAside(group, wrong);
+    if (wrong !== undefined) {
+      return setAside(group, wrong);
+    }
+
+    keepOnly(group, length);
+
+    return { released, isOwner: false, positions: [] };
+  }
+
+  function keepOnly(group: Array<Submission>, count: number): void {
+    const others = group.splice(count);
+
+    if (others.length > 0) {
+      putBack(others);
+      holds.tookOnly(group.map(({ proposal }) => proposal));
+    }
   }
 
   function decideAlone(group: ReadonlyArray<Submission>): void {
+    for (const each of group) {
+      each.bytes = Infinity;
+    }
+
+    putBack(group);
+  }
+
+  function putBack(group: ReadonlyArray<Submission>): void {
     waiting.unshift(...group);
 
     for (const each of group) {
-      each.bytes = Infinity;
-
       if (!waitingByName.has(each.name)) {
         waitingByName.set(each.name, each);
       }
@@ -1129,7 +1151,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
     return true;
   }
 
-  async function decide(group: ReadonlyArray<Submission>): Promise<Decision> {
+  async function decide(group: Array<Submission>): Promise<Decision> {
     const savedAt = nextTime();
     const output = askToDecide(group, savedAt);
 
@@ -1154,6 +1176,8 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
 
       return setAside(group, wrong);
     }
+
+    keepOnly(group, decidedEdits.length);
 
     const edits = group.flatMap(({ named }, index) => {
       const position = decidedEdits[index]?.position ?? 0;
@@ -1893,7 +1917,7 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
       connection.line = line;
 
       peer.pass?.enter(
-        { history: claim.history, position: log.head },
+        { history: claim.history, position: storedUpTo },
         {
           wanted: () => {
             const { pass } = connection.peer;
