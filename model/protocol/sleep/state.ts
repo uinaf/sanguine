@@ -7,6 +7,7 @@ export const guards = [
   "a moment is stored before a hold is granted",
   "a grant waits until the moment is stored",
   "a renewal looks at the moment too",
+  "the object counts a hold with the margin",
   "agents wait after a start until the stored moment",
   "a later moment does not make a wait longer",
   "a restore stores the latest moment",

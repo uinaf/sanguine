@@ -120,16 +120,16 @@ Two designs are here that the rules do not use, because they show the reason: a 
 
 What the cases of `sleep` show:
 
-- **The object stores a moment before it grants a hold, and waits until it is stored (H5).** No hold ends after it. Without the write, or with a grant before its answer, the next instance finds no moment, or an old one. A renewal that does not look at the moment goes past it.
+- **The object stores a moment before it grants a hold, and waits until it is stored (H5).** No grant goes past it. Without the write, or with a grant before its answer, the next instance finds no moment, or an old one. A renewal that does not look at the moment goes past it.
 - **After each start, agents wait until the moment that the start finds.** It does not matter if the sockets are open: after a sleep they are, and the holds are forgotten.
 - **A later moment does not make a wait longer.** The object knows the holds that it grants itself. Otherwise one person who drags keeps agents away from every card, for as long as the drag goes on. The case is a bounded one: an edit must not wait while the object stores a third moment.
 - **A restore stores the latest moment that can be.** Otherwise a backup brings an old one back, and an agent overwrites a card that somebody still holds.
-- **The margin is a sum.** Two instances can have clocks that differ, and the clock of a person can be slow. A margin for one of the two is too small when both happen (H6).
+- **The margin is a sum.** Two instances can have clocks that differ, and the clock of a person can be slow. A margin for one of the two is too small when both happen (H6). The object also counts a hold with the margin, because Ann can still believe in it. For a removal and a restore, the margin covers the slow clock of an old instance.
 - **With a stored moment, holds need no check of O6.** A `get` that memory answers does no harm to them, and neither does a hold that outlasts the check. The checks are for what an instance sends.
-- **The design that is not taken: agents wait one claim lifetime and the margin after each start, and nothing is stored.** It holds too. But a quiet canvas always sleeps, so the first edit of an agent would always wait more than 5 seconds. One hold lifetime is too short for it: with 5 ticks for a check and 4 for a hold, an old instance that has just passed its check grants a hold that ends after the wait.
+- **The design that is not taken: agents wait one claim lifetime and the margin after each start, and nothing is stored.** It holds too, but its margin has to cover two slow clocks: the one of the old instance during its check, and the one of Ann. A quiet canvas always sleeps, so the first edit of an agent would always wait more than 5 seconds. One hold lifetime is too short for it: with 5 ticks for a check and 4 for a hold, an old instance that has just passed its check grants a hold that ends after the wait.
 - **Work that waits needs one timer, and nothing else may have one.** Without it, the object sleeps and forgets an edit. The agent does not send it again, because its socket is still open. With a timer that never ends, a quiet canvas never sleeps.
 - **A check is a write, and counts from its question.** When it is a plain read, or a `get` that memory answers, an old instance takes itself for the current one for ever. It sends to a person after the removal has returned. For a refusal, `room` has the same mistake: an old primary answers `renew`.
-- **A removal waits after each start,** also when the log already has it and somebody asks again.
+- **A removal waits after each start,** also when the log already has it and somebody asks again. The model leaves the wait out when no old instance runs. The object cannot know that, so the rule is stricter.
 - **A start asks the log who was removed,** and compares the history of each socket. The sockets stay open over a sleep and know neither.
 - **Each message looks at the end of the pass.** So no timer is needed for it: the socket stays open and gets nothing.
 - **A restore in the same object needs the history in the check and in the commit.** The instance is still current, but its room is from before.
@@ -137,9 +137,10 @@ What the cases of `sleep` show:
 `files` is a proposal, because P4 has no rule for files yet. The object keeps a list that says which entries are in which file. An entry moves in four steps: the file goes out, the store confirms it, the list names it, and then the entries go one by one. The object can stop between any two steps. What the cases show:
 
 - **The list names a file only after the store has confirmed it, and entries go only when the list in the storage has them.** Otherwise an entry is nowhere.
-- **A file name is never used twice.** The store knows no fence. A file from before a stop can arrive much later, and takes the place of the new one.
+- **A file name is never used twice,** also not after a restore, so it has to be random. A number from the storage would come back with the backup. The store knows no fence. A file from before a stop can arrive much later, and takes the place of the new one.
 - **Who deletes a file looks first, and then checks that it is current.** The other way round, an old instance deletes a file that the object has just put on its list.
-- **A file stays as long as a backup can name it,** also when the start of the log is past it. Cloudflare can go back 30 days, so the file has to stay 30 days after the list has dropped it.
+- **A file stays as long as a backup can name it,** also when the start of the log is past it. Cloudflare can go back 30 days, so the file has to stay 30 days after the list has dropped it. The model has no days: a file stays while a backup names it.
+- **A file stays while its move is open.** No list names it yet, and the object could take it for one that nobody needs.
 - **Going back shortens the list,** and the step that names a file compares the history. Otherwise a file gives entries that the restore took away.
 - **A restore and its new history id are one step.** Otherwise a reader goes on after its last entry, and gets an entry of another history.
 - **A reader that misses a file asks again.** The file can be gone because the start of the log has moved.

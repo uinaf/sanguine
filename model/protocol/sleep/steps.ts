@@ -238,12 +238,13 @@ const holdSteps = (
   }
 
   const left = granted - question.age;
+  const margin = has("the object counts a hold with the margin") ? config.margin : 0;
 
   return [
     ...steps,
     step(
       `${name} answers Ann's question`,
-      withAnn(withInstance(state, name, { hold: granted + config.margin }), {
+      withAnn(withInstance(state, name, { hold: granted + margin }), {
         question: null,
         grant: left > 0 ? timerOf(left) : null,
       }),

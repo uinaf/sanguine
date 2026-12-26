@@ -71,6 +71,7 @@ const wide = { isWide: true };
 const ann: Input = { ann: true, check: 1, hold: 1 };
 const longer: Input = { ann: true };
 const afterEachStart: Input = { ann: true, wait: 2 };
+const slowStart: Input = { ann: true, missedTicks: 1, margin: 2 };
 const removal: Input = { removal: true };
 const pass: Input = { pass: true };
 const restore: Input = { restore: true };
@@ -134,6 +135,7 @@ const notTaken: ReadonlyArray<Case> = [
     [1_046_057, 8_646_830],
     wide,
   ),
+  holds("agents wait one check and the margin, with slow clocks", { ...slowStart, wait: 4 }, [0, 0], wide),
   holds(
     "a wait of one hold, and no old instance",
     { ...afterEachStart, old: false, check: 5, hold: 4, wait: 4 },
@@ -207,6 +209,8 @@ const withoutGuards: ReadonlyArray<Case> = [
   ),
   breaks("a sleep while an edit waits", ["work that waits keeps the object awake"], ann),
   breaks("a timer that never ends", ["nothing else keeps the object awake"], ann),
+  breaks("a wait of one check, and a margin for one slow clock", [], { ...slowStart, wait: 3 }, { right: { ...slowStart, wait: 4 }, ...seenByAnn }),
+  breaks("the object counts a hold too short", ["the object counts a hold with the margin"], { ...ann, ...slow }, seenByAnn),
   breaks(
     "a wait of one hold",
     [],
