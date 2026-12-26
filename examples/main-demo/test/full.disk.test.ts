@@ -19,7 +19,7 @@ const hangsUpMs = 12_000;
 test.skipIf(!hasSmallVolumes)(
   "a page says that the server has no space, stays connected, and is saved once there is space",
   async () => {
-    const volume = openSmallVolume();
+    const volume = openSmallVolume(128);
 
     onTestFinished(() => {
       volume[Symbol.dispose]();
@@ -89,6 +89,8 @@ test.skipIf(!hasSmallVolumes)(
       await lookFor(async () => String((await other.weeks())["Choose the date"]), `${mine}`),
     ).toBe(`${mine}`);
     expect(ann.loads()).toBe(1);
-    expect(told.filter((line) => line.includes("space"))).toHaveLength(2);
+    expect(
+      told.filter((line) => line.includes("Nothing is saved") || line.includes("again")),
+    ).toHaveLength(2);
   },
 );
