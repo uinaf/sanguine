@@ -291,6 +291,19 @@ type Saved = { key: string; work: Work; position: number };
 
 type Request = Extract<Work, { target: number }>;
 
+const isSameRecord = (one: Kept, other: Kept): boolean =>
+  one.person === other.person &&
+  one.clientId === other.clientId &&
+  one.historyId === other.historyId &&
+  one.nextNumber === other.nextNumber &&
+  one.edits.length === other.edits.length &&
+  one.edits.every(
+    ({ edit, state }, index) =>
+      edit === other.edits[index]?.edit && state === other.edits[index].state,
+  ) &&
+  one.unseen.length === other.unseen.length &&
+  one.unseen.every((each, index) => each === other.unseen[index]);
+
 /** The person who is responsible for what this author does. */
 export const personOf = ({ id, agent }: Sender): string => agent?.personId ?? id;
 
@@ -457,6 +470,7 @@ export async function openClient(
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<Saved> = [];
   let recorded = { edits, unseen, saved };
+  let written: Kept | undefined;
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let dismissed: ReadonlySet<string> = new Set();
   let visible = { ...recorded, position: 0, runs: copy.shown().runs.list(), historyId };
@@ -513,10 +527,14 @@ export async function openClient(
   });
 
   async function keep(closed?: ClosedRecord): Promise<void> {
-    await device.keep(
-      { person: person ?? "", clientId, historyId, nextNumber, edits, unseen },
-      closed,
-    );
+    const next = { person: person ?? "", clientId, historyId, nextNumber, edits, unseen };
+
+    if (closed !== undefined || written === undefined || !isSameRecord(written, next)) {
+      written = undefined;
+      await device.keep(next, closed);
+      written = next;
+    }
+
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
     dismissed = new Set();
