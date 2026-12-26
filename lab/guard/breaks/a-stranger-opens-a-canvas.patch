@@ -1,0 +1,16 @@
+Break: The canvas opens before the pass of the page is read
+Promise: a-stranger-opens-nothing
+Rule: S14
+Test: packages/room/test/gate.test.ts > a stranger with a wrong signature costs no claim, no load and no question
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -315,6 +315,8 @@ export function openRooms(host: Host): Rooms {
+ 
+         const getPass = visitor.sender === undefined ? visitor.getPass : undefined;
+ 
++        roomOf(canvas).catch(() => {});
++
+         const known =
+           visitor.sender === undefined && getPass === undefined
+             ? await whileReading(canvas, stepDown, () => readPass(signed.promise))

@@ -129,6 +129,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     isTold: (mail) => {
       judgeFor(mail.tab).hears(mail);
     },
+    ends: (tab) => {
+      judgeFor(tab).losesHolds(tab);
+    },
   });
 
   for (let number = 1; number <= story.servers; number += 1) {
@@ -189,6 +192,12 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         break;
       case "slow":
         network.slow(step.tab, step.ms, stage.now() + step.lasts);
+        break;
+      case "stall":
+        network.stall(step.tab, step.way, step.lasts);
+        break;
+      case "hold":
+        tabs.get(step.tab)?.hold(step);
         break;
       case "kill":
         servers.get(step.server)?.kill(step);

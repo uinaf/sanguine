@@ -65,7 +65,7 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - A refusal because of the canvas must also hold with the edits that came to the same room earlier and still wait there. An edit whose end nobody could hear does not count as waiting.
 - Three orders look wrong and are allowed, each only for its own reason:
   - An edit is refused without an earlier one of another client that waited for the look into the log (E3). The judge accepts it when the server heard the answer for that edit, or for an older one of its client, after the refused edit had come. It cannot see when the server decided.
-  - An edit is stored after an undo that the person asked for later (E14). An older server must have refused it, before the undo was stored.
+  - An edit is stored after an undo that the person asked for later (E14). An older server must have refused it, before the undo was stored. The answer can leave later, because it waits for the journal. So when that server stored a later edit of the same client, the judge takes the refusal as decided before that edit.
   - An edit that the person has settled is still on the device (E5). It must be saved, and the last write of that record must have failed.
 - A page may call a stored edit refused only after its device went back, and only until it is live.
 - The product has no switch for the simulator. If you need one, change the interface of the loop instead.

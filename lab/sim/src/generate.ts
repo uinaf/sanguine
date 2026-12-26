@@ -20,7 +20,16 @@ import { damages } from "./snapshots.ts";
 
 type Fault = Exclude<
   Step["do"],
-  "damage" | "unreadable" | "edit" | "run" | "old copy" | "decide" | "still" | "outage"
+  | "damage"
+  | "unreadable"
+  | "edit"
+  | "run"
+  | "old copy"
+  | "decide"
+  | "still"
+  | "outage"
+  | "hold"
+  | "stall"
 >;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
