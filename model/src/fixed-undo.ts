@@ -239,6 +239,11 @@ const removed = {
     ["ben", move("p", "q", "n")],
     ["run", move("p", "n", "r")],
   ]),
+  "a card wants it, and it lies in that card": story([
+    ["run", make("n")],
+    ["ben", move("p", "q", "n")],
+    ["run", move("p", "n", "r"), move("n", "", "p")],
+  ]),
   "a card wants it, and cannot": story([
     ["run", make("n")],
     ["ben", move("p", "q", "n")],
