@@ -209,6 +209,36 @@ test("a kept source whose files are wrong is downloaded once, and wrong again is
   expect(said.mock.calls.some(([line]) => String(line).includes("\n"))).toBe(false);
 });
 
+test.each([
+  ["that is no archive", () => gzipSync("only text")],
+  ["that is cut", (whole: Buffer) => whole.subarray(0, whole.length / 2)],
+  [
+    "without one of its folders",
+    (_: Buffer, commit: string) =>
+      gzipSync(git("archive", `--prefix=blood-${commit}/`, commit, "std", "compiler")),
+  ],
+])("a kept source %s is downloaded again", async (_, change) => {
+  const said = listen();
+  const source = await commitFiles();
+  const whole = gzipSync(archiveOf(source.commit));
+
+  answer = (response) => {
+    response.end(whole);
+  };
+
+  await installSource(join(root, "first"), archives, source);
+
+  const [name = ""] = await readdir(archives);
+
+  await writeFile(join(archives, name), change(whole, source.commit));
+  await installSource(join(root, "second"), archives, source);
+  expect(await readFile(join(archives, name))).toEqual(whole);
+  expect(calls).toBe(2);
+  expect(said.mock.calls.map(([line]) => String(line).replace(address(), "URL"))).toEqual([
+    "The kept archive of the source of blood 1 is removed and downloaded again: URL is damaged or not complete",
+  ]);
+});
+
 test("a kept source stays when tar is missing, and setup says that", async () => {
   const said = listen();
   const source = await commitFiles();

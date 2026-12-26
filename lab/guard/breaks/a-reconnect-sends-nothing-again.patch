@@ -9,8 +9,8 @@ Test: packages/client/test/client.test.ts > a lost connection sends the same edi
        return [];
      }
  
--    const next = nextToSend(edits, now.onWay, sender?.agent !== undefined);
-+    const next = nextToSend(edits.filter(({ state }) => state === "open"), now.onWay, sender?.agent !== undefined);
+-    const next = nextToSend(edits, now.onWay, sender?.agent !== undefined, now.questions.size);
++    const next = nextToSend(edits.filter(({ state }) => state === "open"), now.onWay, sender?.agent !== undefined, now.questions.size);
  
      if (next.length > 0) {
        const marked = new Set(next);
