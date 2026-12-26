@@ -149,27 +149,24 @@ test("a planned stop without an answer to its last save gives nothing back", asy
 test.each([
   ["at once", 0],
   ["after the room has heard it", claims.everyMs],
-])(
-  "a planned stop ends when another process has moved the tables on, %s",
-  async (_, waitedMs) => {
-    const here = openWorld();
-    const ann = await joined(here, "A");
+])("a planned stop ends when another process has moved the tables on, %s", async (_, waitedMs) => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
 
-    ann.edit(card);
-    await hears(ann, "A1 saved");
-    here.database.exec("UPDATE journal SET version = version + 1, oldest = version + 1");
-    await passesMs(here, waitedMs);
-    expect(ann.connection()).toBe(waitedMs === 0 ? "open" : "closed");
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  here.database.exec("UPDATE journal SET version = version + 1, oldest = version + 1");
+  await passesMs(here, waitedMs);
+  expect(ann.connection()).toBe(waitedMs === 0 ? "open" : "closed");
 
-    const before = here.clock.now();
+  const before = here.clock.now();
 
-    await here.stops();
-    expect(here.clock.now() - before, "how long the stop took").toBeLessThanOrEqual(1000);
-    expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved", "reconnect"]);
-    expect(here.rooms.state("canvas")).toBe("closed");
-    expect(here.problems, "a canvas that is given back too late is no fault").toEqual([]);
-  },
-);
+  await here.stops();
+  expect(here.clock.now() - before, "how long the stop took").toBeLessThanOrEqual(1000);
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved", "reconnect"]);
+  expect(here.rooms.state("canvas")).toBe("closed");
+  expect(here.problems, "a canvas that is given back too late is no fault").toEqual([]);
+});
 
 test("a canvas whose tables have moved on does not open again, and the operator hears why", async () => {
   const here = openWorld();
