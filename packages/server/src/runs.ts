@@ -40,7 +40,7 @@ type Tally = {
   saved: number;
   readonly others: Map<string, number>;
   readonly open: Set<Promise<unknown>>;
-  run: "none" | "started" | "ended";
+  run: "none" | "started" | "ending" | "ended";
 };
 
 /** Refuses agents that a page could not ask for, or that have no canvas here. */
@@ -128,6 +128,7 @@ function describe(name: string, how: string, { saved, others, open, run }: Tally
     `${name} ${how.replace(/\.$/u, "")}. ${saved} ${saved === 1 ? "edit" : "edits"} saved${count === 0 ? "." : `, ${count} not:`}`,
     ...[...all].map(([said, times]) => (times === 1 ? said : `${said} (${times} times)`)),
     ...(run === "started" ? ["The canvas does not say that this run has ended."] : []),
+    ...(run === "ending" ? ["The canvas says that this run has ended once there is space."] : []),
   ].join("\n");
 }
 
@@ -160,6 +161,21 @@ export function openRuns(parts: Parts): Runs {
   const patienceMs = parts.noSpaceMs ?? noSpaceMs;
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
+  const ending = new Set<Promise<void>>();
+
+  function endLater(canvas: AsyncDisposable, ended: Promise<void>): void {
+    const over = Promise.withResolvers<void>();
+
+    stopped.signal.addEventListener("abort", () => over.resolve(), { once: true });
+
+    const closed = Promise.race([ended, over.promise])
+      .then(() => canvas[Symbol.asyncDispose]())
+      .finally(() => {
+        ending.delete(closed);
+      });
+
+    ending.add(closed);
+  }
 
   checkAgents(parts);
 
@@ -174,6 +190,7 @@ export function openRuns(parts: Parts): Runs {
     const cut = Promise.withResolvers<void>();
     const full = new AbortController();
     let endedBy = "";
+    let ended: Promise<void> | undefined;
 
     const cutLater = () => {
       sleep(stopMs, undefined, { signal: over.signal }).then(cut.resolve, () => {});
@@ -198,7 +215,6 @@ export function openRuns(parts: Parts): Runs {
       }
 
       const run = await startRun(canvas, { name: agent.task });
-      let ended: Promise<void> | undefined;
 
       const end = (reason: "finished" | "stopped" | "failed"): Promise<void> => {
         ended ??= run.end(reason).then(
@@ -273,6 +289,10 @@ export function openRuns(parts: Parts): Runs {
     try {
       const how = await Promise.race([finish(), cut.promise]);
 
+      if (full.signal.aborted && !stopped.signal.aborted && tally.run === "started") {
+        tally.run = "ending";
+      }
+
       return describe(
         name,
         endedBy || (stopped.signal.aborted ? "was stopped" : (how ?? "ended")),
@@ -282,7 +302,12 @@ export function openRuns(parts: Parts): Runs {
       over.abort();
       unwatch();
       stopped.signal.removeEventListener("abort", cutLater);
-      await canvas[Symbol.asyncDispose]();
+
+      if (tally.run === "ending" && ended !== undefined) {
+        endLater(canvas, ended);
+      } else {
+        await canvas[Symbol.asyncDispose]();
+      }
     }
   }
 
@@ -316,6 +341,7 @@ export function openRuns(parts: Parts): Runs {
     [Symbol.asyncDispose]: async () => {
       stopped.abort();
       await Promise.all([...working.values()].map(({ done }) => done));
+      await Promise.all(ending);
     },
   };
 }

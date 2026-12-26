@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
-import { tellFull } from "../src/full.ts";
+import { isFull, openSpace } from "../src/full.ts";
 import type { Answer, Batch } from "../src/journal.ts";
 
 const stored = { tag: "stored", head: 1 } as const;
@@ -11,21 +11,26 @@ function listen() {
   const heard: Array<string> = [];
   const state: { answer: Answer; ms: number } = { answer: stored, ms: 0 };
 
-  const journal = tellFull(
-    { commit: async (_: Batch) => state.answer },
-    {
-      steady: () => state.ms,
-      began: (canvas) => {
-        heard.push(`full: ${canvas}`);
-      },
-      ended: () => {
-        heard.push("over");
-      },
+  const space = openSpace({
+    steady: () => state.ms,
+    began: (canvas) => {
+      heard.push(`full: ${canvas}`);
     },
-  );
+    ended: () => {
+      heard.push("over");
+    },
+  });
+
+  const claim = { tag: "claimed", history: "history", fence: 1, head: 0, earlier: [] } as const;
+
+  const journal = space.watch({
+    commit: async (_: Batch) => state.answer,
+    claim: async (_: string, __: string, ___: string) => ({ ...claim, earlier: [] }),
+  });
 
   return {
-    heard,
+    ...{ heard, space },
+    claims: (canvas: string) => journal.claim(canvas, "address", "attempt"),
     saves: async (canvas: string, answer: Answer, afterMs = 5000) => {
       state.answer = answer;
       state.ms += afterMs;
@@ -89,4 +94,30 @@ test("a save that fails for another reason says nothing about space", async () =
   await saves("plan", { tag: "unknown" });
   await saves("plan", { tag: "conflict", head: 3 });
   expect(heard).toEqual([]);
+});
+
+test("a canvas that cannot even open is told once, and a claim ends it", async () => {
+  const { heard, space, claims } = listen();
+
+  for (let times = 0; times < 10; times += 1) {
+    space.hearFull("plan");
+  }
+
+  expect(heard).toEqual(["full: plan"]);
+  await claims("plan");
+  expect(heard).toEqual(["full: plan", "over"]);
+});
+
+test("knows a full disk in what caused an error, and nothing else", () => {
+  const sqlite = Object.assign(new Error("database or disk is full"), { errcode: 13 });
+  const postgres = Object.assign(new Error("could not extend file"), { code: "53100" });
+  const locked = Object.assign(new Error("database is locked"), { errcode: 5 });
+
+  expect(
+    [
+      sqlite,
+      new Error("the room does not open", { cause: new Error("", { cause: postgres }) }),
+    ].map(isFull),
+  ).toEqual([true, true]);
+  expect([locked, new Error("full")].map(isFull)).toEqual([false, false]);
 });

@@ -1,5 +1,7 @@
+import { is, literal, object, union } from "valibot";
+
 import { fullForMs } from "./budget.ts";
-import type { Journal } from "./journal.ts";
+import type { ClaimingJournal } from "./journal.ts";
 
 type Hearing = {
   readonly steady: () => number;
@@ -7,17 +9,35 @@ type Hearing = {
   readonly ended: () => void;
 };
 
+export type Space = {
+  /** Gives the same journal, and hears what it answers. */
+  readonly watch: <Kind extends Pick<ClaimingJournal, "commit" | "claim">>(journal: Kind) => Kind;
+  /** For an error of this canvas that `isFull` knows. */
+  readonly hearFull: (canvas: string) => void;
+};
+
+const Full = union([object({ errcode: literal(13) }), object({ code: literal("53100") })]);
+
+/** If this error, or one that caused it, says that the storage has no space left. */
+export const isFull = (error: Error): boolean =>
+  is(Full, error) || (Error.isError(error.cause) && isFull(error.cause));
+
 /**
- * Tells the operator once when the storage is full, and once when it is over. A room sends a batch that
- * does not fit again and again, so each canvas counts only until it stores something, or until it has not
- * asked for a while.
+ * Tells the operator once when the storage is full, and once when it is over. A room tries again and
+ * again, so each canvas counts only until it stores something, or until it has not asked for a while.
  */
-export function tellFull<Kind extends Pick<Journal, "commit">>(
-  journal: Kind,
-  { steady, began, ended }: Hearing,
-): Kind {
+export function openSpace({ steady, began, ended }: Hearing): Space {
   const lastFull = new Map<string, number>();
   let isTold = false;
+
+  function hearFull(canvas: string): void {
+    lastFull.set(canvas, steady());
+
+    if (!isTold) {
+      isTold = true;
+      began(canvas);
+    }
+  }
 
   function hearStored(canvas: string): void {
     lastFull.delete(canvas);
@@ -35,22 +55,29 @@ export function tellFull<Kind extends Pick<Journal, "commit">>(
   }
 
   return {
-    ...journal,
-    commit: async (batch) => {
-      const answer = await journal.commit(batch);
+    hearFull,
+    watch: (journal) => ({
+      ...journal,
+      commit: async (batch) => {
+        const answer = await journal.commit(batch);
 
-      if (answer.tag === "stored") {
-        hearStored(batch.canvas);
-      } else if ("reason" in answer && answer.reason === "full") {
-        lastFull.set(batch.canvas, steady());
-
-        if (!isTold) {
-          isTold = true;
-          began(batch.canvas);
+        if (answer.tag === "stored") {
+          hearStored(batch.canvas);
+        } else if ("reason" in answer && answer.reason === "full") {
+          hearFull(batch.canvas);
         }
-      }
 
-      return answer;
-    },
+        return answer;
+      },
+      claim: async (canvas, ...asked) => {
+        const answer = await journal.claim(canvas, ...asked);
+
+        if (answer.tag === "claimed") {
+          hearStored(canvas);
+        }
+
+        return answer;
+      },
+    }),
   };
 }

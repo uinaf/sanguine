@@ -477,7 +477,7 @@ test("the run of an agent ends when the server has no space for too long, and sa
     [
       "Writer stopped, because the server has no space left. 1 edit saved, 1 not:",
       "The server has not answered. Look at the canvas: it may be saved or not.",
-      "The canvas does not say that this run has ended.",
+      "The canvas says that this run has ended once there is space.",
     ].join("\n"),
   );
   expect(heard).toEqual([
@@ -486,6 +486,22 @@ test("the run of an agent ends when the server has no space for too long, and sa
   expect(runs.isWorking(agent)).toBe(false);
   await runs[Symbol.asyncDispose]();
   expect(await read()).toHaveLength(2);
+});
+
+test("once there is space, the last edit of such a run is saved and then its end, and nothing after it", async () => {
+  const { runs, notes, empty, read } = await openOnFullServer(200);
+
+  await sees(() => notes.length, 2);
+  empty();
+  await sleep(1000);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toEqual([
+    '1: Writer 1 for you starts "Write until the end"',
+    "2: Writer 1 for you, edit",
+    "3: Writer 1 for you, edit",
+    "4: Writer 1 for you ends 1, stopped",
+  ]);
+  expect(notes).toHaveLength(2);
 });
 
 test("an agent goes on when the server has space again in time", async () => {
