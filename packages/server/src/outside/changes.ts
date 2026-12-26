@@ -33,6 +33,10 @@ export class TooManyNodes extends Error {
   override readonly name = "TooManyNodes";
 }
 
+export class StaleObservation extends Error {
+  override readonly name = "StaleObservation";
+}
+
 function split(set: Values) {
   const place: Partial<Record<Part, number>> = {};
   const fields: Record<string, StoredValue> = {};
@@ -100,8 +104,14 @@ function write(work: Work, asked: Asked): ReadonlyArray<Change> {
     return [{ kind: "create", type, fields, at: { x: 0, y: 0, ...place } }];
   }
 
-  const short = "update" in asked ? asked.update : asked.remove;
-  const { id, type, sawPlace } = nodeOf(work, short);
+  const ref = "update" in asked ? asked.update : asked.remove;
+  const [short = ""] = ref.split(".", 1);
+  const { id, type, observation } = nodeOf(work, short);
+
+  if (observation?.ref !== ref) {
+    throw new StaleObservation(short);
+  }
+
   const node = work.live.get(type, id);
 
   if (node === undefined) {
@@ -115,7 +125,7 @@ function write(work: Work, asked: Asked): ReadonlyArray<Change> {
   const { place, fields } = split(asked.set);
   const to = readMove(place);
 
-  if (to !== undefined && !sawPlace) {
+  if (to !== undefined && !observation.place) {
     throw new WrongCall(`Read ${short} with "place": true before you move it or change its size.`);
   }
 
