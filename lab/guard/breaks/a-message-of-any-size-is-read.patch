@@ -1,0 +1,24 @@
+Break: A message is read, however large it is
+Promise: messages-are-checked
+Rule: #23
+Test: packages/client/test/client.test.ts > a message that is too large closes the connection
+
+diff --git a/proto/ts/wire.ts b/proto/ts/wire.ts
+index 7d7b934e..5cc0c547 100644
+--- a/proto/ts/wire.ts
++++ b/proto/ts/wire.ts
+@@ -616,13 +616,13 @@ export class Writer {
+ export const decode = <T>(
+   data: Uint8Array,
+   maxBytes: number,
+   read: (reader: Reader, end: number) => T,
+   keepsUnknown = true,
+ ): Decoded<T> => {
+-  if (data.length > maxBytes) {
++  if (data.length > maxBytes * 1000) {
+     return { ok: false, refusal: { reason: "message_too_large", at: 0 } };
+   }
+ 
+   const reader = new Reader(
+     new Uint8Array(data.buffer, data.byteOffset, data.length),
+     keepsUnknown,
