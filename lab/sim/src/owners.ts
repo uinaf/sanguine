@@ -270,8 +270,19 @@ export function watchOwners(
         entry?.clientId === client && entry.number === number && hex(entry.digest) !== digest,
     );
 
-  const cameBefore = ({ arrivals: came }: Owner, first: number, { digest }: Edit): Array<Arrival> =>
-    [...came.values()].filter(({ last, edit: other }) => last < first && other?.digest !== digest);
+  const isSettledCopy = ({ gave }: Owner, edit: Edit): boolean =>
+    (edit.isRestored || edit.twinOf !== undefined) &&
+    [...gave].some((each) =>
+      each.startsWith(`${keyOf(edit.client, edit.number ?? 0)} ${edit.digest} `),
+    );
+
+  const cameBefore = (owner: Owner, first: number, { digest }: Edit): Array<Arrival> =>
+    [...owner.arrivals.values()].filter(
+      ({ last, edit: other }) =>
+        last < first &&
+        other?.digest !== digest &&
+        !(other !== undefined && isSettledCopy(owner, other)),
+    );
 
   function whyPassed(
     owner: Owner,
