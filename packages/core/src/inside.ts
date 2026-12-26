@@ -12,3 +12,5 @@ export const askAway = async (
 ): Promise<CoreOutputKind> => decoded(await core.step(encoded(core, kind)));
 
 export { largestName } from "./name.ts";
+
+export { describeFields } from "./define/translate.ts";

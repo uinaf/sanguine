@@ -140,6 +140,7 @@ type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
 
 type InRun<C extends AnyCanvas> = {
   readonly number: number;
+  readonly history: string;
   readonly canvas: OpenCanvas<C>;
   readonly stopped: AbortSignal;
   readonly end: (reason: "finished" | "stopped" | "failed") => Promise<void>;
@@ -151,11 +152,26 @@ const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
 type Inside = {
   readonly edits: ReturnType<typeof newEdits>;
   readonly history: () => string;
+  readonly shownHistory: () => string;
   readonly shows: () => number;
   readonly isReadOnly: () => boolean;
 };
 
 const insides = new WeakMap<object, Inside>();
+
+/**
+ * `now`: the history in which new work goes out. `shown`: the one that the runs and nodes are from. They
+ * differ from the moment that the server tells of a restore until the canvas shows it.
+ */
+export function historyOf(canvas: object): { readonly now: string; readonly shown: string } {
+  const inside = insides.get(canvas);
+
+  if (inside === undefined) {
+    throw new Error("only the canvas that openOn gave has a history");
+  }
+
+  return { now: inside.history(), shown: inside.shownHistory() };
+}
 
 const whyOver = {
   undone: "the run was undone",
@@ -248,7 +264,7 @@ export async function startRun<C extends AnyCanvas>(
   look();
 
   return {
-    ...{ number, stopped: stopped.signal },
+    ...{ number, history: runOf, stopped: stopped.signal },
     canvas: {
       ...canvas,
       get: (type, id) => {
@@ -481,6 +497,7 @@ export async function openOn<C extends AnyCanvas>(
 
   insides.set(live, {
     ...{ edits, history: client.history, shows: () => shows },
+    shownHistory: () => client.confirmed().historyId,
     isReadOnly: () => client.picture().unreadUpTo > 0,
   });
 

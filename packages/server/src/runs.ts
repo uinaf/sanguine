@@ -4,17 +4,12 @@ import { inspect } from "node:util";
 import type { Tab } from "@sanguine.build/client";
 import type { Agent } from "@sanguine.build/client/agent";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
-import {
-  type Copies,
-  type LiveCanvas,
-  openCopies,
-  openOn,
-  startRun,
-} from "@sanguine.build/client/inside";
+import { type LiveCanvas, openOn, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
 import { noSpaceMs, stopMs, taskBytes } from "./budget.ts";
+import { type CopiesOf, newCopies } from "./copies.ts";
 import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -27,6 +22,7 @@ type Parts = {
   readonly openTab: (canvas: string, sender: Sender) => Tab;
   readonly note: (line: string) => void;
   readonly noSpaceMs?: number;
+  readonly copiesOf?: CopiesOf;
 };
 
 export interface Runs extends AsyncDisposable {
@@ -183,11 +179,10 @@ function watchSpace(
 
 /** Runs agents in this process, and each only when a person asks for it. */
 export function openRuns(parts: Parts): Runs {
-  const { openTab, note } = parts;
+  const { openTab, note, copiesOf = newCopies() } = parts;
   const patienceMs = parts.noSpaceMs ?? noSpaceMs;
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
-  const shared = new Map<AnyCanvas, Copies<AnyCanvas>>();
   const ending = new Map<AnyAgent, Promise<void>>();
 
   function endLater(agent: AnyAgent, canvas: AsyncDisposable, ended: Promise<void>): void {
@@ -225,12 +220,14 @@ export function openRuns(parts: Parts): Runs {
     };
 
     const sender = { id: name, agent: { personId } };
-    const copies = shared.get(definition) ?? openCopies(definition);
-
-    shared.set(definition, copies);
 
     const tab = openTab(definition.name, sender);
-    const canvas = await openOn(definition, definition.name, { ...tab, copies });
+
+    const canvas = await openOn(definition, definition.name, {
+      ...tab,
+      copies: copiesOf(definition),
+    });
+
     const drop = (id: string) => canvas.drop(id).catch(tab.report);
 
     const unwatch = watchSpace(canvas, {

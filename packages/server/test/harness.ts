@@ -8,6 +8,7 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 
 import { type Kept, openClient } from "@sanguine.build/client";
 import { type Core, openCore } from "@sanguine.build/core";
+import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
 import { keepWithTimer, openRooms, type Passes } from "@sanguine.build/room";
 import { instance, number, object, parse } from "valibot";
@@ -282,7 +283,28 @@ export const isSaved = (tab: Page): boolean =>
 export async function newAgentTabs(plant: (core: Core) => Core = (core) => core, passes?: Passes) {
   const parts = new AsyncDisposableStack();
   const file = join(newFolder(), "canvas.db");
-  const { journal: real, clients } = parts.use(await openStorage({ file }, () => {}));
+  const database = new DatabaseSync(file);
+
+  database.exec("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA foreign_keys = ON");
+
+  const { journal: real, clients } = parts.use(
+    await openStorage(
+      {
+        storage: {
+          name: "a file that the test can set back",
+          open: async ({ newHistory }) => ({
+            journal: openSqliteJournal(database, newHistory),
+            clients: openSqliteClients(database),
+            isAlone: true,
+            close: async () => {
+              database.close();
+            },
+          }),
+        },
+      },
+      () => {},
+    ),
+  );
 
   let isSilent = false;
   let isFull = false;
@@ -341,6 +363,20 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core,
     },
     rooms,
     reopen: () => rooms.reopen("weeks"),
+    restore: async (backTo: number, history: string = randomUUID()) => {
+      for (const table of ["entry", "edit"]) {
+        database.prepare(`DELETE FROM ${table} WHERE position > ?`).run(backTo);
+      }
+
+      database.prepare("UPDATE log SET head = ? WHERE log = ''").run(backTo);
+      database
+        .prepare(
+          `UPDATE canvas SET history = ?, extended = NULL, address = '', for_stop = 0,
+            earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))`,
+        )
+        .run(history, backTo);
+      await rooms.reopen("weeks");
+    },
     readLog: async () => {
       await parts.disposeAsync();
 

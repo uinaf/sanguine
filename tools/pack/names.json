@@ -126,6 +126,7 @@
     "Unsaved": "type",
     "UnsavedWork": "type",
     "WriteResult": "type",
+    "historyOf": "value",
     "openCopies": "value",
     "openOn": "value",
     "startRun": "value"
@@ -205,6 +206,7 @@
   },
   "@sanguine.build/core/inside": {
     "askAway": "value",
+    "describeFields": "value",
     "formatIn": "value",
     "largestName": "value",
     "version": "value"
