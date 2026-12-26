@@ -182,6 +182,7 @@ export const usualWindows: Windows = {
  * old connection still counts. The core is measured after each step, so one group can still take more
  * (#128). The log is not in the sum: the room keeps all of it until #41. Places of drags
  * take what edits leave free, and what stays of a drag that was shown takes up to 272 bytes in Node.
+ * The sum counts that for pages that are connected. One that left keeps it until its drop has an answer.
  *
  * When step 9 of #41 takes the log out of memory, `limitBytes` goes to 18 MiB and `dragObjects` to 100.
  */
