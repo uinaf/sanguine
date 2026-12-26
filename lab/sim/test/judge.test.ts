@@ -382,22 +382,8 @@ function court(authors?: Array<number>) {
 
       return arrives;
     },
-    comesAs: (number: number, act: Act, id: number) => {
-      const changes = changesOf(act, 1, number);
-
-      const edit = {
-        ...{ clientId: "id", number, digest: digestOf(changes, number), changes },
-        ...{ run: 0, countsIn: "", ...nameOf(id) },
-      };
-
-      const bytes = must(
-        encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value: edit } }),
-      );
-
-      judge.arrives({ tab: 1, client: 1, line, server, bytes });
-    },
-    asksAbout: (editNumber: number, madeAt: number) => {
-      const question = { ...nameOf(1), editNumber, madeAt, digest: new Uint8Array(32) };
+    asksAbout: (editNumber: number, madeAt = 0, random = editNumber) => {
+      const question = { ...nameOf(random), editNumber, madeAt, digest: new Uint8Array(32) };
 
       const bytes = must(
         encodeClientMessage({ oldestOpenEdit: 9, kind: { case: "question", value: question } }),
@@ -547,10 +533,10 @@ const rowOf = (position: number, act: Act) => ({
   ...{ position, digest: digestOf(changesOf(act, 1, position), position) },
 });
 
-const notInLog = (editNumber: number): ServerMessageKind => ({
+const notInLog = (editNumber: number, random = editNumber): ServerMessageKind => ({
   case: "found",
   value: {
-    ...{ editNumber, random: nameOf(1).random },
+    ...{ editNumber, random: nameOf(random).random },
     outcome: { case: "notInLog", value: { upTo: 1 } },
   },
 });
@@ -653,19 +639,16 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "one id for two entries": (now) => {
     now.asks(1, "create");
     now.sends(1);
-    now.asks(2, "move");
-    now.sends(2);
-    now.comesAs(2, "move", 1);
     now.log.push(entryOf(1, "create"));
-    now.log.push(entryOf(2, "move", { before: card("card 1", "edit 1") }));
+    now.log.push(entryOf(1, "create"));
 
-    now.judge.reached(
-      { ...batch(1), edits: [rowOf(1, "create"), { ...rowOf(2, "move"), ...nameOf(1) }] },
-      0,
-      {
-        ...{ tag: "stored", head: 2 },
-      },
-    );
+    const row = rowOf(1, "create");
+
+    now.judge.reached({ ...batch(1), edits: [row, { ...row, position: 2 }] }, 0, {
+      ...{ tag: "stored", head: 2 },
+    });
+
+    return ["stored twice", "stored a wrong edit"];
   },
   "stored without its id": (now) => {
     now.asks(1, "create");
@@ -685,7 +668,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
   "says that it is not in the log": (now) => {
     savesOne(now);
-    now.asksAbout(1, 0);
+    now.asksAbout(1);
     now.hears(notInLog(1));
   },
   "turned the newest server away": (now) => {
@@ -1717,6 +1700,22 @@ test.each(Object.entries(proofs))("before a refusal, %s", (_, { does, isProof })
 
 const missing = refusedFor(RefusalReason.objectMissing);
 
+test.each([
+  { name: "the same reason", reason: RefusalReason.objectMissing, seen: [] },
+  { name: "another one", reason: RefusalReason.objectExists, seen: ["refused a good edit"] },
+])("a server gives a refusal again, also when it is not true any more: $name", (each) => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.sends(1);
+  now.answers(1, missing);
+  now.getsFromBo(2, "create");
+  now.leaves(1);
+  now.answers(1, refusedFor(each.reason));
+
+  expect(whats(now)).toEqual(each.seen);
+});
+
 const secondCopies: Record<string, { does: (now: Court) => void; seen: Array<string> }> = {
   "no new question": {
     does: (now) => {
@@ -1927,8 +1926,8 @@ test("an edit with the same random bytes and another place is another edit", () 
   const now = court();
 
   savesOne(now);
-  now.asksAbout(2, 1);
-  now.hears(notInLog(2));
+  now.asksAbout(2, 1, 1);
+  now.hears(notInLog(2, 1));
 
   expect(whats(now)).toEqual([]);
 });

@@ -72,6 +72,8 @@ export type People = {
   readonly editNamed: (tab: number, name: string) => Edit | undefined;
   /** The edit that the person sends again. */
   readonly listedAs: (tab: number, key: string | undefined) => Edit | undefined;
+  /** The page has not drawn this try of an edit yet. */
+  readonly triesAgain: (tab: number, edit: Edit) => void;
   readonly look: (tab: number, watched: Watched) => void;
   /** The server and the network are well, and this page had time enough. */
   readonly mustBeLive: (tab: number, watched: Watched) => void;
@@ -857,6 +859,9 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     wasLive: (tab) => pageOf(tab).wasLive,
     editAt: (tab, client, number) => devices.of(tab).tried.get(keyOf(client, number)),
     editNamed: (tab, name) => devices.of(tab).mine.get(name),
+    triesAgain: (tab, edit) => {
+      pageOf(tab).shown.delete(edit);
+    },
     listedAs: (tab, key) => {
       const edit = key === undefined ? undefined : pageOf(tab).listed.get(key);
 

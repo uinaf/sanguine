@@ -93,6 +93,7 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
       saw("the same edit sent again");
       books.addAgain(edit);
+      people.triesAgain(tab, edit);
 
       return edit.id;
     },
