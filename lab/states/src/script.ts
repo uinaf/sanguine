@@ -248,6 +248,11 @@ export const servers = {
       if (message.case === "hello") {
         line.tell(welcome(olderRun.length, "new", "restored"));
         line.tell({ case: "entries", value: { after: 0, entries: [...olderRun] } });
+      } else if (message.case === "question") {
+        const { editNumber, random } = message.value;
+        const outcome = { case: "notInLog", value: { upTo: olderRun.length } } as const;
+
+        line.tell({ case: "found", value: { editNumber, random, outcome } });
       }
     }, openRun),
   },
@@ -266,7 +271,7 @@ export const servers = {
   forgets: {
     script: serves(cards, (number, line) => {
       if (number === 1) {
-        line.tell(answer(number, { case: "forgotten", value: { upTo: 0 } }));
+        line.tell(answer(number, { case: "cannotTell", value: {} }));
       }
     }),
   },
