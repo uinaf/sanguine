@@ -9,6 +9,7 @@ import { editsOf, graceMs, planOf, type Planned } from "./edits.ts";
 import { differsAt, matchesPlan, readLog } from "./log.ts";
 import { openShippedPage, type ShippedPage } from "./page.ts";
 import { serve } from "./part.ts";
+import { withWireOf } from "./wire.ts";
 import { openReader, type Reader } from "./reader.ts";
 import { type Member, pageMember, readerMember, settle, watch } from "./settle.ts";
 import { type Back, Head, Setting, Start, type TimedMade } from "./told.ts";
@@ -231,17 +232,12 @@ serve({
 
     const withWire = [...made.values()].map((each) => {
       const start = starts.get(each.mark);
-      const wire = start && pageOf(start.at).wire;
-      const sent = wire?.sent.get(each.mark);
-      const answered = wire?.answered.get(each.mark);
 
-      return start === undefined
-        ? each
-        : {
-            ...each,
-            sentMs: sent === undefined ? null : sent - start.began,
-            answeredMs: answered === undefined ? null : answered - start.began,
-          };
+      if (start === undefined) {
+        throw new Error(`no start for edit ${each.mark}`);
+      }
+
+      return withWireOf(each, start.began, pageOf(start.at).wire);
     });
 
     return { made: withWire, samples: stopWatching(), late: stop(), deaf: await stopAsking() };

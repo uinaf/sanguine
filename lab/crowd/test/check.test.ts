@@ -5,6 +5,7 @@ import { type Owned, planOf } from "../src/edits.ts";
 import { describe } from "../src/report.ts";
 import { goal, type Made, type Plan, tiny } from "../src/load.ts";
 import type { TimedMade } from "../src/told.ts";
+import { withWireOf } from "../src/wire.ts";
 
 const from = 1_000_000;
 
@@ -24,6 +25,7 @@ function perfect(plan: Plan): Seen {
   const shown = { name: "viewer 0", applied: head, received: head, isSaved: true, picture: "same" };
 
   const settled = {
+    unobserved: false,
     ...{ tookMs: 5, backs: [], late: [], gone: [], again: 0, waits: 0 },
     pages: [shown],
   };
@@ -118,12 +120,45 @@ test.for<[string, Seen]>([
   expect(judge(seen)).toEqual({ broken: [], unsure: [], slow: [] });
 });
 
+test("an entry followed by a wire refusal is a stored refusal even if the promise said saved", () => {
+  const [one, ...rest] = small.timed.made;
+
+  if (!one) {
+    throw new Error("expected a timed edit");
+  }
+
+  const refusal = withWireOf(one, 0, {
+    sent: new Map([[one.mark, 1]]),
+    answered: new Map([[one.mark, { at: 30, end: "canvasFull" }]]),
+  });
+
+  const seen = { ...small, timed: { ...small.timed, made: [refusal, ...rest] } };
+
+  expect(judge(seen).broken).toEqual([
+    `1 edits are in the log, and their page heard that they are not: ${one.mark}`,
+  ]);
+});
+
+test("a missed observation makes the run incomplete without claiming lag", () => {
+  const about = { commit: "0", host: "a host", cores: "", snapshots: "none" };
+  const seen = settledWith(small, { unobserved: true, tookMs: 10_001 });
+  const judged = judge(seen);
+
+  expect(judged.unsure).toEqual([
+    `the crowd could not confirm entry ${small.head} by the deadline`,
+  ]);
+  const report = describe(seen, about, judged);
+
+  expect(report).toContain("Everybody had the end:   not confirmed by the deadline");
+  expect(report).not.toContain("were behind at their last check");
+});
+
 test("the report does not say everybody had the end when somebody was late", () => {
   const about = { commit: "0", host: "a host", cores: "", snapshots: "none" };
   const seen = settledWith(full, { late: ["viewer 7: applied 12, received 12"] });
   const said = describe(seen, about, judge(seen));
 
-  expect(said).toContain("no: 1 were behind after");
+  expect(said).toContain("no: 1 were behind at their last check");
   expect(said).not.toContain("Everybody had the end:   5");
 });
 

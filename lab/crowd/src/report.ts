@@ -240,9 +240,11 @@ function lagLines(seen: Seen): Array<string> {
       ),
     line(
       "Everybody had the end",
-      seen.settled.some(({ late }) => late.length > 0)
-        ? `no: ${seen.settled.reduce((sum, { late }) => sum + late.length, 0)} were behind after ${round(Math.max(...seen.settled.map(({ tookMs }) => tookMs)))} ms`
-        : `${round(Math.max(...seen.settled.map(({ tookMs }) => tookMs)))} ms after the last edit was saved`,
+      seen.settled.some(({ unobserved }) => unobserved)
+        ? "not confirmed by the deadline"
+        : seen.settled.some(({ late }) => late.length > 0)
+          ? `no: ${seen.settled.reduce((sum, { late }) => sum + late.length, 0)} were behind at their last check`
+          : `${round(Math.max(...seen.settled.map(({ tookMs }) => tookMs)))} ms after the last edit's answer arrived`,
     ),
     "",
     row(["", "half ms", "99% ms", "worst ms", "entries"]),

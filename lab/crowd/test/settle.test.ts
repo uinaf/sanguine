@@ -47,7 +47,8 @@ test("no look inside the deadline proves nothing, however complete the first loo
   const whole = memberAt(() => 3);
   const waited = await settle([whole], { last: 3, since: Date.now() - 100, forMs: 30, backs: [] });
 
-  expect(waited.late).toEqual(["viewer 0: applied 3, received 3"]);
+  expect(waited.late).toEqual([]);
+  expect(waited.unobserved).toBe(true);
   expect(waited.tookMs).toBeGreaterThanOrEqual(100);
 });
 

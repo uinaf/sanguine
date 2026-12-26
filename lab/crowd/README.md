@@ -60,15 +60,15 @@ In the report, “planned until sent” is the wire send for pages and simple re
 
 `--fault` plants a mistake that the crowd has to find, and the tests play all of them: `drop` and `refuse` in the server on Node, `silent`, `idle` and `small` in an agent, `away` in a viewer, `late` in the reader of the log and in the viewers with a core.
 
-Everybody needs the last edit within 30 seconds (10 seconds in a tiny run), and has to stay connected until the canvases are compared. Whoever loses the connection makes the run prove nothing, also when they catch up. The kill comes after that and does not count.
+The crowd must confirm that everybody has the last edit within 30 seconds of its answer (10 seconds in a tiny run). If the first check that finds everybody caught up comes too late, the run is incomplete. Only a check that finds somebody behind at or after the deadline counts as evidence of lag. Everybody has to stay connected until the canvases are compared. Whoever loses the connection makes the run prove nothing, also when they catch up. The kill comes after that and does not count.
 
 ## How it ends
 
-| Code | It means                                                                                  |
-| ---- | ----------------------------------------------------------------------------------------- |
+| Code | It means                                                                                             |
+| ---- | ---------------------------------------------------------------------------------------------------- |
 | 0    | Nothing was lost, and 99 of 100 edits were saved within 250 ms (a tiny run judges none of the times) |
-| 1    | Nothing was lost, but it was too slow                                                     |
-| 2    | It proves nothing: the crowd itself was too slow, or somebody did less than the list says |
-| 20   | An edit was lost, doubled or changed, or two pages show another canvas                    |
+| 1    | Nothing was lost, but it was too slow                                                                |
+| 2    | It proves nothing: the crowd itself was too slow, or somebody did less than the list says            |
+| 20   | An edit was lost, doubled or changed, or two pages show another canvas                               |
 
 The report names what the run did not have, for example a slow link. Say it with every number that you quote.

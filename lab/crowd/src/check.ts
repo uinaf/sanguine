@@ -136,6 +136,9 @@ function compare(seen: Seen) {
         settled.flatMap(({ gone }) => gone.map(({ name }) => name)),
         "of them were not there all the time, so the server had less to do",
       ),
+      ...(settled.some(({ unobserved }) => unobserved)
+        ? [`the crowd could not confirm entry ${head} by the deadline`]
+        : []),
       ...say(
         settled.flatMap(({ late }) => late),
         `of them did not have entry ${head} in time, the last edit before the kill`,

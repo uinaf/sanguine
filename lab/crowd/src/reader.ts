@@ -6,7 +6,6 @@ import {
   decodeServerMessage,
   encodeClientMessage,
   encodeEditContent,
-  RefusalReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 import { quietQuestion } from "@sanguine.build/proto/quiet";
@@ -16,6 +15,7 @@ import type { WebSocket } from "ws";
 import { newApplied } from "./applied.ts";
 import { type Door, knock } from "./door.ts";
 import { afterMs } from "./work.ts";
+import { endOfAnswer, sendWhenOpen } from "./wire.ts";
 
 type Answered = { readonly end: string; readonly position: number };
 
@@ -43,10 +43,6 @@ type Options = {
   readonly keep?: (entry: Uint8Array) => void;
   readonly lateMs?: () => number;
 };
-
-const reasons = new Map<number, string>(
-  Object.entries(RefusalReason).map(([name, reason]) => [reason, name]),
-);
 
 const askMs = 15_000;
 
@@ -82,9 +78,7 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
       throw new Error(`the message is not allowed: ${message.refusal.field}`);
     }
 
-    if (socket.readyState === socket.OPEN) {
-      socket.send(message.bytes);
-    }
+    return sendWhenOpen(socket, message.bytes);
   };
 
   function take(after: number, entries: ReadonlyArray<Uint8Array>): void {
@@ -145,10 +139,7 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
 
         open.delete(editNumber);
         mine?.end({
-          end:
-            outcome.case === "refused"
-              ? (reasons.get(outcome.value.reason) ?? "refused")
-              : outcome.case,
+          end: endOfAnswer(outcome),
           position: outcome.case === "saved" ? outcome.value.position : 0,
         });
         break;
@@ -261,9 +252,11 @@ export function openReader(door: Door, { keep, lateMs = () => 0 }: Options = {})
       let sentMs: number | null = null;
 
       const sayIt = () => {
-        sentMs ??= performance.now() - began;
+        const at = say({ case: "edit", value: { clientId, number, digest: name, ...asked } });
 
-        say({ case: "edit", value: { clientId, number, digest: name, ...asked } });
+        if (at !== null) {
+          sentMs ??= at - began;
+        }
       };
 
       open.set(number, { say: sayIt, end: resolve });

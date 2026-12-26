@@ -95,6 +95,7 @@ const Shown = object({
 });
 
 export const Settled = object({
+  unobserved: boolean(),
   tookMs: number(),
   backs: array(Back),
   late: array(string()),

@@ -12,6 +12,7 @@ import { type Door, knock } from "./door.ts";
 import { pictureOf } from "./log.ts";
 import type { Back, Shown } from "./told.ts";
 import { afterMs } from "./work.ts";
+import { endOfAnswer, type WireAnswer } from "./wire.ts";
 
 /** The shipped client with the real core, as a person has it in a browser. */
 export type ShippedPage = {
@@ -19,8 +20,8 @@ export type ShippedPage = {
   readonly wire: {
     /** When an edit first went out, by its mark. */
     readonly sent: ReadonlyMap<number, number>;
-    /** When the server said that it is saved. */
-    readonly answered: ReadonlyMap<number, number>;
+    /** When the server answered an edit, and what it said: saved or not. */
+    readonly answered: ReadonlyMap<number, WireAnswer>;
     /** The furthest place in the log that the server gave to an edit of this page. */
     readonly lastSaved: () => number;
     /** When the server answered the edit that is saved highest. */
@@ -51,7 +52,7 @@ export async function openShippedPage(
   { back, lateMs = () => 0 }: Options = {},
 ): Promise<ShippedPage> {
   const sent = new Map<number, number>();
-  const answered = new Map<number, number>();
+  const answered = new Map<number, WireAnswer>();
   const marks = new Map<number, number>();
   const arrivals = newArrivals();
   const page = newApplied();
@@ -93,7 +94,7 @@ export async function openShippedPage(
         counts.answered = Math.max(counts.answered, editNumber);
 
         if (mark !== undefined) {
-          answered.set(mark, performance.now());
+          answered.set(mark, { at: performance.now(), end: endOfAnswer(outcome) });
         }
 
         if (outcome.case !== "saved") {

@@ -90,43 +90,22 @@ export async function settle(
   },
 ): Promise<Settled> {
   const elapsed = () => Math.max(0, Date.now() - since);
-  const late = () => members.filter((member) => !hasAll(member, last));
-  let missed = elapsed() > forMs ? [...members] : late();
-  const accepted = missed.length === 0;
+  const behind = () => members.filter((member) => !hasAll(member, last));
+  let missed = behind();
+  let tookMs = elapsed();
 
-  while (!accepted) {
-    const left = forMs - elapsed();
-
-    if (left <= 0) {
-      break;
-    }
-
-    await sleep(Math.min(lookMs, left));
-
-    const at = elapsed();
-    const nowMissed = late();
-
-    if (nowMissed.length === 0 && at <= forMs) {
-      missed = [];
-      break;
-    }
-
-    if (nowMissed.length > 0) {
-      missed = nowMissed;
-    }
-
-    if (at >= forMs) {
-      break;
-    }
+  while (missed.length > 0 && tookMs < forMs) {
+    await sleep(Math.min(lookMs, forMs - tookMs));
+    missed = behind();
+    tookMs = elapsed();
   }
-
-  const tookMs = elapsed();
 
   const sum = (of: (member: Member) => number) =>
     members.reduce((total, member) => total + of(member), 0);
 
   return {
     ...{ tookMs, backs },
+    unobserved: tookMs > forMs && missed.length === 0,
     late: missed.map(
       (member) => `${member.name}: applied ${member.applied()}, received ${member.received()}`,
     ),
