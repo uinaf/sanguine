@@ -252,7 +252,6 @@ export function newHolds(parts: Parts): Holds {
 
       grab.asked = undefined;
       grab.until = asked + lifeMs;
-
       announce();
     },
     sent: (numbers) => {
