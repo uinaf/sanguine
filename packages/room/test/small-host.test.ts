@@ -1,7 +1,7 @@
 import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { leastMessageBytes, openEdits, smallHost } from "../src/budget.ts";
+import { leastMessageBytes, looks, openEdits, smallHost } from "../src/budget.ts";
 import { newShares } from "../src/shares.ts";
 import { becomes, joined, newTab, openWorld } from "./harness.ts";
 
@@ -10,7 +10,7 @@ const { windows, memory, coreBytes } = smallHost;
 
 const limit = 128_000_000;
 
-test("the numbers of a small host leave 28 MiB of 128 MB for the log, drags and JavaScript", () => {
+test("the numbers of a small host leave 27 MiB of 128 MB for the log and JavaScript", () => {
   const most = {
     core: coreBytes,
     "edits without an answer": memory.connections * memory.placeBytes + memory.sharedBytes,
@@ -19,6 +19,7 @@ test("the numbers of a small host leave 28 MiB of 128 MB for the log, drags and 
       windows.openingPlaces * (windows.openingBytes - windows.bytes),
     "answers on the way to pages": memory.connections * openEdits * leastMessageBytes,
     "pieces for pages that are behind": memory.keptPieceBytes,
+    "names of the newest edits, 256 bytes each": looks.kept * 256,
   };
 
   const inMiB = Object.entries(most).map(([name, bytes]) => [name, Math.round(bytes / MiB)]);
@@ -29,11 +30,12 @@ test("the numbers of a small host leave 28 MiB of 128 MB for the log, drags and 
     "on the way to pages": 14,
     "answers on the way to pages": 5,
     "pieces for pages that are behind": 2,
+    "names of the newest edits, 256 bytes each": 1,
   });
 
   const together = Object.values(most).reduce((sum, bytes) => sum + bytes, 0);
 
-  expect(Math.floor((limit - together) / MiB)).toBe(28);
+  expect(Math.floor((limit - together) / MiB)).toBe(27);
 });
 
 test("a small host keeps no more edits than it says, and takes an edit of 1 MiB", () => {
@@ -66,7 +68,7 @@ test("a small host turns away the page above its number of connections", async (
 
   late.say({
     case: "hello",
-    value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+    value: { protocol: 5, clientId: "", historyId: "", position: 0, page: new Uint8Array(16) },
   });
   await becomes(late.connection, "closed");
   expect(late.reason()).toBe(ReconnectReason.full);

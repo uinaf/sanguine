@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
+
 import { openCore } from "@sanguine.build/core";
 import module from "@sanguine.build/core/core.wasm";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
-import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
+import { type Clock, openRooms, type Rooms } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
 import { instance, is } from "valibot";
 
@@ -37,8 +39,6 @@ const clock: Clock = {
       stopped.addEventListener("abort", over);
     }),
 };
-
-const { windows, memory, coreBytes } = smallHost;
 
 const newId = () => crypto.randomUUID();
 
@@ -111,17 +111,17 @@ export function canvasClass({ canvases, agents }: Parts): CanvasClass {
       const rooms = openRooms({
         claims: keepWithObject({ journal, now: Date.now, newId }),
         journal,
-        ...{ windows, memory },
         grantsHolds: false,
         clients: openObjectClients(storage),
         clock,
         newId,
         newMark: () => crypto.getRandomValues(new Uint8Array(8)),
+        digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
         nextTurn: () =>
           new Promise((resolve) => {
             setTimeout(resolve, 0);
           }),
-        openCore: () => openCore(module, coreBytes),
+        openCore: () => openCore(module),
         report: ({ canvas, error }) => {
           report(canvas, error);
         },

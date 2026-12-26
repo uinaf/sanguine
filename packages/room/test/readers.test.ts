@@ -176,6 +176,35 @@ test("what does not fit in a round goes out in the next one, and no object waits
   expect(objectsIn(bot.heard), "one that never fits is not shown").toEqual([]);
 });
 
+test("places that nobody has seen yet take only what the edits of their client leave free, and no end is lost", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const many = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const large = dragBytes - 512;
+
+  const news = async () => {
+    await settle();
+    await rounds(here, many.length);
+
+    return objectsIn(bot.heard);
+  };
+
+  showLarge(ann, "first", large);
+  objectsIn(bot.heard);
+  ["first", ...many].forEach((objectId) => showLarge(ann, objectId, large));
+  expect(await news(), "4 of 8 KiB fit into 32 KiB").toEqual([
+    ...["drags e", "drags f", "drags g", "drags h"],
+  ]);
+
+  here.answer(() => new Promise(() => {}));
+  many.forEach((objectId) => showLarge(ann, objectId, large));
+  ends(ann, "first");
+  ann.edit(edit("A1/x", "ann", [create("card", { x: "x".repeat(20_000) })]));
+  expect(await news(), "with an edit of 20 KB beside them").toEqual([
+    ...["drags a", "ends its", "drags h"],
+  ]);
+});
+
 test("with many readers, one client sends less to each of them", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
