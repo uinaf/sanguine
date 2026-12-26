@@ -263,11 +263,16 @@ export const resendCases: ReadonlyArray<Case> = [
   holds("a restore between a look-up and the decision", slowRestore, [178_041, 561_194]),
   holds("a way back between a look-up and the decision", slowBack, [13_143, 29_002]),
   holds("a standby takes over between a look-up and the decision", slowFailover, [50_273, 120_975]),
-  holds("a refused edit, a look-up beside a batch and a takeover", slowLate, [0, 0], true),
+  holds(
+    "a refused edit, a look-up beside a batch and a takeover",
+    slowLate,
+    [620_334, 1_891_903],
+    true,
+  ),
   holds(
     "a crash, a takeover and a look-up beside a batch",
     { ...slowTakeover, others: ["note"], faults: { ...slowTakeover.faults, crash: 1 } },
-    [0, 0],
+    [953_856, 3_408_336],
     true,
   ),
   holds(
@@ -278,7 +283,7 @@ export const resendCases: ReadonlyArray<Case> = [
       others: ["note"],
       faults: { drop: 1, copyDevice: 1, goBack: 1, cut: 2 },
     },
-    [0, 0],
+    [336_463, 1_033_326],
     true,
   ),
   holds(
@@ -288,7 +293,7 @@ export const resendCases: ReadonlyArray<Case> = [
       others: [],
       faults: { ...slowRestore.faults, takeover: 1, dropId: 1, cut: 1 },
     },
-    [0, 0],
+    [5_134_699, 19_753_334],
     true,
   ),
   holdsByKnown(
