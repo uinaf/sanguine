@@ -13,7 +13,7 @@ import {
   RunEnd,
 } from "@sanguine.build/proto/v1";
 
-import { type Books, hex } from "./books.ts";
+import { type Books, type Edit, hex } from "./books.ts";
 import { sayTask } from "./canvas.ts";
 import { chainOf } from "./errors.ts";
 import type { Devices } from "./devices.ts";
@@ -29,7 +29,13 @@ const pauseMs = 60_000;
 const isStop = ({ request }: Asked): boolean =>
   request?.kind.case === "endRun" && request.kind.value.reason === RunEnd.stopped;
 
-type Trapped = { clientId: string; number: number; line: string; at: number };
+type Trapped = {
+  readonly clientId: string;
+  readonly number: number;
+  readonly edit: Edit | undefined;
+  readonly line: string;
+  readonly at: number;
+};
 
 type Speaker = {
   readonly reached: Set<number>;
@@ -200,7 +206,11 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     for (const trapped of speaker.trapped.values()) {
       const since = now() - trapped.at;
 
-      if (since < pauseMs && !isOpen({ tab, client }, trapped.clientId, trapped.number)) {
+      if (
+        since < pauseMs &&
+        trapped.edit?.isKnownSaved !== true &&
+        !isOpen({ tab, client }, trapped.clientId, trapped.number)
+      ) {
         fail(
           "sent too soon after a trap",
           `${nameOf(tab)} sends number ${number} ${since} ms after it heard that number ${trapped.number} trapped`,
@@ -275,7 +285,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     const isTrap = outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped;
 
     if (isTrap && trapped.get(key)?.line !== line && isOpen(from, clientId, editNumber)) {
-      trapped.set(key, { ...{ clientId, number: editNumber }, line, at: now() });
+      trapped.set(key, { ...{ clientId, number: editNumber }, edit, line, at: now() });
     }
 
     if (edit !== undefined && outcome.case === "saved") {
