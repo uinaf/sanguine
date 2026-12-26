@@ -139,7 +139,8 @@ test.each(Array.from({ length: 16 }, (_, turns) => turns))(
   },
 );
 
-test("who comes while the canvas is given back waits for that, and all get one next room", async () => {
+/** A world in which the first canvas that is given back waits for `given`. */
+function slowToGiveBack() {
   const given = Promise.withResolvers<undefined>();
   let ends = 0;
 
@@ -149,45 +150,75 @@ test("who comes while the canvas is given back waits for that, and all get one n
       open: async (...asked) => {
         const opened = await real.open(...asked);
 
-        return {
-          ...opened,
-          kept: {
-            ...opened.kept,
-            end: async (how) => {
-              ends += 1;
+        const end: typeof opened.kept.end = async (how) => {
+          ends += 1;
 
-              if (ends === 1) {
-                await given.promise;
-              }
+          if (ends === 1) {
+            await given.promise;
+          }
 
-              await opened.kept.end(how);
-            },
-          },
+          await opened.kept.end(how);
         };
+
+        return { ...opened, kept: { ...opened.kept, end } };
       },
     }),
   });
 
+  return {
+    here,
+    ends: () => ends,
+    given: () => {
+      given.resolve(undefined);
+    },
+  };
+}
+
+async function turns(): Promise<void> {
+  for (let turn = 0; turn < 50; turn += 1) {
+    await setImmediate();
+  }
+}
+
+test("who comes while the canvas is given back waits for that, and all get one next room", async () => {
+  const { here, ends, given } = slowToGiveBack();
   const ann = await joined(here, "A");
 
   ann.leaves();
   await passesMs(here, unusedMs);
-  await becomes(() => ends, 1);
+  await becomes(ends, 1);
 
   const comes = Promise.all([joined(here, "A"), joined(here, "B", { author: "bob" })]);
 
-  for (let turn = 0; turn < 50; turn += 1) {
-    await setImmediate();
-  }
-
+  await turns();
   expect(claimsIn(here), "nobody claims before the canvas is given back").toBe(1);
-  given.resolve(undefined);
+  given();
 
   for (const tab of await comes) {
     expect(tab.connection()).toBe("open");
   }
 
   expect(claimsIn(here), "one next room").toBe(3);
+});
+
+test("a server that stops waits until an unused canvas is given back", async () => {
+  const { here, ends, given } = slowToGiveBack();
+  const ann = await joined(here, "A");
+  let isStopped = false;
+
+  ann.leaves();
+  await passesMs(here, unusedMs);
+  await becomes(ends, 1);
+
+  const stops = here.rooms.stop().then(() => {
+    isStopped = true;
+  });
+
+  await turns();
+  expect(isStopped, "while the canvas is given back").toBe(false);
+  given();
+  await stops;
+  expect(await whoAsks(here)).toBe("free true");
 });
 
 test.each(["before", "after"] as const)(
