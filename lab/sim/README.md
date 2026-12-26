@@ -75,7 +75,11 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - A person counts on a card for as long as the page says so. After the release, the judge works out itself how long the hold goes on: until the edits from before the release are decided (H11), when the server heard of the release in time. Until then, no agent and no undo may change the card, what it lies in or what lies in it (H7).
   - The page can lose a hold earlier: its connection ends, or a server closes it. A server that closed the connection itself may let an agent go on at once. The next server must wait (H5).
 - "Held" needs a hold at that server which could still count after the edit came. A hold that waits for an edit of its page counts until that edit is decided.
+  - The same goes for each name in the refusal, and for each card that an undo leaves as "held". A hold at the server before it is no reason.
+  - "Held" goes before "changed" in the answer to an agent (H9). For a field that an undo keeps, "changed" goes before "held" (H10).
 - A person who asked for a hold goes before the next change of an agent or an undo (H12). An agent that asks for a hold gets none, and the judge expects none.
+  - A grant can wait for space on the way to a page that reads slowly. So the judge calls a hold late only when nothing on that connection still waits for the page.
+  - A grant may not tell the page more than 4 seconds less the margin (H6), and none may begin while a change of an agent or an undo is open (H2).
 - Five orders look wrong and are allowed, each only for its own reason:
   - An edit is refused without an earlier one of another client that waited for the look into the log (E3). The judge accepts it when that edit, or an older one of its client, was looked for in time: the question began before the refusal left, and its answer came after the refused edit. A question that follows another one at once counts from the beginning of that one, because the room has one question open at a time.
   - An edit is refused without an earlier one of another client that waited because of H5. The server must have taken the canvas from an owner that had not given it back as free, and the refused edit must have come at most 5.25 s after the answer to that claim. The passed edit, or an older one of its client, must be a change of an agent or an undo.
@@ -110,6 +114,7 @@ These are limits of the method. Another check must cover them.
 - What a server may still show after its claim ran out (O3). The judge only looks at what a server says once another one has the canvas. That a room is quiet before that is shown by the tests of the room.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
 - A hold that waits for an edit for longer than 4 seconds after its release (H11). The judge knows that rule, but in the stories the room decides nothing else while it waits for the journal. The tests of the room cover it.
+- A refusal with "held" but without names. The room names only objects that the edit itself names, so it gives no names for a held group around them. The judge accepts that.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
 
 These promises have another check:
