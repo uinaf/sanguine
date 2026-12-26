@@ -16,6 +16,7 @@ import {
   type End,
   invalid,
   noConnection,
+  noDevice,
   notLoaded,
   noSuchRun,
   readEnd,
@@ -518,7 +519,9 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     return kind === "end" || mayUndo === "yes"
       ? undefined
-      : { "saving first": savingFirst, "no connection": noConnection }[mayUndo];
+      : { "saving first": savingFirst, "no connection": noConnection, "no device": noDevice }[
+          mayUndo
+        ];
   }
 
   async function ask(work: Request): Promise<WriteResult> {

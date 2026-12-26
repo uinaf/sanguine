@@ -132,6 +132,7 @@ export function newRuns(ledger: Ledger = newLedger()): Runs {
           break;
         }
 
+        case "accessEnded":
         case "unknown":
           break;
       }
