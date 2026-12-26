@@ -56,7 +56,7 @@ type Wires = Pick<ReturnType<typeof newWires>, "tab">;
 /** What a page can do with a canvas, with the same calls for both SDKs. */
 export type Page = {
   readonly loaded: () => Promise<void>;
-  readonly list: () => Promise<ReadonlyArray<TaskNode>>;
+  readonly list: (where?: (node: TaskNode) => boolean) => Promise<ReadonlyArray<TaskNode>>;
   /** Null when there is no such task. */
   readonly get: (id: TaskNode["id"]) => Promise<TaskNode | null>;
   readonly leftOut: (type?: "task" | "note") => Promise<number>;
@@ -142,7 +142,7 @@ const promise: Sdk = {
 
     return {
       loaded: () => canvas.loaded,
-      list: async () => canvas.list(PromiseTask),
+      list: async (where) => canvas.list(PromiseTask, where),
       get: async (id) => canvas.get(PromiseTask, id) ?? null,
       leftOut: async (type) => canvas.leftOut(type && promiseTypes[type]),
       edit: (changes) => canvas.edit(changes),
@@ -196,7 +196,7 @@ const effect: Sdk = {
 
     return {
       loaded: () => runPromise(canvas.loaded),
-      list: () => runPromise(canvas.list(EffectTask)),
+      list: (where) => runPromise(canvas.list(EffectTask, where)),
       get: (id) =>
         runPromise(
           canvas
