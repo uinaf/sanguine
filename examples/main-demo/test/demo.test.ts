@@ -149,9 +149,7 @@ test("a tab in the background gives its card back, and holds it again when Ann i
 
 test.for(["dies", "freezes"] as const)(
   "a page that %s gives its card back after 4 seconds at most",
-  async (how, { skip }) => {
-    skip(how === "freezes", "https://github.com/uinaf/sanguine/issues/476");
-
+  async (how) => {
     const { ann, other } = await setStage(promiseOnSqlite);
 
     await ann.clicks("Add 40 cards");
