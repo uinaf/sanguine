@@ -135,7 +135,7 @@ export function watchHands(
   const lineOf = new Map<number, string>();
   const undecided = new Map<string, Set<number>>();
   const cameAt = new Map<string, number>();
-  const cameAs = new Map<string, number>();
+  const cameAs = new Map<string, { at: number; before: number; met: Met }>();
   const triedBy = new Map<string, Array<{ server: string; bytes: Uint8Array }>>();
   const groups = new Map<string, { number: number; at: number; isOpen: boolean }>();
   const marks = new Map<string, ReadonlyArray<string>>();
@@ -146,10 +146,10 @@ export function watchHands(
   let newest = 0;
   let seen = 0;
 
+  const isStored = (edit: Edit): boolean => (placeOf(edit) ?? Infinity) <= seen;
+
   const isDecided = (edit: Edit): boolean =>
-    placeOf(edit) !== undefined ||
-    edit.refusals.size > 0 ||
-    !["asking", "waiting"].includes(edit.state);
+    isStored(edit) || edit.refusals.size > 0 || !["asking", "waiting"].includes(edit.state);
 
   const isBehind = (line: string): boolean => (marks.get(line)?.length ?? 0) > 0;
 
@@ -195,7 +195,7 @@ export function watchHands(
         const waits = [...grab.after].some((number) => {
           const edit = people.editAt(grab.tab, grab.client, number);
 
-          return open.has(number) && (edit === undefined || placeOf(edit) === undefined);
+          return open.has(number) && (edit === undefined || !isStored(edit));
         });
 
         if (!waits) {
@@ -314,6 +314,7 @@ export function watchHands(
     claims: (server, fence) => {
       newest = Math.max(newest, fence);
       fences.set(server, fence);
+      groups.delete(server);
 
       grabs = grabs.filter((grab) => grab.server !== server);
 
@@ -390,7 +391,11 @@ export function watchHands(
 
         cameAt.set(at, cameAt.get(at) ?? now());
         cameIn.set(at, cameIn.get(at) ?? entries.length);
-        cameAs.set(`${key} ${number}`, cameAs.get(`${key} ${number}`) ?? now());
+        const name = `${fences.get(server)} ${key} ${number}`;
+
+        if (!cameAs.has(name)) {
+          cameAs.set(name, { at: now(), before: entries.length, met: metBy(kind.value.changes) });
+        }
       } else if (kind.case === "mark") {
         const waiting = marks.get(line) ?? [];
 
@@ -442,17 +447,21 @@ export function watchHands(
       } else if (kind.case === "answer" || kind.case === "refusedHeld") {
         const { clientId, editNumber } = kind.value;
 
-        const cameSince = cameAs.get(`${server} ${clientId} ${editNumber}`) ?? 0;
+        const arrival = cameAs.get(`${fences.get(server)} ${server} ${clientId} ${editNumber}`);
 
         const named = kind.case === "refusedHeld" ? kind.value.held : [];
 
         const wrong = named.find(
           ({ objectId, holder, leftMs }) =>
             leftMs > holdMs ||
+            arrival === undefined ||
+            !canvases
+              .slice(arrival.before)
+              .some((canvas) => meets(canvas, arrival.met, [objectId]) !== undefined) ||
             !grabs.some(
               (grab) =>
                 grab.server === server &&
-                endOf(grab) >= cameSince &&
+                endOf(grab) >= arrival.at &&
                 grab.cards.includes(objectId) &&
                 senderOf(story, grab.tab).id === holder.id,
             ),
@@ -587,10 +596,15 @@ export function watchHands(
       return undefined;
     },
     look: () => {
-      settle();
+      for (; seen < entries.length; seen += 1) {
+        const saved = entries[seen];
 
-      for (const { entry, bytes } of entries.slice(seen)) {
-        seen += 1;
+        if (saved === undefined) {
+          continue;
+        }
+
+        const { entry, bytes } = saved;
+        const canvas = canvases[seen] ?? empty;
 
         const isUndo = entry.heldBack !== undefined;
 
@@ -599,12 +613,12 @@ export function watchHands(
         }
 
         for (const hand of hands) {
-          const card = meets(canvases[seen - 1] ?? empty, entry.met, hand.cards);
+          const card = meets(canvas, entry.met, hand.cards);
 
           if (card !== undefined && counts(hand)) {
             fail(
               "changed a card in a hand",
-              `entry ${seen} by ${entry.author} ${isUndo ? "undoes work on" : "changes"} ${card}, and ${nameOf(hand.tab)} ${hand.before === undefined ? "holds it" : "has just let it go, with an edit on its way"}`,
+              `entry ${seen + 1} by ${entry.author} ${isUndo ? "undoes work on" : "changes"} ${card}, and ${nameOf(hand.tab)} ${hand.before === undefined ? "holds it" : "has just let it go, with an edit on its way"}`,
               { tab: hand.tab, about: card },
             );
           }
@@ -628,13 +642,11 @@ export function watchHands(
             if (!isRight) {
               fail(
                 "refused for no hold",
-                `entry ${seen} leaves ${card} as held, and nobody has held it at its server since the undo came`,
+                `entry ${seen + 1} leaves ${card} as held, and nobody has held it at its server since the undo came`,
                 { about: card },
               );
             } else if (
               ![...hands].some((hand) => {
-                const canvas = canvases[seen - 1] ?? empty;
-
                 return counts(hand) && meets(canvas, { ids: [card], parents: [] }, hand.cards);
               })
             ) {
@@ -643,6 +655,8 @@ export function watchHands(
           }
         }
       }
+
+      settle();
 
       for (const hand of hands) {
         if (hand.before === undefined) {

@@ -1188,6 +1188,8 @@ export function watchOwners(
           attempt.heard = answer.tag;
 
           if (
+            owners.get(server) === owner &&
+            owner.open === now &&
             answer.tag !== "unknown" &&
             (answer.tag !== "failed" || answer.reason === "too_large")
           ) {

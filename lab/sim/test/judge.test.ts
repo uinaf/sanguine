@@ -2535,6 +2535,192 @@ const grants = (now: Court, grab: number, lifeMs = 3750): void => {
   now.hears({ case: "holdGranted", value: { grab, lifeMs } });
 };
 
+test.for([
+  ["agent first", true, 1],
+  ["drop first", false, 1],
+  ["agent first after expiry", true, 5000],
+  ["drop first after expiry", false, 5000],
+] as const)("a release and two entries in one batch: %s", ([, agentFirst, delay]) => {
+  const now = court();
+
+  sharesWithAnAgent(now);
+  asksToHold(now, 1, false, 9);
+  grants(now, 1);
+  now.judge.holds(1, 50, ["card 1"], () => true);
+  now.asks(5, "move");
+  now.sends(5);
+  now.judge.letsGo(1, 50);
+  asksToHold(now, 1, true, 5);
+  now.passes(delay);
+
+  const author = { ...Bo, agent: { personId: Ann.id, run: 1 } };
+
+  const changes = changesOf("move", 1, 4).map((change) => ({
+    ...change,
+    seenUpTo: agentFirst ? 2 : 3,
+  }));
+
+  now.judge.asks(2, 4, { changes, run: 1, countsIn: "history" });
+
+  const move = entryOf(4, "move", {
+    author,
+    clientId: "other",
+    before: card("card 1", agentFirst ? "edit 1" : "edit 5"),
+  });
+
+  const drop = entryOf(5, "move", {
+    before: agentFirst ? card("card 1", "edit 4", author, Ann) : card("card 1", "edit 1"),
+  });
+
+  now.log.push(...(agentFirst ? [move, drop] : [drop, move]));
+  now.judge.look();
+  expect(whats(now)).toEqual(agentFirst ? ["changed a card in a hand"] : []);
+});
+
+function sendAgentEdit(now: Court, number: number, act: Act, target: number): void {
+  const changes = changesOf(act, target, number);
+
+  const edit = {
+    ...byHand(changes),
+    ...nameOf(number),
+    clientId: "id",
+    number,
+    digest: digestOf(changes, number),
+  };
+
+  now.agents[0] = 2;
+  now.judge.asks(1, number, byHand(changes));
+  now.keeps([{ edit, state: "sent" }]);
+  now.leaves(number);
+}
+
+test.for([
+  ["same owner", "server", 1, false],
+  ["new claim on the same server", "server", 2, false],
+  ["another server", "other", 2, false],
+  ["after the current group ends", "server", 1, true],
+] as const)("a late stored reply and a new grant: %s", ([, server, fence, settled]) => {
+  const now = court();
+  const first = batchOf(1, "first", entryOf(1, "create"));
+
+  now.asks(1, "create");
+  now.sends(1);
+  const late = now.judge.sends("server", first);
+
+  now.stores(entryOf(1, "create"));
+  now.judge.sends("server", first).hears({ tag: "stored", head: 1 });
+  now.gives();
+  now.answers(1, savedAt(1));
+  now.ends(1, saved(1), card("card 1", "edit 1"));
+
+  if (fence === 2) {
+    now.judge.claims(server, { ...claim, fence, head: 1 });
+    now.judge.hasRead(server, 1);
+    now.goesTo(server);
+  }
+
+  sendAgentEdit(now, 7, "create", 2);
+  const current = now.judge.sends(server, batchOf(fence, "second", entryOf(7, "create", {}, 2), 1));
+
+  late.hears({ tag: "stored", head: 1 });
+
+  if (settled) {
+    current.hears({ tag: "stored", head: 2 });
+  }
+
+  now.agents[0] = 0;
+  asksToHold(now, 1, false, 7);
+  grants(now, 1);
+  expect(whats(now)).toEqual(settled ? [] : ["granted what nobody asked for"]);
+});
+
+test.for(["new owner", "same group", "still open"] as const)(
+  "a grant after a retry: %s",
+  (caseOf) => {
+    const now = court();
+    const batch = batchOf(1, "agent", entryOf(7, "create", {}, 2));
+
+    sendAgentEdit(now, 7, "create", 2);
+    const first = now.judge.sends("server", batch);
+    now.judge.sends("server", batch);
+
+    if (caseOf === "new owner") {
+      now.judge.claims("server", { ...claim, fence: 2 });
+      now.judge.hasRead("server", 0);
+    } else if (caseOf === "same group") {
+      first.hears({ tag: "stored", head: 1 });
+    }
+
+    now.agents[0] = 0;
+    asksToHold(now, 1, false, 7);
+    grants(now, 1);
+    expect(whats(now)).toEqual(caseOf === "still open" ? ["granted what nobody asked for"] : []);
+  },
+);
+
+test("a retry can hear held without names after the hold ends", () => {
+  const now = court();
+
+  savesOne(now);
+  asksToHold(now, 1, false, 9);
+  grants(now, 1);
+  sendAgentEdit(now, 2, "move", 1);
+  now.hears(heldFor(2, [{ objectId: "card 1", holder: Ann, leftMs: 10 }]), true);
+  now.passes(5000);
+  now.leaves(2);
+  now.hears(heldFor(2));
+  expect(whats(now)).toEqual([]);
+});
+
+test.for([
+  ["no names", false, 1, [], false],
+  ["the object", false, 1, [1], false],
+  ["only an unrelated object", false, 1, [2], true],
+  ["a valid name then an unrelated one", false, 1, [1, 2], true],
+  ["an unrelated name then a valid one", false, 1, [2, 1], true],
+  ["the unchanged parent", true, 1, [2], false],
+  ["the unchanged child", true, 2, [1], false],
+  ["both in the same group", true, 1, [1, 2], false],
+] as const)("a held refusal names %s", ([, grouped, target, names, wrong]) => {
+  const now = court();
+
+  now.judge.asks(2, 1, byHand(changesOf("create", 2, 1)));
+  now.stores(entryOf(1, "create", { author: Bo, clientId: "other" }, 2));
+  now.gives();
+  now.getsFromBo(2, grouped ? "create in a group" : "create");
+  asksToHold(now, 1);
+  grants(now, 1);
+  now.judge.arrives({
+    tab: 2,
+    client: 1,
+    server: "server",
+    line: "Bo",
+    bytes: must(
+      encodeClientMessage({
+        oldestOpenEdit: 1,
+        kind: { case: "hold", value: { grab: 1, objectIds: ["card 2"], over: false } },
+      }),
+    ),
+  });
+  now.judge.left({
+    ...mailOf({ case: "holdGranted", value: { grab: 1, lifeMs: 3750 } }),
+    tab: 2,
+    line: "Bo",
+  });
+  sendAgentEdit(now, 4, "move", target);
+  now.hears(
+    heldFor(
+      4,
+      names.map((id) => ({
+        objectId: `card ${id}`,
+        holder: id === 1 ? Ann : Bo,
+        leftMs: 10,
+      })),
+    ),
+  );
+  expect(whats(now)).toEqual(wrong ? ["refused for no hold"] : []);
+});
+
 test("an agent may change a card when nobody counts on a hold of it", () => {
   const now = court();
   const { agentMoves } = sharesWithAnAgent(now);
