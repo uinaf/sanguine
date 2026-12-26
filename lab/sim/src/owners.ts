@@ -53,6 +53,7 @@ type Owner = {
   arrived: number;
   positions: ReadonlyArray<number>;
   base: number;
+  readable: number;
   isRead: boolean;
   open: Open | undefined;
   knows: number;
@@ -79,6 +80,8 @@ export type Owners = {
   readonly looks: (server: string, ids: ReadonlyArray<EditId>) => () => void;
   /** The server asks the journal if its claim still holds. Gives a way to say what it heard. */
   readonly asksIfOwner: (server: string) => (isHeld: boolean) => void;
+  /** An entry stops every core, so the server can only read up to the one before it (R4). */
+  readonly canOnlyRead: (server: string, position: number, unreadable: ReadonlySet<string>) => void;
   readonly stops: (server: string) => void;
   /** A core stopped while it decided these edits. */
   readonly coreStops: (server: string, digests: ReadonlyArray<Uint8Array>) => void;
@@ -543,7 +546,7 @@ export function watchOwners(
       const owner = owners.get(server);
 
       if (owner !== undefined) {
-        owner.surely = Math.max(owner.surely, position);
+        owner.surely = Math.max(owner.surely, Math.min(position, owner.readable));
       }
     };
 
@@ -604,6 +607,11 @@ export function watchOwners(
 
         for (const [index, entry] of kind.value.entries.entries()) {
           const position = kind.value.after + index + 1;
+
+          expect(
+            position <= (owners.get(server)?.readable ?? Infinity),
+            `${server} sends entry ${position}, and it can only read those before it (R4)`,
+          );
 
           if (position > knows || !isEqual(entry, entries[position - 1]?.bytes)) {
             early(
@@ -706,6 +714,7 @@ export function watchOwners(
             );
           } else if (
             position > (reachOf.get(line) ?? 0) &&
+            position <= (owners.get(server)?.readable ?? 0) &&
             (reachOf.get(line) ?? 0) >= (owners.get(server)?.base ?? 0) &&
             (marksOn.get(line) ?? []).length === 0
           ) {
@@ -804,6 +813,7 @@ export function watchOwners(
           looked: new Map(),
           positions: [],
           base: 0,
+          readable: Infinity,
           isRead: false,
           open: undefined,
           knows: read,
@@ -867,6 +877,10 @@ export function watchOwners(
 
       expect(owner !== undefined, `${server} commits and owns nothing`);
       expect(!stopped.has(server), `${server} commits after it was closed`);
+      expect(
+        owner === undefined || owner.readable === Infinity,
+        `${server} commits to a canvas that it can only read (R4)`,
+      );
 
       if (owner === undefined) {
         return { hears: () => {}, isOld: () => false };
@@ -1022,6 +1036,20 @@ export function watchOwners(
       return (isHeld) => {
         question.isHeld = isHeld;
       };
+    },
+    canOnlyRead: (server, position, unreadable) => {
+      const owner = owners.get(server);
+      const digest = entries[position]?.entry.digest;
+
+      expect(
+        digest !== undefined && unreadable.has(hex(digest)),
+        `${server} says that entry ${position + 1} stops the core, and it does not (R4)`,
+      );
+
+      if (owner !== undefined) {
+        owner.readable = position;
+        owner.surely = position;
+      }
     },
     stops: (server) => {
       stopped.add(server);
