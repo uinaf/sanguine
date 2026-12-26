@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/journal.ts",
     "./object": "./src/object.ts",
+    "./full": "./src/full.ts",
     "./names": "./src/names.ts",
     "./postgres": "./src/postgres.ts",
     "./sqlite": "./src/sqlite.ts",

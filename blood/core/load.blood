@@ -154,6 +154,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
             }
             (undo.client_id.clone(), undo.number, undo.oldest_open_edit, core.state.digest_from(undo.digest))
         }
+        .AccessEnded(_) => fail BadEntry {}
         .Unknown => fail BadEntry {}
     }
     fits(is_start || author.run == 0 || core.runs.is_open(base, top, author))?

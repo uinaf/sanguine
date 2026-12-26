@@ -239,6 +239,7 @@ export const servers = {
   quiet: savesLater(LaterReason.quiet),
   readOnly: { script: readOnly(cards.length) },
   older: { script: readOnly(cards.length + 2) },
+  noSpace: savesLater(LaterReason.storageFull),
   /** Its connection ends, and the canvas comes back from an older copy. */
   restored: {
     door: (connection) => connection !== 2,
