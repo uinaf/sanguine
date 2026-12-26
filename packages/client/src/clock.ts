@@ -5,6 +5,7 @@ import type { Clock } from "./client.ts";
  * nothing once the sleep is over.
  */
 export const withOwnSignals = (clock: Clock): Clock => ({
+  now: clock.now,
   sleep: async (ms, stopped) => {
     if (stopped.aborted) {
       return;
@@ -25,3 +26,21 @@ export const withOwnSignals = (clock: Clock): Clock => ({
     }
   },
 });
+
+/**
+ * A clock that never goes back. `performance.now` can stand still while the computer sleeps, and
+ * `Date.now` can be set back. So it counts the one that went further since the last look.
+ */
+export function newNow(clocks: ReadonlyArray<() => number>): () => number {
+  let last = clocks.map((read) => read());
+  let now = 0;
+
+  return () => {
+    const next = clocks.map((read) => read());
+
+    now += Math.max(...next.map((time, at) => time - (last[at] ?? time)));
+    last = next;
+
+    return now;
+  };
+}

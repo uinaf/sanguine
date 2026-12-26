@@ -1,0 +1,17 @@
+Break: A page counts its hold from the answer, so it believes in a hold that the server has ended
+Promise: a-hand-keeps-its-card
+Rule: H4
+Test: packages/client/test/holds.test.ts > a hold counts from the question, however late the answer comes
+
+diff --git a/packages/client/src/holds.ts b/packages/client/src/holds.ts
+--- a/packages/client/src/holds.ts
++++ b/packages/client/src/holds.ts
+@@ -230,7 +230,7 @@
+       const asked = grab?.asked.shift();
+ 
+       if (grab !== undefined && asked !== undefined) {
+-        grab.until = Math.max(grab.until, asked + lifeMs);
++        grab.until = Math.max(grab.until, clock.now() + lifeMs);
+         announce();
+       }
+     },

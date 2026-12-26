@@ -40,3 +40,12 @@ export const lookMs = 1000;
  * long.
  */
 export const unsaved = { edits: 500, bytes: 512 * 1024 };
+
+/**
+ * How often a page renews what somebody has in the hand (H8). The server ends a hold after 4 seconds,
+ * so two renewals can get lost.
+ */
+export const renewMs = 1000;
+
+/** More objects than the server gives to one connection (H1), so a page does not even ask. */
+export const holdObjects = 100;

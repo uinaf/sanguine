@@ -1,0 +1,365 @@
+import type { ClientMessageKind, ServerMessageKind } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { set } from "../../core/test/words.ts";
+import { holdMs } from "../../room/src/budget.ts";
+import { settle } from "../../room/test/harness.ts";
+import { holdObjects, places, renewMs } from "../src/budget.ts";
+import { newNow } from "../src/clock.ts";
+import { type Client, openClient } from "../src/client.ts";
+import {
+  answer,
+  card,
+  entries,
+  type Line,
+  liveTab,
+  newDevice,
+  newWires,
+  reconnected,
+  sees,
+  taken,
+  welcome,
+  work,
+} from "./harness.ts";
+
+const sayHold = (kind: ClientMessageKind): Array<string> => {
+  if (kind.case === "edit") {
+    return [`edit ${kind.value.number}`];
+  }
+
+  if (kind.case !== "hold") {
+    return [];
+  }
+
+  const { grab, over, objectIds } = kind.value;
+
+  return [over ? `over ${grab}` : `hold ${grab}: ${objectIds.join(" and ")}`];
+};
+
+function newEar({ said }: Line): () => Array<string> {
+  let heard = 0;
+
+  return () => {
+    const news = said.slice(heard).flatMap(({ kind }) => sayHold(kind));
+
+    heard = said.length;
+
+    return news;
+  };
+}
+
+const granted = (grab: number, lifeMs = holdMs): ServerMessageKind => ({
+  case: "holdGranted",
+  value: { grab, lifeMs },
+});
+
+const saved = (number: number) =>
+  answer(number, { case: "saved", value: { position: number + 1 } });
+
+const move = (client: Client, x = 1): Promise<string> => client.add(work([set("card", "x", x)]));
+
+async function holding() {
+  const tab = await liveTab();
+  const hears = newEar(tab.server);
+  const hold = tab.client.hold(["card"]);
+
+  expect(hears()).toEqual(["hold 1: card"]);
+  tab.server.tell(granted(1));
+  await taken(tab);
+  expect(hold.isGranted()).toBe(true);
+
+  const pass = async (ms: number) => {
+    tab.clock.pass(ms);
+    await settle();
+  };
+
+  return { ...tab, hold, hears, pass };
+}
+
+test("a hold is asked for at once, renewed every second and over after it was let go", async () => {
+  const { hold, hears, pass, server } = await holding();
+
+  for (let second = 0; second < 6; second += 1) {
+    await pass(renewMs);
+    expect(hears(), `second ${second}`).toEqual(["hold 1: card"]);
+    server.tell(granted(1));
+    await settle();
+    expect(hold.isGranted(), `second ${second}`).toBe(true);
+  }
+
+  hold.letGo();
+  expect(hold.isGranted()).toBe(false);
+  await settle();
+  expect(hears()).toEqual(["over 1"]);
+  hold.letGo();
+  await pass(renewMs);
+  await pass(renewMs);
+  expect(hears(), "nothing is left to renew").toEqual([]);
+});
+
+test("a hold counts from the question, however late the answer comes", async () => {
+  const tab = await liveTab();
+  const hold = tab.client.hold(["card"]);
+
+  tab.clock.pass(renewMs - 1);
+  tab.server.tell(granted(1));
+  await taken(tab);
+  expect(hold.isGranted()).toBe(true);
+  tab.clock.jump(1000 + holdMs - 1);
+  expect(hold.isGranted(), "just before the end").toBe(true);
+  tab.clock.jump(1000 + holdMs);
+  expect(hold.isGranted(), "at the end").toBe(false);
+});
+
+test("an answer that comes after the life of its question grants nothing", async () => {
+  const tab = await liveTab();
+  const hold = tab.client.hold(["card"]);
+
+  tab.clock.jump(1000 + holdMs);
+  tab.server.tell(granted(1));
+  await taken(tab);
+  expect(hold.isGranted()).toBe(false);
+});
+
+test("a frozen tab does not believe in its old hold when it wakes up, and asks for a new one", async () => {
+  const { clock, hold, hears, pass, server, ...tab } = await holding();
+
+  clock.jump(clock.now() + 60_000);
+  expect(clock.sleeping(), "no timer has rung yet").toContain(renewMs);
+  expect(hold.isGranted()).toBe(false);
+  await pass(renewMs);
+  expect(hears()).toEqual(["over 1", "hold 2: card"]);
+  server.tell(granted(1));
+  await taken(tab);
+  expect(hold.isGranted(), "an answer to the old question").toBe(false);
+  server.tell(granted(2));
+  await taken(tab);
+  expect(hold.isGranted()).toBe(true);
+});
+
+test("without an answer the page asks each second anew, and a person can still edit", async () => {
+  const tab = await liveTab();
+  const hears = newEar(tab.server);
+  const hold = tab.client.hold(["card"]);
+
+  expect(hears()).toEqual(["hold 1: card"]);
+  tab.clock.pass(renewMs);
+  await settle();
+  expect(hears()).toEqual(["over 1", "hold 2: card"]);
+  await move(tab.client);
+  expect(hears()).toEqual(["edit 1"]);
+  expect(hold.isGranted()).toBe(false);
+  tab.server.tell(granted(2));
+  await taken(tab);
+  expect(hold.isGranted()).toBe(true);
+});
+
+test("a hold ends behind the edit that was made before it, also in the same moment", async () => {
+  const { client, hold, hears } = await holding();
+  const added = move(client);
+
+  hold.letGo();
+  await added;
+  await settle();
+  expect(hears()).toEqual(["edit 1", "over 1"]);
+});
+
+test("while the last edit cannot leave, the page keeps the hold for it", async () => {
+  const { client, hold, hears, pass, server } = await holding();
+  const all = Array.from({ length: places.edits + 1 }, (_, index) => move(client, index));
+
+  await Promise.all(all);
+  expect(hears()).toHaveLength(places.edits);
+  hold.letGo();
+  await settle();
+  expect(hears(), "one edit is still here").toEqual([]);
+  await pass(renewMs);
+  expect(hears()).toEqual(["hold 1: card"]);
+  server.tell(saved(1));
+  await taken({ client });
+  await settle();
+  expect(hears()).toEqual([`edit ${places.edits + 1}`, "over 1"]);
+});
+
+test("a connection that ends takes the hold with it, and the next one asks with a new number", async () => {
+  const { hold, hears, ...tab } = await holding();
+
+  tab.server.cut();
+  expect(hold.isGranted()).toBe(false);
+
+  const next = await reconnected(tab);
+  const hearsNext = newEar(next);
+
+  expect(hearsNext(), "before the welcome").toEqual([]);
+  next.tell(welcome(1));
+  await taken(tab);
+  expect(hearsNext()).toEqual(["hold 2: card"]);
+  next.tell(granted(2));
+  await taken(tab);
+  expect(hold.isGranted()).toBe(true);
+  expect(hears(), "on the old line").toEqual([]);
+});
+
+test("what was let go without a connection is not asked for again", async () => {
+  const { hold, ...tab } = await holding();
+
+  tab.server.cut();
+  hold.letGo();
+
+  const next = await reconnected(tab);
+  const hears = newEar(next);
+
+  next.tell(welcome(1));
+  await taken(tab);
+  tab.clock.pass(renewMs);
+  await settle();
+  expect(hears()).toEqual([]);
+});
+
+test("a socket that breaks at a question costs no edit, and the next line asks again", async () => {
+  const { hold, hears, pass, clock, ...tab } = await holding();
+
+  clock.jump(clock.now() + holdMs);
+  tab.server.isBroken = true;
+  await pass(renewMs);
+  expect(hold.isGranted()).toBe(false);
+  expect(hears()).toEqual([]);
+  tab.server.isBroken = false;
+
+  const next = await reconnected({ ...tab, clock });
+  const hearsNext = newEar(next);
+
+  next.tell(welcome(1));
+  await taken(tab);
+  expect(hearsNext()).toEqual(["hold 2: card"]);
+});
+
+test("two hands are two holds, and each ends alone", async () => {
+  const { client, hold, hears, server, ...tab } = await holding();
+  const other = client.hold(["other", "third", "other"]);
+
+  expect(hears()).toEqual(["hold 2: other and third"]);
+  server.tell(granted(2));
+  await taken({ client });
+  hold.letGo();
+  await settle();
+  expect(hears()).toEqual(["over 1"]);
+  expect([hold.isGranted(), other.isGranted()]).toEqual([false, true]);
+  expect(tab.problems).toEqual([]);
+});
+
+test.for([0, holdObjects + 1])("nobody asks for %d nodes, and nothing breaks", async (count) => {
+  const tab = await liveTab();
+  const hears = newEar(tab.server);
+  const hold = tab.client.hold(Array.from({ length: count }, (_, index) => `card ${index}`));
+
+  tab.clock.pass(renewMs);
+  await settle();
+  hold.letGo();
+  await settle();
+  expect(hears()).toEqual([]);
+  expect(hold.isGranted()).toBe(false);
+  expect(tab.problems).toEqual([]);
+});
+
+async function inSight() {
+  const { tab, ...wires } = newWires(newDevice());
+  const listeners: Array<(isInSight: boolean) => void> = [];
+  let stops = 0;
+
+  const client = await openClient(
+    {
+      ...tab,
+      watchSight: (hear) => {
+        listeners.push(hear);
+        hear(true);
+
+        return () => {
+          stops += 1;
+        };
+      },
+    },
+    () => {},
+  );
+
+  const server = await wires.line(0);
+
+  server.tell(welcome(1));
+  server.tell(entries(0, card));
+  await taken({ client });
+
+  const see = (isInSight: boolean) => {
+    for (const hear of listeners) {
+      hear(isInSight);
+    }
+  };
+
+  return { ...wires, client, server, see, stops: () => stops };
+}
+
+test("a tab that nobody sees lets go, and holds again when it is back", async () => {
+  const { client, server, clock, see, stops } = await inSight();
+  const hears = newEar(server);
+  const hold = client.hold(["card"]);
+
+  server.tell(granted(1));
+  await taken({ client });
+
+  const added = move(client);
+
+  see(false);
+  await added;
+  await settle();
+  expect(hears()).toEqual(["hold 1: card", "edit 1", "over 1"]);
+  expect(hold.isGranted()).toBe(false);
+  clock.pass(renewMs);
+  await settle();
+  expect(hears(), "while nobody sees it").toEqual([]);
+
+  const later = client.hold(["other"]);
+
+  expect(hears(), "a hand in a hidden tab").toEqual([]);
+  see(true);
+  expect(hears()).toEqual(["hold 2: card", "hold 3: other"]);
+  server.tell(granted(2));
+  await taken({ client });
+  expect([hold.isGranted(), later.isGranted()]).toEqual([true, false]);
+  see(false);
+  hold.letGo();
+  later.letGo();
+  await settle();
+  hears();
+  see(true);
+  expect(hears(), "nothing is in the hand any more").toEqual([]);
+  await client.close();
+  expect(stops()).toBe(1);
+});
+
+test("the page hears when a hold begins and when it is gone", async () => {
+  const tab = await liveTab();
+  const hold = tab.client.hold(["card"]);
+  const seen: Array<boolean> = [];
+
+  tab.watchers.push(() => {
+    if (seen.at(-1) !== hold.isGranted()) {
+      seen.push(hold.isGranted());
+    }
+  });
+  tab.server.tell(granted(1));
+  await sees(() => seen, [true]);
+  tab.server.cut();
+  await sees(() => seen, [true, false]);
+});
+
+test("the clock counts the sleep of the computer, and never goes back", () => {
+  let [awake, wall] = [100, 5000];
+  const now = newNow([() => awake, () => wall]);
+  const start = now();
+
+  [awake, wall] = [110, 5010];
+  expect(now() - start).toBe(10);
+  [awake, wall] = [120, 9010];
+  expect(now() - start, "the computer slept").toBe(4010);
+  [awake, wall] = [130, 1000];
+  expect(now() - start, "somebody set the clock back").toBe(4020);
+});
