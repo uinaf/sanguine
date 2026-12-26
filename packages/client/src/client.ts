@@ -420,7 +420,7 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
 const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
   reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
 
-function workOf({ changes, run, request, countsIn }: Edit): Work {
+export function workOf({ changes, run, request, countsIn }: Edit): Work {
   const acting = { ...(run !== 0 && { run }), ...(countsIn !== "" && { countsIn }) };
 
   if (request?.kind.case === "startRun") {
@@ -506,18 +506,16 @@ export const isUnresolved = (each: UnseenEdit): boolean =>
     each.how.state === "left" ||
     (each.how.state === "refused" && each.how.reason === "not saved"));
 
-const isOldAndOpen = (each: OpenEdit): boolean => isOld(each) && each.state !== "saved";
-
 /** Takes every undo of another version out of the open edits, so that the page only asks for it. */
 export function setOldAside(kept: Kept): Kept {
-  const old = kept.edits.filter(isOldAndOpen).map(({ state: _, ...named }): UnseenEdit => ({
+  const old = kept.edits.filter(isOld).map(({ state: _, ...named }): UnseenEdit => ({
     ...named,
     ...{ how: { state: "asked" }, historyId: kept.historyId },
   }));
 
   return {
     ...kept,
-    edits: kept.edits.filter((each) => !isOldAndOpen(each)),
+    edits: kept.edits.filter((each) => !isOld(each)),
     unseen: [
       ...kept.unseen.map((each) =>
         isUnresolved(each) ? { ...each, how: { state: "asked" } as const } : each,
@@ -597,6 +595,7 @@ export async function openClient(
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
   const notInLog = new WeakSet<Edit>();
+  const savedAt = new WeakMap<Edit, number>();
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<Saved> = [];
@@ -1294,6 +1293,10 @@ export async function openClient(
     } else if (outcome.case === "refused" && outcome.value.reason === RefusalReason.otherContent) {
       replace({ ...mine, how: { state: "refused", reason: outcome.value.reason } });
     } else {
+      if (outcome.case === "saved") {
+        savedAt.set(mine.edit, outcome.value.position);
+      }
+
       return;
     }
 
@@ -1459,6 +1462,14 @@ export async function openClient(
     const before = { edits, unseen };
 
     copy.load(entries, settle);
+
+    for (const each of unseen.filter(isUnresolved)) {
+      const position = savedAt.get(each.edit);
+
+      if (position !== undefined && position <= copy.newest().position) {
+        endSaved(each, position);
+      }
+    }
 
     const isLoaded = copy.newest().position >= now.newest;
 

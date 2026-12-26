@@ -1,0 +1,314 @@
+import { type Edit, RunEnd, type RunRequestKind } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { bytesOf, created, digestOf, entry, set, started, undone } from "../../core/test/words.ts";
+import { settle } from "../../room/test/harness.ts";
+import { patience } from "../src/budget.ts";
+import type { Kept, OpenEdit, UnseenEdit } from "../src/client.ts";
+import { readEnd, readHeldBack } from "../src/ends.ts";
+import {
+  cannotTell,
+  entries,
+  keyFor,
+  type Line,
+  madeAs,
+  newDevice,
+  newPage,
+  newTab,
+  notInLog,
+  reconnected,
+  sees,
+  sentOn,
+  type Store,
+  welcome,
+} from "./harness.ts";
+
+const log = [
+  entry("S1/s", "ann", [created("one", { x: 0 })]),
+  started("P1/p", "planner 2/ann", "First"),
+  started("P2/p", "planner 3/ann", "Second"),
+];
+
+const editOf = (clientId: string, number: number, rest: Partial<Edit> = {}): Edit => ({
+  ...{ clientId, number, changes: [], run: 0, countsIn: "history" },
+  ...{ ...madeAs(clientId, number), madeIn: "history", digest: digestOf(clientId + number) },
+  ...rest,
+});
+
+const asks = (clientId: string, number: number, kind: RunRequestKind): Edit => ({
+  ...editOf(clientId, number, { request: { kind } }),
+  digest: new Uint8Array(32).fill(clientId.charCodeAt(0) + number),
+});
+
+const undoOf = (run: number): RunRequestKind => ({ case: "undoRun", value: { run } });
+const start: RunRequestKind = { case: "startRun", value: { name: "Third", plannedObjects: 0 } };
+const stop: RunRequestKind = { case: "endRun", value: { run: 3, reason: RunEnd.stopped } };
+
+const old = asks("A", 1, undoOf(2));
+const later = asks("A", 2, undoOf(3));
+const text = editOf("A", 3, { changes: [set("one", "x", 7)], countsIn: "" });
+
+const kept = (
+  edits: ReadonlyArray<OpenEdit>,
+  unseen: ReadonlyArray<UnseenEdit> = [],
+  clientId = "A",
+): Kept => ({
+  ...{ person: "ann", clientId, historyId: "history", nextNumber: 9, edits, unseen },
+});
+
+const greet = (to: Line, clientId = "A", history = "history"): void => {
+  to.tell(welcome(log.length, clientId, history));
+  to.tell(entries(0, ...log.map(bytesOf)));
+};
+
+const randoms = (line: Line) =>
+  sentOn(line).map(({ random }) => Buffer.from(random).toString("hex"));
+
+const nameOf = ({ random }: Edit) => Buffer.from(random).toString("hex");
+
+const answers = (
+  line: Line,
+  { random }: Edit,
+  outcome: typeof notInLog | typeof cannotTell | { case: "saved"; value: { position: number } },
+) => {
+  const asked = line.said.findLast(
+    ({ kind }) => kind.case === "question" && kind.value.random.join() === random.join(),
+  );
+
+  if (asked?.kind.case !== "question") {
+    expect.fail("the page did not ask for it");
+  }
+
+  line.tell({ case: "found", value: { editNumber: asked.kind.value.editNumber, random, outcome } });
+};
+
+const newStore = (records: Record<string, Kept> = {}): Store => ({
+  records: new Map(Object.entries(records)),
+  locks: new Set(),
+});
+
+async function liveWith(record: Kept) {
+  const page = await newTab(newDevice(record));
+  const server = await page.line(0);
+
+  greet(server);
+  await settle();
+
+  return { ...page, server };
+}
+
+const today = { undoMeans: 1 } as const;
+
+test("a start and an undo wait for an undo of another version, and a change and a stop do not", async () => {
+  const page = await liveWith(
+    kept([
+      { edit: old, state: "sent" },
+      { edit: later, state: "open", ...today },
+      { edit: text, state: "open" },
+      { edit: asks("A", 4, start), state: "open" },
+      { edit: asks("A", 5, stop), state: "open" },
+    ]),
+  );
+
+  expect(randoms(page.server).toSorted()).toEqual([keyFor("A/3"), keyFor("A/5")].toSorted());
+  expect(page.server.said.at(-1)?.oldestOpenEdit, "they do not hold the floor").toBeGreaterThan(2);
+  answers(page.server, old, notInLog);
+  await settle();
+  expect(sentOn(page.server)).toHaveLength(2);
+
+  const again = await reconnected(page);
+
+  again.tell(welcome(log.length));
+  await settle();
+  answers(again, old, cannotTell);
+  await settle();
+  expect(randoms(again)).not.toContain(nameOf(later));
+  await page.client.seen(keyFor("A/1"));
+  await settle();
+  expect(randoms(again).slice(-2)).toEqual([keyFor("A/2"), keyFor("A/4")]);
+
+  const [first] = sentOn(again).slice(-2);
+
+  expect(first?.digest).toEqual(later.digest);
+  expect(first?.number).toBeGreaterThanOrEqual(9);
+});
+
+test("the entry of the undo of another version lets the others go", async () => {
+  const page = await liveWith(
+    kept([
+      { edit: old, state: "sent" },
+      { edit: later, state: "open", ...today },
+    ]),
+  );
+
+  answers(page.server, old, { case: "saved", value: { position: 4 } });
+  await settle();
+  expect(sentOn(page.server), "saved, and the entry is not there").toEqual([]);
+  page.server.tell(entries(3, bytesOf(undone(`A1/${"\u0042"}`, "ann", 2))));
+  await sees(() => randoms(page.server), [keyFor("A/2")]);
+});
+
+test("a canvas that has reached the position of a saved undo lets the others go", async () => {
+  const page = await newTab(
+    newDevice(
+      kept([
+        { edit: old, state: "saved" },
+        { edit: later, state: "open", ...today },
+      ]),
+    ),
+  );
+
+  const server = await page.line(0);
+
+  server.tell(welcome(log.length));
+  await settle();
+  answers(server, old, { case: "saved", value: { position: log.length } });
+  await settle();
+  expect(page.device.kept?.unseen).toHaveLength(2);
+  expect(sentOn(server)).toEqual([]);
+  server.tell(entries(0, ...log.map(bytesOf)));
+  await sees(() => randoms(server), [keyFor("A/2")]);
+});
+
+test("one that was sent before is asked for first, and the next one waits for its answer", async () => {
+  const page = await liveWith(
+    kept([
+      { edit: old, state: "sent" },
+      { edit: later, state: "sent", ...today },
+      { edit: asks("A", 4, start), state: "open" },
+    ]),
+  );
+
+  await page.client.seen(keyFor("A/1"));
+  await settle();
+  expect(sentOn(page.server)).toEqual([]);
+  answers(page.server, later, notInLog);
+  await sees(() => randoms(page.server), [keyFor("A/2"), keyFor("A/4")]);
+});
+
+test("a click waits too, stays over a reload, and the person can drop it alone", async () => {
+  const device = newDevice(kept([{ edit: old, state: "sent" }]));
+  const page = await newTab(device);
+
+  greet(await page.line(0));
+  await sees(() => page.client.picture().runs.length, 2);
+  (await page.line(0)).cut();
+
+  const key = await page.client.add({ kind: "undo", target: 3 });
+
+  expect(await page.client.add({ kind: "undo", target: 3 }), "a second click").toBe(key);
+  expect(device.kept?.unseen).toMatchObject([{}, { goesAfter: true, undoMeans: 1 }]);
+  await page.client.close();
+
+  const again = await newTab(newDevice(device.kept));
+  const server = await again.line(0);
+
+  greet(server);
+  await settle();
+  expect(sentOn(server)).toEqual([]);
+
+  const item = again.client.picture().list.find((each) => each.key === key);
+
+  expect(item).toMatchObject({ state: "waiting", isHeldBack: true });
+  expect(item && readEnd(item)).toBeUndefined();
+  expect(item && readHeldBack(item)).toMatchObject({ code: "never_sent", canSendAgain: false });
+  await again.client.seen(key);
+  await again.client.seen(keyFor("A/1"));
+  await settle();
+  expect(sentOn(server)).toEqual([]);
+  expect(again.client.picture().list).toEqual([]);
+});
+
+test("nothing that waited before a restore goes by itself after it", async () => {
+  const page = await liveWith(
+    kept([
+      { edit: old, state: "sent" },
+      { edit: later, state: "open", ...today },
+    ]),
+  );
+
+  page.server.cut();
+  page.clock.pass(patience.longestPauseMs);
+
+  const again = await page.line(1);
+
+  greet(again, "B", "restored");
+  await settle();
+  await page.client.seen(keyFor("A/1"));
+  await settle();
+  expect(page.lines.flatMap(sentOn)).toEqual([]);
+  expect(page.client.picture().list).toMatchObject([{ state: "left", isFromBefore: true }]);
+});
+
+const sentIn = (clientId: string, number: number, run: number): OpenEdit => ({
+  ...{ edit: asks(clientId, number, undoOf(run)), state: "sent", ...today },
+});
+
+test("a page looks at every closed tab before it sends an undo of one of them or of its own", async () => {
+  const store = newStore({
+    one: kept([sentIn("B", 1, 3)], [], "B"),
+    two: kept([{ edit: asks("C", 1, undoOf(2)), state: "sent" }], [], "C"),
+  });
+
+  const device = newDevice(kept([{ edit: later, state: "sent", ...today }]), store);
+  const page = await newPage(store, device);
+
+  greet(await page.line(0));
+  await sees(() => store.records.size, 1);
+  greet(await page.line(page.lines.length - 1));
+  await settle();
+  expect(page.lines.flatMap(sentOn)).toEqual([]);
+  expect(
+    page.client.picture().list.map(({ state, isHeldBack, old: how }) => [state, isHeldBack ?? how]),
+  ).toEqual(
+    expect.arrayContaining([
+      ["waiting", true],
+      ["unknown", "unproven"],
+    ]),
+  );
+});
+
+test("a takeover that the device does not write leaves each undo in its own record", async () => {
+  const two = kept([{ edit: asks("C", 1, undoOf(2)), state: "sent" }, sentIn("C", 2, 3)], [], "C");
+  const store = newStore({ two });
+
+  store.before = async (name, step) => {
+    if (name === "own" && step === "keep" && store.locks.has("two")) {
+      throw new Error("the device stops here");
+    }
+  };
+
+  const page = await newPage(store);
+
+  greet(await page.line(0), "N");
+  await settle();
+  expect(store.records.get("two")).toEqual(two);
+  expect(page.lines.flatMap(sentOn)).toEqual([]);
+  expect(page.client.picture().list).toContainEqual(expect.objectContaining({ old: "unproven" }));
+});
+
+const ended = (clientId: string): ReadonlyArray<UnseenEdit> =>
+  Array.from({ length: 300 }, (_, at) => ({
+    edit: editOf(clientId, at + 10, { changes: [set("one", "x", at)], countsIn: "" }),
+    ...{ how: { state: "unknown" }, historyId: "history" },
+  }));
+
+test("an old undo in a closed tab that does not fit holds the others, and the person can drop it", async () => {
+  const full = kept([{ edit: asks("C", 1, undoOf(2)), state: "sent" }], ended("C"), "C");
+  const store = newStore({ two: full });
+  const own = kept([{ edit: later, state: "open", ...today }], ended("A"));
+  const page = await newPage(store, newDevice(own, store));
+  const server = await page.line(0);
+
+  greet(server);
+  await sees(() => page.client.picture().isClosedTabTooLarge, true);
+  await settle();
+  expect(sentOn(server)).toEqual([]);
+  expect(store.records.get("two")).toEqual(full);
+  expect(page.client.picture().list.find(({ key }) => key === keyFor("C/1"))).toMatchObject({
+    old: "unproven",
+  });
+  await page.client.seen(keyFor("C/1"));
+  await sees(() => randoms(server), [keyFor("A/2")]);
+  expect(store.records.get("two")).toEqual({ ...full, edits: [] });
+});

@@ -128,7 +128,7 @@ test("an undo of another version stays unresolved when nobody can tell any more"
 
   const again = await reconnected(page);
 
-  greet(again);
+  again.tell(welcome(log.length));
   await settle();
   expect(asked(again)).toEqual([]);
   expect(sentOn(again)).toEqual([]);

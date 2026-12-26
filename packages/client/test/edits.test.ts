@@ -657,14 +657,12 @@ test("a closed tab that does not fit keeps its work until there is room", async 
   await plan.canvas.loaded;
   expect(plan.canvas.unsaved()).toHaveLength(300);
   expect(store.records.get("old")).toEqual(old);
-  expect(plan.canvas.saveState()).toEqual({
-    ...{
-      state: "on_this_device",
-      waiting: 1,
-      why: "too_many_unsaved",
-      hasUnreadable: false,
-      isOlder: false,
-    },
+  await sees(plan.canvas.saveState, {
+    state: "on_this_device",
+    waiting: 1,
+    why: "too_many_unsaved",
+    hasUnreadable: false,
+    isOlder: false,
   });
   await Promise.all(
     own.unseen.slice(0, 100).map((_, at) => plan.canvas.drop(keyFor(`A/${at + 1}`))),
