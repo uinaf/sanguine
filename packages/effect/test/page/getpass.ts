@@ -15,9 +15,25 @@ const Other = defineCanvas("other", { nodes: [Task] });
 const asked = new URLSearchParams(location.search);
 const server = asked.get("server") ?? "";
 const calls: Array<string> = [];
+const arrived: Array<string> = [];
+const firstEnds = new Map<string, number>();
+
+const NativeWebSocket = WebSocket;
+let sockets = 0;
+
+class CountedWebSocket extends NativeWebSocket {
+  constructor(url: string | URL, protocols?: string | Array<string>) {
+    super(url, protocols);
+    sockets += 1;
+  }
+}
+
+window.WebSocket = CountedWebSocket;
 
 const getPass = async (name: string, id: string) => {
-  calls.push(`${name}:${id}`);
+  const key = `${name}:${id}`;
+
+  calls.push(key);
 
   const response = await fetch(
     `/pass?name=${encodeURIComponent(name)}&id=${encodeURIComponent(id)}`,
@@ -31,27 +47,47 @@ const getPass = async (name: string, id: string) => {
     throw new Error(`no pass: ${response.status}`);
   }
 
-  return response.text();
+  const end = Number(response.headers.get("x-pass-end"));
+
+  if (!Number.isFinite(end)) {
+    throw new Error("the pass has no end");
+  }
+
+  const pass = await response.text();
+
+  if (!firstEnds.has(key)) {
+    firstEnds.set(key, end);
+  }
+
+  arrived.push(key);
+
+  return pass;
 };
 
 const url = (name: string) => `${server}/sanguine/canvas/${encodeURIComponent(name)}`;
 
-const waitForRenewal = Effect.promise(async () => {
-  const started = Date.now();
+const countOf = (all: ReadonlyArray<string>, key: string) =>
+  all.filter((each) => each === key).length;
 
-  while (
-    calls.filter((each) => each === "plan:a").length < 2 ||
-    calls.filter((each) => each === "other:b").length < 2
-  ) {
-    if (Date.now() - started > 10_000) {
-      throw new Error(`no renewal: ${calls.join(", ")}`);
+const until = (ready: () => boolean, what: string) =>
+  Effect.promise(async () => {
+    const started = Date.now();
+
+    while (!ready()) {
+      if (Date.now() - started > 12_000) {
+        throw new Error(`no ${what}: ${calls.join(", ")}`);
+      }
+
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
     }
+  });
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, 25);
-    });
-  }
-});
+const waitForRenewal = until(
+  () => countOf(arrived, "plan:a") >= 2 && countOf(arrived, "other:b") >= 2,
+  "renewal",
+);
 
 const page = Effect.gen(function* () {
   const [plan, other] = yield* Effect.all(
@@ -76,6 +112,17 @@ const page = Effect.gen(function* () {
   }
 
   yield* waitForRenewal;
+  yield* until(() => {
+    const planEnd = firstEnds.get("plan:a");
+    const otherEnd = firstEnds.get("other:b");
+
+    return (
+      planEnd !== undefined &&
+      otherEnd !== undefined &&
+      Date.now() > planEnd &&
+      Date.now() > otherEnd
+    );
+  }, "end of the old pass");
   yield* Effect.all(
     [
       plan.edit(Task.update(planTask, { week: 9 })).pipe(mustSave),
@@ -85,10 +132,8 @@ const page = Effect.gen(function* () {
   );
 
   const [planWeeks, otherWeeks] = yield* Effect.all([plan.list(Task), other.list(Task)]);
-  const planCount = calls.filter((each) => each === "plan:a").length;
-  const otherCount = calls.filter((each) => each === "other:b").length;
 
-  return `plan=${planCount} other=${otherCount} weeks=${planWeeks
+  return `sockets=${sockets} asked=${countOf(calls, "plan:a")}/${countOf(calls, "other:b")} got=${countOf(arrived, "plan:a")}/${countOf(arrived, "other:b")} weeks=${planWeeks
     .map(({ week }) => week)
     .join("+")}/${otherWeeks.map(({ week }) => week).join("+")}`;
 }).pipe(Effect.scoped);

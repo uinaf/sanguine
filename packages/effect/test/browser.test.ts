@@ -96,15 +96,21 @@ test("two canvases of one page get their pass by name and id, also when it is re
             const id = address.searchParams.get("id") ?? "";
 
             asked.push(`${name}:${id}`);
+
+            const lastsSeconds = 5;
+            const iat = Math.floor(Date.now() / 1000);
+
             void signPass({
               url: `http://localhost:${port}`,
               secrets: [secret],
               canvas: name,
               person: { id: "ann", name: "Ann" },
               can: ["view", "edit"],
-              lastsSeconds: 2,
+              lastsSeconds,
+              now: iat * 1000,
             }).then(
               (pass) => {
+                response.setHeader("x-pass-end", String((iat + lastsSeconds) * 1000));
                 response.end(pass);
               },
               (error: unknown) => {
@@ -131,11 +137,13 @@ test("two canvases of one page get their pass by name and id, also when it is re
   url.searchParams.set("server", `http://localhost:${port}`);
 
   const title = await readTitle(url.toString());
-  const found = /^plan=(\d+) other=(\d+) weeks=9\/8$/u.exec(title);
+  const found = /^sockets=2 asked=(\d+)\/(\d+) got=(\d+)\/(\d+) weeks=9\/8$/u.exec(title);
 
-  expect(title).toMatch(/^plan=\d+ other=\d+ weeks=9\/8$/u);
+  expect(title).toMatch(/^sockets=2 asked=\d+\/\d+ got=\d+\/\d+ weeks=9\/8$/u);
   expect(Number(found?.[1])).toBeGreaterThanOrEqual(2);
   expect(Number(found?.[2])).toBeGreaterThanOrEqual(2);
+  expect(Number(found?.[3])).toBeGreaterThanOrEqual(2);
+  expect(Number(found?.[4])).toBeGreaterThanOrEqual(2);
   expect(asked.filter((each) => each === "plan:a").length).toBeGreaterThanOrEqual(2);
   expect(asked.filter((each) => each === "other:b").length).toBeGreaterThanOrEqual(2);
   expect(asked.every((each) => each === "plan:a" || each === "other:b")).toBe(true);
