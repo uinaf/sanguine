@@ -284,7 +284,11 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
 export async function openOn<C extends AnyCanvas>(
   canvas: C,
   id: string,
-  given: Tab & { readonly closedTabs?: ClosedTabs; readonly copies?: Copies<C> },
+  given: Tab &
+    (
+      | { readonly closedTabs?: ClosedTabs; readonly copies?: undefined }
+      | { readonly closedTabs?: undefined; readonly copies: Copies<C> }
+    ),
 ): Promise<LiveCanvas<C>> {
   const seat = given.copies?.seat();
   const tab = { ...given, joinCopy: seat?.joinCopy };

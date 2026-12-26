@@ -455,6 +455,7 @@ function newSeat<C extends AnyCanvas>(join: Join<C>): Seat<C> {
         refresh: look,
         close() {
           isClosed = true;
+          told.clear();
           shown = newPart<C>(shown.historyId);
           next = undefined;
           proposed = new Map();
@@ -518,6 +519,8 @@ type Looks<C extends AnyCanvas> = {
   readonly nodes: () => Nodes<C> | undefined;
 };
 
+const none: ReadonlyArray<never> = Object.freeze([]);
+
 function newLayers<C extends AnyCanvas>({ find, ids, over, nodes }: Looks<C>): Nodes<C> {
   const lists = new Map<string, Listed>();
   let isOld = new Set<string>();
@@ -529,6 +532,14 @@ function newLayers<C extends AnyCanvas>({ find, ids, over, nodes }: Looks<C>): N
   }
 
   function listAll<N extends NodesIn<C>>(type: N): ReadonlyArray<NodeOf<N>> {
+    const shared = nodes();
+
+    if (shared === undefined) {
+      lists.clear();
+
+      return none;
+    }
+
     const known = lists.get(type.name);
     const last = known !== undefined && isListOf(type, known) ? known.nodes : undefined;
 
@@ -537,7 +548,7 @@ function newLayers<C extends AnyCanvas>({ find, ids, over, nodes }: Looks<C>): N
     }
 
     const others = over();
-    const base = nodes()?.list(type) ?? [];
+    const base = shared.list(type);
     const places = new Set(others);
 
     const inPlace = base.flatMap((node) => {

@@ -434,4 +434,9 @@ test("agents get the same nodes and lists, also after a restore, and none can wr
   await sees(() => a.get(Task, node.id)?.week, 9);
   expect(a.list(Task).map(({ week }) => week)).toEqual([9, 1]);
   expect(b.list(Task).map(({ week }) => week)).toEqual([1, 1]);
+  await b[Symbol.asyncDispose]();
+  expect([b.list(Task), b.get(Task, node.id), b.leftOut()], "after it was closed").toEqual([
+    ...[[], undefined, 0],
+  ]);
+  expect(a.list(Task)).toHaveLength(2);
 });
