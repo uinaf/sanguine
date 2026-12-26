@@ -59,6 +59,7 @@ import { LocalServer, runMain } from "@sanguine.build/effect/server";
 runMain(LocalServer.launch({ canvases: [Plan], agents: [planner] }));
 ```
 
+- **`storage` saves in another place than a file,** as [there](https://github.com/uinaf/sanguine/blob/main/packages/server/README.md): `storage: postgres(pool)`.
 - **`launch` asks for the services of its agents** in its type. Give them with `Effect.provide`.
 - **`LocalServer.layer` is the same server as a part of your program.** It ends with its scope, and has its address as `url` and the one of each person in `people`. It prints nothing, and `launch` prints where the canvases are.
 - **What the agents do, and what goes wrong later,** goes to the log of Effect.
