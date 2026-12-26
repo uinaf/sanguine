@@ -1,7 +1,7 @@
 import type { Kept, Problem } from "@sanguine.build/client";
 import { type Edit as Asked, RefusalReason } from "@sanguine.build/proto/v1";
 
-import { type Books, type Edit, hex, keyOf, type Said } from "./books.ts";
+import { type Books, digestOf, type Edit, hex, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
 import { sayTask } from "./canvas.ts";
 import type { Stage } from "./stage.ts";
@@ -50,8 +50,11 @@ const saidOfKept = (how: Problem): Said =>
     ? { state: how.state, reason: nameOfReason(how.reason) }
     : { state: how.state };
 
-const isSame = ({ task, digest }: Edit, held: Asked): boolean =>
-  sayTask(task) === sayTask(held) && digest === hex(held.digest);
+const isSame = ({ task, content, digest }: Edit, held: Asked): boolean =>
+  sayTask(task) === sayTask(held) &&
+  content === digestOf(held) &&
+  hex(held.digest) === digestOf(held, held) &&
+  (digest === "" || digest === hex(held.digest));
 
 export const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
@@ -96,6 +99,7 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
     if (next !== undefined) {
       next.number = held.number;
       next.client = held.clientId;
+      next.digest = hex(held.digest);
       next.refusals = twinsOf(next).find((twin) => twin !== next)?.refusals ?? next.refusals;
       mine.set(key, next);
       sharers.set(key, (sharers.get(key) ?? new Set()).add(next.digest));

@@ -3,7 +3,11 @@ import type { Edit } from "@sanguine.build/proto/v1";
 
 const noRun = Number.MAX_SAFE_INTEGER;
 
-function countsTo({ history, earlier }: Pick<Claim, "history" | "earlier">, countsIn: string) {
+/** Up to which position another history is the same as the present one (E11). */
+export function countsTo(
+  { history, earlier }: Pick<Claim, "history" | "earlier">,
+  countsIn: string,
+) {
   const from = earlier.findIndex((restore) => restore.history === countsIn);
 
   if (countsIn === history) {
