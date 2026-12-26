@@ -12,11 +12,13 @@ import { type Drawer, type Profile, recordsAfter } from "./profile.ts";
 import { Planted } from "./server.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
 import { type effects, nameOf, poison, senderOf, type Step } from "./story.ts";
-import { textOf } from "./texts.ts";
+import { idIn, orderOf, orderWithIdOf, pointOf, sayPoint, textOf } from "./texts.ts";
 
 type Act = Extract<Step, { do: "edit" }>["act"];
 
 type RunAct = Extract<Step, { do: "run" }>["how"];
+
+type Hold = Extract<Step, { do: "hold" }>;
 
 type Choice = Extract<Step, { do: "decide" }>;
 
@@ -35,6 +37,8 @@ export type Tab = {
   /** The person sends or drops an edit that ended without them. */
   readonly decide: (how: Choice["how"], item: number, id: number) => void;
   readonly edit: (act: Act, card: number, id: number) => void;
+  /** The person has cards in the hand for a while, moves the first one and lets go. */
+  readonly hold: (hold: Hold) => void;
   /** The number of the newest run that this agent knows to be saved, or 0. */
   readonly run: () => number;
   /** Somebody starts, finishes or stops a run. */
@@ -71,20 +75,143 @@ const set = (objectId: string, name: string, value: string): Change => ({
   kind: { case: "setField", value: { objectId, field: field(name, value) } },
 });
 
-/** Every text begins with the id of its edit, so that the judge can find it without the product. */
-export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Change> {
+/** The parent of each object that a person sees. */
+export type Tree = ReadonlyMap<string, string>;
+
+const childrenIn = (tree: Tree, id: string): Array<string> =>
+  [...tree].flatMap(([child, parent]) => (parent === id ? [child] : [])).toSorted();
+
+const insideOf = (tree: Tree, id: string): Array<string> =>
+  childrenIn(tree, id).flatMap((child) => [...insideOf(tree, child), child]);
+
+function treeChangesOf(act: Act, card: number, id: number, tree: Tree): ReadonlyArray<Change> {
+  const parentOf = (each: string): string => tree.get(each) ?? "";
+
+  const ownCard = `card ${card}`;
+  const around = parentOf(ownCard);
+  const isWhole = act !== "create in a group" && around !== "" && id % 2 === 0;
+  const objectId = isWhole ? around : ownCard;
+  const others = [...tree.keys()].filter((each) => each !== objectId).toSorted();
+  const other = others[id % Math.max(others.length, 1)] ?? `card ${(card % 5) + 1}`;
+  const mark = textOf(id);
+
+  const placed = (parentId: string) => ({
+    place: { parentId, order: orderOf(id) },
+    point: pointOf(id),
+  });
+
+  const move = (each: string, from: string | undefined, to: string): Change => ({
+    seenUpTo: 0,
+    kind: {
+      case: "move",
+      value: {
+        ...{ objectId: each, ...placed(to) },
+        ...(from !== undefined && { from: { parentId: from } }),
+      },
+    },
+  });
+
+  const make = (each: string, type: string, parentId: string): Change => ({
+    seenUpTo: 0,
+    kind: {
+      case: "create",
+      value: {
+        ...{ objectId: each, type, ...placed(parentId) },
+        fields: [field("place", mark), field("mark", mark)],
+      },
+    },
+  });
+
+  const remove = (each: string): Change => ({
+    seenUpTo: 0,
+    kind: { case: "delete", value: { objectId: each, from: { parentId: parentOf(each) } } },
+  });
+
+  const from = { parentId: parentOf(objectId) };
+
+  switch (act) {
+    case "create in a group":
+      return [make(objectId, "card", other)];
+    case "put into a group":
+      return [move(objectId, from.parentId, other)];
+    case "move from anywhere":
+      return [move(objectId, undefined, other)];
+    case "put into itself":
+      return [move(objectId, from.parentId, insideOf(tree, objectId)[0] ?? objectId)];
+    case "take out of a group":
+      return [move(objectId, from.parentId, "")];
+    case "swap with its group": {
+      const group = parentOf(ownCard);
+
+      return group === ""
+        ? [move(ownCard, "", other)]
+        : [move(ownCard, group, parentOf(group)), move(group, parentOf(group), ownCard)];
+    }
+
+    case "make a group": {
+      const group = `group of ${id}`;
+
+      return [
+        make(group, "group", ""),
+        ...[objectId, other].flatMap((each) =>
+          tree.has(each) ? [move(each, parentOf(each), group)] : [],
+        ),
+      ];
+    }
+
+    case "delete a group":
+      return [
+        set(objectId, "mark", mark),
+        ...insideOf(tree, objectId).map(remove),
+        remove(objectId),
+      ];
+    case "drag":
+      return [
+        { seenUpTo: 0, kind: { case: "setPoint", value: { objectId, from, point: pointOf(id) } } },
+      ];
+    case "change the order":
+      return [
+        {
+          seenUpTo: 0,
+          kind: { case: "setOrder", value: { objectId, from, order: orderWithIdOf(id) } },
+        },
+      ];
+    default:
+      return [];
+  }
+}
+
+/** Every change but a delete carries the id of its edit, so that the judge finds it without the product. */
+export function changesOf(
+  act: Act,
+  card: number,
+  id: number,
+  tree: Tree = new Map(),
+): ReadonlyArray<Change> {
   const objectId = `card ${card}`;
   const mark = textOf(id);
+
+  const top = { place: { parentId: "", order: Uint8Array.of(128) }, point: { x: 0, y: 0 } };
 
   const create: Change = {
     seenUpTo: 0,
     kind: {
       case: "create",
-      value: { objectId, type: "card", fields: [field("place", mark), field("mark", mark)] },
+      value: {
+        objectId,
+        type: "card",
+        fields: [field("place", mark), field("mark", mark)],
+        ...top,
+      },
     },
   };
 
-  const remove: Change = { seenUpTo: 0, kind: { case: "delete", value: { objectId } } };
+  const removeFrom = (parentId: string): Change => ({
+    seenUpTo: 0,
+    kind: { case: "delete", value: { objectId, from: { parentId } } },
+  });
+
+  const remove = removeFrom(tree.get(objectId) ?? "");
 
   switch (act) {
     case "create":
@@ -94,14 +221,19 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
     case "delete":
       return [set(objectId, "mark", mark), remove];
     case "create and delete":
-      return [create, remove];
+      return [create, removeFrom("")];
     case "set a field twice":
       return [
         {
           seenUpTo: 0,
           kind: {
             case: "create",
-            value: { objectId, type: "card", fields: [field("mark", mark), field("mark", mark)] },
+            value: {
+              objectId,
+              type: "card",
+              fields: [field("mark", mark), field("mark", mark)],
+              ...top,
+            },
           },
         },
       ];
@@ -117,15 +249,20 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
           seenUpTo: 0,
           kind: {
             case: "create",
-            value: { objectId: other, type: "card", fields: [field("mark", mark)] },
+            value: { objectId: other, type: "card", fields: [field("mark", mark)], ...top },
           },
         },
         ...[set(other, "place", mark), set(objectId, "mark", mark), set(objectId, "note", mark)],
         ...[remove, set(objectId, "mark", mark)],
       ];
     }
+
+    default:
+      return treeChangesOf(act, card, id, tree);
   }
 }
+
+const hasId = (said: string): boolean => !Number.isNaN(idIn(said));
 
 const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change> =>
   structuredClone(changes).map((change) => {
@@ -140,6 +277,7 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
             value: {
               ...kind.value,
               fields: kind.value.fields.map(({ name }) => field(name, textOf(id))),
+              ...(hasId(sayPoint(kind.value.point)) && { point: pointOf(id) }),
             },
           },
         };
@@ -151,6 +289,12 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
             value: { ...kind.value, field: field(kind.value.field.name, textOf(id)) },
           },
         };
+      case "move":
+        return { seenUpTo, kind: { ...kind, value: { ...kind.value, point: pointOf(id) } } };
+      case "setPoint":
+        return { seenUpTo, kind: { ...kind, value: { ...kind.value, point: pointOf(id) } } };
+      case "setOrder":
+        return { seenUpTo, kind: { ...kind, value: { ...kind.value, order: orderWithIdOf(id) } } };
       default:
         return change;
     }
@@ -571,18 +715,49 @@ export function newTab(number: number, room: Room): Tab {
     );
   }
 
-  return {
-    name,
-    open,
-    close,
-    edit: (act, card, id) => {
-      if (page === undefined) {
-        stage.saw("edit without a page");
-      } else {
-        stage.saw(`asked to ${act}`);
-        change(ownChanges(changesOf(act, card, id), page), id, page);
+  function edit(act: Act, card: number, id: number): void {
+    if (page === undefined) {
+      stage.saw("edit without a page");
+    } else {
+      stage.saw(`asked to ${act}`);
+
+      const tree = new Map(
+        [...page.picture().objects].map(([each, { place }]) => [each, place.parentId]),
+      );
+
+      change(ownChanges(changesOf(act, card, id, tree), page), id, page);
+    }
+  }
+
+  function hold({ cards: [first = 1, ...others], lasts, id }: Hold): void {
+    const me = process;
+
+    if (page === undefined) {
+      stage.saw("hold without a page");
+
+      return;
+    }
+
+    const objectIds = [first, ...others].map((card) => `card ${card}`);
+    const hand = page.hold(objectIds);
+
+    judge.holds(number, id, objectIds, hand.isGranted);
+    stage.after(lasts, `${name} lets go`, () => {
+      if (!me.isAlive) {
+        stage.saw("page died with a card in the hand");
+
+        return;
       }
-    },
+
+      stage.saw(hand.isGranted() ? "let go of a granted hold" : "let go without a grant");
+      edit("move", first, id);
+      hand.letGo();
+      judge.letsGo(number, id);
+    });
+  }
+
+  return {
+    ...{ name, open, close, edit, hold },
     run: () => run,
     changeRun: (how, target, id) => {
       const isKnown = page?.picture().runs.some((each) => each.number === target);
@@ -678,13 +853,15 @@ export function newTab(number: number, room: Room): Tab {
       mustStop = false;
     },
     look: () => {
-      for (const item of page?.picture().list ?? []) {
+      const picture = page?.picture();
+
+      for (const item of picture?.list ?? []) {
         if (item.work.kind === "start" && item.state === "saved") {
           run = Math.max(run, item.position ?? 0);
         }
       }
 
-      const isLive = page?.picture().connection === "live";
+      const isLive = picture?.connection === "live";
 
       isStartingOver &&= !isLive;
       isWithoutCore &&= !(isLive && isStartedOver);

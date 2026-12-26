@@ -19,7 +19,7 @@ import { ask, type Core } from "../src/core.ts";
 
 const longest = 65_536;
 const text = (length: number): string => "a".repeat(length);
-const room = maxSize.canvasObject - 264 - 5 * 257 - 3 * longest;
+const room = maxSize.canvasObject - 520 - 5 * 257 - 3 * longest;
 
 async function withCards(): Promise<Core> {
   const core = await newCore();

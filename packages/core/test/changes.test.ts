@@ -26,6 +26,7 @@ import {
   stored,
   tell,
   withNames,
+  saveAll,
 } from "./words.ts";
 
 function pagesAfter(core: Core, after: number): Array<Changes> {
@@ -70,7 +71,7 @@ const log = [
   entry("B8/x", "bot", [created("card", { x: 1 })]),
   entry("B9/x", "bot", [created("note")]),
   entry("A1/x", "ann", [fieldSet("card", "x", 5, 1, "bot")]),
-  entry("B1/y", "bot", [deleted(object("note"))]),
+  entry("B1/y", "bot", [deleted(object("note", {}, "card", "bot"))]),
 ].map(bytesOf);
 
 test("reading only what changed, as in the specification", async () => {
@@ -218,8 +219,9 @@ test("65,536 listed ids are a part, and 1 more makes the next answer whole", asy
   const most = 65_536;
   const ids = Array.from({ length: most + 1 }, (_, index) => `x${String(index).padStart(5, "0")}`);
 
-  const drop = (from: number, to: number) =>
-    decide(
+  const drop = (core: Core, from: number, to: number) =>
+    saveAll(
+      core,
       ...Array.from({ length: Math.ceil((to - from) / 1000) }, (_, at) =>
         edit(
           `A${from + at + 1}/x`,
@@ -235,7 +237,6 @@ test("65,536 listed ids are a part, and 1 more makes the next answer whole", asy
 
   for (const count of [most, most + 1]) {
     const core = await newCore();
-    let head = 0;
 
     changedAfter(core, 0);
 
@@ -243,10 +244,7 @@ test("65,536 listed ids are a part, and 1 more makes the next answer whole", asy
       [0, 40_000],
       [40_000, count],
     ] as const) {
-      const said = ask(core, drop(from, to));
-
-      head += said.case === "toStore" ? said.value.entries.length : 0;
-      ask(core, stored(head));
+      drop(core, from, to);
     }
 
     const { number, whole: isWhole, removed } = changedAfter(core, 1);
@@ -305,8 +303,8 @@ test("removed ids that find no room behind large objects come on the next page",
     save([create(id, { text: "a".repeat(60_000) })]);
   }
 
-  for (let from = 0; from < removed.length; from += 1000) {
-    save(removed.slice(from, from + 1000).flatMap((id) => [create(id), remove(id)]));
+  for (let from = 0; from < removed.length; from += 500) {
+    save(removed.slice(from, from + 500).flatMap((id) => [create(id), remove(id)]));
   }
 
   const pages = pagesAfter(core, 1);

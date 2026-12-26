@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
@@ -66,7 +68,7 @@ test("a page that says hello while another server has the canvas waits, and open
   ann.say({
     case: "hello",
     value: {
-      protocol: 5,
+      protocol: 6,
       clientId: "",
       historyId: "",
       position: 0,
@@ -142,4 +144,43 @@ test("a planned stop without an answer to its last save gives nothing back", asy
   expect(here.clock.now() - before).toBe(patience.answerMs);
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
   expect(await whoAsks(here)).toBe("held by this server");
+});
+
+test.each([
+  ["at once", 0],
+  ["after the room has heard it", claims.everyMs],
+])("a planned stop ends when another process has moved the tables on, %s", async (_, waitedMs) => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  here.database.exec("UPDATE journal SET version = version + 1, oldest = version + 1");
+  await passesMs(here, waitedMs);
+  expect(ann.connection()).toBe(waitedMs === 0 ? "open" : "closed");
+
+  const before = here.clock.now();
+
+  await here.stops();
+  expect(here.clock.now() - before, "how long the stop took").toBeLessThanOrEqual(1000);
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved", "reconnect"]);
+  expect(here.rooms.state("canvas")).toBe("closed");
+  expect(here.problems, "a canvas that is given back too late is no fault").toEqual([]);
+});
+
+test("a canvas whose tables have moved on does not open again, and the operator hears why", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  here.database.exec("UPDATE journal SET version = version + 1, oldest = version + 1");
+  await passesMs(here, claims.everyMs);
+  await hears(ann, "reconnect");
+
+  const again = newTab(here);
+
+  await passesMs(here, claims.openMs + 1000);
+  await becomes(again.connection, "closed");
+  expect(here.problems.map(({ error }) => inspect(error))).toEqual([
+    expect.stringContaining("Start the newer release again"),
+  ]);
 });

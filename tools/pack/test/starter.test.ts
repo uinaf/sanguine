@@ -3,10 +3,11 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { BrowserContext, Page } from "playwright";
+import type { BrowserContext, Locator, Page } from "playwright";
 import { object, parse, record, string } from "valibot";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
+import { browserName } from "../../browser.ts";
 import { launchBrowser } from "../../launch.ts";
 import { root } from "../../built.ts";
 import { installedTool, tools } from "../../toolchain.ts";
@@ -22,6 +23,32 @@ const Manifest = object({
   dependencies: record(string(), string()),
   devDependencies: record(string(), string()),
 });
+
+const moved = 5;
+const standingServer = "standing-server.ts";
+
+const standing = `
+import { planner as real } from "./planner.ts";
+
+export const planner: typeof real = {
+  ...real,
+  run: (canvas, stopped) => {
+    let edits = 0;
+
+    return real.run(
+      {
+        ...canvas,
+        edit: (changes) => {
+          edits += 1;
+
+          return edits > ${moved} ? new Promise<never>(() => {}) : canvas.edit(changes);
+        },
+      },
+      stopped,
+    );
+  },
+};
+`;
 
 let folder = "";
 let project = "";
@@ -62,11 +89,28 @@ beforeAll(async () => {
   );
   await writeFile(join(folder, "empty.npmrc"), "");
 
+  const server = await readFile(join(starter, "server.ts"), "utf8");
+
+  await writeFile(join(project, "standing.ts"), standing);
+  await writeFile(
+    join(project, standingServer),
+    server.replace('from "./planner.ts"', 'from "./standing.ts"'),
+  );
+
+  const installed = await run(
+    join(node, "bin/node"),
+    [npm, "install", "--no-audit", "--no-fund"],
+    project,
+    settings(),
+  );
+
+  expect(installed, installed.problems).toMatchObject({ code: 0 });
+
   const browser = await launchBrowser();
 
   closeBrowser = () => browser.close();
   people = [await browser.newContext(), await browser.newContext()];
-});
+}, 300_000);
 
 afterAll(async () => {
   await closeBrowser();
@@ -74,8 +118,8 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function start(port = "0") {
-  const child = spawn(join(node, "bin/node"), [npm, "start"], {
+async function start(port = "0", command = [npm, "start"]) {
+  const child = spawn(join(node, "bin/node"), command, {
     ...{ cwd: project, env: { ...settings(), PORT: port }, detached: true },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -114,6 +158,10 @@ async function start(port = "0") {
 
   return {
     url: await ready.promise,
+    kill: async () => {
+      press("SIGKILL");
+      await ended.promise;
+    },
     pressCtrlC: async () => {
       press("SIGINT");
       await ended.promise;
@@ -168,17 +216,19 @@ const leaveUnreadable = (page: Page): Promise<void> =>
   });
 
 test("a copy of the starter runs with one command, and a person and the agent change the same cards", async () => {
-  const installed = await run(
-    join(node, "bin/node"),
-    [npm, "install", "--no-audit", "--no-fund"],
-    project,
-    settings(),
+  const first = await start();
+
+  const arriving = people[0]?.waitForEvent("response", (response) =>
+    response.url().endsWith("/core.wasm"),
   );
 
-  expect(installed, installed.problems).toMatchObject({ code: 0 });
-
-  const first = await start();
   const ann = await openTab(first.url, 0);
+  const core = await arriving;
+  const takes = String(await core?.request().headerValue("accept-encoding"));
+
+  expect(await core?.headerValue("content-encoding"), `for a browser that takes ${takes}`).toBe(
+    takes.includes("br") ? "br" : "gzip",
+  );
 
   await ann.getByRole("button", { name: "Add 12 cards" }).click();
   await expect.poll(() => cardsOf(ann)).toHaveLength(12);
@@ -253,4 +303,156 @@ test("the types of the copied starter fit", async () => {
   expect(await run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project)).toEqual({
     ...{ code: 0, output: "", problems: "" },
   });
+});
+
+const ask = "Move every task one week later";
+const lineOf = (words: string) => `Pretend planner, for you: ${ask}. ${words}`;
+
+const runOf = async (page: Page): Promise<string> =>
+  (await page.locator(".runs > li").first().innerText())
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, "");
+
+const statusOf = (page: Page) => page.getByRole("status").textContent();
+
+test("a kill in the middle of the agent's work loses no card and no title, and its work can be undone", async () => {
+  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+
+  const first = await start("0", [standingServer]);
+  const ann = await openTab(first.url, 0);
+
+  await ann.getByRole("button", { name: "Add 12 cards" }).click();
+  await expect.poll(() => cardsOf(ann)).toHaveLength(12);
+
+  const before = await cardsOf(ann);
+
+  await ann.getByRole("button", { name: ask, exact: true }).click();
+  await expect.poll(() => runOf(ann)).toBe(lineOf(`${moved} cards. Not finished Stop Undo`));
+  await ann.locator("input").nth(2).fill("Saved before the kill");
+  await ann.locator("input").nth(2).press("Enter");
+  await expect.poll(() => statusOf(ann)).toBe("Saved");
+  await first.kill();
+  await ann.getByText("No connection").waitFor();
+  await ann.locator("input").nth(8).fill("Written after the kill");
+  await ann.locator("input").nth(8).press("Enter");
+  await ann.getByText("Kept on this device. No connection").waitFor();
+
+  const second = await start(new URL(first.url).port);
+
+  await expect.poll(() => statusOf(ann), { timeout: 30_000 }).toBe("Saved");
+
+  const bob = await openTab(second.url, 1);
+
+  await expect.poll(() => cardsOf(bob)).toHaveLength(12);
+
+  const after = await cardsOf(bob);
+  const titles = ["Saved before the kill", "Written after the kill"];
+
+  const byAnn = (cards: Array<string>) =>
+    titles.map((title) => cards.filter((card) => card.startsWith(`${title}:`)).length);
+
+  expect(byAnn(after), "each title of Ann, once").toEqual([1, 1]);
+  expect(sumWeeks(after), "what the agent saved").toBe(sumWeeks(before) + moved);
+  expect(await cardsOf(ann)).toEqual(after);
+  expect(await ann.getByRole("alert").count()).toBe(0);
+  expect(await runOf(bob), "nobody began again").toBe(
+    lineOf(`${moved} cards. Not finished Stop Undo`),
+  );
+
+  await ann.getByRole("button", { name: `Undo: ${ask}` }).click();
+  await expect.poll(() => runOf(bob)).toBe(lineOf(`Undone by you. ${moved} cards are back`));
+
+  const back = await cardsOf(bob);
+
+  expect(byAnn(back)).toEqual([1, 1]);
+  expect(sumWeeks(back)).toBe(sumWeeks(before));
+  await ann.getByRole("button", { name: ask, exact: true }).click();
+  await expect.poll(() => runOf(bob), { timeout: 30_000 }).toBe(lineOf("12 cards. Finished Undo"));
+});
+
+async function presses(page: Page, target: Locator, key: string): Promise<void> {
+  await expect.poll(() => target.isEnabled()).toBe(true);
+
+  for (let tabs = 0; tabs < 60; tabs += 1) {
+    const way = await target.evaluate((element) => {
+      const focused = document.activeElement ?? document.body;
+      const isBefore = element.compareDocumentPosition(focused) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+      return element === focused ? "here" : isBefore ? "Shift+Tab" : "Tab";
+    });
+
+    if (way === "here") {
+      await page.keyboard.press(key);
+
+      return;
+    }
+
+    await page.keyboard.press(way);
+  }
+
+  throw new Error(`Tab does not reach ${String(target)}`);
+}
+
+const focusOf = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const focused = document.activeElement;
+
+    return focused === null || focused === document.body
+      ? "nothing"
+      : (focused.getAttribute("aria-label") ?? focused.textContent);
+  });
+
+test("a person with only a keyboard can do all of it", async ({ skip }) => {
+  skip(process.platform === "darwin" && browserName() === "webkit", "Tab skips buttons there");
+  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+
+  const server = await start("0", [standingServer]);
+  const page = await openTab(server.url, 0);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+  await button("Add 12 cards").waitFor();
+  await presses(page, button("Add 12 cards"), "Enter");
+  await expect.poll(() => cardsOf(page)).toHaveLength(12);
+  expect(await focusOf(page)).toBe("Plan");
+  await presses(page, button(ask), "Space");
+  await expect.poll(() => runOf(page)).toBe(lineOf(`${moved} cards. Not finished Stop Undo`));
+  expect(await focusOf(page)).toBe(ask);
+  await presses(page, button(`Stop: ${ask}`), "Enter");
+  await expect.poll(() => runOf(page)).toBe(lineOf(`${moved} cards. Stopped by you Undo`));
+  expect(await focusOf(page)).toContain(ask);
+  await presses(page, button(`Undo: ${ask}`), "Enter");
+  await expect.poll(() => runOf(page)).toBe(lineOf(`Undone by you. ${moved} cards are back`));
+  expect(await focusOf(page)).toContain(ask);
+
+  const card = page.locator("article").nth(5);
+  const title = card.getByRole("textbox", { name: "Title" });
+
+  await presses(page, title, "ControlOrMeta+A");
+  await page.keyboard.type("Only with keys");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => cardsOf(page)).toContainEqual(expect.stringMatching(/^Only with keys/u));
+  expect(await focusOf(page), "after Enter in a title").toBe("Title");
+
+  const [earlier, later] = ["One week earlier", "One week later"].map((name) =>
+    card.getByRole("button", { name }),
+  );
+
+  if (earlier === undefined || later === undefined) {
+    throw new Error("the card has no buttons");
+  }
+
+  const week = async () =>
+    Number(/\d+/u.exec((await card.locator("span").textContent()) ?? "")?.[0]);
+
+  expect(await week()).toBe(3);
+
+  for (let now = 3; now > 1; now -= 1) {
+    await presses(page, earlier, "Enter");
+    await expect.poll(week).toBe(now - 1);
+  }
+
+  expect(await focusOf(page), "on a button that can do no more").toBe("One week earlier");
+  await presses(page, later, "Space");
+  await expect.poll(week).toBe(2);
+  await expect.poll(() => statusOf(page)).toBe("Saved");
 });

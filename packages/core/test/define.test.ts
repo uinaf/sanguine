@@ -68,9 +68,12 @@ function objectFrom([change]: ReadonlyArray<SavedChange>): CanvasObject {
     throw new Error("this is no create");
   }
 
-  const { objectId: id, type, fields } = change.kind.value;
+  const { objectId: id, type, fields, place, point } = change.kind.value;
 
-  return { id, type, fields: fields.map((each) => ({ ...each, writer: 1 })) };
+  return {
+    ...{ id, type, place, placeWriter: 1, point, pointWriter: 1 },
+    fields: fields.map((each) => ({ ...each, writer: 1 })),
+  };
 }
 
 function readTask(object: CanvasObject): NodeOf<typeof Task> {
@@ -97,9 +100,8 @@ describe("a node that is written and read again", () => {
     const at = { x: -10.5, y: 0.01, width: 20 };
     const object = objectFrom(saved(Task.create({ title: "", week: 53, owner: "Ada" }, at)));
 
-    expect(object.fields.find(({ name }) => name === "x")?.value).toEqual({
-      kind: { case: "whole", value: -672 },
-    });
+    expect(object.point).toEqual({ x: -672, y: 1 });
+    expect(object.fields.map(({ name }) => name)).not.toContain("x");
     expect(readNode(Plan, object)).toMatchObject({
       ...{ x: -10.5, y: 1 / 64, width: 20, height: 80.5, owner: "Ada" },
     });
@@ -168,21 +170,33 @@ const whole = (name: string, value: number) => ({
   },
 });
 
+const point = (x: number, y: number) => ({
+  seenUpTo: 0,
+  kind: {
+    case: "setPoint",
+    value: { objectId: "node-1", from: { parentId: "" }, point: { x, y } },
+  },
+});
+
 describe("a move", () => {
   test("writes only the parts that it names, in steps of 1/64 pixel", () => {
-    expect(saved(Task.move(task, { x: -10.5, y: 0.01 }))).toEqual([
-      whole("x", -672),
-      whole("y", 1),
-    ]);
+    expect(saved(Task.move(task, { x: -10.5, y: 0.01 }))).toEqual([point(-672, 1)]);
     expect(saved(Task.move(task, { width: 20 }))).toEqual([whole("width", 1280)]);
     expect(saved(Task.move(task, { x: 0, y: 1, width: 2, height: 3 }))).toEqual([
-      ...[whole("x", 0), whole("y", 64), whole("width", 128), whole("height", 192)],
+      ...[point(0, 64), whole("width", 128), whole("height", 192)],
     ]);
+  });
+
+  test("sends the other part of the point as the given node has it", () => {
+    const placed = { ...task, x: 2, y: 3 };
+
+    expect(saved(Task.move(placed, { x: 5 }))).toEqual([point(320, 192)]);
+    expect(saved(Task.move(placed, { y: 5 }))).toEqual([point(128, 320)]);
   });
 
   test("leaves a part alone that is undefined", () => {
     // @ts-expect-error an app without exactOptionalPropertyTypes can write this
-    expect(saved(Task.move(task, { x: 1, width: undefined }))).toEqual([whole("x", 64)]);
+    expect(saved(Task.move(task, { x: 1, width: undefined }))).toEqual([point(64, 0)]);
   });
 
   test("refuses a name that it does not know, and moves nothing", () => {
@@ -221,7 +235,7 @@ describe("an object that does not fit is no node", () => {
     ["bytes", having("title", { case: "data", value: new Uint8Array() })],
     ["a kind that a newer version saved", having("done", { case: "unknown" })],
     ["no title", without("title")],
-    ["no x", without("x")],
+    ["no width", without("width")],
   ])("%s", (_, given) => {
     expect(readNode(Plan, given)).toBeUndefined();
   });
@@ -346,6 +360,7 @@ describe("a wrong value is an answer that names the field", () => {
     // @ts-expect-error a move needs one part
     ["", Task.move(task, {}), "There is nothing to save."],
     ["x", Task.move(task, { x: Number.NaN }), "x of task must be a number of pixels."],
+    ["y", Task.move(task, { y: -(2 ** 41) }), "y of task is too far away from 0."],
     [
       "height",
       Task.move(task, { x: 1, height: 0 }),
@@ -387,9 +402,10 @@ describe("a wrong value is an answer that names the field", () => {
 
 describe("a change of an edit in the words of the app", () => {
   test("shows pixels and the values", () => {
-    const [created, updated, removed] = saved(
+    const [created, updated, moved, removed] = saved(
       Note.create({ text: "ok" }, { x: 1.5, y: 2 }),
       Task.update(task, { week: 4 }),
+      Task.move(task, { x: 1.5, y: 2 }),
       Task.remove(task),
     ).map((change) => readChange(Plan, change, "task"));
 
@@ -398,6 +414,9 @@ describe("a change of an edit in the words of the app", () => {
       fields: { text: "ok", x: 1.5, y: 2, width: 100, height: 100 },
     });
     expect(updated).toEqual({ kind: "update", node: "node-1", type: "task", fields: { week: 4 } });
+    expect(moved).toEqual({
+      ...{ kind: "update", node: "node-1", type: "task", fields: { x: 1.5, y: 2 } },
+    });
     expect(removed).toEqual({ kind: "remove", node: "node-1", type: "task", fields: {} });
   });
 
@@ -434,8 +453,8 @@ describe("a mistake in a definition is found at the start", () => {
   });
 
   test("too many fields for one node", () => {
-    expect(withFields(1011)).not.toThrow();
-    expect(withFields(1012)).toThrow("has too many fields for one node.");
+    expect(withFields(1012)).not.toThrow();
+    expect(withFields(1013)).toThrow("has too many fields for one node.");
   });
 
   test("a default that does not fit", () => {

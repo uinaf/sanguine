@@ -6,11 +6,15 @@ import {
   asks,
   bytesOf,
   create,
+  createAt,
   edit,
   endRun,
+  move,
   newCore,
   remove,
   set,
+  setOrder,
+  setPoint,
   startRun,
   undoRun,
   usualTime,
@@ -112,12 +116,30 @@ test("a group in which the core names other edits, or other positions, is wrong"
     right.map((each, index) => ({ ...each, position: positions[index] ?? 0 }));
 
   expect(why(right)).toBeUndefined();
-  expect(
-    [right.slice(0, 2), right.slice(1), [...right, ...right.slice(2)], right.toReversed()].map(why),
-  ).toEqual(Array.from({ length: 4 }, () => "the core decided another edit"));
+  expect([[], right.slice(1), [...right, ...right.slice(2)], right.toReversed()].map(why)).toEqual(
+    Array.from({ length: 4 }, () => "the core decided another edit"),
+  );
   expect(
     [placed(1, 0, 0), placed(1, 2, 0), placed(1, 0, 3), placed(2, 0, 1), placed(1, 2, 3)].map(why),
   ).toEqual(Array.from({ length: 5 }, () => "the core made an entry with other content"));
+});
+
+test("the core may stop early, and then its entries are those of the first edits", async () => {
+  const entries = await entriesOf(group);
+  const decided = named(group, group[1]);
+
+  const why = (count: number, stored: number) =>
+    findWrongBatch(
+      { expectedHead: 0, entries: entries.slice(0, stored), decided: decided.slice(0, count) },
+      group,
+      usualTime,
+    );
+
+  expect([why(1, 1), why(2, 1), why(3, 2)]).toEqual([undefined, undefined, undefined]);
+  expect([why(1, 2), why(2, 0)]).toEqual([
+    "the core made an entry with other content",
+    "the core made an entry with other content",
+  ]);
 });
 
 const others: Record<string, Proposal> = {
@@ -248,6 +270,17 @@ test.each([
   ["another object removed", remove("card"), remove("other")],
   ["a removed object in place of a field", set("card", "x", 5), remove("card")],
   ["nothing in place of false", set("card", "x", false), set("card", "x", null)],
+  ["another point", setPoint("card", 5), setPoint("card", 6)],
+  ["a point of another object", setPoint("card", 5), setPoint("other", 5)],
+  ["another order key", setOrder("card", "70"), setOrder("card", "71")],
+  ["an order key of another object", setOrder("card", "70"), setOrder("other", "70")],
+  ["a move to another parent", move("card", { in: "other" }), move("card", {})],
+  ["a move to another point", move("card", { x: 1 }), move("card", { x: 2 })],
+  ["a move with another order key", move("card", { order: "70" }), move("card", {})],
+  ["a move of another object", move("card", {}), move("other", {})],
+  ["an order set in place of a move", move("card", { order: "70" }), setOrder("card", "70")],
+  ["a new object in another parent", createAt("new", { in: "card" }), createAt("new", {})],
+  ["a new object at another point", createAt("new", { y: 1 }), createAt("new", {})],
 ])("a later change with %s is found", async (_, asked, stored) => {
   const right = edit("A1/x", "ann", [start, create("other"), asked]);
   const wrong = edit("A1/x", "ann", [start, create("other"), stored]);
@@ -289,5 +322,5 @@ test("an entry of another format is not the one of the edit", async () => {
   const fits = (format: number): boolean =>
     areOf([changed(entry, (each) => ({ ...each, format }))], [right]);
 
-  expect([3, 4, 5].filter(fits), "the formats that fit").toEqual([4]);
+  expect([4, 5, 6].filter(fits), "the formats that fit").toEqual([5]);
 });

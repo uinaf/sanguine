@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { type Change, decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/v1";
 import { instance, is, nullable, number, object, parse, string } from "valibot";
 import { createServer } from "vite";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 
 import { mostUnreadBytes } from "../src/budget.ts";
@@ -20,7 +20,9 @@ import {
   knock,
   newFolder,
   open,
+  openCountedTab,
   openTab,
+  readLog,
   sees,
   startApp,
   startAppWith,
@@ -84,8 +86,7 @@ test.each(["SIGINT", "SIGTERM"] as const)(
     await addTask(tab, "one");
     app.kill(signal);
     expect(await app.ended).toEqual({ code: 0, signal: null });
-    expect(claimIn(folder).address).not.toBe("");
-    expect(claimIn(folder).extended).toBeNull();
+    expect(claimIn(folder)).toEqual({ address: "", extended: null });
   },
 );
 
@@ -468,6 +469,103 @@ test("neither a silent page nor a request without an answer holds up the end", a
   expect(await answer).toBe("Error: socket hang up");
 });
 
+test("neither the secret nor a pass leaves the process", async () => {
+  const keys: Array<string> = [];
+  const passes: Array<string> = [];
+  const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+  const verify = crypto.subtle.verify.bind(crypto.subtle);
+
+  vi.spyOn(crypto.subtle, "importKey").mockImplementation((format, key, ...rest) => {
+    keys.push(Buffer.from(parse(instance(Uint8Array), key)).toString());
+
+    return importKey(format, key, ...rest);
+  });
+  vi.spyOn(crypto.subtle, "verify").mockImplementation((...given) => {
+    passes.push(Buffer.from(parse(instance(Uint8Array), given[3])).toString());
+
+    return verify(...given);
+  });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  const { port, file, server, notes, problems } = await open();
+  const socket = knock({ port, origin: `http://localhost:${port}` });
+  const heard: Array<Buffer> = [];
+
+  const hello = encodeClientMessage({
+    kind: {
+      case: "hello",
+      value: {
+        protocol: 6,
+        clientId: "",
+        historyId: "",
+        position: 0,
+        pass: "",
+        page: new Uint8Array(16),
+      },
+    },
+    oldestOpenEdit: 1,
+  });
+
+  socket.on("message", (data) => {
+    heard.push(parse(instance(Buffer), data));
+  });
+  await once(socket, "open");
+  socket.send(hello.ok ? hello.bytes : "");
+  await sees(() => heard.length > 1, true);
+
+  const answers = [await ask({ port }), await ask({ port, path: "/sanguine/agents" })];
+
+  await server[Symbol.asyncDispose]();
+
+  const seen = Buffer.concat([
+    ...heard,
+    readFileSync(file),
+    Buffer.from(JSON.stringify([answers, notes, problems])),
+  ]);
+
+  expect(new Set(keys).size).toBe(1);
+  expect(passes).toHaveLength(1);
+
+  for (const secret of [...keys, ...passes]) {
+    expect(secret.length).toBeGreaterThan(40);
+    expect(seen.indexOf(secret)).toBe(-1);
+  }
+});
+
+test("a computer that sleeps past the end of a pass connects each page once more, and loses no edit", async () => {
+  const now = Date.now.bind(Date);
+  const slept = { ms: 0 };
+
+  vi.spyOn(Date, "now").mockImplementation(() => now() + slept.ms);
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  const { port, file, server, problems, notes } = await open();
+  const [ann, quiet] = [await openCountedTab(port), await openCountedTab(port)];
+
+  await sees(() => [ann, quiet].map(({ tab }) => tab.picture().connection), ["live", "live"]);
+  await addTask(ann.tab, "before");
+  await sees(() => [titles(quiet.tab), isSaved(ann.tab)], [["before"], true]);
+  expect([ann.connections(), quiet.connections()]).toEqual([1, 1]);
+
+  slept.ms = 60 * 60 * 1000;
+  await addTask(ann.tab, "after");
+  await sees(() => titles(quiet.tab).toSorted(), ["after", "before"]);
+  await sees(() => isSaved(ann.tab), true);
+
+  await addTask(quiet.tab, "later");
+  await sees(() => titles(ann.tab).toSorted(), ["after", "before", "later"]);
+  expect([ann.connections(), quiet.connections()]).toEqual([2, 2]);
+  expect([...ann.states(), ...quiet.states()]).not.toContain("refused");
+  expect([problems, notes]).toEqual([[], []]);
+
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file)).toHaveLength(3);
+});
+
 test("a page hears that its server ends", async () => {
   const { port, server } = await open();
   const socket = knock({ port, origin: `http://localhost:${port}` });
@@ -516,7 +614,7 @@ function helloFrame(): Buffer {
     kind: {
       case: "hello",
       value: {
-        protocol: 5,
+        protocol: 6,
         clientId: "",
         historyId: "",
         position: 0,
@@ -657,7 +755,7 @@ test.for(["DELETE", "WAL"])(
     const before = readFileSync(file);
 
     await expect(open({ file })).rejects.toThrow(
-      `${file} does not open: this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
+      `${file} does not open: this file is from an older version: its tables have the version none, and this server needs 5. Nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
     );
     expect(readFileSync(file).equals(before)).toBe(true);
 
@@ -682,7 +780,12 @@ const large = (id: string): Change => ({
   kind: {
     case: "create",
     value: {
-      ...{ objectId: id, type: "task" },
+      ...{
+        objectId: id,
+        type: "task",
+        place: { parentId: "", order: Uint8Array.of(128) },
+        point: { x: 0, y: 0 },
+      },
       fields: [{ name: "title", value: { kind: { case: "text", value: "t".repeat(65_536) } } }],
     },
   },

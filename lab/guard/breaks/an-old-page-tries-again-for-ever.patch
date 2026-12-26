@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 @@ -785,10 +785,6 @@
    }
  
-   async function dial(): Promise<void> {
+   async function dial(fresh?: Grant): Promise<void> {
 -    if (tooOld === "page") {
 -      return;
 -    }

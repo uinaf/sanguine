@@ -1,189 +1,26 @@
 import type { Journal, Owner, Snapshots } from "@sanguine.build/journal";
-import { ask, CoreTrapped } from "@sanguine.build/core";
-import { unpackPart } from "@sanguine.build/proto/v1/pack";
+import { CoreTrapped } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
-import { create, edit, newCore, set } from "../../core/test/words.ts";
+import { create, edit, newCore } from "../../core/test/words.ts";
 import { snapshots as budget } from "../src/budget.ts";
-import type { CheckSnapshot, Finding, Host } from "../src/rooms.ts";
-import { becomes, eventually, hears, joined, openWorld, settle, type World } from "./harness.ts";
+import { becomes, eventually, hears, joined, settle } from "./harness.ts";
 
-const text = "t".repeat(65_536);
-const place = { canvas: "canvas", history: "history" };
-
-const clientOf = (number: number): string => `P${String.fromCodePoint(96 + number)}`;
-
-const largeOf = (number: number) =>
-  edit(
-    `${clientOf(number)}1/x`,
-    `person-${number}`,
-    Array.from({ length: 15 }, (_, index) => create(`${number}-${index}`, { text })),
-  );
-
-const smallOf = (number: number) => edit(`A${number}/x`, "ann", [set("1-0", "x", number)]);
-
-const honest =
-  (journal: Journal & Snapshots): CheckSnapshot =>
-  async (from, name) => {
-    const list = await journal.listSnapshots(from);
-
-    if (list.tag !== "snapshots") {
-      return { outcome: { tag: "over", why: list.tag }, damaged: new Set() };
-    }
-
-    const { position, parts } = list.snapshots.find((each) => each.name === name) ?? {
-      position: 0,
-      parts: 0,
-    };
-
-    const core = await newCore();
-    let isRight = parts > 0;
-
-    for (let after = 0; after < position;) {
-      const reading = await journal.read({ ...from, log: "" }, after);
-
-      if (reading.tag !== "entries") {
-        throw new Error(reading.tag);
-      }
-
-      const entries = reading.entries.slice(0, position - after).map(({ entry }) => entry);
-
-      ask(core, { case: "load", value: { after, entries } });
-      after += entries.length;
-    }
-
-    for (let number = 0; number < parts; number += 1) {
-      const part = await journal.readPart(from, name, number);
-
-      const plain = part.tag === "part" ? await unpackPart(part.bytes) : undefined;
-
-      const output =
-        plain?.ok === true
-          ? ask(core, { case: "comparePart", value: { part: plain.bytes } })
-          : undefined;
-
-      isRight &&=
-        output?.case === "compared" &&
-        output.value.equal &&
-        output.value.more === number + 1 < parts;
-    }
-
-    return {
-      outcome: isRight ? { tag: "good" } : { tag: "wrong", message: "it differs" },
-      damaged: new Set(),
-    };
-  };
-
-type Changed = {
-  host?: Partial<Host>;
-  journal?: (really: Journal & Snapshots) => Partial<Snapshots>;
-  check?: (really: CheckSnapshot) => CheckSnapshot;
-};
-
-type Opened = World & {
-  isPacking: () => boolean;
-};
-
-function openWith({
-  host = {},
-  journal = () => ({}),
-  check = (really) => really,
-}: Changed = {}): Opened {
-  let isPacking = false;
-
-  const world = openWorld(host, (really) => {
-    const asked = { ...really, ...journal(really) };
-
-    return {
-      journal: {
-        ...asked,
-        beginSnapshot: async (...given) => {
-          const said = await asked.beginSnapshot(...given);
-
-          isPacking = said.tag === "done";
-
-          return said;
-        },
-        writePart: async (part) => {
-          isPacking = false;
-
-          const said = await asked.writePart(part);
-
-          isPacking = said.tag === "done";
-
-          return said;
-        },
-        publishSnapshot: (...given) => {
-          isPacking = false;
-
-          return asked.publishSnapshot(...given);
-        },
-      },
-      check: check(honest(really)),
-    };
-  });
-
-  return { ...world, isPacking: () => isPacking };
-}
-
-const finds =
-  (outcome: Finding): CheckSnapshot =>
-  async () => ({ outcome, damaged: new Set() });
-
-async function snapshotsIn({ journal }: World): Promise<Array<string>> {
-  const list = await journal.listSnapshots(place);
-
-  return list.tag === "snapshots"
-    ? list.snapshots.map(({ position, state }) => `${state} at ${position}`)
-    : [list.tag];
-}
-
-const messagesIn = ({ problems }: World): Array<string> =>
-  problems.map(({ error }) => error.message);
-
-async function fills(here: World, numbers: ReadonlyArray<number>, canvas = "canvas") {
-  for (const number of numbers) {
-    const person = await joined(here, clientOf(number), { author: `person-${number}`, canvas });
-
-    person.edit(largeOf(number));
-    await hears(person, `${clientOf(number)}1 saved`);
-    person.leaves();
-  }
-}
-
-async function filled(here: World) {
-  const ann = await joined(here, "A");
-
-  await fills(here, [1, 2]);
-
-  return ann;
-}
-
-async function passes(here: Opened, ms: number, eachSecond = () => {}): Promise<void> {
-  for (let passed = 0; passed < ms; passed += 1000) {
-    await eventually("a packed part", () => !here.isPacking());
-    here.clock.pass(1000);
-    eachSecond();
-    await settle();
-  }
-}
-
-function worksOn(here: Opened, ann: Awaited<ReturnType<typeof joined>>) {
-  let number = 0;
-
-  return (ms: number): Promise<void> =>
-    passes(here, ms, () => {
-      number += 1;
-      ann.edit(smallOf(number));
-    });
-}
-
-const isChecked = async (here: World): Promise<boolean> => {
-  const list = await snapshotsIn(here);
-
-  return list.length === 1 && list[0]?.startsWith("checked") === true;
-};
+import {
+  place,
+  smallOf,
+  type Changed,
+  openWith,
+  finds,
+  snapshotsIn,
+  messagesIn,
+  fills,
+  filled,
+  passes,
+  worksOn,
+  isChecked,
+} from "./with-snapshots.ts";
 
 test("a canvas gets its first snapshot once its log has 1 MiB, and another core finds it right", async () => {
   const here = openWith();
@@ -291,6 +128,7 @@ function after(
   happens: (really: Journal & Snapshots) => Promise<void>,
 ): NonNullable<Changed["journal"]> {
   let isFirst = true;
+  let isOpening = true;
 
   return (really) => {
     const once = async <Said>(name: Step, answer: Promise<Said>): Promise<Said> => {
@@ -310,7 +148,15 @@ function after(
       writePart: (part) => once("writePart", really.writePart(part)),
       publishSnapshot: (...given) => once("publishSnapshot", really.publishSnapshot(...given)),
       storeVerdict: (...given) => once("storeVerdict", really.storeVerdict(...given)),
-      listSnapshots: (from) => once("listSnapshots", really.listSnapshots(from)),
+      listSnapshots: (from) => {
+        if (isOpening) {
+          isOpening = false;
+
+          return really.listSnapshots(from);
+        }
+
+        return once("listSnapshots", really.listSnapshots(from));
+      },
     };
   };
 }
@@ -467,6 +313,36 @@ test("a check without a verdict comes again after a pause, with one alert, and n
   expect(messagesIn(here)).toEqual([
     "the canvas gets no snapshot for now: a snapshot cannot be checked: no memory",
   ]);
+});
+
+test("one good check makes the next pause short again", async () => {
+  const checkedAt: Array<number> = [];
+
+  const here = openWith({
+    check: (really) => async (from, name, stopped) => {
+      checkedAt.push(here.clock.now());
+
+      return checkedAt.length === 4
+        ? really(from, name, stopped)
+        : finds({ tag: "failed", message: "no memory" })(from, name, stopped);
+    },
+  });
+
+  const work = worksOn(here, await filled(here));
+
+  await work(500_000);
+  await eventually("a checked snapshot", () => isChecked(here));
+  expect(checkedAt).toHaveLength(4);
+  await fills(here, [11, 12, 13]);
+  await eventually("a check of the next one", () => checkedAt.length === 5);
+  await work(200_000);
+
+  const pauses = checkedAt.map((at, index) =>
+    Math.round((at - (checkedAt[index - 1] ?? at)) / 60_000),
+  );
+
+  expect(pauses.slice(1, 4), "three failures").toEqual([1, 2, 4]);
+  expect(pauses.slice(5, 7), "after the good one").toEqual([1, 2]);
 });
 
 test("after two wrong ones the canvas takes no more, and the operator hears why", async () => {
@@ -664,38 +540,28 @@ test("a quiet canvas has no timer after a failure, and the next edit goes on", a
   await becomes(() => snapshotsIn(here), ["checked at 3"]);
 });
 
-test("an opening asks nothing about snapshots, and the first edit after it does", async () => {
+test("an opening asks once for the list of snapshots, and the next question waits for an edit", async () => {
   const calls: Array<string> = [];
-  let isOn = false;
 
   const here = openWith({
-    host: { openCore: newCore },
     journal: (really) => ({
       listSnapshots: (from) => {
         calls.push("list");
 
-        return isOn ? really.listSnapshots(from) : new Promise(() => {});
+        return really.listSnapshots(from);
       },
     }),
   });
 
-  await filled(here);
-  await eventually("a first look", () => calls.length > 0);
-  await here.another();
-  isOn = true;
-  calls.length = 0;
-
-  const bob = await joined(here, "B", { author: "bob" });
-
-  bob.edit(edit("B1/x", "bob", [set("1-0", "x", 1)]));
-  await eventually("the end of the first room", () => bob.connection() === "closed");
-
   const ann = await joined(here, "A");
 
   await settle();
-  expect(calls).toEqual([]);
-  ann.edit(smallOf(1));
+  expect(calls).toEqual(["list"]);
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+  await fills(here, [1, 2]);
   await eventually("a checked snapshot", () => isChecked(here));
+  expect(calls.length).toBeGreaterThan(1);
 });
 
 test("no edit is to blame for a core that stopped at a snapshot while edits were waiting", async () => {

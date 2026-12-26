@@ -1,8 +1,17 @@
-import { decodeClientMessage, ReconnectReason } from "@sanguine.build/proto/v1";
+import { decodeClientMessage, type Hello, ReconnectReason } from "@sanguine.build/proto/v1";
 
-import { helloBytes, silenceMs } from "./budget.ts";
+import {
+  canBePlace,
+  checkSecrets,
+  strangeName,
+  tellSeldom,
+  type WhyEnded,
+} from "@sanguine.build/access/inside";
+import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
+import { openGate, type PeerPass, type Reached } from "./gate.ts";
+import { newOut, OnlyReadable, type Out } from "./out.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -24,6 +33,8 @@ export type {
   Clock,
   Door,
   Finding,
+  Growth,
+  Packer,
   Host,
   Peer,
   Problem,
@@ -36,14 +47,37 @@ export type {
 
 export { type Memory, smallHost, type Windows } from "./budget.ts";
 
+export type { Passes, Reached } from "./gate.ts";
+
+/** Their pass says who they are. */
+export type Stranger = Pick<Peer, "send" | "close"> & {
+  readonly sender?: undefined;
+  /**
+   * Only for a host that has checked itself who this is. It signs the pass, and the page never gets it.
+   * Without it, the page must bring one, and nothing opens before that is checked.
+   */
+  readonly getPass?: PeerPass["sign"];
+};
+
 export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {
   /** One message may arrive while the room opens, and it waits for it. A second one ends the seat. */
-  readonly join: (canvas: string, peer: Peer) => Seat;
+  readonly join: (canvas: string, visitor: Peer | Stranger) => Seat;
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
   readonly door: (canvas: string) => Promise<Door>;
+  /**
+   * The newest entry that is stored. A backend signs a pass for it. It opens the room, so check first who
+   * asks. It fails when the room does not open.
+   */
+  readonly reached: (canvas: string) => Promise<Reached>;
   readonly state: (canvas: string) => RoomState | "closed";
+  /**
+   * For the operator, after the repair of a canvas that could only be read (R4). The room ends as with
+   * `stop`, its pages connect again by themselves, and the first one opens it from the journal. Without
+   * a repair it can only be read again, and `report` hears why again.
+   */
+  readonly reopen: (canvas: string) => Promise<void>;
   /**
    * Call it before the server ends, and wait for it. Every room takes no new edit, waits 5 seconds at
    * most for its last save and gives its canvas back. Without this call, the next server waits until
@@ -52,23 +86,65 @@ export interface Rooms {
   readonly stop: () => Promise<void>;
 }
 
-function isHello(message: Uint8Array): boolean {
+function helloIn(message: Uint8Array): Hello | undefined {
   const read = message.length <= helloBytes ? decodeClientMessage(message) : undefined;
 
-  return read?.ok === true && read.value.kind.case === "hello";
+  return read?.ok === true && read.value.kind.case === "hello" ? read.value.kind.value : undefined;
 }
 
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
-export function openRooms(host: Host): Rooms {
+export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
-  const waiting = new Map<string, Set<Peer>>();
+  const waiting = new Map<string, Set<Peer | Stranger>>();
+  const unknown = new Set<Peer | Stranger>();
+  const reading = new Map<string, Set<() => void>>();
   const clock = withOwnSignals(host.clock);
   const closed = new AbortController();
   const place = newPlace();
 
   windowsOf(host.windows);
+
+  if (host.passes?.reach === "network") {
+    throw new Error(
+      "The core does not check yet what a pass allows (#47), so a server with passes may only listen on this computer.",
+    );
+  }
+
+  if (host.passes !== undefined) {
+    checkSecrets(host.passes.secrets);
+  }
+
+  let askedFor = "";
+
+  const tellWhy = tellSeldom<WhyEnded>(clock, (why) => {
+    host.report({ canvas: askedFor, error: new Error(`a page needs a new pass: ${why}`) });
+  });
+
+  function openGateOf(
+    canvas: string,
+    { send, getPass }: Stranger,
+    turnAway: () => void,
+    report: (error: Error) => void,
+  ) {
+    const { passes } = host;
+
+    if (passes === undefined) {
+      throw new Error("This server knows no secret for passes, so it must say who joins.");
+    }
+
+    return openGate({
+      ...{ canvas, passes, clock, send, turnAway, report, sign: getPass },
+      isOut: (personId) => out.has(canvas, personId),
+      tell: (why) => {
+        if (why !== "ended") {
+          askedFor = strangeName(canvas);
+          tellWhy(why);
+        }
+      },
+    });
+  }
 
   const { connections } = memoryOf(host.memory);
 
@@ -78,7 +154,7 @@ export function openRooms(host: Host): Rooms {
   const isShut = (canvas: string): boolean =>
     closed.signal.aborted || traps.get(canvas)?.closed.signal.aborted === true;
 
-  function waitsFor(canvas: string, peer: Peer): boolean {
+  function waitsFor(canvas: string, peer: Peer | Stranger): boolean {
     const peers = waiting.get(canvas) ?? new Set();
 
     if (peers.size >= connections) {
@@ -90,11 +166,37 @@ export function openRooms(host: Host): Rooms {
     return true;
   }
 
-  function waitsNoMore(canvas: string, peer: Peer): void {
+  function waitsNoMore(canvas: string, peer: Peer | Stranger): void {
     const peers = waiting.get(canvas);
 
     if (peers?.delete(peer) === true && peers.size === 0) {
       waiting.delete(canvas);
+    }
+  }
+
+  function endReading(canvas: string): void {
+    for (const end of reading.get(canvas) ?? []) {
+      end();
+    }
+  }
+
+  async function whileReading<Result>(
+    canvas: string,
+    end: () => void,
+    read: () => Promise<Result>,
+  ): Promise<Result> {
+    const ends = reading.get(canvas) ?? new Set();
+
+    reading.set(canvas, ends.add(end));
+
+    try {
+      return await read();
+    } finally {
+      ends.delete(end);
+
+      if (ends.size === 0) {
+        reading.delete(canvas);
+      }
     }
   }
 
@@ -110,6 +212,7 @@ export function openRooms(host: Host): Rooms {
     const forget = () => {
       opening.delete(canvas);
       open.delete(canvas);
+      endReading(canvas);
 
       if (mustStay(remembered)) {
         traps.set(canvas, remembered);
@@ -137,29 +240,46 @@ export function openRooms(host: Host): Rooms {
     return next;
   }
 
+  async function openRoomOf(canvas: string): Promise<Room> {
+    if (!isShut(canvas)) {
+      const room = await roomOf(canvas);
+
+      if (!closed.signal.aborted && !room.door.ended.aborted) {
+        return room;
+      }
+    }
+
+    if (closed.signal.aborted) {
+      throw new Error("the server is closed");
+    }
+
+    throw new Error(
+      isShut(canvas)
+        ? `this server keeps the canvas "${canvas}" closed`
+        : `the room "${canvas}" ended while it opened`,
+    );
+  }
+
   return {
     door: async (canvas) => {
-      if (!isShut(canvas)) {
-        const { door } = await roomOf(canvas);
+      const { door } = await openRoomOf(canvas);
 
-        if (door.isOpen()) {
-          return door;
-        }
+      if (!door.isOpen()) {
+        throw new OnlyReadable(`the canvas "${canvas}" can only be read (R4)`);
       }
 
-      if (closed.signal.aborted) {
-        throw new Error("the server is closed");
-      }
-
-      throw new Error(
-        isShut(canvas)
-          ? `this server keeps the canvas "${canvas}" closed`
-          : `the room "${canvas}" ended while it opened`,
-      );
+      return door;
     },
+    reached: async (canvas) => (await openRoomOf(canvas)).reached(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
+    reopen: async (canvas) => {
+      const room = await opening.get(canvas)?.catch(() => undefined);
+
+      await room?.stop();
+    },
     stop: async () => {
       closed.abort();
+      [...reading.keys()].forEach(endReading);
       await Promise.all(
         [...opening.values()].map(async (each) => {
           const room = await answerTo(() => each, clock, new AbortController().signal);
@@ -169,10 +289,13 @@ export function openRooms(host: Host): Rooms {
       );
       await host.claims.stop();
     },
-    join: (canvas, peer) => {
+    join: (canvas, visitor) => {
+      const signed = Promise.withResolvers<string>();
       let hello: Uint8Array | undefined;
       let seat: Seat | "left" | undefined;
       let stopWaiting: (() => void) | undefined;
+
+      const hasLeft = (): boolean => seat === "left";
 
       const leave = () => {
         if (seat !== undefined && seat !== "left") {
@@ -181,13 +304,65 @@ export function openRooms(host: Host): Rooms {
 
         seat = "left";
         hello = undefined;
-        waitsNoMore(canvas, peer);
+        waitsNoMore(canvas, visitor);
+        unknown.delete(visitor);
         stopWaiting?.();
+        gate?.pass.leave();
+        stopWatching?.();
+        signed.resolve("");
       };
 
       const turnAway = () => {
         leave();
-        peer.close();
+        visitor.close();
+      };
+
+      let isKnown = visitor.sender !== undefined || visitor.getPass !== undefined;
+
+      const report = (error: Error) => {
+        host.report({ canvas: isKnown ? canvas : strangeName(canvas), error });
+      };
+
+      const gate =
+        visitor.sender === undefined ? openGateOf(canvas, visitor, turnAway, report) : undefined;
+
+      const stopWatching = gate === undefined ? undefined : out.watch(canvas, gate.look);
+
+      const turnAwayWith = (reason: ReconnectReason) => {
+        try {
+          visitor.send(encode({ case: "reconnect", value: { reason } }));
+        } catch (cause) {
+          turnAway();
+          report(new Error("a connection did not take a message", { cause }));
+
+          return;
+        }
+
+        turnAway();
+      };
+
+      const stepDown = () => {
+        if (!hasLeft()) {
+          turnAwayWith(ReconnectReason.steppedDown);
+        }
+      };
+
+      const sayFull = () => {
+        turnAwayWith(ReconnectReason.full);
+      };
+
+      const readPass = async (given: Promise<string>): Promise<Peer | undefined> => {
+        const sender = await gate?.read(await given);
+        const { send } = visitor;
+
+        const close = () => {
+          stopWatching?.();
+          visitor.close();
+        };
+
+        return gate === undefined || sender === undefined
+          ? undefined
+          : { sender, send, close, pass: gate.pass };
       };
 
       const enter = async () => {
@@ -197,21 +372,62 @@ export function openRooms(host: Host): Rooms {
           return;
         }
 
-        if (!waitsFor(canvas, peer)) {
-          peer.send(encode({ case: "reconnect", value: { reason: ReconnectReason.full } }));
+        const getPass = visitor.sender === undefined ? visitor.getPass : undefined;
+        const isStranger = visitor.sender === undefined && getPass === undefined;
+
+        if (isStranger && !canBePlace(canvas)) {
           turnAway();
 
           return;
         }
 
-        stopWaiting = later(clock, silenceMs, turnAway);
+        if (isStranger && unknown.size >= strangers.most) {
+          sayFull();
+
+          return;
+        }
+
+        if (isStranger) {
+          unknown.add(visitor);
+        }
+
+        stopWaiting = later(clock, isStranger ? strangers.helloMs : silenceMs, turnAway);
+
+        const known = isStranger
+          ? await whileReading(canvas, stepDown, () => readPass(signed.promise))
+          : visitor;
+
+        unknown.delete(visitor);
+
+        if (known === undefined) {
+          return;
+        }
+
+        isKnown = true;
+
+        if (!waitsFor(canvas, visitor)) {
+          sayFull();
+
+          return;
+        }
 
         const room = await roomOf(canvas);
 
-        waitsNoMore(canvas, peer);
+        const peer =
+          known.sender === undefined
+            ? await whileReading(canvas, stepDown, async () =>
+                getPass === undefined ? undefined : readPass(getPass(room.reached())),
+              )
+            : known;
+
+        if (peer === undefined) {
+          return;
+        }
+
+        waitsNoMore(canvas, visitor);
         stopWaiting?.();
 
-        if (seat !== "left") {
+        if (!hasLeft()) {
           seat = room.join(peer);
 
           if (hello !== undefined) {
@@ -221,24 +437,26 @@ export function openRooms(host: Host): Rooms {
         }
       };
 
-      enter().catch((error: unknown) => {
-        if (!closed.signal.aborted) {
-          host.report({
-            canvas,
-            error: new Error(`the room "${canvas}" does not open`, { cause: error }),
-          });
-        }
-
+      enter().catch((cause: unknown) => {
         turnAway();
+
+        if (!closed.signal.aborted) {
+          const name = isKnown ? canvas : strangeName(canvas);
+
+          report(new Error(`the room "${name}" does not open`, { cause }));
+        }
       });
 
       return {
         receive: (message) => {
-          if (seat === undefined && (hello !== undefined || !isHello(message))) {
+          const said = seat === undefined ? helloIn(message) : undefined;
+
+          if (seat === undefined && (hello !== undefined || said === undefined)) {
             turnAway();
           } else if (seat === undefined) {
             hello = message.slice();
             stopWaiting?.();
+            signed.resolve(said?.pass ?? "");
           } else if (seat !== "left") {
             seat.receive(message);
           }

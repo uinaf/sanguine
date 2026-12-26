@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { startApp } from "@sanguine.build/testing";
 import type { Page, WebSocketRoute } from "playwright";
+import { array, object, optional, parse, unknown } from "valibot";
 import { onTestFinished } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
@@ -9,8 +10,10 @@ import { listenToThePage } from "./listen.ts";
 import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
 
+const Records = array(object({ edits: optional(array(unknown()), []) }));
 const deadlineMs = 15_000;
-const mostTabs = 100;
+const frozenMs = 20_000;
+const mostTabs = 150;
 
 export type Tab = {
   readonly weeks: () => Promise<Weeks>;
@@ -21,13 +24,41 @@ export type Tab = {
   readonly errors: () => string;
   /** The files with a canvas that the page has loaded. */
   readonly plans: () => string;
-  /** Goes to a button with Tab, as somebody without a mouse does, and presses this key. */
+  /**
+   * Goes to a button with Tab or Shift+Tab, as somebody without a mouse does, and presses this key.
+   * It never goes round the end of the page: with Playwright, Firefox does not leave the page there.
+   */
   readonly presses: (key: "Enter" | "Space", name: string) => Promise<void>;
   /** The words of what has the focus. */
   readonly focus: () => Promise<string>;
   /** What a screen reader says by itself, by the rules for `aria-live`. */
   readonly heard: () => Promise<string>;
   readonly sets: (title: string, week: number) => Promise<void>;
+  /** Puts the cursor into this title, and leaves it there. */
+  readonly beginsToType: (title: string) => Promise<void>;
+  /** Types these words behind the title that has the cursor, and leaves the cursor there. */
+  readonly types: (words: string) => Promise<void>;
+  /** The same, and then Enter. */
+  readonly endsWith: (words: string) => Promise<void>;
+  /** Moves a card with the mouse, and does not let go. */
+  readonly drags: (title: string, right: number) => Promise<void>;
+  readonly drops: () => Promise<void>;
+  readonly leftOf: (title: string) => Promise<number>;
+  /** The cards on which agents have to wait for this page. */
+  readonly holds: () => Promise<string>;
+  /** Tells the page that another tab covers it, or that it is back. No browser of a test hides one. */
+  readonly turns: (sight: "hidden" | "visible") => Promise<void>;
+  /**
+   * No code of the page runs, usually for longer than any wait of a test. It stops inside a write to the
+   * records that all tabs share, and its connection stays.
+   */
+  readonly freezes: (ms?: number) => Promise<void>;
+  /** From now on, the device of this page takes so long to store what it was given. */
+  readonly slowsDevice: (ms: number) => Promise<void>;
+  /** No code of the page runs for this time. It writes nothing meanwhile, and then it goes on. */
+  readonly sleeps: (ms: number) => Promise<void>;
+  /** The browser takes the page down at once, without a goodbye of its code. */
+  readonly dies: () => Promise<void>;
   /** The line of the newest run without times, and the buttons beside it. */
   readonly run: () => Promise<string>;
   /** What the undo of the newest run left alone. */
@@ -38,6 +69,9 @@ export type Tab = {
   readonly disconnects: () => Promise<void>;
   readonly connects: () => void;
   readonly closes: () => Promise<void>;
+  readonly reloads: () => Promise<void>;
+  /** How many edits all tabs together have on the device, once this page gets in to read it. */
+  readonly editsOnDevice: () => Promise<number>;
   /** The server hears this tab, and its answers get lost until the next connection. */
   readonly goesDeaf: () => void;
   /** How often the page was loaded. */
@@ -133,6 +167,18 @@ export async function tabOf(page: Page): Promise<Tab> {
 
   const buttonOf = (name: string) => page.getByRole("button", { name }).first();
 
+  const titleOf = (title: string) => page.getByLabel(`Title of ${title}`, { exact: true });
+
+  const placeOf = async (title: string) => {
+    const place = await titleOf(title).boundingBox();
+
+    if (place === null) {
+      throw new Error(`nobody can see the card "${title}"`);
+    }
+
+    return place;
+  };
+
   return {
     loads: () => loads,
     errors: () => errors.join(" | "),
@@ -143,7 +189,7 @@ export async function tabOf(page: Page): Promise<Tab> {
           .locator("article")
           .evaluateAll((cards) =>
             cards.map((card): [string, number] => [
-              card.querySelector("h2")?.textContent ?? "",
+              card.querySelector("input")?.value ?? "",
               Number(card.querySelector("select")?.value),
             ]),
           ),
@@ -166,6 +212,32 @@ export async function tabOf(page: Page): Promise<Tab> {
       isCut = false;
     },
     closes: () => page.close(),
+    reloads: async () => {
+      await page.reload();
+      await page.locator("header").waitFor();
+    },
+    editsOnDevice: async () => {
+      const records = await page.evaluate(async () => {
+        const { promise, resolve, reject } = Promise.withResolvers<string>();
+        const request = indexedDB.open("sanguine street-party");
+
+        request.addEventListener("error", () => {
+          reject(new Error("the page has no records", { cause: request.error }));
+        });
+        request.addEventListener("success", () => {
+          const tabs = request.result.transaction("tabs", "readonly").objectStore("tabs");
+          const all = tabs.getAll();
+
+          all.addEventListener("success", () => {
+            resolve(JSON.stringify(all.result));
+          });
+        });
+
+        return promise;
+      });
+
+      return parse(Records, JSON.parse(records)).flatMap(({ edits }) => edits).length;
+    },
     goesDeaf: () => {
       for (const socket of sockets) {
         deaf.add(socket);
@@ -182,13 +254,22 @@ export async function tabOf(page: Page): Promise<Tab> {
       }
 
       for (let tabs = 0; tabs < mostTabs; tabs += 1) {
-        if (await button.evaluate((element) => element === document.activeElement)) {
+        const way = await button.evaluate((element) => {
+          const focused = document.activeElement ?? document.body;
+
+          const isBefore =
+            element.compareDocumentPosition(focused) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+          return element === focused ? "here" : isBefore ? "Shift+Tab" : "Tab";
+        });
+
+        if (way === "here") {
           await page.keyboard.press(key);
 
           return;
         }
 
-        await page.keyboard.press("Tab");
+        await page.keyboard.press(way);
       }
 
       throw new Error(`Tab does not reach the button "${name}"`);
@@ -198,20 +279,125 @@ export async function tabOf(page: Page): Promise<Tab> {
         document.activeElement === document.body ? "" : (document.activeElement?.textContent ?? ""),
       ),
     heard: async () => withoutTimes(heard.join(" | ")),
+    beginsToType: (title) => titleOf(title).focus(),
+    types: (words) => page.keyboard.type(words),
+    endsWith: async (words) => {
+      await page.keyboard.type(words);
+      await page.keyboard.press("Enter");
+    },
+    drags: async (title, right) => {
+      const { x, y, height } = await placeOf(title);
+
+      await page.mouse.move(x + 150, y + height + 20);
+      await page.mouse.down();
+      await page.mouse.move(x + 150 + right, y + height + 20, { steps: 5 });
+    },
+    drops: () => page.mouse.up(),
+    leftOf: async (title) => Math.round((await placeOf(title)).x),
+    holds: async () =>
+      (
+        await page
+          .locator("article", { hasText: "Agents wait" })
+          .locator("input")
+          .evaluateAll((all) => all.map((each) => each.getAttribute("title")))
+      ).join(" | "),
+    turns: (sight) =>
+      page.evaluate((now) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: now });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, sight),
+    freezes: async (time = frozenMs) => {
+      await page.evaluate(async (ms) => {
+        const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
+        const request = indexedDB.open("sanguine street-party");
+
+        request.addEventListener("success", () => {
+          resolve(request.result);
+        });
+        request.addEventListener("error", () => {
+          reject(new Error("the page has no records", { cause: request.error }));
+        });
+
+        const store = await promise;
+
+        const freeze = () => {
+          const count = store.transaction("tabs", "readwrite").objectStore("tabs").count();
+
+          count.addEventListener("success", () => {
+            const end = performance.now() + ms;
+            let now = performance.now();
+
+            while (now < end) {
+              now = performance.now();
+            }
+          });
+        };
+
+        store.transaction("tabs", "readonly");
+        setTimeout(freeze);
+      }, time);
+    },
+    slowsDevice: (ms) =>
+      page.evaluate((time) => {
+        const { prototype } = IDBObjectStore;
+        // oxlint-disable-next-line typescript/unbound-method -- Each call below gets its store.
+        const { put } = prototype;
+
+        prototype.put = function putSlowly(...record) {
+          const request = put.apply(this, record);
+
+          request.addEventListener("success", () => {
+            const end = performance.now() + time;
+
+            const stay = () => {
+              if (performance.now() < end) {
+                this.count().addEventListener("success", stay);
+              }
+            };
+
+            stay();
+          });
+
+          return request;
+        };
+      }, ms),
+    sleeps: (ms) =>
+      page.evaluate((time) => {
+        setTimeout(() => {
+          const end = performance.now() + time;
+          let now = performance.now();
+
+          while (now < end) {
+            now = performance.now();
+          }
+        });
+      }, ms),
+    dies: async () => {
+      const session = await page.context().newCDPSession(page);
+      const gone = page.waitForEvent("crash");
+
+      session.send("Page.crash").catch(() => {});
+      await gone;
+    },
     sets: async (title, week) => {
       await page.getByLabel(`Week of ${title}`, { exact: true }).selectOption(String(week));
     },
   };
 }
 
-/** The demo in two real tabs of one browser, with a real server and a real database. */
-export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
+/**
+ * The demo in two real tabs of one browser, with a real server and a real database. With `standsAfter`,
+ * the agent does so many edits and then stands still, so that a kill finds it at the same step each time.
+ */
+export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): Promise<Stage> {
   const { program, settings, readLog, settle, slowDown, speedUp, isInside, canLandLate } =
     await openPlace();
 
-  const app = await startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), {
-    env: settings,
-  });
+  const app = await (standsAfter === undefined
+    ? startApp(new URL(`../${sdk.folder}/${program}`, import.meta.url), { env: settings })
+    : startApp(new URL(sdk.bare, import.meta.url), {
+        env: { ...settings, STANDS_AFTER: String(standsAfter) },
+      }));
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 

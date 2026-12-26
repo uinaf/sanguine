@@ -95,15 +95,43 @@ button[aria-disabled="true"] {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--card);
+  cursor: grab;
 }
 
-h2 {
-  margin: 0;
-  overflow: hidden;
-  font-size: inherit;
+.card[style] {
+  position: relative;
+  z-index: 1;
+  cursor: grabbing;
+}
+
+.card > input {
+  box-sizing: border-box;
+  width: calc(100% + 8px);
+  margin: 0 -4px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
   font-weight: 500;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.card > input:hover {
+  border-color: var(--line);
+}
+
+.card > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card p {
+  user-select: none;
+  color: var(--quiet);
+  font-size: 13px;
 }
 
 select {

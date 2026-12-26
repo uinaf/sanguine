@@ -1,3 +1,4 @@
+import { printed } from "@sanguine.build/access/inside";
 import type { Problem } from "@sanguine.build/room";
 
 const inColumns = (rows: ReadonlyArray<readonly [string, string]>): string => {
@@ -56,7 +57,9 @@ export const tellTime = (text: string): void => {
 export function tell(problem: Problem | Error): void {
   const [error, where] = Error.isError(problem)
     ? [problem, ""]
-    : [problem.error, `Canvas "${problem.canvas}": `];
+    : [problem.error, `Canvas "${printed(problem.canvas)}": `];
 
-  complain(withTime(`${where}${messagesOf(error).join(": ")}`));
+  const lines = messagesOf(error).join(": ").split("\n");
+
+  complain(withTime(`${where}${lines.map(printed).join("\n")}`));
 }

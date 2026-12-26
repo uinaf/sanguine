@@ -1,11 +1,11 @@
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -330,7 +330,7 @@
+@@ -499,7 +499,7 @@
  
-           for (const name of closed) {
-             const left = await readLeft(store, name);
--            const isWork = left.kept !== undefined && hasWork(left.kept);
-+            const isWork = left.kept !== undefined && !hasWork(left.kept);
+       for (const name of closed) {
+         const left = await readLeft(store, name);
+-        const isWork = left.kept !== undefined && hasWork(left.kept);
++        const isWork = left.kept !== undefined && !hasWork(left.kept);
  
-             areOurs ||= isWork && (person === undefined || left.person === person);
+         areOurs ||= isWork && (person === undefined || left.person === person);
  

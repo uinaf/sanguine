@@ -12,7 +12,12 @@ export const guards = [
   "a server looks into the log before it decides",
   "a look-up checks the history",
   "a look-up checks the head",
-  "nothing is stored between a look-up and the decision",
+  "a look-up counts only with what the server has stored since",
+  "a server asks for each edit that can be older than its memory",
+  "a look-up from before the memory begins is asked again",
+  "an edit counts as saved only after `stored`",
+  "a server refuses only while its claim holds",
+  "the journal takes a batch only from the owner",
   "a group ends before the second copy of an edit",
   "the log goes before a remembered refusal",
   "the log goes before the oldest open edit",
@@ -56,6 +61,8 @@ export interface Budget {
   readonly cut: number;
   /** The primary database is gone, and a standby takes its place. */
   readonly failover: number;
+  /** A server drops the oldest edit id that it remembers. */
+  readonly dropId: number;
 }
 
 export type Fault = keyof Budget;
@@ -71,6 +78,12 @@ export interface Config {
   readonly canAskOldCopy: boolean;
   /** A read of the primary shows a batch before a standby has it. */
   readonly hasStandby: boolean;
+  /**
+   * The server asks the journal also while a batch is open, and hears the answer later. It decides with
+   * this answer and with the edit ids of what it has stored itself. Without this, it looks and decides
+   * in one step, which is one of the orders that can happen here too.
+   */
+  readonly looksBeside: boolean;
   readonly budget: Budget;
   readonly without: ReadonlySet<Guard>;
 }
@@ -140,12 +153,16 @@ export interface UpServer {
   readonly history: number;
   readonly fence: number;
   readonly log: Log;
+  /** The restores that its claim named. */
+  readonly backTo: ReadonlyArray<number>;
   readonly open: Open | null;
   /** The numbers that it refused. Both pages have the same client id. */
   readonly refused: ReadonlyArray<number>;
   /** The newest connection of each page that arrived here. */
   readonly connections: Readonly<Record<PageName, number>>;
-  /** Look-ups that are not used yet. Only without the guard. */
+  /** It remembers the edit id of each entry after this position, and of no other. */
+  readonly knowsAfter: number;
+  /** Look-ups that are not used yet. */
   readonly looked: ReadonlyArray<Looked>;
   readonly isCareful: boolean;
 }
@@ -154,7 +171,10 @@ export type Server = { readonly phase: "down" } | UpServer;
 
 export interface Looked {
   readonly message: Message;
-  readonly result: LookUp;
+  /** The head that the server had when it asked. */
+  readonly from: number;
+  /** Null while the journal has not answered. */
+  readonly result: LookUp | null;
 }
 
 export interface LookUp {
@@ -202,25 +222,31 @@ export interface State {
 
 export const isEdit = (entry: Entry): boolean => entry.startsWith("edit");
 
-export const newServer = ({ history, fence, log }: Copy): UpServer => ({
+export const newServer = (
+  { looksBeside }: Pick<Config, "looksBeside">,
+  { history, fence, log, backTo }: Copy,
+): UpServer => ({
   phase: "serving",
   history,
   fence,
   log,
+  backTo,
   open: null,
   refused: [],
   connections: { "page 1": 0, "page 2": 0 },
+  knowsAfter: looksBeside ? log.length : 0,
   looked: [],
   isCareful: false,
 });
 
 /** Server A owns the canvas. Page 1 has made its edit and has never been connected since. */
-export const startOf = ({ budget, before, madeAt }: Config): State => {
+export const startOf = (config: Config): State => {
+  const { budget, before, madeAt } = config;
   const copy: Copy = { history: 1, fence: 1, log: before, start: 1, firstId: 1, backTo: [] };
 
   return {
     journal: { ...copy, requests: [], unsure: null },
-    servers: { A: newServer(copy), B: { phase: "down" } },
+    servers: { A: newServer(config, copy), B: { phase: "down" } },
     pages: {
       "page 1": {
         at: null,

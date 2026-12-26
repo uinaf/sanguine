@@ -266,6 +266,18 @@ test("a stop is done when the run is not open any more", async () => {
   }
 });
 
+test.each([
+  { what: "a stop", work: stop, position: log.length + 1 },
+  { what: "an undo", work: undo, position: log.length + 2 },
+])("$what is done by its own entry, also when the end and the undo come together", async (one) => {
+  const tab = await liveWithRun();
+
+  await tab.client.add(one.work);
+  tab.server.tell(entries(log.length, bytesOf(ended("P3/p", planner, 2)), bytesOf(bens)));
+  await sees(() => listOf(tab), ["A/1 saved"]);
+  expect(tab.client.picture().list).toMatchObject([{ state: "saved", position: one.position }]);
+});
+
 test("after a restore, an undo of the old history does nothing any more", async () => {
   const tab = await liveWithRun();
 
@@ -737,6 +749,7 @@ test.each([
       value: {
         ...{ you: { id: "planner", agent: { personId } }, clientId: "A" },
         ...{ historyId: "history", position: log.length },
+        unreadUpTo: 0,
       },
     });
     server.tell(entries(0, ...log.map(bytesOf)));

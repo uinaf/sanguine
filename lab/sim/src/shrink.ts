@@ -35,6 +35,13 @@ function* simplerSteps(step: Step): Generator<Step> {
       }
 
       break;
+    case "still":
+    case "outage":
+      if (step.lasts > 1000) {
+        yield { ...step, lasts: rounded(step.lasts / 2, 1000) };
+      }
+
+      break;
     case "close":
       if (step.forGood) {
         yield { ...step, forGood: false };
@@ -64,6 +71,23 @@ function* simplerSteps(step: Step): Generator<Step> {
 
       if (step.times > 1) {
         yield { ...step, times: 1 };
+      }
+
+      break;
+    case "hold": {
+      const [card] = step.cards;
+
+      if (card !== undefined && step.cards.length > 1) {
+        yield { ...step, cards: [card] };
+      }
+
+      break;
+    }
+
+    case "stall":
+      if (step.way === "both") {
+        yield { ...step, way: "up" };
+        yield { ...step, way: "down" };
       }
 
       break;

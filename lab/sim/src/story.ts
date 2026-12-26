@@ -9,6 +9,8 @@ import {
   literal,
   type InferOutput,
   maxValue,
+  maxLength,
+  minLength,
   minValue,
   number,
   object,
@@ -20,6 +22,7 @@ import {
 } from "valibot";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
+import { damages } from "./snapshots.ts";
 
 const whole = pipe(number(), integer(), minValue(0), maxValue(2 ** 32));
 const place = pipe(number(), integer(), minValue(1), maxValue(9));
@@ -33,6 +36,16 @@ export const acts = [
   "set a field twice",
   "trap",
   "spoil good changes",
+  "create in a group",
+  "put into a group",
+  "put into itself",
+  "move from anywhere",
+  "take out of a group",
+  "swap with its group",
+  "make a group",
+  "delete a group",
+  "drag",
+  "change the order",
 ] as const;
 
 /** The name of the field that stops the core of a server. */
@@ -45,6 +58,7 @@ export const presentHistory = "history";
 export const runActs = ["start", "finish", "stop", "undo"] as const;
 
 export const cuts = ["clean", "late", "half-open"] as const;
+export const stalls = ["up", "down", "both"] as const;
 export const tampers = ["drop", "double", "swap"] as const;
 
 export const moments = [
@@ -77,6 +91,11 @@ export const troubles = [
 
 /** What can happen when a server asks the journal if its claim still holds. */
 export const questionTroubles = ["question fails", "question unanswered"] as const;
+
+/** What a server meets while it takes, checks or removes a snapshot. */
+export const snapshotTroubles = ["snapshot step fails", "snapshot answer lost"] as const;
+
+export const snapshotMoments = ["before a snapshot step", "after a snapshot step"] as const;
 
 /** What can happen to the calls with which a server takes a canvas, keeps it and gives it back. */
 export const claimTroubles = [
@@ -149,11 +168,20 @@ const Step = variant("do", [
     how: picklist(tampers),
   }),
   object({ do: literal("slow"), at: whole, tab: place, ms: whole, lasts: whole }),
+  object({ do: literal("stall"), at: whole, tab: place, way: picklist(stalls), lasts: whole }),
+  object({
+    do: literal("hold"),
+    at: whole,
+    tab: place,
+    cards: pipe(array(place), minLength(1), maxLength(2)),
+    lasts: whole,
+    id: whole,
+  }),
   object({
     do: literal("kill"),
     at: whole,
     server: place,
-    when: picklist(moments),
+    when: picklist([...moments, ...snapshotMoments]),
     down: whole,
     vanishes: boolean(),
     gently: optional(boolean(), false),
@@ -162,13 +190,27 @@ const Step = variant("do", [
     do: literal("journal"),
     at: whole,
     server: place,
-    how: picklist([...troubles, ...questionTroubles, ...claimTroubles]),
+    how: picklist([...troubles, ...questionTroubles, ...snapshotTroubles, ...claimTroubles]),
     times: place,
   }),
+  object({ do: literal("outage"), at: whole, server: place, lasts: whole }),
   object({ do: literal("still"), at: whole, server: place, lasts: whole }),
   object({ do: literal("route"), at: whole, tab: place, server: place }),
   object({ do: literal("visit"), at: whole, server: place, canvas: optional(place) }),
-  object({ do: literal("trap"), at: whole, server: place, how: picklist(["any", "group"]) }),
+  object({
+    do: literal("trap"),
+    at: whole,
+    server: place,
+    how: picklist(["any", "group", "snapshot"]),
+  }),
+  object({ do: literal("unreadable"), at: whole, canvas: optional(place) }),
+  object({
+    do: literal("damage"),
+    at: whole,
+    canvas: optional(place),
+    which: picklist(["newest", "all"]),
+    how: picklist(damages),
+  }),
   object({
     do: literal("close"),
     at: whole,
@@ -281,7 +323,9 @@ export function senderOf(story: Pick<Story, "authors" | "agents">, tab: number):
   };
 }
 
-const whenKilled: Record<(typeof moments)[number], string> = {
+const whenKilled: Record<(typeof moments | typeof snapshotMoments)[number], string> = {
+  "before a snapshot step": " before its next step of a snapshot",
+  "after a snapshot step": " after its next step of a snapshot is stored, and before it hears that",
   now: "",
   "before the commit": " as it sends its next batch, which never arrives",
   "during the commit": " while its next batch is on its way, and the batch still lands",
@@ -318,10 +362,16 @@ export function inWords(step: Step): string {
 
     case "slow":
       return `${nameOf(step.tab)} reads one message in ${seconds(step.ms)}, for ${seconds(step.lasts)}`;
+    case "stall":
+      return `nothing gets ${{ up: "from", down: "to", both: "from or to" }[step.way]} ${nameOf(step.tab)} for ${seconds(step.lasts)}, and then everything in its order`;
+    case "hold":
+      return `${nameOf(step.tab)} takes card ${step.cards.join(" and card ")} in the hand for ${seconds(step.lasts)}, moves card ${step.cards[0]} as edit ${step.id} and lets go`;
     case "kill":
       return `server ${step.server} ${step.gently ? "closes its rooms, and dies later," : "is killed"}${whenKilled[step.when]}. It is back after ${seconds(step.down)}${step.vanishes ? ", and nobody notices the dead connections" : ""}`;
     case "journal":
       return `the journal of server ${step.server}, next ${step.times} time(s): ${step.how}`;
+    case "outage":
+      return `server ${step.server} cannot reach the journal for ${seconds(step.lasts)}`;
     case "still":
       return `server ${step.server} stands still for ${seconds(step.lasts)}`;
     case "route":
@@ -329,7 +379,11 @@ export function inWords(step: Step): string {
     case "visit":
       return `a stranger knocks at server ${step.server}, so it opens ${step.canvas === undefined ? "the canvas" : `"${nameOfCanvas(step.canvas)}"`}`;
     case "trap":
-      return `the core of server ${step.server} stops on the next ${step.how === "any" ? "group" : "group of two or more edits"}`;
+      return `the core of server ${step.server} stops ${{ any: "on the next group", group: "on the next group of two or more edits", snapshot: "at the next part of a snapshot" }[step.how]}`;
+    case "unreadable":
+      return `from now on every core that loads the last entry of "${nameOfCanvas(step.canvas)}" stops`;
+    case "damage":
+      return `${step.which === "all" ? "every checked snapshot" : "the newest checked snapshot"} of "${nameOfCanvas(step.canvas)}" loses a part: ${step.how}`;
     case "close":
       return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}${step.forGood ? ", in a new tab" : ""}`;
     case "old copy":

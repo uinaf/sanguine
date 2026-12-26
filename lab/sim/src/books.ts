@@ -67,6 +67,8 @@ export type Edit = {
   isKnownSaved: boolean;
   /** Reasons that a server gave this person for it. */
   refusals: Set<number>;
+  /** The fence of the server that refused it, and how many entries the log had at most by then. */
+  readonly refusedAt: Array<{ readonly fence: number; readonly head: number }>;
 };
 
 export type Books = {
@@ -82,7 +84,8 @@ export type Books = {
   readonly who: (edit: Edit) => string;
   /** The oldest number that a client can ask about, as its last entry up to a position says it (E4). */
   readonly floorOf: (client: string, position: number) => number;
-  readonly readNew: () => void;
+  /** The fence is that of the batch which has just reached the journal. */
+  readonly readNew: (fence?: number) => void;
   /** Reads everything again. */
   readonly checkAll: () => void;
 };
@@ -133,7 +136,7 @@ export function openBooks(
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
   const order = ({ id }: Edit): number => [...edits.keys()].indexOf(id);
 
-  function check(edit: Edit, entry: Stored, position: number): void {
+  function check(edit: Edit, entry: Stored, position: number, fence: number): void {
     const { tab, id, sender, task } = edit;
     const about = { tab, about: `edit ${id}` };
     const before = canvases[position - 1] ?? empty;
@@ -198,13 +201,24 @@ export function openBooks(
       );
     }
 
-    const undo = [...edits.values()].find(
+    const wasRefusedBefore = (undo: Edit): boolean =>
+      edit.refusedAt.some(
+        (refusal) => refusal.fence < fence && refusal.head < (places.get(undo.id) ?? 0),
+      );
+
+    const later = [...edits.values()].filter(
       (other) =>
         other.tab === tab &&
         other.task.request?.kind.case === "undoRun" &&
         places.has(other.id) &&
         order(other) > order(edit),
     );
+
+    const undo = later.find((each) => !wasRefusedBefore(each));
+
+    if (undo === undefined && later.length > 0) {
+      saw("stored after an undo, because an older server had refused it");
+    }
 
     if (undo !== undefined && !edit.isRestored && task.request?.kind.case !== "endRun") {
       fail(
@@ -223,7 +237,7 @@ export function openBooks(
     }
   }
 
-  function findEnd({ clientId, number, about }: Stored): Edit | undefined {
+  function findEnd({ clientId, number, about, digest }: Stored): Edit | undefined {
     const same = [...edits.values()].filter(
       ({ client, number: own, task }) =>
         client === clientId &&
@@ -232,7 +246,9 @@ export function openBooks(
         sayTask({ ...task, run: 0 }) === about,
     );
 
-    return same.find(({ id }) => !places.has(id)) ?? same[0];
+    const free = same.filter(({ id }) => !places.has(id));
+
+    return free.find((edit) => edit.digest === hex(digest)) ?? free[0] ?? same[0];
   }
 
   return {
@@ -255,7 +271,7 @@ export function openBooks(
         drops: 0,
         ...{ isForgotten: false, isKnownSaved: false },
         ...{ askedAt: entries.length, replaces, choice: undefined, said: undefined },
-        ...{ refusals: new Set() },
+        ...{ refusals: new Set(), refusedAt: [] },
       });
     },
     editsOf: (tab) => [...edits.values()].filter((edit) => edit.tab === tab),
@@ -267,7 +283,7 @@ export function openBooks(
       task.request === undefined
         ? []
         : entries.flatMap(({ entry }, index) => (isDoneBy(task, entry) ? [index + 1] : [])),
-    readNew: () => {
+    readNew: (fence = 0) => {
       for (const bytes of read(entries.length)) {
         const position = entries.length + 1;
         const entry = readStored(bytes);
@@ -310,7 +326,7 @@ export function openBooks(
           );
           canvases.push({ ...(canvases.at(-1) ?? empty), head: position });
         } else {
-          check(edit, entry, position);
+          check(edit, entry, position, fence);
         }
       }
     },

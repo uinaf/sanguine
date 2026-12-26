@@ -8,7 +8,8 @@ pub struct Decided {
 }
 
 /// What the log stores about an edit, and everybody whom it names. The first one made it.
-pub struct Saved { pub kind: schema.v1.EntryKind, pub writers: core.writers.Listing }
+/// `size` is that of the entry.
+pub struct Saved { pub kind: schema.v1.EntryKind, pub writers: core.writers.Listing, pub size: u64 }
 
 /// Makes one change in the draft and says what the log stores about it.
 priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, asked: schema.v1.Change, mut writers: core.writers.Listing) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
@@ -30,10 +31,38 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core
             })
         }
         .Delete(delete) => {
-            d.delete(base.document, mut top.document, delete.object_id)?
+            let ancestors = d.delete(base.document, mut top.document, delete.object_id, .Some(delete.from.parent_id.clone()))?
             let .Deleted(object) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
             let whole = object.to_schema(mut writers)
-            .Deleted(schema.v1.Deleted { object: move whole })
+            .Deleted(schema.v1.Deleted { object: move whole, ancestors: move ancestors })
+        }
+        .Move(to) => {
+            let from: Option<str> = match to.from {
+                .Some(seen) => .Some(seen.parent_id.clone())
+                .None => .None
+            }
+            let target: core.document.Target = .Parent(core.document.Place.from_schema(to.place), core.document.Point.from_schema(to.point))
+            let (replaced_place_writer, replaced_point_writer) = d.put(base.document, mut top.document, author, to.object_id, from, target, mut writers)?
+            let .Placed(place, _, point, _, _) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
+            .Moved(schema.v1.Moved {
+                object_id: to.object_id.clone()
+                place: to.place.clone()
+                point: to.point.clone()
+                replaced_place: place.to_schema()
+                replaced_place_writer
+                replaced_point: point.to_schema()
+                replaced_point_writer
+            })
+        }
+        .SetPoint(to) => {
+            let (_, replaced_writer) = d.put(base.document, mut top.document, author, to.object_id, .Some(to.from.parent_id.clone()), .Point(core.document.Point.from_schema(to.point)), mut writers)?
+            let .Placed(_, _, point, _, _) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
+            .PointSet(schema.v1.PointSet { object_id: to.object_id.clone(), point: to.point.clone(), replaced: point.to_schema(), replaced_writer })
+        }
+        .SetOrder(to) => {
+            let (replaced_writer, _) = d.put(base.document, mut top.document, author, to.object_id, .Some(to.from.parent_id.clone()), .Order(to.order.clone()), mut writers)?
+            let .Placed(place, _, _, _, _) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
+            .OrderSet(schema.v1.OrderSet { object_id: to.object_id.clone(), order: to.order.clone(), replaced: place.order.clone(), replaced_writer })
         }
         .Unknown => fail core.document.Refusal { reason: .UnknownKind }
     }
@@ -69,16 +98,33 @@ priv fn may_act(base: core.state.State, top: core.state.Layer, asked: schema.v1.
     asked.edit.run != 0 && core.runs.is_open(base, top, author)
 }
 
-/// Whether the edit changes an object that somebody holds: step 8. One that is not there gets its own reason.
-priv fn is_held(held: Vec<str>, base: core.state.State, top: core.state.Layer, changes: Vec<schema.v1.Change>) -> bool {
-    if held.len() == 0 { return false }
+/// The object that a change creates, writes or deletes.
+pub fn object_of(kind: schema.v1.ChangeKind) -> Option<str> {
+    if kind is .Create(create) { return .Some(create.object_id.clone()) }
+    let (object, _) = names_of(kind)
+    object
+}
+
+/// The object that a change needs, and the new parent that it names. A create needs none.
+priv fn names_of(kind: schema.v1.ChangeKind) -> (Option<str>, Option<str>) {
+    match kind {
+        .Create(create) => (.None, .Some(create.place.parent_id.clone()))
+        .SetField(set) => (.Some(set.object_id.clone()), .None)
+        .Delete(delete) => (.Some(delete.object_id.clone()), .None)
+        .Move(change) => (.Some(change.object_id.clone()), .Some(change.place.parent_id.clone()))
+        .SetPoint(set) => (.Some(set.object_id.clone()), .None)
+        .SetOrder(set) => (.Some(set.object_id.clone()), .None)
+        .Unknown => (.None, .None)
+    }
+}
+
+/// Whether a hold is against the edit: step 8. An object that is not there gets its own reason.
+priv fn is_held(base: core.document.Document, mut top: core.document.Layer, changes: Vec<schema.v1.Change>) -> bool {
+    if top.cover.is_empty() { return false }
     for each in changes {
-        let is_in_hand = match each.kind {
-            .SetField(set) => core.holds.has(held, set.object_id) && core.document.exists(base.document, top.document, set.object_id)
-            .Delete(delete) => core.holds.has(held, delete.object_id) && core.document.exists(base.document, top.document, delete.object_id)
-            _ => false
-        }
-        if is_in_hand { return true }
+        let (object, parent) = names_of(each.kind)
+        if object is .Some(id) { if core.document.exists(base, top, id) && core.tree.is_covered(base, mut top, id) { return true } }
+        if parent is .Some(id) { if core.document.exists(base, top, id) && core.tree.is_under(base, top, id) { return true } }
     }
     false
 }
@@ -87,22 +133,18 @@ priv fn is_held(held: Vec<str>, base: core.state.State, top: core.state.Layer, c
 priv fn is_unseen(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal, author: core.writers.Writer) -> bool {
     for each in asked.edit.changes {
         let seen = each.seen_up_to
+        let (.Some(id), _) = names_of(each.kind) else { continue }
         let is_changed = try {
-            match each.kind {
-                .SetField(set) => {
-                    let object = d.take(base.document, mut top.document, set.object_id)?
-                    let is_newer = object.is_field_unseen(set.field.name, author, seen)
-                    d.leave(mut top.document, move object)
-                    is_newer || seen > top.head
-                }
-                .Delete(delete) => {
-                    let object = d.take(base.document, mut top.document, delete.object_id)?
-                    let is_newer = object.is_unseen(author, seen)
-                    d.leave(mut top.document, move object)
-                    is_newer || seen > top.head
-                }
-                _ => false
+            let object = d.take(base.document, mut top.document, id)?
+            let is_newer = match each.kind {
+                .SetField(set) => object.is_field_unseen(set.field.name, author, seen)
+                .SetPoint(_) => object.is_point_unseen(author, seen)
+                .SetOrder(_) => object.is_place_unseen(author, seen)
+                .Move(_) => object.is_place_unseen(author, seen) || object.is_point_unseen(author, seen)
+                _ => object.is_unseen(author, seen)
             }
+            d.leave(mut top.document, move object)
+            is_newer || seen > top.head
         } catch {
             core.document.Refusal { .. } => false
         }
@@ -112,12 +154,15 @@ priv fn is_unseen(mut d: core.document.Draft, base: core.state.State, mut top: c
 }
 
 /// What the log stores about a request: section 5a.
-priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, held: Vec<str>, edit: schema.v1.Edit, oldest_open_edit: u64, request: schema.v1.RunRequest, mut writers: core.writers.Listing) -> schema.v1.EntryKind fails { core.document.Refusal } {
+priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, edit: schema.v1.Edit, oldest_open_edit: u64, request: schema.v1.RunRequest, mut writers: core.writers.Listing) -> schema.v1.EntryKind fails { core.document.Refusal } {
     let client_id = edit.client_id.clone()
     let number = edit.number
     let digest = edit.digest.clone()
     match request.kind {
-        .StartRun(start) => .RunStarted(schema.v1.RunStarted { client_id: move client_id, number, digest: move digest, oldest_open_edit, name: start.name.clone(), planned_objects: start.planned_objects })
+        .StartRun(start) => {
+            d.size += start.name.len()
+            .RunStarted(schema.v1.RunStarted { client_id: move client_id, number, digest: move digest, oldest_open_edit, name: start.name.clone(), planned_objects: start.planned_objects })
+        }
         .EndRun(end) => {
             if core.runs.stage_of(base, top, end.run) != .Some(core.runs.Stage.Open) { fail core.document.Refusal { reason: .RunEnded } }
             .RunEnded(schema.v1.RunEnded { client_id: move client_id, number, digest: move digest, oldest_open_edit, run: end.run, reason: end.reason })
@@ -125,7 +170,7 @@ priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut t
         .UndoRun(undo) => {
             if core.runs.stage_of(base, top, undo.run) is .None { fail core.document.Refusal { reason: .RunMissing } }
             if core.runs.is_final(base, top, undo.run) { fail core.document.Refusal { reason: .FieldsOnly } }
-            let objects = core.runs.undo(mut d, base, mut top, held, undo.run, mut writers)?
+            let objects = core.runs.undo(mut d, base, mut top, undo.run, mut writers)?
             .Undo(schema.v1.Undo { client_id: move client_id, number, digest: move digest, oldest_open_edit, run: undo.run, objects: move objects })
         }
         .Unknown => fail core.document.Refusal { reason: .UnknownKind }
@@ -133,7 +178,7 @@ priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut t
 }
 
 /// Steps 4 to 12. A refusal changes nothing in the layer that anyone sees.
-priv fn save(base: core.state.State, mut top: core.state.Layer, held: Vec<str>, asked: schema.v1.Proposal, floor: u64) -> Decided fails { core.document.Refusal } {
+priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal, floor: u64) -> Decided fails { core.document.Refusal } {
     let edit = asked.edit
     if edit.changes.len() == 0 && edit.request is .None && !edit.has_unknown() { fail core.document.Refusal { reason: .NoChanges } }
     if !is_known(asked) { fail core.document.Refusal { reason: .UnknownKind } }
@@ -151,21 +196,21 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, held: Vec<str>, 
     if !is_start && !may_act(base, top, asked, author) { fail core.document.Refusal { reason: .RunEnded } }
     if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
     let d = core.document.Draft.new(top.head + 1)
-    if author.run != 0 && is_held(held, base, top, edit.changes) { fail core.document.Refusal { reason: .Held } }
+    if author.run != 0 && is_held(base.document, mut top.document, edit.changes) { fail core.document.Refusal { reason: .Held } }
     if author.run != 0 && is_unseen(mut d, base, mut top, asked, author) { fail core.document.Refusal { reason: .Changed } }
     let writers = core.writers.Listing.new()
     let _ = writers.place_of(author)
-    let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, held, edit, floor, request, mut writers)? } else {
+    let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, edit, floor, request, mut writers)? } else {
         let changes = try { change_all(mut d, base, mut top, author, edit.changes, mut writers)? } catch {
             core.document.Refusal { reason } => {
-                d.take_back(mut top.document, edit.changes)
+                d.take_back(base.document, mut top.document, edit.changes)
                 fail core.document.Refusal { reason }
             }
         }
         .Edit(schema.v1.SavedEdit { client_id: edit.client_id.clone(), number: edit.number, digest: edit.digest.clone(), oldest_open_edit: floor, changes: move changes })
     }
     top.head += 1
-    Decided { outcome: .Saved(top.head), saved: .Some(Saved { kind: move kind, writers: move writers }) }
+    Decided { outcome: .Saved(top.head), saved: .Some(Saved { kind: move kind, writers: move writers, size: d.size }) }
 }
 
 /// Steps 1 and 2: the answer that a copy already has. Nothing means that the edit is new.
@@ -185,8 +230,8 @@ priv fn next_floor(base: core.state.State, top: core.state.Layer, asked: schema.
     if open > floor { open } else { floor }
 }
 
-/// `held` has the ids that the host gave with the group. `always` refuses every new edit with one reason, after `dropped`.
-pub fn decide(base: core.state.State, mut top: core.state.Layer, held: Vec<str>, asked: schema.v1.Proposal, always: Option<schema.v1.RefusalReason>) -> Decided {
+/// `always` refuses every new edit with one reason, after `dropped`.
+pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal, always: Option<schema.v1.RefusalReason>) -> Decided {
     let id = asked.edit.client_id.clone()
     let number = asked.edit.number
     let digest = core.state.digest_from(asked.edit.digest)
@@ -195,7 +240,7 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, held: Vec<str>,
     let decided = if always is .Some(reason) {
         Decided { outcome: .Refused(reason), saved: .None }
     } else {
-        try { save(base, mut top, held, asked, floor)? } catch {
+        try { save(base, mut top, asked, floor)? } catch {
             core.document.Refusal { reason } => Decided { outcome: .Refused(reason), saved: .None }
         }
     }
@@ -208,12 +253,12 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, held: Vec<str>,
 priv fn create_at(head: u64) -> Decided {
     let base = core.state.State.new(head)
     let top = core.state.Layer.new(head)
-    let kind: schema.v1.ChangeKind = .Create(schema.v1.Create { object_id: "card", type: "card", fields: [] })
+    let kind: schema.v1.ChangeKind = .Create(schema.v1.Create { object_id: "card", type: "card", fields: [], place: schema.v1.Place { parent_id: "", order: [128] }, point: schema.v1.Point { x: 0, y: 0 } })
     let changes: Vec<schema.v1.Change> = [schema.v1.Change { kind: move kind, seen_up_to: 0 }]
     let digest: [u8; 32] = [0; 32]
     let edit = schema.v1.Edit { client_id: "A", number: 1, digest: digest[0..32].to_vec(), changes: move changes, run: 0, request: .None, counts_in: "", made_in: "h", made_at: 0, random: digest[0..16].to_vec() }
     let asked = schema.v1.Proposal { sender: schema.v1.Sender { id: "ann", agent: .None }, oldest_open_edit: 1, edit: move edit }
-    decide(base, mut top, [], asked, .None)
+    decide(base, mut top, asked, .None)
 }
 
 test "the last position is used, and no edit comes after it" {

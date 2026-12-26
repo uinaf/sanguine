@@ -10,8 +10,8 @@ export type Agent = {
   readonly task: string;
   readonly isWorking: boolean;
   /**
-   * False while it works, without a connection, while the canvas loads, on a page that is too old, and while a change of
-   * this page is not saved.
+   * False while it works, without a connection, while the canvas loads, on a page that is too old, while the
+   * canvas can only be read, and while a change of this page is not saved.
    */
   readonly canStart: boolean;
   /** Gives null when the agent has begun, and otherwise a sentence for the person. */
@@ -50,8 +50,12 @@ async function readList(): Promise<List | null> {
 
 type Why = ReturnType<Opened["saveState"]>["why"];
 
-const isConnected = (why: Why): boolean =>
-  why !== "offline" && why !== "loading" && why !== "page_too_old" && why !== "too_many_people";
+const away: ReadonlySet<Why> = new Set([
+  ...(["offline", "loading", "page_too_old", "too_many_people"] as const),
+  ...(["no_pass", "no_access"] as const),
+]);
+
+const isConnected = (why: Why): boolean => !away.has(why);
 
 function newKnown(open: Opened): Known {
   const listeners = new Set<() => void>();
@@ -168,8 +172,20 @@ function newKnown(open: Opened): Known {
         return `Too many people are on this canvas, so ${name} cannot start yet.`;
       }
 
+      if (why === "no_access") {
+        return `You have no access to this canvas, so ${name} cannot start.`;
+      }
+
+      if (why === "no_pass") {
+        return `This page cannot check who you are right now, so ${name} cannot start yet.`;
+      }
+
       if (!isConnected(why)) {
         return `There is no connection, so ${name} cannot start.`;
+      }
+
+      if (why === "read_only") {
+        return `This canvas can only be read right now, so ${name} cannot start.`;
       }
 
       if (waiting > 0) {
@@ -219,7 +235,7 @@ export function useAgents(): ReadonlyArray<Agent> {
     .filter(({ canvas }) => canvas === open.canvas.name)
     .map(({ name, task, isWorking }) => ({
       ...{ name, task, isWorking },
-      canStart: !isWorking && waiting === 0 && isConnected(why),
+      canStart: !isWorking && waiting === 0 && isConnected(why) && why !== "read_only",
       start: () => start(name),
     }));
 }

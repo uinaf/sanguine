@@ -1,0 +1,11 @@
+--- a/packages/room/src/claims.ts
++++ b/packages/room/src/claims.ts
+@@ -309,7 +309,7 @@ export function keepWithTimer(host: TimerHost): Claims {
+ 
+     const owner = { canvas, history: claim.history, fence: claim.fence };
+ 
+-    const agentsFrom = claim.wasFree ? heardAt : heardAt + times.lastsMs + clockMarginMs;
++    const agentsFrom = claim.wasFree ? heardAt : heardAt + times.lastsMs + clockMarginMs + 3000;
+ 
+     return { claim, kept: keep(owner, asked, agentsFrom) };
+   }

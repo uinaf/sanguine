@@ -11,11 +11,14 @@ import {
   moments,
   pageMoments,
   questionTroubles,
+  snapshotMoments,
+  snapshotTroubles,
   runActs,
   strikesAt,
   tampers,
   troubles,
 } from "./story.ts";
+import { damages } from "./snapshots.ts";
 
 type Case = "often" | "rare" | { readonly never: string };
 
@@ -82,6 +85,9 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
     notAllowed: { never: "the core checks no pass yet (#47)" },
     startNeedsNewPass: { never: "the core checks no pass yet (#47)" },
   },
+  ...{ parentDeleted: "often", parentMissing: "often", wouldLoop: "often" },
+  ...{ moved: "often", hasChildren: "often" },
+  tooDeep: { never: "a story has few objects. The tests of the core fill 64 levels" },
   unknownKind: { never: "the page and the server have the same version" },
 };
 
@@ -93,7 +99,7 @@ const answers: Cases<string> = {
   ...allOften(["batch of a dead server: stored", "batch of a dead server: fenced"]),
   ...allOften(["journal said stored", "journal said conflict", "journal said fenced"]),
   ...{ "answer late: fenced": "rare", "answer lost: fenced": "rare" },
-  "answer: fenced": { never: "it needs a second server that lives" },
+  "answer: fenced": "often",
   "answer: conflict": { never: "it needs a second server that lives" },
   ...allOften(["question: held", "claim: claimed", "claim: held", "extend: held", "extend: busy"]),
 };
@@ -101,6 +107,7 @@ const answers: Cases<string> = {
 const others: Cases<string> = allOften([
   ...[
     "batch sent again",
+    ...["journal out of reach", "server says later"],
     "edit of a large group tried alone",
     "connection refused",
     "stranger",
@@ -115,6 +122,10 @@ const others: Cases<string> = allOften([
   ...["answer undone", "done by somebody else", "a second click on a run"],
   ...["undo has to wait: saving first", "undo has to wait: no connection"],
   "refused again on one connection",
+  "refused before an edit that waited for a look",
+  "refused before an edit that waited for holds",
+  "stored after an undo, because an older server had refused it",
+  "a dismissed note is still on the device",
   ...["message of a silent server", "page left with a silent server"],
   ...["a canvas was given back", "a server stood still"],
   "a planned stop with a save on its way",
@@ -127,6 +138,23 @@ const others: Cases<string> = allOften([
   ...["device full", "device stays full", "device slow", "core of a page stopped"],
   ...["core stopped by a group", "core stopped by an edit", "core stopped by chance"],
 ]);
+
+const snapshots: Cases<string> = {
+  ...allOften([
+    ...["a canvas opens from a snapshot", "older entries come from the journal"],
+    "a canvas can only be read",
+    "canvas not opened, the journal gave no answer",
+    ...["snapshot begun: done", "snapshot part written: done", "snapshot published: done"],
+    ...["snapshot checked: done", "snapshot removed, replaced: done"],
+    ...["snapshot removed, damaged: done", "old part deleted: deleted"],
+    ...["core stopped at a snapshot", "damaged snapshot reported"],
+    ...["one snapshot damaged", "all snapshots damaged"],
+    ...damages.map((how) => `snapshot damaged: ${how}`),
+    ...snapshotMoments.map((when) => `killed ${when}`),
+    ...snapshotMoments.map((when) => `stopped ${when}`),
+  ]),
+  "snapshot found wrong: done": { never: "the core gives what its log gives" },
+};
 
 const writes = pageMoments.filter((when) => when !== "at a new core");
 
@@ -154,12 +182,17 @@ const oneServer: Cases<string> = {
   ...allOften(cuts.map((how) => `cut ${how}`)),
   ...allOften(tampers.flatMap((how) => [`message ${how} up`, `message ${how} down`])),
   ...allOften(moments.map((when) => `killed ${when}`)),
-  ...allOften([...troubles, ...questionTroubles, ...claimTroubles].map((how) => `journal: ${how}`)),
+  ...allOften(
+    [...troubles, ...questionTroubles, ...snapshotTroubles, ...claimTroubles].map(
+      (how) => `journal: ${how}`,
+    ),
+  ),
   ...allOften(moments.map((when) => `stopped ${when}`)),
   ...allOf(onPages(pairs), "often"),
   ...allOf(onPages(triples), "rare"),
   ...answers,
   ...choices,
+  ...snapshots,
   ...others,
 };
 

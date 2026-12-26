@@ -65,7 +65,7 @@ jobs:
 
   time:
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 100
     permissions:
       contents: read
 
@@ -91,14 +91,28 @@ jobs:
         shell: bash
         run: |
           old=$(git rev-list -1 --before="24 hours ago" HEAD)
-          if [ "$old" = "$(git rev-parse HEAD)" ]; then
-            echo "No new commit since yesterday" | tee "$GITHUB_STEP_SUMMARY"
-            exit 0
+          new=$(git rev-parse HEAD)
+          changed=$(git log -1 --format=%H -- lab/bench/measures.json)
+          parts=("$old $new")
+          if [ "$old" != "$changed" ] && git merge-base --is-ancestor "$old" "$changed"; then
+            echo "The bench measures something else since $changed, so the day is compared in two parts" | tee "$GITHUB_STEP_SUMMARY"
+            parts=("$old $(git rev-parse "$changed~1")" "$changed $new")
           fi
           pnpm install --frozen-lockfile
           pnpm run setup
-          node lab/bench/time/main.ts "$old" | tee "$GITHUB_STEP_SUMMARY"
-        timeout-minutes: 50
+          worst=0
+          for part in "${parts[@]}"; do
+            read -r from to <<< "$part"
+            if [ "$from" = "$to" ]; then
+              echo "Nothing to compare: no commit after $from" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              code=0
+              node lab/bench/time/main.ts "$from" "$to" | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
+              worst=$((code > worst ? code : worst))
+            fi
+          done
+          exit "$worst"
+        timeout-minutes: 90
 
   browsers:
     strategy:
@@ -179,7 +193,7 @@ jobs:
         id: play
         shell: bash
         run: timeout 30m pnpm exec vp run "@sanguine.build/sim#daily" 2>&1 | tee simulator.txt
-        # it took 7 and 14 minutes
+        # the stories end by themselves after 25 minutes at most
         timeout-minutes: 35
 
       - name: Keep the story that failed

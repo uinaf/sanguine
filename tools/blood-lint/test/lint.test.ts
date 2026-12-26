@@ -126,7 +126,7 @@ const see = "See https://github.com/anomalyco/blood/issues";
 
 test("the message for a picked copy names the original in each branch", () => {
   expect(messagesFor("element-copy/wrong/if.blood")).toEqual([
-    `\`c\` can be a silent copy of \`a\` or \`b\`, so \`c.read()\` can change only the copy. Write the change once in each branch, with the original name there: \`a\`, \`b\`. If you want a copy, write \`.clone()\`. If you want to take the value, write \`move\` in front of the original. ${see}/2791`,
+    `\`c\` can be a silent copy of \`a\` or \`b\`, so \`c.read()\` can change only the copy. Write the change once in each branch, with the original name there: \`a\`, \`b\`. If you want a copy, write \`.clone()\`. If you want to take the value, write \`move\` in front of the original. ${see}/6929`,
   ]);
 });
 

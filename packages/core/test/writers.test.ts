@@ -37,6 +37,7 @@ import {
   stored,
   tell,
   view,
+  saveAll,
 } from "./words.ts";
 
 const fieldsOf = ({ fields }: CanvasObject): string =>
@@ -154,7 +155,7 @@ test("an author is another one when the id, the run or the person differs", asyn
   }
 
   expect(pageOf(core, "confirmed")).toEqual({
-    writers: alike,
+    writers: [...alike, "ann"],
     objects: ["a = 0 by 1, b = 1 by 2, c = 2 by 3, d = 3 by 4, e = 4 by 5"],
   });
   save(core, 1, edit("A2/x", "ann", [set("card", "f", 5)]));
@@ -210,19 +211,19 @@ test("a group that is dropped and a guess leave no writer behind", async () => {
   ask(core, dropped(3, "forget"));
   expect(pageOf(core, "confirmed")).toEqual(onlyAnn);
   ask(core, preview(seenUpTo(2, edit("B1/x", "bot 2/ann", [set("card", "x", 2)]))));
-  expect(pageOf(core, "shown")).toEqual({ writers: ["bot 2/ann"], objects: ["x = 2 by 1"] });
+  expect(pageOf(core, "shown")).toEqual({ writers: ["bot 2/ann", "ann"], objects: ["x = 2 by 1"] });
   expect(pageOf(core, "confirmed")).toEqual(onlyAnn);
   ask(core, preview());
   expect(pageOf(core, "shown")).toEqual(onlyAnn);
 });
 
-test("each page has its own list of writers, and a page without fields has none", async () => {
+test("each page has its own list of writers", async () => {
   const core = await newCore();
   const names = Array.from({ length: 17 }, (_, at) => `p${10 + at}`);
   const longest = "t".repeat(65_536);
   const long = { a: longest, b: longest, c: longest, d: "t".repeat(60_000) };
 
-  save(core, 1, ...names.map((name, at) => edit(`A${at + 1}/x`, name, [create(name, long)])));
+  saveAll(core, ...names.map((name, at) => edit(`A${at + 1}/x`, name, [create(name, long)])));
   save(core, 1, edit("B1/x", "ann", [create("a-card")]));
 
   const changed = [ask(core, changes(0)), ask(core, changes(0, 1))].map((output) => {
@@ -237,7 +238,10 @@ test("each page has its own list of writers, and a page without fields has none"
 
   for (const pages of [pagesOf(core, "confirmed"), changed]) {
     expect(pages.map(({ objects }) => objects.map(({ id }) => id))).toEqual([first, second]);
-    expect(pages.map(({ writers }) => writers.map(nameOfAuthor))).toEqual([first.slice(1), second]);
+    expect(pages.map(({ writers }) => writers.map(nameOfAuthor))).toEqual([
+      ["ann", ...first.slice(1)],
+      second,
+    ]);
     expect(
       pages.map(({ objects }) =>
         objects.map(({ fields }) => fields.map(({ writer }) => writer).join()),
@@ -247,7 +251,7 @@ test("each page has its own list of writers, and a page without fields has none"
         "",
         ...names.slice(0, 15).map((_, at) =>
           Array(4)
-            .fill(at + 1)
+            .fill(at + 2)
             .join(),
         ),
       ],
@@ -255,8 +259,8 @@ test("each page has its own list of writers, and a page without fields has none"
     ]);
   }
 
-  save(core, 1, ...names.map((name, at) => edit(`B${at + 2}/x`, "ann", [remove(name)])));
-  expect(pageOf(core, "confirmed")).toEqual({ writers: [], objects: [""] });
+  saveAll(core, ...names.map((name, at) => edit(`B${at + 2}/x`, "ann", [remove(name)])));
+  expect(pageOf(core, "confirmed")).toEqual({ writers: ["ann"], objects: [""] });
 });
 
 async function play(times: ReadonlyArray<number>) {
@@ -337,10 +341,10 @@ const bot = "bot 2/ann";
 
 test.for<[string, Entry]>([
   ["nobody on its list", by([])],
-  ["a number that is not on the list", numbered(["cat", "ann", bot], 2, 3, 4)],
-  ["a writer twice", numbered(["cat", "ann", bot, "ann"], 2, 3, 4)],
+  ["a number that is not on the list", numbered(["cat", "ann", bot], 2, 3, 4, 2, 2)],
+  ["a writer twice", numbered(["cat", "ann", bot, "ann"], 2, 3, 4, 2, 2)],
   ["a writer whom nothing names", by(["cat", "ann", bot, "dan"])],
-  ["its writers in another order", numbered(["cat", bot, "ann"], 3, 2, 3)],
+  ["its writers in another order", numbered(["cat", bot, "ann"], 3, 2, 3, 3, 3)],
   ["the author a second time", by(["cat", "ann", "cat"], entryWithSecondAuthor())],
   ["another replaced writer", by(["cat", "bob", bot])],
   ["another run", by(["cat", "ann", "bot 8/ann"])],
@@ -482,13 +486,13 @@ test("an entry names 4,001 writers with the longest ids, and none of them counts
     }
   }
 
-  const empty = 1024 + cards.length * (256 + 1 + 4 + perCard * (256 + 4));
-  const filler = maxSize.entry - empty - (256 + 1 + 4);
+  const empty = 1024 + cards.length * (512 + 1 + 4 + perCard * (256 + 4));
+  const filler = maxSize.entry - empty - (512 + 1 + 4);
 
   expect(filler).toBeGreaterThan(0);
 
   const drop = (size: number) => [
-    ...cards.map(remove),
+    ...cards.map((id) => remove(id)),
     create("e", {}, "card"),
     set("e", "x", "t".repeat(size - 256 - 1 - 1)),
   ];

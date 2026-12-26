@@ -1260,6 +1260,9 @@ pub struct Welcome {
     pub history_id: str
     /// Newest confirmed entry. The client is live once it has it.
     pub position: u64
+    /// The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot
+    /// read all of them, so a client below it shows an older state.
+    pub unread_up_to: u64
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -5450,6 +5453,7 @@ priv fn read_welcome(data: [u8], mut r: schema.wire.Reader, end: u64) -> Welcome
     let client_id_: str = ""
     let history_id_: str = ""
     let position_: u64 = 0
+    let unread_up_to_: u64 = 0
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -5478,18 +5482,26 @@ priv fn read_welcome(data: [u8], mut r: schema.wire.Reader, end: u64) -> Welcome
                 let value = r.unsigned(data, end, 0, 9007199254740991)?
                 position_ = move value
             }
+            40 => {
+                seen = schema.wire.once(seen, 32, 32, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                unread_up_to_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 30, start, end)?
+                newer = newer + r.skip(data, key, 62, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 12, end)?
     let .Some(you_) = move you_ else { fail schema.wire.missing(end) }
-    Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: r.unknown(data, from, end, 30, newer) }
+    Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unread_up_to: move unread_up_to_, unknown: r.unknown(data, from, end, 62, newer) }
 }
 
 priv fn write_welcome(m: Welcome, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 30, "Welcome.unknown")?
+    w.unknown(m.unknown, 62, "Welcome.unknown")?
+    if m.unread_up_to != 0 {
+        w.unsigned(40, m.unread_up_to, 0, 9007199254740991, "Welcome.unread_up_to")?
+    }
     if m.position != 0 {
         w.unsigned(32, m.position, 0, 9007199254740991, "Welcome.position")?
     }

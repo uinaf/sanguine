@@ -123,6 +123,19 @@ function readRefusal(reason: RefusalReason): End {
       );
     case RefusalReason.runEnded:
       return runIsOver;
+    case RefusalReason.notAllowed:
+      return refused(
+        "not_allowed",
+        "You may only look at this canvas.",
+        "Ask somebody who runs it for more. Then send this one again.",
+        true,
+      );
+    case RefusalReason.startNeedsNewPass:
+      return refused(
+        "not_allowed",
+        "Somebody stopped this agent, so this start is not allowed.",
+        "Start the agent again.",
+      );
     case RefusalReason.unavailable:
       return refused(
         "unavailable",
@@ -252,7 +265,7 @@ function readAny(item: Item): End | undefined {
     ? refused(
         "other",
         "This device could not keep the change.",
-        "Make room on this device, and send it again before you close the page.",
+        "Send it again before you close the page.",
         true,
       )
     : { ...readRefusal(item.reason), ...(item.held && { held: item.held.flatMap(readHeld) }) };

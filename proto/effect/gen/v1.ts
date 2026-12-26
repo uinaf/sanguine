@@ -930,6 +930,7 @@ export const Welcome: Schema.Codec<v1.Welcome, WelcomeJson> = message("Welcome",
   clientId: text(1, 64),
   historyId: text(1, 64),
   position: whole(0, 9007199254740991),
+  unreadUpTo: whole(0, 9007199254740991),
 });
 
 export type PeerDrag = v1.PeerDrag;

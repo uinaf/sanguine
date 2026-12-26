@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { type Kept, openClient } from "@sanguine.build/client";
-import { openCore } from "@sanguine.build/core";
+import { type Core, openCore } from "@sanguine.build/core";
 import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
 import { keepWithTimer, openRooms } from "@sanguine.build/room";
 import { instance, number, object, parse } from "valibot";
@@ -214,6 +214,37 @@ export async function openTab(port: number, canvas = "plan", device = newDevice(
   return client;
 }
 
+/** A tab that counts its connections, and keeps every state that its edits were in. */
+export async function openCountedTab(port: number) {
+  const tab = newTab(() => `http://localhost:${port}`, "plan");
+  const states = new Set<string>();
+  let connections = 0;
+
+  const opened: { client?: Page } = {};
+
+  const client = await openClient(
+    {
+      ...tab,
+      device: newDevice(),
+      connect: (events) => {
+        connections += 1;
+
+        return tab.connect(events);
+      },
+    },
+    () => {
+      for (const { state } of opened.client?.picture().list ?? []) {
+        states.add(state);
+      }
+    },
+  );
+
+  opened.client = client;
+  onTestFinished(() => client.close());
+
+  return { tab: client, connections: () => connections, states: () => states };
+}
+
 export const titles = (tab: Page): Array<string> =>
   [...tab.picture().objects.values()].flatMap(({ fields }) =>
     fields.flatMap(({ name, value: { kind } }) =>
@@ -231,7 +262,13 @@ export const addTask = async (tab: Page, id: string): Promise<void> => {
         seenUpTo: 0,
         kind: {
           case: "create",
-          value: { objectId: id, type: "task", fields: [{ name: "title", value: text(id) }] },
+          value: {
+            objectId: id,
+            type: "task",
+            fields: [{ name: "title", value: text(id) }],
+            place: { parentId: "", order: Uint8Array.of(128) },
+            point: { x: 0, y: 0 },
+          },
         },
       },
     ],
@@ -242,7 +279,7 @@ export const isSaved = (tab: Page): boolean =>
   tab.picture().list.every(({ state }) => state === "saved");
 
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
-export async function newAgentTabs() {
+export async function newAgentTabs(plant: (core: Core) => Core = (core) => core) {
   const parts = new AsyncDisposableStack();
   const file = join(newFolder(), "canvas.db");
   const { journal, clients } = parts.use(await openStorage({ file }, () => {}));
@@ -266,9 +303,11 @@ export async function newAgentTabs() {
     ...{ journal, clients, clock, newId: randomUUID, nextTurn },
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
-    openCore: () => openCore(module),
+    openCore: async () => plant(await openCore(module)),
     report: ({ error }) => {
-      throw error;
+      if (!error.message.includes("(R4)")) {
+        throw error;
+      }
     },
   });
 
@@ -278,6 +317,7 @@ export async function newAgentTabs() {
     silence: () => {
       isSilent = true;
     },
+    reopen: () => rooms.reopen("weeks"),
     readLog: async () => {
       await parts.disposeAsync();
 
