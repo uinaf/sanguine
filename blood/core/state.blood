@@ -34,8 +34,7 @@ pub struct State {
     pub document: core.document.Document
     pub clients: core.map.Map<Client>
     pub refusals: Refusals
-    /// In the order of their numbers.
-    pub runs: Vec<core.runs.Run>
+    pub runs: core.runs.Below
 }
 
 /// Only what changed on top of the confirmed copy. Dropping a group or a preview drops its layer.
@@ -45,15 +44,15 @@ pub struct Layer {
     pub clients: core.map.Map<Client>
     /// In the order in which the edits were decided.
     pub refused: Vec<Refusal>
-    pub runs: Vec<core.runs.Changed>
+    pub runs: core.runs.Above
 }
 
 pub fn State.new(head: u64) -> State {
-    State { head, document: core.document.Document.new(), clients: core.map.Map.new(), refusals: Refusals { queue: [], first: 0, count: 0 }, runs: [] }
+    State { head, document: core.document.Document.new(), clients: core.map.Map.new(), refusals: Refusals { queue: [], first: 0, count: 0 }, runs: core.runs.Below.new() }
 }
 
 pub fn Layer.new(head: u64) -> Layer {
-    Layer { head, document: core.document.Layer.new(), clients: core.map.Map.new(), refused: [], runs: [] }
+    Layer { head, document: core.document.Layer.new(), clients: core.map.Map.new(), refused: [], runs: core.runs.Above.new() }
 }
 
 impl std.Default for Client { fn default() -> Self { Client.new(1) } }

@@ -50,7 +50,9 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
     let deleted_left: u64 = 0
     let clients: Vec<str> = []
     if copy != .Shown {
-        deleted_left = base.document.deleted.len() + top.document.deleted.len()
+        deleted_left = base.document.deleted.len()
+        top.document.deleted.for_each(|id: str| { if !base.document.deleted.contains(id) { deleted_left += 1 } })
+        top.document.objects.for_each(|id: str, _: core.document.Object| { if base.document.deleted.contains(id) { deleted_left -= 1 } })
         let clients_below = base.clients.keys_cloned()
         let clients_above = top.clients.keys_cloned()
         clients = merged(move clients_below, clients_above)
@@ -85,18 +87,21 @@ priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcom
     }
 }
 
-/// As many of the next deleted ids as fit. No id is in both copies, because an id is deleted once.
+/// As many of the next deleted ids as fit. An undo of the group can have brought some of those below back.
 priv fn Reading.deleted(mut r: Reading, base: core.state.State, top: core.state.Layer, mut left: u64) -> Vec<str> {
     let most = left / ID_SIZE
-    let below = base.document.deleted.keys_behind(r.last_deleted, most)
-    let above = top.document.deleted.keys_behind(r.last_deleted, most)
-    let ids = merged(move below, above)
-    ids.truncate(most)
-    let count = ids.len()
-    if count == 0 { return move ids }
-    left -= count * ID_SIZE
-    r.deleted_left -= count
-    r.last_deleted = .Some(ids[count - 1].clone())
+    let ids: Vec<str> = []
+    while ids.len() == 0 && most > 0 && r.deleted_left > 0 {
+        let below = base.document.deleted.keys_behind(r.last_deleted, most)
+        let above = top.document.deleted.keys_behind(r.last_deleted, most)
+        ids = merged(move below, above)
+        ids.truncate(most)
+        if ids.len() == 0 { break }
+        r.last_deleted = .Some(ids[ids.len() - 1].clone())
+        ids.retain(|id: str| !top.document.objects.contains(id))
+    }
+    left -= ids.len() * ID_SIZE
+    r.deleted_left -= ids.len()
     ids
 }
 

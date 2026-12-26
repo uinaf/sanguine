@@ -1,40 +1,113 @@
-/// Runs of agents, and how one is undone: sections 2, 5a and 6 of the specification.
+/// Runs of agents, and what the undo of each needs: sections 2 and 6 of the specification.
 namespace core.runs
 
-pub const LINE_BASE: u64 = 256
-pub const PART_BASE: u64 = 256
+/// So many closed runs keep their record.
+pub const MOST_CLOSED: u64 = 1_000
+/// The one who asks for the undo, and the run.
+const ALWAYS: u64 = 2
+/// More than an edit of one change adds to the undo of its run without its texts and its content.
+const ROOM: u64 = 4_096
 
 @derive(Copy, Eq)
 pub enum Stage {
     Open
     Ended
-    Undone(u64)
+    Undone
 }
+
+/// How often each earlier writer occurs in a run. In a layer, how much oftener than below.
+pub struct Names { priv who: core.writers.Listing, priv counts: Vec<i64> }
 
 /// The number of the run is in its author.
 pub struct Run {
     pub author: core.writers.Writer
     pub stage: Stage
-    /// It did more than write fields, so nobody can undo it, and it keeps nothing for that.
-    pub is_final: bool
-    /// Each field that the run wrote, with what its undo gives back. A field that was not there has
-    /// nobody as its writer.
+    /// The newest entry that ended or undid it, or 0.
+    pub closed_at: u64
+    /// It has given up its earlier values.
+    pub is_too_old: bool
+    /// The earlier values of each object, as `core.pack` keeps them.
     pub before: core.map.Map<core.pack.Packed>
+    pub weight: core.past.Weight
+    names: Names
+    others: u64
 }
 
 /// A run with only what changed on top of the confirmed copy.
 pub struct Changed {
     author: core.writers.Writer
     stage: Stage
-    is_final: bool
-    before: core.map.Map<core.document.Object>
+    closed_at: u64
+    /// Its record went.
+    is_gone: bool
+    before: core.map.Map<core.past.Past>
+    weight: core.past.Weight
+    names: Names
+    others: u64
 }
+
+/// A run closed at this position. It counts only if the run has not closed again.
+@derive(Copy)
+struct Closing { position: u64, run: u64 }
+
+/// The runs of the confirmed copy, in the order of their numbers.
+pub struct Below { pub all: Vec<Run>, priv closings: Vec<Closing>, priv closed: u64, pub forgotten: u64 }
+
+/// The runs of a layer, in the order of their numbers.
+pub struct Above {
+    priv all: Vec<Changed>
+    priv closings: Vec<Closing>
+    /// So many closings, first of those below and then of these, are done.
+    priv passed: u64
+    priv more_closed: u64
+    priv less_closed: u64
+    priv forgotten: u64
+}
+
+/// What an edit or an entry has to know about a run.
+@derive(Copy)
+pub struct Found { pub stage: Stage, pub closed_at: u64, pub is_too_old: bool, pub size: core.past.Weight }
+
+pub fn Below.new() -> Below { Below { all: [], closings: [], closed: 0, forgotten: 0 } }
+
+pub fn Above.new() -> Above { Above { all: [], closings: [], passed: 0, more_closed: 0, less_closed: 0, forgotten: 0 } }
+
+priv fn Names.new() -> Names { Names { who: core.writers.Listing.new(), counts: [] } }
+
+priv fn Names.count(names: Names, writer: core.writers.Writer) -> i64 {
+    let (place, _) = names.who.find(writer)
+    if place == 0 { 0 } else { names.counts[place.to_u64() - 1] }
+}
+
+priv fn Names.add(mut names: Names, writer: core.writers.Writer, more: i64) {
+    let at = names.who.place_of(writer).to_u64() - 1
+    if at == names.counts.len() { names.counts.push(0) }
+    names.counts[at] += more
+}
+
+pub fn Run.new(author: core.writers.Writer, stage: Stage, closed_at: u64, is_too_old: bool) -> Run {
+    Run { author: author.clone(), stage, closed_at, is_too_old, before: core.map.Map.new(), weight: core.past.Weight.new(), names: Names.new(), others: 0 }
+}
+
+priv fn total(weight: core.past.Weight, others: u64) -> core.past.Weight {
+    core.past.Weight { bytes: weight.bytes + (others + ALWAYS) * core.past.WRITER, items: weight.items + others + ALWAYS }
+}
+
+/// How large the undo of the run can become. One without earlier values has none.
+pub fn Run.size(run: Run) -> core.past.Weight {
+    if run.stage == .Undone || run.is_too_old { return core.past.Weight { bytes: 0, items: 0 } }
+    total(run.weight, run.others)
+}
+
+/// Whether both are one run in the same state.
+pub fn Run.is_same(run: Run, other: Run) -> bool {
+    run.author == other.author && run.stage == other.stage && run.closed_at == other.closed_at && run.is_too_old == other.is_too_old
+}
+
+pub fn Run.is_within(run: Run) -> bool { run.weight.is_within(run.others + ALWAYS) }
 
 /// A run ends for these reasons, and the core treats them all the same.
 pub fn is_reason(reason: schema.v1.RunEnd) -> bool { reason == .Finished || reason == .Stopped || reason == .Failed }
-
-/// Nobody has an empty id in a message.
-pub fn nobody() -> core.writers.Writer { core.writers.Writer { id: "", run: 0, person: "" } }
 
 /// Where the run is, or where it would have to be. The numbers are positions, so they only grow.
 pub fn place_of(runs: Vec<Run>, number: u64) -> (bool, u64) {
@@ -49,233 +122,314 @@ pub fn place_of(runs: Vec<Run>, number: u64) -> (bool, u64) {
     (false, low)
 }
 
-priv fn changed_at(runs: Vec<Changed>, number: u64) -> Option<u64> {
-    let at = runs.len()
-    while at > 0 {
-        at -= 1
-        if runs[at].author.run == number { return .Some(at) }
+priv fn changed_at(runs: Vec<Changed>, number: u64) -> (bool, u64) {
+    let low: u64 = 0
+    let high = runs.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        let found = runs[middle].author.run
+        if found == number { return (true, middle) }
+        if found < number { low = middle + 1 } else { high = middle }
     }
-    .None
+    (false, low)
 }
 
-/// Nothing means that the log has no such run.
-pub fn stage_of(base: core.state.State, top: core.state.Layer, number: u64) -> Option<Stage> {
-    if changed_at(top.runs, number) is .Some(at) { return .Some(top.runs[at].stage) }
-    let (found, at) = place_of(base.runs, number)
-    if found { .Some(base.runs[at].stage) } else { .None }
+/// Nothing means that there is no record of such a run.
+pub fn find(base: core.state.State, top: core.state.Layer, number: u64) -> Option<Found> {
+    let (is_known, at) = place_of(base.runs.all, number)
+    let is_too_old = is_known && base.runs.all[at].is_too_old
+    let (has_changed, here) = changed_at(top.runs.all, number)
+    if has_changed {
+        if top.runs.all[here].is_gone { return .None }
+        return .Some(Found { stage: top.runs.all[here].stage, closed_at: top.runs.all[here].closed_at, is_too_old, size: total(top.runs.all[here].weight, top.runs.all[here].others) })
+    }
+    if !is_known { return .None }
+    .Some(Found { stage: base.runs.all[at].stage, closed_at: base.runs.all[at].closed_at, is_too_old, size: base.runs.all[at].size() })
 }
+
+pub fn is_stage(base: core.state.State, top: core.state.Layer, number: u64, stage: Stage) -> bool {
+    match find(base, top, number) {
+        .Some(known) => known.stage == stage
+        .None => false
+    }
+}
+
+pub fn is_forgotten(base: core.state.State, top: core.state.Layer, number: u64) -> bool { number <= base.runs.forgotten || number <= top.runs.forgotten }
 
 /// Whether an open run has exactly this author.
 pub fn is_open(base: core.state.State, top: core.state.Layer, author: core.writers.Writer) -> bool {
-    if changed_at(top.runs, author.run) is .Some(at) { return top.runs[at].stage == .Open && top.runs[at].author == author }
-    let (found, at) = place_of(base.runs, author.run)
-    found && base.runs[at].stage == .Open && base.runs[at].author == author
+    let (has_changed, here) = changed_at(top.runs.all, author.run)
+    if has_changed { return top.runs.all[here].stage == .Open && top.runs.all[here].author == author }
+    let (found, at) = place_of(base.runs.all, author.run)
+    found && base.runs.all[at].stage == .Open && base.runs.all[at].author == author
 }
 
-pub fn is_final(base: core.state.State, top: core.state.Layer, number: u64) -> bool {
-    if changed_at(top.runs, number) is .Some(at) { return top.runs[at].is_final }
-    let (found, at) = place_of(base.runs, number)
-    found && base.runs[at].is_final
+pub fn author_of(base: core.state.State, top: core.state.Layer, number: u64) -> core.writers.Writer {
+    let (has_changed, here) = changed_at(top.runs.all, number)
+    if has_changed { return top.runs.all[here].author.clone() }
+    let (found, at) = place_of(base.runs.all, number)
+    assert found
+    base.runs.all[at].author.clone()
+}
+
+priv fn insert(mut runs: Vec<Changed>, at: u64, move run: Changed) {
+    let placed = try { runs.insert(at, move run)?; true } catch { std.NotFound {} => false }
+    assert placed
 }
 
 /// The run in the layer, which starts as the confirmed copy has it.
 priv fn change(base: core.state.State, mut top: core.state.Layer, number: u64) -> u64 {
-    if changed_at(top.runs, number) is .Some(at) { return at }
-    let (found, at) = place_of(base.runs, number)
+    let (has_changed, here) = changed_at(top.runs.all, number)
+    if has_changed { return here }
+    let (found, at) = place_of(base.runs.all, number)
     assert found
-    let run = base.runs[at]
-    top.runs.push(Changed { author: run.author.clone(), stage: run.stage, is_final: run.is_final, before: core.map.Map.new() })
-    top.runs.len() - 1
+    let (author, stage) = (base.runs.all[at].author.clone(), base.runs.all[at].stage)
+    let changed = Changed { author: move author, stage, closed_at: base.runs.all[at].closed_at, is_gone: false, before: core.map.Map.new(), weight: base.runs.all[at].weight, names: Names.new(), others: base.runs.all[at].others }
+    insert(mut top.runs.all, here, move changed)
+    here
 }
 
-/// What the undo of the run gives back in this object.
-priv fn before_of(base: core.state.State, top: core.state.Layer, number: u64, id: str) -> core.document.Object {
-    if changed_at(top.runs, number) is .Some(at) {
-        if top.runs[at].before.get_view(id) is .Some(object) { return object.to_owned() }
+/// Takes the earlier values of an object out of the layer, or opens them from below.
+priv fn take(base: core.state.State, mut top: core.state.Layer, here: u64, id: str) -> Option<core.past.Past> {
+    if top.runs.all[here].before.remove(id) is .Some(past) { return .Some(move past) }
+    let (found, at) = place_of(base.runs.all, top.runs.all[here].author.run)
+    if !found { return .None }
+    match base.runs.all[at].before.get_view(id) {
+        .Some(packed) => .Some(packed.open_past(id))
+        .None => .None
     }
-    let (found, at) = place_of(base.runs, number)
-    if found {
-        if base.runs[at].before.get_view(id) is .Some(packed) { return packed.open(id) }
-    }
-    core.document.Object.new(id, "", 0)
 }
 
-/// Follows an entry that is in the document of the layer already. Its first writer made it.
-pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1.EntryKind, writers: core.writers.Listing) {
-    let author = writers.at(1)
+/// Every earlier writer of the object, some of them twice.
+priv fn writers_in(past: core.past.Past, run: u64) -> Vec<core.writers.Writer> {
+    let found = past.before.used_writers()
+    if past.gone is .Some(gone) { for writer in gone.object.used_writers() { found.push(writer.clone()) } }
+    found.retain(|writer: core.writers.Writer| writer.id != "" && writer.run != run)
+    found
+}
+
+/// Counts what an object adds to the undo of the run, or takes it out again.
+priv fn count(base: core.state.State, mut top: core.state.Layer, here: u64, past: core.past.Past, is_in: bool) {
+    let number = top.runs.all[here].author.run
+    let weight = past.weigh(number)
+    let (found, at) = place_of(base.runs.all, number)
+    if is_in { top.runs.all[here].weight.add(weight.bytes, weight.items) } else {
+        top.runs.all[here].weight.bytes -= weight.bytes
+        top.runs.all[here].weight.items -= weight.items
+    }
+    let more: i64 = if is_in { 1 } else { -1 }
+    for writer in writers_in(past, number) {
+        let was = top.runs.all[here].names.count(writer)
+        if found { was += base.runs.all[at].names.count(writer) }
+        top.runs.all[here].names.add(writer, more)
+        if was == 0 { top.runs.all[here].others += 1 }
+        if was + more == 0 { top.runs.all[here].others -= 1 }
+    }
+}
+
+/// The same for a run that opens from a snapshot.
+pub fn Run.keep(mut run: Run, past: core.past.Past) {
+    let number = run.author.run
+    let weight = past.weigh(number)
+    run.weight.add(weight.bytes, weight.items)
+    for writer in writers_in(past, number) {
+        if run.names.count(writer) == 0 { run.others += 1 }
+        run.names.add(writer, 1)
+    }
+    run.before.insert(past.before.id.clone(), core.pack.pack_past(past))
+}
+
+pub fn id_of(kind: schema.v1.StoredChangeKind) -> str {
     match kind {
-        .Edit(edit) => {
-            if author.run == 0 { return }
-            let at = change(base, mut top, author.run)
-            for each in edit.changes {
-                match each.kind {
-                    .FieldSet(set) => {
-                        if set.replaced_writer == 1 || top.runs[at].is_final { continue }
-                        let object = before_of(base, top, author.run, set.object_id)
-                        let value = core.document.value_from(set.replaced)
-                        let _ = if set.replaced_writer == 0 { object.write(nobody(), 0, set.field.name, move value) } else {
-                            object.write(writers.at(set.replaced_writer), 0, set.field.name, move value)
-                        }
-                        top.runs[at].before.insert(set.object_id.clone(), move object)
-                    }
-                    _ => {
-                        top.runs[at].is_final = true
-                        top.runs[at].before = core.map.Map.new()
-                    }
+        .Created(create) => create.object_id.clone()
+        .FieldSet(set) => set.object_id.clone()
+        .Deleted(delete) => delete.object.id.clone()
+        .Moved(moved) => moved.object_id.clone()
+        .PointSet(set) => set.object_id.clone()
+        .OrderSet(set) => set.object_id.clone()
+        .Unknown => ""
+    }
+}
+
+/// Follows an edit, which is in the document of the layer already. Its first writer made it. False means
+/// that the undo of its run would be too large. Then the run is as before.
+pub fn follow(base: core.state.State, mut top: core.state.Layer, changes: Vec<schema.v1.StoredChange>, writers: core.writers.Listing, position: u64, size: u64) -> bool {
+    let number = writers.at(1).run
+    if number == 0 { return true }
+    let here = change(base, mut top, number)
+    let most = top.runs.all[here].weight
+    most.add(2 * size + ROOM, size / 64)
+    let is_near = !most.is_within(top.runs.all[here].others + ALWAYS)
+    let open: core.map.Map<core.past.Past> = core.map.Map.new()
+    let old: Vec<(str, Option<core.past.Past>)> = []
+    for index in 0..changes.len() {
+        let id = id_of(changes[index].kind)
+        let past = match open.remove(id) {
+            .Some(known) => move known
+            .None => {
+                let known = take(base, mut top, here, id)
+                if known is .Some(was) { count(base, mut top, here, was, false) }
+                if is_near { old.push((id.clone(), known.clone())) }
+                match move known {
+                    .Some(was) => move was
+                    .None => core.past.Past.new(id)
                 }
             }
         }
-        .RunStarted(_) => top.runs.push(Changed { author: author.to_owned(), stage: .Open, is_final: false, before: core.map.Map.new() })
-        .RunEnded(end) => {
-            let at = change(base, mut top, end.run)
-            top.runs[at].stage = .Ended
+        past.follow(changes[index].kind, writers, core.past.At { position, change: index })
+        open.insert(move id, move past)
+    }
+    while open.pop_first() is .Some(entry) {
+        let (id, past) = move entry
+        if past.is_empty() { continue }
+        count(base, mut top, here, past, true)
+        top.runs.all[here].before.insert(move id, move past)
+    }
+    if top.runs.all[here].weight.is_within(top.runs.all[here].others + ALWAYS) { return true }
+    assert is_near
+    while old.try_pop() is .Some(entry) {
+        let (id, known) = move entry
+        if top.runs.all[here].before.remove(id) is .Some(now) { count(base, mut top, here, now, false) }
+        if move known is .Some(was) {
+            count(base, mut top, here, was, true)
+            top.runs.all[here].before.insert(move id, move was)
         }
-        .Undo(undo) => {
-            let at = change(base, mut top, undo.run)
-            top.runs[at].stage = .Undone(top.head)
-            top.runs[at].before = core.map.Map.new()
-        }
-        .AccessEnded(_) => assert false
-        .Unknown => assert false
+    }
+    false
+}
+
+priv fn start(mut top: core.state.Layer, author: core.writers.Writer) {
+    top.runs.all.push(Changed { author: author.clone(), stage: .Open, closed_at: 0, is_gone: false, before: core.map.Map.new(), weight: core.past.Weight.new(), names: Names.new(), others: 0 })
+}
+
+/// What a request changes in the runs. Its entry is at the head.
+pub fn settle(base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, kind: schema.v1.EntryKind) {
+    let position = top.head
+    match kind {
+        .RunStarted(_) => start(mut top, author)
+        .RunEnded(end) => close(base, mut top, end.run, .Ended, position)
+        .Undo(undo) => close(base, mut top, undo.run, .Undone, position)
+        _ => {}
     }
 }
 
-/// Makes the runs of a layer confirmed. An undone run needs nothing any more.
-pub fn absorb(mut below: Vec<Run>, move above: Vec<Changed>, mut snapshot: core.snapshot.Snapshot) {
-    above.reverse()
-    while above.try_pop() is .Some(changed) {
-        let Changed { author, stage, is_final, before } = move changed
-        let (found, at) = place_of(below, author.run)
-        if !found { below.push(Run { author: move author, stage, is_final, before: core.map.Map.new() }) }
-        let number = below[at].author.run
+/// Ends or undoes a run. Then the record of the one that closed longest ago can go.
+priv fn close(base: core.state.State, mut top: core.state.Layer, number: u64, stage: Stage, position: u64) {
+    let here = change(base, mut top, number)
+    if top.runs.all[here].stage == .Open { top.runs.more_closed += 1 }
+    top.runs.all[here].stage = stage
+    top.runs.all[here].closed_at = position
+    if stage == .Undone { top.runs.all[here].forget() }
+    top.runs.closings.push(Closing { position, run: number })
+    let below = base.runs.closings.len()
+    while base.runs.closed + top.runs.more_closed - top.runs.less_closed > MOST_CLOSED {
+        let next = top.runs.passed
+        let closing = if next < below { base.runs.closings[next] } else { top.runs.closings[next - below] }
+        top.runs.passed += 1
+        let .Some(known) = find(base, top, closing.run) else { continue }
+        if known.closed_at != closing.position { continue }
+        let at = change(base, mut top, closing.run)
+        top.runs.all[at].is_gone = true
+        top.runs.all[at].forget()
+        top.runs.less_closed += 1
+        if closing.run > top.runs.forgotten { top.runs.forgotten = closing.run }
+    }
+}
+
+priv fn Changed.forget(mut run: Changed) {
+    run.before = core.map.Map.new()
+    run.weight = core.past.Weight.new()
+    run.names = Names.new()
+    run.others = 0
+}
+
+/// Makes the runs of a layer confirmed.
+pub fn absorb(mut below: Below, move above: Above, mut snapshot: core.snapshot.Snapshot) {
+    let Above { all, closings, passed, more_closed, less_closed, forgotten } = move above
+    for changed in move all {
+        let Changed { author, stage, closed_at, is_gone, before, weight, names, others } = move changed
+        let number = author.run
+        let (found, at) = place_of(below.all, number)
+        if !found {
+            if is_gone { continue }
+            below.all.push(Run.new(author, stage, closed_at, false))
+        }
         let is_wanted = snapshot.wants_run(number)
-        if is_wanted { snapshot.keep_run(below[at]) }
-        below[at].stage = stage
-        below[at].is_final = is_final
-        if is_final || stage is .Undone(_) {
-            let dropped = std.mem.replace(mut below[at].before, core.map.Map<core.pack.Packed>.new())
+        if is_wanted { snapshot.keep_run(below.all[at]) }
+        below.all[at].stage = stage
+        below.all[at].closed_at = closed_at
+        if is_gone || stage == .Undone {
+            let dropped = std.mem.replace(mut below.all[at].before, core.map.Map<core.pack.Packed>.new())
             while is_wanted && dropped.pop_first() is .Some(entry) {
                 let (id, packed) = move entry
                 snapshot.keep_before(number, move id, .Some(move packed))
             }
+            below.all[at].names = Names.new()
+        }
+        if is_gone {
+            let _ = below.all.try_remove(at)
+            continue
         }
         while before.pop_first() is .Some(entry) {
-            let (id, object) = move entry
-            if is_wanted {
-                let was = below[at].before.replace(id.clone(), core.pack.pack(object))
-                snapshot.keep_before(number, move id, move was)
-            } else { below[at].before.insert(move id, core.pack.pack(object)) }
+            let (id, past) = move entry
+            let was = below.all[at].before.replace(id.clone(), core.pack.pack_past(past))
+            if is_wanted { snapshot.keep_before(number, move id, move was) }
         }
+        below.all[at].weight = weight
+        below.all[at].others = others
+        for index in 0..names.counts.len() { if names.counts[index] != 0 { below.all[at].names.add(names.who.writers[index], names.counts[index]) } }
     }
+    below.closed = below.closed + more_closed - less_closed
+    for closing in closings { below.closings.push(closing) }
+    if passed > 0 {
+        let count = below.closings.len()
+        let left = below.closings.slice(passed, count)
+        below.closings = move left
+    }
+    if forgotten > below.forgotten { below.forgotten = forgotten }
 }
 
-/// The ids of all objects of which the run wrote a field, in order.
-priv fn ids_of(base: core.state.State, top: core.state.Layer, number: u64) -> Vec<str> {
-    let (found, at) = place_of(base.runs, number)
-    let below = if found { base.runs[at].before.keys_cloned() } else { [] }
-    let .Some(place) = changed_at(top.runs, number) else { return move below }
-    let above = top.runs[place].before.keys_cloned()
+/// Puts the closings of a snapshot in order. False means that there are too many, or two at one position.
+pub fn Below.settle(mut below: Below, forgotten: u64) -> bool {
+    below.forgotten = forgotten
+    for run in below.all {
+        if run.closed_at == 0 { continue }
+        if below.closed == MOST_CLOSED { return false }
+        let at = below.closings.len()
+        while at > 0 && below.closings[at - 1].position > run.closed_at { at -= 1 }
+        if at > 0 && below.closings[at - 1].position == run.closed_at { return false }
+        let placed = try { below.closings.insert_copy(at, Closing { position: run.closed_at, run: run.author.run })?; true } catch { std.NotFound {} => false }
+        assert placed
+        below.closed += 1
+    }
+    true
+}
+
+/// The ids of all objects of which the run has earlier values, in order.
+pub fn ids_of(base: core.state.State, top: core.state.Layer, number: u64) -> Vec<str> {
+    let .Some(known) = find(base, top, number) else { return [] }
+    if known.stage == .Undone { return [] }
+    let (found, at) = place_of(base.runs.all, number)
+    let below = if found { base.runs.all[at].before.keys_cloned() } else { [] }
+    let (has_changed, here) = changed_at(top.runs.all, number)
+    if !has_changed { return move below }
+    let above = top.runs.all[here].before.keys_cloned()
     core.view.merged(move below, above)
 }
 
-/// The objects that an undo of the run opens. One that is refused before it looks at them has none.
-pub fn to_undo(base: core.state.State, top: core.state.Layer, number: u64) -> Vec<str> {
-    let is_there = match stage_of(base, top, number) {
-        .None => false
-        .Some(.Undone(_)) => false
-        _ => !is_final(base, top, number)
+/// The earlier values of an object for the undo of the run, after which nobody needs them.
+pub fn take_past(base: core.state.State, mut top: core.state.Layer, number: u64, id: str) -> core.past.Past {
+    let here = change(base, mut top, number)
+    let .Some(past) = take(base, mut top, here, id) else {
+        assert false
+        return core.past.Past.new(id)
     }
-    if is_there { ids_of(base, top, number) } else { [] }
+    past
 }
 
-/// The sizes after an undo. The entry grows, and an object can grow above its limit.
-priv fn sizes_after(object: core.document.Object, before: core.document.Object, number: u64, is_held: bool) -> (u64, u64) {
-    let size = object.size
-    let line: u64 = 0
-    for field in before.fields {
-        let (found, at) = object.find(field.name)
-        if !found { continue }
-        line += PART_BASE + field.name.len()
-        if is_held || object.writer_at(at).run != number { continue }
-        let old = object.fields[at].value.size()
-        let new = field.value.size()
-        line += old + new
-        size = size + new - old
-        if before.writers[field.writer].id == "" { size -= core.document.FIELD_BASE + field.name.len() }
-    }
-    (size, line)
-}
-
-/// Gives the fields back that still have this run as their writer, unless a hold covers the object. The
-/// undo is at `position`.
-priv fn put_back(mut object: core.document.Object, before: core.document.Object, number: u64, is_held: bool, position: u64, mut writers: core.writers.Listing) -> schema.v1.UndoneObject {
-    let back: Vec<schema.v1.FieldBack> = []
-    let kept: Vec<schema.v1.Kept> = []
-    let stays: Vec<u64> = []
-    for index in 0..before.fields.len() {
-        let field = before.fields[index]
-        let (found, at) = object.find(field.name)
-        if !found { continue }
-        if is_held || object.writer_at(at).run != number {
-            stays.push(index)
-            continue
-        }
-        let writer = before.writers[field.writer]
-        let name = field.name.clone()
-        if writer.id == "" {
-            let replaced = object.take_out(at, position).to_schema()
-            back.push(schema.v1.FieldBack { name: move name, value: .None, writer: 0, replaced: move replaced })
-        } else {
-            let old = object.write(writer, position, name, field.value.clone())
-            let replaced = old.value.to_schema()
-            let value = field.value.to_schema()
-            back.push(schema.v1.FieldBack { name: move name, value: .Some(move value), writer: writers.place_of(writer), replaced: move replaced })
-        }
-    }
-    for index in stays {
-        let name = before.fields[index].name.clone()
-        let (_, at) = object.find(name)
-        let writer = object.writer_at(at)
-        let reason: schema.v1.KeptReason = if writer.run == number { .Held } else { .Changed }
-        kept.push(schema.v1.Kept { field: move name, reason, writer: writers.place_of(writer) })
-    }
-    schema.v1.UndoneObject { object_id: object.id.clone(), back: move back, kept_parts: move kept }
-}
-
-/// Whether everything that only this run changed can go back. Changes nothing.
-priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, number: u64, ids: Vec<str>) fails { core.document.Refusal } {
-    for id in ids {
-        d.size += LINE_BASE + id.len()
-        if core.document.is_deleted(base.document, top.document, id) { continue }
-        let is_held = core.tree.is_covered(base.document, mut top.document, id)
-        let object = d.take(base.document, mut top.document, id)?
-        let before = before_of(base, top, number, id)
-        let (size, parts) = sizes_after(object, before, number, is_held)
-        d.leave(mut top.document, move object)
-        if !core.document.is_within(size) { fail core.document.Refusal { reason: .ObjectTooLarge } }
-        d.size += parts
-    }
-    if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
-}
-
-/// Puts everything back that only this run changed and no hold covers, and says what the log stores about it.
-pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, number: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.UndoneObject> fails { core.document.Refusal } {
-    let ids = ids_of(base, top, number)
-    measure(mut d, base, mut top, number, ids)?
-    let lines: Vec<schema.v1.UndoneObject> = []
-    for id in ids {
-        if core.document.is_deleted(base.document, top.document, id) {
-            let whole = schema.v1.Kept { field: "", reason: .Deleted, writer: 0 }
-            let kept: Vec<schema.v1.Kept> = [move whole]
-            lines.push(schema.v1.UndoneObject { object_id: id.clone(), back: [], kept_parts: move kept })
-            continue
-        }
-        let is_held = core.tree.is_covered(base.document, mut top.document, id)
-        let object = d.take(base.document, mut top.document, id)?
-        let before = before_of(base, top, number, id)
-        let line = put_back(mut object, before, number, is_held, d.position, mut writers)
-        if line.back.len() > 0 { top.document.objects.insert(id.clone(), move object) } else { d.leave(mut top.document, move object) }
-        lines.push(move line)
-    }
-    lines
+/// Whether the run has deleted this object.
+pub fn has_deleted(base: core.state.State, mut top: core.state.Layer, number: u64, id: str) -> bool {
+    let here = change(base, mut top, number)
+    let .Some(past) = take(base, mut top, here, id) else { return false }
+    past.gone is .Some(_)
 }

@@ -65,7 +65,7 @@ pub struct Object {
 /// The confirmed copy.
 pub struct Document {
     pub objects: core.map.Map<core.pack.Packed>
-    /// Ids that never come back.
+    /// Only an undo brings one of these ids back.
     pub deleted: core.map.Set
     /// For each parent, how many children of each height it has. Only `core.tree` reads them.
     pub children: core.map.Map<core.pack.Packed>
@@ -205,6 +205,76 @@ priv fn Object.sign(mut object: Object, author: core.writers.Writer) -> (u64, bo
     (by, by == used)
 }
 
+pub fn Object.placer(object: Object) -> view core.writers.Writer { object.writers[object.place_by.writer] }
+
+pub fn Object.pointer(object: Object) -> view core.writers.Writer { object.writers[object.point_by.writer] }
+
+pub fn Object.put_place(mut object: Object, place: Place, author: core.writers.Writer, position: u64) {
+    let (writer, _) = object.sign(author)
+    object.place = Place { parent: place.parent.clone(), order: place.order.clone() }
+    object.place_by = Mark { writer, position }
+}
+
+pub fn Object.put_point(mut object: Object, point: Point, author: core.writers.Writer, position: u64) {
+    let (writer, _) = object.sign(author)
+    object.point = point
+    object.point_by = Mark { writer, position }
+}
+
+/// The object is nowhere, and nobody wrote that.
+pub fn Object.clear_spot(mut object: Object) {
+    object.place = Place { parent: "", order: [] }
+    object.place_by = Mark { writer: NOBODY, position: 0 }
+    object.point = Point { x: 0, y: 0 }
+    object.point_by = Mark { writer: NOBODY, position: 0 }
+}
+
+/// Whether the run wrote every property.
+pub fn Object.is_all_by(object: Object, run: u64) -> bool {
+    if object.placer().run != run || object.pointer().run != run { return false }
+    for field in object.fields { if object.writers[field.writer].run != run { return false } }
+    true
+}
+
+/// The newest writer who is not the run.
+pub fn Object.newest_other(object: Object, run: u64) -> Option<core.writers.Writer> {
+    let newest = Mark { writer: NOBODY, position: 0 }
+    if object.placer().run != run { newest = object.place_by }
+    if object.pointer().run != run && object.point_by.position > newest.position { newest = object.point_by }
+    for at in 0..object.fields.len() {
+        let by = object.mark_at(at)
+        if object.writers[by.writer].run != run && by.position > newest.position { newest = by }
+    }
+    if newest.writer == NOBODY { .None } else { .Some(object.writers[newest.writer].clone()) }
+}
+
+/// The first writer who is not the run: of the place, the point, or the fields by name. Without one, the run.
+pub fn Object.first_other(object: Object, run: u64, author: core.writers.Writer) -> view core.writers.Writer {
+    if object.placer().run != run { return object.placer() }
+    if object.pointer().run != run { return object.pointer() }
+    for field in object.fields { if object.writers[field.writer].run != run { return object.writers[field.writer] } }
+    object.placer()
+}
+
+/// Everybody who wrote a property, once.
+pub fn Object.used_writers(object: Object) -> Vec<core.writers.Writer> {
+    let used: Vec<core.writers.Writer> = []
+    let places = core.pack.new_places(object)
+    for at in 0..places.len() { if places[at] is .Some(_) { used.push(object.writers[at].clone()) } }
+    used
+}
+
+/// Everything in the object is from this entry.
+pub fn Object.stamp(mut object: Object, position: u64) {
+    object.gone = position
+    object.place_by.position = position
+    object.point_by.position = position
+    for at in 0..object.fields.len() { object.fields[at].position = position }
+}
+
+/// The bytes of the id, the type, the names and the values.
+pub fn Object.content_size(object: Object) -> u64 { object.size - OBJECT_BASE - FIELD_BASE * object.fields.len() }
+
 pub fn Object.writer_at(object: Object, field: u64) -> view core.writers.Writer { object.writers[object.fields[field].writer] }
 
 /// Whether another author wrote this after a position.
@@ -316,7 +386,7 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
 
 /// More than the object takes in a part of a snapshot, without its writers.
 pub fn Object.part_size(object: Object) -> u64 {
-    object.size - OBJECT_BASE - FIELD_BASE * object.fields.len() + PART_OBJECT + PART_FIELD * object.fields.len() + object.place.parent.len() + object.place.order.len()
+    object.content_size() + PART_OBJECT + PART_FIELD * object.fields.len() + object.place.parent.len() + object.place.order.len()
 }
 
 /// The object with all positions, as a snapshot has it.
@@ -353,14 +423,13 @@ pub fn Object.add(mut object: Object, writer: core.writers.Writer, position: u64
     object.fields.push(move field)
 }
 
-/// Puts an object somewhere, for a snapshot.
-pub fn Object.settle(mut object: Object, place: Place, place_by: core.writers.Writer, placed_at: u64, point: Point, point_by: core.writers.Writer, pointed_at: u64) {
-    let placer = object.place_of(place_by)
-    let pointer = object.place_of(point_by)
-    object.place = Place { parent: place.parent.clone(), order: place.order.clone() }
-    object.place_by = Mark { writer: placer, position: placed_at }
-    object.point = point
-    object.point_by = Mark { writer: pointer, position: pointed_at }
+/// A whole object of a message, all from one entry. The caller has looked at the order of the fields.
+pub fn Object.from_canvas(stored: schema.v1.CanvasObject, authors: Vec<core.writers.Writer>, position: u64) -> Object {
+    let object = Object.new(stored.id, stored.type, 0)
+    for field in stored.fields { object.add(authors[field.writer.to_u64() - 1], position, field.name, value_from(field.value)) }
+    object.put_place(Place.from_schema(stored.place), authors[stored.place_writer.to_u64() - 1], position)
+    object.put_point(Point.from_schema(stored.point), authors[stored.point_writer.to_u64() - 1], position)
+    object
 }
 
 /// An object without fields, which is nowhere yet.
@@ -377,14 +446,14 @@ pub fn Document.absorb(mut below: Document, move above: Layer, mut snapshot: cor
         let (id, object) = move entry
         if snapshot.wants_object(id) {
             let was = below.objects.replace(id.clone(), core.pack.pack(object))
-            snapshot.keep_object(move id, move was)
-        } else { below.objects.insert(move id, core.pack.pack(object)) }
+            snapshot.keep_object(id.clone(), move was)
+        } else { below.objects.insert(id.clone(), core.pack.pack(object)) }
+        if below.deleted.remove(id) { snapshot.keep_returned(id) }
     }
     while above.deleted.pop_first() is .Some(id) {
         let was = below.objects.remove(id)
         if snapshot.wants_object(id) { snapshot.keep_object(id.clone(), move was) }
-        snapshot.keep_deleted(id)
-        let _ = below.deleted.insert(move id)
+        if below.deleted.insert(id.clone()) { snapshot.keep_deleted(id) }
     }
     while above.children.pop_first() is .Some(entry) {
         let (id, children) = move entry
@@ -418,7 +487,28 @@ pub fn Draft.leave(mut d: Draft, mut top: Layer, move object: Object) {
     }
 }
 
-pub fn is_deleted(base: Document, top: Layer, id: str) -> bool { top.deleted.contains(id) || base.deleted.contains(id) }
+/// An object that came back is in the layer, and its id is still among the deleted ones below.
+pub fn is_deleted(base: Document, top: Layer, id: str) -> bool {
+    top.deleted.contains(id) || (base.deleted.contains(id) && !top.objects.contains(id))
+}
+
+/// Takes an object away for an undo. Nothing lies inside it.
+pub fn Layer.remove(mut top: Layer, base: Document, id: str) {
+    let parent = core.tree.parent_of(base, top, id)
+    core.tree.remove(base, mut top, id, parent)
+    let _ = top.objects.remove(id)
+    let _ = top.opened.remove(id)
+    if !base.deleted.contains(id) { let _ = top.deleted.insert(id.clone()) }
+}
+
+/// Brings a deleted object back for an undo.
+pub fn Layer.bring_back(mut top: Layer, base: Document, move object: Object) {
+    let id = object.id.clone()
+    let parent = object.place.parent.clone()
+    let _ = top.deleted.remove(id)
+    top.objects.insert(id.clone(), move object)
+    core.tree.add(base, mut top, id, parent)
+}
 
 pub fn exists(base: Document, top: Layer, id: str) -> bool {
     !is_deleted(base, top, id) && (top.objects.contains(id) || base.objects.contains(id))

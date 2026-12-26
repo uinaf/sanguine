@@ -50,62 +50,168 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core
     }
 }
 
-/// Whoever the entry names by this number comes on the list that is made again.
-priv fn named(authors: Vec<schema.v1.Author>, place: u32, mut writers: core.writers.Listing) -> core.writers.Writer fails { BadEntry } {
-    fits(place > 0 && place.to_u64() <= authors.len())?
-    let writer = core.writers.Writer.from_schema(authors[place.to_u64() - 1])
-    fits(writers.place_of(writer) == place)?
-    writer
+/// Whether the numbers in the lines and the objects of an undo are right: each one is on the list, in the
+/// order of the first use, and all are used. A mark can have 0, and what it means comes later.
+priv fn has_right_numbers(undo: schema.v1.Undo, count: u64) -> bool {
+    let u = core.snapshot.Use.new(count.to_u32())
+    let _ = u.is_right(1)
+    for line in undo.objects {
+        if !u.is_right_or_nobody(line.place_writer) || !u.is_right_or_nobody(line.point_writer) { return false }
+        for part in line.back { if !u.is_right_or_nobody(part.writer) { return false } }
+        for part in line.kept_fields { if !u.is_right_or_nobody(part.writer) { return false } }
+        if !u.is_right_or_nobody(line.object_writer) { return false }
+    }
+    for back in undo.returned { if !u.has_object(back.object) { return false } }
+    u.is_whole()
 }
 
-/// Makes one line of an undo again. It checks what the log says, and not what else could go back.
-priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run: u64, line: schema.v1.UndoneObject, authors: Vec<schema.v1.Author>, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
-    let id = line.object_id
-    d.size += core.runs.LINE_BASE + id.len()
-    if core.document.is_deleted(base.document, top.document, id) {
-        fits(line.back.len() == 0 && line.kept_parts.len() == 1)?
-        let whole = line.kept_parts[0]
-        return fits(whole.field == "" && whole.reason == .Deleted && whole.writer == 0)?
-    }
-    fits(line.back.len() + line.kept_parts.len() > 0)?
-    let object = d.take(base.document, mut top.document, id)?
-    let last = ""
-    for part in line.back {
-        fits(last.cmp(part.name) == .Less)?
-        last = part.name.clone()
+/// What an undo does, after its numbers are checked.
+struct Undoing { run: u64, position: u64, authors: Vec<core.writers.Writer> }
+
+/// Whether this number is the writer of a mark. Only somebody else can be left out.
+priv fn Undoing.is_named(u: Undoing, place: u32, writer: core.writers.Writer, reason: schema.v1.KeptReason) -> bool {
+    if (writer.run == u.run) == (reason == .Changed) { return false }
+    if place == 0 { return reason == .Changed }
+    u.authors[place.to_u64() - 1] == writer
+}
+
+priv fn Undoing.author(u: Undoing, place: u32) -> view core.writers.Writer fails { BadEntry } {
+    fits(place > 0)?
+    u.authors[place.to_u64() - 1]
+}
+
+/// The marks on a place or on a point.
+priv fn is_spot_mark(reason: schema.v1.KeptReason) -> bool { reason == .Changed || reason == .Held || reason == .Blocked }
+
+/// Gives the fields of a line back.
+priv fn Undoing.put_fields(u: Undoing, mut object: core.document.Object, line: schema.v1.UndoneObject) fails { BadEntry } {
+    for index in 0..line.back.len() {
+        let part = line.back[index]
+        if index > 0 { fits(line.back[index - 1].name.cmp(part.name) == .Less)? }
         let (found, at) = object.find(part.name)
-        fits(found && object.writer_at(at).run == run)?
-        let old = match part.value {
-            .Some(value) => {
-                let writer = named(authors, part.writer, mut writers)?
-                fits(writer.run != run)?
-                let new = core.document.value_from(value)
-                d.size += new.size()
-                object.write(writer, d.position, part.name, move new).value
-            }
-            .None => {
-                fits(part.writer == 0)?
-                object.take_out(at, d.position)
-            }
+        fits(found && object.writer_at(at).run == u.run)?
+        if part.value is .Some(value) {
+            let writer = u.author(part.writer)?
+            let _ = object.write(writer, u.position, part.name, core.document.value_from(value))
+        } else {
+            fits(part.writer == 0)?
+            let _ = object.take_out(at, u.position)
         }
-        fits(old == core.document.value_from(part.replaced))?
-        d.size += core.runs.PART_BASE + part.name.len() + old.size()
     }
-    last = ""
     let next: u64 = 0
-    for part in line.kept_parts {
-        fits((part.reason == .Changed || part.reason == .Held) && last.cmp(part.field) == .Less)?
-        last = part.field.clone()
+    for index in 0..line.kept_fields.len() {
+        let part = line.kept_fields[index]
+        if index > 0 { fits(line.kept_fields[index - 1].field.cmp(part.field) == .Less)? }
         while next < line.back.len() && line.back[next].name.cmp(part.field) == .Less { next += 1 }
         fits(next == line.back.len() || line.back[next].name != part.field)?
+        fits(part.reason == .Changed || part.reason == .Held || part.reason == .ObjectFull)?
         let (found, at) = object.find(part.field)
-        fits(found)?
-        let writer = named(authors, part.writer, mut writers)?
-        fits((writer.run == run) == (part.reason == .Held) && object.writer_at(at) == writer)?
-        d.size += core.runs.PART_BASE + part.field.len()
+        fits(found && u.is_named(part.writer, object.writer_at(at), part.reason))?
     }
-    fits(core.document.is_within(object.size))?
-    if line.back.len() > 0 { top.document.objects.insert(id.clone(), move object) } else { d.leave(mut top.document, move object) }
+}
+
+/// Takes the object of a line to the top, if it moves or goes, and does everything else that the line says.
+priv fn Undoing.first(u: Undoing, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, line: schema.v1.UndoneObject, is_back: bool, maker: core.writers.Writer) fails { core.document.Refusal, BadEntry } {
+    let id = line.object_id
+    fits(core.undo.has_something(line))?
+    let is_plain = core.undo.is_only_marks(line) && line.kept_fields.len() == 0 && line.place_stays == .Unspecified && line.point_stays == .Unspecified
+    if line.object_stays == .Deleted {
+        return fits(is_plain && !line.removed && line.object_writer == 0 && !is_back && core.document.is_deleted(base.document, top.document, id))?
+    }
+    let object = d.take(base.document, mut top.document, id)?
+    if line.removed {
+        let is_right = is_plain && line.object_stays == .Unspecified && line.object_writer == 0 && !is_back && object.is_all_by(u.run)
+        top.document.objects.insert(id.clone(), move object)
+        fits(is_right)?
+        return core.tree.lift(base.document, mut top.document, id)
+    }
+    fits(!is_back || core.undo.is_only_marks(line))?
+    u.put_fields(mut object, line)?
+    let is_moving = false
+    let to = ""
+    if line.place is .Some(place) {
+        fits(object.placer().run == u.run)?
+        let next = core.document.Place.from_schema(place)
+        is_moving = next.parent != object.place.parent
+        to = object.place.parent.clone()
+        std.mem.swap(mut to, mut next.parent)
+        let writer = u.author(line.place_writer)?
+        fits(line.place_stays == .Unspecified || (line.place_stays == .Blocked && writer.run == u.run))?
+        object.put_place(next, writer, u.position)
+    } else if line.place_stays == .Unspecified { fits(line.place_writer == 0)? } else {
+        fits(is_spot_mark(line.place_stays) && u.is_named(line.place_writer, object.placer(), line.place_stays))?
+    }
+    if line.point is .Some(point) {
+        fits(object.pointer().run == u.run)?
+        let writer = u.author(line.point_writer)?
+        fits(line.point_stays == .Unspecified || (line.point_stays == .Blocked && writer.run == u.run))?
+        object.put_point(core.document.Point.from_schema(point), writer, u.position)
+    } else if line.point_stays == .Unspecified { fits(line.point_writer == 0)? } else {
+        fits(is_spot_mark(line.point_stays) && u.is_named(line.point_writer, object.pointer(), line.point_stays))?
+    }
+    let is_right = match line.object_stays {
+        .Unspecified => line.object_writer == 0
+        .Held => line.object_writer > 0 && u.authors[line.object_writer.to_u64() - 1] == maker
+        .InUse => line.object_writer == 0 || object.used_writers().contains(u.authors[line.object_writer.to_u64() - 1])
+        _ => false
+    }
+    fits(is_right && core.document.is_within(object.size))?
+    if line.object_stays != .Unspecified { fits(line.kept_fields.len() == 0 && line.place_stays == .Unspecified && line.point_stays == .Unspecified)? }
+    if core.undo.is_only_marks(line) { d.leave(mut top.document, move object) } else { top.document.objects.insert(id.clone(), move object) }
+    if is_moving { core.tree.lift(base.document, mut top.document, id) }
+}
+
+/// Puts an object that lies at the top into its parent.
+priv fn lower(base: core.state.State, mut top: core.state.Layer, id: str, parent: str) fails { core.document.Refusal, BadEntry } {
+    if parent == "" { return }
+    fits(core.document.exists(base.document, top.document, parent))?
+    core.tree.check_parent(base.document, top.document, id, parent, false)?
+    core.tree.lower(base.document, mut top.document, id, parent)
+}
+
+/// Does what an undo says. First every object that moves goes to the top, so the tree is whole after each
+/// step, and an order of the work that would not fit is no reason to refuse.
+priv fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, undo: schema.v1.Undo, authors: Vec<schema.v1.Author>) fails { core.document.Refusal, BadEntry } {
+    let .Some(known) = core.runs.find(base, top, undo.run) else { fail BadEntry {} }
+    fits(known.stage != .Undone && !known.is_too_old && has_right_numbers(undo, authors.len()))?
+    let u = Undoing { run: undo.run, position: d.position, authors: [] }
+    for author in authors { u.authors.push(core.writers.Writer.from_schema(author)) }
+    let weight = core.past.Weight.new()
+    for index in 0..undo.returned.len() {
+        let stored = undo.returned[index].object
+        if index > 0 { fits(undo.returned[index - 1].object.id.cmp(stored.id) == .Less)? }
+        for at in 1..stored.fields.len() { fits(stored.fields[at - 1].name.cmp(stored.fields[at].name) == .Less)? }
+        fits(core.document.is_deleted(base.document, top.document, stored.id) && core.runs.has_deleted(base, mut top, undo.run, stored.id))?
+        let object = core.document.Object.from_canvas(stored, u.authors, d.position)
+        fits(core.document.is_within(object.size))?
+        let more = core.past.weigh_object(object, object.place.parent.len(), object.place.order.len())
+        weight.add(more.bytes, more.items)
+        object.stamp(d.position)
+        object.place.parent = ""
+        top.document.bring_back(base.document, move object)
+    }
+    let maker = core.runs.author_of(base, top, undo.run)
+    let next: u64 = 0
+    for index in 0..undo.objects.len() {
+        let line = undo.objects[index]
+        if index > 0 { fits(undo.objects[index - 1].object_id.cmp(line.object_id) == .Less)? }
+        while next < undo.returned.len() && undo.returned[next].object.id.cmp(line.object_id) == .Less { next += 1 }
+        let is_back = next < undo.returned.len() && undo.returned[next].object.id == line.object_id
+        u.first(mut d, base, mut top, line, is_back, maker)?
+        let more = core.past.weigh_line(line)
+        weight.add(more.bytes, more.items)
+    }
+    fits(weight.is_within(authors.len()))?
+    for line in undo.objects {
+        if !line.removed { continue }
+        fits(!core.tree.has_children(base.document, top.document, line.object_id))?
+        top.document.remove(base.document, line.object_id)
+    }
+    for back in undo.returned { lower(base, mut top, back.object.id, back.object.place.parent_id)? }
+    for line in undo.objects {
+        let .Some(place) = line.place else { continue }
+        if core.tree.parent_of(base.document, top.document, line.object_id) != place.parent_id { lower(base, mut top, line.object_id, place.parent_id)? }
+    }
 }
 
 /// The caller throws the layer away when an entry does not fit. Makes the list of writers again, too. The entry fits only if it has the same list.
@@ -136,22 +242,17 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
             (start.client_id.clone(), start.number, start.oldest_open_edit, core.state.digest_from(start.digest))
         }
         .RunEnded(end) => {
-            fits(core.runs.stage_of(base, top, end.run) == .Some(core.runs.Stage.Open))?
+            fits(core.runs.is_stage(base, top, end.run, .Open))?
             fits(core.runs.is_reason(end.reason))?
             (end.client_id.clone(), end.number, end.oldest_open_edit, core.state.digest_from(end.digest))
         }
-        .Undo(undo) => {
-            let .Some(stage) = core.runs.stage_of(base, top, undo.run) else { fail BadEntry {} }
-            fits(stage == .Open || stage == .Ended)?
-            let last = ""
-            for line in undo.objects {
-                fits(last.cmp(line.object_id) == .Less)?
-                last = line.object_id.clone()
-                try { put_back(mut d, base, mut top, undo.run, line, entry.writers, mut writers)? } catch {
-                    core.document.Refusal { .. } => fail BadEntry {}
-                    BadEntry {} => fail BadEntry {}
-                }
+        .Undo(undone) => {
+            try { undo(mut d, base, mut top, undone, entry.writers)? } catch {
+                core.document.Refusal { .. } => fail BadEntry {}
+                BadEntry {} => fail BadEntry {}
             }
+            for index in 1..entry.writers.len() { fits(writers.place_of(core.writers.Writer.from_schema(entry.writers[index])) == index.to_u32() + 1)? }
+            let undo = undone
             (undo.client_id.clone(), undo.number, undo.oldest_open_edit, core.state.digest_from(undo.digest))
         }
         .AccessEnded(_) => fail BadEntry {}
@@ -161,8 +262,9 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
     fits(core.state.floor_of(base, top, id) <= floor && floor <= number)?
     fits(core.state.settled_of(base, top, id, number) is .None)?
     fits(!d.is_too_large() && writers.is_equal(entry.writers))?
+    if entry.kind is .Edit(edit) { fits(core.runs.follow(base, mut top, edit.changes, writers, d.position, d.size))? }
     top.head += 1
-    core.runs.follow(base, mut top, entry.kind, writers)
+    core.runs.settle(base, mut top, author, entry.kind)
     top.raise_floor(base, id, floor)
     top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(top.head) })
 }

@@ -11,7 +11,7 @@ pub struct Writer { pub id: str, pub run: u64, pub person: str }
 
 /// The writers of one entry or one page, in the order of the first use. The first place is 1.
 pub struct Listing {
-    priv writers: Vec<Writer>
+    pub writers: Vec<Writer>
     /// Indexes into `writers`, in the order of `Writer.cmp`.
     priv sorted: Vec<u32>
     /// The place of each writer of one object, or 0 until a field needs it.
@@ -53,7 +53,7 @@ pub fn Writer.from_sender(sender: schema.v1.Sender, run: u64) -> Writer {
 pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [], known: [] } }
 
 /// The place of a writer, or 0 and where the list in order needs him.
-priv fn Listing.find(listing: Listing, writer: Writer) -> (u32, u64) {
+pub fn Listing.find(listing: Listing, writer: Writer) -> (u32, u64) {
     let low: u64 = 0
     let high = listing.sorted.len()
     while low < high {
@@ -84,6 +84,9 @@ pub fn Listing.place_of(mut listing: Listing, writer: Writer) -> u32 {
     assert placed
     at + 1
 }
+
+/// The same, or 0 for nobody.
+pub fn Listing.place_or_nobody(mut listing: Listing, writer: Writer) -> u32 { if writer.id == "" { 0 } else { listing.place_of(writer) } }
 
 /// The first place is 1.
 pub fn Listing.at(listing: Listing, place: u32) -> view Writer { listing.writers[place.to_u64() - 1] }

@@ -1,0 +1,299 @@
+/// What the undo of a run must know about one object: the earlier values of section 2 of the
+/// specification, and how much they count (section 6).
+namespace core.past
+
+const UNDO_BASE: u64 = 1024
+pub const WRITER: u64 = 160
+const LINE: u64 = 64
+const PART: u64 = 32
+const PLACE: u64 = 48
+const POINT: u64 = 32
+const RETURNED: u64 = 160
+/// The longest id.
+const ID: u64 = 64
+/// The key of an object that comes back elsewhere.
+const END_KEY: u64 = 4
+
+/// More than one of the parts takes in a snapshot without its texts and its content.
+const PIECE: u64 = 40
+const ANCESTOR: u64 = 32
+
+/// The limits of an undo. The schema has the same two for an entry.
+const MOST_BYTES: u64 = 4_194_304
+const MOST_ITEMS: u64 = 20_400
+
+@derive(Copy, Eq)
+pub struct Weight { pub bytes: u64, pub items: u64 }
+
+/// An entry, and the place of the change in it.
+@derive(Copy, Eq)
+pub struct At { pub position: u64, pub change: u64 }
+
+/// An object that the run deleted, as it was then, and what was above it.
+pub struct Gone { pub object: core.document.Object, pub ancestors: Vec<schema.v1.Ancestor>, pub at: At }
+
+/// `before` has the earlier fields. A field that was not there has nobody as its writer. With a home, its
+/// place and its point are the home. Without one, they are the earlier key and the earlier point, as far
+/// as they have a mark. One that is only written has nobody as its writer.
+pub struct Past {
+    pub made: bool
+    pub is_home: bool
+    /// The newest move of the home.
+    pub moved: At
+    pub before: core.document.Object
+    pub gone: Option<Gone>
+}
+
+/// One thing that a snapshot says about an object, in the order there.
+@derive(Copy)
+pub enum Piece {
+    Made
+    Object
+    Ancestors
+    Move
+    Order
+    Point
+    Field(u64)
+    End
+}
+
+/// Nobody has an empty id in a message.
+pub fn nobody() -> core.writers.Writer { core.writers.Writer { id: "", run: 0, person: "" } }
+
+pub fn Weight.new() -> Weight { Weight { bytes: UNDO_BASE, items: 0 } }
+
+pub fn Weight.add(mut w: Weight, bytes: u64, items: u64) {
+    w.bytes += bytes
+    w.items += items
+}
+
+/// Whether an undo can still have this, and so many writers.
+pub fn Weight.is_within(w: Weight, writers: u64) -> bool { w.bytes + writers * WRITER <= MOST_BYTES && w.items + writers <= MOST_ITEMS }
+
+impl std.Default for Past { fn default() -> Self { Past.new("") } }
+
+pub fn Past.new(id: str) -> Past { Past { made: false, is_home: false, moved: At { position: 0, change: 0 }, before: core.document.Object.new(id, "", 0), gone: .None } }
+
+pub fn Past.has_order(p: Past) -> bool { !p.is_home && p.before.place_by.writer != core.document.NOBODY }
+
+pub fn Past.has_point(p: Past) -> bool { !p.is_home && p.before.point_by.writer != core.document.NOBODY }
+
+pub fn Past.order_back(p: Past) -> bool { p.has_order() && p.before.placer().id != "" }
+
+pub fn Past.point_back(p: Past) -> bool { p.has_point() && p.before.pointer().id != "" }
+
+priv fn nowhere(order: Vec<u8>) -> core.document.Place { core.document.Place { parent: "", order: order.clone() } }
+
+priv fn Past.leave_home(mut p: Past) {
+    p.is_home = false
+    p.moved = At { position: 0, change: 0 }
+    p.before.clear_spot()
+}
+
+/// Follows a move: the table of section 2.
+priv fn Past.follow_move(mut p: Past, moved: schema.v1.Moved, writers: core.writers.Listing, at: At) {
+    let own_place = moved.replaced_place_writer == 1
+    let own_point = moved.replaced_point_writer == 1
+    if p.is_home && own_place && own_point {
+        p.moved = at
+        return
+    }
+    let place = core.document.Place.from_schema(moved.replaced_place)
+    let placer = writers.at(moved.replaced_place_writer).to_owned()
+    let pointer = writers.at(moved.replaced_point_writer).to_owned()
+    let point = core.document.Point.from_schema(moved.replaced_point)
+    let has_home = !own_place || !own_point
+    if own_place && p.order_back() {
+        place.order = p.before.place.order.clone()
+        placer = p.before.placer().to_owned()
+        has_home = true
+    }
+    if own_point && p.point_back() {
+        point = p.before.point
+        pointer = p.before.pointer().to_owned()
+        has_home = true
+    }
+    p.leave_home()
+    if !has_home { return }
+    p.before.put_place(place, placer, 0)
+    p.before.put_point(point, pointer, 0)
+    p.is_home = true
+    p.moved = at
+}
+
+/// Follows one change of the run. The first writer on the list is the run.
+pub fn Past.follow(mut p: Past, kind: schema.v1.StoredChangeKind, writers: core.writers.Listing, at: At) {
+    match kind {
+        .Created(_) => { p.made = true }
+        .FieldSet(set) => {
+            if set.replaced_writer == 1 { return }
+            if set.replaced_writer == 0 {
+                let (found, _) = p.before.find(set.field.name)
+                if !p.made || found { let _ = p.before.write(nobody(), 0, set.field.name, .Nothing) }
+                return
+            }
+            let value = core.document.value_from(set.replaced)
+            let _ = p.before.write(writers.at(set.replaced_writer), 0, set.field.name, move value)
+        }
+        .Moved(moved) => p.follow_move(moved, writers, at)
+        .PointSet(set) => {
+            if set.replaced_writer == 1 { return }
+            if p.is_home {
+                p.leave_home()
+                p.before.put_place(nowhere([]), nobody(), 0)
+            }
+            p.before.put_point(core.document.Point.from_schema(set.replaced), writers.at(set.replaced_writer), 0)
+        }
+        .OrderSet(set) => {
+            if set.replaced_writer == 1 { return }
+            if p.is_home {
+                p.leave_home()
+                p.before.put_point(core.document.Point { x: 0, y: 0 }, nobody(), 0)
+            }
+            p.before.put_place(nowhere(set.replaced), writers.at(set.replaced_writer), 0)
+        }
+        .Deleted(delete) => {
+            let object = core.document.Object.from_canvas(delete.object, writers.writers, 0)
+            p.gone = .Some(Gone { object: move object, ancestors: delete.ancestors.clone(), at })
+        }
+        .Unknown => assert false
+    }
+}
+
+/// What an object that comes back counts, with a parent id and a key of these lengths.
+pub fn weigh_object(object: core.document.Object, parent: u64, key: u64) -> Weight {
+    Weight { bytes: RETURNED + object.content_size() + PART * object.fields.len() + parent + key, items: 1 + object.fields.len() }
+}
+
+priv fn value_size(value: Option<schema.v1.Value>) -> u64 {
+    let .Some(known) = value else { return 0 }
+    match known.kind {
+        .Text(text) => text.len()
+        .Data(data) => data.len()
+        _ => 0
+    }
+}
+
+/// What a line of an undo counts.
+pub fn weigh_line(line: schema.v1.UndoneObject) -> Weight {
+    let w = Weight { bytes: LINE + line.object_id.len(), items: 1 }
+    if line.place is .Some(place) { w.bytes += PLACE + place.parent_id.len() + place.order.len() }
+    if line.place_stays != .Unspecified { w.bytes += POINT }
+    if line.point is .Some(_) { w.bytes += POINT }
+    if line.point_stays != .Unspecified { w.bytes += POINT }
+    for field in line.back { w.add(PART + field.name.len() + value_size(field.value), 1) }
+    for field in line.kept_fields { w.add(PART + field.field.len(), 1) }
+    w
+}
+
+priv fn larger(one: u64, other: u64) -> u64 { if one > other { one } else { other } }
+
+/// The most that an undo can say about this object, without the writers.
+pub fn Past.weigh(p: Past, run: u64) -> Weight {
+    let line = Weight { bytes: LINE + p.before.id.len(), items: 1 }
+    let .Some(gone) = p.gone else {
+        for field in p.before.fields { line.add(PART + field.name.len() + field.value.size(), 1) }
+        if p.is_home {
+            line.bytes += PLACE + p.before.place.parent.len() + p.before.place.order.len() + POINT
+            if p.before.placer().run == run || p.before.pointer().run == run { line.bytes += POINT }
+        }
+        if p.has_order() { line.bytes += PLACE + ID + p.before.place.order.len() }
+        if p.has_point() { line.bytes += POINT }
+        return line
+    }
+    let parent = p.before.place.parent.len()
+    for ancestor in gone.ancestors { parent = larger(parent, ancestor.id.len()) }
+    let key = larger(END_KEY, larger(gone.object.place.order.len(), p.before.place.order.len()))
+    let all = weigh_object(gone.object, parent, key)
+    for field in p.before.fields {
+        let (found, at) = gone.object.find(field.name)
+        let earlier = field.value.size()
+        let present: u64 = 0
+        if found { present = gone.object.fields[at].value.size() } else { all.add(PART + field.name.len(), 1) }
+        if earlier > present { all.bytes += earlier - present }
+    }
+    if !p.made && p.before.fields.len() == 0 && !p.is_home && !p.has_order() && !p.has_point() { return all }
+    all.add(line.bytes + 2 * POINT, 1)
+    for field in p.before.fields { all.add(PART + field.name.len(), 1) }
+    all
+}
+
+pub fn Past.piece(p: Past, index: u64) -> Piece {
+    let left = index
+    if p.made {
+        if left == 0 { return .Made }
+        left -= 1
+    }
+    if p.gone is .Some(_) {
+        if left == 0 { return .Object }
+        if left == 1 { return .Ancestors }
+        left -= 2
+    }
+    if p.is_home {
+        if left == 0 { return .Move }
+        left -= 1
+    }
+    if p.has_order() {
+        if left == 0 { return .Order }
+        left -= 1
+    }
+    if p.has_point() {
+        if left == 0 { return .Point }
+        left -= 1
+    }
+    if left < p.before.fields.len() { .Field(left) } else { .End }
+}
+
+pub fn Past.is_empty(p: Past) -> bool { p.piece(0) is .End }
+
+/// More than a piece takes in a part of a snapshot.
+pub fn Past.piece_size(p: Past, piece: Piece, writers: core.writers.Listing) -> u64 {
+    let size = PIECE + p.before.id.len()
+    match piece {
+        .Object => {
+            if p.gone is .Some(gone) {
+                size += gone.object.part_size()
+                for writer in gone.object.writers { size += writers.more_for(writer) }
+            }
+        }
+        .Ancestors => { if p.gone is .Some(gone) { for ancestor in gone.ancestors { size += ANCESTOR + ancestor.id.len() } } }
+        .Move => { size += 2 * PIECE + p.before.place.parent.len() + p.before.place.order.len() + writers.more_for(p.before.placer()) + writers.more_for(p.before.pointer()) }
+        .Order => { size += p.before.place.order.len() + writers.more_for(p.before.placer()) }
+        .Point => { size += writers.more_for(p.before.pointer()) }
+        .Field(at) => {
+            let content = p.before.fields[at].value.size()
+            size += p.before.fields[at].name.len() + content + writers.more_for(p.before.writer_at(at))
+        }
+        _ => {}
+    }
+    size
+}
+
+pub fn Past.to_schema(p: Past, piece: Piece, mut writers: core.writers.Listing) -> schema.v1.Earlier {
+    let kind: schema.v1.EarlierKind = match piece {
+        .Made => .Made(schema.v1.Made {})
+        .Object => {
+            if p.gone is .Some(gone) { .Object(gone.object.to_schema(mut writers)) } else { .Unknown }
+        }
+        .Ancestors => {
+            if p.gone is .Some(gone) { .Ancestors(schema.v1.EarlierAncestors { ancestors: gone.ancestors.clone(), deleted_at: gone.at.position, deleted_change: gone.at.change.to_u32() }) } else { .Unknown }
+        }
+        .Move => {
+            let place_writer = writers.place_of(p.before.placer())
+            let point_writer = writers.place_of(p.before.pointer())
+            .Move(schema.v1.EarlierMove { place: p.before.place.to_schema(), place_writer, point: p.before.point.to_schema(), point_writer, moved_at: p.moved.position, moved_change: p.moved.change.to_u32() })
+        }
+        .Order => .Order(schema.v1.EarlierOrder { order: p.before.place.order.clone(), writer: writers.place_or_nobody(p.before.placer()) })
+        .Point => {
+            let point: Option<schema.v1.Point> = if p.point_back() { .Some(p.before.point.to_schema()) } else { .None }
+            .Point(schema.v1.EarlierPoint { point: move point, writer: writers.place_or_nobody(p.before.pointer()) })
+        }
+        .Field(at) => {
+            let writer = writers.place_or_nobody(p.before.writer_at(at))
+            let value: Option<schema.v1.Value> = if writer == 0 { .None } else { .Some(p.before.fields[at].value.to_schema()) }
+            .Field(schema.v1.EarlierField { name: p.before.fields[at].name.clone(), value: move value, writer })
+        }
+        .End => .Unknown
+    }
+    schema.v1.Earlier { object_id: p.before.id.clone(), kind: move kind }
+}

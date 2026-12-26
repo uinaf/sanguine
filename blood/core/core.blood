@@ -2,7 +2,7 @@
 namespace core
 
 /// The meaning of an entry. No older one is read.
-pub const FORMAT: u32 = 5
+pub const FORMAT: u32 = 6
 
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
@@ -137,7 +137,6 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
         work.store(size)
         let entry = schema.v1.Entry { format: FORMAT, writers: writers.to_schema(), saved_at: asked.saved_at, kind: move kind }
         entries.push(encoded(entry, mut c.space))
-        core.runs.follow(c.confirmed, mut layer, entry.kind, writers)
     }
     c.listed.add(c.layer.document)
     c.listed.keep_limit()
@@ -248,7 +247,7 @@ priv fn Core.read(mut c: Core, move before: Going, asked: schema.v1.Read) -> sch
 
 /// The next part of the snapshot that is being read. Every input can come between two parts.
 priv fn Core.give_part(mut c: Core, number: u32) -> schema.v1.CoreOutputKind fails { Failed } {
-    if number == 0 { c.snapshot = core.snapshot.Snapshot.start(c.confirmed.head) }
+    if number == 0 { c.snapshot = core.snapshot.Snapshot.start(c.confirmed.head, c.confirmed.runs.forgotten) }
     if !c.snapshot.is_going || c.snapshot.next != number {
         c.snapshot = core.snapshot.Snapshot.none()
         fail Failed { fault: .ReadInterrupted }
@@ -269,7 +268,7 @@ priv fn Core.load_part(mut c: Core, bytes: Vec<u8>) -> schema.v1.CoreOutputKind 
     let .Some(part) = core.snapshot.read_part(bytes) else { fail Failed { fault: .BadPart } }
     let opening = match move before {
         .Parts(opening) if part.number > 0 => move opening
-        _ => core.opening.Opening.new(part.position)
+        _ => core.opening.Opening.new(part.position, part.forgotten_run)
     }
     try { opening.add(part)? } catch { core.opening.BadPart {} => fail Failed { fault: .BadPart } }
     if part.more {

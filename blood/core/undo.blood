@@ -1,0 +1,640 @@
+/// How a run is undone: section 5a of the specification.
+namespace core.undo
+
+const NONE: u64 = 18446744073709551615
+/// The bound of a point.
+const FAR: i64 = 140737488355327
+/// The key before the end key of a parent without children: 128, 0, 0, 0.
+const FIRST_KEY: u64 = 2147483648
+const LAST_KEY: u64 = 4294967295
+
+/// A place and a point, each with its writer.
+struct Spot { place: core.document.Place, placer: core.writers.Writer, point: core.document.Point, pointer: core.writers.Writer }
+
+/// An object that the run made, or one that waits. Only these can move, come back or go.
+struct Case {
+    id: str
+    line: u64
+    is_made: bool
+    /// Only something inside it, or one that wants it, can keep it.
+    is_free: bool
+    was_deleted: bool
+    is_there: bool
+    waits: bool
+    /// The parent of its home is closed or not there. Only its return changes that.
+    is_parked: bool
+    is_elsewhere: bool
+    is_clamped: bool
+    home: Spot
+    has_home: bool
+    newest: core.past.At
+    /// The deleted object, until it comes back, and its point at the delete.
+    gone: Option<core.past.Gone>
+    point: core.document.Point
+    /// The case that its home lies in, the first one with a home in this one, and the next of those.
+    parent: u64
+    first: u64
+    next: u64
+    /// So many that wait have their home here.
+    wanted: u64
+    /// The newest other writer before the undo.
+    keeper: Option<core.writers.Writer>
+}
+
+struct Work {
+    run: u64
+    author: core.writers.Writer
+    lines: Vec<schema.v1.UndoneObject>
+    cases: Vec<Case>
+    /// Homes and ancestors that somebody holds, or that lie inside something held.
+    closed: core.map.Set
+    /// The first 4 bytes of the highest key in a parent, as the `size`. It saves the code of one more map.
+    highest: core.map.Map<core.pack.Packed>
+    /// Cases that could be ready to go.
+    check: Vec<u64>
+    /// The newest one, and the first one, are at the end.
+    by_move: Vec<u64>
+    by_key: Vec<u64>
+}
+
+/// What the undo says about each object.
+pub struct Undone { pub lines: Vec<schema.v1.UndoneObject>, pub returned: Vec<schema.v1.Returned> }
+
+priv fn new_line(id: str) -> schema.v1.UndoneObject {
+    schema.v1.UndoneObject { object_id: id.clone(), back: [], kept_fields: [], place: .None, place_stays: .Unspecified, place_writer: 0, point: .None, point_stays: .Unspecified, point_writer: 0, object_stays: .Unspecified, object_writer: 0, removed: false }
+}
+
+/// Whether the line has only marks.
+pub fn is_only_marks(line: schema.v1.UndoneObject) -> bool { line.back.len() == 0 && line.place is .None && line.point is .None }
+
+/// Whether the line says anything.
+pub fn has_something(line: schema.v1.UndoneObject) -> bool {
+    line.removed || !is_only_marks(line) || line.kept_fields.len() > 0 || line.place_stays != .Unspecified || line.point_stays != .Unspecified || line.object_stays != .Unspecified
+}
+
+/// Gives back what fits. First come the fields that make the object no larger.
+priv fn put_fields_back(mut object: core.document.Object, before: core.document.Object, run: u64, position: u64, is_covered: bool, mut line: schema.v1.UndoneObject) {
+    let went: Vec<bool> = []
+    for _ in before.fields { went.push(false) }
+    for round in 0..2 {
+        if is_covered { break }
+        for index in 0..before.fields.len() {
+            let field = before.fields[index]
+            let (found, at) = object.find(field.name)
+            if !found || went[index] || object.writer_at(at).run != run { continue }
+            if before.writer_at(index).id == "" {
+                let _ = object.take_out(at, position)
+                went[index] = true
+                line.back.push(schema.v1.FieldBack { name: field.name.clone(), value: .None, writer: 0 })
+                continue
+            }
+            let (old, new) = (object.fields[at].value.size(), field.value.size())
+            if new > old && (round == 0 || !core.document.is_within(object.size + new - old)) { continue }
+            let _ = object.write(before.writer_at(index), position, field.name, field.value.clone())
+            went[index] = true
+        }
+    }
+    line.back.clear()
+    for index in 0..before.fields.len() {
+        let name = before.fields[index].name.clone()
+        if went[index] {
+            let value: Option<schema.v1.Value> = if before.writer_at(index).id == "" { .None } else { .Some(before.fields[index].value.to_schema()) }
+            line.back.push(schema.v1.FieldBack { name: move name, value: move value, writer: 0 })
+            continue
+        }
+        let (found, at) = object.find(name)
+        if !found { continue }
+        let reason: schema.v1.KeptReason = if object.writer_at(at).run != run { .Changed } else if is_covered { .Held } else { .ObjectFull }
+        line.kept_fields.push(schema.v1.Kept { field: move name, reason, writer: 0 })
+    }
+}
+
+/// Does what can be done where the object lies. A home is for later.
+priv fn put_spot_back(mut object: core.document.Object, past: core.past.Past, run: u64, position: u64, is_covered: bool, mut line: schema.v1.UndoneObject) {
+    let own_place = object.placer().run == run
+    let own_point = object.pointer().run == run
+    if past.is_home {
+        if own_place && own_point && !is_covered { return }
+        let stays: schema.v1.KeptReason = if is_covered { .Held } else { .Blocked }
+        line.place_stays = if own_place { stays } else { .Changed }
+        line.point_stays = if own_point { stays } else { .Changed }
+        return
+    }
+    if past.has_order() {
+        if !own_place { line.place_stays = .Changed } else if !past.order_back() { line.place_stays = .Blocked } else if is_covered { line.place_stays = .Held } else {
+            let place = core.document.Place { parent: object.place.parent.clone(), order: past.before.place.order.clone() }
+            object.put_place(place, past.before.placer(), position)
+            line.place = .Some(place.to_schema())
+        }
+    }
+    if past.has_point() {
+        if !own_point { line.point_stays = .Changed } else if !past.point_back() { line.point_stays = .Blocked } else if is_covered { line.point_stays = .Held } else {
+            object.put_point(past.before.point, past.before.pointer(), position)
+            line.point = .Some(past.before.point.to_schema())
+        }
+    }
+}
+
+priv fn spot_of(object: core.document.Object) -> Spot {
+    Spot { place: core.document.Place { parent: object.place.parent.clone(), order: object.place.order.clone() }, placer: object.placer().to_owned(), point: object.point, pointer: object.pointer().to_owned() }
+}
+
+/// Says where the object goes, and that a half stays which an earlier move of the run wrote.
+priv fn say_spot(mut line: schema.v1.UndoneObject, spot: Spot, run: u64) {
+    line.place = .Some(spot.place.to_schema())
+    line.point = .Some(spot.point.to_schema())
+    if spot.placer.run == run { line.place_stays = .Blocked }
+    if spot.pointer.run == run { line.point_stays = .Blocked }
+}
+
+priv fn owns_fields(object: core.document.Object, run: u64) -> bool {
+    for at in 0..object.fields.len() { if object.writer_at(at).run != run { return false } }
+    true
+}
+
+/// Step 2: the properties of one object. It can become a case for the tree.
+priv fn Work.look(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, move past: core.past.Past) fails { core.document.Refusal } {
+    let run = w.run
+    let id = past.before.id.clone()
+    let line = new_line(id)
+    let is_home = past.is_home
+    let newest = past.moved
+    let is_made = past.made
+    let keeper: Option<core.writers.Writer> = .None
+    let gone: Option<core.past.Gone> = .None
+    if std.mem.replace(mut past.gone, Option<core.past.Gone>.None) is .Some(found) {
+        let deleted = move found
+        let point = deleted.object.point
+        let object = std.mem.replace(mut deleted.object, core.document.Object.new("", "", 0))
+        put_fields_back(mut object, past.before, run, d.position, false, mut line)
+        put_spot_back(mut object, past, run, d.position, false, mut line)
+        let has_home = is_home && line.place_stays == .Unspecified && line.point_stays == .Unspecified
+        let home = if has_home { spot_of(past.before) } else { spot_of(object) }
+        let is_free = is_made && home.placer.run == run && home.pointer.run == run && owns_fields(object, run)
+        let at = deleted.at
+        deleted.object = move object
+        w.cases.push(Case { id: move id, line: w.lines.len(), is_made, is_free, was_deleted: true, is_there: false, waits: !is_free, is_parked: false, is_elsewhere: false, is_clamped: false, home: move home, has_home, newest: at, gone: .Some(move deleted), point, parent: NONE, first: NONE, next: NONE, wanted: 0, keeper: .None })
+        w.lines.push(move line)
+        return
+    }
+    if core.document.is_deleted(base.document, top.document, id) {
+        line.object_stays = .Deleted
+        w.lines.push(move line)
+        return
+    }
+    let is_covered = core.tree.is_covered(base.document, mut top.document, id)
+    let object = d.take(base.document, mut top.document, id)?
+    if is_made { keeper = object.newest_other(run) }
+    put_fields_back(mut object, past.before, run, d.position, is_covered, mut line)
+    put_spot_back(mut object, past, run, d.position, is_covered, mut line)
+    let has_home = is_home && line.place_stays == .Unspecified && line.point_stays == .Unspecified
+    let point = object.point
+    let home = if has_home { spot_of(past.before) } else { spot_of(object) }
+    if has_home && home.place.parent == object.place.parent {
+        object.put_place(home.place, home.placer, d.position)
+        object.put_point(home.point, home.pointer, d.position)
+        say_spot(mut line, home, run)
+        has_home = false
+    }
+    let is_free = is_made && !is_covered && home.placer.run == run && home.pointer.run == run && owns_fields(object, run)
+    if is_only_marks(line) { d.leave(mut top.document, move object) } else { top.document.objects.insert(id.clone(), move object) }
+    if is_made && is_covered {
+        line = new_line(id)
+        line.object_stays = .Held
+    }
+    if has_home || (is_made && !is_covered) {
+        w.cases.push(Case { id: move id, line: w.lines.len(), is_made, is_free, was_deleted: false, is_there: true, waits: has_home, is_parked: false, is_elsewhere: false, is_clamped: false, home: move home, has_home, newest, gone: move gone, point, parent: NONE, first: NONE, next: NONE, wanted: 0, keeper: move keeper })
+    }
+    w.lines.push(move line)
+}
+
+priv fn Work.find(w: Work, id: str) -> u64 {
+    let low: u64 = 0
+    let high = w.cases.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        match w.cases[middle].id.cmp(id) {
+            .Equal => return middle
+            .Less => { low = middle + 1 }
+            .Greater => { high = middle }
+        }
+    }
+    NONE
+}
+
+/// Sorts places of cases. The sort of the library takes 23 KB.
+priv fn sort(mut order: Vec<u64>, is_less: |u64, u64| -> bool) {
+    let count = order.len()
+    for round in 0..count + count / 2 {
+        let top = if round < count / 2 { count / 2 - 1 - round } else { 0 }
+        let end = if round < count / 2 { count } else { count + count / 2 - 1 - round }
+        if round >= count / 2 { order.swap(0, end) }
+        let at = top
+        while at * 2 + 1 < end {
+            let next = at * 2 + 1
+            if next + 1 < end && is_less(order[next], order[next + 1]) { next += 1 }
+            if !is_less(order[at], order[next]) { break }
+            order.swap(at, next)
+            at = next
+        }
+    }
+}
+
+priv fn is_older(one: core.past.At, other: core.past.At) -> bool {
+    one.position < other.position || (one.position == other.position && one.change < other.change)
+}
+
+/// Remembers a parent that is closed before the undo.
+priv fn Work.close(mut w: Work, base: core.state.State, top: core.state.Layer, id: str) {
+    if id == "" || w.closed.contains(id) || !core.document.exists(base.document, top.document, id) { return }
+    if core.tree.is_under(base.document, top.document, id) { let _ = w.closed.insert(id.clone()) }
+}
+
+/// Who waits, in which order, and for whom.
+priv fn Work.prepare(mut w: Work, base: core.state.State, top: core.state.Layer) {
+    for at in 0..w.cases.len() {
+        w.check.push(at)
+        let parent = w.find(w.cases[at].home.place.parent)
+        w.cases[at].parent = parent
+        if parent == NONE { continue }
+        w.cases[at].next = w.cases[parent].first
+        w.cases[parent].first = at
+    }
+    for start in 0..w.cases.len() {
+        if !w.cases[start].waits || w.cases[start].is_free && w.cases[start].was_deleted { continue }
+        let at = w.cases[start].parent
+        while at != NONE && !w.cases[at].is_there && !w.cases[at].waits {
+            w.cases[at].waits = true
+            at = w.cases[at].parent
+        }
+    }
+    let by_move: Vec<u64> = []
+    let by_key: Vec<u64> = []
+    for at in 0..w.cases.len() {
+        if !w.cases[at].waits { continue }
+        by_move.push(at)
+        let parent = w.cases[at].parent
+        if parent != NONE { w.cases[parent].wanted += 1 }
+        if top.document.cover.is_empty() {} else {
+            let home = w.cases[at].home.place.parent.clone()
+            w.close(base, top, home)
+            let above: Vec<str> = []
+            if w.cases[at].gone is .Some(gone) { for ancestor in gone.ancestors { above.push(ancestor.id.clone()) } }
+            for id in above { w.close(base, top, id) }
+        }
+        if !w.cases[at].is_there { by_key.push(at) }
+    }
+    sort(mut by_move, |one: u64, other: u64| is_older(w.cases[one].newest, w.cases[other].newest))
+    sort(mut by_key, |one: u64, other: u64| {
+        let order = w.key_of(one).cmp(w.key_of(other))
+        order == .Greater || (order == .Equal && one > other)
+    })
+    w.by_move = move by_move
+    w.by_key = move by_key
+}
+
+priv fn Work.key_of(w: Work, at: u64) -> Vec<u8> {
+    match w.cases[at].gone {
+        .Some(gone) => gone.object.place.order.clone()
+        .None => []
+    }
+}
+
+priv fn key_number(order: Vec<u8>) -> u64 {
+    let number: u64 = 0
+    for at in 0..4 { number = number * 256 + if at < order.len() { order[at].to_u64() } else { 0 } }
+    number
+}
+
+/// A child came into this parent, or it left.
+priv fn Work.count_key(mut w: Work, parent: str, order: Vec<u8>, comes: bool) {
+    let .Some(known) = w.highest.get_view(parent) else { return }
+    let (was, number) = (known.size, key_number(order))
+    if comes {
+        if number > was { w.highest.insert(parent.clone(), core.pack.Packed { bytes: [], size: number }) }
+    } else if number == was { let _ = w.highest.remove(parent) }
+}
+
+/// The key behind all children of this parent. The core does not know who the children are.
+priv fn Work.end_key(w: Work, base: core.state.State, top: core.state.Layer, parent: str) -> Vec<u8> {
+    let number: u64 = 0
+    let has_child = false
+    if w.highest.get_view(parent) is .Some(known) {
+        number = known.size
+        has_child = true
+    } else {
+        base.document.objects.for_each(|id: str, packed: core.pack.Packed| {
+            if packed.parent() == parent && !top.document.deleted.contains(id) && !top.document.objects.contains(id) {
+                let own = key_number(packed.order())
+                if own > number { number = own }
+                has_child = true
+            }
+        })
+        top.document.objects.for_each(|_: str, object: core.document.Object| {
+            if object.place.parent == parent {
+                let own = key_number(object.place.order)
+                if own > number { number = own }
+                has_child = true
+            }
+        })
+    }
+    if !has_child { number = FIRST_KEY }
+    if number < LAST_KEY {
+        number += 1
+        if number % 256 == 0 { number += 1 }
+    }
+    [(number / 16777216).to_u8(), (number / 65536 % 256).to_u8(), (number / 256 % 256).to_u8(), (number % 256).to_u8()]
+}
+
+/// The case does not wait any more.
+priv fn Work.finish(mut w: Work, at: u64) {
+    w.check.push(at)
+    if !w.cases[at].waits { return }
+    w.cases[at].waits = false
+    let parent = w.cases[at].parent
+    if parent == NONE { return }
+    w.cases[parent].wanted -= 1
+    w.check.push(parent)
+}
+
+priv fn Work.leave_parent(mut w: Work, parent: str, order: Vec<u8>) {
+    w.count_key(parent, order, false)
+    let above = w.find(parent)
+    if above != NONE { w.check.push(above) }
+}
+
+priv fn Work.is_ready(w: Work, base: core.state.State, top: core.state.Layer, at: u64) -> bool {
+    w.cases[at].is_free && w.cases[at].is_there && !core.tree.has_children(base.document, top.document, w.cases[at].id)
+}
+
+/// Steps 1 and 4 of the tree.
+priv fn Work.take_away(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, at: u64) fails { core.document.Refusal } {
+    let id = w.cases[at].id.clone()
+    let object = d.take(base.document, mut top.document, id)?
+    let place = core.document.Place { parent: object.place.parent.clone(), order: object.place.order.clone() }
+    top.document.objects.insert(id.clone(), move object)
+    top.document.remove(base.document, id)
+    w.leave_parent(place.parent, place.order)
+    w.cases[at].is_there = false
+    w.cases[at].is_free = false
+    let line = new_line(id)
+    line.removed = !w.cases[at].was_deleted
+    let place_of_line = w.cases[at].line
+    w.lines[place_of_line] = move line
+    w.finish(at)
+}
+
+/// Puts an object there, also one that was deleted.
+priv fn Work.land(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, at: u64, spot: Spot) fails { core.document.Refusal } {
+    let id = w.cases[at].id.clone()
+    if std.mem.replace(mut w.cases[at].gone, Option<core.past.Gone>.None) is .Some(gone) {
+        let core.past.Gone { object, .. } = move gone
+        object.put_place(spot.place, spot.placer, d.position)
+        object.put_point(spot.point, spot.pointer, d.position)
+        object.stamp(d.position)
+        top.document.bring_back(base.document, move object)
+        w.cases[at].is_there = true
+        let inner = w.cases[at].first
+        while inner != NONE {
+            w.cases[inner].is_parked = false
+            inner = w.cases[inner].next
+        }
+    } else {
+        let was = core.tree.parent_of(base.document, top.document, id)
+        core.tree.detach(base.document, mut top.document, id, was)
+        let object = d.take(base.document, mut top.document, id)?
+        w.leave_parent(was, object.place.order)
+        object.put_place(spot.place, spot.placer, d.position)
+        object.put_point(spot.point, spot.pointer, d.position)
+        top.document.objects.insert(id.clone(), move object)
+        core.tree.attach(base.document, mut top.document, id, spot.place.parent)
+    }
+    w.count_key(spot.place.parent, spot.place.order, true)
+    w.finish(at)
+}
+
+priv fn has_room(base: core.state.State, top: core.state.Layer, id: str, parent: str, is_new: bool) -> bool {
+    try { core.tree.check_parent(base.document, top.document, id, parent, is_new)?; true } catch { core.document.Refusal { .. } => false }
+}
+
+/// Step 2 of the tree: the newest one that fits.
+priv fn Work.next_home(mut w: Work, base: core.state.State, top: core.state.Layer) -> u64 {
+    while w.by_move.len() > 0 && !w.cases[w.by_move[w.by_move.len() - 1]].waits { let _ = w.by_move.try_pop() }
+    let left = w.by_move.len()
+    while left > 0 {
+        left -= 1
+        let at = w.by_move[left]
+        if !w.cases[at].waits || w.cases[at].is_parked { continue }
+        let parent = w.cases[at].home.place.parent.clone()
+        if parent != "" && (w.closed.contains(parent) || !core.document.exists(base.document, top.document, parent)) {
+            w.cases[at].is_parked = true
+            continue
+        }
+        if has_room(base, top, w.cases[at].id, parent, !w.cases[at].is_there) { return at }
+    }
+    NONE
+}
+
+priv fn Work.go_home(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, at: u64) fails { core.document.Refusal } {
+    let home = w.cases[at].home.clone()
+    let line = w.cases[at].line
+    if w.cases[at].has_home { say_spot(mut w.lines[line], home, w.run) }
+    w.land(mut d, base, mut top, at, home)?
+}
+
+/// Step 3 of the tree: which deleted object comes back next.
+priv fn Work.next_return(mut w: Work) -> u64 {
+    while w.by_key.len() > 0 && !w.cases[w.by_key[w.by_key.len() - 1]].waits { let _ = w.by_key.try_pop() }
+    let left = w.by_key.len()
+    while left > 0 {
+        left -= 1
+        let at = w.by_key[left]
+        if !w.cases[at].waits { continue }
+        let parent = w.cases[at].parent
+        if parent == NONE || w.cases[parent].is_there || !w.cases[parent].waits { return at }
+    }
+    left = w.by_move.len()
+    while left > 0 {
+        left -= 1
+        let at = w.by_move[left]
+        if w.cases[at].waits && !w.cases[at].is_there { return at }
+    }
+    NONE
+}
+
+priv fn cut(value: i64) -> i64 { if value > FAR { FAR } else if value < -FAR { -FAR } else { value } }
+
+priv fn Work.come_back(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, at: u64) fails { core.document.Refusal } {
+    let id = w.cases[at].id.clone()
+    let above: Vec<schema.v1.Ancestor> = []
+    let was = w.cases[at].home.clone()
+    if w.cases[at].gone is .Some(gone) {
+        above = gone.ancestors.clone()
+        was = spot_of(gone.object)
+    }
+    let (x, y) = (w.cases[at].point.x, w.cases[at].point.y)
+    let passed: u64 = 0
+    let parent = ""
+    while passed < above.len() {
+        parent = above[passed].id.clone()
+        if core.document.exists(base.document, top.document, parent) && !w.closed.contains(parent) && has_room(base, top, id, parent, true) { break }
+        x += above[passed].point.x
+        y += above[passed].point.y
+        passed += 1
+        parent = ""
+    }
+    let line = w.cases[at].line
+    if passed == 0 {
+        w.lines[line].place_stays = .Blocked
+        w.lines[line].point_stays = .Blocked
+        return w.land(mut d, base, mut top, at, was)?
+    }
+    w.lines[line].place_stays = .Unspecified
+    w.lines[line].point_stays = .Unspecified
+    let point = core.document.Point { x: cut(x), y: cut(y) }
+    w.cases[at].is_elsewhere = true
+    w.cases[at].is_clamped = point.x != x || point.y != y
+    if w.author.run != w.run { w.cases[at].is_free = false }
+    let order = w.end_key(base, top, parent)
+    if w.highest.get_view(parent) is .None { w.highest.insert(parent.clone(), core.pack.Packed { bytes: [], size: key_number(order) }) }
+    let spot = Spot { place: core.document.Place { parent: move parent, order: move order }, placer: w.author.clone(), point, pointer: w.author.clone() }
+    w.land(mut d, base, mut top, at, spot)?
+}
+
+/// The first of the four steps that is possible, until none is.
+priv fn Work.order_tree(mut w: Work, mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer) fails { core.document.Refusal } {
+    while true {
+        if w.check.try_pop() is .Some(at) {
+            if w.cases[at].wanted == 0 && w.is_ready(base, top, at) { w.take_away(mut d, base, mut top, at)? }
+            continue
+        }
+        let home = w.next_home(base, top)
+        if home != NONE {
+            w.go_home(mut d, base, mut top, home)?
+            continue
+        }
+        let back = w.next_return()
+        if back != NONE {
+            w.come_back(mut d, base, mut top, back)?
+            continue
+        }
+        let last: u64 = 0
+        while last < w.cases.len() && !w.is_ready(base, top, last) { last += 1 }
+        if last == w.cases.len() { return }
+        w.take_away(mut d, base, mut top, last)?
+    }
+}
+
+/// The marks of what stays, now that every object has its place.
+priv fn Work.mark(mut w: Work) {
+    for at in 0..w.cases.len() {
+        let line = w.cases[at].line
+        if !w.cases[at].is_there {
+            if w.cases[at].was_deleted { w.lines[line] = new_line(w.cases[at].id) }
+            continue
+        }
+        if w.cases[at].waits {
+            let stays: schema.v1.KeptReason = if w.closed.contains(w.cases[at].home.place.parent) { .Held } else { .Blocked }
+            w.lines[line].place_stays = stays
+            w.lines[line].point_stays = stays
+        }
+        if w.cases[at].was_deleted {
+            w.lines[line].back = []
+            w.lines[line].place = .None
+            w.lines[line].point = .None
+        }
+        if !w.cases[at].is_made { continue }
+        w.lines[line].kept_fields = []
+        w.lines[line].place_stays = .Unspecified
+        w.lines[line].point_stays = .Unspecified
+        w.lines[line].object_stays = .InUse
+    }
+}
+
+/// Gives the writers their numbers. The first round only counts those that must be on the list.
+struct Names { run: u64, is_first: bool, weight: core.past.Weight, counted: core.writers.Listing }
+
+priv fn Names.place(mut n: Names, writer: core.writers.Writer, is_mark: bool, mut writers: core.writers.Listing) -> u32 {
+    let is_sure = !is_mark || writer.run == n.run
+    if n.is_first {
+        if is_sure { let _ = n.counted.place_of(writer) }
+        return 0
+    }
+    let (known, _) = n.counted.find(writer)
+    if known == 0 {
+        if !n.weight.is_within(n.counted.writers.len() + 1) { return 0 }
+        let _ = n.counted.place_of(writer)
+    }
+    writers.place_of(writer)
+}
+
+priv fn Names.line(mut n: Names, mut line: schema.v1.UndoneObject, object: core.document.Object, keeper: Option<core.writers.Writer>, author: core.writers.Writer, mut writers: core.writers.Listing) {
+    if line.place is .Some(_) || line.place_stays != .Unspecified { line.place_writer = n.place(object.placer(), line.place is .None, mut writers) }
+    if line.point is .Some(_) || line.point_stays != .Unspecified { line.point_writer = n.place(object.pointer(), line.point is .None, mut writers) }
+    for index in 0..line.back.len() {
+        if line.back[index].value is .None { continue }
+        let (_, at) = object.find(line.back[index].name)
+        line.back[index].writer = n.place(object.writer_at(at), false, mut writers)
+    }
+    for index in 0..line.kept_fields.len() {
+        let (_, at) = object.find(line.kept_fields[index].field)
+        line.kept_fields[index].writer = n.place(object.writer_at(at), true, mut writers)
+    }
+    if line.object_stays == .Held { line.object_writer = n.place(author, true, mut writers) }
+    if line.object_stays == .InUse {
+        if keeper is .Some(writer) { line.object_writer = n.place(writer, true, mut writers) } else { line.object_writer = n.place(object.first_other(n.run, author), true, mut writers) }
+    }
+}
+
+/// Undoes the run in the layer. The caller marks it as undone.
+pub fn undo(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run: u64, mut writers: core.writers.Listing) -> Undone fails { core.document.Refusal } {
+    let w = Work { run, author: writers.at(1).to_owned(), lines: [], cases: [], closed: core.map.Set.new(), highest: core.map.Map.new(), check: [], by_move: [], by_key: [] }
+    let author = core.runs.author_of(base, top, run)
+    for id in core.runs.ids_of(base, top, run) {
+        let past = core.runs.take_past(base, mut top, run, id)
+        w.look(mut d, base, mut top, move past)?
+    }
+    w.prepare(base, top)
+    w.order_tree(mut d, base, mut top)?
+    w.mark()
+    let names = Names { run, is_first: true, weight: core.past.Weight.new(), counted: core.writers.Listing.new() }
+    let _ = names.counted.place_of(w.author)
+    for line in w.lines {
+        if !has_something(line) { continue }
+        let more = core.past.weigh_line(line)
+        names.weight.add(more.bytes, more.items)
+    }
+    for at in 0..w.cases.len() {
+        if !w.cases[at].was_deleted || !w.cases[at].is_there { continue }
+        let object = d.take(base.document, mut top.document, w.cases[at].id)?
+        let more = core.past.weigh_object(object, object.place.parent.len(), object.place.order.len())
+        names.weight.add(more.bytes, more.items)
+        for writer in object.used_writers() { let _ = names.counted.place_of(writer) }
+        top.document.objects.insert(w.cases[at].id.clone(), move object)
+    }
+    for round in 0..2 {
+        names.is_first = round == 0
+        let next: u64 = 0
+        for index in 0..w.lines.len() {
+            let keeper: Option<core.writers.Writer> = .None
+            if next < w.cases.len() && w.cases[next].line == index {
+                keeper = w.cases[next].keeper.clone()
+                next += 1
+            }
+            if !has_something(w.lines[index]) || w.lines[index].removed || w.lines[index].object_stays == .Deleted { continue }
+            let object = d.take(base.document, mut top.document, w.lines[index].object_id)?
+            names.line(mut w.lines[index], object, keeper, author, mut writers)
+            d.leave(mut top.document, move object)
+        }
+    }
+    let returned: Vec<schema.v1.Returned> = []
+    for at in 0..w.cases.len() {
+        if !w.cases[at].was_deleted || !w.cases[at].is_there { continue }
+        let object = d.take(base.document, mut top.document, w.cases[at].id)?
+        returned.push(schema.v1.Returned { object: object.to_schema(mut writers), elsewhere: w.cases[at].is_elsewhere, clamped: w.cases[at].is_clamped })
+        top.document.objects.insert(w.cases[at].id.clone(), move object)
+    }
+    let lines = std.mem.replace(mut w.lines, [])
+    lines.retain(|line: schema.v1.UndoneObject| has_something(line))
+    Undone { lines: move lines, returned: move returned }
+}

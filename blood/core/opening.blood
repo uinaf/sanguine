@@ -7,9 +7,16 @@ pub struct Opening {
     pub next: u32
     priv last: Option<str>
     priv kind: u32
-    /// The last object of the last run, and its last field.
-    priv earlier: Option<(str, str)>
+    priv forgotten: u64
+    /// What the last run says about its size.
+    priv size: core.past.Weight
+    /// The last object of the last run. More about it can follow in the next part.
+    priv open: Option<Open>
+    priv last_object: Option<str>
 }
+
+/// The earlier values of an object so far, and the number of the last kind.
+struct Open { past: core.past.Past, kind: u32, has_ancestors: bool }
 
 @derive(Copy)
 pub struct BadPart {}
@@ -18,13 +25,15 @@ const DELETED: u32 = 1
 const CLIENTS: u32 = 2
 const RUNS: u32 = 3
 
-pub fn Opening.new(position: u64) -> Opening {
-    Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, earlier: .None }
+pub fn Opening.new(position: u64, forgotten: u64) -> Opening {
+    Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, forgotten, size: core.past.Weight { bytes: 0, items: 0 }, open: .None, last_object: .None }
 }
 
 /// The parents can come after their children, so only here the core can look for a tree.
 pub fn Opening.finish(move o: Opening) -> core.state.State fails { BadPart } {
-    let Opening { state, .. } = move o
+    o.end_run()?
+    let Opening { state, forgotten, .. } = move o
+    fits(state.runs.settle(forgotten))?
     fits(core.tree.build(mut state.document))?
     state
 }
@@ -61,7 +70,8 @@ priv fn Opening.object(mut o: Opening, stored: schema.v1.SnapshotObject, authors
     fits(o.is_place(stored.place_position) && o.is_place(stored.point_position))?
     let place = core.document.Place.from_schema(stored.place)
     let (placed_by, pointed_by) = (stored.place_writer.to_u64() - 1, stored.point_writer.to_u64() - 1)
-    object.settle(place, authors[placed_by], stored.place_position, core.document.Point.from_schema(stored.point), authors[pointed_by], stored.point_position)
+    object.put_place(place, authors[placed_by], stored.place_position)
+    object.put_point(core.document.Point.from_schema(stored.point), authors[pointed_by], stored.point_position)
     fits(core.document.is_within(object.size))?
     o.state.document.objects.insert(stored.id.clone(), core.pack.pack(object))
 }
@@ -100,69 +110,143 @@ priv fn Opening.new_run(o: Opening, stored: schema.v1.SnapshotRun, author: core.
     let stage: core.runs.Stage = match stored.stage {
         .Open => .Open
         .Ended => .Ended
-        .Undone => .Undone(stored.undone_at)
+        .Undone => .Undone
         _ => fail BadPart {}
     }
-    if stage is .Undone(at) {
-        fits(at > author.run && at <= o.state.head)?
-        fits(!stored.beyond_fields && stored.earlier.len() == 0)?
-    } else { fits(stored.undone_at == 0)? }
-    if stored.beyond_fields { fits(stored.earlier.len() == 0)? }
-    core.runs.Run { author: author.clone(), stage, is_final: stored.beyond_fields, before: core.map.Map.new() }
+    if stage == .Open { fits(stored.closed_at == 0 && !stored.too_old)? } else { fits(stored.closed_at > author.run && stored.closed_at <= o.state.head)? }
+    if stage == .Undone || stored.too_old { fits(stored.earlier.len() == 0)? }
+    core.runs.Run.new(author, stage, stored.closed_at, stored.too_old)
 }
 
-priv fn keep(mut run: core.runs.Run, done: core.document.Object) {
-    let id = done.id.clone()
-    run.before.insert(move id, core.pack.pack(done))
+/// The earlier values of one object are whole. They go into the last run.
+priv fn Opening.end_object(mut o: Opening) fails { BadPart } {
+    let .Some(open) = std.mem.replace(mut o.open, Option<Open>.None) else { return }
+    let Open { past, kind, has_ancestors, .. } = move open
+    let number = o.run_number()
+    fits(past.gone is .None || (has_ancestors && o.state.document.deleted.contains(past.before.id)))?
+    if past.is_home { fits(past.before.placer().run != number || past.before.pointer().run != number)? } else if kind >= ORDER {
+        fits(!past.has_order() || past.before.placer().run != number)?
+        fits(!past.has_point() || past.before.pointer().run != number)?
+        fits(!past.has_order() || !past.has_point() || past.order_back() || past.point_back())?
+    }
+    for at in 0..past.before.fields.len() { fits(past.before.writer_at(at).run != number)? }
+    let last = o.state.runs.all.len() - 1
+    o.state.runs.all[last].keep(past)
+}
+
+priv fn Opening.run_number(o: Opening) -> u64 { o.state.runs.all[o.state.runs.all.len() - 1].author.run }
+
+/// The last run is whole, so its size is known.
+priv fn Opening.end_run(mut o: Opening) fails { BadPart } {
+    o.end_object()?
+    let count = o.state.runs.all.len()
+    if count == 0 { return }
+    fits(o.state.runs.all[count - 1].size() == o.size && o.state.runs.all[count - 1].is_within())?
+}
+
+/// The kinds of earlier values, by their numbers in the schema.
+const ORDER: u32 = 6
+
+priv fn number_of(kind: schema.v1.EarlierKind) -> u32 {
+    match kind {
+        .Made(_) => 2
+        .Object(_) => 3
+        .Ancestors(_) => 4
+        .Move(_) => 5
+        .Order(_) => ORDER
+        .Point(_) => 7
+        .Field(_) => 8
+        .Unknown => 0
+    }
+}
+
+priv fn writer_of(authors: Vec<core.writers.Writer>, place: u32) -> core.writers.Writer {
+    if place == 0 { core.past.nobody() } else { authors[place.to_u64() - 1].clone() }
+}
+
+priv fn Opening.earlier(mut o: Opening, each: schema.v1.Earlier, authors: Vec<core.writers.Writer>) fails { BadPart } {
+    let kind = number_of(each.kind)
+    if o.open is .Some(before) {
+        match before.past.before.id.cmp(each.object_id) {
+            .Less => o.end_object()?
+            .Equal => fits(before.kind < kind || (kind == 8 && before.kind == 8))?
+            _ => fail BadPart {}
+        }
+    } else if o.last_object is .Some(last) { fits(last.cmp(each.object_id) == .Less)? }
+    let open = match std.mem.replace(mut o.open, Option<Open>.None) {
+        .Some(known) => move known
+        .None => Open { past: core.past.Past.new(each.object_id), kind: 0, has_ancestors: false }
+    }
+    match each.kind {
+        .Made(_) => { open.past.made = true }
+        .Object(stored) => {
+            fits(stored.id == each.object_id)?
+            for index in 1..stored.fields.len() { fits(stored.fields[index - 1].name.cmp(stored.fields[index].name) == .Less)? }
+            let object = core.document.Object.from_canvas(stored, authors, 0)
+            fits(core.document.is_within(object.size))?
+            open.past.gone = .Some(core.past.Gone { object: move object, ancestors: [], at: core.past.At { position: 0, change: 0 } })
+        }
+        .Ancestors(above) => {
+            fits(o.is_place(above.deleted_at))?
+            let .Some(gone) = std.mem.replace(mut open.past.gone, Option<core.past.Gone>.None) else { fail BadPart {} }
+            let core.past.Gone { object, .. } = move gone
+            open.past.gone = .Some(core.past.Gone { object: move object, ancestors: above.ancestors.clone(), at: core.past.At { position: above.deleted_at, change: above.deleted_change.to_u64() } })
+            open.has_ancestors = true
+        }
+        .Move(home) => {
+            fits(o.is_place(home.moved_at))?
+            open.past.is_home = true
+            open.past.moved = core.past.At { position: home.moved_at, change: home.moved_change.to_u64() }
+            open.past.before.put_place(core.document.Place.from_schema(home.place), writer_of(authors, home.place_writer), 0)
+            open.past.before.put_point(core.document.Point.from_schema(home.point), writer_of(authors, home.point_writer), 0)
+        }
+        .Order(key) => {
+            fits(!open.past.is_home)?
+            open.past.before.put_place(core.document.Place { parent: "", order: key.order.clone() }, writer_of(authors, key.writer), 0)
+        }
+        .Point(earlier) => {
+            fits(!open.past.is_home)?
+            let point = match earlier.point {
+                .Some(known) => core.document.Point.from_schema(known)
+                .None => core.document.Point { x: 0, y: 0 }
+            }
+            open.past.before.put_point(point, writer_of(authors, earlier.writer), 0)
+        }
+        .Field(field) => {
+            let count = open.past.before.fields.len()
+            if count > 0 { fits(open.past.before.fields[count - 1].name.cmp(field.name) == .Less)? }
+            let value: core.document.Value = match field.value {
+                .Some(known) => core.document.value_from(known)
+                .None => .Nothing
+            }
+            open.past.before.add(writer_of(authors, field.writer), 0, field.name, move value)
+        }
+        .Unknown => fail BadPart {}
+    }
+    open.kind = kind
+    o.last_object = .Some(each.object_id.clone())
+    o.open = .Some(move open)
 }
 
 priv fn Opening.run(mut o: Opening, stored: schema.v1.SnapshotRun, authors: Vec<core.writers.Writer>, is_first: bool) fails { BadPart } {
     o.enter(RUNS)?
-    let place = stored.author.to_u64() - 1
-    let run = o.new_run(stored, authors[place])?
-    let count = o.state.runs.len()
-    if count > 0 && o.state.runs[count - 1].author.run >= run.author.run {
-        let is_same = o.state.runs[count - 1].author == run.author && o.state.runs[count - 1].stage == run.stage
-        fits(is_first && is_same && !o.state.runs[count - 1].is_final && stored.earlier.len() > 0)?
-        let .Some(before) = o.state.runs.try_pop() else { fail BadPart {} }
-        run = move before
-    } else { o.earlier = .None }
-    let open: Option<core.document.Object> = .None
-    for each in stored.earlier {
-        let is_new = match o.earlier {
-            .Some((id, name)) => {
-                let by_id = id.cmp(each.object_id)
-                fits(by_id == .Less || (by_id == .Equal && name.cmp(each.name) == .Less))?
-                by_id == .Less
-            }
-            .None => true
-        }
-        o.earlier = .Some((each.object_id.clone(), each.name.clone()))
-        let object = if is_new {
-            if std.mem.replace(mut open, Option<core.document.Object>.None) is .Some(done) { keep(mut run, done) }
-            core.document.Object.new(each.object_id, "", 0)
-        } else {
-            match std.mem.replace(mut open, Option<core.document.Object>.None) {
-                .Some(same) => move same
-                .None => {
-                    let .Some(packed) = run.before.remove(each.object_id) else { fail BadPart {} }
-                    packed.open(each.object_id)
-                }
-            }
-        }
-        match each.value {
-            .Some(value) => object.add(authors[each.writer.to_u64() - 1], 0, each.name, core.document.value_from(value))
-            .None => object.add(core.runs.nobody(), 0, each.name, .Nothing)
-        }
-        open = .Some(move object)
+    let run = o.new_run(stored, authors[stored.author.to_u64() - 1])?
+    let size = core.past.Weight { bytes: stored.undo_size, items: stored.undo_items.to_u64() }
+    let count = o.state.runs.all.len()
+    if count > 0 && o.state.runs.all[count - 1].author.run >= run.author.run {
+        fits(is_first && stored.earlier.len() > 0 && size == o.size && o.state.runs.all[count - 1].is_same(run))?
+    } else {
+        o.end_run()?
+        o.state.runs.all.push(move run)
+        o.size = size
+        o.last_object = .None
     }
-    if move open is .Some(done) { keep(mut run, done) }
-    o.state.runs.push(move run)
+    for each in stored.earlier { o.earlier(each, authors)? }
 }
 
 /// Takes the next part. After a fault the caller must throw everything away.
 pub fn Opening.add(mut o: Opening, part: schema.v1.SnapshotPart) fails { BadPart } {
-    fits(part.number == o.next && part.position == o.state.head)?
+    fits(part.number == o.next && part.position == o.state.head && part.forgotten_run == o.forgotten)?
     let authors: Vec<core.writers.Writer> = Vec.with_capacity<core.writers.Writer>(part.writers.len())
     for author in part.writers { authors.push(core.writers.Writer.from_schema(author)) }
     for object in part.objects { o.object(object, authors)? }

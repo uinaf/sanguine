@@ -77,7 +77,7 @@ priv fn put_writer(mut out: Vec<u8>, writer: core.writers.Writer) {
 }
 
 /// Where each writer goes. A writer without a property goes nowhere.
-priv fn new_places(object: core.document.Object) -> Vec<Option<u64>> {
+pub fn new_places(object: core.document.Object) -> Vec<Option<u64>> {
     let has_field: Vec<bool> = Vec.with_capacity<bool>(object.writers.len())
     for _ in 0..object.writers.len() { has_field.push(false) }
     for field in object.fields { has_field[field.writer] = true }
@@ -92,22 +92,20 @@ priv fn new_places(object: core.document.Object) -> Vec<Option<u64>> {
     places
 }
 
-pub fn pack(object: core.document.Object) -> Packed {
-    let places = new_places(object)
-    let writers: u64 = 0
+priv fn room_for(object: core.document.Object) -> u64 {
     let room = object.type.len() + object.place.parent.len() + object.place.order.len() + 3 * NUMBERS
-    for at in 0..places.len() {
-        if places[at] is .Some(_) {
-            writers += 1
-            room += object.writers[at].id.len() + object.writers[at].person.len() + NUMBERS
-        }
-    }
+    for writer in object.writers { room += writer.id.len() + writer.person.len() + NUMBERS }
     for field in object.fields {
         let content = field.value.size()
         room += field.name.len() + content + NUMBERS
     }
+    room
+}
 
-    let out: Vec<u8> = Vec.with_capacity<u8>(room)
+priv fn put_object(mut out: Vec<u8>, object: core.document.Object) {
+    let places = new_places(object)
+    let writers: u64 = 0
+    for place in places { if place is .Some(_) { writers += 1 } }
     put_bytes(mut out, object.place.parent)
     put_signed(mut out, object.point.x)
     put_signed(mut out, object.point.y)
@@ -130,11 +128,53 @@ pub fn pack(object: core.document.Object) -> Packed {
         put_number(mut out, field.position)
         put_value(mut out, field.value)
     }
+}
 
+/// Without the room that was too much.
+priv fn fitted(out: Vec<u8>, size: u64) -> Packed {
     let used = out.len()
     let bytes: Vec<u8> = Vec.with_capacity<u8>(used)
     bytes.push_bytes(out[0..used])
-    Packed { bytes: move bytes, size: object.size }
+    Packed { bytes: move bytes, size }
+}
+
+pub fn pack(object: core.document.Object) -> Packed {
+    let out: Vec<u8> = Vec.with_capacity<u8>(room_for(object))
+    put_object(mut out, object)
+    fitted(out, object.size)
+}
+
+/// What a run knows about an object: whether it made it, whether it has a home, and whether it deleted it.
+/// Then the newest move, the earlier values as an object, and the deleted object with what was above it.
+pub fn pack_past(past: core.past.Past) -> Packed {
+    let room = room_for(past.before) + 4 * NUMBERS
+    let flags: u64 = 0
+    if past.made { flags += 1 }
+    if past.is_home { flags += 2 }
+    if past.gone is .Some(gone) {
+        flags += 4
+        room += room_for(gone.object) + 2 * NUMBERS
+        for ancestor in gone.ancestors { room += ancestor.id.len() + 2 * NUMBERS }
+    }
+    let out: Vec<u8> = Vec.with_capacity<u8>(room)
+    put_number(mut out, flags)
+    put_number(mut out, past.moved.position)
+    put_number(mut out, past.moved.change)
+    put_number(mut out, past.before.size)
+    put_object(mut out, past.before)
+    if past.gone is .Some(gone) {
+        put_number(mut out, gone.at.position)
+        put_number(mut out, gone.at.change)
+        put_number(mut out, gone.ancestors.len())
+        for ancestor in gone.ancestors {
+            put_bytes(mut out, ancestor.id)
+            put_signed(mut out, ancestor.point.x)
+            put_signed(mut out, ancestor.point.y)
+        }
+        put_number(mut out, gone.object.size)
+        put_object(mut out, gone.object)
+    }
+    fitted(out, 0)
 }
 
 priv fn take_number(bytes: [u8], mut at: u64) -> u64 {
@@ -223,10 +263,7 @@ pub fn Packed.point(packed: Packed) -> core.document.Point {
     core.document.Point { x, y: take_signed(bytes, mut at) }
 }
 
-pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
-    let length = packed.bytes.len()
-    let bytes = packed.bytes[0..length]
-    let at: u64 = 0
+priv fn take_object(bytes: [u8], mut at: u64, id: str, size: u64) -> core.document.Object {
     let parent = take_text(bytes, mut at)
     let x = take_signed(bytes, mut at)
     let point = core.document.Point { x, y: take_signed(bytes, mut at) }
@@ -249,6 +286,59 @@ pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
         let value = take_value(bytes, mut at)
         fields.push(core.document.WrittenField { name: move name, value: move value, writer, position })
     }
+    core.document.Object { id: id.clone(), type: move type, writers: move writers, fields: move fields, place: core.document.Place { parent: move parent, order: move order }, place_by, point, point_by, newest: 0, has_spare: false, gone, size }
+}
+
+pub fn Packed.open(packed: Packed, id: str) -> core.document.Object {
+    let length = packed.bytes.len()
+    let at: u64 = 0
+    let object = take_object(packed.bytes[0..length], mut at, id, packed.size)
     assert at == length
-    core.document.Object { id: id.clone(), type: move type, writers: move writers, fields: move fields, place: core.document.Place { parent: move parent, order: move order }, place_by, point, point_by, newest: 0, has_spare: false, gone, size: packed.size }
+    object
+}
+
+pub fn Packed.open_past(packed: Packed, id: str) -> core.past.Past {
+    let length = packed.bytes.len()
+    let bytes = packed.bytes[0..length]
+    let at: u64 = 0
+    let flags = take_number(bytes, mut at)
+    let position = take_number(bytes, mut at)
+    let moved = core.past.At { position, change: take_number(bytes, mut at) }
+    let size = take_number(bytes, mut at)
+    let before = take_object(bytes, mut at, id, size)
+    let gone: Option<core.past.Gone> = .None
+    if (flags & 4) != 0 {
+        let deleted_at = take_number(bytes, mut at)
+        let when = core.past.At { position: deleted_at, change: take_number(bytes, mut at) }
+        let count = take_number(bytes, mut at)
+        let ancestors: Vec<schema.v1.Ancestor> = Vec.with_capacity<schema.v1.Ancestor>(count)
+        for _ in 0..count {
+            let above = take_text(bytes, mut at)
+            let x = take_signed(bytes, mut at)
+            let point = schema.v1.Point { x, y: take_signed(bytes, mut at) }
+            ancestors.push(schema.v1.Ancestor { id: move above, point: move point })
+        }
+        let whole = take_number(bytes, mut at)
+        gone = .Some(core.past.Gone { object: take_object(bytes, mut at, id, whole), ancestors: move ancestors, at: when })
+    }
+    assert at == length
+    core.past.Past { made: (flags & 1) != 0, is_home: (flags & 2) != 0, moved, before: move before, gone: move gone }
+}
+
+/// The order key. The walk goes past the writers.
+pub fn Packed.order(packed: Packed) -> Vec<u8> {
+    let length = packed.bytes.len()
+    let bytes = packed.bytes[0..length]
+    let at: u64 = 0
+    let _ = skip_bytes(bytes, mut at)
+    let _ = take_number(bytes, mut at)
+    let _ = take_number(bytes, mut at)
+    let _ = skip_bytes(bytes, mut at)
+    let _ = take_number(bytes, mut at)
+    for _ in 0..take_number(bytes, mut at) {
+        let _ = skip_bytes(bytes, mut at)
+        if take_number(bytes, mut at) != 0 { let _ = skip_bytes(bytes, mut at) }
+    }
+    let start = skip_bytes(bytes, mut at)
+    bytes[start..at].to_vec()
 }

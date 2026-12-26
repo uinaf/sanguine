@@ -8,7 +8,7 @@ pub struct Decided {
 }
 
 /// What the log stores about an edit, and everybody whom it names. The first one made it.
-/// `size` is that of the entry.
+/// `size` is that of the entry. An undo has 0, because its run was counted before.
 pub struct Saved { pub kind: schema.v1.EntryKind, pub writers: core.writers.Listing, pub size: u64 }
 
 /// Makes one change in the draft and says what the log stores about it.
@@ -76,6 +76,13 @@ priv fn change_all(mut d: core.document.Draft, base: core.state.State, mut top: 
         if d.is_too_large() { changes.clear() } else { changes.push(schema.v1.StoredChange { kind: move kind }) }
     }
     if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
+    changes
+}
+
+/// The same, with the size that the undo of the run then has: step 11.
+priv fn change_in_run(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, asked: Vec<schema.v1.Change>, mut writers: core.writers.Listing) -> Vec<schema.v1.StoredChange> fails { core.document.Refusal } {
+    let changes = change_all(mut d, base, mut top, author, asked, mut writers)?
+    if !core.runs.follow(base, mut top, changes, writers, d.position, d.size) { fail core.document.Refusal { reason: .RunFull } }
     changes
 }
 
@@ -164,14 +171,17 @@ priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut t
             .RunStarted(schema.v1.RunStarted { client_id: move client_id, number, digest: move digest, oldest_open_edit, name: start.name.clone(), planned_objects: start.planned_objects })
         }
         .EndRun(end) => {
-            if core.runs.stage_of(base, top, end.run) != .Some(core.runs.Stage.Open) { fail core.document.Refusal { reason: .RunEnded } }
+            if !core.runs.is_stage(base, top, end.run, .Open) { fail core.document.Refusal { reason: .RunEnded } }
             .RunEnded(schema.v1.RunEnded { client_id: move client_id, number, digest: move digest, oldest_open_edit, run: end.run, reason: end.reason })
         }
         .UndoRun(undo) => {
-            if core.runs.stage_of(base, top, undo.run) is .None { fail core.document.Refusal { reason: .RunMissing } }
-            if core.runs.is_final(base, top, undo.run) { fail core.document.Refusal { reason: .FieldsOnly } }
-            let objects = core.runs.undo(mut d, base, mut top, undo.run, mut writers)?
-            .Undo(schema.v1.Undo { client_id: move client_id, number, digest: move digest, oldest_open_edit, run: undo.run, objects: move objects })
+            let .Some(known) = core.runs.find(base, top, undo.run) else {
+                fail core.document.Refusal { reason: if core.runs.is_forgotten(base, top, undo.run) { .RunTooOld } else { .RunMissing } }
+            }
+            if known.is_too_old { fail core.document.Refusal { reason: .RunTooOld } }
+            let core.undo.Undone { lines, returned } = core.undo.undo(mut d, base, mut top, undo.run, mut writers)?
+            d.size = 0
+            .Undo(schema.v1.Undo { client_id: move client_id, number, digest: move digest, oldest_open_edit, run: undo.run, objects: move lines, returned: move returned })
         }
         .Unknown => fail core.document.Refusal { reason: .UnknownKind }
     }
@@ -187,7 +197,9 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
         match request.kind {
             .StartRun(_) => { is_start = true }
             .UndoRun(undo) => {
-                if core.runs.stage_of(base, top, undo.run) is .Some(.Undone(position)) { return Decided { outcome: .Undone(position), saved: .None } }
+                if core.runs.find(base, top, undo.run) is .Some(known) {
+                    if known.stage == .Undone { return Decided { outcome: .Undone(known.closed_at), saved: .None } }
+                }
             }
             _ => {}
         }
@@ -201,7 +213,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
     let writers = core.writers.Listing.new()
     let _ = writers.place_of(author)
     let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, edit, floor, request, mut writers)? } else {
-        let changes = try { change_all(mut d, base, mut top, author, edit.changes, mut writers)? } catch {
+        let changes = try { change_in_run(mut d, base, mut top, author, edit.changes, mut writers)? } catch {
             core.document.Refusal { reason } => {
                 d.take_back(base.document, mut top.document, edit.changes)
                 fail core.document.Refusal { reason }
@@ -210,6 +222,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
         .Edit(schema.v1.SavedEdit { client_id: edit.client_id.clone(), number: edit.number, digest: edit.digest.clone(), oldest_open_edit: floor, changes: move changes })
     }
     top.head += 1
+    core.runs.settle(base, mut top, author, kind)
     Decided { outcome: .Saved(top.head), saved: .Some(Saved { kind: move kind, writers: move writers, size: d.size }) }
 }
 

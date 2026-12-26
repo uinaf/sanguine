@@ -171,6 +171,28 @@ pub fn remove(base: core.document.Document, mut top: core.document.Layer, id: st
     detach(base, mut top, id, parent)
 }
 
+/// Takes an object to the top. Its key stays.
+pub fn lift(base: core.document.Document, mut top: core.document.Layer, id: str) {
+    let parent = parent_of(base, top, id)
+    detach(base, mut top, id, parent)
+    set_parent(mut top, id, "")
+}
+
+/// Puts an object from the top into a parent.
+pub fn lower(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
+    set_parent(mut top, id, parent)
+    attach(base, mut top, id, parent)
+}
+
+priv fn set_parent(mut top: core.document.Layer, id: str, parent: str) {
+    let .Some(object) = top.objects.remove(id) else {
+        assert false
+        return
+    }
+    object.place.parent = parent.clone()
+    top.objects.insert(id.clone(), move object)
+}
+
 /// The parent of an object, or nothing at the top and for one that is not there.
 priv fn parent_if_there(base: core.document.Document, top: core.document.Layer, id: str) -> str {
     if top.objects.get_view(id) is .Some(object) { return object.place.parent.clone() }
