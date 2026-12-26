@@ -362,6 +362,7 @@
     "Growth": "type",
     "Host": "type",
     "Kept": "type",
+    "LongestLog": "type",
     "Memory": "type",
     "Packer": "type",
     "Passes": "type",

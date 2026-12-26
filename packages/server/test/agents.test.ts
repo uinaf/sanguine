@@ -5,7 +5,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { defineAgent } from "@sanguine.build/client/agent";
 import { openOn } from "@sanguine.build/client/inside";
 import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
-import type { Sender } from "@sanguine.build/proto/v1";
+import {
+  decodeServerMessage,
+  encodeServerMessage,
+  LaterReason,
+  type Sender,
+} from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
@@ -651,9 +656,34 @@ test("the run of an agent ends when the server has no space for too long, and sa
 });
 
 test("the run of an agent ends when its canvas waits for a snapshot for too long, and says why", async () => {
-  const { openTab: openAgentTab, readLog: read } = await newAgentTabs(undefined, {
-    longestLog: { entries: 2 },
-  });
+  let switched = false;
+
+  const { openTab: openAgentTab, readLog: read } = await newAgentTabs(
+    undefined,
+    {
+      longestLog: { entries: 2 },
+    },
+    (message, send) => {
+      const decoded = decodeServerMessage(message);
+
+      if (decoded.ok && decoded.value.kind.case === "later" && !switched) {
+        const earlier = encodeServerMessage({
+          kind: {
+            case: "later",
+            value: {
+              ...decoded.value.kind.value,
+              reason: LaterReason.storageFull,
+            },
+          },
+        });
+
+        if (earlier.ok) {
+          send(earlier.bytes);
+          switched = true;
+        }
+      }
+    },
+  );
 
   const notes: Array<string> = [];
   const heard: Array<string> = [];
@@ -679,6 +709,7 @@ test("the run of an agent ends when its canvas waits for a snapshot for too long
 
   runs.start(agent, "you");
   await sees(() => notes.length, 2);
+  expect(switched).toBe(true);
   expect(notes[1]).toBe(
     [
       "Writer stopped, because the server must first save a copy of this canvas. 1 edit saved, 1 not:",

@@ -72,9 +72,9 @@ export function newLength(
       tell();
     },
     checked: (position) => {
-      from = Math.max(from, position);
+      from = position;
       log.countFrom(from);
-      bytes = log.bytesAfter(from);
+      bytes = from < log.openedAt ? longest.bytes : log.bytesAfter(from);
       tell();
     },
   };

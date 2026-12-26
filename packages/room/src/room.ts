@@ -646,7 +646,7 @@ function runRoom(start: Start): Room {
       }
 
       keeper?.goOn();
-      await clock.sleep(rate.tellMs, over);
+      await clock.sleep(Math.min(rate.tellMs, keeper?.pauseLeft() || rate.tellMs), over);
     }
 
     if (!over.aborted) {

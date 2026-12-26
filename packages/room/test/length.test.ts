@@ -69,6 +69,7 @@ test("a canvas at its limit takes no edit before the next checked snapshot, and 
 
   ann.edit(move(7));
   await savedAtOnce(here, ann, "A7 saved");
+  expect(ann.heard).toContain("later 7");
   expect(ann.heard.indexOf("later 7")).toBeLessThan(ann.heard.indexOf("A7 saved"));
   expect(new Set(ann.whyLater())).toEqual(new Set([LaterReason.needsSnapshot]));
   expect(await snapshotsIn(here)).toEqual(["checked at 6"]);
@@ -96,14 +97,70 @@ test("a canvas counts bytes, too", async () => {
   await savedAtOnce(here, ann, `A${number} saved`);
 });
 
+test("losing the newest checked snapshot counts the log from the one before it", async () => {
+  let damage = true;
+  const growth = { leastBytes: 1, partBytes: 1 };
+
+  const here = openWith({
+    growth,
+    host: { longestLog: { entries: 2 } },
+    check:
+      (really) =>
+      async (...args) =>
+        damage
+          ? really(...args)
+          : {
+              outcome: { tag: "failed", message: "no worker" },
+              damaged: new Set(),
+            },
+    journal: (real) => ({
+      readPart: async (...args) => {
+        if (damage) {
+          damage = false;
+
+          return { tag: "damaged" };
+        }
+
+        return real.readPart(...args);
+      },
+    }),
+  });
+
+  const ann = await joined(here, "A");
+
+  for (let n = 1; n <= 3; n += 1) {
+    ann.edit(n === 1 ? edit("A1/x", "ann", [create("card")]) : move(n));
+    await savedAtOnce(here, ann, `A${n} saved`);
+
+    if (n < 3) {
+      await eventually(
+        "a checked snapshot",
+        async () => (await snapshotsIn(here))[0] === `checked at ${n}`,
+      );
+    }
+  }
+
+  await eventually("the damaged snapshot is gone", () =>
+    messagesIn(here).some((line) => line.includes("no worker")),
+  );
+  ann.edit(move(4));
+  await hears(ann, "A4 saved");
+  ann.edit(move(5));
+  await settle();
+  expect(ann.heard).toContain("later 5");
+  expect(ann.heard).not.toContain("A5 saved");
+});
+
 test("while no snapshot succeeds, the room tries again each minute, and no edit is stored", async () => {
   let checks = 0;
+  const first = Promise.withResolvers<void>();
   const urgent = new Set<boolean>();
 
   const { here, ann } = await atLimit({
     check: () => async (_place, _name, _stopped, isUrgent) => {
       checks += 1;
       urgent.add(isUrgent);
+      await first.promise;
 
       return { outcome: { tag: "failed", message: "no worker" }, damaged: new Set() };
     },
@@ -113,12 +170,14 @@ test("while no snapshot succeeds, the room tries again each minute, and no edit 
 
   ann.edit(move(7));
   await eventually("the first check", () => checks === 1);
+  await passesMs(here, 4000);
+  first.resolve();
   await settle();
 
   for (let minute = 1; minute <= 12; minute += 1) {
     await passesMs(here, snapshots.pauseMs - rate.tellMs);
     expect(checks, `before minute ${minute} is over`).toBe(minute);
-    await passesMs(here, 2 * rate.tellMs);
+    await passesMs(here, rate.tellMs);
     await eventually(`the check after ${minute} minutes`, () => checks === minute + 1);
     await settle();
   }
@@ -148,6 +207,9 @@ test("a stop goes through at the limit, also of somebody whose edit waits, and s
   await settle();
   ann.edit(asks("A3/x", "ann", endRun(2, "stopped")));
   await hears(ann, "A3 saved");
+  ann.edit(asks("A4/x", "ann", undoRun(2)));
+  await settle();
+  expect(ann.heard).not.toContain("A4 saved");
   other.edit(asks("C1/x", "ann", undoRun(2)));
   await hears(other, "C1 saved");
   expect(answersOf(ann), "her edit waits").toEqual(["A1 saved", "A3 saved"]);

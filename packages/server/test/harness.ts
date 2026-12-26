@@ -282,6 +282,7 @@ export const isSaved = (tab: Page): boolean =>
 export async function newAgentTabs(
   plant: (core: Core) => Core = (core) => core,
   host: Partial<Host> = {},
+  beforeSend?: (message: Uint8Array, send: (bytes: Uint8Array) => void) => void,
 ) {
   const parts = new AsyncDisposableStack();
   const file = join(newFolder(), "canvas.db");
@@ -360,6 +361,7 @@ export async function newAgentTabs(
             ...{ sender, close },
             send: (message) => {
               if (!isSilent) {
+                beforeSend?.(message, send);
                 send(message);
               }
             },

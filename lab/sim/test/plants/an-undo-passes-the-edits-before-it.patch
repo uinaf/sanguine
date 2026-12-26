@@ -14,5 +14,5 @@
 +      continue;
 +    }
  
-     if (late.has(clientId) || !isReady(next)) {
+     if ((late.has(clientId) && !passesOwn(next)) || !isReady(next)) {
        late.add(clientId);

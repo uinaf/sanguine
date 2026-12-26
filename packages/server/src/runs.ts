@@ -175,6 +175,7 @@ function watchSpace(
   { ms, saved, giveUp }: { ms: number; saved: () => number; giveUp: (wait: Wait) => void },
 ): () => void {
   let waiting: AbortController | undefined;
+  let latest: Wait | undefined;
   let before = 0;
 
   const look = () => {
@@ -187,12 +188,16 @@ function watchSpace(
 
     const wait = waitIn(why);
 
+    if (wait !== undefined) {
+      latest = wait;
+    }
+
     if (wait !== undefined && waiting === undefined) {
       before = saved();
       waiting = new AbortController();
       sleep(ms, undefined, { signal: waiting.signal }).then(
         () => {
-          giveUp(wait);
+          giveUp(latest ?? wait);
         },
         () => {},
       );

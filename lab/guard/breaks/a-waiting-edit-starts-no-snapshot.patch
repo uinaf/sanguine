@@ -15,7 +15,7 @@ index 76f6fc68c..9e3cc8158 100644
        }
  
 -      keeper?.goOn();
-       await clock.sleep(rate.tellMs, over);
+       await clock.sleep(Math.min(rate.tellMs, keeper?.pauseLeft() || rate.tellMs), over);
      }
  
      if (!over.aborted) {
