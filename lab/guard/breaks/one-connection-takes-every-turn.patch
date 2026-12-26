@@ -9,8 +9,8 @@ Test: packages/room/test/turns.test.ts > one edit does not wait for 1,000 others
  
            begin();
  
--          if (waiting.length === 0 && used < turnBytes) {
-+          if (waiting.length === 0) {
+-          if (!isWaiting() && used < turnBytes) {
++          if (!isWaiting()) {
              take(message);
              goOn();
  
