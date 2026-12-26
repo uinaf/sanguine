@@ -271,4 +271,24 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     { faults: { goBack: 1 } },
     "nobody goes back to where the canvas cannot open",
   ),
+  breaks(
+    "a snapshot is published before its last part",
+    { mustEnd: true },
+    "a snapshot is published only when all its parts are there",
+  ),
+  breaks(
+    "a check starts from a damaged snapshot",
+    { faults: { damage: 1 } },
+    "a check starts from a whole snapshot",
+  ),
+  breaks(
+    "a check starts from a snapshot that the log has left behind",
+    { faults: { damage: 2, crash: 1 }, edits: 4 },
+    "a check starts from a snapshot that the log still follows",
+  ),
+  breaks(
+    "the verdict about a snapshot counts for a later one",
+    { faults: { goBack: 1, wrong: 1, crash: 1 } },
+    "the verdict counts only for the snapshot with this name",
+  ),
 ];
