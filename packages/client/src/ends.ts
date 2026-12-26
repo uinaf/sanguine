@@ -1,8 +1,8 @@
+import type { NodeId } from "@sanguine.build/core/define";
 import { type Held, RefusalReason } from "@sanguine.build/proto/v1";
 
 import type { Code, HeldNode } from "./canvas.ts";
 import { type Item, runIn } from "./client.ts";
-import { isId } from "./run-list.ts";
 
 /** How work ended without being saved, in words for a person. */
 export type End = (
@@ -17,6 +17,8 @@ export type End = (
   readonly next: string;
   readonly canSendAgain: boolean;
 };
+
+export const isId = (id: string): id is NodeId<never> => id !== "";
 
 export type Refusal = Extract<End, { readonly status: "refused" }>;
 

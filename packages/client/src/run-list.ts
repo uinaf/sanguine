@@ -3,6 +3,7 @@ import { readChange, readNode } from "@sanguine.build/core/define";
 import type { Author } from "@sanguine.build/proto/v1";
 
 import { type Item, type KeptPart, type Picture, type Run as SavedRun, runIn } from "./client.ts";
+import { isId, noConnection, noDevice, type Refusal, savingFirst } from "./ends.ts";
 import type { PagePicture } from "./page.ts";
 
 /** Something of a run that its undo left as it was, because somebody else came later. */
@@ -36,10 +37,24 @@ export type Run<C extends AnyCanvas> = Omit<SavedRun, "state"> & {
   /** False when it has ended, and while a stop or an undo of it waits. */
   readonly canStop: boolean;
   /**
-   * False when it changed nothing or is undone, while a stop or an undo of it waits, and while changes
-   * of a closed tab have to be saved first.
+   * False when it changed nothing or is undone, while a stop or an undo of it waits, and while
+   * `whyNoUndo` says why it has to wait.
    */
   readonly canUndo: boolean;
+  /**
+   * Why an undo of this run has to wait now, and what the person can do. Null when it can be undone,
+   * and when there is nothing to undo or a stop or an undo of it waits already.
+   */
+  readonly whyNoUndo: { readonly message: string; readonly next: string } | null;
+};
+
+const wordsOf = ({ message, next }: Refusal) => ({ message, next });
+
+const whyNot = {
+  yes: null,
+  "saving first": wordsOf(savingFirst),
+  "no connection": wordsOf(noConnection),
+  "no device": wordsOf(noDevice),
 };
 
 const isOnItsWay = (item: Item): boolean =>
@@ -62,8 +77,6 @@ function readWaiting(list: Picture["list"]): ReadonlyMap<number, "stop" | "undo"
 
   return waiting;
 }
-
-export const isId = (id: string): id is NodeId<never> => id !== "";
 
 function readKept<C extends AnyCanvas>(
   canvas: C,
@@ -104,7 +117,7 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
   function read(
     run: SavedRun,
     objects: Picture["objects"],
-  ): Omit<Run<C>, "waiting" | "canStop" | "canUndo"> {
+  ): Omit<Run<C>, "waiting" | "canStop" | "canUndo" | "whyNoUndo"> {
     const { state, ...rest } = run;
 
     if (state.case !== "undone") {
@@ -133,10 +146,11 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
 
       const isFree = waiting === null;
 
-      const canUndo =
-        isFree && run.state.case !== "undone" && run.changedObjects > 0 && mayUndo === "yes";
+      const hasWork = isFree && run.state.case !== "undone" && run.changedObjects > 0;
+      const canUndo = hasWork && mayUndo === "yes";
+      const whyNoUndo = hasWork ? whyNot[mayUndo] : null;
 
-      if (seen?.waiting === waiting && seen.canUndo === canUndo) {
+      if (seen?.waiting === waiting && seen.canUndo === canUndo && seen.whyNoUndo === whyNoUndo) {
         return seen;
       }
 
@@ -145,6 +159,7 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
         waiting,
         canStop: isFree && run.state.case === "open",
         canUndo,
+        whyNoUndo,
       };
 
       known.set(run, next);

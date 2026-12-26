@@ -164,6 +164,17 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
+.why {
+  color: var(--quiet);
+  animation: comes 0.5s step-end;
+}
+
+@keyframes comes {
+  from {
+    visibility: hidden;
+  }
+}
+
 .kept {
   width: 100%;
   margin: 0;
