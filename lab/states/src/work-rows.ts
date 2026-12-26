@@ -153,11 +153,12 @@ export const unsaved: Record<Code | Others, Row> = {
     refused({
       ...{ server: servers.cards, setup: { device: "tiny", ...onceLive("move") } },
       words: "This device could not keep the change. Send it again before you close the page.",
+      rest: ["This browser has no room left for your changes"],
       proof: lab("leave.test.ts", "in Chromium, a really full disk refuses one edit"),
     }),
     ...[
       "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
-      "Saved",
+      "This browser has no room left for your changes",
     ],
   ),
   stop: refused({

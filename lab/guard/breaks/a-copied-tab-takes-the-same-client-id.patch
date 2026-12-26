@@ -17,4 +17,4 @@ Test: lab/test/browser.test.ts > a copied tab never uses a number again
 +      : async () => {};
  
      if (free !== undefined) {
-       return { name: last, free, isNew: false };
+       return { name: last, free };

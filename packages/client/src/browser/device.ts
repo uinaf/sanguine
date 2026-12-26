@@ -341,7 +341,7 @@ const namesIn = async (store: IDBDatabase): Promise<Array<string>> =>
     (key) => !key.startsWith(stepsOf("")),
   );
 
-type Own = { readonly name: string; readonly free: Free; readonly isNew: boolean };
+type Own = { readonly name: string; readonly free: Free };
 
 async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
   const last = sessionStorage.getItem(key);
@@ -352,7 +352,7 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
     const free = await hold(last, { signal: AbortSignal.timeout(reloadMs) });
 
     if (free !== undefined) {
-      return { name: last, free, isNew: false };
+      return { name: last, free };
     }
   }
 
@@ -370,7 +370,7 @@ async function claimNew(key: string): Promise<Own> {
     throw new Error("this page cannot hold its record alone");
   }
 
-  return { name, free, isNew: true };
+  return { name, free };
 }
 
 const hasWork = ({ edits, unseen }: Kept): boolean => edits.length + unseen.length > 0;
@@ -436,10 +436,6 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     }
 
     async function loadOwn(): Promise<Kept | undefined> {
-      if (own.isNew) {
-        return undefined;
-      }
-
       try {
         return await deviceOf(tabs, own.name, written).load();
       } catch (error) {
