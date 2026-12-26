@@ -147,7 +147,7 @@ export function keepSnapshots(parts: Parts): Keeper {
   const told = new Set<string>();
 
   let damaged = parts.damaged;
-  let grown = sizeOf(log.after(log.base));
+  let grown = log.bytesAfter(log.base());
   let needed = damaged.size > 0 ? 0 : leastBytes;
   let isRunning = false;
   let failedAt: number | undefined;
@@ -398,7 +398,7 @@ export function keepSnapshots(parts: Parts): Keeper {
         replace(oldest, checked.slice(0, 2), signal),
       );
     } else {
-      grown = sizeOf(log.after(newest?.position ?? 0));
+      grown = log.bytesAfter(newest?.position ?? 0);
       needed = Math.max(leastBytes, (newest?.parts ?? 0) * partBytes);
 
       if (grown >= needed && wrong.length > 1) {

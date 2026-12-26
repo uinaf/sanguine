@@ -72,8 +72,17 @@ export type Owners = {
   readonly hearsClaim: (server: string, claim: Claim) => void;
   /** The journal took a canvas back from the owner with this fence. */
   readonly givesBack: (fence: number) => void;
-  /** Whether the room opens with it. Later it only asks for entries that a page lacks. */
-  readonly asksToRead: (server: string, canvas: string, history: string, after: number) => boolean;
+  /**
+   * Whether the room opens with it. Later it only asks for entries that a page lacks. `mayLack`: the
+   * room forgets its oldest entries, or it can meet one that stops the core and then loads all again.
+   */
+  readonly asksToRead: (
+    server: string,
+    canvas: string,
+    history: string,
+    after: number,
+    mayLack: boolean,
+  ) => boolean;
   readonly hasListed: (server: string, positions: ReadonlyArray<number>) => void;
   readonly hasRead: (server: string, count: number) => void;
   readonly remembers: (server: string, client: string) => void;
@@ -867,7 +876,7 @@ export function watchOwners(
         newest = { ...newest, fence: fence + 1 };
       }
     },
-    asksToRead: (server, wanted, history, after) => {
+    asksToRead: (server, wanted, history, after, mayLack) => {
       const owner = owners.get(server);
 
       expect(
@@ -876,8 +885,12 @@ export function watchOwners(
       );
 
       if (owner?.isRead === true) {
-        expect(after < owner.base, `${server} reads after ${after} what it has (W1)`);
-        saw("older entries come from the journal");
+        expect(after < owner.base || mayLack, `${server} reads after ${after} what it has (W1)`);
+        saw(
+          after < owner.base
+            ? "older entries come from the journal"
+            : "a room reads what it no longer keeps",
+        );
       } else if (owner !== undefined && (after > 0 || owner.positions.includes(1))) {
         owner.base = after + 1;
         expect(

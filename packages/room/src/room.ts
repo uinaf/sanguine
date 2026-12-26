@@ -345,6 +345,7 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
     ...{ canvas, core, openCore: host.openCore, clock: host.clock },
     claim: { history: claim.history, fence: claim.fence },
     ...{ journal: host.journal, snapshots: host.snapshots },
+    keptLogBytes: memoryOf(host.memory).keptLogBytes,
     report: (error) => {
       host.report({ canvas, error });
     },

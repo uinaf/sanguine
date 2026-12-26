@@ -121,6 +121,8 @@ function coreOf(module: WebAssembly.Module): AwayCore {
   };
 }
 
+const keepsAll = 1_000_000;
+
 export function newServer(number: number, setting: Setting): Server {
   const { stage, disk, judges, judgeOf, module, newId, newMark, digest, lost } = setting;
   const { damaged, unreadable } = setting;
@@ -440,6 +442,7 @@ export function newServer(number: number, setting: Setting): Server {
 
     const me: Process = { name: `server ${number}.${(life += 1)}`, isAlive: true };
     const { journal, clients } = disk.open();
+    const keptLogBytes = [0, 2000, keepsAll][Math.floor(3 * stage.luck("kept log"))] ?? keepsAll;
 
     const toJournal = <T>(
       what: string,
@@ -570,7 +573,14 @@ export function newServer(number: number, setting: Setting): Server {
       read: (from, after) => {
         const { canvas: wanted, history } = from;
 
-        const isOpening = judgeOf(wanted).asksToRead(me.name, wanted, history, after);
+        const isOpening = judgeOf(wanted).asksToRead(
+          me.name,
+          wanted,
+          history,
+          after,
+          keptLogBytes < keepsAll || unreadable.size > 0,
+        );
+
         dieIf("at the read");
 
         return ask("read", "read fails", async () => {
@@ -730,6 +740,7 @@ export function newServer(number: number, setting: Setting): Server {
     process = me;
     rooms = openRooms({
       grantsHolds: true,
+      memory: { keptLogBytes },
       ...{ claims, journal: guarded, clients: known, newId, newMark, digest, snapshots },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
       clock: { ...clock, now: () => clockAt + stage.now() },

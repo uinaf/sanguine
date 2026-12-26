@@ -109,13 +109,20 @@ async function comesBack(here: World, position: number): Promise<Tab> {
 }
 
 test.each([
-  ["from entry 1", false, [], 3],
-  ["from a snapshot", true, [], 5],
-  ["after more than one page of the log", true, [3, 4], 7],
-])(
+  ["from entry 1", false, [], 3, {}],
+  ["from a snapshot", true, [], 5, {}],
+  ["after more than one page of the log", true, [3, 4], 7, {}],
+  [
+    "in a room that keeps only its newest entries",
+    true,
+    [3, 4],
+    7,
+    { memory: { keptLogBytes: 0 } },
+  ],
+] as const)(
   "a stored entry that stops the core leaves the canvas readable up to the entry before it, %s (R4)",
-  async (_, hasSnapshot, more, head) => {
-    const here = await broken(4, hasSnapshot, more);
+  async (_, hasSnapshot, more, head, changed) => {
+    const here = await broken(4, hasSnapshot, more, changed);
     const ann = await comesBack(here, 0);
 
     await hears(ann, `entry ${head} is A3`);

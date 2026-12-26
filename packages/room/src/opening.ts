@@ -32,6 +32,7 @@ type From = {
   readonly journal: Pick<Journal, "read">;
   readonly snapshots: SnapshotHost | undefined;
   readonly clock: Clock;
+  readonly keptLogBytes: number;
   readonly report: (error: Error) => void;
 };
 
@@ -247,24 +248,28 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
   const damaged = new Set<string>();
   const { signal } = new AbortController();
 
+  const readPage = async (after: number) => {
+    const reading = await answered(clock, journal.read({ canvas, log: "", ...claim }, after));
+
+    if (reading.tag === "other_fence") {
+      throw new Elsewhere();
+    }
+
+    if (reading.tag !== "entries") {
+      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
+    }
+
+    return { page: reading.entries.map(({ entry }) => entry), head: reading.head };
+  };
+
   try {
     const { position: base, saved, again, ...start } = await findStart(from, damaged);
     let { core } = start;
-    const log = newLog(base, saved);
+    const log = newLog(base, saved, from.keptLogBytes);
     let newest: Uint8Array | undefined;
 
     for (let after = Math.max(0, base - 1); ;) {
-      const reading = await answered(clock, journal.read({ canvas, log: "", ...claim }, after));
-
-      if (reading.tag === "other_fence") {
-        return undefined;
-      }
-
-      if (reading.tag !== "entries") {
-        throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
-      }
-
-      const page = reading.entries.map(({ entry }) => entry);
+      const { page, head } = await readPage(after);
       const problem = explainFormat(page);
 
       if (problem !== null) {
@@ -287,7 +292,17 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
         const upToHere = async (): Promise<Core> => {
           const other = await again();
 
-          feed(other, canvas, base, log.after(base));
+          for (let at = Math.max(0, base - 1); at < log.head();) {
+            const old = await readPage(at);
+            const from = Math.max(at, base);
+
+            if (old.page.length === 0) {
+              throw new Broken(`the log of "${canvas}" ends after ${at}`);
+            }
+
+            feed(other, canvas, from, old.page.slice(from - at, log.head() - at));
+            at += old.page.length;
+          }
 
           return other;
         };
@@ -307,7 +322,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
             ),
           );
 
-          return { core, log, newest, damaged, unreadUpTo: reading.head };
+          return { core, log, newest, damaged, unreadUpTo: head };
         }
 
         report(
@@ -321,7 +336,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
       newest = page.at(-1) ?? newest;
       after += page.length;
 
-      if (after >= reading.head) {
+      if (after >= head) {
         return { core, log, newest, damaged, unreadUpTo: undefined };
       }
 
