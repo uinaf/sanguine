@@ -1,9 +1,12 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Page, WebSocketRoute } from "playwright";
 import { array, object, optional, parse, string, unknown } from "valibot";
 import { onTestFinished } from "vite-plus/test";
 
+import { readEntries } from "../../../packages/core/test/words.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { listenToThePage } from "./listen.ts";
 import type { Log, Weeks } from "./log.ts";
@@ -146,7 +149,7 @@ export async function lookFor(read: () => Promise<string>, wanted: string): Prom
 
 const withoutTimes = (words: string): string => words.replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, "");
 
-export async function tabOf(page: Page): Promise<Tab> {
+export async function tabOf(page: Page, sent?: (frame: string | Buffer) => void): Promise<Tab> {
   const sockets = new Set<WebSocketRoute>();
   const newest = page.locator(".runs > li").first();
   const deaf = new Set<WebSocketRoute>();
@@ -174,6 +177,7 @@ export async function tabOf(page: Page): Promise<Tab> {
       socket.onMessage((message) => {
         if (!mute.has(socket)) {
           server.send(message);
+          sent?.(message);
         }
       });
       sockets.add(socket);
@@ -553,10 +557,67 @@ export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): P
   onTestFinished(() => browser.close());
 
   const context = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+  const notes: Array<string> = [];
+  const wire: Array<string> = [];
+
+  const log = async () => {
+    await settle();
+
+    return readLog(app.folder);
+  };
+
+  onTestFinished(async ({ task }) => {
+    if (task.result?.state !== "fail") {
+      return;
+    }
+
+    const folder = join(import.meta.dirname, "../../../.sanguine/evidence", `demo-${task.id}`);
+    await rm(folder, { recursive: true, force: true });
+    await mkdir(folder, { recursive: true });
+
+    const captures = await Promise.allSettled([
+      writeFile(join(folder, "console.txt"), `${notes.join("\n")}\n`),
+      writeFile(join(folder, "wire.txt"), `${wire.join("\n")}\n`),
+      ...context.pages().map((page, index) =>
+        page.screenshot({
+          path: join(folder, `tab-${index + 1}.png`),
+          fullPage: true,
+          timeout: 5000,
+        }),
+      ),
+    ]);
+
+    const failures: Array<unknown> = [];
+
+    for (const result of captures) {
+      if (result.status === "rejected") {
+        failures.push(result.reason);
+      }
+    }
+
+    try {
+      await app.kill();
+      await writeFile(join(folder, "stored.json"), JSON.stringify(readEntries(await log())));
+    } catch (error) {
+      failures.push(error);
+    }
+
+    if (failures.length > 0) {
+      throw new Error(`Incomplete evidence in ${folder}: ${failures.join("; ")}`, {
+        cause: new AggregateError(failures),
+      });
+    }
+  });
 
   const open = async () => {
     const page = await context.newPage();
-    const tab = await tabOf(page);
+    const who = `tab ${context.pages().length}`;
+    page.on("console", (line) => notes.push(`${who} ${line.type()}: ${line.text()}`));
+    page.on("pageerror", (error) => notes.push(`${who} ${error.message}`));
+
+    const tab = await tabOf(page, (frame) => {
+      wire.push(`${who} -> ${Buffer.isBuffer(frame) ? frame.toString("hex") : frame}`);
+    });
 
     await page.goto(app.url);
     await page.locator("header").waitFor();
@@ -565,11 +626,7 @@ export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): P
   };
 
   return {
-    log: async () => {
-      await settle();
-
-      return readLog(app.folder);
-    },
+    log,
     ...{ cutOff: sdk.cutOff, plan: sdk.plan },
     isSurelyLate: canLandLate,
     printed: app.output,
