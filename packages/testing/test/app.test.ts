@@ -12,6 +12,23 @@ import { Plan, Task } from "./plan.ts";
 
 const server = new URL("server.ts", import.meta.url);
 
+test("setup is shared across people and a different setup cannot take its place", async () => {
+  await using app = await startApp(server);
+  const ada = await app.openTab(Plan);
+  const ben = await app.openTab(Plan, "Ben");
+  const initial = Task.create({ title: "First" });
+
+  expect(await ada.initialize(initial)).toMatchObject({ status: "saved" });
+  await expect.poll(() => ben.list(Task).length).toBe(1);
+  expect(await ben.initialize(initial)).toMatchObject({ status: "saved" });
+  expect(await ben.initialize(Task.create({ title: "Different" }))).toMatchObject({
+    status: "refused",
+  });
+  expect(ben.unsaved()).toHaveLength(1);
+  expect(await ada.edit(initial)).toMatchObject({ status: "saved" });
+  await expect.poll(() => ben.list(Task).map(({ title }) => title)).toEqual(["First", "First"]);
+});
+
 const isUp = async (url: string): Promise<boolean> =>
   fetch(url).then(
     () => true,

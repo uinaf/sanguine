@@ -1,0 +1,11 @@
+Break: Two people give the initial edit different ids
+Promise: no-edit-twice
+Rule: E2
+Test: packages/testing/test/app.test.ts > setup is shared across people and a different setup cannot take its place
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1935,2 +1935,2 @@
+   async function initialName(madeIn: string): Promise<EditName> {
+-    const name = await digest(new TextEncoder().encode(`initialize:${madeIn}`));
++    const name = await digest(new TextEncoder().encode(`initialize:${madeIn}:${clientId}`));

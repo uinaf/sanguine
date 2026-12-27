@@ -11,7 +11,16 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import { type Client, type Item, personOf, type Picture, runIn, type Work } from "./client.ts";
+import {
+  type Client,
+  initialId,
+  isInitial,
+  type Item,
+  personOf,
+  type Picture,
+  runIn,
+  type Work,
+} from "./client.ts";
 import {
   type End,
   invalid,
@@ -387,6 +396,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   async function save<Changes extends OneOrMore<Change>>(
     changes: Changes,
     agent?: Run,
+    initial = false,
   ): Promise<EditResult<ResultsOf<Changes>>> {
     if (isClosed) {
       throw new Error("the canvas is closed");
@@ -395,13 +405,35 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const given: ReadonlyArray<Change> = "kind" in changes ? [changes] : changes;
     const list = given.map((change) => ({ ...change }));
     const meant = meantBy(list);
-    const written = writeChanges(canvas, list, newId);
+    let index = 0;
+    const written = writeChanges(canvas, list, initial ? () => initialId(index++) : newId);
 
     const refuse = (end: Refusal) =>
       putAside(end, { kind: "changes", changes: list.map(readAsked) }, meant, []);
 
     if (written.tag === "invalid") {
       return refuse(invalid(written.message));
+    }
+
+    if (initial && list.some((change) => change.kind !== "create")) {
+      return refuse(invalid("Only creates can initialize a canvas."));
+    }
+
+    if (
+      initial &&
+      client
+        .picture()
+        .list.some(
+          (item) => (item.state !== "saved" || item.position === undefined) && isInitial(item.work),
+        )
+    ) {
+      return turnAway({
+        status: "refused",
+        code: "unavailable",
+        canSendAgain: false,
+        message: "This page already has an initial edit.",
+        next: "Wait for it to finish or check the unsaved changes.",
+      });
     }
 
     const wrongType = findWrongType(meant);
@@ -411,6 +443,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     }
 
     if (client.picture().you === undefined) {
+      if (initial) {
+        return turnAway(notLoaded);
+      }
+
       return putAside(notLoaded, readWork(written.changes), meant, written.changes);
     }
 
@@ -614,6 +650,8 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   return {
     edit: <Changes extends OneOrMore<Change>>(changes: Changes) => watched(save(changes)),
+    initialize: <Changes extends OneOrMore<Change>>(changes: Changes) =>
+      watched(save(changes, undefined, true)),
     editIn:
       (agent: Run) =>
       <Changes extends OneOrMore<Change>>(changes: Changes) =>

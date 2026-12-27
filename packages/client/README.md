@@ -78,6 +78,7 @@ draw();
 ```
 
 - **Without options, it opens the canvas of `startLocalServer`** on the server that the page came from. Otherwise give `url`, `id`, `coreUrl` and `report`.
+- **To give everyone the same first nodes,** wait for `loaded`, then call `plan.initialize(creates)` on an empty canvas. Give every page the same creates in the same order. Two pages can do this offline and the server saves one set. A different set gets a refusal. Use `edit` for later changes, even if you removed every node.
 - **`runs()` has every run of an agent, newest first.** `stop(number)` ends one for good, and `undo(number)` puts back what nobody changed later. `state.kept` says what stayed. An undo is final, so tell people before they click.
 - **Keep one button per run.** `subscribe` calls you after each edit, sometimes many times a second. Replacing a button can lose focus or a click. `aria-disabled` keeps it focusable. Check it in the click handler too.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`, so show both. When the same was already done, by anybody, the answer is `saved`.

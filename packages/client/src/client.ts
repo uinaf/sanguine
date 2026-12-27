@@ -364,6 +364,20 @@ type Content = Pick<Edit, "changes" | "run" | "request" | "countsIn">;
 
 type EditName = Pick<Edit, "madeIn" | "madeAt" | "random">;
 
+export const initialId = (index: number) => `initial-${index}`;
+
+/** The device stores the changes themselves, including these reserved ids (E2). */
+export function isInitial(work: Work): boolean {
+  return (
+    work.kind === "changes" &&
+    work.run === undefined &&
+    work.changes.length > 0 &&
+    work.changes.every(
+      ({ kind }, index) => kind.case === "create" && kind.value.objectId === initialId(index),
+    )
+  );
+}
+
 function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
   switch (work.kind) {
     case "changes":
@@ -1341,7 +1355,13 @@ export async function openClient(
     const work = workOf(mine.edit);
     const run = isRequest(work) ? copy.newest().runs.get(work.target) : undefined;
 
-    if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
+    if (
+      outcome.case === "saved" &&
+      outcome.value.position <= copy.newest().position &&
+      isInitial(work)
+    ) {
+      end(mine, { state: "saved", position: outcome.value.position });
+    } else if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason === RefusalReason.numberReused) {
       takeNewId(now);
@@ -1897,7 +1917,12 @@ export async function openClient(
     const content =
       again !== undefined && same !== undefined && isSame(same.digest, again.digest)
         ? same
-        : await signed(asked, { madeIn: historyId, madeAt: madeAt(), random: newName() });
+        : await signed(
+            asked,
+            isInitial(work)
+              ? await initialName(clickedIn)
+              : { madeIn: historyId, madeAt: madeAt(), random: newName() },
+          );
 
     const edit = { clientId, number: nextNumber, ...content };
 
@@ -1905,6 +1930,12 @@ export async function openClient(
     await sendNow();
 
     return keyOf(edit);
+  }
+
+  async function initialName(madeIn: string): Promise<EditName> {
+    const name = await digest(new TextEncoder().encode(`initialize:${madeIn}`));
+
+    return { madeIn, madeAt: 0, random: name.slice(0, 16) };
   }
 
   async function signed(asked: Content, { madeIn, madeAt: at, random: bytes }: EditName) {

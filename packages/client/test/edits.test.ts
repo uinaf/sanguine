@@ -107,6 +107,21 @@ test("the same value saved twice makes two nodes", async () => {
   expect(new Set(plan.canvas.list(Note).map(({ id }) => id)).size).toBe(2);
 });
 
+test("only creates can initialize a canvas and a second click cannot share a pending answer", async () => {
+  const plan = await livePlan(task("one"));
+  expect(await plan.canvas.initialize(Task.update(first(plan), { week: 4 }))).toMatchObject({
+    status: "refused",
+    code: "invalid",
+  });
+  const pending = plan.canvas.initialize(Note.create({ text: "one" }));
+  const other = plan.canvas.initialize(Note.create({ text: "two" }));
+  await arrives(plan.server, 1);
+  saves(plan.server, 1);
+  expect(await pending).toMatchObject({ status: "saved" });
+  expect(await other).toMatchObject({ status: "refused", code: "unavailable", id: null });
+  expect(sentTo(plan.server)).toHaveLength(1);
+});
+
 test("a refused change says why, and stays until the person drops it", async () => {
   const plan = await livePlan(task("one"));
   const answered = plan.canvas.edit(Task.update(first(plan), { week: 4 }));

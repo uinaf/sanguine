@@ -14,7 +14,7 @@ The first start takes longer, because it installs and builds everything. It uses
 
 Press Tab to focus a card. Each arrow key moves it 10 pixels. Tab again to edit the title, then again to choose a week. Enter saves the title. Escape discards your typing.
 
-1. Open <http://localhost:4000> in two tabs. Press **Add 40 cards** in one tab only. If both tabs add cards before they see each other’s edits, you get [two sets in the same places](https://github.com/uinaf/sanguine/issues/617).
+1. Open <http://localhost:4000> in two tabs. Press **Add 40 cards**. Both tabs share the same first 40 cards, even if both add them while offline.
 2. Press **Move every task one week later**. Wait until it has finished. That takes about three seconds. Then choose another week for five cards in the second tab.
 3. Press **Undo** beside the work of the agent. Its changes go back, your five weeks stay, and the page lists them. An undo puts changed fields back, and not yet cards that an agent created or deleted ([#46](https://github.com/uinaf/sanguine/issues/46)).
 4. Ask the agent again, and stop the server with Ctrl+C while it works. Ctrl+C is a planned stop: the agent is told to stop, and its run ends as stopped. Start it with `pnpm demo`: every saved card is there, and the agent does not go on by itself. If the server is killed with `kill -9` while the agent works instead, its run stays open, and Stop or Undo on the page still ends it.
