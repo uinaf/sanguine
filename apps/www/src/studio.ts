@@ -59,6 +59,15 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   }
 
   function buttons() {
+    if (room.stopped.aborted) {
+      action.hidden = true;
+      pause.disabled = true;
+      button("download").disabled = false;
+      save.textContent = "Room stopped";
+
+      return;
+    }
+
     const busy = phase === "drawing" || phase === "restarting" || phase === "undoing";
     action.disabled = pending > 0 || connection !== "live" || busy;
     pause.disabled = busy || connection === "resuming";
@@ -94,6 +103,10 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
       const write = id === null ? room.add(ink) : room.change(id, ink);
       void write
         .catch((error: unknown) => {
+          if (room.stopped.aborted) {
+            return;
+          }
+
           problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
           problem.hidden = false;
         })
@@ -189,6 +202,10 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
         connection = "live";
         pause.textContent = "Pause connection";
       } catch {
+        if (room.stopped.aborted) {
+          return;
+        }
+
         room.pause();
         connection = "paused";
         hint.textContent = "Couldn’t reconnect. Retry from How it works.";
@@ -259,10 +276,24 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     }
   };
 
+  function stopped() {
+    view.dispose();
+    paper.setAttribute("inert", "");
+    label("tools").inert = true;
+    label("colors").inert = true;
+    label("zoom").inert = true;
+    problem.textContent = "Editing stopped. Unsaved edits may be missing.";
+    problem.hidden = false;
+    hint.textContent = "Download saved strokes from How it works before reloading.";
+    buttons();
+  }
+
+  room.stopped.addEventListener("abort", stopped, { once: true });
   const unsubscribe = room.subscribe(render);
   render();
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) {
+      room.stopped.removeEventListener("abort", stopped);
       unsubscribe();
       view.dispose();
       void room.close();

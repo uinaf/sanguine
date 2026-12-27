@@ -5,6 +5,14 @@ on:
   pull_request:
     paths:
       - "apps/www/**"
+      - "assets/icon.png"
+      - "packages/**"
+      - "proto/**"
+      - "blood/**"
+      - "docs/**"
+      - "examples/starter/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/website.yml"
 
 permissions: {}

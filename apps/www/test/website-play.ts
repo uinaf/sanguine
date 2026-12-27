@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { writeFile } from "node:fs/promises";
 import type { Locator, Page } from "playwright";
+import { checkStroke, watchAgent } from "./website-agent.ts";
 import { check, picture, verifyDownload, type Picture } from "./website-drawing.ts";
 
 async function activate(page: Page, control: Locator, keyboard: boolean) {
@@ -71,52 +72,90 @@ export async function play(
     example.slice(40).map((mark) => mark.ink),
   );
   assert.ok(heart.every((mark) => mark.writer === "Setup"));
+  assert.equal(await page.locator("#fit").innerText(), keyboard ? "170%" : "100%");
+  assert.ok(await page.locator("#plan").isHidden());
 
-  if (keyboard) {
-    await press("Zoom out");
-    await press("Zoom out");
-  } else {
-    await press("Pen");
-    await drag(page, 512, 166, 128, 64);
-    await groups.nth(20).waitFor();
-    await press("Select");
-  }
-
-  const base = await picture(page);
-  assert.equal(base.length, keyboard ? 20 : 21);
-  check("before agent", base.slice(0, 20), heart);
+  const monitor = await watchAgent(page);
 
   if (!keyboard) {
-    const free = base[20];
-    assert.ok(free && free.writer === "You");
-    assert.equal(free.ink.color, "white");
-
-    const endpoints = await groups.nth(20).evaluate((node) => {
-      const path = node.querySelector<SVGPathElement>("path[data-ink]");
-      const matrix = path?.getScreenCTM();
-
-      if (!path || !matrix) {
-        throw new Error("Missing freehand stroke");
-      }
-
-      return [0, path.getTotalLength()].map((length) => {
-        const point = path.getPointAtLength(length).matrixTransform(matrix);
-
-        return [Math.round(point.x), Math.round(point.y)];
-      });
-    });
-
-    assert.deepEqual(endpoints, [
-      [512, 166],
-      [640, 230],
-    ]);
+    await press("Draw with agent");
+    await page.locator('#paper g[data-writer="Planner"]').nth(7).waitFor();
+    await page.locator("#cursor").waitFor();
   }
 
-  await press("Draw with agent");
+  await press("Pen");
+
+  if (keyboard) {
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press("Shift+ArrowUp");
+    }
+
+    for (const key of [
+      "Enter",
+      "Shift+ArrowRight",
+      "Shift+ArrowRight",
+      "Shift+ArrowDown",
+      "Enter",
+    ]) {
+      await page.keyboard.press(key);
+    }
+  } else {
+    await drag(page, 512, 166, 128, 64);
+  }
+
+  await checkStroke(page, keyboard);
+  const drawing = await picture(page);
+  const free = drawing.filter((mark) => mark.writer === "You");
+  assert.equal(free.length, 1);
+  assert.equal(free[0]?.ink.color, "white");
+  check(
+    "drawing",
+    drawing.filter((mark) => mark.writer === "Setup"),
+    heart,
+  );
+
+  if (!keyboard) {
+    const ghost = page.locator("#plan path").first();
+    assert.ok(await ghost.isVisible());
+    assert.notEqual(await ghost.evaluate((path) => getComputedStyle(path).strokeDasharray), "none");
+    await page.screenshot({ path: `${prefix}-drawing.png` });
+    assert.ok(await page.locator("#cursor").isVisible());
+    assert.ok((await page.locator('#paper g[data-writer="Planner"]').count()) < 40);
+  }
+
+  await press("Select");
+
+  if (keyboard) {
+    await press("Draw with agent");
+  }
+
   await button("Restart room").waitFor();
+  assert.equal(await page.locator("#fit").innerText(), "100%");
+  assert.ok(await page.locator("#plan").isHidden());
+  const cursor = await monitor.evaluate((finish) => finish());
+  await monitor.dispose();
+  assert.equal(cursor.reduced, keyboard);
+  assert.deepEqual(cursor.errors, []);
+  assert.ok(keyboard ? cursor.count === 0 : cursor.count > 1, JSON.stringify(cursor));
+  assert.ok(await page.locator("#cursor").isHidden());
+
   const planned = await picture(page);
   const wings = planned.slice(0, 40);
-  check("planner", planned.slice(40), base);
+
+  const clipped = await groups.evaluateAll((nodes) =>
+    nodes
+      .filter((node) => {
+        const rect = node.getBoundingClientRect();
+
+        return (
+          rect.left < 0 || rect.right > innerWidth || rect.top < 0 || rect.bottom > innerHeight
+        );
+      })
+      .map((node) => node.getAttribute("data-mark")),
+  );
+
+  assert.deepEqual(clipped, []);
+  check("planner", planned.slice(40), [...heart, ...free]);
   assert.deepEqual(
     wings.map((mark) => mark.ink),
     example.slice(0, 40).map((mark) => mark.ink),
@@ -151,7 +190,18 @@ export async function play(
   }
 
   if (!keyboard) {
-    check("paused", await picture(page), planned);
+    check("paused", await picture(page), saved);
+    const last = saved[4];
+    assert.ok(last);
+    await activate(page, groups.nth(4), true);
+
+    for (const count of [6, 7]) {
+      await page.keyboard.press("ArrowRight");
+      last.ink.x++;
+      await status.filter({ hasText: `Paused · ${count} waiting` }).waitFor();
+      check(`paused edit ${count}`, await picture(page), saved);
+    }
+
     await page.screenshot({ path: `${prefix}-paused.png` });
     await press("How it works");
     assert.ok(await page.locator("#download").isDisabled());

@@ -1,7 +1,5 @@
+import { openClients, openJournal, type Database } from "@sanguine.build/journal/inside";
 import type { Database as SQLite } from "sql.js";
-
-import type { Database } from "../../../../packages/journal/src/sqlite-database.ts";
-import { openClients, openJournal } from "../../../../packages/journal/src/sqlite-statements.ts";
 
 export function stores(db: SQLite) {
   const inTransaction: Database["inTransaction"] = (work) => {

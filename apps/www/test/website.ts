@@ -4,7 +4,11 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { preview } from "astro";
-import { chromium, firefox, webkit, type Page } from "playwright";
+import { loseWorker, observeWorker } from "./worker-failure.ts";
+import type { Page } from "playwright";
+import type { BrowserName } from "../../../tools/browser.ts";
+import { CouldNotRun, exit } from "../../../tools/exit.ts";
+import { launchBrowser } from "../../../tools/launch.ts";
 import { picture, type Picture } from "./website-drawing.ts";
 import { play } from "./website-play.ts";
 
@@ -42,6 +46,21 @@ const evidence = await mkdtemp(`${folder}run-`);
 
 process.stdout.write(`Website evidence: ${evidence}\n`);
 
+async function launch(name: BrowserName) {
+  const previous = process.env["SANGUINE_BROWSER"];
+  process.env["SANGUINE_BROWSER"] = name;
+
+  try {
+    return await launchBrowser();
+  } finally {
+    if (previous === undefined) {
+      delete process.env["SANGUINE_BROWSER"];
+    } else {
+      process.env["SANGUINE_BROWSER"] = previous;
+    }
+  }
+}
+
 async function fallback(page: Page) {
   const main = page.getByRole("main");
   const text = (await main.innerText()).replaceAll(/\s+/gu, " ");
@@ -74,8 +93,8 @@ try {
       ? "production"
       : "preview";
 
-  for (const engine of [chromium, firefox, webkit]) {
-    const browser = await engine.launch();
+  for (const engine of ["chromium", "firefox", "webkit"] as const) {
+    const browser = await launch(engine);
 
     try {
       let example: Picture = [];
@@ -87,10 +106,12 @@ try {
 
       for (const scenario of cases) {
         const width = scenario === "mouse" ? 1280 : 390;
-        const prefix = `${evidence}/${engine.name()}-${scenario}`;
+        const prefix = `${evidence}/${engine}-${scenario}`;
+        const reducedMotion = scenario === "keyboard" ? "reduce" : "no-preference";
 
         const page = await browser.newPage({
           javaScriptEnabled: scenario !== "static",
+          reducedMotion,
           viewport: { width, height: 844 },
         });
 
@@ -103,7 +124,8 @@ try {
           url: target.href,
           expected,
           red,
-          engine: engine.name(),
+          engine,
+          reducedMotion,
           version: browser.version(),
           scenario,
           width,
@@ -118,6 +140,7 @@ try {
           let blocked = false;
 
           if (scenario === "failure") {
+            await observeWorker(page);
             await page.route(
               /\/core[-.][^/]*\.wasm$/u,
               async (route) => {
@@ -165,6 +188,7 @@ try {
             await ready.waitFor();
             await page.locator("#loading").waitFor({ state: "hidden" });
             assert.equal((await picture(page)).length, 20);
+            await loseWorker(page, prefix);
           } else if (scenario === "static") {
             example = await fallback(page);
           } else {
@@ -206,6 +230,13 @@ try {
       await browser.close();
     }
   }
+} catch (error) {
+  if (!Error.isError(error) || error.name !== CouldNotRun.name) {
+    throw error;
+  }
+
+  process.stderr.write(`${error.message}\n`);
+  process.exitCode = exit.couldNotRun;
 } finally {
   await server?.stop();
 }

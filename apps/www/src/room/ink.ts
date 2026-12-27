@@ -111,6 +111,7 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
   }
 
   return {
+    stopped: room.stopped,
     marks: (): ReadonlyArray<Mark> => current,
     async receipt() {
       const { objects, undos } = await room.receipt();
