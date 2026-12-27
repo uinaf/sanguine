@@ -160,7 +160,6 @@ export const unsaved: Record<Code | Others, Row> = {
   other: again(
     refused({
       server: refuses(RefusalReason.unknownKind),
-      heading: "Check this change",
       words: "The server did not take this change. Load the page again. Then send it again.",
       proof: onlyClient,
     }),

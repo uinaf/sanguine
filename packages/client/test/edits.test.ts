@@ -379,6 +379,19 @@ test("an app that empties its list while it waits still hears that the change wa
   expect(await answered).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 4 }] });
 });
 
+test("an existing id does not mean this edit was saved", async () => {
+  const plan = await livePlan(task("one"));
+  const answered = plan.canvas.edit(Note.create({ text: "new" }));
+
+  await arrives(plan.server, 1);
+  plan.server.tell(refused(1, "objectExists"));
+  expect(await answered).toMatchObject({
+    status: "refused",
+    message: "A node with this id already exists.",
+    next: "Drop this change.",
+  });
+});
+
 test("the server decides about a node that the page does not have", async () => {
   const plan = await livePlan(task("one"));
   const answered = plan.canvas.edit(asTask("two"));
