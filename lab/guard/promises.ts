@@ -159,6 +159,12 @@ export const promises: Array<Promised> = [
     promise: "After Stop, nothing more from the run is saved",
   },
   {
+    id: "the-demo-reports-agent-failure",
+    group: "agents",
+    promise: "When the planner fails, the demo says so and lets you undo the work it saved",
+    alsoIn: ["examples/main-demo/planner.ts"],
+  },
+  {
     id: "a-stop-reaches-the-agent",
     group: "agents",
     promise: "After Stop or undo, the agent stops its work",

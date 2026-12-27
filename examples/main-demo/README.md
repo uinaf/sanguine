@@ -12,6 +12,8 @@ pnpm demo
 
 The first start takes longer, because it installs and builds everything. It uses only the public packages, on SQLite.
 
+Press Tab to focus a card. Each arrow key moves it 10 pixels. Tab again to edit the title, then again to choose a week. Enter saves the title. Escape discards your typing.
+
 1. Open <http://localhost:4000> in two tabs, and press **Add 40 cards**.
 2. Press **Move every task one week later**. Wait until it has finished. That takes about three seconds. Then choose another week for five cards in the second tab.
 3. Press **Undo** beside the work of the agent. Its changes go back, your five weeks stay, and the page lists them. An undo puts changed fields back, and not yet cards that an agent created or deleted ([#46](https://github.com/uinaf/sanguine/issues/46)).
