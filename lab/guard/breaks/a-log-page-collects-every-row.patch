@@ -1,0 +1,11 @@
+Break: A page of the log takes every row from SQLite before it cuts the list
+Promise: loading-leaves-little
+Rule: #618
+Test: packages/journal/test/object.test.ts > a page of 10,000 entries of one length stops before it holds them all
+
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
+@@ -449,2 +449,2 @@
+-      for (const row of list.iterate(canvas, log, after)) {
++      for (const row of Array.from(list.iterate(canvas, log, after))) {
+         const { position, entry } = parse(Row, row);

@@ -123,7 +123,7 @@ export const usualMemory: Memory = {
 
 /**
  * What an entry in memory counts beside its own bytes. In Node, 1,000,000 entries of 122 bytes took 329
- * bytes for each, their own bytes among them.
+ * bytes for each, their own bytes among them. The journal charges a page the same for each row (#618).
  */
 export const eachEntryBytes = 210;
 

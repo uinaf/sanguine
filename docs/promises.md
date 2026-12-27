@@ -379,6 +379,11 @@ What one person sends, or does not receive, has a limit. So the others can go on
 
 - Checked by: [a core that loaded 10,000 objects and 10,000 entries stays in its budget](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A room loads its log in pieces of 4 MiB](../lab/guard/breaks/a-log-loads-in-large-pieces.patch)
+- Checked by: [a page of 10,000 entries of one length stops before it holds them all](../packages/journal/test/object.test.ts)
+  - Caught this mistake: [A page of the log takes every row from SQLite before it cuts the list](../lab/guard/breaks/a-log-page-collects-every-row.patch)
+  - Caught this mistake: [A page of the log counts only the bytes of its entries](../lab/guard/breaks/a-log-page-counts-only-its-payload.patch)
+- Checked by: [a page of the log is bounded by its rows as well as their bytes](../packages/journal/test/postgres.test.ts)
+  - Caught this mistake: [A page of the log in Postgres counts only the bytes of its entries](../lab/guard/breaks/a-log-page-in-postgres-counts-only-its-payload.patch)
 
 #### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. The cache counts the cost of each older entry and drops late reads when the last reader leaves. A finished sleep or deferred run leaves no listener, and an answered device request leaves no timer. A stopped checker sends no late reads to its thread
 
