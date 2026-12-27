@@ -52,9 +52,10 @@ const feathers = [
   "M 146 -58 L 177 -64 M 117 -34 L 136 -44 M 99 37 L 114 56",
 ];
 
-export const wings = feathers.flatMap((d, index) => {
-  const width = index < 11 ? 3.1 : 2.1;
-  const left = d.replaceAll(/ (\d+) (-?\d+)/gu, " -$1 $2");
+const right = feathers.map((d, index) => line(d, "white", index < 11 ? 3.1 : 2.1));
 
-  return [line(left, "white", width), line(d, "white", width)];
-});
+const left = right.map(({ d, width }) =>
+  line(d.replaceAll(/ (\d+) (-?\d+)/gu, " -$1 $2"), "white", width),
+);
+
+export const wings = [...left, ...right];

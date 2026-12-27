@@ -34,6 +34,9 @@ try {
     const text = await page.locator("main").innerText();
     assert.match(text, /40 strokes/u);
     assert.match(text, /feather you moved stays/u);
+    assert.match(text, /restarting the room reopens the drawing saved in this tab/u);
+    assert.match(text, /Reloading the page clears it/u);
+    assert.ok(await page.locator('#fallback a[href="/docs/limits/"]').isVisible());
     assert.equal(await page.locator("#fallback path[stroke='#f8f8f8']").count(), 40);
     assert.equal(await page.locator("#fallback path[stroke='#dc1f3a']").count(), 20);
     assert.equal(await page.locator("#studio").isVisible(), false);

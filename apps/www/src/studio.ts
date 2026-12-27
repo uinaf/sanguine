@@ -31,6 +31,7 @@ function pointAtStroke(id: string) {
   }
 
   const point = path.getPointAtLength(path.getTotalLength()).matrixTransform(matrix);
+  cursor.classList.toggle("left", point.x > innerWidth - 84);
   cursor.style.left = `${point.x}px`;
   cursor.style.top = `${point.y}px`;
   cursor.hidden = false;
@@ -41,11 +42,11 @@ type Phase = "ready" | "drawing" | "drawn" | "restarting" | "restarted" | "undoi
 function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   let phase: Phase = "ready";
   let selected: string | null = null;
-  let progress = 0;
   let pending = 0;
   let connection: "live" | "paused" | "resuming" = "live";
   const pause = button("pause");
   const save = label("save");
+  const problem = label("problem");
   const seen = new Set<string>();
   const dialog = element<HTMLDialogElement>("dialog");
 
@@ -68,12 +69,16 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
       save.textContent = `Paused · ${state.waiting} waiting`;
     } else if (connection === "resuming") {
       save.textContent = "Reconnecting…";
+    } else if (state.why !== null) {
+      save.textContent = "Waiting for the room";
     } else if (state.state === "on_this_device") {
       save.textContent = "Waiting in this tab";
     } else if (pending || state.state === "saving") {
       save.textContent = "Saving…";
-    } else {
+    } else if (problem.hidden) {
       save.textContent = "Saved in this tab";
+    } else {
+      save.textContent = "";
     }
   }
 
@@ -89,7 +94,8 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
       const write = id === null ? room.add(ink) : room.change(id, ink);
       void write
         .catch((error: unknown) => {
-          hint.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
+          problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
+          problem.hidden = false;
         })
         .finally(() => {
           pending--;
@@ -98,6 +104,24 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     },
   });
 
+  if (innerWidth < 700 && innerHeight > 600) {
+    view.zoom(1.7);
+  }
+
+  const plan = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  plan.id = "plan";
+  plan.setAttribute("aria-hidden", "true");
+
+  const planned = wings.map(({ d }) => {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    plan.append(path);
+
+    return path;
+  });
+
+  paper.prepend(plan);
+
   function render() {
     buttons();
     const marks = room.marks();
@@ -105,12 +129,12 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     selection(selected);
 
     if (phase === "drawing") {
-      for (const mark of marks) {
+      for (const [index, mark] of marks.entries()) {
         if (mark.writer === "Planner" && !seen.has(mark.id)) {
           seen.add(mark.id);
-          progress++;
+          planned[index]?.remove();
           pointAtStroke(mark.id);
-          action.textContent = `Drawing ${progress} / ${wings.length}`;
+          action.textContent = `Drawing ${seen.size} / ${wings.length}`;
         }
       }
     }
@@ -192,6 +216,8 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     try {
       if (phase === "ready") {
         phase = "drawing";
+        view.fit();
+        plan.classList.add("drawing");
         buttons();
         hint.textContent = "Drag a feather or pick the pen.";
         await room.play(
@@ -214,14 +240,20 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
         buttons();
         await room.undo();
         phase = "finished";
-        hint.textContent = "Agent undone. Keep drawing.";
+        const kept = room.marks().filter((mark) => mark.writer === "You" && mark.ink).length;
+        hint.textContent = kept
+          ? `Agent undone. You kept ${kept} ${kept === 1 ? "stroke" : "strokes"}.`
+          : "Agent undone. Keep drawing.";
         action.hidden = true;
       }
     } catch (error) {
-      hint.textContent = error instanceof Error ? error.message : "The room stopped responding.";
+      problem.textContent = error instanceof Error ? error.message : "The room stopped responding.";
+      problem.hidden = false;
+      hint.textContent = "Download the saved drawing before reloading.";
       action.hidden = true;
       phase = "finished";
     } finally {
+      plan.remove();
       cursor.hidden = true;
       buttons();
     }

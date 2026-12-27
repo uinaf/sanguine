@@ -39,7 +39,7 @@ function translate(node: SVGGElement, { x, y }: Point) {
 }
 
 function createMark(id: string, ink: Ink) {
-  const group = element("g", { "data-mark": id, tabindex: "0", role: "button" });
+  const group = element("g", { "data-mark": id, role: "button" });
   const path = element("path", { "data-ink": "" });
 
   const hit = element("path", {
@@ -51,7 +51,7 @@ function createMark(id: string, ink: Ink) {
 
   group.append(path, hit);
 
-  return { id, group, path, hit, ink, value: "", writer: "" };
+  return { id, group, path, hit, ink, value: "", writer: "", number: 0 };
 }
 
 type Visible = ReturnType<typeof createMark>;
@@ -88,6 +88,19 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
   });
 
   const preview = element("path", { "pointer-events": "none" });
+  const crosshair = element("g", { "pointer-events": "none", "aria-hidden": "true" });
+
+  for (const [stroke, width] of [
+    ["black", "4"],
+    [colors.white, "2"],
+  ] as const) {
+    crosshair.append(
+      element("path", { d: "M-9 0H-2M2 0H9M0 -9V-2M0 2V9", stroke, "stroke-width": width }),
+    );
+  }
+
+  const exit = element("g", { tabindex: "-1", role: "group", "aria-label": "End of drawing" });
+  let cursor: Point | undefined;
 
   const frame = element("rect", {
     "pointer-events": "none",
@@ -96,10 +109,16 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
     "vector-effect": "non-scaling-stroke",
   });
 
-  svg.replaceChildren(layer);
+  svg.replaceChildren(layer, exit);
   svg.style.touchAction = "none";
   svg.style.userSelect = "none";
   svg.tabIndex = -1;
+  svg.style.cursor = "default";
+
+  function markTool(mark: Visible) {
+    mark.group.tabIndex = tool === "select" ? 0 : -1;
+    mark.group.style.cursor = tool === "select" ? "move" : "inherit";
+  }
 
   function outline() {
     const mark = selected === null ? undefined : visible.get(selected);
@@ -142,6 +161,7 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
     const removed = new Set(visible.keys());
     const focus = document.activeElement && groups.get(document.activeElement)?.group;
     let previous: Element | null = null;
+    let number = 0;
 
     for (const { id, writer, ink: value } of marks) {
       const existing = visible.get(id);
@@ -153,19 +173,22 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
 
       removed.delete(id);
       const mark = existing ?? createMark(id, ink);
+      number++;
 
       if (!existing) {
         visible.set(id, mark);
         groups.set(mark.group, mark);
         mark.group.setAttribute("aria-pressed", "false");
+        markTool(mark);
       }
 
-      if (mark.value !== value || mark.writer !== writer) {
+      if (mark.value !== value || mark.writer !== writer || mark.number !== number) {
+        mark.number = number;
         mark.ink = ink;
         mark.value = value;
         mark.writer = writer;
         mark.group.setAttribute("data-writer", writer);
-        mark.group.setAttribute("aria-label", `${ink.color} stroke by ${writer}`);
+        mark.group.setAttribute("aria-label", `Stroke ${number}, ${ink.color}, by ${writer}`);
         paint(mark.path, ink);
         mark.hit.setAttribute("d", ink.d);
         translate(
@@ -200,6 +223,10 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
   }
 
   function cancel() {
+    if (gesture?.kind === "pan") {
+      svg.style.cursor = "grab";
+    }
+
     if (gesture?.kind === "drag") {
       translate(gesture.mark.group, gesture.mark.ink);
     }
@@ -208,12 +235,29 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
     gesture = undefined;
   }
 
+  function begin(next: DrawingTool, start: Point) {
+    const path = stroke(next, start);
+    const ink = { d: path(start), x: 0, y: 0, color, width: 4 };
+    gesture = { kind: "draw", ink, path };
+    paint(preview, ink);
+    layer.append(preview);
+  }
+
+  function leaveKeyboard() {
+    if (cursor) {
+      cancel();
+      cursor = undefined;
+      crosshair.remove();
+    }
+  }
+
   function down(event: PointerEvent) {
     if (event.button !== 0) {
       return;
     }
 
     event.preventDefault();
+    leaveKeyboard();
     svg.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, event);
 
@@ -224,7 +268,12 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
     }
 
     const start = view.point(event);
-    const id = target(event);
+
+    const painted = document
+      .elementsFromPoint(event.clientX, event.clientY)
+      .find((node) => node.hasAttribute("data-ink") && layer.contains(node));
+
+    const id = painted?.parentElement?.getAttribute("data-mark") ?? target(event);
     const mark = id === null ? undefined : visible.get(id);
 
     if (tool === "select") {
@@ -241,17 +290,14 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
     svg.focus({ preventScroll: true });
 
     if (tool === "hand") {
+      svg.style.cursor = "grabbing";
       gesture = { kind: "pan", start };
     } else if (tool === "eraser") {
       if (mark) {
         gesture = { kind: "erase", mark };
       }
     } else {
-      const path = stroke(tool, start);
-      const ink = { d: path(start), x: 0, y: 0, color, width: 4 };
-      gesture = { kind: "draw", ink, path };
-      paint(preview, ink);
-      layer.append(preview);
+      begin(tool, start);
     }
   }
 
@@ -344,10 +390,90 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
     }
   }
 
+  function drawKey(event: KeyboardEvent, next: DrawingTool) {
+    const step = event.shiftKey ? 40 : 4;
+    const point = cursor ?? view.center();
+
+    switch (event.key) {
+      case "ArrowLeft":
+        point.x -= step;
+        break;
+      case "ArrowRight":
+        point.x += step;
+        break;
+      case "ArrowUp":
+        point.y -= step;
+        break;
+      case "ArrowDown":
+        point.y += step;
+        break;
+      case "Enter":
+        event.preventDefault();
+
+        if (event.repeat) {
+          return;
+        }
+
+        if (gesture?.kind === "draw") {
+          const { ink } = gesture;
+          cancel();
+          callbacks.save(null, JSON.stringify(ink));
+        } else {
+          begin(next, { ...point });
+        }
+
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    cursor = point;
+
+    if (gesture?.kind === "draw") {
+      gesture.ink.d = gesture.path({ ...point });
+      preview.setAttribute("d", gesture.ink.d);
+    }
+
+    crosshair.setAttribute(
+      "transform",
+      `translate(${point.x} ${point.y}) scale(${1 / view.scale()})`,
+    );
+    layer.append(crosshair);
+  }
+
   function key(event: KeyboardEvent) {
+    if (event.key === "Tab" && !event.shiftKey && event.target === svg && tool === "select") {
+      const first = layer.querySelector<SVGGElement>("g[data-mark]");
+
+      if (first) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+
+      return;
+    }
+
     if (event.key === "Escape") {
+      leaveKeyboard();
       cancel();
       select(null);
+
+      if (target(event) !== null) {
+        exit.focus({ preventScroll: true });
+      }
+
+      return;
+    }
+
+    if (
+      event.target === svg &&
+      !pointers.size &&
+      tool !== "select" &&
+      tool !== "hand" &&
+      tool !== "eraser"
+    ) {
+      drawKey(event, tool);
 
       return;
     }
@@ -411,6 +537,7 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
   svg.addEventListener("pointercancel", finish, { signal });
   svg.addEventListener("lostpointercapture", finish, { signal });
   svg.addEventListener("keydown", key, { signal });
+  svg.addEventListener("blur", leaveKeyboard, { signal });
   svg.addEventListener(
     "wheel",
     (event) => {
@@ -426,14 +553,26 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
   return {
     render,
     tool(next: Tool) {
+      leaveKeyboard();
       cancel();
       tool = next;
+
+      for (const mark of visible.values()) {
+        markTool(mark);
+      }
 
       if (tool !== "select") {
         select(null);
       }
 
-      svg.style.cursor = tool === "select" ? "default" : tool === "hand" ? "grab" : "crosshair";
+      svg.style.cursor =
+        tool === "select"
+          ? "default"
+          : tool === "hand"
+            ? "grab"
+            : tool === "eraser"
+              ? "cell"
+              : "crosshair";
     },
     color(next: Color) {
       color = next;
@@ -443,6 +582,7 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
     dispose() {
       controller.abort();
       view.dispose();
+      leaveKeyboard();
       cancel();
       pointers.clear();
     },

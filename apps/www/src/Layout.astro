@@ -12,6 +12,7 @@ const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="revision" content={revision} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
     <meta
       name="description"
       content="Sanguine is an open-source library for canvases that people and agents edit together. See how undo keeps your changes."

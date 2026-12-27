@@ -140,6 +140,18 @@ body:has(#studio:not([hidden])) footer {
   user-select: none;
   outline-offset: -3px;
 }
+#plan {
+  display: none;
+  pointer-events: none;
+  fill: none;
+  stroke: #555;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 5;
+}
+#plan.drawing,
+#studio:has(#action:is(:hover, :focus-visible)) #plan {
+  display: inline;
+}
 #tools,
 #colors,
 #zoom,
@@ -213,8 +225,12 @@ body:has(#studio:not([hidden])) footer {
   pointer-events: auto;
 }
 #hint,
+#problem,
 #author {
   background: #080808;
+}
+#problem {
+  color: #ff98a6;
 }
 #author:empty {
   display: none;
@@ -240,9 +256,18 @@ body:has(#studio:not([hidden])) footer {
   position: absolute;
   left: -14px;
   top: -18px;
-  border: 8px solid transparent;
-  border-top-color: #dc1f3a;
-  border-left-color: #dc1f3a;
+  width: 18px;
+  height: 21px;
+  background: #dc1f3a;
+  clip-path: polygon(0 0, 100% 54%, 50% 62%, 29% 100%);
+}
+#cursor.left {
+  transform: translate(calc(-100% - 14px), 18px);
+}
+#cursor.left::before {
+  left: auto;
+  right: -14px;
+  transform: scaleX(-1);
 }
 dialog {
   width: min(440px, 94%);

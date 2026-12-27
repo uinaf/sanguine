@@ -38,6 +38,10 @@ const tools = [
       The scripted agent draws the wings in 40 strokes. Move a feather and undo the agent. The
       feather you moved stays.
     </p>
+    <p>
+      In the interactive demo, restarting the room reopens the drawing saved in this tab. Reloading
+      the page clears it. <a href="/docs/limits/">See what survives a restart</a>.
+    </p>
     <noscript>Enable JavaScript to draw. The picture above shows the finished wings.</noscript>
     <p id="loading" role="status" hidden>
       Opening a private canvas…
@@ -91,9 +95,10 @@ const tools = [
       </button>
     </div>
     <div id="next">
+      <span id="problem" role="alert" hidden></span>
       <span id="author"></span>
       <span id="hint" role="status">
-        Draw freely or let the agent add wings.
+        Pick the pen or let the agent add wings.
       </span>
       <button id="action">Draw with agent</button>
     </div>
@@ -112,14 +117,15 @@ const tools = [
         the saved drawing. Undo the agent to keep only the heart and your edits.
       </p>
       <p id="keys">
-        Choose Select, then Tab to a stroke. Press Enter to select it, arrows to move it, Delete to
-        erase or Escape to deselect.
+        Choose Pen and use the arrows to position the crosshair. Press Enter to start, arrows to
+        draw and Enter to finish. Hold Shift for larger steps. Escape cancels the stroke.
+      </p>
+      <p>
+        Choose Select, then Tab to a stroke. Press Enter to select it, arrows to move it or Delete
+        to erase it. Press Escape then Tab to leave the drawing.
       </p>
       <p>This drawing lives in this tab. Reloading clears it.</p>
-      <p>
-        Pause the connection to queue edits in this tab. They appear on the canvas when you
-        reconnect.
-      </p>
+      <p>Pause the connection to queue edits in this tab. Reconnect to save them in the room.</p>
       <button id="pause">Pause connection</button>
       <button id="download">Download saved drawing</button>
       <a href="/docs/limits/">Recovery limits</a>

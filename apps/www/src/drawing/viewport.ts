@@ -49,6 +49,8 @@ export function viewport(svg: SVGSVGElement, report: (percent: number) => void) 
   return {
     point,
     move,
+    center: () => ({ ...center }),
+    scale: () => scale,
     zoom(factor: number) {
       const { left, top, width, height } = svg.getBoundingClientRect();
       move(center, { x: left + width / 2, y: top + height / 2 }, factor);

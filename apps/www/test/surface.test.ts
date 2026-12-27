@@ -24,7 +24,7 @@ test("draw, select and edit the same stroke across renders and viewport changes"
       if (path === "/") {
         await route.fulfill({
           contentType: "text/html",
-          body: `<body style="margin:0"><svg style="width:100vw;height:100vh;display:block"></svg>
+          body: `<body style="margin:0"><svg style="width:100vw;height:100vh;display:block"></svg><button style="position:fixed;top:0">Next</button>
           <script type="importmap">{"imports":{"valibot":"/valibot"}}</script>
           <script type="module">import {surface} from "/surface.ts"; window.surface = surface;</script>`,
         });
@@ -204,6 +204,52 @@ test("draw, select and edit the same stroke across renders and viewport changes"
       expect(await svg.getAttribute("data-zoom")).toBe("200");
       expect(await edits()).toHaveLength(count);
     }
+
+    await page.evaluate(() => window.drawing.fit());
+    await svg.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    expect(await edits()).toHaveLength(count);
+    await page.keyboard.press("Enter");
+    expect(await edits()).toHaveLength(count + 1);
+    expect(
+      await strokes.last().evaluate((node: SVGPathElement) => node.getBBox().width),
+    ).toBeCloseTo(40);
+    expect(await svg.evaluate((node: SVGSVGElement) => node.viewBox.baseVal.width)).toBeCloseTo(
+      860,
+    );
+    await page.evaluate(() => window.drawing.tool("box"));
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Escape");
+    expect(await edits()).toHaveLength(count + 1);
+    await page.keyboard.press("Tab");
+    expect(await page.locator("button:focus").count()).toBe(1);
+    await page.evaluate(() => window.drawing.tool("select"));
+    await svg.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowRight");
+    expect((await edits()).at(-1)?.[0]).toBe("2");
+    expect(await page.locator("g:focus").getAttribute("aria-label")).toMatch(/1.*You/u);
+    await page.keyboard.press("Tab");
+    expect(await page.locator("g:focus").getAttribute("aria-label")).toMatch(/2.*You/u);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    expect(await page.locator("button:focus").count()).toBe(1);
+    await page.evaluate(() =>
+      window.drawing.render(
+        ["lower", "upper"].map((id, i) => ({
+          id,
+          writer: "Agent",
+          ink: JSON.stringify({ d: "M-60 0H60", x: 0, y: i * 16, width: 4, color: "white" }),
+        })),
+      ),
+    );
+    await page.mouse.click(195, 422);
+    expect(await svg.getAttribute("data-selected")).toBe("lower");
   } finally {
     await browser.close();
   }

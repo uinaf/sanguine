@@ -6,9 +6,16 @@ import { source } from "../../components/docs/packages";
 <Guide title="Limits and recovery">
   <h2>Which changes can I undo?</h2>
   <p>
-    Only runs that changed fields. Changing a week counts. If the run created, moved, dragged or
-    deleted a node, the server refuses the whole undo. Correct those changes by hand. If your
-    planner needs undo, keep positions in fields.
+    A run can change fields, including a node’s size. If it created, moved, dragged or deleted a
+    node, the server refuses the whole undo. Correct those changes by hand.
+  </p>
+  <p>
+    On the <a href="/">drawing canvas</a>, each feather has an
+    <a href={`${source}/apps/www/src/room/ink.ts`}>ink field</a>. It holds a path, color, line width
+    and position. The agent fills 40 empty fields. Dragging a feather changes its ink field, so undo
+    leaves that whole feather in place. You can inspect the
+    <a href={`${source}/apps/www/src/drawing/surface.ts`}>drawing tools</a> and
+    <a href={`${source}/apps/www/src/art.ts`}>wing paths</a>.
   </p>
   <p>
     Even a field-only undo can be too large. It must fit in one log entry. With one short field per
