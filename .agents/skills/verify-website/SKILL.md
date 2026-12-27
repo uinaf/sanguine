@@ -44,7 +44,8 @@ feathers, 35 empty slots, one undo and one freehand stroke.
 
 Only local runs interrupt the core download. Check the static picture and source links
 during loading, after failure and without JavaScript. Try again must open the canvas.
-The [worker check](../../../apps/www/test/worker-failure.ts) then interrupts the paused room.
+Reject an oversized pen stroke, then save a short line. The alert must clear and the page must
+say “Saved in this tab”. The [worker check](../../../apps/www/test/worker-failure.ts) then interrupts the paused room.
 Editing must stop and the saved drawing must still download.
 
 The driver closes browsers and the local server. Keep the printed directory under
@@ -61,7 +62,7 @@ On an unexpected failure, compare the same case on the base branch and keep both
 
 ## Scope
 
-`synced-at`: `36f0cdf5b9e43a4ae21c41b83051067ec5ffe588` for the [homepage](../../../apps/www/src/pages/index.astro),
+`synced-at`: `d8caf477dd35027d408ea25ab881c4a39e1874a2` for the [homepage](../../../apps/www/src/pages/index.astro),
 [controls](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 
