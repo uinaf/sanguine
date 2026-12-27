@@ -30,6 +30,34 @@ function openOlder(count: number, keptBytes: number) {
 
 const each = 100 + eachEntryBytes;
 
+test("a page that arrives after the last reader leaves is forgotten", async () => {
+  const first = Promise.withResolvers<Array<Uint8Array>>();
+  const reads: Array<number> = [];
+  let arrivals = 0;
+
+  const older = newOlder(
+    async (after) => {
+      reads.push(after);
+
+      return reads.length === 1 ? first.promise : [new Uint8Array([2])];
+    },
+    () => {
+      arrivals += 1;
+    },
+    1024,
+  );
+
+  older.at(1);
+  older.forget();
+  older.at(2);
+  first.resolve([new Uint8Array([1])]);
+  await setImmediate();
+  expect(reads).toEqual([0, 1]);
+  expect(older.at(2)).toEqual(new Uint8Array([2]));
+  expect(older.at(1)).toBeUndefined();
+  expect(arrivals).toBe(1);
+});
+
 test.each([
   ["large pages", 10, 2],
   ["small pages", 2, 10],

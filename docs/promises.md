@@ -373,8 +373,10 @@ What one person sends, or does not receive, has a limit. So the others can go on
 - Checked by: [a core that loaded 10,000 objects and 10,000 entries stays in its budget](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A room loads its log in pieces of 4 MiB](../lab/guard/breaks/a-log-loads-in-large-pieces.patch)
 
-#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room. A device request that answered leaves no timer, and a run whose end waited for space leaves no listener on the server once its end is saved. A stopped checker sends no late reads to its thread
+#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. The cache counts the cost of each older entry and drops late reads when the last reader leaves. A finished sleep or deferred run leaves no listener, and an answered device request leaves no timer. A stopped checker sends no late reads to its thread
 
+- Checked by: [a page that arrives after the last reader leaves is forgotten](../packages/room/test/older.test.ts)
+  - Caught this mistake: [An older page stays after its last reader leaves](../lab/guard/breaks/a-late-page-stays-in-memory.patch)
 - Checked by: [an open room keeps nothing of a page that was welcomed](../packages/room/test/memory.test.ts)
   - Caught this mistake: [The room keeps the connection of every page that left](../lab/guard/breaks/a-page-that-left-stays-in-memory.patch)
 - Checked by: [a late journal page never reaches a stopped thread](../packages/checker/test/check.test.ts)
@@ -383,6 +385,8 @@ What one person sends, or does not receive, has a limit. So the others can go on
   - Caught this mistake: [A run whose end waited for space keeps its listener on the server](../lab/guard/breaks/a-wait-that-ended-still-listens.patch)
 - Checked by: [a request that answers leaves no timer and no listener behind](../packages/client/test/device.test.ts)
   - Caught this mistake: [A device request that answered keeps its timer](../lab/guard/breaks/a-wait-that-ended-still-times-out.patch)
+- Checked by: [small pages of older entries stay up to the same number of bytes](../packages/room/test/older.test.ts)
+  - Caught this mistake: [The cache counts an older entry as only its payload](../lab/guard/breaks/older-entries-cost-only-their-payload.patch)
 
 #### The core that every page downloads stays below its limit
 
