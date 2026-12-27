@@ -62,9 +62,9 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
   const version = useRef(0);
 
   const leave = () => {
-    if (draft !== null && draft !== node.title) {
+    if (draft === node.title) setProblem(null);
+    if (draft !== null && draft !== node.title && problem === null) {
       const submitted = version.current;
-      setProblem(null);
       const restore = (message: string) => {
         if (version.current === submitted) {
           setDraft(draft);
@@ -84,7 +84,7 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
       );
     }
 
-    setDraft(null);
+    if (problem === null || draft === node.title) setDraft(null);
     letGo();
   };
 
@@ -101,7 +101,9 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
         }}
         onBlur={leave}
       />
-      {problem !== null && <p role="alert">{problem}</p>}
+      {problem !== null && draft !== node.title && (
+        <p role="alert">{problem} Edit the title to try again.</p>
+      )}
     </>
   );
 };
