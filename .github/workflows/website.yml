@@ -1,16 +1,20 @@
 name: Website preview
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/www/**"
+      - ".github/workflows/website.yml"
 
 permissions: {}
 
 concurrency:
-  group: website-preview
+  group: website-preview-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -30,6 +34,15 @@ jobs:
       - run: pnpm run setup
       - run: pnpm exec vp run @sanguine.build/blood#build
       - run: pnpm --dir apps/www verify
+      - run: pnpm --dir apps/www exec playwright install --with-deps chromium firefox webkit
+      - run: node apps/www/test/website.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: website-evidence
+          path: .sanguine/evidence/website/
+          include-hidden-files: true
+          if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: website
@@ -37,6 +50,7 @@ jobs:
           if-no-files-found: error
 
   preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     environment: production
     runs-on: ubuntu-26.04
@@ -46,6 +60,12 @@ jobs:
         with:
           name: website
           path: site
+      - name: Keep the preview out of search results
+        run: |
+          cat >> site/_headers <<'EOF'
+          /*
+            X-Robots-Tag: noindex
+          EOF
       - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
