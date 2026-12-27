@@ -66,6 +66,19 @@ test("initialize derives its name and node ids from the history", async () => {
   expect(await pending).toMatchObject({ status: "saved" });
 });
 
+test("a setup too large for its node ids returns a refusal", async () => {
+  const plan = await livePlan(task("one"));
+  const first = Task.create({ title: "First" });
+
+  const result = await plan.canvas.initialize([
+    first,
+    ...Array.from({ length: 65_536 }, () => first),
+  ]);
+
+  expect(result).toMatchObject({ status: "refused", code: "too_large", id: null });
+  expect(sentTo(plan.server)).toEqual([]);
+});
+
 test("retrying setup recomputes a failed digest", async () => {
   const wires = newWires();
   let attempts = 0;
@@ -213,7 +226,11 @@ test("a restore while initialize waits asks about the old edit and frees the new
     code: "other",
     message: "The canvas was set back to an older version. This is not in it.",
   });
-  expect(canvas.unsaved()).toMatchObject([{ canSendAgain: true, isOnDevice: true }]);
+  expect(canvas.unsaved()).toMatchObject([{ canSendAgain: false, isOnDevice: true }]);
+
+  const id = canvas.unsaved()[0]?.id ?? expect.fail("missing older setup");
+  expect(await canvas.sendAgain(id)).toMatchObject({ status: "refused", id });
+  expect(sentTo(restored)).toEqual([]);
 
   const fresh = canvas.initialize(Task.create({ title: "Fresh" }));
 

@@ -264,6 +264,7 @@ type Answer =
     | Of an open page, with the same history | Always | Never |
     | Of a closed tab | When the log does not have it, and everything that it changes is still as the person saw it (E2) | When something has changed: "A move to 3 4 was not saved. The card is at 5 5." |
     | After a restore | The same | When something has changed: "The canvas was set back to an older version. A move to 3 4 is not in it." |
+    | An initial edit after a restore | Never | Check the restored canvas. If it is empty, start setup with the new history's initial edit (E2). The old setup cannot be sent again. |
     | A start, an end or an undo of a run, after a restore | Never | "The canvas was set back to an older version. This undo is not in it." The person looks at the runs and asks again, as a new edit (E14) |
     | The answer is `unknown` | Never | Always: "Nobody can tell any more if a move to 3 4 from 24 September was saved. If you send it, it may happen twice." |
 

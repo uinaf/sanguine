@@ -2016,11 +2016,18 @@ export async function openClient(
       initialByKey.set(keyOf(edit), initialName);
     }
 
-    if (work.kind === "changes" && replaces === undefined && clickedIn !== historyId) {
+    const origin = initial?.madeIn ?? clickedIn;
+
+    if (
+      work.kind === "changes" &&
+      (replaces === undefined || initial !== undefined) &&
+      origin !== historyId
+    ) {
       nextNumber = edit.number + 1;
       keeping = keeping.filter((other) => other.key !== item.key);
       notKept = notKept.filter((other) => other.key !== replaces);
-      await putAside([...unseen, { edit, how: { state: "asked" }, historyId: clickedIn }]);
+      const rest = replaces === undefined ? unseen : unseen.filter(isNot(replaces));
+      await putAside([...rest, { edit, how: { state: "asked" }, historyId: origin }]);
 
       if (connection?.state === "live") {
         connection.toAsk = [...connection.toAsk, edit];

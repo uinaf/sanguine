@@ -404,6 +404,17 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     }
 
     const given: ReadonlyArray<Change> = "kind" in changes ? [changes] : changes;
+
+    if (initial && given.length > 65_536) {
+      return turnAway({
+        status: "refused",
+        code: "too_large",
+        canSendAgain: false,
+        message: "There are too many nodes for one initial edit.",
+        next: "Start with fewer nodes.",
+      });
+    }
+
     const list = given.map((change) => ({ ...change }));
     const meant = meantBy(list);
     const history = client.history();
