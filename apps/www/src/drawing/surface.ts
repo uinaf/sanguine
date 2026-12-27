@@ -1,0 +1,450 @@
+import { decode, stroke, type Color, type Ink, type Point, type DrawingTool } from "./ink.ts";
+import { viewport } from "./viewport.ts";
+
+export type { Color };
+
+export type Tool = DrawingTool | "select" | "eraser" | "hand";
+
+export type Mark = { id: string; ink: string; writer: string };
+
+export type Callbacks = {
+  save: (id: string | null, ink: string) => void;
+  select: (id: string | null) => void;
+  zoom: (percent: number) => void;
+};
+
+function element<K extends keyof SVGElementTagNameMap>(
+  name: K,
+  attrs: Record<string, string> = {},
+) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+
+  for (const [key, value] of Object.entries(attrs)) {
+    node.setAttribute(key, value);
+  }
+
+  return node;
+}
+
+const colors = { white: "#f8f8f8", red: "#dc1f3a" };
+
+function paint(path: SVGPathElement, ink: Ink) {
+  path.setAttribute("d", ink.d);
+  path.setAttribute("stroke", colors[ink.color]);
+  path.setAttribute("stroke-width", String(ink.width));
+}
+
+function translate(node: SVGGElement, { x, y }: Point) {
+  node.setAttribute("transform", `translate(${x} ${y})`);
+}
+
+function createMark(id: string, ink: Ink) {
+  const group = element("g", { "data-mark": id, tabindex: "0", role: "button" });
+  const path = element("path", { "data-ink": "" });
+
+  const hit = element("path", {
+    stroke: "transparent",
+    "stroke-width": "24",
+    "vector-effect": "non-scaling-stroke",
+    "pointer-events": "stroke",
+  });
+
+  group.append(path, hit);
+
+  return { id, group, path, hit, ink, value: "", writer: "" };
+}
+
+type Visible = ReturnType<typeof createMark>;
+
+type Gesture =
+  | { kind: "draw"; ink: Ink; path: (end: Point) => string }
+  | { kind: "drag"; mark: Visible; start: Point; end: Point }
+  | { kind: "erase"; mark: Visible }
+  | { kind: "pan"; start: Point };
+
+export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const view = viewport(svg, callbacks.zoom);
+  const visible = new Map<string, Visible>();
+  const groups = new WeakMap<EventTarget, Visible>();
+
+  function target(event: Event) {
+    const group = event.composedPath().find((node) => groups.has(node));
+
+    return group ? (groups.get(group)?.id ?? null) : null;
+  }
+
+  const pointers = new Map<number, Point>();
+  let tool: Tool = "select";
+  let color: Color = "white";
+  let selected: string | null = null;
+  let gesture: Gesture | undefined;
+
+  const layer = element("g", {
+    fill: "none",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  });
+
+  const preview = element("path", { "pointer-events": "none" });
+
+  const frame = element("rect", {
+    "pointer-events": "none",
+    stroke: colors.white,
+    "stroke-dasharray": "4 4",
+    "vector-effect": "non-scaling-stroke",
+  });
+
+  svg.replaceChildren(layer);
+  svg.style.touchAction = "none";
+  svg.style.userSelect = "none";
+  svg.tabIndex = -1;
+
+  function outline() {
+    const mark = selected === null ? undefined : visible.get(selected);
+
+    if (!mark) {
+      frame.remove();
+
+      return;
+    }
+
+    const bounds = mark.path.getBBox();
+    const pad = mark.ink.width / 2 + 6;
+    frame.setAttribute("x", String(bounds.x - pad));
+    frame.setAttribute("y", String(bounds.y - pad));
+    frame.setAttribute("width", String(bounds.width + 2 * pad));
+    frame.setAttribute("height", String(bounds.height + 2 * pad));
+    mark.group.append(frame);
+  }
+
+  function select(id: string | null) {
+    if (selected === id) {
+      return;
+    }
+
+    if (selected !== null) {
+      visible.get(selected)?.group.setAttribute("aria-pressed", "false");
+    }
+
+    selected = id;
+
+    if (id !== null) {
+      visible.get(id)?.group.setAttribute("aria-pressed", "true");
+    }
+
+    outline();
+    callbacks.select(id);
+  }
+
+  function render(marks: ReadonlyArray<Mark>) {
+    const removed = new Set(visible.keys());
+    const focus = document.activeElement && groups.get(document.activeElement)?.group;
+    let previous: Element | null = null;
+
+    for (const { id, writer, ink: value } of marks) {
+      const existing = visible.get(id);
+      const ink = existing?.value === value ? existing.ink : decode(value);
+
+      if (!ink) {
+        continue;
+      }
+
+      removed.delete(id);
+      const mark = existing ?? createMark(id, ink);
+
+      if (!existing) {
+        visible.set(id, mark);
+        groups.set(mark.group, mark);
+        mark.group.setAttribute("aria-pressed", "false");
+      }
+
+      if (mark.value !== value || mark.writer !== writer) {
+        mark.ink = ink;
+        mark.value = value;
+        mark.writer = writer;
+        mark.group.setAttribute("data-writer", writer);
+        mark.group.setAttribute("aria-label", `${ink.color} stroke by ${writer}`);
+        paint(mark.path, ink);
+        mark.hit.setAttribute("d", ink.d);
+        translate(
+          mark.group,
+          gesture?.kind === "drag" && gesture.mark === mark ? gesture.end : ink,
+        );
+      }
+
+      const next: Element | null = previous ? previous.nextElementSibling : layer.firstElementChild;
+
+      if (next !== mark.group) {
+        layer.insertBefore(mark.group, next);
+      }
+
+      previous = mark.group;
+    }
+
+    for (const id of removed) {
+      visible.get(id)?.group.remove();
+      visible.delete(id);
+    }
+
+    if (selected !== null && removed.has(selected)) {
+      select(null);
+    } else {
+      outline();
+    }
+
+    if (focus && layer.contains(focus) && document.activeElement !== focus) {
+      focus.focus({ preventScroll: true });
+    }
+  }
+
+  function cancel() {
+    if (gesture?.kind === "drag") {
+      translate(gesture.mark.group, gesture.mark.ink);
+    }
+
+    preview.remove();
+    gesture = undefined;
+  }
+
+  function down(event: PointerEvent) {
+    if (event.button !== 0) {
+      return;
+    }
+
+    event.preventDefault();
+    svg.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, event);
+
+    if (pointers.size > 1) {
+      cancel();
+
+      return;
+    }
+
+    const start = view.point(event);
+    const id = target(event);
+    const mark = id === null ? undefined : visible.get(id);
+
+    if (tool === "select") {
+      (mark?.group ?? svg).focus({ preventScroll: true });
+      select(id);
+
+      if (mark) {
+        gesture = { kind: "drag", start, mark, end: mark.ink };
+      }
+
+      return;
+    }
+
+    svg.focus({ preventScroll: true });
+
+    if (tool === "hand") {
+      gesture = { kind: "pan", start };
+    } else if (tool === "eraser") {
+      if (mark) {
+        gesture = { kind: "erase", mark };
+      }
+    } else {
+      const path = stroke(tool, start);
+      const ink = { d: path(start), x: 0, y: 0, color, width: 4 };
+      gesture = { kind: "draw", ink, path };
+      paint(preview, ink);
+      layer.append(preview);
+    }
+  }
+
+  function move(event: PointerEvent) {
+    const before = pointers.get(event.pointerId);
+
+    if (!before) {
+      return;
+    }
+
+    pointers.set(event.pointerId, event);
+
+    if (pointers.size === 2) {
+      const other = [...pointers.values()].find((p) => p !== event);
+
+      if (!other) {
+        return;
+      }
+
+      const distance = (p: Point) => Math.max(1, Math.hypot(p.x - other.x, p.y - other.y));
+      const middle = (p: Point) => ({ x: (p.x + other.x) / 2, y: (p.y + other.y) / 2 });
+      view.move(view.point(middle(before)), middle(event), distance(event) / distance(before));
+
+      return;
+    }
+
+    if (!gesture) {
+      return;
+    }
+
+    const end = view.point(event);
+
+    switch (gesture.kind) {
+      case "pan":
+        view.move(gesture.start, event);
+        break;
+      case "drag": {
+        const { mark, start } = gesture;
+        gesture.end = { x: mark.ink.x + (end.x - start.x), y: mark.ink.y + (end.y - start.y) };
+        translate(mark.group, gesture.end);
+        break;
+      }
+
+      case "draw":
+        for (const sample of event.getCoalescedEvents?.() ?? []) {
+          gesture.path(view.point(sample));
+        }
+
+        gesture.ink.d = gesture.path(end);
+        preview.setAttribute("d", gesture.ink.d);
+        break;
+      case "erase":
+        break;
+    }
+  }
+
+  function finish(event: PointerEvent) {
+    if (!pointers.has(event.pointerId)) {
+      return;
+    }
+
+    if (event.type === "pointerup") {
+      move(event);
+    }
+
+    pointers.delete(event.pointerId);
+    const action = gesture;
+    cancel();
+
+    if (!action || event.type !== "pointerup" || action.kind === "pan") {
+      return;
+    }
+
+    if (action.kind === "draw") {
+      callbacks.save(null, JSON.stringify(action.ink));
+
+      return;
+    }
+
+    const { mark } = action;
+
+    if (visible.get(mark.id) !== mark) {
+      return;
+    }
+
+    if (action.kind === "erase") {
+      callbacks.save(mark.id, "");
+    } else if (action.end.x !== mark.ink.x || action.end.y !== mark.ink.y) {
+      callbacks.save(mark.id, JSON.stringify({ ...mark.ink, ...action.end }));
+    }
+  }
+
+  function key(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      cancel();
+      select(null);
+
+      return;
+    }
+
+    const id = target(event);
+
+    if (id === null || gesture) {
+      return;
+    }
+
+    const mark = visible.get(id);
+
+    if (!mark) {
+      return;
+    }
+
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      select(id);
+
+      return;
+    }
+
+    if (id !== selected) {
+      return;
+    }
+
+    const ink = { ...mark.ink };
+    const step = event.shiftKey ? 10 : 1;
+
+    switch (event.key) {
+      case "ArrowLeft":
+        ink.x -= step;
+        break;
+      case "ArrowRight":
+        ink.x += step;
+        break;
+      case "ArrowUp":
+        ink.y -= step;
+        break;
+      case "ArrowDown":
+        ink.y += step;
+        break;
+      case "Delete":
+      case "Backspace":
+        event.preventDefault();
+        callbacks.save(id, "");
+
+        return;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    callbacks.save(id, JSON.stringify(ink));
+  }
+
+  svg.addEventListener("pointerdown", down, { signal });
+  svg.addEventListener("pointermove", move, { signal });
+  svg.addEventListener("pointerup", finish, { signal });
+  svg.addEventListener("pointercancel", finish, { signal });
+  svg.addEventListener("lostpointercapture", finish, { signal });
+  svg.addEventListener("keydown", key, { signal });
+  svg.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+
+      if (!pointers.size) {
+        view.move(view.point(event), event, Math.exp(-event.deltaY / 500));
+      }
+    },
+    { signal, passive: false },
+  );
+
+  return {
+    render,
+    tool(next: Tool) {
+      cancel();
+      tool = next;
+
+      if (tool !== "select") {
+        select(null);
+      }
+
+      svg.style.cursor = tool === "select" ? "default" : tool === "hand" ? "grab" : "crosshair";
+    },
+    color(next: Color) {
+      color = next;
+    },
+    fit: () => view.fit(),
+    zoom: (factor: number) => view.zoom(factor),
+    dispose() {
+      controller.abort();
+      view.dispose();
+      cancel();
+      pointers.clear();
+    },
+  };
+}

@@ -1,0 +1,224 @@
+import { heart, wings } from "./art.ts";
+import { surface, type Tool } from "./drawing/surface.ts";
+import { openDrawing } from "./room/ink.ts";
+
+function element<T extends Element>(selector: string) {
+  const node = document.querySelector<T>(selector);
+
+  if (!node) {
+    throw new Error(`Missing ${selector}`);
+  }
+
+  return node;
+}
+
+const button = (id: string) => element<HTMLButtonElement>(`#${id}`);
+const label = (id: string) => element<HTMLElement>(`#${id}`);
+const paper = element<SVGSVGElement>("#paper");
+const cursor = label("cursor");
+const hint = label("hint");
+const action = button("action");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+function pointAtStroke(id: string) {
+  const path = paper.querySelector<SVGPathElement>(`[data-mark="${CSS.escape(id)}"] path`);
+  const matrix = path?.getScreenCTM();
+
+  if (!path || !matrix || reduced.matches) {
+    cursor.hidden = true;
+
+    return;
+  }
+
+  const point = path.getPointAtLength(path.getTotalLength()).matrixTransform(matrix);
+  cursor.style.left = `${point.x}px`;
+  cursor.style.top = `${point.y}px`;
+  cursor.hidden = false;
+}
+
+type Phase = "ready" | "drawing" | "drawn" | "restarting" | "restarted" | "undoing" | "finished";
+
+function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
+  let phase: Phase = "ready";
+  let selected: string | null = null;
+  let progress = 0;
+  let pending = 0;
+  const seen = new Set<string>();
+  const dialog = element<HTMLDialogElement>("dialog");
+
+  function selection(id: string | null) {
+    selected = id;
+    const mark = room.marks().find((item) => item.id === id && item.ink);
+    label("author").textContent = mark
+      ? `Selected · ${mark.writer === "Planner" ? "Agent" : mark.writer}`
+      : "";
+  }
+
+  function buttons() {
+    action.disabled =
+      pending > 0 || phase === "drawing" || phase === "restarting" || phase === "undoing";
+    button("download").disabled = action.disabled;
+  }
+
+  const view = surface(paper, {
+    select: selection,
+    zoom(percent) {
+      button("fit").textContent = `${Math.round(percent)}%`;
+      cursor.hidden = true;
+    },
+    save(id, ink) {
+      pending++;
+      buttons();
+      const write = id === null ? room.add(ink) : room.change(id, ink);
+      void write
+        .catch((error: unknown) => {
+          hint.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
+        })
+        .finally(() => {
+          pending--;
+          buttons();
+        });
+    },
+  });
+
+  function render() {
+    const marks = room.marks();
+    view.render(marks);
+    selection(selected);
+
+    if (phase === "drawing") {
+      for (const mark of marks) {
+        if (mark.writer === "Planner" && !seen.has(mark.id)) {
+          seen.add(mark.id);
+          progress++;
+          pointAtStroke(mark.id);
+          action.textContent = `Drawing ${progress} / ${wings.length}`;
+        }
+      }
+    }
+  }
+
+  const tools = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-tool]"));
+  const names: Array<Tool> = ["select", "pen", "arrow", "box", "ellipse", "eraser", "hand"];
+
+  for (const control of tools) {
+    const tool = names.find((name) => name === control.dataset["tool"]);
+
+    if (!tool) {
+      throw new Error("Unknown drawing tool");
+    }
+
+    control.onclick = () => {
+      view.tool(tool);
+
+      for (const other of tools) {
+        other.setAttribute("aria-pressed", String(other === control));
+      }
+
+      paper.focus();
+    };
+  }
+
+  for (const color of ["red", "white"] as const) {
+    button(color).onclick = () => {
+      view.color(color);
+      button("red").setAttribute("aria-pressed", String(color === "red"));
+      button("white").setAttribute("aria-pressed", String(color === "white"));
+    };
+  }
+
+  button("in").onclick = () => view.zoom(1.2);
+  button("out").onclick = () => view.zoom(1 / 1.2);
+  button("fit").onclick = () => view.fit();
+  button("about").onclick = () => dialog.showModal();
+  button("download").onclick = async () => {
+    try {
+      const data = JSON.stringify(await room.receipt());
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+      link.download = "sanguine.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+    } catch {
+      dialog.close();
+      hint.textContent = "Couldn’t read the saved drawing. Try downloading again.";
+    }
+  };
+
+  action.onclick = async () => {
+    try {
+      if (phase === "ready") {
+        phase = "drawing";
+        buttons();
+        hint.textContent = "Drag a feather or pick the pen.";
+        await room.play(
+          wings.map((stroke) => JSON.stringify(stroke)),
+          reduced.matches ? 0 : 115,
+        );
+        phase = "drawn";
+        hint.textContent = "Move a feather. Restart keeps your drawing.";
+        action.textContent = "Restart room";
+      } else if (phase === "drawn") {
+        phase = "restarting";
+        buttons();
+        hint.textContent = "Reopening the saved drawing…";
+        await room.restart();
+        phase = "restarted";
+        hint.textContent = "Room reopened. Undo the agent to see which strokes stay.";
+        action.textContent = "Undo agent";
+      } else if (phase === "restarted") {
+        phase = "undoing";
+        buttons();
+        await room.undo();
+        phase = "finished";
+        hint.textContent = "Agent undone. Keep drawing.";
+        action.hidden = true;
+      }
+    } catch (error) {
+      hint.textContent = error instanceof Error ? error.message : "The room stopped responding.";
+      action.hidden = true;
+      phase = "finished";
+    } finally {
+      cursor.hidden = true;
+      buttons();
+    }
+  };
+
+  const unsubscribe = room.subscribe(render);
+  render();
+  window.addEventListener("pagehide", (event) => {
+    if (!event.persisted) {
+      unsubscribe();
+      view.dispose();
+      void room.close();
+    }
+  });
+}
+
+export async function start() {
+  const loading = label("loading");
+  const retry = button("retry");
+  loading.hidden = false;
+  loading.textContent = "Opening a private canvas…";
+  retry.hidden = true;
+
+  try {
+    const room = await openDrawing(heart.map((stroke) => JSON.stringify(stroke)));
+    label("studio").hidden = false;
+
+    try {
+      connect(room);
+    } catch (error) {
+      await room.close();
+      throw error;
+    }
+
+    label("fallback").hidden = true;
+  } catch (error) {
+    label("studio").hidden = true;
+    loading.textContent = "Drawing is unavailable. The picture above is a static example.";
+    retry.hidden = false;
+    retry.onclick = start;
+    loading.title = error instanceof Error ? error.message : "Room startup failed";
+  }
+}
