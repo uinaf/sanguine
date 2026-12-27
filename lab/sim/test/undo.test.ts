@@ -23,15 +23,15 @@ test.each(["before the commit", "after the commit"] as const)(
 
     const counts = new Map<string, number>();
     let head = 0;
-    let atSecondClick = 0;
+    let secondClick: { at: number; stored: number } | undefined;
     let positions: Array<number> = [];
 
     const { troubles } = await runStory(story, {
       module,
       counts,
       onLook: ({ at, stored, tabs }) => {
-        if (at <= 3500) {
-          atSecondClick = stored;
+        if (counts.get("asked to undo a run") === 2) {
+          secondClick ??= { at, stored };
         }
 
         positions = [...tabs.values()].map((tab) => tab.page()?.confirmed().position ?? 0);
@@ -39,11 +39,13 @@ test.each(["before the commit", "after the commit"] as const)(
       },
     });
 
-    expect(troubles, `node lab/sim/main.ts --replay ${toToken(story)}`).toEqual([]);
-    expect(counts.get(`killed ${when}`)).toBe(1);
-    expect(counts.get("asked to undo a run")).toBe(2);
-    expect(atSecondClick).toBe(when === "before the commit" ? 4 : 5);
-    expect(head).toBe(5);
-    expect(positions).toEqual([5, 5, 5]);
+    const replay = `node lab/sim/main.ts --replay ${toToken(story)} --trace`;
+
+    expect(troubles, replay).toEqual([]);
+    expect(counts.get(`killed ${when}`), replay).toBe(1);
+    expect(counts.get("asked to undo a run"), replay).toBe(2);
+    expect(secondClick, replay).toEqual({ at: 3500, stored: when === "before the commit" ? 4 : 5 });
+    expect(head, replay).toBe(5);
+    expect(positions, replay).toEqual([5, 5, 5]);
   },
 );

@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -572,8 +572,10 @@ export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): P
     }
 
     const folder = join(import.meta.dirname, "../../../.sanguine/evidence", `demo-${task.id}`);
+    await rm(folder, { recursive: true, force: true });
     await mkdir(folder, { recursive: true });
-    await Promise.all([
+
+    const captures = await Promise.allSettled([
       writeFile(join(folder, "console.txt"), `${notes.join("\n")}\n`),
       writeFile(join(folder, "wire.txt"), `${wire.join("\n")}\n`),
       ...context.pages().map((page, index) =>
@@ -583,13 +585,28 @@ export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): P
           timeout: 5000,
         }),
       ),
-      app
-        .kill()
-        .then(log)
-        .then((entries) =>
-          writeFile(join(folder, "stored.json"), JSON.stringify(readEntries(entries))),
-        ),
     ]);
+
+    const failures: Array<unknown> = [];
+
+    for (const result of captures) {
+      if (result.status === "rejected") {
+        failures.push(result.reason);
+      }
+    }
+
+    try {
+      await app.kill();
+      await writeFile(join(folder, "stored.json"), JSON.stringify(readEntries(await log())));
+    } catch (error) {
+      failures.push(error);
+    }
+
+    if (failures.length > 0) {
+      throw new Error(`Incomplete evidence in ${folder}: ${failures.join("; ")}`, {
+        cause: new AggregateError(failures),
+      });
+    }
   });
 
   const open = async () => {
