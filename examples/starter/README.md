@@ -12,7 +12,7 @@ pnpm starter
 
 The first start takes longer, because it installs and builds everything. Later, a copy of this folder will need only `npm install` and `npm start`.
 
-Open <http://localhost:4000>, add the cards and press **Move every task one week later**. When the agent has finished, change a week, and then press **Undo**: your change stays. Open a second tab to see both.
+Open <http://localhost:4000>, add the cards and press **Move every task one week later**. When the agent has finished, change a week, and then press **Undo**: your change stays. Open a second tab to see both. Add cards in one tab only to avoid [duplicate sets](https://github.com/uinaf/sanguine/issues/617).
 
 ## Use Effect instead
 
@@ -39,4 +39,5 @@ The same React page opens the Promise client with the Effect definitions.
 - **Ctrl+C stops it.** Your cards are in `.sanguine/canvas.db`, and they are there at the next start. Delete the folder `.sanguine` to begin with an empty canvas.
 - **Give a new field a value in `defaults`.** Without it, the cards that you have do not fit any more and are not shown.
 - **An undo is final.** You cannot take it back. It leaves alone what somebody changed after the agent.
+- **The starter does not hold cards.** While you type a title, the agent can change the same card. See how [the demo holds a card](../main-demo/page/TaskCard.tsx) and [its planner retries](../main-demo/planner.ts).
 - **It is for your own computer.** There is no login, and the server answers only to this computer.
