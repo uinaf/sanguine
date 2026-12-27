@@ -33,6 +33,7 @@ Run the row that fits while you work, and `pnpm verify` once before you open the
 | The guard, or code that a break names | [Deliberate breaks](lab/guard/README.md)                 | `pnpm guard`                                                                       |
 
 - See a new check fail for the expected reason. Take expected values from the rules or real output, never from the code under test.
+- For the website, [check the built drawing and each deployment](.agents/skills/verify-website/SKILL.md).
 - Never skip or weaken a check to make it pass. When a browser test fails, look in `.sanguine/evidence/`.
 
 ## Deliver
