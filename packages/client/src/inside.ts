@@ -94,13 +94,15 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly unsaved: () => ReadonlyArray<Unsaved>;
   /**
    * Stops the run of an agent for good. Nothing more of it is saved once this is `saved`. What it has
-   * saved before stays.
+   * saved before stays. A number refers to the displayed history when you read `stop`. After a
+   * restore, choose a run again: the same number can now name another run.
    */
   readonly stop: (run: number) => Promise<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
    * stayed is in `kept` of that run. Nobody can take an undo back. It is refused when `canUndo` of the
-   * run has become false since the page showed it.
+   * run has become false since the page showed it. Like `stop`, a saved `undo` function keeps the
+   * history it came from. A new call to `canvas.undo(number)` uses the history on display now.
    */
   readonly undo: (run: number) => Promise<WriteResult>;
   /**
@@ -159,21 +161,6 @@ type Inside = {
 
 const insides = new WeakMap<object, Inside>();
 
-function insideOf(canvas: LiveCanvas<AnyCanvas>): Inside {
-  const inside = insides.get(canvas);
-
-  if (inside === undefined) {
-    throw new Error("a run needs the canvas that openOn gave");
-  }
-
-  return inside;
-}
-
-/** A restore can give the number to another run. Keep the history the page shows now (E11). */
-export function runActions(canvas: LiveCanvas<AnyCanvas>, number: number) {
-  return insideOf(canvas).edits.runActions(number);
-}
-
 const whyOver = {
   undone: "the run was undone",
   stopped: "the run was stopped",
@@ -189,7 +176,11 @@ export async function startRun<C extends AnyCanvas>(
   canvas: LiveCanvas<C>,
   { name, plannedObjects = 0 }: { readonly name: string; readonly plannedObjects?: number },
 ): Promise<InRun<C>> {
-  const inside = insideOf(canvas);
+  const inside = insides.get(canvas);
+
+  if (inside === undefined) {
+    throw new Error("a run needs the canvas that openOn gave");
+  }
 
   const { edits, history, shows, isReadOnly } = inside;
   const seen = newSeen();
@@ -455,8 +446,16 @@ export async function openOn<C extends AnyCanvas>(
     initialize: edits.initialize,
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
-    stop: (run) => edits.runActions(run).stop(),
-    undo: (run) => edits.runActions(run).undo(),
+    get stop() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.stop(run, historyId);
+    },
+    get undo() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.undo(run, historyId);
+    },
     hold: client.hold,
     runs: () => readRuns(client.picture()),
     you: () => {

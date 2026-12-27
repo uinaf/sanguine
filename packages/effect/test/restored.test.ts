@@ -43,6 +43,7 @@ test.each(["stop", "undo"] as const)(
     expect.soft(await Effect.runPromise(deferred)).toMatchObject(refused);
     expect.soft(tab.runs()[0]?.state.case).toBe("open");
     expect.soft(title()).toBe("Plan!!");
+    expect(tab.unsaved()).toEqual([]);
 
     await app.kill();
     await app.start();

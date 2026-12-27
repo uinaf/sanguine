@@ -228,6 +228,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   let lastId = 0;
   let adding = 0;
   let isClosed = false;
+  let firstHistory = "";
   let person: string | undefined;
 
   const held = (): Array<number> => [
@@ -290,6 +291,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   function look(): void {
+    firstHistory ||= client.confirmed().historyId;
     noticePerson();
 
     for (const item of client.picture().list) {
@@ -674,8 +676,14 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       throw new Error("the canvas is closed");
     }
 
-    if (history !== client.confirmed().historyId) {
-      return turnAway(noSuchRun);
+    const shown = history || firstHistory;
+
+    if (shown !== "" && shown !== client.history()) {
+      return turnAway({
+        ...noSuchRun,
+        message: "The canvas was restored. This number can now belong to another run.",
+        next: "Look at the runs that the canvas has now.",
+      });
     }
 
     const refusal = whyNot(work);
@@ -722,14 +730,9 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         await client.seen(id);
       }
     },
-    runActions(target: number) {
-      const { historyId } = client.confirmed();
-
-      return {
-        stop: () => watched(ask({ kind: "end", target, reason: "stopped" }, historyId)),
-        undo: () => watched(ask({ kind: "undo", target }, historyId)),
-      };
-    },
+    stop: (target: number, history: string) =>
+      watched(ask({ kind: "end", target, reason: "stopped" }, history)),
+    undo: (target: number, history: string) => watched(ask({ kind: "undo", target }, history)),
     sendAgain: (id: string) => watched(repeat(id)),
     look,
     isFull: (): boolean => isFull(held()),

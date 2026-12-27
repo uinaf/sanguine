@@ -1,9 +1,8 @@
 import type { EditResult, OpenCanvas as PromiseCanvas } from "@sanguine.build/client/canvas";
-import {
-  type Hold,
-  type LiveCanvas as PromiseLiveCanvas,
-  runActions,
-  type WriteResult,
+import type {
+  Hold,
+  LiveCanvas as PromiseLiveCanvas,
+  WriteResult,
 } from "@sanguine.build/client/inside";
 import type {
   AnyCanvas,
@@ -65,12 +64,13 @@ export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
   watch<Value>(read: (now: Now<C>) => Value): Stream.Stream<Value>;
   /**
    * Stops the run of an agent for good. What it has saved before stays. Running it twice stops once.
-   * Interrupting it ends only the wait.
+   * Interrupting it ends only the wait. The effect keeps the history displayed when you create it.
    */
   stop(run: number): Effect.Effect<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
-   * stayed is in `kept` of that run. Running it twice undoes once.
+   * stayed is in `kept` of that run. Running it twice undoes once. After a restore, choose a run
+   * again and make a new effect. A number by itself can now name another run.
    */
   undo(run: number): Effect.Effect<WriteResult>;
   /**
@@ -139,8 +139,8 @@ export const toLiveCanvas = <C extends AnyCanvas>(
       Stream.map(() => read(live)),
       Stream.changesWith(Object.is),
     ),
-  stop: (run) => Effect.promise(runActions(live, run).stop),
-  undo: (run) => Effect.promise(runActions(live, run).undo),
+  stop: (run) => Effect.promise(live.stop.bind(null, run)),
+  undo: (run) => Effect.promise(live.undo.bind(null, run)),
   hold: (nodes) =>
     Effect.acquireRelease(
       Effect.sync(() => live.hold(nodes)),

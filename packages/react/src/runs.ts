@@ -1,9 +1,4 @@
-import {
-  type LiveCanvas,
-  type Run,
-  runActions,
-  type WriteResult,
-} from "@sanguine.build/client/inside";
+import type { LiveCanvas, Run, WriteResult } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 
 import { useAround, useOpen, useRead } from "./hooks.ts";
@@ -15,13 +10,15 @@ export type AgentRun<C extends AnyCanvas = AnyCanvas> = Run<C> & {
   readonly undo: () => Promise<WriteResult>;
 };
 
-/** Every run of an agent on this canvas, newest first, also after a reload. */
+/** Every run, newest first. After a restore, use the new callbacks even if the numbers match. */
 export function useAgentRuns<C extends AnyCanvas>(canvas: C): ReadonlyArray<AgentRun<C>> {
   const open = useOpen(canvas);
+  const { stop, undo } = open;
 
   return useRead(open, open.runs).map((run) => ({
     ...run,
-    ...runActions(open, run.number),
+    stop: () => stop(run.number),
+    undo: () => undo(run.number),
   }));
 }
 
