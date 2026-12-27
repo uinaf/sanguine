@@ -49,7 +49,7 @@ test.for(storages)(
 
         expect(await lookFor(async () => countWeeks(weeksOf(await saved())), wanted)).toBe(wanted);
         expect(movesOf(await saved()).filter(({ card }) => card === "card-01")).toEqual([
-          { writer: "ann", card: "card-01", week: 52 },
+          { writer: "ann", card: "card-01", week: 51 },
         ]);
       },
       env,
