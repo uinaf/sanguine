@@ -212,13 +212,20 @@ An agent works only when somebody asks it. It never takes a card out of your han
 - Checked by: [Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts)
   - Caught this mistake: [In the main demo, a change that the agent sends after Stop is saved](../lab/guard/breaks/the-demo-takes-a-late-change.patch)
 
+#### When the planner fails, the demo says so and lets you undo the work it saved
+
+- Checked by: [Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts)
+  - Caught this mistake: [The planner returns normally after an unexpected error](../lab/guard/breaks/the-planner-hides-an-error.patch)
+
 #### After Stop or undo, the agent stops its work
 
 - Checked by: [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts)
   - Caught this mistake: [An agent works on after a person stopped its run](../lab/guard/breaks/a-stop-does-not-reach-the-agent.patch)
 
-#### Undo keeps later work and lists it
+#### Undo lists later work and says when a hold kept a field from going back
 
+- Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)
+  - Caught this mistake: [The client reports a held field as a later edit](../lab/guard/breaks/undo-forgets-why-a-field-stayed.patch)
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)
   - Caught this mistake: [An undo also takes back what somebody else wrote after the run](../lab/guard/breaks/undo-takes-later-work-back.patch)
 
@@ -517,7 +524,7 @@ What an app can expect of our packages, and what an operator can.
 | S5 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S6 | [who may only look sends no drag and holds nothing, also what they held before](../packages/room/test/gate.test.ts)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S7 | [an agent never has more than its person](../packages/access/test/pass.test.ts) (kept) |
-| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
+| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept)<br>[Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts) (kept) |
 | S9 | [a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
 | S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept) |
@@ -539,7 +546,7 @@ What an app can expect of our packages, and what an operator can.
 | H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
 | H9 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
-| H10 | [an undo puts back what nobody holds, whoever asks for it](../packages/core/test/holds.test.ts) |
+| H10 | [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts) (kept) |
 | H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept) |
 | H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |
 

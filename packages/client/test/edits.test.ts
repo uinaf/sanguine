@@ -323,10 +323,14 @@ test("a change that was put aside before the canvas has loaded goes nowhere when
   for (const _ of ["once", "twice"]) {
     const again = plan.canvas.sendAgain(early?.id ?? "none");
 
+    await sees(
+      () => plan.canvas.unsaved()[0]?.code === "invalid" || sentTo(server).length > 0,
+      true,
+    );
     await settle();
     expect(sentTo(server)).toEqual([]);
-    expect(await again).toMatchObject({ code: "invalid" });
     expect(plan.canvas.unsaved()).toMatchObject([{ code: "invalid", canSendAgain: false }]);
+    expect(await again).toMatchObject({ code: "invalid" });
   }
 });
 
@@ -359,6 +363,7 @@ test.each([
 
   const again = plan.canvas.sendAgain(plan.canvas.unsaved()[0]?.id ?? "none");
 
+  await sees(() => plan.canvas.unsaved()[0]?.code === "invalid" || sentTo(server).length > 0, true);
   await settle();
   expect(sentTo(server)).toEqual([]);
   expect(await again).toMatchObject({ code: "invalid" });
@@ -377,6 +382,19 @@ test("an app that empties its list while it waits still hears that the change wa
   await arrives(plan.server, 1);
   saves(plan.server, 1);
   expect(await answered).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 4 }] });
+});
+
+test("an existing id does not mean this edit was saved", async () => {
+  const plan = await livePlan(task("one"));
+  const answered = plan.canvas.edit(Note.create({ text: "new" }));
+
+  await arrives(plan.server, 1);
+  plan.server.tell(refused(1, "objectExists"));
+  expect(await answered).toMatchObject({
+    status: "refused",
+    message: "A node with this id already exists.",
+    next: "Drop this change.",
+  });
 });
 
 test("the server decides about a node that the page does not have", async () => {

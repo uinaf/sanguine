@@ -102,7 +102,7 @@ function readRefusal(reason: RefusalReason): End {
         "Drop this change.",
       );
     case RefusalReason.objectExists:
-      return refused("other", "This was saved before.", "Drop this change.");
+      return refused("other", "A node with this id already exists.", "Drop this change.");
     case RefusalReason.objectTooLarge:
       return refused(
         "too_large",

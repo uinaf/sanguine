@@ -80,9 +80,6 @@ export const seen: Readonly<Record<string, Seen>> = {
   H8: {
     test: "packages/room/test/holds.test.ts > a hold ends after 4 seconds, unless its page renews it",
   },
-  H10: {
-    test: "packages/core/test/holds.test.ts > an undo puts back what nobody holds, whoever asks for it",
-  },
   H12: {
     test: "packages/room/test/holds.test.ts > a hold that waits goes before the next group, also when an agent never stops",
   },

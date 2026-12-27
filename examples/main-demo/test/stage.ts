@@ -45,7 +45,18 @@ export type Tab = {
   /** Moves a card with the mouse, and does not let go. */
   readonly drags: (title: string, right: number) => Promise<void>;
   readonly drops: () => Promise<void>;
+  /** The browser takes the pointer capture of the drag away, without a pointerup. */
+  readonly losesCapture: () => Promise<void>;
   readonly leftOf: (title: string) => Promise<number>;
+  readonly topOf: (title: string) => Promise<number>;
+  /** What the cursor over the card looks like. */
+  readonly cursorOf: (title: string) => Promise<string>;
+  /** Puts the keyboard focus on the card itself, not in its title or week. */
+  readonly focusesCard: (title: string) => Promise<void>;
+  /** Presses one key on what has the focus. */
+  readonly pressesKey: (key: string) => Promise<void>;
+  /** Chooses a week with the arrow keys, as somebody without a mouse does. */
+  readonly picksWeek: (title: string, week: number) => Promise<void>;
   /** The cards on which agents have to wait for this page. */
   readonly holds: () => Promise<string>;
   /** Tells the page that another tab covers it, or that it is back. No browser of a test hides one. */
@@ -191,6 +202,8 @@ export async function tabOf(page: Page): Promise<Tab> {
 
   const titleOf = (title: string) => page.getByLabel(`Title of ${title}`, { exact: true });
 
+  const cardOf = (title: string) => page.locator("article", { has: titleOf(title) });
+
   const placeOf = async (title: string) => {
     const place = await titleOf(title).boundingBox();
 
@@ -244,7 +257,21 @@ export async function tabOf(page: Page): Promise<Tab> {
       return [withoutTimes(words), ...buttons].join(" | ");
     },
     kept: async () => (await newest.locator("li").allTextContents()).toSorted().join(" | "),
-    unsaved: async () => (await page.locator(".unsaved").allTextContents()).join(" | "),
+    unsaved: async () =>
+      (
+        await page.locator(".unsaved").evaluateAll((rows) =>
+          rows.map((row) => {
+            const buttons = [...row.querySelectorAll("button")].map((button) => button.textContent);
+
+            const message = [...row.childNodes]
+              .flatMap((child) => (child.nodeType === Node.TEXT_NODE ? [child.textContent] : []))
+              .join("")
+              .trim();
+
+            return [message, ...buttons].join(" | ");
+          }),
+        )
+      ).join("\n"),
     disconnects: async () => {
       isCut = true;
       await Promise.all([...sockets].map((socket) => socket.close()));
@@ -359,12 +386,58 @@ export async function tabOf(page: Page): Promise<Tab> {
     drags: async (title, right) => {
       const { x, y, height } = await placeOf(title);
 
+      await page.evaluate(() => {
+        addEventListener(
+          "pointerdown",
+          (event) => {
+            document.documentElement.dataset["pointer"] = String(event.pointerId);
+          },
+          { capture: true, once: true },
+        );
+      });
       await page.mouse.move(x + 150, y + height + 20);
       await page.mouse.down();
       await page.mouse.move(x + 150 + right, y + height + 20, { steps: 5 });
     },
     drops: () => page.mouse.up(),
+    losesCapture: async () => {
+      await page.evaluate(() => {
+        const pointer = Number(document.documentElement.dataset["pointer"]);
+
+        const card = [...document.querySelectorAll("article")].find((each) =>
+          each.hasPointerCapture(pointer),
+        );
+
+        if (card === undefined) {
+          throw new Error("no card holds the pointer");
+        }
+
+        card.releasePointerCapture(pointer);
+      });
+      await page.mouse.move(1, 1);
+    },
     leftOf: async (title) => Math.round((await placeOf(title)).x),
+    topOf: async (title) => Math.round((await placeOf(title)).y),
+    cursorOf: (title) => cardOf(title).evaluate((card) => getComputedStyle(card).cursor),
+    focusesCard: (title) => cardOf(title).focus(),
+    pressesKey: (key) => page.keyboard.press(key),
+    picksWeek: async (title, week) => {
+      const select = page.getByLabel(`Week of ${title}`, { exact: true });
+
+      await select.focus();
+
+      const from = Number(await select.inputValue());
+      const step = Math.sign(week - from);
+
+      for (let at = from; at !== week; at += step) {
+        await page.keyboard.press(step > 0 ? "ArrowDown" : "ArrowUp");
+        const wanted = String(at + step);
+
+        if ((await lookFor(() => select.inputValue(), wanted)) !== wanted) {
+          throw new Error(`The week of ${title} did not reach ${wanted}`);
+        }
+      }
+    },
     holds: async () =>
       (
         await page

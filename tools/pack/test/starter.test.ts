@@ -8,6 +8,7 @@ import { object, parse, record, string } from "valibot";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
 import { browserName } from "../../browser.ts";
+import { fillPage } from "../../fill-page.ts";
 import { launchBrowser } from "../../launch.ts";
 import { root } from "../../built.ts";
 import { installedTool, tools } from "../../toolchain.ts";
@@ -290,6 +291,7 @@ test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start",
   await bob.close();
   expect(await first.pressCtrlC()).toContain("12 tasks moved");
   await ann.getByText("No connection").waitFor();
+  const previous = await ann.locator("input").first().inputValue();
   await ann.locator("input").first().fill("Written without a server");
   await ann.locator("input").first().press("Enter");
   await ann.getByText("Kept on this device. No connection").waitFor();
@@ -299,7 +301,7 @@ test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start",
   const cat = await openTab(second.url, 0);
 
   await expect.poll(() => cardsOf(cat)).toEqual(stopped);
-  await cat.getByText("Not saved: title Written without a server.").waitFor();
+  await cat.getByText(`Not saved: title Written without a server for "${previous}".`).waitFor();
   await cat.getByRole("button", { name: "Send again" }).click();
   await expect
     .poll(async () => (await cardsOf(cat)).filter((card) => card.startsWith("Written without")))
@@ -382,7 +384,7 @@ test("a kill in the middle of the agent's work loses no card and no title, and i
     lineOf(`${moved} cards. Not finished Stop Undo`),
   );
 
-  await ann.getByRole("button", { name: `Undo: ${ask}` }).click();
+  await ann.getByRole("button", { name: `Undo: ${ask} (run 2)` }).click();
   await expect.poll(() => runOf(bob)).toBe(lineOf(`Undone by you. ${moved} cards are back`));
 
   const back = await cardsOf(bob);
@@ -440,24 +442,50 @@ test("a person with only a keyboard can do all of it", async ({ skip }) => {
   await presses(page, button(ask), "Space");
   await expect.poll(() => runOf(page)).toBe(lineOf(`${moved} cards. Not finished Stop Undo`));
   expect(await focusOf(page)).toBe(ask);
-  await presses(page, button(`Stop: ${ask}`), "Enter");
+  await presses(page, button(`Stop: ${ask} (run 2)`), "Enter");
   await expect.poll(() => runOf(page)).toBe(lineOf(`${moved} cards. Stopped by you Undo`));
   expect(await focusOf(page)).toContain(ask);
-  await presses(page, button(`Undo: ${ask}`), "Enter");
+  await presses(page, button(`Undo: ${ask} (run 2)`), "Enter");
   await expect.poll(() => runOf(page)).toBe(lineOf(`Undone by you. ${moved} cards are back`));
   expect(await focusOf(page)).toContain(ask);
 
   const card = page.locator("article").nth(5);
-  const title = card.getByRole("textbox", { name: "Title" });
+  const before = await card.locator("input").inputValue();
+  const title = card.getByRole("textbox", { name: `Title of ${before}` });
 
   await presses(page, title, "ControlOrMeta+A");
   await page.keyboard.type("Only with keys");
   await page.keyboard.press("Enter");
   await expect.poll(() => cardsOf(page)).toContainEqual(expect.stringMatching(/^Only with keys/u));
-  expect(await focusOf(page), "after Enter in a title").toBe("Title");
+  expect(await focusOf(page), "after Enter in a title").toBe("Title of Only with keys");
+
+  const titleInput = card.locator("input");
+
+  await titleInput.fill("Throw this away");
+  await titleInput.press("Escape");
+  await expect.poll(() => titleInput.inputValue()).toBe("Only with keys");
+  expect(await focusOf(page), "after Escape in a title").toBe("Title of Only with keys");
+
+  await titleInput.fill("Composing");
+  await titleInput.evaluate((element) => {
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true }),
+    );
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }),
+    );
+  });
+  expect(await titleInput.inputValue()).toBe("Composing");
+  await titleInput.press("Escape");
+  await expect.poll(() => titleInput.inputValue()).toBe("Only with keys");
+
+  await titleInput.fill("   ");
+  await titleInput.press("Enter");
+  await expect.poll(() => titleInput.inputValue()).toBe("Only with keys");
+  expect(await cardsOf(page)).toContainEqual(expect.stringMatching(/^Only with keys/u));
 
   const [earlier, later] = ["One week earlier", "One week later"].map((name) =>
-    card.getByRole("button", { name }),
+    card.getByRole("button", { name: `${name}: Only with keys` }),
   );
 
   if (earlier === undefined || later === undefined) {
@@ -474,8 +502,89 @@ test("a person with only a keyboard can do all of it", async ({ skip }) => {
     await expect.poll(week).toBe(now - 1);
   }
 
-  expect(await focusOf(page), "on a button that can do no more").toBe("One week earlier");
+  expect(await focusOf(page), "on a button that can do no more").toBe(
+    "One week earlier: Only with keys",
+  );
   await presses(page, later, "Space");
   await expect.poll(week).toBe(2);
   await expect.poll(() => statusOf(page)).toBe("Saved");
+});
+
+const refusal =
+  "This page has too many changes that are not saved yet. Wait until they are saved, or drop some of them. Then make this change again.";
+
+test("a refused week and title say why, keep the raw draft, and stay off the cards", async () => {
+  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+
+  const server = await start(project);
+  const ann = await openTab(server.url, 0);
+
+  await ann.getByRole("button", { name: "Add 12 cards" }).click();
+  await expect.poll(() => cardsOf(ann)).toHaveLength(12);
+  await expect.poll(() => statusOf(ann)).toBe("Saved");
+
+  const filler = ann.getByLabel("Title of Open it to everybody", { exact: true });
+
+  await filler.fill("x".repeat(600_000));
+  await filler.press("Enter");
+  await ann.locator(".unsaved").first().waitFor();
+
+  const earlier = ann.getByRole("button", {
+    name: "One week earlier: Sketch the first screen",
+  });
+
+  await earlier.click();
+  await ann.getByRole("alert").filter({ hasText: refusal }).waitFor();
+  expect(await ann.locator("article", { has: earlier }).locator(".week span").textContent()).toBe(
+    "Week 2",
+  );
+  expect(await earlier.evaluate((element) => element === document.activeElement)).toBe(true);
+  expect(await ann.locator("article [role=alert]").count()).toBe(0);
+
+  const titleInput = ann.getByLabel("Title of Write down their needs", { exact: true });
+  const draft = "  A title that cannot be saved  ";
+
+  await titleInput.fill(draft);
+  await titleInput.press("Enter");
+  await expect.poll(() => titleInput.inputValue()).toBe(draft);
+  await expect.poll(() => ann.getByRole("alert").filter({ hasText: refusal }).count()).toBe(1);
+  expect(await titleInput.evaluate((element) => element === document.activeElement)).toBe(true);
+  expect(await ann.locator("article [role=alert]").count()).toBe(0);
+  await ann.getByRole("button", { name: /^Drop it:/u }).click();
+  await expect.poll(() => ann.locator(".unsaved").count()).toBe(0);
+  await titleInput.focus();
+  await titleInput.press("Tab");
+  expect(await titleInput.inputValue(), "leaving the restored draft does not send it").toBe(draft);
+  await titleInput.press("Enter");
+  await ann.getByLabel(`Title of ${draft.trim()}`, { exact: true }).waitFor();
+  await expect.poll(() => statusOf(ann)).toBe("Saved");
+});
+
+test("a refused add says why, stays off the cards, and keeps the heading focused", async () => {
+  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+
+  const first = await start(project);
+  const ann = await openTab(first.url, 0);
+
+  await ann.getByRole("button", { name: "Add 12 cards" }).click();
+  await expect.poll(() => cardsOf(ann)).toHaveLength(12);
+  await expect.poll(() => statusOf(ann)).toBe("Saved");
+  await first.kill();
+  await ann.getByText("No connection").waitFor();
+
+  await fillPage(ann, "plan");
+
+  await ann.close();
+  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+
+  const second = await start(project, new URL(first.url).port);
+  const fresh = await openTab(second.url, 0);
+
+  await fresh.locator(".unsaved").first().waitFor();
+  await fresh.getByRole("button", { name: "Add 12 cards" }).click();
+  await fresh.getByRole("alert").filter({ hasText: refusal }).waitFor();
+  expect(await cardsOf(fresh)).toHaveLength(0);
+  expect(await fresh.locator("h1").evaluate((element) => element === document.activeElement)).toBe(
+    true,
+  );
 });

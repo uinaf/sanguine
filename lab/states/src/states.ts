@@ -26,6 +26,11 @@ const cannotLoad =
 
 const planted = { gap: "Only the page has a planted stop at a saved change." };
 
+const blocked =
+  'Not saved: week 20 for "Choose the date". This device could not keep the change. Send it again before you close the page. This change is only on this page. It is lost if you close or reload the page.';
+
+const blockedTarget = 'week 20 for "Choose the date"';
+
 const beforeItOpens: Record<BeforeItOpens, Row> = {
   cannot_load: { server: servers.firstCard, says: [cannotLoad], proof: planted },
   opening: {
@@ -239,20 +244,17 @@ const whys: Record<Why, Row> = {
   device_blocked: {
     server: servers.cards,
     setup: { device: "blocked", change: "move", changesOnce: null },
-    says: [
-      "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
-      "Another tab of this page holds up this browser. Close it, or open it again",
-    ],
+    says: [blocked, "Another tab of this page holds up this browser. Close it, or open it again"],
     buttons: [
       {
-        name: "Send again",
+        name: `Send again: ${blockedTarget}`,
         then: [
-          "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+          blocked,
           "Another tab of this page holds up this browser. Close it, or open it again",
         ],
       },
       {
-        name: "Drop it",
+        name: `Drop it: ${blockedTarget}`,
         then: ["Another tab of this page holds up this browser. Close it, or open it again"],
       },
     ],
