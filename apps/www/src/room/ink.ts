@@ -142,6 +142,7 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
       if (!writer) {
         throw new Error("Missing visitor");
       }
+
       const preview = { id, ink, writer };
       pending.set(id, preview);
 

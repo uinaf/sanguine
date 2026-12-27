@@ -322,6 +322,7 @@ test("the visitor sees planner ink only after delivery even when the journal has
     if (!visitor?.onmessage) {
       throw new Error("Missing visitor channel");
     }
+
     const receive = visitor.onmessage;
     const held: Array<MessageEvent> = [];
     visitor.onmessage = (event) => {
@@ -339,6 +340,7 @@ test("the visitor sees planner ink only after delivery even when the journal has
       if (performance.now() > deadline) {
         throw new Error("No planner edit reached storage");
       }
+
       await new Promise(requestAnimationFrame);
     }
 
@@ -348,6 +350,7 @@ test("the visitor sees planner ink only after delivery even when the journal has
     for (const event of held) {
       receive.call(visitor, event);
     }
+
     await playing;
     const delivered = drawing.marks().filter(({ writer }) => writer === "Planner").length;
     await drawing.close();
@@ -392,6 +395,7 @@ test("a room dies after storage, reconnects and saves again in the same page", a
       if (!now) {
         throw new Error("Missing first stroke");
       }
+
       const point: { x: number } = JSON.parse(now.ink);
 
       return demo.change(first.id, JSON.stringify({ ...point, x: point.x + 1 }));
