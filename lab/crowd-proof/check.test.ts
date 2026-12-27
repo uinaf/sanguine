@@ -38,11 +38,11 @@ test("a delayed invocation still counts 250 ms from the plan", () => {
       throw new Error("missing timed slot");
     }
 
-    slot.invokedUs = 200;
+    slot.invokedUs = 100_100;
     const at = 100 + extra;
     capture.events = capture.events.map((event) => ({
       ...event,
-      atUs: event.kind === "send" ? 201 : at,
+      atUs: event.kind === "send" ? 100_101 : at,
     }));
     const result = check(capture);
     expect(result.code).toBe(expected);

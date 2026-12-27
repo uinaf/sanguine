@@ -17,6 +17,18 @@ type Client = { floor: number; numbers: Set<number> };
 
 const identity = ({ id, agent }: Author) => JSON.stringify([id, agent?.run, agent?.personId]);
 
+export function fitsOldestOpenEdit(
+  edit: Edit,
+  oldestOpenEdit: number,
+  clientFloor: number,
+  stored: number,
+): boolean {
+  return (
+    edit.number - oldestOpenEdit < 2000 &&
+    Math.max(clientFloor, Math.min(oldestOpenEdit, edit.number)) === stored
+  );
+}
+
 function checkNumber(sent: Sent, clients: Map<string, Client>, stored: number) {
   const { edit, oldestOpenEdit } = sent;
   const client = clients.get(edit.clientId) ?? { floor: 1, numbers: new Set<number>() };
@@ -24,8 +36,8 @@ function checkNumber(sent: Sent, clients: Map<string, Client>, stored: number) {
   const valid =
     edit.number >= client.floor &&
     !client.numbers.has(edit.number) &&
-    [oldestOpenEdit, ...(sent.alternatives ?? [])].some(
-      (n) => edit.number - n < 2000 && Math.max(client.floor, Math.min(n, edit.number)) === stored,
+    [oldestOpenEdit, ...(sent.alternatives ?? [])].some((n) =>
+      fitsOldestOpenEdit(edit, n, client.floor, stored),
     );
 
   client.floor = valid ? stored : Math.max(client.floor, Math.min(oldestOpenEdit, edit.number));
@@ -33,6 +45,44 @@ function checkNumber(sent: Sent, clients: Map<string, Client>, stored: number) {
   clients.set(edit.clientId, client);
 
   return valid ? client.floor : undefined;
+}
+
+export function storedFloors(
+  capture: Evidence,
+  edits: ReadonlyMap<number, Sent>,
+): Map<number, { floor: number; saved: number }> {
+  const floors = new Map<number, { floor: number; saved: number }>();
+  const clients = new Map<string, Client>();
+
+  for (const { position, bytes } of capture.entries.toSorted((a, b) => a.position - b.position)) {
+    const sent = edits.get(position);
+    const decoded = decodeEntry(Buffer.from(bytes, "hex"));
+
+    if (!sent || !decoded.ok || decoded.value.kind.case !== "edit") {
+      continue;
+    }
+
+    const saved = decoded.value.kind.value;
+    const { edit, oldestOpenEdit, alternatives } = sent;
+    const client = clients.get(edit.clientId) ?? { floor: 1, numbers: new Set<number>() };
+
+    floors.set(position, { floor: client.floor, saved: saved.oldestOpenEdit });
+
+    const valid =
+      edit.number >= client.floor &&
+      !client.numbers.has(edit.number) &&
+      [oldestOpenEdit, ...(alternatives ?? [])].some((n) =>
+        fitsOldestOpenEdit(edit, n, client.floor, saved.oldestOpenEdit),
+      );
+
+    client.floor = valid
+      ? saved.oldestOpenEdit
+      : Math.max(client.floor, Math.min(oldestOpenEdit, edit.number));
+    client.numbers.add(edit.number);
+    clients.set(edit.clientId, client);
+  }
+
+  return floors;
 }
 
 export function effects(

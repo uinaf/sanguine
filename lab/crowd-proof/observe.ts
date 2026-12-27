@@ -9,7 +9,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import type { Evidence, Observation, Slot } from "./evidence.ts";
-import { effects, type Sent } from "./effects.ts";
+import { effects, fitsOldestOpenEdit, storedFloors, type Sent } from "./effects.ts";
 import { editId, type Findings, reopen } from "./reopen.ts";
 
 type SDK = Extract<Observation, { kind: "sdk" }>;
@@ -24,6 +24,15 @@ type Attempt = {
   edit: Edit;
   oldestOpenEdit: number;
   connection: string;
+};
+
+type OrderOption = { key: string; seq: number };
+
+type OrderFrame = {
+  options: Array<OrderOption>;
+  next: number;
+  chosen?: OrderOption | undefined;
+  previous?: number | undefined;
 };
 
 type Call = {
@@ -213,7 +222,7 @@ function checkConnectionOrder(
     bounds.set(key, { positions, prefix, suffix });
   }
 
-  const viable: Array<Array<{ key: string; seq: number }>> = [];
+  const viable: Array<Array<OrderOption>> = [];
 
   for (const row of multi) {
     const options = row.options.filter(({ key, seq }) => {
@@ -265,79 +274,110 @@ function checkConnectionOrder(
     viable.push(options);
   }
 
-  const level = viable.map(() => 0);
-
-  const chosen = Array.from(
-    { length: viable.length },
-    (): { key: string; seq: number } | undefined => undefined,
-  );
-
-  const previous = Array.from({ length: viable.length }, (): number | undefined => undefined);
+  const searchLimit = 100_000;
   const lastSeq = new Map<string, number>();
-  let depth = 0;
+  let steps = 0;
   let valid = viable.length === 0;
+  let aborted = false;
 
-  while (!valid && depth >= 0 && depth < viable.length) {
-    const options = viable[depth];
+  const choose = (options: Array<OrderOption>): Array<OrderOption> => {
+    const best = new Map<string, OrderOption>();
 
-    if (!options) {
-      break;
-    }
-
-    let picked = false;
-
-    while ((level[depth] ?? 0) < options.length) {
-      const index = level[depth] ?? 0;
-      level[depth] = index + 1;
-      const option = options[index];
-
-      if (!option) {
-        continue;
-      }
-
+    for (const option of options) {
       const last = lastSeq.get(option.key);
 
       if (last !== undefined && last >= option.seq) {
         continue;
       }
 
-      chosen[depth] = option;
-      previous[depth] = last;
-      lastSeq.set(option.key, option.seq);
-      depth += 1;
-      picked = true;
-      break;
-    }
+      const prior = best.get(option.key);
 
-    if (picked) {
-      if (depth === viable.length) {
-        valid = true;
+      if (!prior || option.seq < prior.seq) {
+        best.set(option.key, option);
       }
-
-      continue;
     }
 
-    level[depth] = 0;
+    return Array.from(best.values()).sort((a, b) => a.seq - b.seq);
+  };
 
-    if (depth === 0) {
-      break;
+  const undo = (frame: OrderFrame) => {
+    if (!frame.chosen) {
+      return;
     }
 
-    depth -= 1;
-    const item = chosen[depth];
+    const prior = frame.previous;
 
-    if (item) {
-      const prior = previous[depth];
+    if (prior === undefined) {
+      lastSeq.delete(frame.chosen.key);
+    } else {
+      lastSeq.set(frame.chosen.key, prior);
+    }
+  };
 
-      if (prior === undefined) {
-        lastSeq.delete(item.key);
-      } else {
-        lastSeq.set(item.key, prior);
+  if (!valid) {
+    const first = choose(viable[0] ?? []);
+
+    if (first.length) {
+      const stack: Array<OrderFrame> = [{ options: first, next: 0 }];
+
+      while (stack.length) {
+        const frame = stack.at(-1);
+
+        if (!frame) {
+          break;
+        }
+
+        if (frame.next >= frame.options.length) {
+          stack.pop();
+
+          const parent = stack.at(-1);
+
+          if (parent) {
+            undo(parent);
+            parent.chosen = undefined;
+          }
+
+          continue;
+        }
+
+        const option = frame.options[frame.next];
+        frame.next += 1;
+
+        if (!option) {
+          continue;
+        }
+
+        steps += 1;
+
+        if (steps > searchLimit) {
+          aborted = true;
+          break;
+        }
+
+        const prior = lastSeq.get(option.key);
+        frame.chosen = option;
+        frame.previous = prior;
+        lastSeq.set(option.key, option.seq);
+
+        if (stack.length === viable.length) {
+          valid = true;
+          break;
+        }
+
+        const nextOptions = choose(viable[stack.length] ?? []);
+
+        if (!nextOptions.length) {
+          undo(frame);
+          frame.chosen = undefined;
+          continue;
+        }
+
+        stack.push({ options: nextOptions, next: 0 });
       }
     }
   }
 
-  if (valid) {
+  if (valid || aborted) {
     gap(`ambiguous connection order: ${invalidAt}`);
   } else {
     broken(`connection reordered edit at ${invalidAt}`);
@@ -802,6 +842,27 @@ export function observe(capture: Evidence, findings: Findings) {
       (journal.applied.get(slot.caller)?.get(position) ?? Infinity) > end.seq
     ) {
       gap(`no confirmation before settlement: ${slot.id}`);
+    }
+  }
+
+  const floors = storedFloors(capture, edits);
+
+  for (const [position, attempts] of candidates) {
+    const stored = floors.get(position);
+    const sent = edits.get(position);
+
+    if (!stored || !sent) {
+      continue;
+    }
+
+    for (const [seq, attempt] of attempts) {
+      if (!fitsOldestOpenEdit(sent.edit, attempt.oldestOpenEdit, stored.floor, stored.saved)) {
+        attempts.delete(seq);
+      }
+    }
+
+    if (!attempts.size) {
+      candidates.delete(position);
     }
   }
 

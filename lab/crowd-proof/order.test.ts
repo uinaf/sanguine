@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { check } from "./check.ts";
 import type { Observation } from "./evidence.ts";
-import { append, empty } from "./sample.ts";
+import { append, empty, move } from "./sample.ts";
 
 function reseal(events: Array<Observation>) {
   const sequence = new Map<number, number>();
@@ -259,4 +259,113 @@ test("E3: a repeated send before the answers still keeps connection order", () =
   });
   capture.sealed = capture.events.length;
   expect(check(capture)).toMatchObject({ code: 0, gaps: [], breaks: [] });
+});
+
+test("E3: candidates must fit the stored oldest-open floor", () => {
+  const capture = empty();
+  const firstA = move(1, "a", 2, "a", undefined, { madeAt: 0, oldestOpenEdit: 1 });
+  const secondA = move(1, "a", 2, "a", undefined, { madeAt: 0, oldestOpenEdit: 2 });
+  const previous = { x: 1, y: 64, writer: "a" };
+  const b = move(2, "a", 3, "a", previous, { madeAt: 1, oldestOpenEdit: 2 });
+  const savedA = secondA.answer({ case: "saved", value: { position: 1 } });
+  const savedB = b.answer({ case: "saved", value: { position: 2 } });
+  capture.schedule = [
+    {
+      id: "1",
+      caller: "a",
+      group: "person",
+      path: "wire",
+      dueUs: 10,
+      invokedUs: 10,
+      intent: firstA.intent,
+    },
+    {
+      id: "2",
+      caller: "a",
+      group: "person",
+      path: "wire",
+      dueUs: 20,
+      invokedUs: 20,
+      intent: b.intent,
+    },
+  ];
+  capture.scheduled = 2;
+  capture.events = [
+    { kind: "send", seq: 1, atUs: 11, connection: "a", caller: "a", bytes: firstA.send },
+    { kind: "send", seq: 2, atUs: 12, connection: "a", caller: "a", bytes: b.send },
+    { kind: "send", seq: 3, atUs: 13, connection: "a", caller: "a", bytes: secondA.send },
+    { kind: "answer", seq: 4, atUs: 20, connection: "a", bytes: savedA },
+    { kind: "receipt", seq: 5, atUs: 20, connection: "a", bytes: savedA, answer: 4 },
+    { kind: "apply", seq: 6, atUs: 20, observer: "a", position: 1, bytes: secondA.entry },
+    { kind: "sdk", seq: 7, atUs: 20, slot: "1", outcome: "saved" },
+    { kind: "answer", seq: 8, atUs: 21, connection: "a", bytes: savedB },
+    { kind: "receipt", seq: 9, atUs: 21, connection: "a", bytes: savedB, answer: 8 },
+    { kind: "apply", seq: 10, atUs: 21, observer: "a", position: 2, bytes: b.entry },
+    { kind: "sdk", seq: 11, atUs: 21, slot: "2", outcome: "saved" },
+  ];
+  capture.entries = [
+    { position: 1, bytes: secondA.entry },
+    { position: 2, bytes: b.entry },
+  ];
+  capture.index = [
+    { position: 1, ...secondA.index },
+    { position: 2, ...b.index },
+  ];
+  capture.head = 2;
+  capture.sealed = 11;
+  expect(check(capture)).toMatchObject({
+    code: 20,
+    breaks: ["connection reordered edit at 1"],
+  });
+});
+
+test("E3: bounded order search handles repeated sends before reversed saves", () => {
+  const capture = empty();
+
+  for (let index = 0; index < 32; index += 1) {
+    append(capture, "a", "person", (index + 1) * 10, 1);
+  }
+
+  const events = capture.events.toSorted((a, b) => a.seq - b.seq);
+  const blocks: Array<Array<Observation>> = [];
+
+  for (let index = 0; index < 32; index += 1) {
+    blocks.push(events.slice(index * 5, index * 5 + 5));
+  }
+
+  const ordered: Array<Observation> = [];
+
+  for (const block of blocks.slice(0, 30)) {
+    const send = block[0];
+
+    if (!send) {
+      throw new Error("missing send");
+    }
+
+    ordered.push(send, { ...send }, ...block.slice(1));
+  }
+
+  const prefix31 = blocks[30];
+  const prefix32 = blocks[31];
+  const send31 = prefix31?.[0];
+  const send32 = prefix32?.[0];
+
+  if (!send31 || !send32 || !prefix31 || !prefix32) {
+    throw new Error("missing suffix sends");
+  }
+
+  ordered.push(
+    { ...send32, atUs: send31.atUs },
+    { ...send32, atUs: send31.atUs },
+    send31,
+    { ...send31 },
+    ...prefix31.slice(1),
+    ...prefix32.slice(1),
+  );
+  capture.events = reseal(ordered);
+  capture.sealed = capture.events.length;
+  expect(check(capture)).toMatchObject({
+    code: 20,
+    breaks: ["connection reordered edit at 31"],
+  });
 });
