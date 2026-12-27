@@ -329,7 +329,7 @@ test("a reconnect can advance the floor and supersede a lost refusal", () => {
   expect(check(c).code).toBe(0);
 });
 
-function retryCapture(retryMadeAt: number) {
+function retryCapture(retryMadeAt: number, extraMadeAt?: number) {
   const capture = empty();
   append(capture, "a", "person", 10, 1);
   const previous = { x: 1, y: 64, writer: "a" };
@@ -337,6 +337,19 @@ function retryCapture(retryMadeAt: number) {
   const retry = move(2, "a", 3, "a", previous, { madeAt: retryMadeAt, oldestOpenEdit: 2 });
   const refused = first.answer({ case: "refused", value: { reason: RefusalReason.changed } });
   const saved = retry.answer({ case: "saved", value: { position: 2 } });
+
+  if (extraMadeAt !== undefined) {
+    const extra = move(2, "b", 1, "a", previous, { madeAt: extraMadeAt });
+    capture.events.push({
+      kind: "send",
+      seq: capture.events.length + 1,
+      atUs: 20,
+      connection: "other",
+      caller: "a",
+      bytes: extra.send,
+    });
+  }
+
   const base = capture.events.length;
   capture.schedule.push(
     {
@@ -388,4 +401,11 @@ test("E2: an explicit retry with another edit id contradicts the edit", () => {
 
 test("an explicit retry keeps its edit id when it renumbers", () => {
   expect(check(retryCapture(1))).toMatchObject({ code: 1, gaps: [], breaks: [] });
+});
+
+test.each([0, 1])("a retry matching either ambiguous send is incomplete: %i", (madeAt) => {
+  const result = check(retryCapture(madeAt, 0));
+  expect(result.gaps).toContain("ambiguous edit: 2");
+  expect(result.breaks).toEqual([]);
+  expect(result.code).toBe(2);
 });

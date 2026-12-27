@@ -764,14 +764,15 @@ export function observe(capture: Evidence, findings: Findings) {
 
     if (slot.retryOf !== undefined) {
       const prior = ids.get(slot.retryOf);
-      const earlier = prior?.attempts[0];
 
       if (
         prior &&
         prior.slot.caller === slot.caller &&
-        earlier &&
+        prior.attempts.length > 0 &&
         first &&
-        (earlier.id !== first.id || earlier.digest !== first.digest)
+        !prior.attempts.some(
+          (earlier) => earlier.id === first.id && earlier.digest === first.digest,
+        )
       ) {
         broken(`changed retry edit: ${slot.id}`);
       }
