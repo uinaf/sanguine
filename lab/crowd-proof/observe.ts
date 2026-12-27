@@ -76,6 +76,274 @@ export function intentOfEdit({
   return JSON.stringify([run, list]);
 }
 
+function checkConnectionOrder(
+  candidates: ReadonlyMap<number, ReadonlyMap<number, Attempt>>,
+  { gap, broken }: Findings,
+): void {
+  if (!candidates.size) {
+    return;
+  }
+
+  const entries = Array.from(candidates.keys())
+    .sort((a, b) => a - b)
+    .map((position) => ({
+      position,
+      attempts: Array.from(candidates.get(position)?.values() ?? []),
+    }));
+
+  const keyOf = (attempt: Attempt) => JSON.stringify([attempt.connection, attempt.client]);
+
+  const grouped = new Map<string, Array<{ position: number; seqs: Array<number> }>>();
+
+  for (const { position, attempts } of entries) {
+    const perKey = new Map<string, Array<number>>();
+
+    for (const attempt of attempts) {
+      const key = keyOf(attempt);
+      const list = perKey.get(key) ?? [];
+      list.push(attempt.seq);
+      perKey.set(key, list);
+    }
+
+    for (const [key, seqs] of perKey) {
+      const list = grouped.get(key) ?? [];
+      list.push({ position, seqs });
+      grouped.set(key, list);
+    }
+  }
+
+  let invalidAt: number | undefined;
+
+  for (const list of grouped.values()) {
+    let suffixMin = Infinity;
+
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const row = list[i];
+
+      if (!row) {
+        continue;
+      }
+
+      let max = -Infinity;
+      let min = Infinity;
+
+      for (const seq of row.seqs) {
+        max = Math.max(max, seq);
+        min = Math.min(min, seq);
+      }
+
+      if (suffixMin !== Infinity && max >= suffixMin) {
+        if (invalidAt === undefined || row.position < invalidAt) {
+          invalidAt = row.position;
+        }
+      }
+
+      suffixMin = Math.min(suffixMin, min);
+    }
+  }
+
+  if (invalidAt === undefined) {
+    return;
+  }
+
+  const fixed = new Map<string, Array<{ position: number; seq: number }>>();
+
+  const multi: Array<{
+    position: number;
+    options: Array<{ key: string; seq: number }>;
+  }> = [];
+
+  let fixedConflict = false;
+
+  for (const { position, attempts } of entries) {
+    const attempt = attempts[0];
+
+    if (!attempt) {
+      continue;
+    }
+
+    if (attempts.length === 1) {
+      const key = keyOf(attempt);
+      const list = fixed.get(key) ?? [];
+      const last = list.at(-1);
+
+      if (last && last.seq >= attempt.seq) {
+        fixedConflict = true;
+      }
+
+      list.push({ position, seq: attempt.seq });
+      fixed.set(key, list);
+    } else {
+      multi.push({
+        position,
+        options: attempts.map((item) => ({ key: keyOf(item), seq: item.seq })),
+      });
+    }
+  }
+
+  if (fixedConflict) {
+    broken(`connection reordered edit at ${invalidAt}`);
+
+    return;
+  }
+
+  const bounds = new Map<
+    string,
+    { positions: Array<number>; prefix: Array<number>; suffix: Array<number> }
+  >();
+
+  for (const [key, list] of fixed) {
+    const positions = list.map((row) => row.position);
+    const prefix: Array<number> = [];
+    const suffix: Array<number> = new Array<number>(list.length);
+    let max = -Infinity;
+    let min = Infinity;
+
+    for (const [i, row] of list.entries()) {
+      max = Math.max(max, row.seq);
+      prefix.push(max);
+      const fromEnd = list[list.length - 1 - i];
+
+      if (fromEnd) {
+        min = Math.min(min, fromEnd.seq);
+        suffix[list.length - 1 - i] = min;
+      }
+    }
+
+    bounds.set(key, { positions, prefix, suffix });
+  }
+
+  const viable: Array<Array<{ key: string; seq: number }>> = [];
+
+  for (const row of multi) {
+    const options = row.options.filter(({ key, seq }) => {
+      const bound = bounds.get(key);
+
+      if (!bound) {
+        return true;
+      }
+
+      let low = 0;
+      let high = bound.positions.length;
+
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        const position = bound.positions[middle];
+
+        if (position !== undefined && position < row.position) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+
+      if (low > 0) {
+        const lower = bound.prefix[low - 1];
+
+        if (lower !== undefined && seq <= lower) {
+          return false;
+        }
+      }
+
+      if (low < bound.positions.length) {
+        const upper = bound.suffix[low];
+
+        if (upper !== undefined && seq >= upper) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    if (!options.length) {
+      broken(`connection reordered edit at ${invalidAt}`);
+
+      return;
+    }
+
+    viable.push(options);
+  }
+
+  const level = viable.map(() => 0);
+
+  const chosen = Array.from(
+    { length: viable.length },
+    (): { key: string; seq: number } | undefined => undefined,
+  );
+
+  const previous = Array.from({ length: viable.length }, (): number | undefined => undefined);
+  const lastSeq = new Map<string, number>();
+  let depth = 0;
+  let valid = viable.length === 0;
+
+  while (!valid && depth >= 0 && depth < viable.length) {
+    const options = viable[depth];
+
+    if (!options) {
+      break;
+    }
+
+    let picked = false;
+
+    while ((level[depth] ?? 0) < options.length) {
+      const index = level[depth] ?? 0;
+      level[depth] = index + 1;
+      const option = options[index];
+
+      if (!option) {
+        continue;
+      }
+
+      const last = lastSeq.get(option.key);
+
+      if (last !== undefined && last >= option.seq) {
+        continue;
+      }
+
+      chosen[depth] = option;
+      previous[depth] = last;
+      lastSeq.set(option.key, option.seq);
+      depth += 1;
+      picked = true;
+      break;
+    }
+
+    if (picked) {
+      if (depth === viable.length) {
+        valid = true;
+      }
+
+      continue;
+    }
+
+    level[depth] = 0;
+
+    if (depth === 0) {
+      break;
+    }
+
+    depth -= 1;
+    const item = chosen[depth];
+
+    if (item) {
+      const prior = previous[depth];
+
+      if (prior === undefined) {
+        lastSeq.delete(item.key);
+      } else {
+        lastSeq.set(item.key, prior);
+      }
+    }
+  }
+
+  if (valid) {
+    gap(`ambiguous connection order: ${invalidAt}`);
+  } else {
+    broken(`connection reordered edit at ${invalidAt}`);
+  }
+}
+
 export function observe(capture: Evidence, findings: Findings) {
   const { gap, broken } = findings;
   const journal = reopen(capture, findings);
@@ -351,7 +619,7 @@ export function observe(capture: Evidence, findings: Findings) {
     });
   }
 
-  const commits = new Map<number, Attempt>();
+  const candidates = new Map<number, Map<number, Attempt>>();
 
   for (const call of calls) {
     const { slot, attempts, sdk, saved } = call;
@@ -396,6 +664,17 @@ export function observe(capture: Evidence, findings: Findings) {
 
     if (slot.retryOf !== undefined) {
       const prior = ids.get(slot.retryOf);
+      const earlier = prior?.attempts[0];
+
+      if (
+        prior &&
+        prior.slot.caller === slot.caller &&
+        earlier &&
+        first &&
+        (earlier.id !== first.id || earlier.digest !== first.digest)
+      ) {
+        broken(`changed retry edit: ${slot.id}`);
+      }
 
       if (
         !prior ||
@@ -484,14 +763,20 @@ export function observe(capture: Evidence, findings: Findings) {
     } else {
       const eligible = matching.filter((a) => a.floor < position);
 
-      if (eligible.length === 1) {
-        commits.set(wrote.seq, wrote);
+      if (eligible.length) {
+        const stored = candidates.get(position) ?? new Map<number, Attempt>();
+
+        for (const attempt of eligible) {
+          stored.set(attempt.seq, attempt);
+        }
+
+        candidates.set(position, stored);
       }
 
       edits.set(position, {
         edit: wrote.edit,
         caller: slot.caller,
-        oldestOpenEdit: wrote.oldestOpenEdit,
+        oldestOpenEdit: (eligible[0] ?? wrote).oldestOpenEdit,
         alternatives: eligible.map((a) => a.oldestOpenEdit),
         ...(slot.personId ? { personId: slot.personId } : null),
       });
@@ -520,28 +805,8 @@ export function observe(capture: Evidence, findings: Findings) {
     }
   }
 
-  const last = new Map<string, number>();
-
-  for (const event of events) {
-    const attempt = commits.get(event.seq);
-
-    if (!attempt) {
-      continue;
-    }
-
-    const position = journal.byId.get(attempt.id);
-
-    if (position === undefined) {
-      continue;
-    }
-
-    const key = JSON.stringify([attempt.connection, attempt.client]);
-
-    if (ordered && position < (last.get(key) ?? 0)) {
-      broken(`connection reordered edit at ${position}`);
-    }
-
-    last.set(key, position);
+  if (ordered) {
+    checkConnectionOrder(candidates, findings);
   }
 
   for (const { observer, after } of capture.observers ?? []) {

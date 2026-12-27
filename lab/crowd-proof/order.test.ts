@@ -1,6 +1,22 @@
 import { expect, test } from "vite-plus/test";
 import { check } from "./check.ts";
+import type { Observation } from "./evidence.ts";
 import { append, empty } from "./sample.ts";
+
+function reseal(events: Array<Observation>) {
+  const sequence = new Map<number, number>();
+  events.forEach((event, index) => sequence.set(event.seq, index + 1));
+
+  return events.map((event, index): Observation => {
+    const seq = index + 1;
+
+    if (event.kind === "receipt" || event.kind === "return") {
+      return { ...event, seq, answer: sequence.get(event.answer) ?? event.answer };
+    }
+
+    return { ...event, seq };
+  });
+}
 
 function pair() {
   const capture = empty();
@@ -126,4 +142,121 @@ test("an inside return cannot count as a network receipt or a timed person", () 
     code: 2,
     report: { agents: { inside: { received: 0 } } },
   });
+});
+
+test("E3: a repeated send still proves reordered edits on one connection", () => {
+  const capture = empty();
+  append(capture, "a", "person", 10, 10);
+  append(capture, "a", "person", 10, 10);
+
+  const events = capture.events
+    .map((event) => {
+      if (event.seq === 6) {
+        return { ...event, seq: 1 };
+      }
+
+      if (event.seq > 6) {
+        return event;
+      }
+
+      return event.kind === "receipt"
+        ? { ...event, seq: event.seq + 1, answer: event.answer + 1 }
+        : { ...event, seq: event.seq + 1 };
+    })
+    .toSorted((a, b) => a.seq - b.seq);
+
+  const first = events[0];
+
+  if (!first) {
+    throw new Error("missing send");
+  }
+
+  capture.events = reseal([first, { ...first }, ...events.slice(1)]);
+  capture.sealed = capture.events.length;
+  expect(check(capture)).toMatchObject({
+    code: 20,
+    breaks: ["connection reordered edit at 1"],
+  });
+});
+
+test("E3: ambiguous storing attempts make connection order incomplete", () => {
+  const capture = empty();
+  append(capture, "a", "person", 10, 10);
+  append(capture, "a", "person", 10, 10);
+
+  const events = capture.events.toSorted((a, b) => a.seq - b.seq);
+  const [first, ...rest] = events;
+  const secondSend = rest.find((event) => event.kind === "send");
+
+  if (!first || !secondSend) {
+    throw new Error("missing sends");
+  }
+
+  const ordered = [
+    first,
+    secondSend,
+    { ...first },
+    ...rest.filter((event) => event !== secondSend),
+  ];
+
+  const mapping = new Map<number, number>();
+  ordered.forEach((event, index) => {
+    if (!mapping.has(event.seq)) {
+      mapping.set(event.seq, index + 1);
+    }
+  });
+  capture.events = ordered.map((event, index): Observation => {
+    const seq = index + 1;
+
+    if (event.kind === "receipt" || event.kind === "return") {
+      return { ...event, seq, answer: mapping.get(event.answer) ?? event.answer };
+    }
+
+    return { ...event, seq };
+  });
+  capture.sealed = capture.events.length;
+  expect(check(capture)).toMatchObject({
+    code: 2,
+    gaps: ["ambiguous connection order: 1"],
+    breaks: [],
+  });
+});
+
+test("E3: a repeated send before the answers still keeps connection order", () => {
+  const capture = empty();
+  append(capture, "a", "person", 10, 10);
+  append(capture, "a", "person", 10, 10);
+
+  const events = capture.events.toSorted((a, b) => a.seq - b.seq);
+  const [first, ...rest] = events;
+  const secondSend = rest.find((event) => event.kind === "send");
+
+  if (!first || !secondSend) {
+    throw new Error("missing sends");
+  }
+
+  const ordered = [
+    first,
+    { ...first },
+    secondSend,
+    ...rest.filter((event) => event !== secondSend),
+  ];
+
+  const mapping = new Map<number, number>();
+  ordered.forEach((event, index) => {
+    if (!mapping.has(event.seq)) {
+      mapping.set(event.seq, index + 1);
+    }
+  });
+  capture.events = ordered.map((event, index): Observation => {
+    const seq = index + 1;
+
+    if (event.kind === "receipt" || event.kind === "return") {
+      return { ...event, seq, answer: mapping.get(event.answer) ?? event.answer };
+    }
+
+    return { ...event, seq };
+  });
+  capture.sealed = capture.events.length;
+  expect(check(capture)).toMatchObject({ code: 0, gaps: [], breaks: [] });
 });
