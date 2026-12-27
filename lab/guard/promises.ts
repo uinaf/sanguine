@@ -27,7 +27,8 @@ export const groups = [
   {
     id: "others",
     title: "One person cannot slow down the others",
-    about: "What one person sends, or does not receive, has a limit. So the others can go on.",
+    about:
+      "What one person sends, or does not receive, has a limit. So the others can go on. Drag relay below is server-side: no page sends or displays live drags yet (W9 in the rules).",
   },
   {
     id: "builders",

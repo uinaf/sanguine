@@ -42,6 +42,10 @@ export const seen: Readonly<Record<string, Seen>> = {
   R1: {
     test: "packages/core/test/refusals.test.ts > an open group already shows its new floor in the decided copy only",
   },
+  E2: {
+    open: [39],
+    why: "The rest of E2 has no test of its own yet",
+  },
   E4: {
     test: "packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number",
     open: [39],
