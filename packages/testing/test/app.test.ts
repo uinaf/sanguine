@@ -24,7 +24,7 @@ test("setup is shared across people and a different setup cannot take its place"
   expect(await ben.initialize(Task.create({ title: "Different" }))).toMatchObject({
     status: "refused",
   });
-  expect(ben.unsaved()).toHaveLength(1);
+  expect(ben.unsaved()).toMatchObject([{ canSendAgain: false }]);
   expect(await ada.edit(initial)).toMatchObject({ status: "saved" });
   await expect.poll(() => ben.list(Task).map(({ title }) => title)).toEqual(["First", "First"]);
 });

@@ -103,6 +103,12 @@ function readRefusal(reason: RefusalReason): End {
       );
     case RefusalReason.objectExists:
       return refused("other", "A node with this id already exists.", "Drop this change.");
+    case RefusalReason.otherContent:
+      return refused(
+        "other",
+        "The server saved different changes under this edit id.",
+        "Check the canvas. Then drop this change.",
+      );
     case RefusalReason.objectTooLarge:
       return refused(
         "too_large",
