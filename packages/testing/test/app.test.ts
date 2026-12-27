@@ -4,14 +4,13 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
-import { array, number, object, parse, string } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { type App, startApp } from "../src/testing.ts";
+import { startApp } from "../src/testing.ts";
 import { Plan, Task } from "./plan.ts";
+import { restoreCanvas } from "./restore.ts";
 
 const server = new URL("server.ts", import.meta.url);
 
@@ -26,52 +25,6 @@ const initialNode = (history: string, index: number): string => {
 
   return bytes.toString("base64url");
 };
-
-const Earlier = array(object({ history: string(), backTo: number() }));
-
-async function restoreCanvas(app: App, history: string, backTo: number): Promise<void> {
-  await app.kill();
-
-  const database = new DatabaseSync(join(app.folder, ".sanguine", "canvas.db"));
-
-  try {
-    database.exec("PRAGMA busy_timeout = 5000");
-
-    const canvas = parse(
-      object({ history: string(), earlier: string() }),
-      database.prepare("SELECT history, earlier FROM canvas WHERE id = ?").get("plan"),
-    );
-
-    const earlier = parse(Earlier, JSON.parse(canvas.earlier));
-
-    earlier.push({ history: canvas.history, backTo });
-
-    database.exec("BEGIN IMMEDIATE");
-
-    try {
-      database
-        .prepare("UPDATE canvas SET history = ?, earlier = ? WHERE id = ?")
-        .run(history, JSON.stringify(earlier), "plan");
-      database
-        .prepare("DELETE FROM entry WHERE canvas = ? AND log = '' AND position > ?")
-        .run("plan", backTo);
-      database
-        .prepare("DELETE FROM edit WHERE canvas = ? AND log = '' AND position > ?")
-        .run("plan", backTo);
-      database
-        .prepare("UPDATE log SET head = ?, batch = ? WHERE canvas = ? AND log = ''")
-        .run(backTo, `restore:${history}`, "plan");
-      database.exec("COMMIT");
-    } catch (error) {
-      database.exec("ROLLBACK");
-      throw error;
-    }
-  } finally {
-    database.close();
-  }
-
-  await app.start();
-}
 
 test("a restore to before setup starts the new history with new node ids", async () => {
   await using app = await startApp(server);

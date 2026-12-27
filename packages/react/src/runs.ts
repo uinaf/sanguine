@@ -1,4 +1,9 @@
-import type { LiveCanvas, Run, WriteResult } from "@sanguine.build/client/inside";
+import {
+  type LiveCanvas,
+  type Run,
+  runActions,
+  type WriteResult,
+} from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 
 import { useAround, useOpen, useRead } from "./hooks.ts";
@@ -16,8 +21,7 @@ export function useAgentRuns<C extends AnyCanvas>(canvas: C): ReadonlyArray<Agen
 
   return useRead(open, open.runs).map((run) => ({
     ...run,
-    stop: () => open.stop(run.number),
-    undo: () => open.undo(run.number),
+    ...runActions(open, run.number),
   }));
 }
 

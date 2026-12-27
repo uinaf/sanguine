@@ -669,9 +669,13 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         }[mayUndo];
   }
 
-  async function ask(work: Request): Promise<WriteResult> {
+  async function ask(work: Request, history: string): Promise<WriteResult> {
     if (isClosed) {
       throw new Error("the canvas is closed");
+    }
+
+    if (history !== client.confirmed().historyId) {
+      return turnAway(noSuchRun);
     }
 
     const refusal = whyNot(work);
@@ -718,8 +722,14 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         await client.seen(id);
       }
     },
-    stop: (run: number) => watched(ask({ kind: "end", target: run, reason: "stopped" })),
-    undo: (run: number) => watched(ask({ kind: "undo", target: run })),
+    runActions(target: number) {
+      const { historyId } = client.confirmed();
+
+      return {
+        stop: () => watched(ask({ kind: "end", target, reason: "stopped" }, historyId)),
+        undo: () => watched(ask({ kind: "undo", target }, historyId)),
+      };
+    },
     sendAgain: (id: string) => watched(repeat(id)),
     look,
     isFull: (): boolean => isFull(held()),

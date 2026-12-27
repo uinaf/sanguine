@@ -1,8 +1,9 @@
 import type { EditResult, OpenCanvas as PromiseCanvas } from "@sanguine.build/client/canvas";
-import type {
-  Hold,
-  LiveCanvas as PromiseLiveCanvas,
-  WriteResult,
+import {
+  type Hold,
+  type LiveCanvas as PromiseLiveCanvas,
+  runActions,
+  type WriteResult,
 } from "@sanguine.build/client/inside";
 import type {
   AnyCanvas,
@@ -138,8 +139,8 @@ export const toLiveCanvas = <C extends AnyCanvas>(
       Stream.map(() => read(live)),
       Stream.changesWith(Object.is),
     ),
-  stop: (run) => Effect.promise(() => live.stop(run)),
-  undo: (run) => Effect.promise(() => live.undo(run)),
+  stop: (run) => Effect.promise(runActions(live, run).stop),
+  undo: (run) => Effect.promise(runActions(live, run).undo),
   hold: (nodes) =>
     Effect.acquireRelease(
       Effect.sync(() => live.hold(nodes)),

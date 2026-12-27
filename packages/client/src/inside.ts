@@ -159,6 +159,21 @@ type Inside = {
 
 const insides = new WeakMap<object, Inside>();
 
+function insideOf(canvas: LiveCanvas<AnyCanvas>): Inside {
+  const inside = insides.get(canvas);
+
+  if (inside === undefined) {
+    throw new Error("a run needs the canvas that openOn gave");
+  }
+
+  return inside;
+}
+
+/** A restore can give the number to another run. Keep the history the page shows now (E11). */
+export function runActions(canvas: LiveCanvas<AnyCanvas>, number: number) {
+  return insideOf(canvas).edits.runActions(number);
+}
+
 const whyOver = {
   undone: "the run was undone",
   stopped: "the run was stopped",
@@ -174,11 +189,7 @@ export async function startRun<C extends AnyCanvas>(
   canvas: LiveCanvas<C>,
   { name, plannedObjects = 0 }: { readonly name: string; readonly plannedObjects?: number },
 ): Promise<InRun<C>> {
-  const inside = insides.get(canvas);
-
-  if (inside === undefined) {
-    throw new Error("a run needs the canvas that openOn gave");
-  }
+  const inside = insideOf(canvas);
 
   const { edits, history, shows, isReadOnly } = inside;
   const seen = newSeen();
@@ -444,7 +455,9 @@ export async function openOn<C extends AnyCanvas>(
     initialize: edits.initialize,
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
-    ...{ stop: edits.stop, undo: edits.undo, hold: client.hold },
+    stop: (run) => edits.runActions(run).stop(),
+    undo: (run) => edits.runActions(run).undo(),
+    hold: client.hold,
     runs: () => readRuns(client.picture()),
     you: () => {
       const now = client.picture().you ?? null;
