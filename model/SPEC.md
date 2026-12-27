@@ -525,6 +525,8 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
   - **Each field that went back** has the target run as its writer in the copy, and the replaced value is the one in the copy. Without an earlier value, its writer is 0. With one, it is a writer on the list and not the target run. An earlier value that is _nothing_ is a value.
   - **Each kept field** has the reason `changed` or `held`. The copy has this field, and its writer is the one that is named. With `changed` this is not the target run, and with `held` it is.
 
+**Reading an older format 5 undo.** Some writers compared only the run number to decide whether a field belonged to the target run. Accept the recorded outcome if that comparison fits the entire undo. Never switch comparisons between fields or objects. The named writer of a kept field must still match the full writer in the copy. New decisions always compare the full author.
+
 **The core does not check more about an undo.** It takes the earlier values as they are stored, and it cannot know if somebody held an object. "The log has a start of its target run" means: the copy has a record of this run. In a core from a snapshot, it can come from there.
 
 An entry with an older time than the one before it still fits.

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { type Entry, KeptReason, maxSize } from "@sanguine.build/proto/v1";
 import { is, string } from "valibot";
 import { expect, test } from "vite-plus/test";
@@ -210,6 +212,44 @@ test("an undo skips an absent field, keeps another writer's equal value and rest
   expect(tell(opened, decide(undo))).toMatchObject({ toStore: [expected] });
   expect(brief(opened, stored(8))).toBe("C1 saved at 8");
   expect(objectsOf(opened)).toEqual(objectsOf(core));
+});
+
+test("format 5 replays the old undo but decides a new one by full author", async () => {
+  const entries = readFileSync(new URL("./undo-5.hex", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((hex) => Buffer.from(hex, "hex"));
+
+  const core = await newCore();
+  expect(brief(core, load(0, ...entries.slice(0, 6)))).toBe("nothing");
+  expect(save(core, 6, asks("D1/a", "dan", undoRun(2)))).toEqual(
+    undone("D1/a", "dan", 2, line("o", {}, { x: "cat 2/ben" })),
+  );
+  const opened = await newCore();
+  expect(brief(opened, load(0, ...entries))).toBe("nothing");
+  expect(objectsOf(opened)[0]?.fields).toMatchObject([{ name: "x", writer: "ann" }]);
+  expect(objectsOf(opened)[0]?.fields.map(({ value }) => plain(value))).toEqual([0]);
+});
+
+test("one stored undo cannot mix writer rules across objects", async () => {
+  const other = "cat 2/ben";
+
+  const { core } = await newLog(
+    entry("S1/a", "ann", [created("a", { x: 0 }), created("b", { x: 0 })]),
+    started("R1/a", "bot 2/ann"),
+    started("R2/b", "cat 3/ann"),
+    entry("R3/c", "cat 3/ann", [fieldSet("a", "x", 2, 0, "ann"), fieldSet("b", "x", 2, 0, "ann")]),
+    undone("R4/d", "ben", 3, line("a", { x: [2, 1, other] }), line("b", { x: [2, 1, other] })),
+  );
+
+  const back = line("a", { x: [1, 0, "ann"] });
+  const changed = line("b", {}, { x: other });
+  const held = line("b", {}, { x: { held: other } });
+
+  expect(brief(core, load(5, bytesOf(undone("C1/a", "dan", 2, back, changed))))).toBe(
+    "fault badEntry",
+  );
+  expect(brief(core, load(5, bytesOf(undone("C1/a", "dan", 2, back, held))))).toBe("nothing");
 });
 
 test("an undo keeps a field that another author wrote in the same run", async () => {

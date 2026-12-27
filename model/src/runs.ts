@@ -226,6 +226,15 @@ export const applyUndo = (
   const used = new Writers();
   used.numberOf(author);
   const objects = new Map(document.objects);
+  let byAuthor = true;
+  let byNumber = true;
+
+  const fits = (writer: Author, belongs: boolean) => {
+    byAuthor &&= sameAuthor(writer, run) === belongs;
+    byNumber &&= (writer.agent?.run === run.agent?.run) === belongs;
+
+    return byAuthor || byNumber;
+  };
 
   for (const { objectId, back, keptParts } of lines) {
     if (document.deleted.has(objectId)) {
@@ -252,7 +261,7 @@ export const applyUndo = (
       const held = object.fields.get(name);
       const writer = list[number - 1];
 
-      if (!held || !sameAuthor(held.writer, run) || !same(held.value, plainValue(replaced))) {
+      if (!held || !fits(held.writer, true) || !same(held.value, plainValue(replaced))) {
         return null;
       }
 
@@ -261,7 +270,7 @@ export const applyUndo = (
         continue;
       }
 
-      if (!value || !writer || sameAuthor(writer, run)) {
+      if (!value || !writer || !fits(writer, false)) {
         return null;
       }
 
@@ -277,7 +286,11 @@ export const applyUndo = (
         return null;
       }
 
-      if (reason !== (sameAuthor(writer, run) ? KeptReason.held : KeptReason.changed)) {
+      if (reason !== KeptReason.held && reason !== KeptReason.changed) {
+        return null;
+      }
+
+      if (!fits(writer, reason === KeptReason.held)) {
         return null;
       }
 
