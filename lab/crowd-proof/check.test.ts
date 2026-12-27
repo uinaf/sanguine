@@ -25,6 +25,52 @@ const slot: Slot = {
   path: "wire",
 };
 
+test("a delayed invocation still counts 250 ms from the plan", () => {
+  for (const [extra, expected] of [
+    [250_000, 0],
+    [250_001, 1],
+  ] as const) {
+    const capture = empty();
+    append(capture, "a", "timed", 100, 1);
+    const slot = capture.schedule[0];
+
+    if (!slot) {
+      throw new Error("missing timed slot");
+    }
+
+    slot.invokedUs = 100_100;
+    const at = 100 + extra;
+    capture.events = capture.events.map((event) => ({
+      ...event,
+      atUs: event.kind === "send" ? 100_101 : at,
+    }));
+    const result = check(capture);
+    expect(result.code).toBe(expected);
+    expect(result.report.timedFive.wire.within250ms).toBe(expected === 0 ? 1 : 0);
+  }
+});
+
+test("only the caller's missing application leaves the stream incomplete", () => {
+  const capture = saved(1);
+  capture.events = capture.events
+    .filter((event) => event.kind !== "apply")
+    .map((event, index) => {
+      const seq = index + 1;
+
+      if (event.kind === "receipt" || event.kind === "return") {
+        return { ...event, seq, answer: 2 };
+      }
+
+      return { ...event, seq };
+    });
+  capture.sealed = capture.events.length;
+  expect(check(capture)).toMatchObject({
+    code: 2,
+    gaps: ["missing application: 1"],
+    breaks: [],
+  });
+});
+
 test("the deadline includes 250 ms from the plan, even when the send waited", () => {
   const onTime = saved();
   onTime.events.reverse();
@@ -281,4 +327,85 @@ test("a reconnect can advance the floor and supersede a lost refusal", () => {
   );
   c.sealed = 8;
   expect(check(c).code).toBe(0);
+});
+
+function retryCapture(retryMadeAt: number, extraMadeAt?: number) {
+  const capture = empty();
+  append(capture, "a", "person", 10, 1);
+  const previous = { x: 1, y: 64, writer: "a" };
+  const first = move(2, "a", 2, "a", previous, { madeAt: 1, oldestOpenEdit: 2 });
+  const retry = move(2, "a", 3, "a", previous, { madeAt: retryMadeAt, oldestOpenEdit: 2 });
+  const refused = first.answer({ case: "refused", value: { reason: RefusalReason.changed } });
+  const saved = retry.answer({ case: "saved", value: { position: 2 } });
+
+  if (extraMadeAt !== undefined) {
+    const extra = move(2, "b", 1, "a", previous, { madeAt: extraMadeAt });
+    capture.events.push({
+      kind: "send",
+      seq: capture.events.length + 1,
+      atUs: 20,
+      connection: "other",
+      caller: "a",
+      bytes: extra.send,
+    });
+  }
+
+  const base = capture.events.length;
+  capture.schedule.push(
+    {
+      id: "2",
+      caller: "a",
+      group: "person",
+      path: "wire",
+      dueUs: 20,
+      invokedUs: 20,
+      intent: first.intent,
+    },
+    {
+      id: "3",
+      caller: "a",
+      group: "person",
+      path: "wire",
+      dueUs: 30,
+      invokedUs: 30,
+      intent: first.intent,
+      retryOf: "2",
+    },
+  );
+  capture.scheduled += 2;
+  capture.events.push(
+    { kind: "send", seq: base + 1, atUs: 21, connection: "a", caller: "a", bytes: first.send },
+    { kind: "answer", seq: base + 2, atUs: 22, connection: "a", bytes: refused },
+    { kind: "receipt", seq: base + 3, atUs: 22, connection: "a", bytes: refused, answer: base + 2 },
+    { kind: "sdk", seq: base + 4, atUs: 22, slot: "2", outcome: "refused" },
+    { kind: "send", seq: base + 5, atUs: 31, connection: "a", caller: "a", bytes: retry.send },
+    { kind: "answer", seq: base + 6, atUs: 32, connection: "a", bytes: saved },
+    { kind: "receipt", seq: base + 7, atUs: 32, connection: "a", bytes: saved, answer: base + 6 },
+    { kind: "apply", seq: base + 8, atUs: 32, observer: "a", position: 2, bytes: retry.entry },
+    { kind: "sdk", seq: base + 9, atUs: 32, slot: "3", outcome: "saved" },
+  );
+  capture.entries.push({ position: 2, bytes: retry.entry });
+  capture.index.push({ position: 2, ...retry.index });
+  capture.head = 2;
+  capture.sealed = capture.events.length;
+
+  return capture;
+}
+
+test("E2: an explicit retry with another edit id contradicts the edit", () => {
+  expect(check(retryCapture(0))).toMatchObject({
+    code: 20,
+    breaks: ["changed retry edit: 3"],
+  });
+});
+
+test("an explicit retry keeps its edit id when it renumbers", () => {
+  expect(check(retryCapture(1))).toMatchObject({ code: 1, gaps: [], breaks: [] });
+});
+
+test.each([0, 1])("a retry matching either ambiguous send is incomplete: %i", (madeAt) => {
+  const result = check(retryCapture(madeAt, 0));
+  expect(result.gaps).toContain("ambiguous edit: 2");
+  expect(result.breaks).toEqual([]);
+  expect(result.code).toBe(2);
 });
