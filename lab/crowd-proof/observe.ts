@@ -274,48 +274,114 @@ function checkConnectionOrder(
     viable.push(options);
   }
 
-  const searchLimit = 100_000;
-  const lastSeq = new Map<string, number>();
-  let steps = 0;
-  let valid = viable.length === 0;
-  let aborted = false;
+  const parent = viable.map((_, index) => index);
 
-  const choose = (options: Array<OrderOption>): Array<OrderOption> => {
-    const best = new Map<string, OrderOption>();
+  const find = (index: number): number => {
+    let root = index;
 
+    while (true) {
+      const next = parent[root];
+
+      if (next === undefined || next === root) {
+        break;
+      }
+
+      root = next;
+    }
+
+    let current = index;
+
+    while (current !== root) {
+      const next = parent[current];
+
+      if (next === undefined) {
+        break;
+      }
+
+      parent[current] = root;
+      current = next;
+    }
+
+    return root;
+  };
+
+  const owners = new Map<string, number>();
+
+  viable.forEach((options, index) => {
     for (const option of options) {
-      const last = lastSeq.get(option.key);
+      const prior = owners.get(option.key);
 
-      if (last !== undefined && last >= option.seq) {
+      if (prior === undefined) {
+        owners.set(option.key, index);
         continue;
       }
 
-      const prior = best.get(option.key);
+      const left = find(index);
+      const right = find(prior);
 
-      if (!prior || option.seq < prior.seq) {
-        best.set(option.key, option);
+      if (left !== right) {
+        parent[left] = right;
       }
     }
+  });
 
-    return Array.from(best.values()).sort((a, b) => a.seq - b.seq);
-  };
+  const components = new Map<number, Array<Array<OrderOption>>>();
 
-  const undo = (frame: OrderFrame) => {
-    if (!frame.chosen) {
-      return;
+  viable.forEach((options, index) => {
+    const root = find(index);
+    const list = components.get(root) ?? [];
+    list.push(options);
+    components.set(root, list);
+  });
+
+  const searchLimit = 100_000;
+  let steps = 0;
+  let valid = true;
+  let aborted = false;
+
+  for (const component of components.values()) {
+    if (aborted) {
+      break;
     }
 
-    const prior = frame.previous;
+    const lastSeq = new Map<string, number>();
 
-    if (prior === undefined) {
-      lastSeq.delete(frame.chosen.key);
-    } else {
-      lastSeq.set(frame.chosen.key, prior);
-    }
-  };
+    const choose = (options: Array<OrderOption>): Array<OrderOption> => {
+      const best = new Map<string, OrderOption>();
 
-  if (!valid) {
-    const first = choose(viable[0] ?? []);
+      for (const option of options) {
+        const last = lastSeq.get(option.key);
+
+        if (last !== undefined && last >= option.seq) {
+          continue;
+        }
+
+        const prior = best.get(option.key);
+
+        if (!prior || option.seq < prior.seq) {
+          best.set(option.key, option);
+        }
+      }
+
+      return Array.from(best.values()).sort((a, b) => a.seq - b.seq);
+    };
+
+    const undo = (frame: OrderFrame) => {
+      if (!frame.chosen) {
+        return;
+      }
+
+      const prior = frame.previous;
+
+      if (prior === undefined) {
+        lastSeq.delete(frame.chosen.key);
+      } else {
+        lastSeq.set(frame.chosen.key, prior);
+      }
+    };
+
+    const first = choose(component[0] ?? []);
+    let reached = false;
 
     if (first.length) {
       const stack: Array<OrderFrame> = [{ options: first, next: 0 }];
@@ -330,11 +396,11 @@ function checkConnectionOrder(
         if (frame.next >= frame.options.length) {
           stack.pop();
 
-          const parent = stack.at(-1);
+          const parentFrame = stack.at(-1);
 
-          if (parent) {
-            undo(parent);
-            parent.chosen = undefined;
+          if (parentFrame) {
+            undo(parentFrame);
+            parentFrame.chosen = undefined;
           }
 
           continue;
@@ -359,12 +425,12 @@ function checkConnectionOrder(
         frame.previous = prior;
         lastSeq.set(option.key, option.seq);
 
-        if (stack.length === viable.length) {
-          valid = true;
+        if (stack.length === component.length) {
+          reached = true;
           break;
         }
 
-        const nextOptions = choose(viable[stack.length] ?? []);
+        const nextOptions = choose(component[stack.length] ?? []);
 
         if (!nextOptions.length) {
           undo(frame);
@@ -374,6 +440,15 @@ function checkConnectionOrder(
 
         stack.push({ options: nextOptions, next: 0 });
       }
+    }
+
+    if (aborted) {
+      break;
+    }
+
+    if (!reached) {
+      valid = false;
+      break;
     }
   }
 

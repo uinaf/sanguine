@@ -284,8 +284,8 @@ test("E3: candidates must fit the stored oldest-open floor", () => {
       caller: "a",
       group: "person",
       path: "wire",
-      dueUs: 20,
-      invokedUs: 20,
+      dueUs: 10,
+      invokedUs: 10,
       intent: b.intent,
     },
   ];
@@ -315,6 +315,7 @@ test("E3: candidates must fit the stored oldest-open floor", () => {
   capture.sealed = 11;
   expect(check(capture)).toMatchObject({
     code: 20,
+    gaps: [],
     breaks: ["connection reordered edit at 1"],
   });
 });
@@ -325,6 +326,15 @@ test("E3: bounded order search handles repeated sends before reversed saves", ()
   for (let index = 0; index < 32; index += 1) {
     append(capture, "a", "person", (index + 1) * 10, 1);
   }
+
+  const last = capture.schedule.at(-1);
+
+  if (!last) {
+    throw new Error("missing last slot");
+  }
+
+  last.dueUs = 310;
+  last.invokedUs = 310;
 
   const events = capture.events.toSorted((a, b) => a.seq - b.seq);
   const blocks: Array<Array<Observation>> = [];
@@ -366,6 +376,201 @@ test("E3: bounded order search handles repeated sends before reversed saves", ()
   capture.sealed = capture.events.length;
   expect(check(capture)).toMatchObject({
     code: 20,
+    gaps: [],
     breaks: ["connection reordered edit at 31"],
   });
+});
+
+function multiConnectionCapture(prefix: number, connections: "independent" | "shared") {
+  const capture = empty();
+
+  for (let index = 0; index < prefix + 2; index += 1) {
+    append(capture, "a", "person", (index + 1) * 10, 1);
+  }
+
+  const events = capture.events.toSorted((a, b) => a.seq - b.seq);
+  const blocks: Array<Array<Observation>> = [];
+
+  for (let index = 0; index < prefix + 2; index += 1) {
+    blocks.push(events.slice(index * 5, index * 5 + 5));
+  }
+
+  const ordered: Array<Observation> = [];
+
+  for (let index = 0; index < prefix; index += 1) {
+    const block = blocks[index];
+    const send = block?.[0];
+    const answer = block?.[1];
+    const receipt = block?.[2];
+
+    if (
+      !block ||
+      !send ||
+      !answer ||
+      !receipt ||
+      send.kind !== "send" ||
+      answer.kind !== "answer" ||
+      receipt.kind !== "receipt"
+    ) {
+      throw new Error("missing prefix");
+    }
+
+    const first = connections === "independent" ? `p${index}a` : "x";
+    const second = connections === "independent" ? `p${index}b` : "y";
+    ordered.push(
+      { ...send, connection: first },
+      { ...send, connection: second },
+      { ...answer, connection: first },
+      { ...receipt, connection: first },
+      ...block.slice(3),
+    );
+  }
+
+  const before = blocks[prefix];
+  const after = blocks[prefix + 1];
+  const sendBefore = before?.[0];
+  const sendAfter = after?.[0];
+  const answerBefore = before?.[1];
+  const receiptBefore = before?.[2];
+  const answerAfter = after?.[1];
+  const receiptAfter = after?.[2];
+
+  if (
+    !before ||
+    !after ||
+    !sendBefore ||
+    !sendAfter ||
+    !answerBefore ||
+    !receiptBefore ||
+    !answerAfter ||
+    !receiptAfter ||
+    sendBefore.kind !== "send" ||
+    sendAfter.kind !== "send" ||
+    answerBefore.kind !== "answer" ||
+    receiptBefore.kind !== "receipt" ||
+    answerAfter.kind !== "answer" ||
+    receiptAfter.kind !== "receipt"
+  ) {
+    throw new Error("missing suffix");
+  }
+
+  const connection = connections === "independent" ? "tail" : "x";
+  const time = sendAfter.atUs;
+  ordered.push(
+    { ...sendAfter, connection, atUs: time },
+    { ...sendAfter, connection, atUs: time },
+    { ...sendBefore, connection, atUs: time },
+    { ...sendBefore, connection, atUs: time },
+    { ...answerBefore, connection, atUs: time },
+    { ...receiptBefore, connection, atUs: time },
+    ...before.slice(3).map((event) => ({ ...event, atUs: time })),
+    { ...answerAfter, connection, atUs: time },
+    { ...receiptAfter, connection, atUs: time },
+    ...after.slice(3).map((event) => ({ ...event, atUs: time })),
+  );
+  capture.events = reseal(ordered);
+  capture.sealed = capture.events.length;
+
+  return capture;
+}
+
+test("E3: independent choices do not multiply the order search", () => {
+  const capture = multiConnectionCapture(17, "independent");
+  expect(check(capture)).toMatchObject({
+    code: 20,
+    gaps: [],
+    breaks: ["connection reordered edit at 18"],
+  });
+});
+
+test("E3: an exhausted order search is incomplete", () => {
+  const capture = multiConnectionCapture(17, "shared");
+  expect(check(capture)).toMatchObject({
+    code: 2,
+    gaps: ["ambiguous connection order: 18"],
+    breaks: [],
+  });
+});
+
+function floorGapCapture(missing: boolean) {
+  const capture = empty();
+  const earlier = move(1, "a", 4, "a", undefined, { madeAt: 0, oldestOpenEdit: 2 });
+
+  const firstA = move(
+    2,
+    "a",
+    2,
+    "a",
+    { x: 1, y: 64, writer: "a" },
+    { madeAt: 1, oldestOpenEdit: 1 },
+  );
+
+  const secondA = move(
+    2,
+    "a",
+    2,
+    "a",
+    { x: 1, y: 64, writer: "a" },
+    { madeAt: 1, oldestOpenEdit: 2 },
+  );
+
+  const b = move(3, "a", 3, "a", { x: 2, y: 64, writer: "a" }, { madeAt: 2, oldestOpenEdit: 2 });
+  const savedA = secondA.answer({ case: "saved", value: { position: 2 } });
+  const savedB = b.answer({ case: "saved", value: { position: 3 } });
+  capture.schedule = [
+    {
+      id: "A",
+      caller: "a",
+      group: "person",
+      path: "wire",
+      dueUs: 10,
+      invokedUs: 10,
+      intent: firstA.intent,
+    },
+    {
+      id: "B",
+      caller: "a",
+      group: "person",
+      path: "wire",
+      dueUs: 10,
+      invokedUs: 10,
+      intent: b.intent,
+    },
+  ];
+  capture.scheduled = 2;
+  capture.events = [
+    { kind: "send", seq: 1, atUs: 11, connection: "a", caller: "a", bytes: firstA.send },
+    { kind: "send", seq: 2, atUs: 12, connection: "a", caller: "a", bytes: b.send },
+    { kind: "send", seq: 3, atUs: 13, connection: "a", caller: "a", bytes: secondA.send },
+    { kind: "answer", seq: 4, atUs: 20, connection: "a", bytes: savedA },
+    { kind: "receipt", seq: 5, atUs: 20, connection: "a", bytes: savedA, answer: 4 },
+    { kind: "apply", seq: 6, atUs: 20, observer: "a", position: 2, bytes: secondA.entry },
+    { kind: "sdk", seq: 7, atUs: 20, slot: "A", outcome: "saved" },
+    { kind: "answer", seq: 8, atUs: 21, connection: "a", bytes: savedB },
+    { kind: "receipt", seq: 9, atUs: 21, connection: "a", bytes: savedB, answer: 8 },
+    { kind: "apply", seq: 10, atUs: 21, observer: "a", position: 3, bytes: b.entry },
+    { kind: "sdk", seq: 11, atUs: 21, slot: "B", outcome: "saved" },
+  ];
+  capture.entries = [
+    ...(missing ? [] : [{ position: 1, bytes: earlier.entry }]),
+    { position: 2, bytes: secondA.entry },
+    { position: 3, bytes: b.entry },
+  ];
+  capture.index = [
+    ...(missing ? [] : [{ position: 1, ...earlier.index }]),
+    { position: 2, ...secondA.index },
+    { position: 3, ...b.index },
+  ];
+  capture.head = 3;
+  capture.sealed = 11;
+
+  return capture;
+}
+
+test("a floor gap keeps order uncertainty incomplete", () => {
+  for (const missing of [false, true]) {
+    const result = check(floorGapCapture(missing));
+    expect(result).toMatchObject({ code: 2, breaks: [] });
+    expect(result.gaps).toContain("ambiguous connection order: 2");
+  }
 });

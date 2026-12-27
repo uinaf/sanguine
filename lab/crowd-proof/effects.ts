@@ -53,17 +53,36 @@ export function storedFloors(
 ): Map<number, { floor: number; saved: number }> {
   const floors = new Map<number, { floor: number; saved: number }>();
   const clients = new Map<string, Client>();
+  const uncertain = new Set<string>();
+  let previous = capture.after;
 
   for (const { position, bytes } of capture.entries.toSorted((a, b) => a.position - b.position)) {
+    if (position !== previous + 1) {
+      break;
+    }
+
+    previous = position;
+
     const sent = edits.get(position);
     const decoded = decodeEntry(Buffer.from(bytes, "hex"));
 
-    if (!sent || !decoded.ok || decoded.value.kind.case !== "edit") {
-      continue;
+    if (!decoded.ok || decoded.value.kind.case !== "edit") {
+      break;
     }
 
     const saved = decoded.value.kind.value;
+
+    if (!sent) {
+      uncertain.add(saved.clientId);
+      continue;
+    }
+
     const { edit, oldestOpenEdit, alternatives } = sent;
+
+    if (uncertain.has(edit.clientId)) {
+      continue;
+    }
+
     const client = clients.get(edit.clientId) ?? { floor: 1, numbers: new Set<number>() };
 
     floors.set(position, { floor: client.floor, saved: saved.oldestOpenEdit });
