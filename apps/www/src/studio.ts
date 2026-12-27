@@ -43,6 +43,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   let phase: Phase = "ready";
   let selected: string | null = null;
   let pending = 0;
+  let failedEdit: Promise<void> | undefined;
   let connection: "live" | "paused" | "resuming" = "live";
   const pause = button("pause");
   const save = label("save");
@@ -100,13 +101,22 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     save(id, ink) {
       pending++;
       buttons();
+      const previousFailure = failedEdit;
       const write = id === null ? room.add(ink) : room.change(id, ink);
       void write
+        .then(() => {
+          if (previousFailure && previousFailure === failedEdit && !room.stopped.aborted) {
+            failedEdit = undefined;
+            problem.hidden = true;
+            problem.textContent = "";
+          }
+        })
         .catch((error: unknown) => {
           if (room.stopped.aborted) {
             return;
           }
 
+          failedEdit = write;
           problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
           problem.hidden = false;
         })
@@ -264,6 +274,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
         action.hidden = true;
       }
     } catch (error) {
+      failedEdit = undefined;
       problem.textContent = error instanceof Error ? error.message : "The room stopped responding.";
       problem.hidden = false;
       hint.textContent = "Download the saved drawing before reloading.";

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { preview } from "astro";
-import { loseWorker, observeWorker } from "./worker-failure.ts";
+import { loseWorker, observeWorker, recoverEdit } from "./worker-failure.ts";
 import type { Page } from "playwright";
 import type { BrowserName } from "../../../tools/browser.ts";
 import { CouldNotRun, exit } from "../../../tools/exit.ts";
@@ -188,6 +188,7 @@ try {
             await ready.waitFor();
             await page.locator("#loading").waitFor({ state: "hidden" });
             assert.equal((await picture(page)).length, 20);
+            await recoverEdit(page);
             await loseWorker(page, prefix);
           } else if (scenario === "static") {
             example = await fallback(page);

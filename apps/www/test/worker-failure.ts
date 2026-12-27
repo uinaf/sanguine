@@ -1,6 +1,35 @@
 import { strict as assert } from "node:assert";
 import type { Page } from "playwright";
 
+export async function recoverEdit(page: Page) {
+  await page.getByRole("button", { name: "Pen", exact: true }).click();
+  await page.mouse.move(140, 280);
+  await page.mouse.down();
+  await page.locator("#paper").evaluate((paper) => {
+    const samples = Array.from({ length: 16_000 }, (_, index) => ({
+      x: 140 + (index % 60),
+      y: 280 + (index % 23),
+    }));
+
+    paper.addEventListener(
+      "pointermove",
+      (move) => Object.defineProperty(move, "getCoalescedEvents", { value: () => samples }),
+      { capture: true, once: true },
+    );
+  });
+  await page.mouse.move(165, 290);
+  await page.mouse.up();
+  const problem = page.locator("#problem");
+  await problem.filter({ hasText: "Edit failed" }).waitFor({ timeout: 3000 });
+  await page.mouse.move(140, 280);
+  await page.mouse.down();
+  await page.mouse.move(170, 300);
+  await page.mouse.up();
+  await page.locator('#paper g[data-writer="You"]').waitFor();
+  await problem.waitFor({ state: "hidden", timeout: 3000 });
+  await page.locator("#save").filter({ hasText: "Saved in this tab" }).waitFor();
+}
+
 export async function observeWorker(page: Page) {
   await page.addInitScript(() => {
     const Native = window.Worker;
