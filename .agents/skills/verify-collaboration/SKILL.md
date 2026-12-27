@@ -2,7 +2,7 @@
 name: verify-collaboration
 description: Run the main demo and two simulated orders when changing restart, reconnect or undo.
 metadata:
-  synced-at: 77238c0466ab6c2c930e121a8e54153633125e73
+  synced-at: 5fb08660b4340438b1f3402e827635061d3bfc8e
 ---
 
 # Keep the five edits
