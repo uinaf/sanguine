@@ -11,7 +11,15 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import { type Client, type Item, personOf, type Picture, runIn, type Work } from "./client.ts";
+import {
+  type Client,
+  type Item,
+  personOf,
+  type Picture,
+  prepareWork,
+  runIn,
+  type Work,
+} from "./client.ts";
 import {
   type End,
   invalid,
@@ -230,10 +238,6 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   let isClosed = false;
   let person: string | undefined;
 
-  let preparingInitial:
-    | { readonly history: string; readonly name: Promise<InitialName> }
-    | undefined;
-
   const held = (): Array<number> => [
     ...sizesIn(client.picture().list),
     ...untaken.map(({ bytes }) => bytes),
@@ -390,12 +394,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   async function send(
-    { changes, ...rest }: Asked,
+    work: Asked,
     how: Parameters<typeof settle>[1] = {},
   ): Promise<EditResult<ReadonlyArray<string>>> {
-    const settled = await settle({ ...rest, changes }, how);
+    const settled = await settle(work, how);
 
-    return readFailure(settled) ?? { status: "saved", nodes: idsOf(changes) };
+    return readFailure(settled) ?? { status: "saved", nodes: idsOf(work.changes) };
   }
 
   async function save<Changes extends OneOrMore<Change>>(
@@ -410,15 +414,30 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const given: ReadonlyArray<Change> = "kind" in changes ? [changes] : changes;
     const list = given.map((change) => ({ ...change }));
     const meant = meantBy(list);
-
-    if (!initial && preparingInitial !== undefined) {
-      await preparingInitial.name.catch(() => {});
-    }
-
     const history = client.history();
+
+    const placeholder: InitialName | undefined = initial
+      ? { madeIn: history, madeAt: 0, random: new Uint8Array(16) }
+      : undefined;
+
+    let index = 0;
+
+    let written = writeChanges(
+      canvas,
+      list,
+      placeholder === undefined ? newId : () => initialId(placeholder.random, index++),
+    );
 
     const refuse = (end: Refusal) =>
       putAside(end, { kind: "changes", changes: list.map(readAsked) }, meant, []);
+
+    if (written.tag === "invalid") {
+      return refuse(invalid(written.message));
+    }
+
+    if (initial && list.some((change) => change.kind !== "create")) {
+      return refuse(invalid("Only creates can initialize a canvas."));
+    }
 
     const hasInitialForHistory = () =>
       client
@@ -431,48 +450,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
             item.work.initial?.madeIn === history,
         );
 
-    if (initial && list.some((change) => change.kind !== "create")) {
-      return refuse(invalid("Only creates can initialize a canvas."));
-    }
-
-    if (initial && (preparingInitial?.history === history || hasInitialForHistory())) {
+    if (initial && hasInitialForHistory()) {
       return refuseInitial();
     }
 
     if (initial && (history === "" || client.picture().you === undefined)) {
       return turnAway(notLoaded);
-    }
-
-    let initialName: InitialName | undefined;
-
-    if (initial) {
-      const name = client.initialName(history);
-
-      preparingInitial = { history, name };
-
-      try {
-        initialName = await name;
-      } finally {
-        if (preparingInitial?.name === name) {
-          preparingInitial = undefined;
-        }
-      }
-    }
-
-    let index = 0;
-
-    const written = writeChanges(
-      canvas,
-      list,
-      initialName === undefined ? newId : () => initialId(initialName.random, index++),
-    );
-
-    if (written.tag === "invalid") {
-      return refuse(invalid(written.message));
-    }
-
-    if (initial && hasInitialForHistory()) {
-      return refuseInitial();
     }
 
     const wrongType = findWrongType(meant);
@@ -494,7 +477,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         ? {
             kind: "changes",
             changes: written.changes,
-            ...(initialName !== undefined && { initial: initialName }),
+            ...(placeholder !== undefined && { initial: placeholder }),
           }
         : {
             ...{ kind: "changes", changes: agent.seen.sign(written.changes) },
@@ -505,10 +488,36 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return turnAway(tooMany);
     }
 
+    const readyInitial = initial ? client.initialName(history) : undefined;
+
+    const prepared =
+      readyInitial === undefined
+        ? work
+        : prepareWork(work, async () => {
+            const name = await readyInitial;
+            let at = 0;
+            const ready = writeChanges(canvas, list, () => initialId(name.random, at++));
+
+            if (ready.tag === "invalid") {
+              throw new Error(ready.message);
+            }
+
+            written = ready;
+
+            if (agent === undefined) {
+              work.changes = ready.changes;
+              work.initial = name;
+            } else {
+              work.changes = agent.seen.sign(ready.changes);
+            }
+
+            return work;
+          });
+
     let ended: Awaited<ReturnType<typeof send>>;
 
     try {
-      ended = await send(work, agent && { runOf: agent.runOf });
+      ended = await send(prepared, agent && { runOf: agent.runOf });
     } catch (error) {
       if (Error.isError(error) && error.name === "RunIsOver") {
         return turnAway(runIsOver);

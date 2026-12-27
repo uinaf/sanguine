@@ -445,6 +445,15 @@ const withHistory = (work: Work, runOf: string | undefined): Work =>
     ? work
     : { ...work, countsIn: runOf };
 
+const preparations = new WeakMap<Work, () => Promise<Work>>();
+
+/** The work that the client takes once its changes are ready. */
+export function prepareWork<W extends Work>(work: W, prepare: () => Promise<W>): W {
+  preparations.set(work, prepare);
+
+  return work;
+}
+
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
 
 const isSameRequest = (one: Work, other: Request): boolean =>
@@ -1935,12 +1944,14 @@ export async function openClient(
 
   async function take(
     item: Item,
+    work: Work,
     replaces: string | undefined,
     clickedIn: string,
+    clickedAt: number,
     runOf: string | undefined,
     chosen: UnseenEdit | undefined,
   ): Promise<string> {
-    const { key, work } = item;
+    const { key } = item;
     const by = sender;
 
     if (by === undefined) {
@@ -1952,7 +1963,7 @@ export async function openClient(
       saved.some((each) => each.key === replaces);
 
     if (replaces !== undefined && isKnown) {
-      keeping = keeping.filter((other) => other !== item);
+      keeping = keeping.filter((other) => other.key !== key);
       notKept = notKept.filter((other) => other.key !== replaces);
       showStates();
 
@@ -1981,34 +1992,41 @@ export async function openClient(
     const same = again && (await signed(asked, again));
     const initial = work.kind === "changes" ? work.initial : undefined;
 
+    const name =
+      initial ??
+      (work.kind === "changes"
+        ? {
+            madeIn: clickedIn,
+            madeAt: clickedIn === historyId ? madeAt() : clickedAt,
+            random: newName(),
+          }
+        : { madeIn: historyId, madeAt: madeAt(), random: newName() });
+
     const content =
       again !== undefined && same !== undefined && isSame(same.digest, again.digest)
         ? same
-        : await signed(
-            asked,
-            initial ?? { madeIn: historyId, madeAt: madeAt(), random: newName() },
-          );
+        : await signed(asked, name);
 
     const edit = { clientId, number: nextNumber, ...content };
 
     if (initial !== undefined) {
-      const name = { madeIn: edit.madeIn, madeAt: 0, random: edit.random } as const;
+      const initialName = { madeIn: edit.madeIn, madeAt: 0, random: edit.random } as const;
 
-      initialByKey.set(keyOf(edit), name);
+      initialByKey.set(keyOf(edit), initialName);
+    }
 
-      if (replaces === undefined && initial.madeIn !== historyId) {
-        nextNumber = edit.number + 1;
-        keeping = keeping.filter((other) => other.key !== item.key);
-        notKept = notKept.filter((other) => other.key !== replaces);
-        await putAside([...unseen, { edit, how: { state: "asked" }, historyId: initial.madeIn }]);
+    if (work.kind === "changes" && replaces === undefined && clickedIn !== historyId) {
+      nextNumber = edit.number + 1;
+      keeping = keeping.filter((other) => other.key !== item.key);
+      notKept = notKept.filter((other) => other.key !== replaces);
+      await putAside([...unseen, { edit, how: { state: "asked" }, historyId: clickedIn }]);
 
-        if (connection?.state === "live") {
-          connection.toAsk = [...connection.toAsk, edit];
-          askNow(connection);
-        }
-
-        return keyOf(edit);
+      if (connection?.state === "live") {
+        connection.toAsk = [...connection.toAsk, edit];
+        askNow(connection);
       }
+
+      return keyOf(edit);
     }
 
     await keepNew(by, { edit, state: "open" }, item, replaces);
@@ -2093,8 +2111,11 @@ export async function openClient(
       const key = `new/${(lastKey += 1)}`;
       const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
       const clickedIn = isRequest(work) ? visible.historyId : historyId;
+      const clickedAt = madeAt();
       const clickedAfter = peopleBefore;
       const chosen = recorded.unseen.find(({ edit }) => keyOf(edit) === replaces);
+      const preparation = preparations.get(work);
+      let current = work;
 
       keeping = [...keeping, item];
       announce();
@@ -2107,7 +2128,19 @@ export async function openClient(
 
           requireHistory();
 
-          return take(item, replaces, clickedIn, runOf, chosen);
+          if (preparation !== undefined) {
+            current = await preparation();
+
+            if (current !== work) {
+              keeping = keeping.map((other) =>
+                other.key === key ? { ...other, work: current } : other,
+              );
+            }
+
+            announce();
+          }
+
+          return take(item, current, replaces, clickedIn, clickedAt, runOf, chosen);
         });
       } catch (error) {
         if (clickedAfter !== peopleBefore) {
@@ -2116,7 +2149,7 @@ export async function openClient(
 
         const failed = replaces ?? key;
 
-        keeping = keeping.filter((other) => other !== item);
+        keeping = keeping.filter((other) => other.key !== key);
 
         if (Error.isError(error) && error.name === "RunIsOver") {
           announce();
@@ -2126,7 +2159,7 @@ export async function openClient(
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
           {
-            ...{ key: failed, work: withHistory(work, runOf) },
+            ...{ key: failed, work: withHistory(current, runOf) },
             ...{ historyId: clickedIn, isLost: lost.has(item) },
           },
         ];

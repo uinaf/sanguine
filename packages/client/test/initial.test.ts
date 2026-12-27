@@ -16,6 +16,7 @@ import {
   newWires,
   notInLog,
   sees,
+  type Store,
   tellFound,
   welcome,
 } from "./harness.ts";
@@ -138,6 +139,10 @@ test("a restore while initialize waits asks about the old edit and frees the new
 
   server.tell(welcome(0, "A", "old"));
   await canvas.loaded;
+  server.cut();
+  wires.clock.pass(patience.longestPauseMs);
+
+  const restored = await wires.line(1);
 
   const old = canvas.initialize(Task.create({ title: "Old" }));
 
@@ -146,11 +151,6 @@ test("a restore while initialize waits asks about the old edit and frees the new
   const other = canvas.initialize(Task.create({ title: "Other" }));
 
   expect(await other).toMatchObject({ status: "refused", code: "unavailable", id: null });
-
-  server.cut();
-  wires.clock.pass(patience.longestPauseMs);
-
-  const restored = await wires.line(1);
 
   restored.tell(welcome(0, "A", "restored"));
   await settle();
@@ -187,6 +187,192 @@ test("a restore while initialize waits asks about the old edit and frees the new
 
   restored.tell(answer(edit?.number ?? 0, { case: "saved", value: { position: 1 } }));
   expect(await fresh).toMatchObject({ status: "saved" });
+});
+
+test("setup and an edit that wait for the digest stay with the person who clicked them", async () => {
+  const store: Store = { records: new Map(), locks: new Set() };
+  const device = newDevice(undefined, store);
+  const wires = newWires(device);
+  const original = wires.tab.digest;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const paused = new TextEncoder().encode("initialize:history");
+
+  const digest = async (content: Uint8Array) => {
+    if (content.length === paused.length && content.every((byte, at) => byte === paused[at])) {
+      started.resolve();
+      await release.promise;
+    }
+
+    return original(content);
+  };
+
+  const canvas = await openOn(Plan, "plan-1", { ...wires.tab, digest });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+
+  const server = await wires.line(0);
+
+  server.tell(welcome(0, "A", "history"));
+  await canvas.loaded;
+  server.cut();
+  wires.clock.pass(patience.longestPauseMs);
+
+  const next = await wires.line(1);
+
+  const setup = canvas.initialize(Task.create({ title: "First" }));
+
+  await started.promise;
+
+  const later = canvas.edit(Task.create({ title: "Later" }));
+
+  await settle();
+  next.tell(welcome(0, "A", "history", "ben"));
+  release.resolve();
+  await sees(
+    () =>
+      (store.records.get("own")?.edits.length ?? 0) +
+      (store.records.get("own again")?.edits.length ?? 0),
+    2,
+  );
+  await settle();
+
+  const kept = store.records.get("own");
+
+  expect(kept?.person).toBe("ann");
+  expect(kept?.edits.map(({ edit }) => [edit.clientId, edit.madeIn])).toEqual([
+    ["A", "history"],
+    ["A", "history"],
+  ]);
+  expect(store.records.get("own again")?.edits ?? []).toEqual([]);
+  expect(sentTo(next)).toEqual([]);
+
+  await Promise.allSettled([setup, later]);
+});
+
+test("offline setup and edit wait visibly and dispose keeps both", async () => {
+  const device = newDevice();
+  const wires = newWires(device);
+  const original = wires.tab.digest;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const paused = new TextEncoder().encode("initialize:history");
+
+  const digest = async (content: Uint8Array) => {
+    if (content.length === paused.length && content.every((byte, at) => byte === paused[at])) {
+      started.resolve();
+      await release.promise;
+    }
+
+    return original(content);
+  };
+
+  const canvas = await openOn(Plan, "plan-1", { ...wires.tab, digest });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+
+  const server = await wires.line(0);
+
+  server.tell(welcome(0, "A", "history"));
+  await canvas.loaded;
+  server.cut();
+  await sees(() => canvas.saveState().why, "offline");
+
+  const setup = canvas.initialize(Task.create({ title: "First" }));
+
+  await started.promise;
+
+  const later = canvas.edit(Task.create({ title: "Later" }));
+
+  await settle();
+  expect(canvas.saveState()).toMatchObject({ state: "saving", waiting: 2, why: "offline" });
+
+  const closing = canvas[Symbol.asyncDispose]();
+  let isClosed = false;
+
+  void closing.then(() => {
+    isClosed = true;
+  });
+
+  await settle();
+  expect(isClosed).toBe(false);
+  release.resolve();
+  await closing;
+  expect(isClosed).toBe(true);
+
+  expect(device.kept).toMatchObject({ person: "ann", historyId: "history" });
+  expect(device.kept?.edits).toHaveLength(2);
+  await Promise.allSettled([setup, later]);
+});
+
+test("a restore while an edit waits for the digest asks about the old history", async () => {
+  const wires = newWires();
+  const original = wires.tab.digest;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const paused = new TextEncoder().encode("initialize:old");
+
+  const digest = async (content: Uint8Array) => {
+    if (content.length === paused.length && content.every((byte, at) => byte === paused[at])) {
+      started.resolve();
+      await release.promise;
+    }
+
+    return original(content);
+  };
+
+  const canvas = await openOn(Plan, "plan-1", { ...wires.tab, digest });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+
+  const server = await wires.line(0);
+
+  server.tell(welcome(0, "A", "old"));
+  await canvas.loaded;
+  server.cut();
+  wires.clock.pass(patience.longestPauseMs);
+
+  const restored = await wires.line(1);
+
+  const setup = canvas.initialize(Task.create({ title: "First" }));
+
+  await started.promise;
+
+  restored.tell(welcome(0, "A", "restored"));
+  await settle();
+
+  const later = canvas.edit(Task.create({ title: "Later" }));
+
+  await settle();
+  release.resolve();
+  await sees(
+    () =>
+      restored.said.filter(({ kind }) => kind.case === "question" || kind.case === "edit").length,
+    2,
+  );
+
+  expect(sentTo(restored)).toEqual([]);
+
+  const questions = restored.said.flatMap(({ kind }) =>
+    kind.case === "question" ? [kind.value] : [],
+  );
+
+  expect(questions.map(({ madeIn, madeAt }) => [madeIn, madeAt])).toEqual([
+    ["old", 0],
+    ["old", 0],
+  ]);
+
+  tellFound(restored, notInLog, notInLog);
+  expect(await setup).toMatchObject({
+    status: "refused",
+    code: "other",
+    message: "The canvas was set back to an older version. This is not in it.",
+  });
+  expect(await later).toMatchObject({
+    status: "refused",
+    code: "other",
+    message: "The canvas was set back to an older version. This is not in it.",
+  });
 });
 
 test("a later edit waits behind an initialize whose digest waits and stays its own edit", async () => {
