@@ -351,9 +351,11 @@ const keys = new WeakMap<Edit, string>();
 const textOf = (random: Uint8Array): string =>
   Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
-/** The edit id. It stays the same on every try, also under another number or client id (E2). */
+/** Competing initial edits share a wire id but need separate handles on the device. */
 export function keyOf(edit: Edit): string {
-  const key = keys.get(edit) ?? textOf(edit.random);
+  const key =
+    keys.get(edit) ??
+    (isInitialEdit(edit) ? `${textOf(edit.random)}/${textOf(edit.digest)}` : textOf(edit.random));
 
   keys.set(edit, key);
 
@@ -1170,19 +1172,27 @@ export async function openClient(
     const free =
       Math.min(places.questions, places.edits - stillWaiting(now.onWay).size) - now.questions.size;
 
-    const asked = now.toAsk.slice(0, Math.max(0, free));
+    const later: Array<Edit> = [];
+    let left = free;
 
-    now.toAsk = now.toAsk.slice(asked.length);
-
-    for (const edit of asked) {
+    for (const edit of now.toAsk) {
       const { number: editNumber, digest: content, madeIn, madeAt: at, random: bytes } = edit;
+      const name = textOf(bytes);
 
-      now.questions.set(textOf(bytes), edit);
+      if (left <= 0 || now.questions.has(name)) {
+        later.push(edit);
+        continue;
+      }
+
+      left -= 1;
+      now.questions.set(name, edit);
       send({
         case: "question",
         value: { editNumber, digest: content, madeIn, madeAt: at, random: bytes },
       });
     }
+
+    now.toAsk = later;
   }
 
   async function hearFound(now: Connection, { random: bytes, outcome }: Found): Promise<void> {
