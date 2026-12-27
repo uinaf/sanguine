@@ -44,6 +44,7 @@ function newStorage() {
     isReplaced: false,
     isDiskGone: false,
     getsFromMemory: false,
+    rows: 0,
     isPutRefused: false,
     size: 0,
   };
@@ -66,6 +67,16 @@ function newStorage() {
           database.exec(sql);
 
           return [];
+        }
+
+        if (sql.includes("SELECT position, entry FROM entry")) {
+          const rows = database.prepare(sql).iterate(...values);
+
+          return rows.map((row) => {
+            state.rows += 1;
+
+            return parse(record(string(), Column), row);
+          });
         }
 
         return database
@@ -309,7 +320,7 @@ test.each([0, reserve, Number.NaN, Number.POSITIVE_INFINITY, limit + 0.5])(
 
 test("a page of 10,000 entries of one length stops before it holds them all", async () => {
   for (const length of [0, 1]) {
-    const { storage } = newStorage();
+    const { storage, state } = newStorage();
     const journal = openObjectJournal(storage, () => "history");
     const { batch } = await claimed(journal);
     const count = 10_000;
@@ -321,6 +332,7 @@ test("a page of 10,000 entries of one length stops before it holds them all", as
     ).toEqual({ tag: "stored", head: count });
 
     const reading = await journal.read(batch, 0);
+    expect(state.rows, "rows taken from SQLite").toBe(Math.ceil(65_536 / (length + 210)));
 
     if (reading.tag !== "entries") {
       throw new Error(`the read gave ${reading.tag}`);
@@ -344,6 +356,31 @@ test("a page of 10,000 entries of one length stops before it holds them all", as
       objectPartBytes,
     );
   }
+});
+
+test("two adjacent pages each keep a whole 4 MiB entry after the last small row", async () => {
+  const { storage } = newStorage();
+  const journal = openObjectJournal(storage, () => "history");
+  const { batch } = await claimed(journal);
+  const small = new Uint8Array(65_536 - 210 - 1);
+  const large = new Uint8Array(4 * 1024 * 1024);
+  const entries = [small, large, small, large];
+  expect(await journal.commit({ ...batch, entries })).toEqual({ tag: "stored", head: 4 });
+
+  const cached = await journal.read(batch, 0);
+  const incoming = await journal.read(batch, 2);
+  let total = 0;
+
+  for (const page of [cached, incoming]) {
+    if (page.tag !== "entries") {
+      throw new Error(`the read gave ${page.tag}`);
+    }
+
+    expect(page.entries.map(({ entry }) => entry.length)).toEqual([small.length, large.length]);
+    total += page.entries.reduce((sum, { entry }) => sum + entry.length + 210, 0);
+  }
+
+  expect(total).toBe(2 * (65_535 + 4 * 1024 * 1024 + 210));
 });
 
 test("a part of a log in an object ends at 64 KiB", async () => {

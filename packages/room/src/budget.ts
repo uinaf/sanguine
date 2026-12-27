@@ -1,5 +1,4 @@
 import { seconds } from "@sanguine.build/access/inside";
-import { eachEntryBytes as entryBytes } from "@sanguine.build/journal/inside";
 
 /**
  * O2 and O9. `lastsMs` is the time of the journal, counted from the question. `everyMs`: the timer of a
@@ -126,7 +125,7 @@ export const usualMemory: Memory = {
  * What an entry in memory counts beside its own bytes. In Node, 1,000,000 entries of 122 bytes took 329
  * bytes for each, their own bytes among them. The journal charges a page the same for each row (#618).
  */
-export const eachEntryBytes = entryBytes;
+export const eachEntryBytes = 210;
 
 /** What each edit in the backlog counts beside its message. */
 export const eachBytes = 1536;

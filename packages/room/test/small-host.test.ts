@@ -1,10 +1,17 @@
 import { setImmediate } from "node:timers/promises";
 
-import { eachEntryBytes, objectPartBytes } from "@sanguine.build/journal/inside";
 import { maxBytes, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { dragsMs, leastMessageBytes, looks, openEdits, smallHost } from "../src/budget.ts";
+import { eachEntryBytes as journalEntryBytes, objectPartBytes } from "../../journal/src/budget.ts";
+import {
+  dragsMs,
+  eachEntryBytes,
+  leastMessageBytes,
+  looks,
+  openEdits,
+  smallHost,
+} from "../src/budget.ts";
 import { relayDrags } from "../src/drags.ts";
 import { newPending } from "../src/pending.ts";
 import { newShares } from "../src/shares.ts";
@@ -17,6 +24,7 @@ const limit = 128_000_000;
 
 test("the room subtotal leaves 12 MiB of 128 MB for agents, checks, JavaScript and other allocations", () => {
   const largestPage = objectPartBytes - 1 + maxBytes.entry + eachEntryBytes;
+  expect(journalEntryBytes).toBe(eachEntryBytes);
 
   const most = {
     core: coreBytes,

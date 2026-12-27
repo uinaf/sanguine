@@ -1,1 +1,1 @@
-export { eachEntryBytes, fileSpace, objectPartBytes, objectSpace, partBytes } from "./budget.ts";
+export { fileSpace, objectSpace } from "./budget.ts";

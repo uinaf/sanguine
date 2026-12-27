@@ -16,7 +16,6 @@ import type {
   Place,
   Why,
 } from "@sanguine.build/journal";
-import { eachEntryBytes, partBytes } from "@sanguine.build/journal/inside";
 import { takes } from "./takes.ts";
 import { type Step, steps } from "./steps.ts";
 
@@ -249,6 +248,8 @@ const firstBatch = (owner: Owner): Batch => ({
 
 const inOneLine = (start: number, entries: ReadonlyArray<Uint8Array>): string =>
   entries.map((entry, index) => `${start + index}: ${entry.join()}`).join("; ");
+
+const eachEntryBytes = 210;
 
 const pageCharge = (entries: ReadonlyArray<{ entry: Uint8Array }>): number =>
   entries.reduce((sum, { entry }) => sum + entry.length + eachEntryBytes, 0);
@@ -1745,15 +1746,38 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 /** The page checks of a first-party adapter, which knows the budget of one page. */
 export function testJournalPages<Given extends Store>(
   adapter: Adapter<Given>,
-  pageBytes = partBytes,
+  pageBytes = 1024 * 1024,
 ): void {
-  const opened = async (): Promise<Claimed> => {
+  const opened = async () => {
     const store = await adapter.newStore();
 
     onTestFinished(() => store.close());
 
-    return claimed(await store.open("canvas"));
+    return { store, ...(await claimed(await store.open("canvas"))) };
   };
+
+  testWith(
+    "the next page checks the head, gaps and a moving start",
+    adapter.damage,
+    async (damage) => {
+      const { store, journal, batch } = await opened();
+      const entries = [new Uint8Array(pageBytes), bytes(2), bytes(3)];
+      expect(await journal.commit({ ...batch, entries })).toEqual({ tag: "stored", head: 3 });
+      const first = await journal.read(batch, 0);
+      expect(first.tag === "entries" && first.entries.length).toBe(1);
+
+      const { gets, loses } = damage(store);
+      await gets(batch, 4, bytes(4));
+      await expect(journal.read(batch, 1)).rejects.toThrow();
+      await loses(batch, 4);
+      await loses(batch, 2);
+      await expect(journal.read(batch, 1)).rejects.toThrow();
+      await loses(batch, 1);
+      expect(await journal.read(batch, 1)).toEqual({ tag: "starts_at", position: 3 });
+      await loses(batch, 3);
+      await expect(journal.read(batch, 1)).rejects.toThrow();
+    },
+  );
 
   test("a page of the log is bounded by its rows as well as their bytes", async () => {
     const { journal, batch } = await opened();
@@ -1830,6 +1854,10 @@ export function testJournalPages<Given extends Store>(
 
     expect(rest.entries).toHaveLength(1);
     expect(Array.from(rest.entries[0]?.entry ?? [])).toEqual([1]);
+
+    const { fence } = await takes(journal, batch.canvas);
+    expect(fence).toBeGreaterThan(batch.fence);
+    expect(await journal.read(batch, 1)).toEqual({ tag: "other_fence", fence });
   });
 
   test("a page keeps one entry above its limit whole", async () => {
