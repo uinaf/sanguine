@@ -59,7 +59,7 @@ const starter = `${source}/examples/starter`;
     The <a href={`${starter}/plan.ts`}>Promise starter</a> gives each task a title and a whole week
     from 1 to 52. The page and server import this same file.
   </p>
-  <pre id="promise"><code>{promise}</code></pre>
+  <pre id="promise"><code>{promise.replace("core/define", "core/missing")}</code></pre>
   <h2>Try the Effect server</h2>
   <p>
     Stop the starter with Ctrl+C. From the repository root, run
