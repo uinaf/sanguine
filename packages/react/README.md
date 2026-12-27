@@ -114,6 +114,7 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
 - **Call `letGo` after the last edit,** without waiting for its answer. The node shows the change at once, also without a network, where the answer can take hours. Agents wait until that edit is decided. It also lets go when the component leaves the page.
 - **Use one `useHold` for each way to hold a node,** for example one for typing and one for dragging. The first `letGo` ends the hold of its own `useHold`, whoever called `take`.
 - **A person never waits.** `isGranted` only says that agents are refused now, so do not disable anything with it.
+- **The page does not send or display live drags yet (W9).** A local drag that saves a move on drop is an ordinary edit; keep the node with `useHold` while it moves.
 
 ## What was not saved
 
@@ -177,6 +178,7 @@ const Agents = () => {
 - **`canStart` is false while a change of this page is not saved,** because the agent would not see it. It is also false without a connection, on a page that is too old, and while that agent works.
 - **Every open page learns that an agent works or has ended,** also when another page started it. It asks the server each second while an agent works. When none works, it asks when it opens, when a person comes back to it, when the connection comes back, and a second after somebody else changed the canvas. So an agent that has changed nothing yet can look idle in another page. If a person starts it there, `start` says that it works already.
 - **It works only with the agents of `startLocalServer`,** on the server that the page came from.
+- **Discovery assumes one origin.** `useAgents` fetches `/sanguine/agents` relative to the page's origin, with no separate API address or CORS. A page on another origin cannot discover or start these agents.
 
 ## Stopping and undoing the work of an agent
 
@@ -222,6 +224,7 @@ const Runs = () => {
 ```
 
 - **An undo is final.** Nobody can take it back, so tell people before they click.
+- **An undo puts back fields only.** A run that moved, created or removed a node is refused whole; show `message` and `next` from the answer or from `useUnsaved`, which says to put it back by hand. An undo is one entry: at most 2,034 objects with one short field each fit today ([#46](https://github.com/uinaf/sanguine/issues/46)).
 - **Keep focus on the run.** Another tab can end it while a button has focus. Keep the button in place and check `canStop` or `canUndo` in the click handler.
 - **`whyNoUndo` says why an undo has to wait,** for example until the changes of a closed tab are saved. It is `null` when the run can be undone, when there is nothing to undo, and while a stop or an undo of it waits already. It is also `null` for the moment after a page loads while it looks for what closed tabs left.
 - **It never takes back what somebody changed later.** `state.kept` says what stayed: the node, the field, its value and who wrote it. Of a node that somebody removed, `gone` has the last state, missing when it does not fit the definition.

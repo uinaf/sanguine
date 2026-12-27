@@ -84,7 +84,7 @@ draw();
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`, so show both. When the same was already done, by anybody, the answer is `saved`.
 - **`whyNoUndo` gives a `message` and what to do `next`.** Show both beside the button. Use `canUndo` to enable it. `whyNoUndo` can also be `null` while a request waits, while the page checks closed tabs or when there is nothing to undo.
 - **`you()` is who this page is,** or `null` before the server has said it. Compare its `id` with `person` and `by.id` of a run.
-- **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says that the server has granted the hold. After `letGo()`, agents still wait until the last edit is decided.
+- **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says that the server has granted the hold. After `letGo()`, agents still wait until the last edit is decided. Live drags are not sent or displayed by any page yet (W9); a local drag whose move is saved on drop is an ordinary edit.
 - **On a slow connection,** `isGranted()` can turn false for a moment while agents are still refused. That begins when a round trip needs more than 2 seconds. Above 4 seconds, an agent can get in between two holds.
 - **A tab that nobody sees lets go by itself,** behind its last edit, as `letGo()` does. Until that edit has left, it keeps the hold. It holds the node again when it is back in sight. A tab that is killed or frozen loses its hold after 4 seconds.
 - **Show `unsaved()` too.** It has what was refused, and what a closed tab could not send.
@@ -96,7 +96,7 @@ An agent of `startLocalServer` begins with a request. The answer is 202, or 409 
 await fetch("/sanguine/agents/Planner", { method: "POST" });
 ```
 
-Let the person do that only while `plan.saveState().waiting` is 0. Otherwise the agent does not see the newest edits of this page.
+Let the person do that only while `plan.saveState().waiting` is 0. Otherwise the agent does not see the newest edits of this page. The request uses a path on the page's own origin: agent discovery and start assume the page and server share an origin.
 
 ## People who sign in
 
@@ -164,6 +164,9 @@ if (answer.status !== "saved") {
 - **A refused or undecided change stays until its entry comes, or the person calls `drop(id)` or `sendAgain(id)`.** Another page or a `sendAgain` can store it later; its entry then takes it off the list. It is there after the page was closed only with `isOnDevice: true`; with `isOnDevice: false` it is lost with the page. When `edit` returns `id: null` because the list is full, it is not on the list: keep what the person asked for.
 - **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.
 - **Show `next` before `sendAgain`.** For `never_sent`, the edit never went out. For `unknown`, it may already be saved. Sending it again can store it twice.
+- **`sendAgain` uses the same edit again unless the answer was `unknown`.** For a refusal or work that never went out, it keeps the edit id, so the server finds it if it is already saved. For `unknown`, nobody knows whether the old edit was saved, so it starts a new edit with a new id and can store the change twice.
+- **Calling `edit` again by hand is a manual resubmission.** It always makes a new edit with a new id, also when the earlier change was refused, and it can store the change twice. Use `sendAgain` for refused or never-sent work.
+- **After the device went back to an older copy, the list can still offer `sendAgain` for an edit that is already saved, and sending it again can store the change twice.** While [#39](https://github.com/uinaf/sanguine/issues/39) is open this has two cases: an open page took over a closed tab and has not read the log again yet, or the person tried it before and the device could not keep the new edit. The page then shows "not kept" and does not say that the first one is saved.
 - **A full device does not stop a page.** It stays connected and shows the work of others. A new edit is refused, one that the device has not marked goes out later, and `saveState().why` says `device_full`.
 - **A tab that stands still in the middle of a write or a read keeps the others off the device,** for example in a debugger or on a phone. After 5 seconds, the others go on as with a full device: they show the work of others and refuse new edits, and `saveState().why` says `device_blocked`. A page that opens meanwhile does the same. What it had on the device before a reload comes back as the work of a closed tab. It ends within 2 seconds after the other tab goes on or closes.
 - **A page takes up to 500 unsaved edits or 512 KiB.** One edit alone can be larger. An edit that does not fit can get `too_many_unsaved` before the list is full. Check the answer to each edit: `saveState().why` describes the page, and can say `offline` instead. Keep the input if `id` is `null`. `drop` and `sendAgain` still work. What a closed tab left waits on the device until it fits. See [the limits](src/budget.ts).
@@ -202,6 +205,7 @@ await page.add({ kind: "undo", target: run.number });
 - **Somebody else can do it for you.** An undo is `saved` when the log has an undo of that run, and an end when the run is not open any more.
 - **Until then, the canvas and the run stay as they are.** Only the list shows that an undo waits.
 - **`kept` says what an undo left alone,** with the value that it had at that moment. `gone` has the last state of an object that is deleted.
+- **An undo puts back fields only.** A run that made, moved or removed a node is refused whole with code `other`; the server's reason is `fieldsOnly`. Its `message` says that an undo puts back only changed fields, and its `next` says to put the run back by hand. An undo is one entry: at most 2,034 objects with one short field each fit today ([#46](https://github.com/uinaf/sanguine/issues/46)).
 - **Ask `picture().mayUndo` first.** `add` rejects an undo until the server has answered what a closed tab sent. An undo that a closed tab never sent waits for the person, as an edit does. Its stop goes out by itself. A tab can close just before the click: then `add` rejects too, and the undo is on the list as `not kept`. While another tab holds up the device, `mayUndo` is `no device`, because nobody can see what closed tabs left.
 - **After a restore, an old request cannot be sent again,** because the number can mean another run. Choose the run in the new list.
 - **`picture().you`** is who this page is for the server. It is absent before the first welcome.

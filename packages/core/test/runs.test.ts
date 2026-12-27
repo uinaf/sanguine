@@ -32,6 +32,7 @@ import {
   newCore,
   object,
   plain,
+  pointSet,
   preview,
   remove,
   say,
@@ -410,6 +411,7 @@ test.each<[what: string, changes: ReadonlyArray<NamedChange>]>([
     "wrote a field and deleted its object",
     [fieldSet("card", "x", 2, 1, "ann"), deleted(cardWith(2, "bot 2/ann"))],
   ],
+  ["changed only an object's position", [pointSet("card", 2, 1, { x: 0, y: 0 }, "ann")]],
 ])("nobody undoes a run that %s", async (_, made) => {
   const { core, save } = await newLog(...begun, entry("A2/b", "bot 2/ann", made));
   const before = objectsOf(core);

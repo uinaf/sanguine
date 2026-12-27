@@ -395,7 +395,7 @@ type Answer =
 
 ## 10. Not proven yet
 
-- The page does not send or show drags yet (W9), only the server relays them. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
+- The page does not send or show live drags yet (W9), only the server relays them, and the room tests cover that relay. No guide or promise about drags describes what a page displays; a local drag that saves its move on drop is an ordinary edit. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
 - The numbers of section 11 on a real network. They come from a trial on one machine, where a program between the sockets lost packets. Cloudflare needs smaller ones, and nobody has tried a room there that sleeps while a mark is out.
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.
@@ -421,7 +421,7 @@ type Answer =
 - Holds, in [#45](https://github.com/uinaf/sanguine/issues/45). The two models have H1 to H6 and H9 to H12, the core works out H7, and the room has H1 to H6 and H8 to H12. The simulator has none. The 4 seconds and the clock margin are not measured. T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
 - **Not built for Cloudflare: S2 and S3.** After a start, an object does not ask the log who was removed, and a removal does not wait. [#72](https://github.com/uinaf/sanguine/issues/72) builds these.
 - H5 on Cloudflare is tested only in `workerd`. The object stores a moment 5 seconds ahead, and nobody has compared the clocks of two of Cloudflare's machines ([#45](https://github.com/uinaf/sanguine/issues/45)).
-- O6, S3 and H5 on Cloudflare. The model has them, and [#73](https://github.com/uinaf/sanguine/issues/73) builds the room there. What an old instance can still read and write was measured on a real deployment. Nobody can cut the network between Cloudflare's machines in a test. So nobody has seen an old instance that keeps its connections, and the model takes the worst case.
+- O6, S3 and H5 on Cloudflare. The model has them, and [#73](https://github.com/uinaf/sanguine/issues/73) builds the room there. What an old instance can still read and write was measured on a real deployment of an early version, not the current one. Nobody can cut the network between Cloudflare's machines in a test. So nobody has seen an old instance that keeps its connections, and the model takes the worst case.
 - A backup on Cloudflare (E11, P10). Its recovery puts back the whole storage of the object at the next start, and the history id with it. So the object starts with the old id, and nothing in it knows of the restore. The model shows that the new id must come in the same step, and so must the moment of H5. How is not decided ([#98](https://github.com/uinaf/sanguine/issues/98)).
 - Old entries in files on Cloudflare. P4 has no rule for them. The model has a proposal, and nobody has accepted it.
 

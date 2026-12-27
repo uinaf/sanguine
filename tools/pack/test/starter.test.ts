@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import type { BrowserContext, Locator, Page } from "playwright";
 import { object, parse, record, string } from "valibot";
@@ -20,6 +21,39 @@ import { cleanEnvironment, run } from "../src/run.ts";
 const starter = join(root, "examples/starter");
 const node = installedTool(root, tools.oldNode);
 const npm = join(node, "lib/node_modules/npm/bin/npm-cli.js");
+
+async function starterFiles(folder: string): Promise<Array<string>> {
+  const tracked = await run("git", ["ls-files", "-z", "--cached", "--", "."], folder);
+
+  if (tracked.code === 0) {
+    return tracked.output
+      .split("\0")
+      .filter((path) => path !== "")
+      .toSorted();
+  }
+
+  const found: Array<string> = [];
+
+  async function walk(directory: string): Promise<void> {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === ".sanguine" || entry.name === ".git") {
+        continue;
+      }
+
+      const path = join(directory, entry.name);
+
+      if (entry.isDirectory()) {
+        await walk(path);
+      } else if (entry.isFile()) {
+        found.push(relative(folder, path));
+      }
+    }
+  }
+
+  await walk(folder);
+
+  return found.toSorted();
+}
 
 const Manifest = object({
   dependencies: record(string(), string()),
@@ -85,8 +119,7 @@ beforeAll(async () => {
   project = join(folder, "my-canvas");
   effectProject = join(folder, "my-effect-canvas");
 
-  const { output } = await run("git", ["ls-files", "."], starter);
-  const files = output.trim().split("\n");
+  const files = await starterFiles(starter);
 
   expect(files.filter((file) => file.endsWith("tsconfig.json"))).toEqual(["tsconfig.json"]);
 
@@ -217,6 +250,47 @@ const cardsOf = (page: Page): Promise<Array<string>> =>
 const sumWeeks = (cards: Array<string>): number =>
   cards.reduce((sum, card) => sum + Number(/\d+$/u.exec(card)?.[0]), 0);
 
+const ask = "Move every task one week later";
+const lineOf = (words: string) => `Pretend planner, for you: ${ask}. ${words}`;
+
+const statusOf = (page: Page) => page.getByRole("status").textContent();
+
+const runOf = async (page: Page): Promise<string> =>
+  (await page.locator(".runs > li").first().innerText())
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, "");
+
+async function until<T>(
+  read: () => Promise<T>,
+  fits: (value: T) => boolean,
+  what: string,
+  ms = 5000,
+): Promise<T> {
+  const deadline = Date.now() + ms;
+  let got = await read();
+
+  while (!fits(got) && Date.now() < deadline) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    got = await read();
+  }
+
+  expect(fits(got), what).toBe(true);
+
+  return got;
+}
+
+const weekOf = async (page: Page, title: string): Promise<number> => {
+  const card = page.locator("article", {
+    has: page.getByLabel(`Title of ${title}`, { exact: true }),
+  });
+
+  const text = await card.locator(".week span").textContent();
+
+  return Number(/\d+/u.exec(text ?? "")?.[0]);
+};
+
 const leaveUnreadable = (page: Page): Promise<void> =>
   page.evaluate(async () => {
     for (const { name = "" } of await indexedDB.databases()) {
@@ -331,15 +405,163 @@ test.each(["Promise", "Effect"])("the types of the copied %s starter fit", async
   });
 });
 
-const ask = "Move every task one week later";
-const lineOf = (words: string) => `Pretend planner, for you: ${ask}. ${words}`;
+test("only tracked files are copied from the starter folder", async () => {
+  const scratch = await mkdtemp(join(tmpdir(), "sanguine-starter-files-"));
 
-const runOf = async (page: Page): Promise<string> =>
-  (await page.locator(".runs > li").first().innerText())
-    .replaceAll(/\s+/gu, " ")
-    .replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, "");
+  try {
+    await mkdir(join(scratch, "page"), { recursive: true });
+    await writeFile(join(scratch, ".gitignore"), "ignored.txt\n");
+    await writeFile(join(scratch, "tracked.txt"), "tracked\n");
+    await writeFile(join(scratch, "page/card.ts"), "export const card = 1;\n");
 
-const statusOf = (page: Page) => page.getByRole("status").textContent();
+    expect((await run("git", ["init", "--quiet"], scratch)).code).toBe(0);
+    expect(
+      (await run("git", ["add", ".gitignore", "tracked.txt", "page/card.ts"], scratch)).code,
+    ).toBe(0);
+
+    await writeFile(join(scratch, "ignored.txt"), "ignored\n");
+    await writeFile(join(scratch, "untracked.txt"), "untracked\n");
+
+    expect(await starterFiles(scratch)).toEqual([".gitignore", "page/card.ts", "tracked.txt"]);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+});
+
+test("the starter guide links work outside the checkout", async () => {
+  const guide = await readFile(join(project, "README.md"), "utf8");
+
+  const targets = [...guide.matchAll(/\]\(([^)]+)\)/gu)].flatMap(([, target = ""]) => {
+    const link = target.split("#")[0] ?? "";
+
+    return link === "" || /^(?:https?:|mailto:)/u.test(link) ? [] : [link];
+  });
+
+  const missing: Array<string> = [];
+
+  for (const target of new Set(targets)) {
+    try {
+      await access(join(project, target));
+    } catch {
+      missing.push(target);
+    }
+  }
+
+  expect(missing, "relative links that leave the copied starter folder").toEqual([]);
+});
+
+test("two tabs of the copied starter see a week change, the planner and undo", async () => {
+  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+
+  const server = await start(project);
+  const first = await openTab(server.url, 0);
+  const second = await openTab(server.url, 0);
+
+  onTestFinished(async () => {
+    await Promise.all([first.close(), second.close()]);
+  });
+
+  const earlier = "Talk to five customers";
+  const later = "Sketch the first screen";
+
+  await first.getByRole("button", { name: "Add 12 cards" }).click();
+  await until(
+    () => cardsOf(first).then((cards) => cards.length),
+    (count) => count === 12,
+    "first tab has 12 cards",
+  );
+  await until(
+    () => cardsOf(second).then((cards) => cards.length),
+    (count) => count === 12,
+    "the same tab identity shows the cards",
+  );
+
+  const before = await cardsOf(first);
+  const beforeSum = sumWeeks(before);
+
+  await first.getByRole("button", { name: `One week later: ${earlier}` }).click();
+  await expect.poll(() => statusOf(first)).toBe("Saved");
+  await until(
+    () => weekOf(second, earlier),
+    (week) => week === 2,
+    "the other tab sees the changed week",
+  );
+
+  const askButton = first.getByRole("button", { name: ask, exact: true });
+
+  await askButton.click();
+  await until(
+    () => runOf(first),
+    (line) => line.includes("12 cards. Finished"),
+    "the planner finishes",
+    30_000,
+  );
+  await until(
+    () => runOf(second),
+    (line) => line.includes("12 cards. Finished"),
+    "the other tab sees the planner finish",
+  );
+  await until(
+    () => cardsOf(first).then(sumWeeks),
+    (sum) => sum === beforeSum + 13,
+    "the planner moves all 12 cards",
+  );
+  const afterPlanner = await cardsOf(first);
+
+  await until(
+    () => cardsOf(second),
+    (cards) => isDeepStrictEqual(cards, afterPlanner),
+    "the other tab sees every planner move",
+  );
+
+  await second.getByRole("button", { name: `One week later: ${later}` }).click();
+  await expect.poll(() => statusOf(second)).toBe("Saved");
+  await until(
+    () => weekOf(first, later),
+    (week) => week === 4,
+    "the first tab sees the later week",
+  );
+
+  await first.getByRole("button", { name: "Undo" }).click();
+
+  const undone = await until(
+    () => runOf(first),
+    (line) => line.includes("Undone by you."),
+    "the undo shows in the first tab",
+  );
+
+  await until(
+    () => runOf(second),
+    (line) => line === undone,
+    "the undo shows in the other tab",
+  );
+
+  expect(undone).toContain("11 cards are back");
+  expect(undone).toContain(`${later}: week 4, by you`);
+  await until(
+    () => weekOf(first, earlier),
+    (week) => week === 2,
+    "the undo keeps the earlier change",
+  );
+  await until(
+    () => weekOf(second, earlier),
+    (week) => week === 2,
+    "the other tab keeps the earlier change",
+  );
+  await until(
+    () => weekOf(first, later),
+    (week) => week === 4,
+    "the undo keeps the later change",
+  );
+  await until(
+    () => weekOf(second, later),
+    (week) => week === 4,
+    "the other tab keeps the later change",
+  );
+  expect(await cardsOf(first)).toEqual(await cardsOf(second));
+  expect(sumWeeks(await cardsOf(first))).toBe(beforeSum + 3);
+  await server.pressCtrlC();
+});
 
 test.each(starts)("two %s add one set of starter cards", async (mode) => {
   await rm(join(project, ".sanguine"), { recursive: true, force: true });

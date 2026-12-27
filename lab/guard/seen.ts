@@ -42,6 +42,10 @@ export const seen: Readonly<Record<string, Seen>> = {
   R1: {
     test: "packages/core/test/refusals.test.ts > an open group already shows its new floor in the decided copy only",
   },
+  E2: {
+    open: [39],
+    why: "The rest of E2 has no test of its own yet",
+  },
   E4: {
     test: "packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number",
     open: [39],
@@ -119,6 +123,10 @@ export const seen: Readonly<Record<string, Seen>> = {
   },
   W8: {
     test: "packages/room/test/window.test.ts > the 513th person hears that the canvas is full, and one of the others can come back",
+  },
+  W9: {
+    open: [89],
+    why: "The room relays drags and its tests cover that relay, but no page sends or shows live drags yet",
   },
   T1: { open: [60] },
   T2: { open: [60] },
