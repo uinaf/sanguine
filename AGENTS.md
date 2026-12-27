@@ -18,6 +18,8 @@ Install Node from [`.node-version`](.node-version) and [pnpm](https://pnpm.io/in
 
 Run the row that fits while you work, and `pnpm verify` once before you open the pull request.
 
+For changes to restart or undo, run [verify-collaboration](.agents/skills/verify-collaboration/SKILL.md) to check the five edits in both tabs and the reopened log.
+
 ### Which check proves which change
 
 | You change                            | Proven by                                                | Run                                                                                |
