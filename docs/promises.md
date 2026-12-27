@@ -228,6 +228,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
   - Caught this mistake: [The client reports a held field as a later edit](../lab/guard/breaks/undo-forgets-why-a-field-stayed.patch)
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)
   - Caught this mistake: [An undo also takes back what somebody else wrote after the run](../lab/guard/breaks/undo-takes-later-work-back.patch)
+- Checked by: [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts)
+  - Caught this mistake: [An undo stores an empty line when an earlier undo removed the field](../lab/guard/breaks/undo-writes-an-empty-line.patch)
 
 #### An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page
 
@@ -557,7 +559,7 @@ What an app can expect of our packages, and what an operator can.
 | U1 | [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts) (kept) |
 | U2 | [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts) (kept) |
 | U3 | [a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
-| U4 | [an undo gives back what stood under the last write of the run](../packages/core/test/runs.test.ts) |
+| U4 | [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
 | U5 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
 | U6 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
 | U7 | [an undo of 2023 objects](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |

@@ -59,7 +59,7 @@ priv fn named(authors: Vec<schema.v1.Author>, place: u32, mut writers: core.writ
 }
 
 /// Makes one line of an undo again. It checks what the log says, and not what else could go back.
-priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run: u64, line: schema.v1.UndoneObject, authors: Vec<schema.v1.Author>, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
+priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run_author: core.writers.Writer, line: schema.v1.UndoneObject, authors: Vec<schema.v1.Author>, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
     let id = line.object_id
     d.size += core.runs.LINE_BASE + id.len()
     if core.document.is_deleted(base.document, top.document, id) {
@@ -74,11 +74,11 @@ priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: co
         fits(last.cmp(part.name) == .Less)?
         last = part.name.clone()
         let (found, at) = object.find(part.name)
-        fits(found && object.writer_at(at).run == run)?
+        fits(found && object.writer_at(at) == run_author)?
         let old = match part.value {
             .Some(value) => {
                 let writer = named(authors, part.writer, mut writers)?
-                fits(writer.run != run)?
+                fits(writer != run_author)?
                 let new = core.document.value_from(value)
                 d.size += new.size()
                 object.write(writer, d.position, part.name, move new).value
@@ -101,7 +101,7 @@ priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: co
         let (found, at) = object.find(part.field)
         fits(found)?
         let writer = named(authors, part.writer, mut writers)?
-        fits((writer.run == run) == (part.reason == .Held) && object.writer_at(at) == writer)?
+        fits((writer == run_author) == (part.reason == .Held) && object.writer_at(at) == writer)?
         d.size += core.runs.PART_BASE + part.field.len()
     }
     fits(core.document.is_within(object.size))?
@@ -143,11 +143,12 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
         .Undo(undo) => {
             let .Some(stage) = core.runs.stage_of(base, top, undo.run) else { fail BadEntry {} }
             fits(stage == .Open || stage == .Ended)?
+            let .Some(run_author) = core.runs.author_of(base, top, undo.run) else { fail BadEntry {} }
             let last = ""
             for line in undo.objects {
                 fits(last.cmp(line.object_id) == .Less)?
                 last = line.object_id.clone()
-                try { put_back(mut d, base, mut top, undo.run, line, entry.writers, mut writers)? } catch {
+                try { put_back(mut d, base, mut top, run_author, line, entry.writers, mut writers)? } catch {
                     core.document.Refusal { .. } => fail BadEntry {}
                     BadEntry {} => fail BadEntry {}
                 }

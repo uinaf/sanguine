@@ -160,6 +160,68 @@ test("what comes back, as in the specification", async () => {
   }
 });
 
+test("an undo of a field that another undo took away has no line", async () => {
+  const { core, log, save } = await newLog(
+    entry("S1/a", "ann", [created("card", { x: 1 })]),
+    started("R1/a", "bot 2/ann"),
+    entry("R2/b", "bot 2/ann", [fieldSet("card", "x", 2, 1, "ann")]),
+    started("R3/a", "cat 4/ann"),
+    entry("R4/b", "cat 4/ann", [fieldSet("card", "x", 3, 2, "bot 2/ann")]),
+    undone("R5/a", "ben", 4, line("card", { x: [3] })),
+  );
+
+  expect(save(asks("C1/a", "dan", undoRun(2)))).toEqual(undone("C1/a", "dan", 2));
+  expect(cardOf(core)).toEqual({});
+
+  const next = await newLog(...log);
+
+  expect(objectsOf(next.core)).toEqual(objectsOf(core));
+});
+
+test("an undo keeps a field that another author wrote in the same run", async () => {
+  const { core, log, save } = await newLog(
+    entry("S1/a", "ann", [created("card", { x: 0 })]),
+    started("R1/a", "bot 2/ann"),
+    entry("R2/b", "bot 2/ann", [fieldSet("card", "x", 1, 0, "ann")]),
+    started("R3/a", "cat 4/ann"),
+    entry("R4/b", "cat 4/ann", [fieldSet("card", "x", 2, 1, "bot 2/ann")]),
+    undone("R5/a", "ben", 4, line("card", { x: [2, 1, "cat 2/ben"] })),
+  );
+
+  expect(save(asks("C1/a", "dan", undoRun(2)))).toEqual(
+    undone("C1/a", "dan", 2, line("card", {}, { x: "cat 2/ben" })),
+  );
+  expect(cardOf(core)).toEqual({ x: "1 by cat 2/ben" });
+
+  const next = await newLog(...log);
+
+  expect(objectsOf(next.core)).toEqual(objectsOf(core));
+});
+
+test("an undo takes away a field that the run wrote after another undo gave it back", async () => {
+  const { core, log, save } = await newLog(
+    entry("S1/a", "ann", [created("card", { x: 1, y: 1 })]),
+    started("R1/a", "bot 2/ann"),
+    entry("R2/b", "bot 2/ann", [fieldSet("card", "y", 2, 1, "ann")]),
+    started("R3/a", "cat 4/ann"),
+    entry("R4/b", "cat 4/ann", [fieldSet("card", "x", 2, 1, "ann")]),
+    undone("R5/a", "ben", 4, line("card", { x: [2, 1, "bot 2/ann"] })),
+  );
+
+  expect(save(edit("B1/a", "bot 2/ann", [set("card", "x", 3)]))).toEqual(
+    entry("B1/a", "bot 2/ann", [fieldSet("card", "x", 3, 1, "bot 2/ann")]),
+  );
+  expect(cardOf(core)).toEqual({ x: "3 by bot 2/ann", y: "2 by bot 2/ann" });
+  expect(save(asks("C1/a", "dan", undoRun(2)))).toEqual(
+    undone("C1/a", "dan", 2, line("card", { x: [3], y: [2, 1, "ann"] })),
+  );
+  expect(cardOf(core)).toEqual({ y: "1 by ann" });
+
+  const next = await newLog(...log);
+
+  expect(objectsOf(next.core)).toEqual(objectsOf(core));
+});
+
 const begun: ReadonlyArray<Entry> = [
   entry("S1/s", "ann", [created("card", { x: 1, y: 1 })]),
   started("A1/a", "bot 2/ann"),

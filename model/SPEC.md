@@ -102,7 +102,7 @@ Children of one parent are sorted by order key, and equal keys by object id in b
 For an undo, the core must also know from the log:
 
 - whether the run created or deleted an object
-- each field that the run wrote, and for each its **earlier value**: the replaced value and the replaced writer of the newest write of this run **whose replaced writer is not this run**. Only the replaced writer counts, not which entry came before: after the undo of another run, a field can have this run as its writer again
+- each field that the run wrote, and for each its **earlier value**: the replaced value and the replaced writer of the newest write of this run **whose replaced writer is not this run**. Only the replaced writer counts, not which entry came before: after the undo of another run, a field can have this run as its writer again. If every write of this run to a field replaced this run itself, the field was not there before: its earlier value is nothing, and its writer is 0
 
 How the core keeps this is free. No view shows a run, because its state shows in the answers.
 
@@ -450,6 +450,7 @@ If no open run has this number, refuse with `run_ended`. So a second end changes
      - The writer of the field is this run, and the object is covered (step 8 of section 4): the field stays as it is, with the reason `held` and the run as its writer (H10). This is a line under **kept**.
      - The writer of the field is this run, and the object is not covered: the field gets its earlier value and that writer back (U4), also when that writer is a run that is undone. If the field was not there before (the replaced writer is 0), it goes away. This is a line under **back**.
      - The writer is anybody else: the field stays as it is, with the reason `changed` and its writer, also when the object is held. A core that loads the entry can check `changed` and not `held`, so `held` stands only where nothing else explains why the field stayed. This is a line under **kept**. Only the writer counts. Somebody who set the same value again is somebody else too.
+   - A field that the run wrote and that is no longer in the object has no writer. It gives nothing back and keeps nothing. An object with no such part gets no line.
 4. If an object is now above the object limit, refuse with `object_too_large`.
 5. The run is undone, at the position of this entry. This also ends an open run (U1).
 
