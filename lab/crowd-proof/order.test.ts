@@ -381,17 +381,18 @@ test("E3: bounded order search handles repeated sends before reversed saves", ()
   });
 });
 
-function multiConnectionCapture(prefix: number, connections: "independent" | "shared") {
+function multiConnectionCapture(prefix: number, connections: "independent" | "shared" | "mixed") {
   const capture = empty();
+  const length = prefix + (connections === "mixed" ? 4 : 2);
 
-  for (let index = 0; index < prefix + 2; index += 1) {
+  for (let index = 0; index < length; index += 1) {
     append(capture, "a", "person", (index + 1) * 10, 1);
   }
 
   const events = capture.events.toSorted((a, b) => a.seq - b.seq);
   const blocks: Array<Array<Observation>> = [];
 
-  for (let index = 0; index < prefix + 2; index += 1) {
+  for (let index = 0; index < length; index += 1) {
     blocks.push(events.slice(index * 5, index * 5 + 5));
   }
 
@@ -426,48 +427,51 @@ function multiConnectionCapture(prefix: number, connections: "independent" | "sh
     );
   }
 
-  const before = blocks[prefix];
-  const after = blocks[prefix + 1];
-  const sendBefore = before?.[0];
-  const sendAfter = after?.[0];
-  const answerBefore = before?.[1];
-  const receiptBefore = before?.[2];
-  const answerAfter = after?.[1];
-  const receiptAfter = after?.[2];
+  for (let index = prefix; index < length; index += 2) {
+    const before = blocks[index];
+    const after = blocks[index + 1];
+    const sendBefore = before?.[0];
+    const sendAfter = after?.[0];
+    const answerBefore = before?.[1];
+    const receiptBefore = before?.[2];
+    const answerAfter = after?.[1];
+    const receiptAfter = after?.[2];
 
-  if (
-    !before ||
-    !after ||
-    !sendBefore ||
-    !sendAfter ||
-    !answerBefore ||
-    !receiptBefore ||
-    !answerAfter ||
-    !receiptAfter ||
-    sendBefore.kind !== "send" ||
-    sendAfter.kind !== "send" ||
-    answerBefore.kind !== "answer" ||
-    receiptBefore.kind !== "receipt" ||
-    answerAfter.kind !== "answer" ||
-    receiptAfter.kind !== "receipt"
-  ) {
-    throw new Error("missing suffix");
+    if (
+      !before ||
+      !after ||
+      !sendBefore ||
+      !sendAfter ||
+      !answerBefore ||
+      !receiptBefore ||
+      !answerAfter ||
+      !receiptAfter ||
+      sendBefore.kind !== "send" ||
+      sendAfter.kind !== "send" ||
+      answerBefore.kind !== "answer" ||
+      receiptBefore.kind !== "receipt" ||
+      answerAfter.kind !== "answer" ||
+      receiptAfter.kind !== "receipt"
+    ) {
+      throw new Error("missing suffix");
+    }
+
+    const connection = connections === "independent" || index > prefix ? "tail" : "x";
+    const time = sendAfter.atUs;
+    ordered.push(
+      { ...sendAfter, connection, atUs: time },
+      { ...sendAfter, connection, atUs: time },
+      { ...sendBefore, connection, atUs: time },
+      { ...sendBefore, connection, atUs: time },
+      { ...answerBefore, connection, atUs: time },
+      { ...receiptBefore, connection, atUs: time },
+      ...before.slice(3).map((event) => ({ ...event, atUs: time })),
+      { ...answerAfter, connection, atUs: time },
+      { ...receiptAfter, connection, atUs: time },
+      ...after.slice(3).map((event) => ({ ...event, atUs: time })),
+    );
   }
 
-  const connection = connections === "independent" ? "tail" : "x";
-  const time = sendAfter.atUs;
-  ordered.push(
-    { ...sendAfter, connection, atUs: time },
-    { ...sendAfter, connection, atUs: time },
-    { ...sendBefore, connection, atUs: time },
-    { ...sendBefore, connection, atUs: time },
-    { ...answerBefore, connection, atUs: time },
-    { ...receiptBefore, connection, atUs: time },
-    ...before.slice(3).map((event) => ({ ...event, atUs: time })),
-    { ...answerAfter, connection, atUs: time },
-    { ...receiptAfter, connection, atUs: time },
-    ...after.slice(3).map((event) => ({ ...event, atUs: time })),
-  );
   capture.events = reseal(ordered);
   capture.sealed = capture.events.length;
 
@@ -490,6 +494,12 @@ test("E3: an exhausted order search is incomplete", () => {
     gaps: ["ambiguous connection order: 18"],
     breaks: [],
   });
+});
+
+test("E3: an exhausted search cannot hide an independent reversal", () => {
+  const result = check(multiConnectionCapture(17, "mixed"));
+  expect(result.code).toBe(20);
+  expect(result.breaks).toEqual(["connection reordered edit at 18"]);
 });
 
 function floorGapCapture(missing: boolean) {

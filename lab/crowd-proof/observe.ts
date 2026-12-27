@@ -334,16 +334,9 @@ function checkConnectionOrder(
     components.set(root, list);
   });
 
-  const searchLimit = 100_000;
-  let steps = 0;
-  let valid = true;
-  let aborted = false;
-
   for (const component of components.values()) {
-    if (aborted) {
-      break;
-    }
-
+    const searchLimit = component.length + Math.ceil((100_000 * component.length) / viable.length);
+    let steps = 0;
     const lastSeq = new Map<string, number>();
 
     const choose = (options: Array<OrderOption>): Array<OrderOption> => {
@@ -416,7 +409,6 @@ function checkConnectionOrder(
         steps += 1;
 
         if (steps > searchLimit) {
-          aborted = true;
           break;
         }
 
@@ -442,21 +434,14 @@ function checkConnectionOrder(
       }
     }
 
-    if (aborted) {
-      break;
-    }
+    if (!reached && steps <= searchLimit) {
+      broken(`connection reordered edit at ${invalidAt}`);
 
-    if (!reached) {
-      valid = false;
-      break;
+      return;
     }
   }
 
-  if (valid || aborted) {
-    gap(`ambiguous connection order: ${invalidAt}`);
-  } else {
-    broken(`connection reordered edit at ${invalidAt}`);
-  }
+  gap(`ambiguous connection order: ${invalidAt}`);
 }
 
 export function observe(capture: Evidence, findings: Findings) {
