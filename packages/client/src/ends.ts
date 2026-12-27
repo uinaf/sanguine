@@ -3,6 +3,7 @@ import { type Held, RefusalReason } from "@sanguine.build/proto/v1";
 
 import type { Code, HeldNode } from "./canvas.ts";
 import { type Item, runIn } from "./client.ts";
+import { isInitialWork } from "./initial.ts";
 
 /** How work ended without being saved, in words for a person. */
 export type End = (
@@ -103,6 +104,12 @@ function readRefusal(reason: RefusalReason): End {
       );
     case RefusalReason.objectExists:
       return refused("other", "A node with this id already exists.", "Drop this change.");
+    case RefusalReason.otherContent:
+      return refused(
+        "other",
+        "The server saved different changes under this edit id.",
+        "Check the canvas. Then drop this change.",
+      );
     case RefusalReason.objectTooLarge:
       return refused(
         "too_large",
@@ -194,6 +201,14 @@ export function readEnd(item: Item): End | undefined {
   }
 
   const end = readAny(item);
+
+  if (end && "isFromBefore" in item && item.isFromBefore && isInitialWork(work)) {
+    return {
+      ...end,
+      canSendAgain: false,
+      next: "Check the restored canvas. If it is empty, start setup again. Drop this old setup.",
+    };
+  }
 
   return end === undefined || item.work.kind === "changes" ? end : readRequest(item, end);
 }

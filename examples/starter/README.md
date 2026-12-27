@@ -12,7 +12,7 @@ pnpm starter
 
 The first start takes longer, because it installs and builds everything. Later, a copy of this folder will need only `npm install` and `npm start`.
 
-Open <http://localhost:4000>, add the cards and press **Move every task one week later**. When the agent has finished, change a week, and then press **Undo**: your change stays. Open a second tab to see both. Add cards in one tab only to avoid [duplicate sets](https://github.com/uinaf/sanguine/issues/617).
+Open <http://localhost:4000>, add the cards and press **Move every task one week later**. When the agent has finished, change a week, and then press **Undo**: your change stays. Open a second tab to see both. Both tabs share the same first 12 cards, even if both add them while offline.
 
 ## Use Effect instead
 

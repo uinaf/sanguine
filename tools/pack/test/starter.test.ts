@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/tes
 import { browserName } from "../../browser.ts";
 import { fillPage } from "../../fill-page.ts";
 import { launchBrowser } from "../../launch.ts";
+import { starts, startTogether } from "../../start-together.ts";
 import { root } from "../../built.ts";
 import { installedTool, tools } from "../../toolchain.ts";
 import { packAll } from "../src/pack.ts";
@@ -339,6 +340,20 @@ const runOf = async (page: Page): Promise<string> =>
     .replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, "");
 
 const statusOf = (page: Page) => page.getByRole("status").textContent();
+
+test.each(starts)("two %s add one set of starter cards", async (mode) => {
+  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+  const server = await start(project);
+
+  const pages = await Promise.all(
+    [0, mode === "offline tabs" ? 0 : 1].map((person) => openTab("about:blank", person)),
+  );
+
+  onTestFinished(async () => {
+    await Promise.all(pages.map((page) => page.close()));
+  });
+  await startTogether(server.url, pages, 12, mode);
+});
 
 test("a kill in the middle of the agent's work loses no card and no title, and its work can be undone", async () => {
   await rm(join(project, ".sanguine"), { recursive: true, force: true });

@@ -119,7 +119,7 @@ export function Bar() {
             onClick={() => {
               heading.current?.focus();
 
-              watch(plan.edit(firstTasks()));
+              watch(plan.initialize(firstTasks()));
             }}
           >
             Add 40 cards

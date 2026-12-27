@@ -78,6 +78,8 @@ export type SaveState = {
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
+  /** Create the initial nodes as one shared edit. Every page must give the same creates in order. */
+  readonly initialize: OpenCanvas<C>["edit"];
   /**
    * Resolves once everything that was saved is there. Before that, an empty list says nothing. Without
    * a network it waits on. Closing the canvas ends the wait, and then it rejects. An app that never
@@ -132,7 +134,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName" | "hold"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -439,6 +441,7 @@ export async function openOn<C extends AnyCanvas>(
 
   const live: LiveCanvas<C> = {
     ...{ canvas, id, loaded: loaded.promise },
+    initialize: edits.initialize,
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
     ...{ stop: edits.stop, undo: edits.undo, hold: client.hold },

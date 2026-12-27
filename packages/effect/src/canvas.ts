@@ -50,6 +50,8 @@ export type Now<C extends AnyCanvas> = Pick<
 
 /** The canvas of a page. It is open until its scope closes. */
 export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
+  /** All pages give the same initial creates in order. They are saved once. */
+  readonly initialize: OpenCanvas<C>["edit"];
   /**
    * Ends once everything that was saved is there. Before that, an empty list says nothing. Without a
    * network it waits on.
@@ -114,6 +116,9 @@ export const toLiveCanvas = <C extends AnyCanvas>(
   closed: Effect.Effect<void>,
 ): LiveCanvas<C> => ({
   ...toOpenCanvas(live),
+  initialize: <const Changes extends OneOrMore<Change>>(
+    changes: Changes & KnownChanges<C, Changes>,
+  ) => Effect.promise(() => live.initialize<Changes>(changes)),
   loaded: Effect.promise(() => live.loaded),
   watch: (read) =>
     Stream.callback<void>(
