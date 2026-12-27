@@ -282,7 +282,7 @@ export const promises: Array<Promised> = [
     id: "what-is-gone-is-forgotten",
     group: "others",
     promise:
-      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room. A device request that answered leaves no timer, and a run whose end waited for space leaves no listener on the server once its end is saved",
   },
   {
     id: "the-core-stays-small",

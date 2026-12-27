@@ -129,15 +129,29 @@ const lockOf = (name: string): string => `sanguine tab ${name}`;
 
 const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
-    setTimeout(() => {
+    const settle = () => {
+      clearTimeout(timer);
+      request.removeEventListener("success", onSuccess);
+      request.removeEventListener("error", onError);
+    };
+
+    const onSuccess = () => {
+      settle();
+      resolve(request.result);
+    };
+
+    const onError = () => {
+      settle();
+      reject(new Error("the device does not answer", { cause: request.error }));
+    };
+
+    const timer = setTimeout(() => {
+      settle();
       reject(new DeviceBlocked("the device takes too long to answer"));
     }, answerMs);
-    request.addEventListener("success", () => {
-      resolve(request.result);
-    });
-    request.addEventListener("error", () => {
-      reject(new Error("the device does not answer", { cause: request.error }));
-    });
+
+    request.addEventListener("success", onSuccess);
+    request.addEventListener("error", onError);
   });
 
 function openStore(name: string): Promise<IDBDatabase> {

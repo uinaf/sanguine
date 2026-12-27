@@ -371,10 +371,14 @@ What one person sends, or does not receive, has a limit. So the others can go on
 - Checked by: [a core that loaded 10,000 objects and 10,000 entries stays in its budget](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A room loads its log in pieces of 4 MiB](../lab/guard/breaks/a-log-loads-in-large-pieces.patch)
 
-#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room
+#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room. A device request that answered leaves no timer, and a run whose end waited for space leaves no listener on the server once its end is saved
 
 - Checked by: [an open room keeps nothing of a page that was welcomed](../packages/room/test/memory.test.ts)
   - Caught this mistake: [The room keeps the connection of every page that left](../lab/guard/breaks/a-page-that-left-stays-in-memory.patch)
+- Checked by: [once the end of a run is saved, the server keeps no listener for it](../packages/server/test/agents.test.ts)
+  - Caught this mistake: [A run whose end waited for space keeps its listener on the server](../lab/guard/breaks/a-wait-that-ended-still-listens.patch)
+- Checked by: [a request that answers leaves no timer and no listener behind](../packages/client/test/device.test.ts)
+  - Caught this mistake: [A device request that answered keeps its timer](../lab/guard/breaks/a-wait-that-ended-still-times-out.patch)
 
 #### The core that every page downloads stays below its limit
 
