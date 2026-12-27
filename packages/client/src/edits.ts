@@ -488,31 +488,28 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return turnAway(tooMany);
     }
 
-    const readyInitial = initial ? client.initialName(history) : undefined;
+    const prepared = !initial
+      ? work
+      : prepareWork(work, async () => {
+          const name = await client.initialName(history);
+          let at = 0;
+          const ready = writeChanges(canvas, list, () => initialId(name.random, at++));
 
-    const prepared =
-      readyInitial === undefined
-        ? work
-        : prepareWork(work, async () => {
-            const name = await readyInitial;
-            let at = 0;
-            const ready = writeChanges(canvas, list, () => initialId(name.random, at++));
+          if (ready.tag === "invalid") {
+            throw new Error(ready.message);
+          }
 
-            if (ready.tag === "invalid") {
-              throw new Error(ready.message);
-            }
+          written = ready;
 
-            written = ready;
+          if (agent === undefined) {
+            work.changes = ready.changes;
+            work.initial = name;
+          } else {
+            work.changes = agent.seen.sign(ready.changes);
+          }
 
-            if (agent === undefined) {
-              work.changes = ready.changes;
-              work.initial = name;
-            } else {
-              work.changes = agent.seen.sign(ready.changes);
-            }
-
-            return work;
-          });
+          return work;
+        });
 
     let ended: Awaited<ReturnType<typeof send>>;
 

@@ -66,6 +66,46 @@ test("initialize derives its name and node ids from the history", async () => {
   expect(await pending).toMatchObject({ status: "saved" });
 });
 
+test("retrying setup recomputes a failed digest", async () => {
+  const wires = newWires();
+  let attempts = 0;
+
+  const canvas = await openOn(Plan, "plan-1", {
+    ...wires.tab,
+    digest: async (content) => {
+      if (new TextDecoder().decode(content) === "initialize:history") {
+        attempts += 1;
+
+        if (attempts === 1) {
+          throw new Error("digest unavailable");
+        }
+      }
+
+      return wires.tab.digest(content);
+    },
+  });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+
+  const server = await wires.line(0);
+  server.tell(welcome(0, "A", "history"));
+  await canvas.loaded;
+  expect(await canvas.initialize(Task.create({ title: "First" }))).toMatchObject({
+    status: "refused",
+  });
+  expect(canvas.unsaved()).toMatchObject([{ canSendAgain: true, isOnDevice: false }]);
+  expect(sentTo(server)).toEqual([]);
+
+  const retry = canvas.sendAgain(canvas.unsaved()[0]?.id ?? expect.fail("missing setup"));
+  await sees(() => attempts, 2);
+  await sees(() => sentTo(server).length, 1);
+  const edit = sentTo(server)[0] ?? expect.fail("missing retry");
+  expect(nodesOf(edit)).toEqual([initialNode("history", 0)]);
+  server.tell(answer(edit.number, { case: "saved", value: { position: 1 } }));
+  expect(await retry).toMatchObject({ status: "saved" });
+  expect(canvas.unsaved()).toEqual([]);
+});
+
 test("an edit that only looks like an initial edit does not stop setup", async () => {
   const random = new Uint8Array(16).fill(7);
 
