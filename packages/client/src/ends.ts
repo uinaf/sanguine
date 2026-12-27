@@ -93,6 +93,12 @@ export const runIsOver = refused(
 const readHeld = ({ objectId, holder, leftMs }: Held): ReadonlyArray<HeldNode> =>
   isId(objectId) ? [{ node: objectId, by: holder, leftMs }] : [];
 
+const fieldsOnly = refused(
+  "other",
+  "This run made, moved or removed nodes, and an undo puts back only changed fields.",
+  "Put it back by hand.",
+);
+
 function readRefusal(reason: RefusalReason): End {
   switch (reason) {
     case RefusalReason.objectDeleted:
@@ -100,6 +106,14 @@ function readRefusal(reason: RefusalReason): End {
       return refused(
         "missing",
         "Something that this changes is not on the canvas any more.",
+        "Drop this change.",
+      );
+    case RefusalReason.parentDeleted:
+      return refused("missing", "The parent of this node was removed.", "Drop this change.");
+    case RefusalReason.parentMissing:
+      return refused(
+        "missing",
+        "The parent of this node is not on the canvas.",
         "Drop this change.",
       );
     case RefusalReason.objectExists:
@@ -136,6 +150,12 @@ function readRefusal(reason: RefusalReason): End {
         "Somebody else has changed this since the agent read it.",
         "Read it again, and make a new change.",
       );
+    case RefusalReason.moved:
+      return refused(
+        "changed",
+        "Somebody else has moved this since the agent read it.",
+        "Read it again, and make a new change.",
+      );
     case RefusalReason.held:
       return refused(
         "held",
@@ -144,6 +164,10 @@ function readRefusal(reason: RefusalReason): End {
       );
     case RefusalReason.runEnded:
       return runIsOver;
+    case RefusalReason.runMissing:
+      return noSuchRun;
+    case RefusalReason.fieldsOnly:
+      return fieldsOnly;
     case RefusalReason.notAllowed:
       return refused(
         "not_allowed",
@@ -164,21 +188,59 @@ function readRefusal(reason: RefusalReason): End {
         "Send it again later.",
         true,
       );
+    case RefusalReason.numberReused:
+      return refused(
+        "other",
+        "The server already has another edit with this number.",
+        "Send it again as a new edit.",
+        true,
+      );
     case RefusalReason.trapped:
       return refused(
         "crashed",
         "The server stopped on this change.",
         "Drop it, and tell the people who run the server.",
       );
+    case RefusalReason.unknownKind:
+      return refused(
+        "other",
+        "The server does not know this kind of change.",
+        "Load the page again. Then make a new change.",
+      );
+    case RefusalReason.placeAboveHead:
+      return refused(
+        "other",
+        "The server does not have the place that this change names yet.",
+        "Load the page again. Then make a new change.",
+      );
+    case RefusalReason.wouldLoop:
+      return refused("other", "This move would put a node inside itself.", "Drop this change.");
+    case RefusalReason.tooDeep:
+      return refused(
+        "other",
+        "This change would make the canvas too deep.",
+        "Move it to a shallower place. Then make a new change.",
+      );
+    case RefusalReason.hasChildren:
+      return refused(
+        "other",
+        "This node still has children, so it cannot be removed.",
+        "Remove its children first. Then make a new change.",
+      );
     case RefusalReason.noChanges:
     case RefusalReason.fieldTwice:
       return invalid("The server cannot read these changes.");
+    case RefusalReason.unspecified:
+      return refused(
+        "other",
+        "The server did not say why it refused this change.",
+        "Drop this change, or load the page again.",
+      );
     default:
       return refused(
         "other",
         "The server did not take this change.",
-        "Load the page again. Then send it again.",
-        true,
+        "Load the page again. Then make a new change.",
       );
   }
 }
@@ -232,11 +294,7 @@ function readRequest(item: Item, end: End): End {
   if (item.state === "refused") {
     switch (item.reason) {
       case RefusalReason.fieldsOnly:
-        return refused(
-          "other",
-          "This run made or removed nodes, and an undo puts back only changed fields.",
-          "Put it back by hand.",
-        );
+        return fieldsOnly;
       case RefusalReason.runMissing:
         return noSuchRun;
       case RefusalReason.objectTooLarge:

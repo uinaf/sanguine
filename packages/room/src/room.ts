@@ -28,6 +28,7 @@ import {
   type Sender,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
+import { pageBytes, protocol } from "@sanguine.build/proto/protocol";
 
 import {
   dragBytes,
@@ -75,9 +76,6 @@ import { openReader, type Reader, windowsOf } from "./window.ts";
 export type { Clock } from "./clock.ts";
 
 export type { CheckSnapshot, Finding, Growth, Packer, SnapshotHost } from "./snapshots.ts";
-
-const protocol = 6;
-const pageBytes = 16;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 

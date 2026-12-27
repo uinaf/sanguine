@@ -18,6 +18,7 @@ import {
   type Sender,
   type Welcome,
 } from "@sanguine.build/proto/v1";
+import { protocol } from "@sanguine.build/proto/protocol";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience, places } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
@@ -38,8 +39,6 @@ export type { KeptPart, Run } from "./runs.ts";
 export type { GetPass, Passes } from "./passes.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
-
-const protocol = 6;
 
 /** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
  * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4).

@@ -1,6 +1,7 @@
 import { openCore } from "@sanguine.build/core";
 import { coreUrl as usualUrl } from "@sanguine.build/core/url";
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import { pageBytes } from "@sanguine.build/proto/protocol";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
@@ -161,7 +162,7 @@ export async function openTab(options: TabOptions): Promise<BrowserTab> {
 
       return closedTabs.free(Promise.resolve());
     },
-    newName: () => crypto.getRandomValues(new Uint8Array(16)),
+    newName: () => crypto.getRandomValues(new Uint8Array(pageBytes)),
     openCore: () => openCore(module),
     connect: (listener) => connectTo(url, listener),
     digest: async (content) =>
