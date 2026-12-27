@@ -26,6 +26,7 @@ import {
   line,
   load,
   loadPart,
+  moved,
   type NamedChange,
   type NamedLine,
   newCore,
@@ -403,6 +404,7 @@ test.each<[what: string, changes: ReadonlyArray<NamedChange>]>([
   ["made an object", [created("new")]],
   ["wrote a field and made an object", [fieldSet("card", "x", 2, 1, "ann"), created("new")]],
   ["made an object and wrote a field", [created("new"), fieldSet("card", "x", 2, 1, "ann")]],
+  ["moved an object", [moved("card", { order: "81", x: 2 }, {}, "ann")]],
   ["deleted an object", [deleted(cardWith(1, "ann"))]],
   [
     "wrote a field and deleted its object",

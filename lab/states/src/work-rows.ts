@@ -157,15 +157,12 @@ export const unsaved: Record<Code | Others, Row> = {
     week20,
     "Saving",
   ),
-  other: again(
-    refused({
-      server: refuses(RefusalReason.unknownKind),
-      words: "The server did not take this change. Load the page again. Then send it again.",
-      proof: onlyClient,
-    }),
-    week20,
-    "Saving",
-  ),
+  other: refused({
+    server: refuses(RefusalReason.unknownKind),
+    words:
+      "The server does not know this kind of change. Load the page again. Then make a new change.",
+    proof: onlyClient,
+  }),
   unknown: again(
     refused({
       server: servers.forgets,
@@ -214,10 +211,10 @@ export const unsaved: Record<Code | Others, Row> = {
     ...{
       what: undoTarget,
       words:
-        "This run made or removed nodes, and an undo puts back only changed fields. Put it back by hand.",
+        "This run made, moved or removed nodes, and an undo puts back only changed fields. Put it back by hand.",
       ...withRun,
     },
-    proof: onlyCore("nobody undoes a run that made an object"),
+    proof: onlyCore("nobody undoes a run that moved an object"),
   }),
   undo_too_large: refused({
     ...{ server: refuses(RefusalReason.objectTooLarge, openRun), setup: onceLive("undo") },
