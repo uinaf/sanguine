@@ -1,4 +1,5 @@
 import type { WriteResult } from "@sanguine.build/client/inside";
+import type { WrittenObject } from "@sanguine.build/core";
 import { defineCanvas, defineNode, field, type NodeOf } from "@sanguine.build/core/define";
 
 import { openRoom } from "./index.ts";
@@ -32,12 +33,8 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
 
   const { canvas } = room;
   const order = new Map<string, number>(initial.map(({ id }, index) => [id, index]));
-  const listeners = new Set<() => void>();
-  const closed = new AbortController();
 
-  async function receipt() {
-    const { objects, undos } = await room.receipt();
-
+  function read(objects: ReadonlyArray<WrittenObject>) {
     const marks = objects.map(({ id, fields }) => {
       const ink = fields.find(({ name }) => name === "ink");
 
@@ -54,26 +51,45 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
 
     marks.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 
-    return { marks, undos };
+    return marks;
   }
 
-  let current = await receipt().catch(async (error: unknown) => {
+  let current: Array<Mark>;
+
+  try {
+    current = read(room.shown());
+  } catch (error) {
     await room.close();
     throw error;
-  });
+  }
 
-  let latest = 0;
+  let state = canvas.saveState();
   let started = false;
+  const listeners = new Set<() => void>();
 
-  async function refresh() {
-    const version = ++latest;
-    const next = await receipt();
+  const pending = new Map<string, Mark>();
 
-    if (version !== latest || closed.signal.aborted) {
+  function refresh() {
+    const next = canvas.saveState();
+    const marks = read(room.shown()).map((mark) => pending.get(mark.id) ?? mark);
+
+    const changed =
+      marks.length !== current.length ||
+      marks.some(({ id, ink, writer }, index) => {
+        const old = current[index];
+
+        return old?.id !== id || old.ink !== ink || old.writer !== writer;
+      });
+
+    if (!changed && next === state) {
       return;
     }
 
-    current = next;
+    state = next;
+
+    if (changed) {
+      current = marks;
+    }
 
     for (const notify of listeners) {
       try {
@@ -84,40 +100,68 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
     }
   }
 
-  async function saved(result: WriteResult) {
+  const off = canvas.subscribe(refresh);
+
+  async function saved(work: Promise<WriteResult>) {
+    const result = await room.duringVisit(work);
+
     if (result.status !== "saved") {
       throw new Error(result.message);
     }
-
-    await refresh();
   }
 
   return {
-    marks: (): ReadonlyArray<Mark> => current.marks,
-    receipt,
+    marks: (): ReadonlyArray<Mark> => current,
+    async receipt() {
+      const { objects, undos } = await room.receipt();
+
+      return { marks: read(objects), undos };
+    },
     saveState: canvas.saveState,
     subscribe(listener: () => void) {
-      const off = canvas.subscribe(listener);
       listeners.add(listener);
 
       return () => {
-        off();
         listeners.delete(listener);
       };
     },
     async add(ink: string) {
-      await saved(await canvas.edit(Stroke.create({ ink })));
+      room.stopped.throwIfAborted();
+      await saved(canvas.edit(Stroke.create({ ink })));
     },
     async change(id: string, ink: string) {
+      room.stopped.throwIfAborted();
       const stroke = canvas.list(Stroke).find((mark) => mark.id === id);
 
       if (!stroke) {
         throw new Error("This mark is no longer on the canvas");
       }
 
-      await saved(await canvas.edit(Stroke.update(stroke, { ink })));
+      const writer = canvas.you()?.id;
+
+      if (!writer) {
+        throw new Error("Missing visitor");
+      }
+      const preview = { id, ink, writer };
+      pending.set(id, preview);
+
+      try {
+        const write = saved(canvas.edit(Stroke.update(stroke, { ink })));
+        refresh();
+        await write;
+      } finally {
+        if (pending.get(id) === preview) {
+          pending.delete(id);
+
+          if (!room.stopped.aborted) {
+            refresh();
+          }
+        }
+      }
     },
     async play(inks: ReadonlyArray<string>, intervalMs = 80) {
+      room.stopped.throwIfAborted();
+
       if (started) {
         throw new Error("The planner has already started");
       }
@@ -130,10 +174,10 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
       await room.run({ name: "Draw the strokes", plannedObjects: slots }, async (agent) => {
         for (const [index, ink] of inks.entries()) {
           if (index > 0 && intervalMs > 0) {
-            await clock.sleep(intervalMs, closed.signal);
+            await clock.sleep(intervalMs, room.stopped);
           }
 
-          closed.signal.throwIfAborted();
+          room.stopped.throwIfAborted();
           const slot = initial[index];
           const stroke = slot && agent.get(Stroke, slot.id);
 
@@ -144,33 +188,31 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
           if (stroke.ink === "") {
             const answer = await agent.edit(Stroke.update(stroke, { ink }));
 
-            if (answer.status !== "refused" || answer.code !== "changed") {
-              await saved(answer);
+            if (
+              answer.status !== "saved" &&
+              !(answer.status === "refused" && answer.code === "changed")
+            ) {
+              throw new Error(answer.message);
             }
           }
         }
       });
     },
-    pause: room.pause,
-    async resume() {
-      await room.resume();
-      await refresh();
-    },
-    async restart() {
-      await room.restart();
-      await refresh();
-    },
+    pause: () => room.pause(),
+    resume: () => room.resume(),
+    restart: () => room.restart(),
     async undo() {
+      room.stopped.throwIfAborted();
       const [run] = canvas.runs();
 
       if (!run) {
         throw new Error("There is no drawing run to undo");
       }
 
-      await saved(await canvas.undo(run.number));
+      await saved(canvas.undo(run.number));
     },
     async close() {
-      closed.abort();
+      off();
       listeners.clear();
       await room.close();
     },

@@ -2,8 +2,14 @@
 
 Each visit opens a private canvas. The page keeps the client queue and a SQLite database in memory. Setup, the visitor and the scripted planner use separate clients. All send messages to the same dedicated worker. No collaboration server receives them.
 
-Pausing disconnects the client. Edits wait in the page until the connection resumes. The receipt comes from a fresh Blood core that reads a separately opened copy of the database.
+Pausing disconnects the client. Edits wait in the page until the connection resumes. `marks()` reads the visitor’s view, including pending strokes and their writers. A change to an existing mark appears immediately so the next key press can move it again. `saveState()` tells you whether those edits have reached the room. A visitor can draw into a blank slot while the planner is running. The planner leaves that mark alone.
+
+`receipt()` replays the log in a fresh Blood core from a separately opened copy of the database. It includes only stored edits. If that read fails, retry the download. Do not send a saved edit again. If SQLite loses the answer to `COMMIT`, the journal reports [an unknown outcome](../../../../docs/rules.md) so the room can retry the same batch.
 
 Restart terminates that worker. The page releases its claim, closes SQLite and opens the saved database bytes again. A new worker claims the canvas and reads its log. The visitor's client reconnects and resends unanswered edits. The room checks their IDs before saving anything twice.
+
+Overlapping restarts share one attempt. A worker failure or a failed restart stops editing for this visit. Try downloading the saved drawing before starting a new one.
+
+Each visit has one planner run with 40 slots. The setup marks are separate. The planner only changes the `ink` field, so [field undo](../../../../docs/rules.md#7-undo-of-a-run) applies. Keep each encoded stroke within 65,536 UTF-8 bytes. The setup, undo and receipt must each fit their respective message limits.
 
 “Saved” lasts for this visit. Closing or reloading the page discards the database and any pending edits. The [process-kill test](../../../../examples/main-demo/test/kill.test.ts) checks a separate guarantee: recovery after a server process dies with storage on disk.

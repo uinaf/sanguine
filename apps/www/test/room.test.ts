@@ -2,16 +2,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
-import { build, preview } from "vite";
+import { build, preview, type InlineConfig } from "vite";
 import { expect, test } from "vite-plus/test";
 
-import type { openDemo as open, Task as taskType } from "./room-plan.ts";
-import type { openDrawing } from "../src/room/ink.ts";
+import type { entries, heart, wings, openDrawing } from "./room-plan.ts";
+import { launchBrowser } from "../../../tools/launch.ts";
 
 declare const demoModule: {
-  openDemo: typeof open;
-  Task: typeof taskType;
+  entries: typeof entries;
+  heart: typeof heart;
+  wings: typeof wings;
   openDrawing: typeof openDrawing;
 };
 
@@ -21,10 +21,21 @@ async function visit(cleanup: AsyncDisposableStack) {
   const outDir = await mkdtemp(join(tmpdir(), "room-"));
   cleanup.defer(() => rm(outDir, { recursive: true, force: true }));
 
-  const config = {
+  const config: InlineConfig = {
     root: join(import.meta.dirname, ".."),
     configFile: false,
     logLevel: "error",
+    plugins: [
+      {
+        name: "inspect-drawing-log",
+        enforce: "pre",
+        resolveId(source: string, importer?: string) {
+          if (source === "./index.ts" && importer?.endsWith("/room/ink.ts")) {
+            return join(import.meta.dirname, "room-plan.ts");
+          }
+        },
+      },
+    ],
     build: {
       outDir,
       rolldownOptions: {
@@ -33,12 +44,12 @@ async function visit(cleanup: AsyncDisposableStack) {
         output: { entryFileNames: "room.js" },
       },
     },
-  } as const;
+  };
 
   await build(config);
   const server = await preview({ ...config, preview: { port: 0, host: "127.0.0.1" } });
   cleanup.defer(() => server.close());
-  const browser = cleanup.use(await chromium.launch());
+  const browser = cleanup.use(await launchBrowser());
   const page = await browser.newPage();
   const errors: Array<string> = [];
   const workers = new Set<number>();
@@ -142,45 +153,282 @@ test("undo clears only the planner's ink and keeps the visitor's replacement and
   });
 }, 45_000);
 
+test("the planner leaves a future slot to the visitor and the view tracks saves without replay", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const { page, errors } = await visit(cleanup);
+
+  const result = await page.evaluate(async () => {
+    const drawing = await demoModule.openDrawing();
+    const slots = drawing.marks();
+    const first = slots[0];
+    const future = slots.at(-1);
+
+    if (!first || !future) {
+      throw new Error("Missing slots");
+    }
+
+    const changes = Promise.withResolvers<void>();
+    const states = new Set<string>();
+    const claimed: Array<string> = [];
+    let last = drawing.marks();
+    let status = drawing.saveState();
+    let duplicates = 0;
+    let started = false;
+    let copies = 0;
+    const instantiate = WebAssembly.instantiate;
+    WebAssembly.instantiate = new Proxy(instantiate, {
+      apply(target, _receiver, args: [WebAssembly.Module, WebAssembly.Imports?]) {
+        copies += 1;
+
+        return target(...args);
+      },
+    });
+
+    const off = drawing.subscribe(() => {
+      const marks = drawing.marks();
+      const next = drawing.saveState();
+
+      if (next === status && last === marks) {
+        duplicates += 1;
+      }
+
+      status = next;
+      last = marks;
+      states.add(next.state);
+
+      if (marks.at(-1)?.writer === "Planner") {
+        claimed.push("overwritten");
+      }
+
+      if (!started && marks[0]?.writer === "Planner") {
+        started = true;
+        changes.resolve(
+          Promise.all([drawing.change(first.id, "0"), drawing.change(future.id, "reserved")]).then(
+            () => {},
+          ),
+        );
+      }
+    });
+
+    await drawing.play(
+      slots.map((_, i) => String(i)),
+      0,
+    );
+    await changes.promise;
+    off();
+    WebAssembly.instantiate = instantiate;
+    const live = drawing.marks();
+    await drawing.undo();
+    const { marks } = await drawing.receipt();
+    await drawing.close();
+
+    return {
+      copies,
+      duplicates,
+      pending: states.has("saving"),
+      claimed,
+      drawn: live.filter(({ writer }) => writer === "Planner").length,
+      kept: marks.filter(({ writer }) => writer === "You").map(({ ink }) => ink),
+    };
+  });
+
+  expect(errors).toEqual([]);
+  expect(result).toEqual({
+    copies: 1,
+    duplicates: 0,
+    pending: true,
+    claimed: [],
+    drawn: 38,
+    kept: ["0", "reserved"],
+  });
+}, 45_000);
+
+test("overlapping restarts replace the worker once and receipt failure does not undo a save", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const { page, started, errors } = await visit(cleanup);
+
+  const result = await page.evaluate(async () => {
+    const drawing = await demoModule.openDrawing();
+    await Promise.all([drawing.restart(), drawing.restart()]);
+    const instantiate = WebAssembly.instantiate;
+    WebAssembly.instantiate = new Proxy(instantiate, {
+      apply() {
+        throw new Error("receipt reader unavailable");
+      },
+    });
+    await drawing.add("saved");
+    const problem = await drawing.receipt().then(() => "", String);
+    WebAssembly.instantiate = instantiate;
+    const last = (await drawing.receipt()).marks.at(-1);
+    await drawing.close();
+
+    return { problem, ink: last?.ink };
+  });
+
+  expect(errors).toEqual([]);
+  expect(started()).toBe(2);
+  expect(result.ink).toBe("saved");
+  expect(result.problem).toContain("Could not read the receipt. Saved edits are unchanged.");
+}, 45_000);
+
+test("a worker error stops restart and later writes explicitly", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const { page } = await visit(cleanup);
+
+  const failures = await page.evaluate(async () => {
+    const drawing = await demoModule.openDrawing();
+    const original = Worker;
+
+    const broken = URL.createObjectURL(
+      new Blob(['throw new Error("failed worker")'], { type: "text/javascript" }),
+    );
+
+    window.Worker = class extends original {
+      constructor(_url: string | URL, options?: WorkerOptions) {
+        super(broken, options);
+      }
+    };
+    const restart = await drawing.restart().then(() => "", String);
+    window.Worker = original;
+    URL.revokeObjectURL(broken);
+    const write = await drawing.add("late").then(() => "", String);
+    await drawing.close();
+
+    return [restart, write];
+  });
+
+  expect(failures).toEqual([
+    expect.stringContaining("failed worker"),
+    expect.stringContaining("stopped"),
+  ]);
+}, 45_000);
+
+test("the visitor sees planner ink only after delivery even when the journal has it", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const { page, errors } = await visit(cleanup);
+
+  const result = await page.evaluate(async () => {
+    const Channel = MessageChannel;
+    let visitor: MessagePort | undefined;
+    window.MessageChannel = class extends Channel {
+      constructor() {
+        super();
+        visitor = this.port1;
+      }
+    };
+    const drawing = await demoModule.openDrawing();
+    window.MessageChannel = Channel;
+
+    if (!visitor?.onmessage) {
+      throw new Error("Missing visitor channel");
+    }
+    const receive = visitor.onmessage;
+    const held: Array<MessageEvent> = [];
+    visitor.onmessage = (event) => {
+      held.push(event);
+    };
+
+    const playing = drawing.play(
+      demoModule.wings.map((wing) => JSON.stringify(wing)),
+      0,
+    );
+
+    const deadline = performance.now() + 10_000;
+
+    while (!(await drawing.receipt()).marks.some(({ writer }) => writer === "Planner")) {
+      if (performance.now() > deadline) {
+        throw new Error("No planner edit reached storage");
+      }
+      await new Promise(requestAnimationFrame);
+    }
+
+    const visible = drawing.marks().some(({ ink }) => ink !== "");
+    visitor.onmessage = receive;
+
+    for (const event of held) {
+      receive.call(visitor, event);
+    }
+    await playing;
+    const delivered = drawing.marks().filter(({ writer }) => writer === "Planner").length;
+    await drawing.close();
+
+    return { blocked: held.length > 0, visible, delivered };
+  });
+
+  expect(errors).toEqual([]);
+  expect(result).toEqual({ blocked: true, visible: false, delivered: 40 });
+}, 45_000);
+
 test("a room dies after storage, reconnects and saves again in the same page", async () => {
   await using cleanup = new AsyncDisposableStack();
   const { page, errors, workers, started } = await visit(cleanup);
 
   const result = await page.evaluate(async () => {
-    const { openDemo, Task } = demoModule;
-    const demo = await openDemo();
-    const { canvas } = demo;
+    const { openDrawing, heart, wings } = demoModule;
+    const seed = heart.map((mark) => JSON.stringify(mark));
+    const demo = await openDrawing(seed);
     await offline();
-    await demo.plan();
-    const planned = canvas.list(Task).filter(({ week }) => week === 11).length;
-    const [first, second, third, fourth, fifth] = canvas.list(Task);
+    const supplied = wings.map((mark) => JSON.stringify(mark));
+    await demo.play(supplied, 0);
+    const original = demo.marks();
+
+    const planned = original.filter(
+      ({ ink, writer }, i) => ink === supplied[i] && writer === "Planner",
+    ).length;
+
+    const [first, second, third, fourth, fifth] = original;
 
     if (!first || !second || !third || !fourth || !fifth) {
-      throw new Error("Missing tasks");
+      throw new Error("Missing wings");
     }
 
+    const free = ["M1 3 Q4 5 6 7", "M7 9 L11 10"].map((d) =>
+      JSON.stringify({ d, color: "red", x: 0, y: 0, width: 3 }),
+    );
+
+    const right = () => {
+      const now = demo.marks()[0];
+
+      if (!now) {
+        throw new Error("Missing first stroke");
+      }
+      const point: { x: number } = JSON.parse(now.ink);
+
+      return demo.change(first.id, JSON.stringify({ ...point, x: point.x + 1 }));
+    };
+
     demo.pause();
-    const edit = canvas.edit(Task.update(first, { week: 15 }));
+    const edit = right();
+    const twice = right();
+    const added = demo.add(free[0] ?? "");
     await new Promise<void>((resolve) => {
-      const off = canvas.subscribe(() => {
-        if (canvas.saveState().state === "on_this_device") {
+      const off = demo.subscribe(() => {
+        if (demo.saveState().state === "on_this_device" && demo.saveState().waiting === 3) {
           off();
           resolve();
         }
       });
     });
+    const preview = demo.marks();
     const paused = await demo.receipt();
     await demo.resume();
-    const confirmed = await edit;
-    const before = await demo.entries();
+    await Promise.all([edit, twice, added]);
+    const before = await demoModule.entries();
     const post = MessagePort.prototype.postMessage;
 
-    function interruptNextSave(interrupt: () => Promise<void>) {
+    function interruptNextSave(interrupt: (head: number) => Promise<void>) {
       const done = Promise.withResolvers<void>();
+
+      const timer = setTimeout(() => {
+        MessagePort.prototype.postMessage = post;
+        done.reject(new Error("No stored journal answer was intercepted"));
+      }, 5000);
+
       MessagePort.prototype.postMessage = function (data, options) {
         if (data?.value?.tag === "stored") {
+          clearTimeout(timer);
           MessagePort.prototype.postMessage = post;
-          done.resolve(interrupt());
+          done.resolve(interrupt(data.value.head));
         } else {
           post.call(this, data, Array.isArray(options) ? { transfer: options } : options);
         }
@@ -191,65 +439,74 @@ test("a room dies after storage, reconnects and saves again in the same page", a
 
     let waiting = 0;
 
-    const restart = interruptNextSave(() => {
-      waiting = canvas.saveState().waiting;
+    const restart = interruptNextSave(async (head) => {
+      if (head !== before.length + 1) {
+        throw new Error(`Intercepted storage at the wrong head: ${head}`);
+      }
+
+      waiting = demo.saveState().waiting;
 
       return demo.restart();
     });
 
-    const pending = canvas.edit(Task.update(second, { week: 16 }));
-    await restart.catch(async (error: unknown) => {
-      await demo.entries();
-      throw error;
-    });
-    const after = await demo.entries();
-    const recovered = await pending;
-    const next = await canvas.edit(Task.update(third, { week: 17 }));
-    const another = await canvas.edit(Task.update(fourth, { week: 10 }));
-    const last = await canvas.edit(Task.update(fifth, { week: 19 }));
-    await demo.restart();
-    const [run] = canvas.runs();
-
-    if (!run) {
-      throw new Error("Missing planner run");
-    }
-
-    const undo = await canvas.undo(run.number);
-    const receipt = await demo.receipt();
-
     const changes = new Map([
-      [first.title, 15],
-      [second.title, 16],
-      [third.title, 17],
-      [fourth.title, 10],
-      [fifth.title, 19],
+      [first.id, JSON.stringify({ ...wings[0], x: 2 })],
+      [second.id, JSON.stringify({ ...wings[1], y: 16 })],
+      [third.id, JSON.stringify({ ...wings[2], width: 7 })],
+      [fourth.id, ""],
+      [fifth.id, JSON.stringify({ ...wings[4], color: "red" })],
     ]);
 
+    const change = (id: string) => demo.change(id, changes.get(id) ?? "");
+    const pending = change(second.id);
+    await restart.catch(async (error: unknown) => {
+      await demoModule.entries();
+      throw error;
+    });
+    const after = await demoModule.entries();
+    await pending;
+    await change(third.id);
+    await change(fourth.id);
+    await change(fifth.id);
+    await demo.add(free[1] ?? "");
+    await demo.restart();
+    await demo.undo();
+    const receipt = await demo.receipt();
+    const matches = JSON.stringify(receipt.marks) === JSON.stringify(demo.marks());
+
     const unanswered = interruptNextSave(async () => {});
-    void canvas.edit(Task.update(first, { week: 20 }));
+    void right();
     await unanswered;
 
     return {
       planned,
       waiting,
-      pendingOnReload: canvas.saveState().waiting,
-      beforeResume: paused.tasks.filter(({ week, writer }) => week === 11 && writer === "Planner")
-        .length,
+      pendingOnReload: demo.saveState().waiting,
+      beforeResume: paused.marks.filter(
+        ({ ink, writer }, i) => ink === supplied[i] && writer === "Planner",
+      ).length,
+      preview:
+        preview[0]?.ink === changes.get(first.id) &&
+        preview[0]?.writer === "You" &&
+        preview.at(-1)?.ink === free[0] &&
+        preview.at(-1)?.writer === "You" &&
+        paused.marks.length === original.length,
+      matches,
+      seeded: seed.every(
+        (ink, i) => receipt.marks[40 + i]?.ink === ink && receipt.marks[40 + i]?.writer === "Setup",
+      ),
+      freehand: free.every(
+        (ink, i) =>
+          receipt.marks[original.length + i]?.ink === ink &&
+          receipt.marks[original.length + i]?.writer === "You",
+      ),
       undos: receipt.undos,
-      kept: receipt.tasks.filter(
-        ({ name, week, writer }) => writer === "You" && changes.get(name) === week,
+      kept: receipt.marks.filter(
+        ({ id, ink, writer }) => writer === "You" && changes.get(id) === ink,
       ).length,
-      restored: receipt.tasks.filter(
-        ({ name, week, writer }) => writer === "Setup" && week === 10 && !changes.has(name),
+      restored: receipt.marks.filter(
+        ({ id, ink, writer }) => writer === "Setup" && ink === "" && !changes.has(id),
       ).length,
-      answers: [
-        confirmed.status,
-        recovered.status,
-        next.status,
-        another.status,
-        last.status,
-        undo.status,
-      ],
       additional: after.length - before.length,
       intact: before.every(
         (entry, i) =>
@@ -269,7 +526,10 @@ test("a room dies after storage, reconnects and saves again in the same page", a
     undos: 1,
     beforeResume: 40,
     pendingOnReload: 1,
-    answers: Array.from({ length: 6 }, () => "saved"),
+    matches: true,
+    preview: true,
+    seeded: true,
+    freehand: true,
     additional: 1,
     intact: true,
   });
@@ -277,9 +537,12 @@ test("a room dies after storage, reconnects and saves again in the same page", a
   await page.reload();
   expect(
     await page.evaluate(async () => {
-      const { openDemo, Task } = demoModule;
-      const demo = await openDemo();
-      const fresh = demo.canvas.list(Task).filter(({ week }) => week === 10).length;
+      const demo = await demoModule.openDrawing();
+
+      const fresh = demo
+        .marks()
+        .filter(({ ink, writer }) => ink === "" && writer === "Setup").length;
+
       await demo.close();
 
       return fresh;

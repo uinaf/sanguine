@@ -1,6 +1,6 @@
 import { testJournal } from "@sanguine.build/testing/journal";
 import init from "sql.js";
-import { beforeAll } from "vite-plus/test";
+import { beforeAll, expect, test } from "vite-plus/test";
 
 import { stores } from "../src/room/sqlite.ts";
 
@@ -9,6 +9,56 @@ let sql: Awaited<ReturnType<typeof init>>;
 beforeAll(async () => {
   sql = await init();
 });
+
+test.each(["before", "after"])(
+  "a lost COMMIT answer %s storage is unknown and retry stores once",
+  async (when) => {
+    const db = new sql.Database();
+
+    try {
+      const { journal } = stores(db);
+      const claim = await journal.claim("canvas", "here", "one");
+
+      if (claim.tag !== "claimed") {
+        throw new Error("Missing claim");
+      }
+
+      const batch = {
+        canvas: "canvas",
+        history: claim.history,
+        fence: claim.fence,
+        log: "",
+        expectedHead: 0,
+        batchId: crypto.randomUUID(),
+        entries: [Uint8Array.of(7)],
+      };
+
+      const run = db.run.bind(db);
+      db.run = (statement, values) => {
+        if (statement !== "COMMIT") {
+          return run(statement, values);
+        }
+
+        if (when === "after") {
+          run(statement, values);
+        }
+
+        throw new Error("Lost the commit answer");
+      };
+
+      expect(await journal.commit(batch)).toEqual({ tag: "unknown" });
+      db.run = run;
+      expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 1 });
+      expect(await journal.read(batch, 0)).toEqual({
+        tag: "entries",
+        head: 1,
+        entries: [{ position: 1, entry: Uint8Array.of(7) }],
+      });
+    } finally {
+      db.close();
+    }
+  },
+);
 
 testJournal({
   newStore: async () => {

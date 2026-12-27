@@ -48,10 +48,17 @@ export function stores(db: SQLite) {
     },
     inTransaction,
     inOneWrite: (work) => {
+      let committing = false;
+
       try {
-        return inTransaction(work);
+        return inTransaction(() => {
+          const result = work();
+          committing = true;
+
+          return result;
+        });
       } catch {
-        return { tag: "failed", reason: "unavailable" };
+        return committing ? { tag: "unknown" } : { tag: "failed", reason: "unavailable" };
       }
     },
     inOneMoment: (work) => work(),

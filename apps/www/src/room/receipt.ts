@@ -1,5 +1,30 @@
-import { ask, openCore, StateCopy, withWriters, type WrittenObject } from "@sanguine.build/core";
+import {
+  ask,
+  type Core,
+  openCore,
+  StateCopy,
+  withWriters,
+  type WrittenObject,
+} from "@sanguine.build/core";
 import { decodeEntry } from "@sanguine.build/proto/v1";
+
+export function readObjects(core: Core, copy: StateCopy) {
+  const objects: Array<WrittenObject> = [];
+
+  for (let page = 0; ; page += 1) {
+    const view = ask(core, { case: "read", value: { copy, page } });
+
+    if (view.case !== "view" && view.case !== "shown") {
+      throw new Error(`Cannot read the canvas: ${view.case}`);
+    }
+
+    objects.push(...withWriters(view.value));
+
+    if (!view.value.more) {
+      return objects;
+    }
+  }
+}
 
 export async function replay(module: WebAssembly.Module, entries: Array<Uint8Array>) {
   const core = await openCore(module);
@@ -7,22 +32,6 @@ export async function replay(module: WebAssembly.Module, entries: Array<Uint8Arr
 
   if (loaded.case !== "done") {
     throw new Error(`Cannot replay the canvas: ${loaded.case}`);
-  }
-
-  const objects: Array<WrittenObject> = [];
-
-  for (let page = 0; ; page += 1) {
-    const view = ask(core, { case: "read", value: { copy: StateCopy.confirmed, page } });
-
-    if (view.case !== "view") {
-      throw new Error(`Cannot read the saved canvas: ${view.case}`);
-    }
-
-    objects.push(...withWriters(view.value));
-
-    if (!view.value.more) {
-      break;
-    }
   }
 
   const undos = entries.filter((bytes) => {
@@ -35,5 +44,5 @@ export async function replay(module: WebAssembly.Module, entries: Array<Uint8Arr
     return entry.value.kind.case === "undo";
   }).length;
 
-  return { objects, undos };
+  return { objects: readObjects(core, StateCopy.confirmed), undos };
 }
