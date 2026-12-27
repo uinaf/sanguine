@@ -20,14 +20,14 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
         aria-label={`Title of ${node.title}`}
         value={title.value}
         onChange={(event) => title.change(event.target.value)}
-        onBlur={title.save}
+        onBlur={() => title.save()}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) {
             return;
           }
 
           if (event.key === "Enter") {
-            title.save();
+            title.save(true);
           } else if (event.key === "Escape") {
             title.change(null);
           }

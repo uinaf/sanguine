@@ -10,6 +10,21 @@ const held = "Choose the date";
 
 const bothSdks = ways.filter(({ name }) => name.endsWith("SQLite"));
 
+test("undo names the held field and says how to change it", async () => {
+  const { ann, other } = await setStage(promiseOnSqlite);
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await other.clicks(askPlanner);
+  expect(await lookFor(other.run, moved(40))).toBe(moved(40));
+  await ann.beginsToType(held);
+  expect(await lookFor(ann.holds, held)).toBe(held);
+  await other.clicks("Undo");
+  await expect.poll(other.kept).toContain(held);
+  expect(await other.kept()).toBe(
+    `${held}: week 11 stayed because the card was held. You can change it by hand.`,
+  );
+});
+
 test.each(bothSdks)(
   "$name: an agent waits for a card that Ann types in, and moves it after she lets go",
   async (way) => {

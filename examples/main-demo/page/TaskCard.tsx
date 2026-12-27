@@ -1,5 +1,5 @@
 import { type NodeProps, useCanvas, useHold } from "@sanguine.build/react";
-import type { PointerEvent } from "react";
+import { type PointerEvent, useRef } from "react";
 
 import { firstWeek, lastWeek, Plan, Task } from "../plan.ts";
 import { useTitle, useWatchEdit } from "./problems.tsx";
@@ -17,6 +17,7 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
   const drag = useDrag(node);
   const watch = useWatchEdit();
   const title = useTitle(node.title, (value) => plan.edit(Task.update(node, { title: value })));
+  const entered = useRef(false);
 
   return (
     <article className="card" {...drag.props}>
@@ -27,7 +28,8 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
         onPointerDown={keepFromDrag}
         onFocus={hand.take}
         onBlur={() => {
-          title.save();
+          title.save(entered.current);
+          entered.current = false;
           hand.letGo();
         }}
         onChange={(event) => title.change(event.target.value)}
@@ -37,6 +39,7 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
           }
 
           if (event.key === "Enter") {
+            entered.current = true;
             event.currentTarget.blur();
           } else if (event.key === "Escape") {
             title.change(null);

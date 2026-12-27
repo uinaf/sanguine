@@ -172,7 +172,7 @@ export const promises: Array<Promised> = [
   {
     id: "undo-keeps-later-work",
     group: "agents",
-    promise: "Undo keeps later work and lists it",
+    promise: "Undo lists later work and says when a hold kept a field from going back",
   },
   {
     id: "undo-waits-its-turn",

@@ -90,7 +90,7 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
         const title = task?.title || "Card without a title";
 
         const value =
-          part.why === "changed"
+          part.why !== "removed"
             ? part.value === undefined
               ? "a value this page cannot read"
               : String(part.value)
@@ -100,7 +100,10 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
           <li key={part.node}>{title}: deleted</li>
         ) : (
           <li key={`${part.node} ${part.field}`}>
-            {title}: {part.field} {value}, by {nameOf(part.by.id)}
+            {title}: {part.field} {value}
+            {part.why === "held"
+              ? " stayed because the card was held. You can change it by hand."
+              : `, by ${nameOf(part.by.id)}`}
           </li>
         );
       })}

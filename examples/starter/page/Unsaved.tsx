@@ -84,9 +84,16 @@ export const Unsaved = () => {
 
         const what = describe(work, cards, runs);
 
+        const heading =
+          code === "unknown"
+            ? "May be saved"
+            : code === "other"
+              ? "Check this change"
+              : "Not saved";
+
         return (
           <p key={id} className="unsaved" role="alert">
-            {code === "unknown" ? "May be saved" : "Not saved"}: {what}. {message} {next}
+            {heading}: {what}. {message} {next}
             {isOnDevice ? null : lost}
             {canSendAgain && (
               <button

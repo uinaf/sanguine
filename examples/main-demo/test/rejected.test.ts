@@ -90,6 +90,9 @@ test("refused titles and weeks keep drafts, stay off cards, say why, and Escape/
   await expect.poll(() => renamed.inputValue()).toBe(draft);
   await expect.poll(() => page.getByRole("alert").filter({ hasText: refusal }).count()).toBe(1);
   expect(await page.locator("article [role=alert]").count()).toBe(0);
+  await renamed.press("Escape");
+  await expect.poll(() => renamed.inputValue()).toBe("Choose a new date");
+  await expect.poll(() => page.getByRole("alert").filter({ hasText: refusal }).count()).toBe(0);
 });
 
 test("a refused add says why, stays off the cards, and keeps the heading focused", async () => {

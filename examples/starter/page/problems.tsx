@@ -1,13 +1,13 @@
 import type { EditResult } from "@sanguine.build/client/canvas";
 import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 
-type Watch = (edit: Promise<EditResult<unknown>>, restore?: () => void) => void;
+type Watch = (edit: Promise<EditResult<unknown>>, restore?: () => boolean) => () => void;
 
 const Problems = createContext<Watch | null>(null);
 
 /** An edit with no id has no copy in useUnsaved. */
 export function KeepInput({ children }: { children: ReactNode }) {
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ attempt: number; message: string } | null>(null);
   const last = useRef(0);
 
   const watch: Watch = (edit, restore) => {
@@ -15,10 +15,8 @@ export function KeepInput({ children }: { children: ReactNode }) {
     setProblem(null);
 
     const failed = (message: string) => {
-      restore?.();
-
-      if (attempt === last.current) {
-        setProblem(message);
+      if (restore ? restore() : attempt === last.current) {
+        setProblem({ attempt, message });
       }
     };
 
@@ -29,15 +27,17 @@ export function KeepInput({ children }: { children: ReactNode }) {
         }
       },
       (error: unknown) => {
-        failed("This change was not saved. Try again.");
+        failed("Check the canvas before trying again.");
         reportError(error);
       },
     );
+
+    return () => setProblem((current) => (current?.attempt === attempt ? null : current));
   };
 
   return (
     <Problems value={watch}>
-      {problem !== null && <p role="alert">{problem}</p>}
+      {problem !== null && <p role="alert">{problem.message}</p>}
       {children}
     </Problems>
   );
@@ -57,29 +57,39 @@ export function useTitle(saved: string, edit: (title: string) => Promise<EditRes
   const watch = useWatchEdit();
   const [draft, setDraft] = useState<string | null>(null);
   const version = useRef(0);
+  const clear = useRef<(() => void) | null>(null);
+  const restored = useRef(false);
 
   const change = (value: string | null) => {
+    clear.current?.();
+    clear.current = null;
+    restored.current = false;
     version.current += 1;
     setDraft(value);
   };
 
-  const save = () => {
-    if (draft === null) {
+  const save = (retry = false) => {
+    if (draft === null || (restored.current && !retry && draft.trim() !== saved)) {
       return;
     }
 
     const title = draft.trim();
-    setDraft(null);
+    change(null);
 
     if (title === "" || title === saved) {
       return;
     }
 
     const submitted = version.current;
-    watch(edit(title), () => {
-      if (submitted === version.current) {
-        change(draft);
+    clear.current = watch(edit(title), () => {
+      if (submitted !== version.current) {
+        return false;
       }
+
+      restored.current = true;
+      setDraft(draft);
+
+      return true;
     });
   };
 

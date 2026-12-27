@@ -550,6 +550,14 @@ test("a refused week and title say why, keep the raw draft, and stay off the car
   await expect.poll(() => ann.getByRole("alert").filter({ hasText: refusal }).count()).toBe(1);
   expect(await titleInput.evaluate((element) => element === document.activeElement)).toBe(true);
   expect(await ann.locator("article [role=alert]").count()).toBe(0);
+  await ann.getByRole("button", { name: /^Drop it:/u }).click();
+  await expect.poll(() => ann.locator(".unsaved").count()).toBe(0);
+  await titleInput.focus();
+  await titleInput.press("Tab");
+  expect(await titleInput.inputValue(), "leaving the restored draft does not send it").toBe(draft);
+  await titleInput.press("Enter");
+  await ann.getByLabel(`Title of ${draft.trim()}`, { exact: true }).waitFor();
+  await expect.poll(() => statusOf(ann)).toBe("Saved");
 });
 
 test("a refused add says why, stays off the cards, and keeps the heading focused", async () => {

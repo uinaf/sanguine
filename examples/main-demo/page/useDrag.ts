@@ -121,8 +121,14 @@ export function useDrag(node: NodeOf<typeof Task>) {
       }
 
       event.preventDefault();
+      const current = plan.get(Task, node.id);
+
+      if (current === undefined) {
+        return;
+      }
+
       hand.take();
-      watch(plan.edit(Task.move(node, { x: node.x + by.x, y: node.y + by.y })));
+      watch(plan.edit(Task.move(current, { x: current.x + by.x, y: current.y + by.y })));
       hand.letGo();
     },
   };
