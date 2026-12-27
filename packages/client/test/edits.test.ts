@@ -323,10 +323,14 @@ test("a change that was put aside before the canvas has loaded goes nowhere when
   for (const _ of ["once", "twice"]) {
     const again = plan.canvas.sendAgain(early?.id ?? "none");
 
+    await sees(
+      () => plan.canvas.unsaved()[0]?.code === "invalid" || sentTo(server).length > 0,
+      true,
+    );
     await settle();
     expect(sentTo(server)).toEqual([]);
-    expect(await again).toMatchObject({ code: "invalid" });
     expect(plan.canvas.unsaved()).toMatchObject([{ code: "invalid", canSendAgain: false }]);
+    expect(await again).toMatchObject({ code: "invalid" });
   }
 });
 
@@ -359,6 +363,7 @@ test.each([
 
   const again = plan.canvas.sendAgain(plan.canvas.unsaved()[0]?.id ?? "none");
 
+  await sees(() => plan.canvas.unsaved()[0]?.code === "invalid" || sentTo(server).length > 0, true);
   await settle();
   expect(sentTo(server)).toEqual([]);
   expect(await again).toMatchObject({ code: "invalid" });
