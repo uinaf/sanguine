@@ -133,6 +133,9 @@ export const runDamages = [
 /** These are taken as they are stored, because the core does not check more about an undo. */
 export const runsAsStored = [
   "undo_earlier_value",
+  "undo_back_absent",
+  "undo_earlier_writer_other",
+  "undo_earlier_writer_of_run",
   "undo_line_missing",
   "undo_kept_missing",
   "undo_back_as_held",
@@ -556,6 +559,29 @@ const startOf = (run: number, { before, log }: Earlier): Entry | undefined => {
   return near;
 };
 
+const otherStartOf = (run: number, { before, log }: Earlier): Entry | undefined => {
+  const isOther = (one: Entry): boolean => one.kind.case === "runStarted" && runOf(one) !== run;
+
+  const near = before.findLast(isOther);
+
+  if (near) {
+    return near;
+  }
+
+  for (const bytes of log) {
+    const entry = decodeEntry(bytes);
+
+    if (entry.ok && isOther(entry.value)) {
+      return entry.value;
+    }
+  }
+
+  return undefined;
+};
+
+const sameWriter = (a: Author, b: Author): boolean =>
+  a.id === b.id && a.agent?.run === b.agent?.run && a.agent?.personId === b.agent?.personId;
+
 const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => {
   if (entry.kind.case !== "undo") {
     return entry;
@@ -685,6 +711,75 @@ const damageUndo = (entry: Entry, earlier: Earlier, kind: UndoDamage): Entry => 
       return start ? back(({ value }) => (value ? { writer: ofTheRun } : null)) : entry;
     case "undo_earlier_value":
       return back(({ value }) => (value ? { value: otherValue(value) } : null));
+    case "undo_back_absent":
+      return line(({ back: all }) => {
+        const at = all.findIndex(({ value }) => value !== undefined);
+        const found = all[at];
+
+        return found
+          ? { back: all.with(at, { name: found.name, replaced: found.replaced, writer: 0 }) }
+          : null;
+      });
+    case "undo_earlier_writer_other": {
+      const at = objects.findIndex(({ back: all }) =>
+        all.some(
+          ({ value, writer }) =>
+            value !== undefined && writer > 0 && entry.writers[writer - 1]?.agent !== undefined,
+        ),
+      );
+
+      const found = objects[at];
+
+      const part = found?.back.find(
+        ({ value, writer }) =>
+          value !== undefined && writer > 0 && entry.writers[writer - 1]?.agent !== undefined,
+      );
+
+      const author = part && entry.writers[part.writer - 1];
+
+      if (!found || !part || !author?.agent) {
+        return entry;
+      }
+
+      let other: Author = {
+        ...author,
+        id: `${author.id} other`,
+        agent: { ...author.agent, personId: `${author.agent.personId} other` },
+      };
+
+      let suffix = 0;
+
+      while (entry.writers.some((one) => sameWriter(one, other))) {
+        suffix += 1;
+        other = {
+          ...author,
+          id: `${author.id} other ${suffix}`,
+          agent: { ...author.agent, personId: `${author.agent.personId} other ${suffix}` },
+        };
+      }
+
+      return { ...entry, writers: entry.writers.with(part.writer - 1, other) };
+    }
+
+    case "undo_earlier_writer_of_run": {
+      const other = otherStartOf(run, earlier);
+      const author = other?.writers[0];
+
+      if (!author) {
+        return entry;
+      }
+
+      const known = writers.findIndex((one) => sameWriter(one, author));
+      const place = known >= 0 ? known + 1 : writers.push(author);
+
+      return line(({ back: all }) => {
+        const at = all.findIndex(({ value, writer }) => value !== undefined && writer > 0);
+        const found = all[at];
+
+        return found ? { back: all.with(at, { ...found, writer: place }) } : null;
+      });
+    }
+
     case "undo_kept_swapped":
       return line((one) => {
         const next = swapped(one.keptParts);

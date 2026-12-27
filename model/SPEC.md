@@ -102,7 +102,7 @@ Children of one parent are sorted by order key, and equal keys by object id in b
 For an undo, the core must also know from the log:
 
 - whether the run created or deleted an object
-- each field that the run wrote, and for each its **earlier value**: the replaced value and the replaced writer of the newest write of this run **whose replaced writer is not this run**. Only the replaced writer counts, not which entry came before: after the undo of another run, a field can have this run as its writer again
+- each field that the run wrote, and for each its **earlier value**: the replaced value and the replaced writer of the newest write of this run **whose replaced writer is not this run**. Only the replaced writer counts, not which entry came before: after the undo of another run, a field can have this run as its writer again. If every write of this run to a field replaced this run itself, the field was not there before: its earlier value is nothing, and its writer is 0
 
 How the core keeps this is free. No view shows a run, because its state shows in the answers.
 
@@ -450,6 +450,7 @@ If no open run has this number, refuse with `run_ended`. So a second end changes
      - The writer of the field is this run, and the object is covered (step 8 of section 4): the field stays as it is, with the reason `held` and the run as its writer (H10). This is a line under **kept**.
      - The writer of the field is this run, and the object is not covered: the field gets its earlier value and that writer back (U4), also when that writer is a run that is undone. If the field was not there before (the replaced writer is 0), it goes away. This is a line under **back**.
      - The writer is anybody else: the field stays as it is, with the reason `changed` and its writer, also when the object is held. A core that loads the entry can check `changed` and not `held`, so `held` stands only where nothing else explains why the field stayed. This is a line under **kept**. Only the writer counts. Somebody who set the same value again is somebody else too.
+   - A field that the run wrote and that is no longer in the object has no writer. It gives nothing back and keeps nothing. An object with no such part gets no line.
 4. If an object is now above the object limit, refuse with `object_too_large`.
 5. The run is undone, at the position of this entry. This also ends an open run (U1).
 
@@ -523,6 +524,8 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
   - **In every other line** the object exists, and each part has a name. The names are in byte order in back, and also in kept. No name is there twice, also not once in back and once in kept.
   - **Each field that went back** has the target run as its writer in the copy, and the replaced value is the one in the copy. Without an earlier value, its writer is 0. With one, it is a writer on the list and not the target run. An earlier value that is _nothing_ is a value.
   - **Each kept field** has the reason `changed` or `held`. The copy has this field, and its writer is the one that is named. With `changed` this is not the target run, and with `held` it is.
+
+**Reading an older format 5 undo.** Some writers compared only the run number to decide whether a field belonged to the target run. Accept the recorded outcome if that comparison fits the entire undo. Never switch comparisons between fields or objects. The named writer of a kept field must still match the full writer in the copy. New decisions always compare the full author.
 
 **The core does not check more about an undo.** It takes the earlier values as they are stored, and it cannot know if somebody held an object. "The log has a start of its target run" means: the copy has a record of this run. In a core from a snapshot, it can come from there.
 

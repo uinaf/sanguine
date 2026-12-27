@@ -83,9 +83,6 @@ export const seen: Readonly<Record<string, Seen>> = {
   H12: {
     test: "packages/room/test/holds.test.ts > a hold that waits goes before the next group, also when an agent never stops",
   },
-  U4: {
-    test: "packages/core/test/runs.test.ts > an undo gives back what stood under the last write of the run",
-  },
   U5: { open: [46] },
   U6: { open: [46] },
   U7: { test: "packages/core/test/runs.test.ts > an undo of 2023 objects", open: [46] },

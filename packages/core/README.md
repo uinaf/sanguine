@@ -37,6 +37,12 @@ Task.move(task, { x: 80 }); // `task` is a node that you read. Also y, width and
 - **`readNode`, `writeChanges` and `readChange` are internal.** Our own packages turn saved objects and changes into yours with them. Do not call them.
 - **`/inside` is for our own packages,** for example for a core in another thread.
 
+## Upgrading a canvas with constructed undo entries
+
+If you supplied entries directly, check [these histories](https://github.com/uinaf/sanguine/issues/620) before upgrading. We have no example from ordinary edits. Format 5 still reads undo entries that matched writers by run number. New undo decisions compare the full author. An older core can reject those new entries, so upgrade readers before writers.
+
+In case 3, an old snapshot can open successfully but lack the record that undo needs. Stop writes and keep a backup of the journal and snapshots. Rebuild from entry 1 in a fresh core, without using an affected snapshot as a base. Check the replacement against the full log before using it. Restarting the server alone will reuse a checked snapshot. If the complete history is unavailable, recover it from backup before proceeding.
+
 ## Send it compressed
 
 Every page downloads `core.wasm`. Plain it has about 580 KB, with gzip 180 KB and with brotli 150 KB or less. Our local server compresses it for the page. On a host of your own, that is your part.
