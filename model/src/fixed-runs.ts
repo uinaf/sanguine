@@ -225,6 +225,51 @@ const nothingToUndo: ReadonlyArray<Op> = told(({ edit, undo }) => [
   reloaded,
 ]);
 
+const absentAfterAnotherUndo: ReadonlyArray<Op> = told(({ edit, start, undo }) => [
+  each(
+    edit(ann, make("o", ["x"], whole(1))),
+    start(bot(2)),
+    edit(bot(2), set("o", "x", whole(2))),
+    start(bot(4)),
+    edit(bot(4), set("o", "x", whole(3))),
+  ),
+  { tag: "load", proposals: [undo(ben, 4)], damage: "undo_back_absent", afterOff: 0 },
+  each(undo(ann, 2)),
+  ask,
+  reloaded,
+  ask,
+]);
+
+const earlierWriterWithTheSameRun: ReadonlyArray<Op> = told(({ edit, start, undo }) => [
+  each(
+    edit(ann, make("o", ["x"], whole(0))),
+    start(bot(2)),
+    edit(bot(2), set("o", "x", whole(1))),
+    start(bot(4)),
+    edit(bot(4), set("o", "x", whole(2))),
+  ),
+  { tag: "load", proposals: [undo(ben, 4)], damage: "undo_earlier_writer_other", afterOff: 0 },
+  each(undo(ann, 2)),
+  ask,
+  reloaded,
+  ask,
+]);
+
+const writesItselfAfterAnotherUndo: ReadonlyArray<Op> = told(({ edit, start, undo }) => [
+  each(
+    edit(ann, make("o", ["x", "y"], whole(1))),
+    start(bot(2)),
+    edit(bot(2), set("o", "y", whole(2))),
+    start(bot(4)),
+    edit(bot(4), set("o", "x", whole(2))),
+  ),
+  { tag: "load", proposals: [undo(ben, 4)], damage: "undo_earlier_writer_of_run", afterOff: 0 },
+  each(edit(bot(2), set("o", "x", whole(3))), undo(ann, 2)),
+  ask,
+  reloaded,
+  ask,
+]);
+
 const mayNotAct: ReadonlyArray<Op> = told(({ edit, end, undo, request, start }) => {
   const strangers: ReadonlyArray<Author> = [
     bot(99),
@@ -698,6 +743,9 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "run: ends, and what comes after them": ends,
   "run: its agent failed": failed,
   "run: nothing to put back": nothingToUndo,
+  "run: a field that another undo already took away": absentAfterAnotherUndo,
+  "run: an earlier writer with the same run": earlierWriterWithTheSameRun,
+  "run: it writes a field that another undo gave back to it": writesItselfAfterAnotherUndo,
   "run: who may not act": mayNotAct,
   "run: a start that is sent again": startAgain,
   "run: all of it in one group": inOneGroup,

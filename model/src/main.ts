@@ -1,4 +1,3 @@
-import { availableParallelism } from "node:os";
 import { relative } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -17,7 +16,7 @@ const usage = `node model/src/main.ts --core <file> [options]
   --seed <n>         first seed, 1 when not given
   --sequences <n>    generated sequences, one seed each, 300 when not given
   --steps <n>        steps in each sequence, 60 when not given
-  --jobs <n>         sequences at the same time, one for each processor when not given
+  --jobs <n>         concurrent checks, by default one per processor up to four
   --partial          do not fail when a case never occurred
 
 It exits with 0 for good, 1 for a difference or a case that never occurred,
@@ -41,7 +40,7 @@ const readOptions = () => {
       seed: { type: "string", default: "1" },
       sequences: { type: "string", default: "300" },
       steps: { type: "string", default: "60" },
-      jobs: { type: "string", default: String(availableParallelism()) },
+      jobs: { type: "string" },
       partial: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -49,7 +48,7 @@ const readOptions = () => {
 
   return {
     ...values,
-    jobs: Math.max(1, wholeNumber(values.jobs, "jobs")),
+    jobs: values.jobs === undefined ? undefined : Math.max(1, wholeNumber(values.jobs, "jobs")),
     plan: {
       seed: wholeNumber(values.seed, "seed"),
       sequences: wholeNumber(values.sequences, "sequences"),
