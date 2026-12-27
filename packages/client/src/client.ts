@@ -23,7 +23,7 @@ import { patience, places } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy, newReader } from "./copy.ts";
 import { type Hold, newHolds } from "./holds.ts";
-import { type InitialName, isInitialEdit, isInitialWork } from "./initial.ts";
+import { type InitialName, isInitialEdit, isInitialWork, preparations } from "./initial.ts";
 import { type Difference, isSame } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
 import { nextToSend } from "./places.ts";
@@ -446,15 +446,6 @@ const withHistory = (work: Work, runOf: string | undefined): Work =>
   work.countsIn !== undefined
     ? work
     : { ...work, countsIn: runOf };
-
-const preparations = new WeakMap<Work, () => Promise<Work>>();
-
-/** The work that the client takes once its changes are ready. */
-export function prepareWork<W extends Work>(work: W, prepare: () => Promise<W>): W {
-  preparations.set(work, prepare);
-
-  return work;
-}
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
 

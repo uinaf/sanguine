@@ -2,6 +2,14 @@ import type { Edit } from "@sanguine.build/proto/v1";
 
 import type { Work } from "./client.ts";
 
+export const preparations = new WeakMap<Work, () => Promise<Work>>();
+
+export function prepareWork<W extends Work>(work: W, prepare: () => Promise<W>): W {
+  preparations.set(work, prepare);
+
+  return work;
+}
+
 export type InitialName = {
   readonly madeIn: string;
   readonly madeAt: 0;
