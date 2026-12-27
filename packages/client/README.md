@@ -1,6 +1,6 @@
 # @sanguine.build/client
 
-Keeps one open page in step with its server, and keeps what the browser accepts on the device until it is settled.
+Keeps an open page in step with its server. The browser can keep pending edits and refused work across reloads.
 
 **Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
@@ -43,39 +43,33 @@ import { Plan } from "./plan.ts";
 
 const plan = await openCanvas(Plan);
 
-let shown = "";
+const buttons = new Map<number, HTMLButtonElement>();
 
 const draw = () => {
-  const runs = plan.runs().map(({ number, agent, name, canUndo }) => ({
-    ...{ number, canUndo },
-    text: `Undo ${agent}: ${name}`,
-  }));
-
-  const next = JSON.stringify(runs);
-
-  if (next === shown) {
-    return;
+  const runs = plan.runs();
+  const current = new Set(runs.map(({ number }) => number));
+  for (const [number, button] of buttons) {
+    if (!current.has(number)) {
+      button.remove();
+      buttons.delete(number);
+    }
   }
-
-  shown = next;
-
-  const buttons = runs.map(({ number, canUndo, text }) => {
-    const button = document.createElement("button");
-
-    button.textContent = text;
-    button.disabled = !canUndo;
-    button.addEventListener("click", async () => {
-      const answer = await plan.undo(number);
-
-      if (answer.status !== "saved") {
-        alert(`${answer.message} ${answer.next}`);
-      }
-    });
-
-    return button;
-  });
-
-  document.body.replaceChildren(...buttons);
+  for (const { number, agent, name, canUndo } of [...runs].reverse()) {
+    let button = buttons.get(number);
+    if (!button) {
+      button = document.createElement("button");
+      button.addEventListener("click", async () => {
+        if (buttons.get(number)?.ariaDisabled !== "false") return;
+        const answer = await plan.undo(number);
+        if (answer.status !== "saved") alert(`${answer.message} ${answer.next}`);
+      });
+      buttons.set(number, button);
+      document.body.prepend(button);
+    }
+    const label = `Undo ${agent}: ${name} (run ${number})`;
+    if (button.textContent !== label) button.textContent = label;
+    if (button.ariaDisabled !== String(!canUndo)) button.ariaDisabled = String(!canUndo);
+  }
 };
 
 await plan.loaded;
@@ -85,9 +79,9 @@ draw();
 
 - **Without options, it opens the canvas of `startLocalServer`** on the server that the page came from. Otherwise give `url`, `id`, `coreUrl` and `report`.
 - **`runs()` has every run of an agent, newest first.** `stop(number)` ends one for good, and `undo(number)` puts back what nobody changed later. `state.kept` says what stayed. An undo is final, so tell people before they click.
-- **Draw only when what you show has changed.** `subscribe` calls you after every edit of everybody, many times a second while an agent works. A new button in place of the old one loses the focus, and a click on it. `runs()` stays the same value while no run changes, but a run changes with each node that its agent changes. Stop and Undo disappear when clicked or when they stop working, so move focus to a stable row before you call them.
+- **Keep one button per run.** `subscribe` calls you after each edit, sometimes many times a second. Replacing a button can lose focus or a click. `aria-disabled` keeps it focusable. Check it in the click handler too.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`, so show both. When the same was already done, by anybody, the answer is `saved`.
-- **`whyNoUndo` of a run says why its undo has to wait,** with a `message` and what to do `next`. Show it in place of the button. It is `null` when the run can be undone, and when there is nothing to undo.
+- **`whyNoUndo` gives a `message` and what to do `next`.** Show both beside the button. Use `canUndo` to enable it. `whyNoUndo` can also be `null` while a request waits, while the page checks closed tabs or when there is nothing to undo.
 - **`you()` is who this page is,** or `null` before the server has said it. Compare its `id` with `person` and `by.id` of a run.
 - **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says that the server has granted the hold. After `letGo()`, agents still wait until the last edit is decided.
 - **On a slow connection,** `isGranted()` can turn false for a moment while agents are still refused. That begins when a round trip needs more than 2 seconds. Above 4 seconds, an agent can get in between two holds.
@@ -190,7 +184,7 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Open work that the device kept stays and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, or for an edit whose answer had `id: null` or work with `isOnDevice: false`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
 - **It is `server`** when the server has the older protocol. The page goes on trying.
 - **`picture().isFull`** says that the canvas has as many people as the server takes. The page goes on trying, and a free place lets it in. With `openOn` this is `saveState().why`, which is `too_many_people`.
-- **At most 64 edits are on their way at once.** The others are at the step `kept`. A stop and an undo have 4 places of their own, and a stop goes before the edits that wait ([W4](../../docs/rules.md)).
+- **At most 64 edits are on their way at once.** The others are at the step `kept`. Stop and undo requests share 4 more places. A stop goes before the edits that wait ([W4](../../docs/rules.md)).
 - **`picture().whyLate`** says why the server has edits of this page and does not save them yet. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`.
 - **`server_quiet`**: the server does not know if the canvas is still its own ([O3](../../docs/rules.md)). It saves the edits later, or another server does. **`read_only`**: people can read the canvas, and nobody can save until the operator has repaired it ([R4](../../docs/rules.md)). `openOn` says this also when nothing waits, and `saveState().isOlder` is true while newer changes are saved but missing on this page. Without `openOn`, compare `picture().unreadUpTo` with `confirmed().position`. **`storage_full`**: the server has no space left. The edits stay on this device, and the server saves them by itself when there is space.
 - **`too_fast`**: the author saves more than everybody can follow. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds.

@@ -17,9 +17,9 @@ The first start takes longer, because it installs and builds everything. It uses
 3. Press **Undo** beside the work of the agent. Its changes go back, your five weeks stay, and the page lists them. An undo puts changed fields back, and not yet cards that an agent created or deleted ([#46](https://github.com/uinaf/sanguine/issues/46)).
 4. Ask the agent again, and stop the server with Ctrl+C while it works. Ctrl+C is a planned stop: the agent is told to stop, and its run ends as stopped. Start it with `pnpm demo`: every saved card is there, and the agent does not go on by itself. If the server is killed with `kill -9` while the agent works instead, its run stays open, and Stop or Undo on the page still ends it.
 
-The agent skips a card that somebody changes at the same moment. While you type a title or drag a card with the mouse, the agent waits for that card. After three attempts it skips the card. The terminal lists skipped cards when the run ends. On a touch screen the browser can scroll and cancel the drag.
+The agent skips a card if somebody changes its week between the read and the edit. While you type a title or drag a card with the mouse, the agent waits for that card. After three attempts it skips the card. The terminal lists skipped cards when the run ends. On a touch screen the browser can scroll and cancel the drag.
 
-**To start over**, save or copy any work you want to keep first. With SQLite, stop the server and delete `examples/main-demo/.sanguine`. With Postgres, point `DATABASE_URL` at a fresh database. Cloudflare tests use temporary storage. Resetting the server leaves browser data intact. Use a fresh browser profile to avoid sending old edits to the new canvas.
+**To start over**, copy any unsaved edits first. With SQLite, stop the server and move the whole `examples/main-demo/.sanguine` folder aside. With Postgres, point `DATABASE_URL` at a fresh database. Cloudflare tests use temporary storage. Resetting the server leaves browser data intact. Use a fresh browser profile to avoid sending old edits to the new canvas.
 
 Everybody who opens the page is you. Another person would appear with an id and no name, until passes come ([#47](https://github.com/uinaf/sanguine/issues/47)).
 

@@ -50,22 +50,35 @@ const App = () => (
 ## While a person types or drags
 
 ```tsx
+import { type NodeProps, useCanvas, useHold } from "@sanguine.build/react";
+import { useRef, useState } from "react";
+import { Plan, Task } from "./plan.ts";
+
 const Title = ({ node }: NodeProps<typeof Task>) => {
   const plan = useCanvas(Plan);
   const { take, letGo } = useHold(node);
   const [draft, setDraft] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const version = useRef(0);
 
   const leave = () => {
     if (draft !== null && draft !== node.title) {
-      const restore = () => setDraft((newer) => newer ?? draft);
+      const submitted = version.current;
+      setProblem(null);
+      const restore = (message: string) => {
+        if (version.current === submitted) {
+          setDraft(draft);
+          setProblem(message);
+        }
+      };
       plan.edit(Task.update(node, { title: draft })).then(
         (answer) => {
           if (answer.status !== "saved" && answer.id === null) {
-            restore();
+            restore(`${answer.message} ${answer.next}`);
           }
         },
         (error) => {
-          restore();
+          restore("Check the canvas before trying again.");
           reportError(error);
         },
       );
@@ -76,12 +89,20 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
   };
 
   return (
-    <input
-      value={draft ?? node.title}
-      onFocus={take}
-      onChange={({ target }) => setDraft(target.value)}
-      onBlur={leave}
-    />
+    <>
+      <input
+        aria-label={`Title of ${node.title}`}
+        value={draft ?? node.title}
+        onFocus={take}
+        onChange={({ target }) => {
+          version.current += 1;
+          setProblem(null);
+          setDraft(target.value);
+        }}
+        onBlur={leave}
+      />
+      {problem !== null && <p role="alert">{problem}</p>}
+    </>
   );
 };
 ```
@@ -95,10 +116,12 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
 ## What was not saved
 
 ```tsx
+import { useUnsaved } from "@sanguine.build/react";
+
 const Unsaved = () =>
-  useUnsaved().map(({ id, message, next, canSendAgain, drop, sendAgain }) => (
+  useUnsaved().map(({ id, work, message, next, canSendAgain, drop, sendAgain }) => (
     <p key={id} role="alert">
-      {message} {next}
+      <code>{JSON.stringify(work)}</code> {message} {next}
       {canSendAgain && <button onClick={() => void sendAgain()}>Send again</button>}
       <button onClick={() => void drop()}>Drop it</button>
     </p>
@@ -111,6 +134,9 @@ const Unsaved = () =>
 ## Starting an agent
 
 ```tsx
+import { useAgents } from "@sanguine.build/react";
+import { useState } from "react";
+
 const Agents = () => {
   const [problem, setProblem] = useState<string | null>(null);
   const agents = useAgents();
@@ -155,14 +181,14 @@ const Agents = () => {
 ```tsx
 import { type AgentRun, useAgentRuns } from "@sanguine.build/react";
 import { useState } from "react";
+import { Plan } from "./plan.ts";
 
 type TaskRun = AgentRun<typeof Plan>;
 
 const Runs = () => {
   const [problem, setProblem] = useState<string | null>(null);
 
-  const click = (button: HTMLElement, act: TaskRun["stop"]) => {
-    button.closest<HTMLElement>("[data-run]")?.focus();
+  const click = (act: TaskRun["stop"]) => {
     act().then((answer) => {
       const isListed = answer.status === "saved" || answer.id !== null;
 
@@ -174,18 +200,14 @@ const Runs = () => {
     <>
       {useAgentRuns(Plan).map(
         ({ number, agent, name, state, canStop, canUndo, whyNoUndo, stop, undo }) => (
-          <p key={number} data-run={number} tabIndex={-1}>
+          <p key={number}>
             {agent}: {name}
-            {canStop && (
-              <button type="button" onClick={({ currentTarget }) => click(currentTarget, stop)}>
-                Stop
-              </button>
-            )}
-            {canUndo && (
-              <button type="button" onClick={({ currentTarget }) => click(currentTarget, undo)}>
-                Undo
-              </button>
-            )}
+            <button type="button" aria-disabled={!canStop} onClick={() => canStop && click(stop)}>
+              Stop run {number}
+            </button>
+            <button type="button" aria-disabled={!canUndo} onClick={() => canUndo && click(undo)}>
+              Undo run {number}
+            </button>
             {whyNoUndo && `${whyNoUndo.message} ${whyNoUndo.next}`}
             {state.case === "undone" && `${state.kept.length} later changes stay`}
           </p>
@@ -198,7 +220,7 @@ const Runs = () => {
 ```
 
 - **An undo is final.** Nobody can take it back, so tell people before they click.
-- **Keep focus on the run when a button goes.** Stop and Undo disappear when clicked or when `canStop` or `canUndo` becomes false. Move focus to the row first, as the sample does, so a keyboard user does not fall back to the top of the page.
+- **Keep focus on the run.** Another tab can end it while a button has focus. Keep the button in place and check `canStop` or `canUndo` in the click handler.
 - **`whyNoUndo` says why an undo has to wait,** for example until the changes of a closed tab are saved. It is `null` when the run can be undone, when there is nothing to undo, and while a stop or an undo of it waits already. It is also `null` for the moment after a page loads while it looks for what closed tabs left.
 - **It never takes back what somebody changed later.** `state.kept` says what stayed: the node, the field, its value and who wrote it. Of a node that somebody removed, `gone` has the last state, missing when it does not fit the definition.
 - **`waiting` is `stop` or `undo` after a click,** until the canvas has it. Without a connection that can take hours. It stays after a reload when the device kept the work; work with `isOnDevice: false` is lost with the page.

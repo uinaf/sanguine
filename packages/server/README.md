@@ -39,7 +39,8 @@ const planner = defineAgent(Plan, {
       const task = canvas.get(Task, id);
 
       if (task !== undefined) {
-        await canvas.edit(Task.update(task, { week: task.week + 1 }));
+        const answer = await canvas.edit(Task.update(task, { week: task.week + 1 }));
+        if (answer.status !== "saved") console.log(`Skipped ${id}: ${answer.message}`);
       }
     }
   },
@@ -51,7 +52,7 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 - **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas`, `isWorking` and `run` of each agent, for your buttons and for a page that was loaded again. `run` is the number of the run that it works on, or `null`. A run that is open and that no agent has there was cut off, by a crash for example. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
 - **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
 - **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
-- **An agent cannot overwrite what it has not seen.** When somebody else has changed a field after the agent read the node, `edit` refuses with the code `changed`. Read the node again with `get`, and make a new edit from it. The sample reads each task again with `get` after `list`; a refusal is an answer, and the command prints why.
+- **An agent cannot overwrite what it has not seen.** If someone changes the week between `get` and `edit`, the edit can return `changed`. The sample skips that task and prints why. To retry, read the task again and calculate the new week from that value.
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
 - **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, `failed` after an error, or `stopped` after Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
 - **On a full disk a run ends after a minute.** The command says why and how many edits were saved. What it sent before and its end are saved as soon as there is space, in this order. When the server stops first, the run stays open, and a person can stop or undo it later.
