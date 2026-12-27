@@ -1,0 +1,240 @@
+import { createHash } from "node:crypto";
+
+import type { Edit } from "@sanguine.build/proto/v1";
+import { expect, onTestFinished, test } from "vite-plus/test";
+
+import { settle } from "../../room/test/harness.ts";
+import { create } from "../../core/test/words.ts";
+import { patience } from "../src/budget.ts";
+import type { Kept } from "../src/client.ts";
+import { openOn } from "../src/inside.ts";
+import {
+  answer,
+  entries,
+  type Line,
+  newDevice,
+  newWires,
+  notInLog,
+  sees,
+  tellFound,
+  welcome,
+} from "./harness.ts";
+import { livePlan, openPlan, Plan, stored, Task, task } from "./plan.ts";
+
+const sentTo = ({ said }: Line): Array<Edit> =>
+  said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value] : []));
+
+const nodesOf = (edit: Edit): ReadonlyArray<string> =>
+  edit.changes.flatMap(({ kind }) => (kind.case === "create" ? [kind.value.objectId] : []));
+
+const initialHex = (history: string): string =>
+  createHash("sha256").update(`initialize:${history}`).digest("hex").slice(0, 32);
+
+const nodeOf = (random: Uint8Array, index: number): string => {
+  const bytes = Buffer.alloc(24);
+
+  Buffer.from(random).copy(bytes, 6);
+  bytes.writeUInt16BE(index, 22);
+
+  return bytes.toString("base64url");
+};
+
+const initialNode = (history: string, index: number): string =>
+  nodeOf(Buffer.from(initialHex(history), "hex"), index);
+
+test("initialize derives its name and node ids from the history", async () => {
+  const plan = await livePlan(task("one"));
+
+  const pending = plan.canvas.initialize([
+    Task.create({ title: "First" }),
+    Task.create({ title: "Second" }),
+  ]);
+
+  await sees(() => sentTo(plan.server).length, 1);
+
+  const [edit] = sentTo(plan.server);
+
+  expect(edit).toMatchObject({ madeIn: "history", madeAt: 0 });
+  expect(Buffer.from(edit?.random ?? []).toString("hex")).toBe(initialHex("history"));
+  expect(nodesOf(edit ?? expect.fail("there is no edit"))).toEqual([
+    initialNode("history", 0),
+    initialNode("history", 1),
+  ]);
+
+  plan.server.tell(answer(edit?.number ?? 0, { case: "saved", value: { position: 2 } }));
+  expect(await pending).toMatchObject({ status: "saved" });
+});
+
+test("an edit that only looks like an initial edit does not stop setup", async () => {
+  const random = new Uint8Array(16).fill(7);
+
+  const edit: Edit = {
+    ...{
+      clientId: "A",
+      number: 1,
+      digest: new Uint8Array(32),
+      run: 0,
+      countsIn: "",
+      madeIn: "history",
+      madeAt: 0,
+      random,
+    },
+    changes: [create(nodeOf(random, 0), { title: "Not initial" }, "task")],
+  };
+
+  const kept: Kept = {
+    person: "ann",
+    clientId: "A",
+    historyId: "history",
+    nextNumber: 2,
+    edits: [{ edit, state: "open" }],
+    unseen: [],
+  };
+
+  const plan = await openPlan(newDevice(kept));
+  const server = await plan.line(0);
+
+  server.tell(welcome(1));
+  server.tell(entries(0, stored(task("one"))));
+  await plan.canvas.loaded;
+
+  const answered = plan.canvas.initialize(Task.create({ title: "Real" }));
+
+  await sees(() => sentTo(server).length, 2);
+
+  const sent = sentTo(server);
+  const setup = sent.find((each) => each.madeIn === "history" && each.number !== 1);
+
+  expect(setup).toMatchObject({ madeIn: "history", madeAt: 0 });
+
+  for (const each of sent) {
+    server.tell(answer(each.number, { case: "saved", value: { position: 2 } }));
+  }
+
+  expect(await answered).toMatchObject({ status: "saved" });
+});
+
+test("a restore while initialize waits asks about the old edit and frees the new history", async () => {
+  const wires = newWires();
+  const original = wires.tab.digest;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const paused = new TextEncoder().encode("initialize:old");
+
+  const digest = async (content: Uint8Array) => {
+    if (content.length === paused.length && content.every((byte, at) => byte === paused[at])) {
+      started.resolve();
+      await release.promise;
+    }
+
+    return original(content);
+  };
+
+  const canvas = await openOn(Plan, "plan-1", { ...wires.tab, digest });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+
+  const server = await wires.line(0);
+
+  server.tell(welcome(0, "A", "old"));
+  await canvas.loaded;
+
+  const old = canvas.initialize(Task.create({ title: "Old" }));
+
+  await started.promise;
+
+  const other = canvas.initialize(Task.create({ title: "Other" }));
+
+  expect(await other).toMatchObject({ status: "refused", code: "unavailable", id: null });
+
+  server.cut();
+  wires.clock.pass(patience.longestPauseMs);
+
+  const restored = await wires.line(1);
+
+  restored.tell(welcome(0, "A", "restored"));
+  await settle();
+  expect(sentTo(restored)).toEqual([]);
+
+  release.resolve();
+  await sees(() => restored.said.filter(({ kind }) => kind.case === "question").length, 1);
+  expect(sentTo(restored)).toEqual([]);
+
+  const question = restored.said.find(({ kind }) => kind.case === "question")?.kind;
+
+  expect(question?.case === "question" ? question.value : undefined).toMatchObject({
+    madeIn: "old",
+    madeAt: 0,
+  });
+
+  tellFound(restored, notInLog);
+  expect(await old).toMatchObject({
+    status: "refused",
+    code: "other",
+    message: "The canvas was set back to an older version. This is not in it.",
+  });
+  expect(canvas.unsaved()).toMatchObject([{ canSendAgain: true, isOnDevice: true }]);
+
+  const fresh = canvas.initialize(Task.create({ title: "Fresh" }));
+
+  await sees(() => sentTo(restored).length, 1);
+
+  const [edit] = sentTo(restored);
+
+  expect(edit).toMatchObject({ madeIn: "restored", madeAt: 0 });
+  expect(Buffer.from(edit?.random ?? []).toString("hex")).toBe(initialHex("restored"));
+  expect(nodesOf(edit ?? expect.fail("there is no edit"))).toEqual([initialNode("restored", 0)]);
+
+  restored.tell(answer(edit?.number ?? 0, { case: "saved", value: { position: 1 } }));
+  expect(await fresh).toMatchObject({ status: "saved" });
+});
+
+test("a later edit waits behind an initialize whose digest waits and stays its own edit", async () => {
+  const wires = newWires();
+  const original = wires.tab.digest;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let pause = false;
+
+  const digest = async (content: Uint8Array) => {
+    if (pause) {
+      pause = false;
+      started.resolve();
+      await release.promise;
+    }
+
+    return original(content);
+  };
+
+  const canvas = await openOn(Plan, "plan-1", { ...wires.tab, digest });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+
+  const server = await wires.line(0);
+
+  server.tell(welcome(0, "A", "history"));
+  await canvas.loaded;
+  server.cut();
+  await sees(() => canvas.saveState().why, "offline");
+
+  pause = true;
+  void canvas.initialize(Task.create({ title: "First" }));
+  await started.promise;
+  void canvas.edit(Task.create({ title: "Later" }));
+  await settle();
+  release.resolve();
+  await sees(() => wires.device.kept?.edits.length, 2);
+
+  const [first, second] = wires.device.kept?.edits.map(({ edit }) => edit) ?? [];
+
+  expect(first).toMatchObject({ madeIn: "history", madeAt: 0 });
+  expect(Buffer.from(first?.random ?? []).toString("hex")).toBe(initialHex("history"));
+  expect(nodesOf(first ?? expect.fail("there is no first edit"))).toEqual([
+    initialNode("history", 0),
+  ]);
+  expect(second).toMatchObject({ madeIn: "history", madeAt: 0 });
+  expect(Buffer.from(second?.random ?? []).toString("hex")).not.toBe(initialHex("history"));
+  expect(nodesOf(second ?? expect.fail("there is no second edit"))[0]).not.toBe(
+    initialNode("history", 0),
+  );
+});

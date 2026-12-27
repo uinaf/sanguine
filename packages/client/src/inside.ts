@@ -134,7 +134,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName" | "hold"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;

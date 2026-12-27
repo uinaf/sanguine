@@ -27,7 +27,7 @@ import {
   tooEarly,
   tooMany,
 } from "./ends.ts";
-import { initialId, isInitial } from "./initial.ts";
+import { type InitialName, initialId, isInitialWork } from "./initial.ts";
 import type { PagePicture } from "./page.ts";
 import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
@@ -55,7 +55,7 @@ type Node = { readonly id: string; readonly type: string };
 
 type Parts = {
   readonly canvas: AnyCanvas;
-  readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
+  readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName"> & {
     readonly picture: () => Picture & Partial<Pick<PagePicture, "mayUndo">>;
   };
   readonly find: (id: string) => Node | undefined;
@@ -167,6 +167,15 @@ const answer = (id: string, { message, next, canSendAgain: _, ...how }: End): Ed
     ? { ...how, id, message, next }
     : { status: "undecided", id, message, next };
 
+const refuseInitial = (): EditResult<never> =>
+  turnAway({
+    status: "refused",
+    code: "unavailable",
+    canSendAgain: false,
+    message: "This page already has an initial edit.",
+    next: "Wait for it to finish or check the unsaved changes.",
+  });
+
 const whyGone = {
   closed: {
     message: "The canvas was closed before the server answered.",
@@ -220,6 +229,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   let adding = 0;
   let isClosed = false;
   let person: string | undefined;
+
+  let preparingInitial:
+    | { readonly history: string; readonly name: Promise<InitialName> }
+    | undefined;
 
   const held = (): Array<number> => [
     ...sizesIn(client.picture().list),
@@ -397,35 +410,69 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const given: ReadonlyArray<Change> = "kind" in changes ? [changes] : changes;
     const list = given.map((change) => ({ ...change }));
     const meant = meantBy(list);
-    let index = 0;
-    const written = writeChanges(canvas, list, initial ? () => initialId(index++) : newId);
+
+    if (!initial && preparingInitial !== undefined) {
+      await preparingInitial.name.catch(() => {});
+    }
+
+    const history = client.history();
 
     const refuse = (end: Refusal) =>
       putAside(end, { kind: "changes", changes: list.map(readAsked) }, meant, []);
 
-    if (written.tag === "invalid") {
-      return refuse(invalid(written.message));
-    }
+    const hasInitialForHistory = () =>
+      client
+        .picture()
+        .list.some(
+          (item) =>
+            (item.state !== "saved" || item.position === undefined) &&
+            isInitialWork(item.work) &&
+            item.work.kind === "changes" &&
+            item.work.initial?.madeIn === history,
+        );
 
     if (initial && list.some((change) => change.kind !== "create")) {
       return refuse(invalid("Only creates can initialize a canvas."));
     }
 
-    if (
-      initial &&
-      client
-        .picture()
-        .list.some(
-          (item) => (item.state !== "saved" || item.position === undefined) && isInitial(item.work),
-        )
-    ) {
-      return turnAway({
-        status: "refused",
-        code: "unavailable",
-        canSendAgain: false,
-        message: "This page already has an initial edit.",
-        next: "Wait for it to finish or check the unsaved changes.",
-      });
+    if (initial && (preparingInitial?.history === history || hasInitialForHistory())) {
+      return refuseInitial();
+    }
+
+    if (initial && (history === "" || client.picture().you === undefined)) {
+      return turnAway(notLoaded);
+    }
+
+    let initialName: InitialName | undefined;
+
+    if (initial) {
+      const name = client.initialName(history);
+
+      preparingInitial = { history, name };
+
+      try {
+        initialName = await name;
+      } finally {
+        if (preparingInitial?.name === name) {
+          preparingInitial = undefined;
+        }
+      }
+    }
+
+    let index = 0;
+
+    const written = writeChanges(
+      canvas,
+      list,
+      initialName === undefined ? newId : () => initialId(initialName.random, index++),
+    );
+
+    if (written.tag === "invalid") {
+      return refuse(invalid(written.message));
+    }
+
+    if (initial && hasInitialForHistory()) {
+      return refuseInitial();
     }
 
     const wrongType = findWrongType(meant);
@@ -444,7 +491,11 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     const work: Asked =
       agent === undefined
-        ? { kind: "changes", changes: written.changes }
+        ? {
+            kind: "changes",
+            changes: written.changes,
+            ...(initialName !== undefined && { initial: initialName }),
+          }
         : {
             ...{ kind: "changes", changes: agent.seen.sign(written.changes) },
             ...{ run: agent.run, countsIn: agent.runOf },
