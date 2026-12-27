@@ -1,0 +1,12 @@
+Break: An older page stays after its last reader leaves
+Promise: what-is-gone-is-forgotten
+Rule: #615
+Test: packages/room/test/older.test.ts > a page that arrives after the last reader leaves is forgotten
+
+--- a/packages/room/src/older.ts
++++ b/packages/room/src/older.ts
+@@ -62,3 +62,3 @@
+-      if (!wanted.delete(position)) {
++      if (wanted.delete(position) && false) {
+         continue;
+       }
