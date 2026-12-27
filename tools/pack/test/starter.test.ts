@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -22,22 +22,35 @@ const starter = join(root, "examples/starter");
 const node = installedTool(root, tools.oldNode);
 const npm = join(node, "lib/node_modules/npm/bin/npm-cli.js");
 
-async function starterFiles(folder: string, root = folder): Promise<Array<string>> {
+async function starterFiles(folder: string): Promise<Array<string>> {
+  const tracked = await run("git", ["ls-files", "-z", "--cached", "--", "."], folder);
+
+  if (tracked.code === 0) {
+    return tracked.output
+      .split("\0")
+      .filter((path) => path !== "")
+      .toSorted();
+  }
+
   const found: Array<string> = [];
 
-  for (const entry of await readdir(folder, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === ".sanguine") {
-      continue;
-    }
+  async function walk(directory: string): Promise<void> {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === ".sanguine" || entry.name === ".git") {
+        continue;
+      }
 
-    const path = join(folder, entry.name);
+      const path = join(directory, entry.name);
 
-    if (entry.isDirectory()) {
-      found.push(...(await starterFiles(path, root)));
-    } else if (entry.isFile()) {
-      found.push(relative(root, path));
+      if (entry.isDirectory()) {
+        await walk(path);
+      } else if (entry.isFile()) {
+        found.push(relative(folder, path));
+      }
     }
   }
+
+  await walk(folder);
 
   return found.toSorted();
 }
@@ -390,6 +403,29 @@ test.each(["Promise", "Effect"])("the types of the copied %s starter fit", async
   expect(await run(join(root, "node_modules/.bin/tsc"), ["-p", "."], cwd)).toEqual({
     ...{ code: 0, output: "", problems: "" },
   });
+});
+
+test("only tracked files are copied from the starter folder", async () => {
+  const scratch = await mkdtemp(join(tmpdir(), "sanguine-starter-files-"));
+
+  try {
+    await mkdir(join(scratch, "page"), { recursive: true });
+    await writeFile(join(scratch, ".gitignore"), "ignored.txt\n");
+    await writeFile(join(scratch, "tracked.txt"), "tracked\n");
+    await writeFile(join(scratch, "page/card.ts"), "export const card = 1;\n");
+
+    expect((await run("git", ["init", "--quiet"], scratch)).code).toBe(0);
+    expect(
+      (await run("git", ["add", ".gitignore", "tracked.txt", "page/card.ts"], scratch)).code,
+    ).toBe(0);
+
+    await writeFile(join(scratch, "ignored.txt"), "ignored\n");
+    await writeFile(join(scratch, "untracked.txt"), "untracked\n");
+
+    expect(await starterFiles(scratch)).toEqual([".gitignore", "page/card.ts", "tracked.txt"]);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 });
 
 test("the starter guide links work outside the checkout", async () => {

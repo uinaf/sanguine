@@ -124,6 +124,10 @@ export const seen: Readonly<Record<string, Seen>> = {
   W8: {
     test: "packages/room/test/window.test.ts > the 513th person hears that the canvas is full, and one of the others can come back",
   },
+  W9: {
+    open: [89],
+    why: "The room relays drags and its tests cover that relay, but no page sends or shows live drags yet",
+  },
   T1: { open: [60] },
   T2: { open: [60] },
   T3: { open: [60] },

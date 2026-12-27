@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) runs `pnpm verify` on each change: the tests, browser checks, model checks and tools, except the deliberate breaks and the longest random runs. [The after-merge workflow](../.github/workflows/after-merge.yml) runs `pnpm guard`. [The daily workflow](../.github/workflows/daily.yml) runs the longer random stories and browser runs. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 108 rules, 50 have a kept break, 20 were tested once by hand, 12 are partly built, 24 are not built, and 2 are definitions without separate tests. **This page is not a claim that every rule is built or tested yet.**
+Of the 108 rules, 49 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 13 are partly built, 24 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -624,4 +624,4 @@ What an app can expect of our packages, and what an operator can.
 | W6 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | W7 | [a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | W8 | [the 513th person hears that the canvas is full, and one of the others can come back](../packages/room/test/window.test.ts) |
-| W9 | [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept) |
+| W9 | [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept)<br>Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: The room relays drags and its tests cover that relay, but no page sends or shows live drags yet. |

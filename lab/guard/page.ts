@@ -127,7 +127,10 @@ function describeCoverage(coverage: RuleCoverage): string {
     coverage.partial.length + coverage.unbuilt.length + coverage.definitions.length === 0;
 
   return [
-    `Of the ${total} rules, ${coverage.kept.length} have a kept break, ${coverage.tested.length} were tested once by hand, ${coverage.partial.length} are partly built, ${coverage.unbuilt.length} are not built, and ${coverage.definitions.length} are definitions without separate tests.`,
+    `Of the ${total} rules, ${coverage.kept.length} have a kept break and no listed gap, ${coverage.tested.length} were tested once by hand with no listed gap, ${coverage.partial.length} are partly built, ${coverage.unbuilt.length} are not built, and ${coverage.definitions.length} are definitions without separate tests.`,
+    ...(coverage.partial.length === 0
+      ? []
+      : ["A partly built rule also has a kept break or a test."]),
     ...(isComplete ? [] : ["**This page is not a claim that every rule is built or tested yet.**"]),
   ].join(" ");
 }

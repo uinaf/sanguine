@@ -64,15 +64,21 @@ test("the index shows partial, unbuilt and definition-only rules", () => {
 
   expect(total).toBe(sections.flatMap(({ rules }) => rules).length);
   expect(coverage.partial).toContain("E2");
+  expect(coverage.partial).toContain("W9");
   expect(coverage.definitions).toEqual(["J7", "O5"]);
   expect(coverage.unbuilt).toContain("S2");
   expect(page).toContain(
     "Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet.",
   );
   expect(page).toContain(
+    "Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: The room relays drags and its tests cover that relay, but no page sends or shows live drags yet",
+  );
+  expect(page).toContain(
     "Definition without a separate test: It says what the journal does not have.",
   );
   expect(page).toContain("Not built: [#76](https://github.com/uinaf/sanguine/issues/76)");
+  expect(page).toContain("have a kept break and no listed gap");
+  expect(page).toContain("A partly built rule also has a kept break or a test.");
   expect(page).toContain("are definitions without separate tests");
 });
 
