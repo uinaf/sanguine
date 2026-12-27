@@ -6,9 +6,9 @@ import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { openOn } from "../../client/src/inside.ts";
-import { newDevice, newWires } from "../../client/test/harness.ts";
+import { newDevice, newWires, welcome } from "../../client/test/harness.ts";
 import type { Opened } from "../src/hooks.ts";
-import { LiveCanvas } from "../src/react.ts";
+import { LiveCanvas, useYou } from "../src/react.ts";
 
 vi.mock("@sanguine.build/client/browser", { spy: true });
 
@@ -22,11 +22,19 @@ const Plan = defineCanvas("plan", { nodes: [Task] });
 const views = { task: () => null };
 const ann = async () => "ann";
 const bob = async () => "bob";
+const Live = () => `Live ${useYou()?.id ?? "?"}`;
+
+const links = new Map<
+  string,
+  { readonly wires: ReturnType<typeof newWires>; readonly canvas: Opened }
+>();
 
 const opened = async (place: string): Promise<Opened> => {
-  const canvas = await openOn(Plan, "plan", newWires(newDevice()).tab);
+  const wires = newWires(newDevice());
+  const canvas = await openOn(Plan, "plan", wires.tab);
   const dispose = canvas[Symbol.asyncDispose].bind(canvas);
 
+  links.set(place, { wires, canvas });
   Object.defineProperty(canvas, Symbol.asyncDispose, {
     value: async () => {
       events.push(`closed ${place}`);
@@ -36,6 +44,17 @@ const opened = async (place: string): Promise<Opened> => {
 
   return canvas;
 };
+
+async function goLive(place: string, person: string) {
+  const { wires, canvas } = links.get(place) ?? expect.fail(`no canvas for ${place}`);
+  const line = await wires.line(0);
+
+  await act(async () => {
+    line.tell(welcome(0, "A", "history", person));
+    await canvas.loaded;
+    await Promise.resolve();
+  });
+}
 
 let events: Array<string> = [];
 
@@ -66,9 +85,10 @@ const render = (root: ReturnType<typeof createRoot>, element: ReactNode) =>
 
 const passed: Array<CanvasOptions["getPass"]> = [];
 
-function useOpen(open: (options?: CanvasOptions) => Promise<Opened>) {
+function useOpen(open: (options: CanvasOptions | undefined, at: number) => Promise<Opened>) {
   passed.length = 0;
   events = [];
+  links.clear();
 
   let made = 0;
 
@@ -79,7 +99,7 @@ function useOpen(open: (options?: CanvasOptions) => Promise<Opened>) {
     passed.push(options?.getPass);
     events.push(`open ${at}`);
 
-    return open(options);
+    return open(options, at);
   });
 }
 
@@ -88,11 +108,13 @@ const canvas = (
   getPass?: CanvasOptions["getPass"],
   key?: string,
   report: (problem: Error) => void = () => {},
+  children?: ReactNode,
 ) =>
   createElement(LiveCanvas<typeof Plan>, {
     ...{ canvas: Plan, views, id: name, url: `/${name}`, report },
     ...(getPass === undefined ? null : { getPass }),
     ...(key === undefined ? null : { key }),
+    ...(children === undefined ? null : { children }),
   });
 
 test("shared views report a failed join, and a later view opens again", async () => {
@@ -173,7 +195,7 @@ test("a view that leaves before its shared open settles closes it before the nex
 test("an account change reopens one shared canvas for all views", async () => {
   const { root } = newDocument();
 
-  useOpen(() => opened(`open ${events.length - 1}`));
+  useOpen((_, at) => opened(`open ${at}`));
 
   await render(root, [canvas("account", ann, "one"), canvas("account", ann, "two")]);
   await vi.waitFor(() => {
@@ -188,44 +210,71 @@ test("an account change reopens one shared canvas for all views", async () => {
   expect(passed).toEqual([ann, bob]);
 });
 
-test("a staggered account change recovers every view without sharing across accounts", async () => {
+test("a staggered account change becomes live and recovers after the promoted view leaves last", async () => {
   const { place, root } = newDocument();
   const problems: Array<string> = [];
+  const live = createElement(Live);
 
   const report = ({ message }: Error) => {
     problems.push(message);
   };
 
-  useOpen(() => opened(`open ${events.length - 1}`));
+  useOpen((_, at) => opened(`open ${at}`));
 
   await render(root, [
-    canvas("staggered", ann, "one", report),
-    canvas("staggered", ann, "two", report),
+    canvas("staggered", ann, "one", report, live),
+    canvas("staggered", ann, "two", report, live),
   ]);
   await vi.waitFor(() => {
     expect(events).toEqual(["open 0"]);
   });
+  await goLive("open 0", "ann");
+  await vi.waitFor(() => {
+    expect(place.textContent).toBe("Live annLive ann");
+  });
   expect(passed).toEqual([ann]);
 
   await render(root, [
-    canvas("staggered", bob, "one", report),
-    canvas("staggered", ann, "two", report),
+    canvas("staggered", bob, "one", report, live),
+    canvas("staggered", ann, "two", report, live),
   ]);
-  await act(async () => {
-    await Promise.resolve();
+  await vi.waitFor(() => {
+    expect(place.textContent).toBe("Opening the canvasLive ann");
   });
   expect(events).toEqual(["open 0"]);
   expect(passed).toEqual([ann]);
   expect(problems).toEqual([]);
 
   await render(root, [
-    canvas("staggered", bob, "one", report),
-    canvas("staggered", bob, "two", report),
+    canvas("staggered", bob, "one", report, live),
+    canvas("staggered", bob, "two", report, live),
   ]);
   await vi.waitFor(() => {
     expect(events).toEqual(["open 0", "closed open 0", "open 1"]);
   });
+  await goLive("open 1", "bob");
+  await vi.waitFor(() => {
+    expect(place.textContent).toBe("Live bobLive bob");
+  });
   expect(passed).toEqual([ann, bob]);
   expect(problems).toEqual([]);
-  expect(place.textContent).toBe("Opening the canvasOpening the canvas");
+
+  await render(root, [canvas("staggered", bob, "one", report, live)]);
+  expect(events).toEqual(["open 0", "closed open 0", "open 1"]);
+  expect(place.textContent).toBe("Live bob");
+  await render(root, []);
+  await vi.waitFor(() => {
+    expect(events).toEqual(["open 0", "closed open 0", "open 1", "closed open 1"]);
+  });
+
+  await render(root, [canvas("staggered", ann, "one", report, live)]);
+  await vi.waitFor(() => {
+    expect(events).toEqual(["open 0", "closed open 0", "open 1", "closed open 1", "open 2"]);
+  });
+  await goLive("open 2", "ann");
+  await vi.waitFor(() => {
+    expect(place.textContent).toBe("Live ann");
+  });
+  expect(passed).toEqual([ann, bob, ann]);
+  expect(problems).toEqual([]);
 });
