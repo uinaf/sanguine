@@ -29,7 +29,7 @@ const links = new Map<
   { readonly wires: ReturnType<typeof newWires>; readonly canvas: Opened }
 >();
 
-const opened = async (place: string): Promise<Opened> => {
+const opened = async (place: string, barrier?: Promise<void>): Promise<Opened> => {
   const wires = newWires(newDevice());
   const canvas = await openOn(Plan, "plan", wires.tab);
   const dispose = canvas[Symbol.asyncDispose].bind(canvas);
@@ -37,8 +37,13 @@ const opened = async (place: string): Promise<Opened> => {
   links.set(place, { wires, canvas });
   Object.defineProperty(canvas, Symbol.asyncDispose, {
     value: async () => {
-      events.push(`closed ${place}`);
+      if (barrier !== undefined) {
+        events.push(`closing ${place}`);
+        await barrier;
+      }
+
       await dispose();
+      events.push(`closed ${place}`);
     },
   });
 
@@ -191,6 +196,42 @@ test("a view that leaves before its shared open settles closes it before the nex
     expect(events).toEqual(["open 0", "closed first", "open 1"]);
   });
 });
+
+test.each(["promoted", "initial"])(
+  "%s views that leave during disposal never sign in or block the next view",
+  async (kind) => {
+    const { root, place } = newDocument();
+    const disposal = Promise.withResolvers<void>();
+    const abandoned = vi.fn(() => Promise.withResolvers<string>().promise);
+    const report = vi.fn();
+    const waiting = canvas(kind, abandoned, "waiting", report);
+
+    useOpen(async (options, at) => {
+      await options?.getPass?.();
+
+      return opened(`open ${at}`, at === 0 ? disposal.promise : undefined);
+    });
+
+    const first = canvas(kind, ann, "first", report);
+
+    await render(root, kind === "promoted" ? [first, waiting] : first);
+    await render(root, kind === "promoted" ? [] : waiting);
+    await render(root, []);
+    await render(root, canvas(kind, bob, "next", report, createElement(Live)));
+    expect(events).toEqual(["open 0", "closing open 0"]);
+
+    await act(async () => {
+      disposal.resolve();
+      await disposal.promise;
+    });
+    expect(abandoned).not.toHaveBeenCalled();
+    expect(passed).toEqual([ann, bob]);
+    expect(events).toEqual(["open 0", "closing open 0", "closed open 0", "open 1"]);
+    await goLive("open 1", "bob");
+    expect(place.textContent).toBe("Live bob");
+    expect(report).not.toHaveBeenCalled();
+  },
+);
 
 test("an account change reopens one shared canvas for all views", async () => {
   const { root } = newDocument();

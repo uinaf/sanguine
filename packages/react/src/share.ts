@@ -40,10 +40,16 @@ export function newShare<T extends AsyncDisposable>(): Share<T> {
   const slots = new Map<string, Array<Shared<T>>>();
   const closing = new Map<string, Promise<void>>();
 
-  async function openAfter(before: Promise<void> | undefined, begin: () => Promise<T>): Promise<T> {
-    await Promise.allSettled([before]);
+  async function openAfter(before: Promise<void> | undefined, shared: Shared<T>): Promise<T> {
+    if (before !== undefined) {
+      await Promise.allSettled([before]);
 
-    return begin();
+      if (shared.users === 0) {
+        throw new Error("nobody waits for this canvas any more");
+      }
+    }
+
+    return shared.begin();
   }
 
   async function close({ opened }: Shared<T>): Promise<void> {
@@ -66,7 +72,7 @@ export function newShare<T extends AsyncDisposable>(): Share<T> {
   }
 
   function start(id: string, shared: Shared<T>): void {
-    shared.resolve(openAfter(closing.get(id), shared.begin));
+    shared.resolve(openAfter(closing.get(id), shared));
   }
 
   function use(id: string, shared: Shared<T>): Use<T> {
