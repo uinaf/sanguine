@@ -301,8 +301,11 @@
     "openSpace": "value"
   },
   "@sanguine.build/journal/inside": {
+    "Database": "type",
     "fileSpace": "value",
-    "objectSpace": "value"
+    "objectSpace": "value",
+    "openClients": "value",
+    "openJournal": "value"
   },
   "@sanguine.build/journal/names": {
     "checkNames": "value",

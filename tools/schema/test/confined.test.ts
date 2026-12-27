@@ -81,6 +81,23 @@ test("a workspace that uses the reader only in tests is fine", async () => {
   ]);
 });
 
+test("the website is private and a shipped entry cannot import it", async () => {
+  const site = {
+    ...workspace,
+    "apps/www/package.json": JSON.stringify({ name: "website", private: true }),
+    "apps/www/src/art.ts": "export const heart = [];",
+  };
+
+  assert.deepEqual((await follow(site)).problems, []);
+
+  const { problems } = await follow({
+    ...site,
+    [INDEX]: 'export * from "../../../apps/www/src/art.ts";',
+  });
+
+  assert.deepEqual(problems, [`${A} > ${INDEX} > apps/www/src/art.ts: never ships`]);
+});
+
 const NEVER = `${A} > ${INDEX} > ${READER}: never ships`;
 const HIDDEN = `${A} > ${INDEX}: cannot be followed,`;
 

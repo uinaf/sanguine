@@ -1,0 +1,139 @@
+---
+import Layout from "../Layout.astro";
+import { heart, wings } from "../art.ts";
+
+const tools = [
+  ["select", "Select", "M5 3l15 10-7 1-4 7z"],
+  ["pen", "Pen", "M4 20l1-5L17 3l4 4L9 19z M14 6l4 4"],
+  ["arrow", "Arrow", "M4 20L20 4M9 4h11v11"],
+  ["box", "Rectangle", "M4 5h16v14H4z"],
+  ["ellipse", "Ellipse", "M3 12a9 8 0 1 0 18 0a9 8 0 1 0-18 0"],
+  ["eraser", "Eraser", "M10 20H7l-5-5L14 3l7 7-11 10h11M7 10l7 6"],
+  [
+    "hand",
+    "Hand",
+    "M6 13V6a1.5 1.5 0 0 1 3 0v5V4a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v8q0 6-6 6h-1q-3 0-5-3l-4-5q0-3 4 0z",
+  ],
+];
+---
+
+<Layout>
+  <Fragment slot="title">Sanguine · Draw with an agent</Fragment>
+  <article id="fallback">
+    <h1>Draw with an agent.</h1>
+    <p>Sanguine is an open-source library for canvases that people and agents edit together.</p>
+    <svg
+      viewBox="-420 -185 840 340"
+      role="img"
+      aria-label="A red heart with forty white wing strokes"
+      fill="none"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      {[...wings, ...heart].map(({ d, color, width }) => (
+        <path d={d} stroke={color === "red" ? "#dc1f3a" : "#f8f8f8"} stroke-width={width} />
+      ))}
+    </svg>
+    <p>
+      The scripted agent draws the wings in 40 strokes. Move a feather and undo the agent. The
+      feather you moved stays.
+    </p>
+    <p>
+      In the interactive demo, restarting the room reopens the drawing saved in this tab. Reloading
+      the page clears it. <a href="/docs/limits/">See what survives a restart</a>.
+    </p>
+    <noscript>Enable JavaScript to draw. The picture above shows the finished wings.</noscript>
+    <p id="loading" role="status" hidden>
+      Opening a private canvas…
+    </p>
+    <button id="retry" hidden>
+      Try again
+    </button>
+  </article>
+  <section id="studio" aria-label="Drawing room" hidden>
+    <svg id="paper" tabindex="0" aria-label="Canvas" aria-describedby="keys"></svg>
+    <span id="cursor" hidden aria-hidden="true">
+      agent
+    </span>
+    <div id="tools" role="group" aria-label="Drawing tools">
+      {tools.map(([tool, name, d]) => (
+        <button
+          data-tool={tool}
+          aria-label={name}
+          title={name}
+          aria-pressed={String(tool === "select")}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d={d} />
+          </svg>
+        </button>
+      ))}
+    </div>
+    <div id="colors" role="group" aria-label="Ink">
+      <button id="white" title="White ink" aria-label="White ink" aria-pressed="true"></button>
+      <button id="red" title="Red ink" aria-label="Red ink" aria-pressed="false"></button>
+    </div>
+    <div id="zoom">
+      <button id="out" aria-label="Zoom out">
+        −
+      </button>
+      <button id="fit" aria-label="Fit drawing" title="Fit drawing">
+        100%
+      </button>
+      <button id="in" aria-label="Zoom in">
+        +
+      </button>
+    </div>
+    <div id="next">
+      <span id="problem" role="alert" hidden></span>
+      <span id="author"></span>
+      <span id="hint" role="status">
+        Pick the pen or let the agent add wings.
+      </span>
+      <button id="action">Draw with agent</button>
+    </div>
+    <button id="about" aria-haspopup="dialog">
+      How it works
+    </button>
+    <span id="save" role="status"></span>
+    <dialog aria-labelledby="title">
+      <form method="dialog">
+        <button aria-label="Close">×</button>
+      </form>
+      <h2 id="title">One canvas, two authors</h2>
+      <p>Sanguine is an open-source library for canvases that people and agents edit together.</p>
+      <p>
+        The scripted agent draws 40 strokes. Drag one to make it yours. Restart the room to reopen
+        the saved drawing. Undo the agent to keep only the heart and your edits.
+      </p>
+      <p id="keys">
+        Choose Pen and use the arrows to position the crosshair. Press Enter to start, arrows to
+        draw and Enter to finish. Hold Shift for larger steps. Escape cancels the stroke.
+      </p>
+      <p>
+        Choose Select, then Tab to a stroke. Press Enter to select it, arrows to move it or Delete
+        to erase it. Press Escape then Tab to leave the drawing.
+      </p>
+      <p>This drawing lives in this tab. Reloading clears it.</p>
+      <p>Pause the connection to queue edits in this tab. Reconnect to save them in the room.</p>
+      <button id="pause">Pause connection</button>
+      <button id="download">Download saved drawing</button>
+      <a href="/docs/limits/">Recovery limits</a>
+    </dialog>
+  </section>
+</Layout>
+<script>
+  import { start } from "../studio.ts";
+
+  start();
+</script>
