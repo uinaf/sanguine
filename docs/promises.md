@@ -10,7 +10,7 @@ A machine does this again with every mistake on this page when our code changes.
 
 Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.
 
-[CI](../.github/workflows/ci.yml) runs `pnpm verify` on each change: the tests, browser checks, model checks and tools, except the deliberate breaks and the longest random runs. [The after-merge workflow](../.github/workflows/after-merge.yml) runs `pnpm guard`. [The daily workflow](../.github/workflows/daily.yml) runs the longer random stories and browser runs. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
+[CI](../.github/workflows/ci.yml) runs `verify:tests`, `verify:browser`, `verify:model` and `verify:programs` on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs `verify:tools` and `pnpm guard`. [The daily workflow](../.github/workflows/daily.yml) runs `verify:tools`, the longer random stories and browser runs. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
 Of the 108 rules, 49 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 13 are partly built, 24 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
@@ -524,7 +524,7 @@ What an app can expect of our packages, and what an operator can.
 | E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E7 | [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
 | E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |
-| E9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept)<br>[two tabs of the copied starter see a week change, the planner and undo](../tools/pack/test/starter.test.ts) (kept) |
+| E9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E10 | Not built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E11 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>[after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts) (kept) |
 | E12 | [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
