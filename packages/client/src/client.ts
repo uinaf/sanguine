@@ -23,6 +23,7 @@ import { patience, places } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy, newReader } from "./copy.ts";
 import { type Hold, newHolds } from "./holds.ts";
+import { isInitial } from "./initial.ts";
 import { type Difference, isSame } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
 import { nextToSend } from "./places.ts";
@@ -363,20 +364,6 @@ export const runIn = (work: Work): number | undefined =>
 type Content = Pick<Edit, "changes" | "run" | "request" | "countsIn">;
 
 type EditName = Pick<Edit, "madeIn" | "madeAt" | "random">;
-
-export const initialId = (index: number) => `initial-${index}`;
-
-/** The device stores the changes themselves, including these reserved ids (E2). */
-export function isInitial(work: Work): boolean {
-  return (
-    work.kind === "changes" &&
-    work.run === undefined &&
-    work.changes.length > 0 &&
-    work.changes.every(
-      ({ kind }, index) => kind.case === "create" && kind.value.objectId === initialId(index),
-    )
-  );
-}
 
 function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
   switch (work.kind) {

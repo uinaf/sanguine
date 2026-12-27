@@ -11,16 +11,7 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import {
-  type Client,
-  initialId,
-  isInitial,
-  type Item,
-  personOf,
-  type Picture,
-  runIn,
-  type Work,
-} from "./client.ts";
+import { type Client, type Item, personOf, type Picture, runIn, type Work } from "./client.ts";
 import {
   type End,
   invalid,
@@ -36,6 +27,7 @@ import {
   tooEarly,
   tooMany,
 } from "./ends.ts";
+import { initialId, isInitial } from "./initial.ts";
 import type { PagePicture } from "./page.ts";
 import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
