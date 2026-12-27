@@ -54,6 +54,7 @@ test("draw, select and edit the same stroke across renders and viewport changes"
       if (!svg) {
         throw new Error("Missing drawing");
       }
+
       window.edits = [];
       window.marks = [];
       window.drawing = window.surface(svg, {
@@ -66,6 +67,7 @@ test("draw, select and edit the same stroke across renders and viewport changes"
           } else {
             window.marks.push({ id: String(window.marks.length), writer: "You", ink });
           }
+
           window.drawing.render(window.marks);
         },
         select(id) {

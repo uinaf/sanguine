@@ -43,6 +43,9 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   let selected: string | null = null;
   let progress = 0;
   let pending = 0;
+  let connection: "live" | "paused" | "resuming" = "live";
+  const pause = button("pause");
+  const save = label("save");
   const seen = new Set<string>();
   const dialog = element<HTMLDialogElement>("dialog");
 
@@ -55,9 +58,23 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   }
 
   function buttons() {
-    action.disabled =
-      pending > 0 || phase === "drawing" || phase === "restarting" || phase === "undoing";
+    const busy = phase === "drawing" || phase === "restarting" || phase === "undoing";
+    action.disabled = pending > 0 || connection !== "live" || busy;
+    pause.disabled = busy || connection === "resuming";
     button("download").disabled = action.disabled;
+    const state = room.saveState();
+
+    if (connection === "paused") {
+      save.textContent = `Paused · ${state.waiting} waiting`;
+    } else if (connection === "resuming") {
+      save.textContent = "Reconnecting…";
+    } else if (state.state === "on_this_device") {
+      save.textContent = "Waiting in this tab";
+    } else if (pending || state.state === "saving") {
+      save.textContent = "Saving…";
+    } else {
+      save.textContent = "Saved in this tab";
+    }
   }
 
   const view = surface(paper, {
@@ -82,6 +99,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   });
 
   function render() {
+    buttons();
     const marks = room.marks();
     view.render(marks);
     selection(selected);
@@ -131,6 +149,31 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   button("out").onclick = () => view.zoom(1 / 1.2);
   button("fit").onclick = () => view.fit();
   button("about").onclick = () => dialog.showModal();
+  pause.onclick = async () => {
+    dialog.close();
+
+    if (connection === "live") {
+      connection = "paused";
+      pause.textContent = "Resume connection";
+      room.pause();
+    } else {
+      connection = "resuming";
+      buttons();
+
+      try {
+        await room.resume();
+        connection = "live";
+        pause.textContent = "Pause connection";
+      } catch {
+        room.pause();
+        connection = "paused";
+        hint.textContent = "Couldn’t reconnect. Retry from How it works.";
+      }
+    }
+
+    buttons();
+  };
+
   button("download").onclick = async () => {
     try {
       const data = JSON.stringify(await room.receipt());

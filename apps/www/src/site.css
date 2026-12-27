@@ -310,3 +310,24 @@ dialog a {
     font-size: 12px;
   }
 }
+#save {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  font: 13px var(--mono);
+  color: #ccc;
+  background: #080808;
+  pointer-events: none;
+}
+#pause {
+  margin: 0 auto 8px;
+}
+@media (max-width: 820px) {
+  #save {
+    top: 132px;
+    right: 14px;
+    left: auto;
+    transform: none;
+  }
+}

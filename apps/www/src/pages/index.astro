@@ -51,6 +51,7 @@ const tools = [
       <button id="action">Draw with agent</button>
     </div>
     <button id="about" aria-haspopup="dialog">How it works</button>
+    <span id="save" role="status"></span>
     <dialog aria-labelledby="title">
       <form method="dialog"><button aria-label="Close">×</button></form>
       <h2 id="title">One canvas, two authors</h2>
@@ -58,6 +59,8 @@ const tools = [
       <p>The scripted agent draws 40 strokes. Drag one to make it yours. Restart the room to reopen the saved drawing. Undo the agent to keep only the heart and your edits.</p>
       <p id="keys">Choose Select, then Tab to a stroke. Press Enter to select it, arrows to move it, Delete to erase or Escape to deselect.</p>
       <p>This drawing lives in this tab. Reloading clears it.</p>
+      <p>Pause the connection to queue edits in this tab. They appear on the canvas when you reconnect.</p>
+      <button id="pause">Pause connection</button>
       <button id="download">Download saved drawing</button>
       <a href="/docs/limits/">Recovery limits</a>
     </dialog>
