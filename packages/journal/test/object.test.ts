@@ -3,7 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { instance, nullable, number, parse, pipe, record, string, transform, union } from "valibot";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
-import { bytes, claimed, isTaken, testJournal } from "../../testing/src/suite.ts";
+import { bytes, claimed, isTaken, testJournal, testJournalPages } from "../../testing/src/suite.ts";
+import { eachEntryBytes, objectPartBytes } from "../src/budget.ts";
 import { type ObjectStorage, openObjectClients, openObjectJournal } from "../src/object.ts";
 import { objectStores } from "./object/store.ts";
 import { type Objects, startObjects } from "./object/workerd.ts";
@@ -20,6 +21,8 @@ afterAll(() => objects.stop());
 const stores = objectStores(() => objects);
 
 testJournal(stores);
+
+testJournalPages(stores, objectPartBytes);
 
 testSnapshots(stores);
 
@@ -303,6 +306,45 @@ test.each([0, reserve, Number.NaN, Number.POSITIVE_INFINITY, limit + 0.5])(
     );
   },
 );
+
+test("a page of 10,000 entries of one length stops before it holds them all", async () => {
+  for (const length of [0, 1]) {
+    const { storage } = newStorage();
+    const journal = openObjectJournal(storage, () => "history");
+    const { batch } = await claimed(journal);
+    const count = 10_000;
+    const entry = new Uint8Array(length);
+
+    expect(
+      await journal.commit({ ...batch, entries: Array.from({ length: count }, () => entry) }),
+      `entries of ${length} bytes`,
+    ).toEqual({ tag: "stored", head: count });
+
+    const reading = await journal.read(batch, 0);
+
+    if (reading.tag !== "entries") {
+      throw new Error(`the read gave ${reading.tag}`);
+    }
+
+    const charge = reading.entries.reduce(
+      (sum, { entry }) => sum + entry.length + eachEntryBytes,
+      0,
+    );
+
+    expect(reading.entries.length, `entries of ${length} bytes`).toBe(
+      Math.ceil(objectPartBytes / (length + eachEntryBytes)),
+    );
+    expect(
+      reading.entries
+        .slice(0, -1)
+        .reduce((sum, { entry }) => sum + entry.length + eachEntryBytes, 0),
+      `the rows before the crossing row of ${length}-byte entries`,
+    ).toBeLessThan(objectPartBytes);
+    expect(charge, `the crossing row of ${length}-byte entries`).toBeGreaterThanOrEqual(
+      objectPartBytes,
+    );
+  }
+});
 
 test("a part of a log in an object ends at 64 KiB", async () => {
   const { storage } = newStorage();

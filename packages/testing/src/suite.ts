@@ -16,6 +16,7 @@ import type {
   Place,
   Why,
 } from "@sanguine.build/journal";
+import { eachEntryBytes, partBytes } from "@sanguine.build/journal/inside";
 import { takes } from "./takes.ts";
 import { type Step, steps } from "./steps.ts";
 
@@ -248,6 +249,9 @@ const firstBatch = (owner: Owner): Batch => ({
 
 const inOneLine = (start: number, entries: ReadonlyArray<Uint8Array>): string =>
   entries.map((entry, index) => `${start + index}: ${entry.join()}`).join("; ");
+
+const pageCharge = (entries: ReadonlyArray<{ entry: Uint8Array }>): number =>
+  entries.reduce((sum, { entry }) => sum + entry.length + eachEntryBytes, 0);
 
 function testWith<Ability extends object>(
   name: string,
@@ -1735,5 +1739,117 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(sayAsked(next, owner.fence)).toBe("claimed, a higher fence");
     expect(next, "its last owner did not give it back").toMatchObject({ wasFree: false });
     expect(await ask("b", "b 1")).toBe("held by a with a 2");
+  });
+}
+
+/** The page checks of a first-party adapter, which knows the budget of one page. */
+export function testJournalPages<Given extends Store>(
+  adapter: Adapter<Given>,
+  pageBytes = partBytes,
+): void {
+  const opened = async (): Promise<Claimed> => {
+    const store = await adapter.newStore();
+
+    onTestFinished(() => store.close());
+
+    return claimed(await store.open("canvas"));
+  };
+
+  test("a page of the log is bounded by its rows as well as their bytes", async () => {
+    const { journal, batch } = await opened();
+    const count = 10_000;
+    const entry = new Uint8Array();
+
+    for (let head = 0; head < count; head += 1000) {
+      const entries = Array.from({ length: Math.min(1000, count - head) }, () => entry);
+
+      expect(
+        await journal.commit({ ...batch, batchId: newDecision(), expectedHead: head, entries }),
+        `the batch after ${head}`,
+      ).toEqual({ tag: "stored", head: head + entries.length });
+    }
+
+    const first = await journal.read(batch, 0);
+
+    if (first.tag !== "entries") {
+      throw new Error(`the first read gave ${first.tag}`);
+    }
+
+    expect(first.head).toBe(count);
+    expect(first.entries.length).toBeLessThan(count);
+    expect(first.entries.length, "the page holds the crossing row").toBe(
+      Math.ceil(pageBytes / eachEntryBytes),
+    );
+    expect(pageCharge(first.entries.slice(0, -1)), "the rows before the crossing row").toBeLessThan(
+      pageBytes,
+    );
+    expect(pageCharge(first.entries), "the crossing row").toBeGreaterThanOrEqual(pageBytes);
+
+    const second = await journal.read(batch, first.entries.length);
+
+    if (second.tag !== "entries") {
+      throw new Error(`the second read gave ${second.tag}`);
+    }
+
+    expect(
+      pageCharge(second.entries.slice(0, -1)),
+      "the next rows before its crossing row",
+    ).toBeLessThan(pageBytes);
+    expect(pageCharge(second.entries), "the next crossing row").toBeGreaterThanOrEqual(pageBytes);
+    expect(
+      pageCharge([...first.entries, ...second.entries]),
+      "a new page beside the one before it",
+    ).toBeLessThanOrEqual(2 * pageBytes + 2 * eachEntryBytes);
+  });
+
+  test("a page ends with an entry that reaches its limit exactly", async () => {
+    const { journal, batch } = await opened();
+    const entry = new Uint8Array(pageBytes - eachEntryBytes);
+    const next = bytes(1);
+
+    expect(await journal.commit({ ...batch, entries: [entry, next] })).toEqual({
+      tag: "stored",
+      head: 2,
+    });
+
+    const reading = await journal.read(batch, 0);
+
+    if (reading.tag !== "entries") {
+      throw new Error(`the read gave ${reading.tag}`);
+    }
+
+    expect(reading.entries).toHaveLength(1);
+    expect(reading.entries[0]?.entry.length).toBe(entry.length);
+    expect(pageCharge(reading.entries)).toBe(pageBytes);
+
+    const rest = await journal.read(batch, 1);
+
+    if (rest.tag !== "entries") {
+      throw new Error(`the read after the limit gave ${rest.tag}`);
+    }
+
+    expect(rest.entries).toHaveLength(1);
+    expect(Array.from(rest.entries[0]?.entry ?? [])).toEqual([1]);
+  });
+
+  test("a page keeps one entry above its limit whole", async () => {
+    const { journal, batch } = await opened();
+    const entry = Uint8Array.from({ length: pageBytes * 2 }, (_, index) => index % 251);
+
+    expect(await journal.commit({ ...batch, entries: [entry] })).toEqual({
+      tag: "stored",
+      head: 1,
+    });
+
+    const reading = await journal.read(batch, 0);
+
+    if (reading.tag !== "entries") {
+      throw new Error(`the read gave ${reading.tag}`);
+    }
+
+    expect(reading.entries).toHaveLength(1);
+    expect(reading.entries[0]?.entry.length).toBe(entry.length);
+    expect(reading.entries[0]?.entry.every((byte, index) => byte === entry[index])).toBe(true);
+    expect(pageCharge(reading.entries)).toBeGreaterThan(pageBytes);
   });
 }

@@ -27,6 +27,7 @@ import {
   claimed,
   isTaken,
   testJournal,
+  testJournalPages,
   whatItReads,
   whatTheOwnerReads,
 } from "../../testing/src/suite.ts";
@@ -43,6 +44,8 @@ afterAll(() => cluster.stop());
 const adapter = postgresIn(() => cluster);
 
 testJournal(adapter);
+
+testJournalPages(adapter);
 
 testSnapshots(adapter);
 

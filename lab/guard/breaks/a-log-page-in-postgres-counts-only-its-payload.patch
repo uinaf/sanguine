@@ -1,0 +1,17 @@
+Break: A page of the log in Postgres counts only the bytes of its entries
+Promise: loading-leaves-little
+Rule: #618
+Test: packages/journal/test/postgres.test.ts > a page of the log is bounded by its rows as well as their bytes
+
+--- a/packages/journal/src/postgres-page.ts
++++ b/packages/journal/src/postgres-page.ts
+@@ -15,3 +15,3 @@
+   (
+-    SELECT e.position, e.entry, octet_length(e.entry) + ${eachEntryBytes}::bigint
++    SELECT e.position, e.entry, octet_length(e.entry)::bigint
+     FROM sanguine.entry e, meta
+@@ -25,3 +25,3 @@
+     SELECT next.position, next.entry,
+-      page.size + octet_length(next.entry) + ${eachEntryBytes}::bigint
++      page.size + octet_length(next.entry)::bigint
+     FROM page
