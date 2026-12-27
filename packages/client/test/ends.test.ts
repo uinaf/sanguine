@@ -4,7 +4,7 @@ import { expect, test } from "vite-plus/test";
 import { settle } from "../../room/test/harness.ts";
 import type { Item } from "../src/client.ts";
 import { readEnd } from "../src/ends.ts";
-import { answer, keyFor, sees, type Line } from "./harness.ts";
+import { answer, clientOn, keyFor, sees, type Line, welcome } from "./harness.ts";
 import { livePlan, Task, task } from "./plan.ts";
 
 const item = (reason: number): Item => ({
@@ -59,7 +59,6 @@ test.each(permanent)(
 );
 
 const retry: ReadonlyArray<readonly [string, number, string]> = [
-  ["numberReused", RefusalReason.numberReused, "other"],
   ["canvasFull", RefusalReason.canvasFull, "canvas_full"],
   ["notAllowed", RefusalReason.notAllowed, "not_allowed"],
   ["unavailable", RefusalReason.unavailable, "unavailable"],
@@ -75,6 +74,34 @@ test.each(retry)(
     });
   },
 );
+
+test("a reused number goes out again under a new client id, without reaching the retry list", async () => {
+  const plan = await livePlan(task("one"));
+
+  const answered = plan.canvas.edit(
+    Task.update(plan.canvas.list(Task)[0] ?? expect.fail(), { week: 4 }),
+  );
+
+  await sees(() => sentTo(plan.server).length, 1);
+  plan.server.tell(answer(1, { case: "refused", value: { reason: RefusalReason.numberReused } }));
+
+  const next = await plan.line(1);
+
+  expect(clientOn(next)).toBe("");
+  next.tell(welcome(1, "Z"));
+  await sees(() => sentTo(next).length, 1);
+  expect(sentTo(next)).toMatchObject([{ clientId: "Z", number: 1 }]);
+  expect(plan.canvas.unsaved()).toEqual([]);
+  next.tell({
+    case: "answer",
+    value: {
+      clientId: "Z",
+      editNumber: 1,
+      outcome: { case: "saved", value: { position: 2 } },
+    },
+  });
+  expect(await answered).toMatchObject({ status: "saved" });
+});
 
 test("a permanent refusal on the list is refused again and sends nothing", async () => {
   const plan = await livePlan(task("one"));

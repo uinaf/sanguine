@@ -10,7 +10,7 @@ import {
   protocol,
   stopPlaces,
 } from "@sanguine.build/proto/protocol";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { eventually, openWorld } from "../../room/test/harness.ts";
 import {
@@ -18,10 +18,18 @@ import {
   openEdits as roomOpenEdits,
   stopPlaces as roomStopPlaces,
 } from "../../room/src/budget.ts";
+import { openTab } from "../src/browser/browser.ts";
 import { holdObjects as clientHoldObjects, places } from "../src/budget.ts";
 import { openOn } from "../src/inside.ts";
 import { newDevice, newWires } from "./harness.ts";
 import { Plan } from "./plan.ts";
+
+vi.mock("../src/browser/device.ts", () => ({
+  newOpener: () => async () => ({
+    device: {},
+    closedTabs: { free: async () => {} },
+  }),
+}));
 
 test("the client and room share the protocol and its limits", async () => {
   expect({ protocol, pageBytes, openEdits, stopPlaces, holdObjects }).toEqual({
@@ -43,9 +51,30 @@ test("the client and room share the protocol and its limits", async () => {
   const hello = (await wires.line(0)).said[0]?.kind;
 
   expect(hello?.case).toBe("hello");
-  expect(
-    hello?.case === "hello" ? [hello.value.protocol, hello.value.page.length] : undefined,
-  ).toEqual([protocol, pageBytes]);
+  expect(hello?.case === "hello" ? hello.value.protocol : undefined).toBe(protocol);
+});
+
+test("the browser makes page names of the shared size", async () => {
+  const module = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+  const compiling = vi.spyOn(WebAssembly, "compileStreaming").mockResolvedValue(module);
+
+  vi.stubGlobal("location", { href: "http://localhost/" });
+  vi.stubGlobal(
+    "fetch",
+    async () =>
+      new Response(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]), {
+        headers: { "content-type": "application/wasm" },
+      }),
+  );
+  onTestFinished(() => {
+    compiling.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  const tab = await openTab({ url: "/canvas", id: "protocol", report: () => {} });
+
+  onTestFinished(() => tab.close());
+  expect(tab.newName()).toHaveLength(pageBytes);
 });
 
 test("the room accepts the shared protocol and page size", async () => {

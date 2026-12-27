@@ -83,9 +83,14 @@ function useOpen(open: (options?: CanvasOptions) => Promise<Opened>) {
   });
 }
 
-const canvas = (name: string, getPass?: CanvasOptions["getPass"], key?: string) =>
+const canvas = (
+  name: string,
+  getPass?: CanvasOptions["getPass"],
+  key?: string,
+  report: (problem: Error) => void = () => {},
+) =>
   createElement(LiveCanvas<typeof Plan>, {
-    ...{ canvas: Plan, views, id: name, url: `/${name}`, report: () => {} },
+    ...{ canvas: Plan, views, id: name, url: `/${name}`, report },
     ...(getPass === undefined ? null : { getPass }),
     ...(key === undefined ? null : { key }),
   });
@@ -181,4 +186,46 @@ test("an account change reopens one shared canvas for all views", async () => {
     expect(events).toEqual(["open 0", "closed open 0", "open 1"]);
   });
   expect(passed).toEqual([ann, bob]);
+});
+
+test("a staggered account change recovers every view without sharing across accounts", async () => {
+  const { place, root } = newDocument();
+  const problems: Array<string> = [];
+
+  const report = ({ message }: Error) => {
+    problems.push(message);
+  };
+
+  useOpen(() => opened(`open ${events.length - 1}`));
+
+  await render(root, [
+    canvas("staggered", ann, "one", report),
+    canvas("staggered", ann, "two", report),
+  ]);
+  await vi.waitFor(() => {
+    expect(events).toEqual(["open 0"]);
+  });
+  expect(passed).toEqual([ann]);
+
+  await render(root, [
+    canvas("staggered", bob, "one", report),
+    canvas("staggered", ann, "two", report),
+  ]);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(events).toEqual(["open 0"]);
+  expect(passed).toEqual([ann]);
+  expect(problems).toEqual([]);
+
+  await render(root, [
+    canvas("staggered", bob, "one", report),
+    canvas("staggered", bob, "two", report),
+  ]);
+  await vi.waitFor(() => {
+    expect(events).toEqual(["open 0", "closed open 0", "open 1"]);
+  });
+  expect(passed).toEqual([ann, bob]);
+  expect(problems).toEqual([]);
+  expect(place.textContent).toBe("Opening the canvasOpening the canvas");
 });

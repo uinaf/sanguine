@@ -89,18 +89,13 @@ export function LiveCanvas<C extends AnyCanvas>(props: LiveCanvasProps<C>): Reac
       ...(getPass === undefined ? null : { getPass }),
     });
 
-  const key = JSON.stringify([
-    numberOf(canvas),
-    id,
-    url,
-    String(coreUrl ?? ""),
-    numberOfPass(getPass),
-  ]);
+  const group = JSON.stringify([numberOf(canvas), id, url, String(coreUrl ?? "")]);
+  const key = JSON.stringify([group, numberOfPass(getPass)]);
 
   return createElement(
     Shown,
     {
-      ...{ key, use: () => share({ id, key }, open), report },
+      ...{ key, use: () => share({ id, key, group }, open), report },
       views: new Map(Object.entries(views)),
     },
     children,
