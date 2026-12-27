@@ -127,6 +127,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts)
   - Caught this mistake: [A Durable Object does not store that a check began, so a checker that ends it does so again after each start](../lab/guard/breaks/a-checker-ends-the-canvas-again-and-again.patch)
+- Checked by: [a snapshot with another text is wrong](../packages/checker/test/check.test.ts)
+  - Caught this mistake: [A readable snapshot passes even if its text differs from the log](../lab/guard/breaks/a-checker-ignores-a-different-value.patch)
 - Checked by: [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [A part of a snapshot that the disk has damaged is read as good](../lab/guard/breaks/a-damaged-part-is-read-as-good.patch)
 - Checked by: [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts)
@@ -371,10 +373,12 @@ What one person sends, or does not receive, has a limit. So the others can go on
 - Checked by: [a core that loaded 10,000 objects and 10,000 entries stays in its budget](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A room loads its log in pieces of 4 MiB](../lab/guard/breaks/a-log-loads-in-large-pieces.patch)
 
-#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room. A device request that answered leaves no timer, and a run whose end waited for space leaves no listener on the server once its end is saved
+#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room. A device request that answered leaves no timer, and a run whose end waited for space leaves no listener on the server once its end is saved. A stopped checker sends no late reads to its thread
 
 - Checked by: [an open room keeps nothing of a page that was welcomed](../packages/room/test/memory.test.ts)
   - Caught this mistake: [The room keeps the connection of every page that left](../lab/guard/breaks/a-page-that-left-stays-in-memory.patch)
+- Checked by: [a late journal page never reaches a stopped thread](../packages/checker/test/check.test.ts)
+  - Caught this mistake: [A late read reaches a checker after its thread closed](../lab/guard/breaks/a-stopped-check-keeps-reading.patch)
 - Checked by: [once the end of a run is saved, the server keeps no listener for it](../packages/server/test/agents.test.ts)
   - Caught this mistake: [A run whose end waited for space keeps its listener on the server](../lab/guard/breaks/a-wait-that-ended-still-listens.patch)
 - Checked by: [a request that answers leaves no timer and no listener behind](../packages/client/test/device.test.ts)
@@ -568,7 +572,7 @@ What an app can expect of our packages, and what an operator can.
 | Rule | Its test |
 | --- | --- |
 | P1 | [the next snapshot waits until the log since the last one is as large as that one](../packages/room/test/snapshots.test.ts) |
-| P2 | [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts) (kept)<br>[a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept) |
+| P2 | [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts) (kept)<br>[a snapshot with another text is wrong](../packages/checker/test/check.test.ts) (kept)<br>[a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept)<br>[a late journal page never reaches a stopped thread](../packages/checker/test/check.test.ts) (kept) |
 | P3 | [a snapshot stays as it was at its first part, whatever is saved between two parts](../packages/core/test/snapshots.test.ts) |
 | P4 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | P5 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |

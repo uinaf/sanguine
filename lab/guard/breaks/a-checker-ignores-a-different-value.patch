@@ -1,0 +1,13 @@
+Break: A readable snapshot passes even if its text differs from the log
+Promise: a-snapshot-is-checked-first
+Rule: P2
+Test: packages/checker/test/check.test.ts > a snapshot with another text is wrong
+
+--- a/packages/checker/src/check.ts
++++ b/packages/checker/src/check.ts
+@@ -237,5 +237,1 @@
+-    if (!output.value.equal) {
+-      return wrong(`part ${number} is not what the log gives`);
+-    }
+-
+     if (output.value.more !== number + 1 < snapshot.parts) {
