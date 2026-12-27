@@ -88,7 +88,9 @@ async function answered<Said>({ stopped }: Check, ask: () => Promise<Said>): Pro
   }
 }
 
-async function tell(core: AwayCore, input: CoreInputKind): Promise<CoreOutputKind> {
+async function tell(check: Check, core: AwayCore, input: CoreInputKind): Promise<CoreOutputKind> {
+  check.stopped.throwIfAborted();
+
   try {
     return await askAway(core, input);
   } catch (error) {
@@ -147,7 +149,7 @@ async function opensFrom(check: Check, core: AwayCore, start: Snapshot): Promise
       return false;
     }
 
-    const output = await tell(core, { case: "loadPart", value: { part } });
+    const output = await tell(check, core, { case: "loadPart", value: { part } });
 
     if (output.case !== "done") {
       const what = `the core does not open from the checked snapshot "${start.name}"`;
@@ -184,7 +186,7 @@ async function replay(
       throw failed("entry", `the log ends at ${after}, before the snapshot at ${to}`);
     }
 
-    const output = await tell(core, { case: "load", value: { after, entries } });
+    const output = await tell(check, core, { case: "load", value: { after, entries } });
 
     if (output.case !== "done") {
       throw failed("entry", `the core does not take the log after ${after}: ${describe(output)}`);
@@ -212,7 +214,7 @@ async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promis
       return wrong(`part ${number} does not unpack, or has more than 256 KiB`);
     }
 
-    const output = await tell(core, { case: "comparePart", value: { part } });
+    const output = await tell(check, core, { case: "comparePart", value: { part } });
 
     if (output.case === "fault" && output.value === Fault.badPart) {
       return wrong(`the core cannot read part ${number}`);
@@ -311,6 +313,7 @@ async function attempt(check: Check, damaged: Set<string>): Promise<Outcome> {
       }
     }
 
+    check.stopped.throwIfAborted();
     await check.sleep(attempts.betweenMs, check.stopped);
   }
 }

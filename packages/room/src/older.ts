@@ -48,20 +48,25 @@ export function newOlder(
     isReading = true;
 
     for (const position of wanted) {
-      wanted.delete(position);
-
-      if (find(position) === undefined) {
-        const entries = await read(position - 1);
-
-        if (entries === undefined) {
-          return;
-        }
-
-        const bytes = entries.reduce((sum, { length }) => sum + length + eachEntryBytes, 0);
-
-        keep([{ after: position - 1, entries, bytes }, ...pages]);
-        arrived();
+      if (find(position) !== undefined) {
+        wanted.delete(position);
+        continue;
       }
+
+      const entries = await read(position - 1);
+
+      if (entries === undefined) {
+        return;
+      }
+
+      if (!wanted.delete(position)) {
+        continue;
+      }
+
+      const bytes = entries.reduce((sum, { length }) => sum + length + eachEntryBytes, 0);
+
+      keep([{ after: position - 1, entries, bytes }, ...pages]);
+      arrived();
     }
 
     isReading = false;

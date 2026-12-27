@@ -1,4 +1,4 @@
-import { once } from "node:events";
+import { getEventListeners, once } from "node:events";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -6,7 +6,7 @@ import { defineAgent } from "@sanguine.build/client/agent";
 import { openOn } from "@sanguine.build/client/inside";
 import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
 import type { Sender } from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { openRuns } from "../src/runs.ts";
@@ -599,7 +599,32 @@ test("an agent does not start on a canvas that can only be read", async () => {
   expect(notes[2]).toMatch(/^Maker could not work: .*Do not decide anything from it\.$/u);
 });
 
-async function openOnFullServer(noSpaceMs: number) {
+function atOpenRuns<T>(onStopped: (signal: AbortSignal) => void, open: () => T): T {
+  const RealAbortController = globalThis.AbortController;
+  let stopped: AbortController | undefined;
+
+  vi.stubGlobal(
+    "AbortController",
+    class extends RealAbortController {
+      constructor() {
+        super();
+        stopped ??= this;
+      }
+    },
+  );
+
+  try {
+    return open();
+  } finally {
+    vi.unstubAllGlobals();
+
+    if (stopped !== undefined) {
+      onStopped(stopped.signal);
+    }
+  }
+}
+
+async function openOnFullServer(noSpaceMs: number, onStopped?: (signal: AbortSignal) => void) {
   const { openTab: openAgentTab, fill, readLog: read, ...rest } = await newAgentTabs();
   const notes: Array<string> = [];
   const heard: Array<string> = [];
@@ -618,12 +643,15 @@ async function openOnFullServer(noSpaceMs: number) {
     },
   });
 
-  const runs = openRuns({
-    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs },
-    note: (line) => {
-      notes.push(line);
-    },
-  });
+  const open = () =>
+    openRuns({
+      ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs },
+      note: (line) => {
+        notes.push(line);
+      },
+    });
+
+  const runs = onStopped === undefined ? open() : atOpenRuns(onStopped, open);
 
   runs.start(agent, "you");
   await sees(() => notes.length, 1);
@@ -656,6 +684,32 @@ test("once there is space, the last edit of such a run is saved and then its end
   await sees(() => notes.length, 2);
   empty();
   await sleep(2000);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toEqual([
+    '1: Writer 1 for you starts "Write until the end"',
+    "2: Writer 1 for you, edit",
+    "3: Writer 1 for you, edit",
+    "4: Writer 1 for you ends 1, stopped",
+  ]);
+  expect(notes).toHaveLength(2);
+});
+
+test("once the end of a run is saved, the server keeps no listener for it", async () => {
+  let stopped: AbortSignal | undefined;
+
+  const { runs, agent, notes, empty, read } = await openOnFullServer(200, (signal) => {
+    stopped = signal;
+  });
+
+  if (stopped === undefined) {
+    throw new Error("the runs did not make their signal");
+  }
+
+  await sees(() => notes.length, 2);
+
+  empty();
+  await sees(() => runs.isWorking(agent), false);
+  expect(getEventListeners(stopped, "abort")).toHaveLength(0);
   await runs[Symbol.asyncDispose]();
   expect(await read()).toEqual([
     '1: Writer 1 for you starts "Write until the end"',
