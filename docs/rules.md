@@ -53,7 +53,7 @@ interface Journal {
   // Ends the claim in a planned stop (O9).
   giveBack(owner: Owner, isFree: boolean): Promise<void>
 
-  // P2, P7 and P8 say what each one does. The room takes them, and none opens from one yet (#41).
+  // P2, P7 and P8 say what each one does. The room takes them and opens a canvas from one (P8).
   beginSnapshot(owner: Owner, name: string, position: number): Promise<Done>
   writePart(part: { canvas: string; name: string; number: number; bytes: Uint8Array }): Promise<Done>
   publishSnapshot(owner: Owner, name: string, parts: number): Promise<Done>
