@@ -40,9 +40,9 @@ test("one removal ends only Ben's runs and rejects a whole group with one older 
   }
 });
 
-test("fewer permissions keep the new run open until a repeated removal after a cut", () => {
-  const snapshot = followAccess(emptyAccess, end(true, 1));
-  const next = followAccess(snapshot, started("B1/a", "bot 2/ben"));
+test("fewer permissions keep the new run open until a repeated removal", () => {
+  const removed = followAccess(emptyAccess, end(true, 1));
+  const next = followAccess(removed, started("B1/a", "bot 2/ben"));
   const reduced = followAccess(next, end(false, 2));
   expect([...reduced.endedAt]).toEqual([["ben", 3]]);
   expect([...reduced.openRuns]).toEqual([[2, "ben"]]);
@@ -54,7 +54,7 @@ test("fewer permissions keep the new run open until a repeated removal after a c
   expect(checkGroup(repeated, [{ sender: bot, position: 4 }])).toBe("decide");
 });
 
-test("a cut keeps each person's latest position and only open runs", () => {
+test("following confirmed entries keeps each person's latest access end and only open runs", () => {
   const prefix = [
     started("B1/a", "bot 1/ben"),
     ended("B2/b", "bot 1/ben", 1),
