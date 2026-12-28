@@ -11,12 +11,13 @@ const itemsOf = (edit: Edit): number =>
 
 /**
  * Takes the edits of the next group out of the list, in order. One that is not ready stays, and so do
- * the later ones of its client. No edit stands twice in a group (E3).
+ * the later ones of its client, but for a Stop (E14). No edit stands twice in a group (E3).
  */
 export function takeGroup<T extends Waiting>(
   waiting: Array<T>,
   isReady: (next: T) => boolean = () => true,
   most: number = limits.proposals,
+  passesOwn: (next: T) => boolean = () => false,
 ): Array<T> {
   const group: Array<T> = [];
   const left: Array<T> = [];
@@ -27,7 +28,7 @@ export function takeGroup<T extends Waiting>(
   for (const next of waiting) {
     const { clientId } = next.proposal.edit;
 
-    if (late.has(clientId) || !isReady(next)) {
+    if ((late.has(clientId) && !passesOwn(next)) || !isReady(next)) {
       late.add(clientId);
       left.push(next);
       continue;
@@ -60,31 +61,43 @@ export function takeGroup<T extends Waiting>(
   return group;
 }
 
-/** Cuts a list of entries into pieces that fit in one message. */
+/** A replay flushes at 1 MiB of payload even when journal pages end elsewhere.
+ * Changing the size of a load changes the core's peak memory. */
+export type Replay = { bytes: number; more: boolean };
+
+/** Cuts a list of entries into pieces that fit in one message. When more entries follow,
+ * the caller keeps the unfinished piece for the next read. */
 export function* inPieces(
   after: number,
   entries: ReadonlyArray<Uint8Array>,
+  replay?: Replay,
 ): Generator<{ after: number; entries: Array<Uint8Array> }> {
   let piece: Array<Uint8Array> = [];
   let bytes = 0;
   let start = after;
 
-  for (const entry of entries) {
-    if (
-      piece.length === maxEntries ||
-      (piece.length > 0 && bytes + entry.length > maxEntriesBytes)
-    ) {
+  for (const [index, entry] of entries.entries()) {
+    piece.push(entry);
+    bytes += entry.length;
+
+    const next = entries[index + 1];
+    const total = (replay?.bytes ?? 0) + bytes;
+    const flush = replay !== undefined && total >= 1024 * 1024;
+
+    const full =
+      next === undefined
+        ? !replay?.more || bytes >= maxEntriesBytes
+        : bytes + next.length > maxEntriesBytes;
+
+    if (flush || full || piece.length === maxEntries) {
+      if (replay !== undefined) {
+        replay.bytes = flush ? 0 : total;
+      }
+
       yield { after: start, entries: piece };
       start += piece.length;
       piece = [];
       bytes = 0;
     }
-
-    piece.push(entry);
-    bytes += entry.length;
-  }
-
-  if (piece.length > 0) {
-    yield { after: start, entries: piece };
   }
 }

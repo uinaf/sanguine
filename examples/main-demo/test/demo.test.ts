@@ -104,7 +104,7 @@ test("each person sees who asked the agent, who changed a card and who undid the
 
 const isTabForTextOnly = process.platform === "darwin" && browserName() === "webkit";
 
-test("a person without a mouse and without a screen can do all of it", async ({ skip }) => {
+test("a person without a mouse can do all of it with the keyboard", async ({ skip }) => {
   skip(isTabForTextOnly, "Tab skips buttons in WebKit on a Mac");
 
   const { ann } = await setStage(promiseOnSqlite);
@@ -133,7 +133,7 @@ test("a person without a mouse and without a screen can do all of it", async ({ 
   expect(await lookFor(ann.run, finished)).toBe(finished);
   expect(await ann.focus()).toBe(ask);
   await expect.poll(ann.heard).toContain("40 cards. Finished");
-  await ann.sets("Choose the date", 20);
+  await ann.picksWeek("Choose the date", 20);
   expect(await lookFor(ann.status, "Saved")).toBe("Saved");
   await ann.presses("Space", `Undo: ${ask}`);
   await expect
@@ -143,7 +143,32 @@ test("a person without a mouse and without a screen can do all of it", async ({ 
   expect(await ann.heard(), "no count on the way").not.toContain("Not finished");
 });
 
-test.each(["Runs.tsx", "Unsaved.tsx", "main.tsx"])(
+test("arrow keys move a focused card but change the week inside the selector", async () => {
+  const { ann, other } = await setStage(promiseOnSqlite);
+  const title = "Choose the date";
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+  const left = await ann.leftOf(title);
+  const top = await ann.topOf(title);
+
+  await ann.focusesCard(title);
+  await ann.pressesKey("ArrowRight");
+  await expect.poll(() => other.leftOf(title)).toBe(left + 10);
+  await ann.pressesKey("ArrowDown");
+  await expect.poll(() => other.topOf(title)).toBe(top + 10);
+  await ann.pressesKey("ArrowLeft");
+  await expect.poll(() => other.leftOf(title)).toBe(left);
+  await ann.pressesKey("ArrowUp");
+  await expect.poll(() => other.topOf(title)).toBe(top);
+
+  await ann.picksWeek(title, 20);
+  expect((await ann.weeks())[title]).toBe(20);
+  expect(`${await ann.leftOf(title)},${await ann.topOf(title)}`).toBe(`${left},${top}`);
+});
+
+test.each(["Runs.tsx", "Unsaved.tsx", "main.tsx", "problems.tsx"])(
   "the starter has the same %s as the demo",
   async (name) => {
     const read = (example: string) =>

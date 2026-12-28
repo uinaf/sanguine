@@ -7,7 +7,7 @@ import { openingAnswerMs, openingTries } from "./budget.ts";
 import { type Clock, deadline } from "./clock.ts";
 import { type Ends, readEnds } from "./ends.ts";
 import { explainFormat } from "./format.ts";
-import { inPieces } from "./groups.ts";
+import { inPieces, type Replay } from "./groups.ts";
 import { addSaved, type Log, newLog, type SavedEdits } from "./log.ts";
 import { Broken } from "./sending.ts";
 import { type SnapshotHost, usualPacker } from "./snapshots.ts";
@@ -190,12 +190,24 @@ async function findStart(
   return { core: core ?? (await openCore()), position: 0, saved: new Map(), again: openCore };
 }
 
-function feed(core: Core, canvas: string, after: number, entries: ReadonlyArray<Uint8Array>): void {
-  for (const value of inPieces(after, entries)) {
+function feed(
+  core: Core,
+  canvas: string,
+  after: number,
+  entries: ReadonlyArray<Uint8Array>,
+  replay?: Replay,
+): number {
+  let loaded = 0;
+
+  for (const value of inPieces(after, entries, replay)) {
     if (ask(core, { case: "load", value }).case !== "done") {
       throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);
     }
+
+    loaded += value.entries.length;
   }
+
+  return loaded;
 }
 
 function trapIn(act: () => void): Error | undefined {
@@ -258,6 +270,8 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
     const { position: base, saved, again, ...start } = await findStart(from, damaged);
     let { core } = start;
     const log = newLog(base, saved, from.keptLogBytes);
+    const replay = { bytes: 0, more: false };
+    let pending: Array<Uint8Array> = [];
     let newest: Uint8Array | undefined;
 
     for (let after = Math.max(0, base - 1); ;) {
@@ -272,12 +286,14 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
         throw new Broken(`the log of "${canvas}" ends before its snapshot at ${base}`);
       }
 
-      const entries = page.slice(Math.max(0, base - after));
+      const entries = pending.concat(page.slice(Math.max(0, base - after)));
+      replay.more = after + page.length < head;
+      let loaded = entries.length;
 
       const full = core;
 
       const cause = trapIn(() => {
-        feed(full, canvas, log.head(), entries);
+        loaded = feed(full, canvas, log.head(), entries, replay);
       });
 
       if (cause !== undefined) {
@@ -333,7 +349,8 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
         );
       }
 
-      log.push(entries);
+      log.push(entries.slice(0, loaded));
+      pending = entries.slice(loaded);
       newest = page.at(-1) ?? newest;
       after += page.length;
 

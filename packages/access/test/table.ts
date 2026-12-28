@@ -61,7 +61,7 @@ export const table: Readonly<Record<number, Row>> = {
 
 /** The rows of the table that no permission decides here. */
 export const notHere: Readonly<Record<number, string>> = {
-  14: "an agent's edit on a canvas that requires approval waits, and #68 builds that",
+  14: "the room withholds direct agent edits when the host requires approval (#68)",
   24: "a restore is a step of the operator, without a pass",
   29: "an import of a canvas is a step of the operator, without a pass",
   34: "a team's own action names its permission itself",

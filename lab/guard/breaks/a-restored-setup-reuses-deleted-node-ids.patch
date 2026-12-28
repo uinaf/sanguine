@@ -1,0 +1,15 @@
+Break: A restored setup reuses the fixed node ids of an older history
+Promise: deleted-stays-deleted
+Rule: P9
+Test: packages/testing/test/app.test.ts > a restored deletion stays deleted and a new setup gets new node ids
+
+--- a/packages/client/src/initial.ts
++++ b/packages/client/src/initial.ts
+@@ -54,5 +54,5 @@
+ /** The id of a create of an initial edit: made_at 0, its 16 bytes, and the place, from 0. */
+-export const initialId = (random: Uint8Array, index: number): string =>
+-  base64url(initialBytes(random, index));
++export const initialId = (_random: Uint8Array, index: number): string =>
++  `initial-${index}`;
+ 
+ /** Whether an edit has the deterministic parts of an initial edit. Its name is checked apart. */

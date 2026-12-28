@@ -1,8 +1,16 @@
-import { useAgents, useCanvas, useLeftOut, useNodes, useSaveState } from "@sanguine.build/react";
+import {
+  useAgents,
+  useCanvas,
+  useLeftOut,
+  useNodes,
+  useSaveState,
+  useUnsaved,
+} from "@sanguine.build/react";
 import { useEffect, useRef, useState } from "react";
 
 import { Plan, Task } from "../plan.ts";
 import { firstTasks } from "./firstTasks.ts";
+import { useWatchEdit } from "./problems.tsx";
 import { Runs } from "./Runs.tsx";
 
 const states = {
@@ -30,6 +38,8 @@ const reasons = {
   read_only: "This canvas can only be read right now. Your changes wait",
   storage_full:
     "The server has no space left. Your changes are kept on this device and are saved when there is space",
+  needs_snapshot:
+    "The server must first save a copy of this canvas. Your changes are kept on this device and are saved after that",
 };
 
 const older =
@@ -42,12 +52,15 @@ export function Bar() {
   const { state, why, hasUnreadable, isOlder } = useSaveState();
   const agents = useAgents();
   const heading = useRef<HTMLHeadingElement>(null);
+  const watch = useWatchEdit();
+  const needsReview = useUnsaved().length > 0;
+  const statusText = state === "saved" && needsReview ? "Changes to review" : states[state];
   const [answer, setAnswer] = useState<string | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
 
   const words =
     [
-      ...((state === "saved" && why !== null) || why === "cannot_load" ? [] : [states[state]]),
+      ...((state === "saved" && why !== null) || why === "cannot_load" ? [] : [statusText]),
       ...(why === null || (isOlder && why === "read_only") ? [] : [reasons[why]]),
       ...(isOlder && why !== "loading" ? [older] : []),
       ...(isOlder && why === "read_only" ? ["New changes wait"] : []),
@@ -107,7 +120,8 @@ export function Bar() {
             type="button"
             onClick={() => {
               heading.current?.focus();
-              plan.edit(firstTasks()).catch(reportError);
+
+              watch(plan.initialize(firstTasks()));
             }}
           >
             Add 12 cards

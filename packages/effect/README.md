@@ -148,10 +148,10 @@ const undoNewest = Effect.gen(function* () {
 }).pipe(Effect.scoped);
 ```
 
-- **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. That is after each node that an agent changes. So before you replace a button, compare what you show, or it loses the focus and a click on it. `now.you()` is who this page is.
+- **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. That is after each node that an agent changes. So before you replace a button, compare what you show, or it loses the focus and a click on it. Keep the row in place when Stop or Undo goes, and move focus to it before the click if the button may disappear. `now.you()` is who this page is.
 - **`stop(number)` ends a run for good,** and `undo(number)` puts back what nobody changed later. `state.kept` of the run says what stayed. An undo is final, so tell people before they click.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`. When the same was already done, by anybody, the answer is `saved`.
-- **`whyNoUndo` of a run says why its undo has to wait,** with a `message` and what to do `next`. It is `null` when the run can be undone, and when there is nothing to undo.
+- **`whyNoUndo` gives a `message` and what to do `next`.** Use `canUndo` to enable the button. `whyNoUndo` can also be `null` while a request waits, while the page checks closed tabs or when there is nothing to undo.
 - **Running the same `undo` twice undoes once,** unlike `edit`. Interrupting it ends only the wait. After the scope closes, `stop` and `undo` are a defect, as `edit` is.
 
 An agent of the local server begins with a request from its page. The answer is 202, or 409 while it still works:
@@ -160,7 +160,7 @@ An agent of the local server begins with a request from its page. The answer is 
 const start = Effect.promise(() => fetch("/sanguine/agents/Planner", { method: "POST" }));
 ```
 
-Let the person do that only while `now.saveState().waiting` is 0, which `watch` reads. Otherwise the agent does not see the newest edits of this page.
+Let the person do that only while `now.saveState().waiting` is 0, which `watch` reads. Otherwise the agent does not see the newest edits of this page. Keep the start button in place while it starts: a `disabled` button loses focus, so use `aria-disabled` and ignore clicks while it cannot start.
 
 ## Saving
 

@@ -126,8 +126,10 @@
     "Unsaved": "type",
     "UnsavedWork": "type",
     "WriteResult": "type",
+    "historyOf": "value",
     "openCopies": "value",
     "openOn": "value",
+    "reviewState": "value",
     "startRun": "value"
   },
   "@sanguine.build/client/page": {
@@ -205,6 +207,7 @@
   },
   "@sanguine.build/core/inside": {
     "askAway": "value",
+    "describeFields": "value",
     "formatIn": "value",
     "largestName": "value",
     "version": "value"
@@ -301,8 +304,11 @@
     "openSpace": "value"
   },
   "@sanguine.build/journal/inside": {
+    "Database": "type",
     "fileSpace": "value",
-    "objectSpace": "value"
+    "objectSpace": "value",
+    "openClients": "value",
+    "openJournal": "value"
   },
   "@sanguine.build/journal/names": {
     "checkNames": "value",
@@ -361,13 +367,17 @@
     "Finding": "type",
     "Growth": "type",
     "Host": "type",
+    "InvalidSuggestion": "value",
     "Kept": "type",
+    "LongestLog": "type",
     "Memory": "type",
     "Packer": "type",
     "Passes": "type",
     "Peer": "type",
     "Problem": "type",
     "Reached": "type",
+    "Review": "type",
+    "ReviewOptions": "type",
     "Room": "type",
     "RoomState": "type",
     "Rooms": "type",
@@ -375,11 +385,20 @@
     "Sending": "type",
     "SnapshotHost": "type",
     "Stranger": "type",
+    "Suggestion": "type",
     "TimerHost": "type",
     "Windows": "type",
     "keepWithTimer": "value",
+    "openReview": "value",
     "openRooms": "value",
     "smallHost": "value"
+  },
+  "@sanguine.build/room/review": {
+    "Review": "type",
+    "ReviewOptions": "type",
+    "Suggestion": "type",
+    "openReview": "value",
+    "openReviewSubject": "value"
   },
   "@sanguine.build/server": {
     "AnyAgent": "type",
@@ -396,6 +415,7 @@
     "Runs": "type",
     "checkAgents": "value",
     "checkNames": "value",
+    "editOrSuggest": "value",
     "openInnerTab": "value",
     "openRuns": "value"
   },

@@ -27,6 +27,7 @@ import {
   tooEarly,
   tooMany,
 } from "./ends.ts";
+import { type InitialName, initialId, isInitialWork, prepareWork } from "./initial.ts";
 import type { PagePicture } from "./page.ts";
 import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
@@ -54,7 +55,7 @@ type Node = { readonly id: string; readonly type: string };
 
 type Parts = {
   readonly canvas: AnyCanvas;
-  readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
+  readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName"> & {
     readonly picture: () => Picture & Partial<Pick<PagePicture, "mayUndo">>;
   };
   readonly find: (id: string) => Node | undefined;
@@ -166,6 +167,15 @@ const answer = (id: string, { message, next, canSendAgain: _, ...how }: End): Ed
     ? { ...how, id, message, next }
     : { status: "undecided", id, message, next };
 
+const refuseInitial = (): EditResult<never> =>
+  turnAway({
+    status: "refused",
+    code: "unavailable",
+    canSendAgain: false,
+    message: "This page already has an initial edit.",
+    next: "Wait for it to finish or check the unsaved changes.",
+  });
+
 const whyGone = {
   closed: {
     message: "The canvas was closed before the server answered.",
@@ -218,6 +228,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   let lastId = 0;
   let adding = 0;
   let isClosed = false;
+  let firstHistory = "";
   let person: string | undefined;
 
   const held = (): Array<number> => [
@@ -280,6 +291,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   function look(): void {
+    firstHistory ||= client.confirmed().historyId;
     noticePerson();
 
     for (const item of client.picture().list) {
@@ -376,32 +388,79 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   async function send(
-    { changes, ...rest }: Asked,
+    work: Asked,
     how: Parameters<typeof settle>[1] = {},
   ): Promise<EditResult<ReadonlyArray<string>>> {
-    const settled = await settle({ ...rest, changes }, how);
+    const settled = await settle(work, how);
 
-    return readFailure(settled) ?? { status: "saved", nodes: idsOf(changes) };
+    return readFailure(settled) ?? { status: "saved", nodes: idsOf(work.changes) };
   }
 
   async function save<Changes extends OneOrMore<Change>>(
     changes: Changes,
     agent?: Run,
+    initial = false,
   ): Promise<EditResult<ResultsOf<Changes>>> {
     if (isClosed) {
       throw new Error("the canvas is closed");
     }
 
     const given: ReadonlyArray<Change> = "kind" in changes ? [changes] : changes;
+
+    if (initial && given.length > 65_536) {
+      return turnAway({
+        status: "refused",
+        code: "too_large",
+        canSendAgain: false,
+        message: "There are too many nodes for one initial edit.",
+        next: "Start with fewer nodes.",
+      });
+    }
+
     const list = given.map((change) => ({ ...change }));
     const meant = meantBy(list);
-    const written = writeChanges(canvas, list, newId);
+    const history = client.history();
+
+    const placeholder: InitialName | undefined = initial
+      ? { madeIn: history, madeAt: 0, random: new Uint8Array(16) }
+      : undefined;
+
+    let index = 0;
+
+    let written = writeChanges(
+      canvas,
+      list,
+      placeholder === undefined ? newId : () => initialId(placeholder.random, index++),
+    );
 
     const refuse = (end: Refusal) =>
       putAside(end, { kind: "changes", changes: list.map(readAsked) }, meant, []);
 
     if (written.tag === "invalid") {
       return refuse(invalid(written.message));
+    }
+
+    if (initial && list.some((change) => change.kind !== "create")) {
+      return refuse(invalid("Only creates can initialize a canvas."));
+    }
+
+    const hasInitialForHistory = () =>
+      client
+        .picture()
+        .list.some(
+          (item) =>
+            (item.state !== "saved" || item.position === undefined) &&
+            isInitialWork(item.work) &&
+            item.work.kind === "changes" &&
+            item.work.initial?.madeIn === history,
+        );
+
+    if (initial && hasInitialForHistory()) {
+      return refuseInitial();
+    }
+
+    if (initial && (history === "" || client.picture().you === undefined)) {
+      return turnAway(notLoaded);
     }
 
     const wrongType = findWrongType(meant);
@@ -411,12 +470,20 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     }
 
     if (client.picture().you === undefined) {
+      if (initial) {
+        return turnAway(notLoaded);
+      }
+
       return putAside(notLoaded, readWork(written.changes), meant, written.changes);
     }
 
     const work: Asked =
       agent === undefined
-        ? { kind: "changes", changes: written.changes }
+        ? {
+            kind: "changes",
+            changes: written.changes,
+            ...(placeholder !== undefined && { initial: placeholder }),
+          }
         : {
             ...{ kind: "changes", changes: agent.seen.sign(written.changes) },
             ...{ run: agent.run, countsIn: agent.runOf },
@@ -426,10 +493,33 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return turnAway(tooMany);
     }
 
+    const prepared = !initial
+      ? work
+      : prepareWork(work, async () => {
+          const name = await client.initialName(history);
+          let at = 0;
+          const ready = writeChanges(canvas, list, () => initialId(name.random, at++));
+
+          if (ready.tag === "invalid") {
+            throw new Error(ready.message);
+          }
+
+          written = ready;
+
+          if (agent === undefined) {
+            work.changes = ready.changes;
+            work.initial = name;
+          } else {
+            work.changes = agent.seen.sign(ready.changes);
+          }
+
+          return work;
+        });
+
     let ended: Awaited<ReturnType<typeof send>>;
 
     try {
-      ended = await send(work, agent && { runOf: agent.runOf });
+      ended = await send(prepared, agent && { runOf: agent.runOf });
     } catch (error) {
       if (Error.isError(error) && error.name === "RunIsOver") {
         return turnAway(runIsOver);
@@ -581,9 +671,19 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         }[mayUndo];
   }
 
-  async function ask(work: Request): Promise<WriteResult> {
+  async function ask(work: Request, history: string): Promise<WriteResult> {
     if (isClosed) {
       throw new Error("the canvas is closed");
+    }
+
+    const shown = history || firstHistory;
+
+    if (shown !== "" && shown !== client.history()) {
+      return turnAway({
+        ...noSuchRun,
+        message: "The canvas was restored. This number can now belong to another run.",
+        next: "Look at the runs that the canvas has now.",
+      });
     }
 
     const refusal = whyNot(work);
@@ -614,6 +714,8 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   return {
     edit: <Changes extends OneOrMore<Change>>(changes: Changes) => watched(save(changes)),
+    initialize: <Changes extends OneOrMore<Change>>(changes: Changes) =>
+      watched(save(changes, undefined, true)),
     editIn:
       (agent: Run) =>
       <Changes extends OneOrMore<Change>>(changes: Changes) =>
@@ -628,8 +730,9 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         await client.seen(id);
       }
     },
-    stop: (run: number) => watched(ask({ kind: "end", target: run, reason: "stopped" })),
-    undo: (run: number) => watched(ask({ kind: "undo", target: run })),
+    stop: (target: number, history: string) =>
+      watched(ask({ kind: "end", target, reason: "stopped" }, history)),
+    undo: (target: number, history: string) => watched(ask({ kind: "undo", target }, history)),
     sendAgain: (id: string) => watched(repeat(id)),
     look,
     isFull: (): boolean => isFull(held()),

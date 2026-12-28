@@ -1,0 +1,13 @@
+Break: The core checks permission before looking up a saved edit
+Promise: the-current-pass-decides
+Rule: S12
+Test: packages/core/test/refusals.test.ts > a smaller pass keeps the first answer and refuses only new edits
+
+diff --git a/blood/core/decide.blood b/blood/core/decide.blood
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -257,3 +257,4 @@
+     let digest = core.state.digest_from(asked.edit.digest)
++    if !allowed(base, top, asked, access, index) { return Decided { outcome: .Refused(.NotAllowed), saved: .None } }
+     if known(base, top, asked.edit) is .Some(before) { return Decided { outcome: before, saved: .None } }
+     let floor = next_floor(base, top, asked)

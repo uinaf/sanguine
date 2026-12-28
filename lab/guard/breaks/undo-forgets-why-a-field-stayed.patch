@@ -1,0 +1,11 @@
+Break: The client reports a held field as a later edit
+Promise: undo-keeps-later-work
+Rule: H10
+Test: examples/main-demo/test/holds.test.ts > undo names the held field and says how to change it
+
+--- a/packages/client/src/ledger.ts
++++ b/packages/client/src/ledger.ts
+@@ -172,2 +172,2 @@
+         } else {
+-          const why = reason === KeptReason.held ? "held" : "changed";
++          const why = "changed";

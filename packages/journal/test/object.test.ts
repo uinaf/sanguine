@@ -3,7 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { instance, nullable, number, parse, pipe, record, string, transform, union } from "valibot";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
-import { bytes, claimed, isTaken, testJournal } from "../../testing/src/suite.ts";
+import { bytes, claimed, isTaken, testJournal, testJournalPages } from "../../testing/src/suite.ts";
+import { eachEntryBytes, objectPartBytes } from "../src/budget.ts";
 import { type ObjectStorage, openObjectClients, openObjectJournal } from "../src/object.ts";
 import { objectStores } from "./object/store.ts";
 import { type Objects, startObjects } from "./object/workerd.ts";
@@ -20,6 +21,8 @@ afterAll(() => objects.stop());
 const stores = objectStores(() => objects);
 
 testJournal(stores);
+
+testJournalPages(stores, objectPartBytes);
 
 testSnapshots(stores);
 
@@ -41,6 +44,7 @@ function newStorage() {
     isReplaced: false,
     isDiskGone: false,
     getsFromMemory: false,
+    rows: 0,
     isPutRefused: false,
     size: 0,
   };
@@ -63,6 +67,16 @@ function newStorage() {
           database.exec(sql);
 
           return [];
+        }
+
+        if (sql.includes("SELECT position, entry FROM entry")) {
+          const rows = database.prepare(sql).iterate(...values);
+
+          return rows.map((row) => {
+            state.rows += 1;
+
+            return parse(record(string(), Column), row);
+          });
         }
 
         return database
@@ -303,3 +317,86 @@ test.each([0, reserve, Number.NaN, Number.POSITIVE_INFINITY, limit + 0.5])(
     );
   },
 );
+
+test("a page of 10,000 entries of one length stops before it holds them all", async () => {
+  for (const length of [0, 1]) {
+    const { storage, state } = newStorage();
+    const journal = openObjectJournal(storage, () => "history");
+    const { batch } = await claimed(journal);
+    const count = 10_000;
+    const entry = new Uint8Array(length);
+
+    expect(
+      await journal.commit({ ...batch, entries: Array.from({ length: count }, () => entry) }),
+      `entries of ${length} bytes`,
+    ).toEqual({ tag: "stored", head: count });
+
+    const reading = await journal.read(batch, 0);
+    expect(state.rows, "rows taken from SQLite").toBe(Math.ceil(65_536 / (length + 210)));
+
+    if (reading.tag !== "entries") {
+      throw new Error(`the read gave ${reading.tag}`);
+    }
+
+    const charge = reading.entries.reduce(
+      (sum, { entry }) => sum + entry.length + eachEntryBytes,
+      0,
+    );
+
+    expect(reading.entries.length, `entries of ${length} bytes`).toBe(
+      Math.ceil(objectPartBytes / (length + eachEntryBytes)),
+    );
+    expect(
+      reading.entries
+        .slice(0, -1)
+        .reduce((sum, { entry }) => sum + entry.length + eachEntryBytes, 0),
+      `the rows before the crossing row of ${length}-byte entries`,
+    ).toBeLessThan(objectPartBytes);
+    expect(charge, `the crossing row of ${length}-byte entries`).toBeGreaterThanOrEqual(
+      objectPartBytes,
+    );
+  }
+});
+
+test("two adjacent pages each keep a whole 4 MiB entry after the last small row", async () => {
+  const { storage } = newStorage();
+  const journal = openObjectJournal(storage, () => "history");
+  const { batch } = await claimed(journal);
+  const small = new Uint8Array(65_536 - 210 - 1);
+  const large = new Uint8Array(4 * 1024 * 1024);
+  const entries = [small, large, small, large];
+  expect(await journal.commit({ ...batch, entries })).toEqual({ tag: "stored", head: 4 });
+
+  const cached = await journal.read(batch, 0);
+  const incoming = await journal.read(batch, 2);
+  let total = 0;
+
+  for (const page of [cached, incoming]) {
+    if (page.tag !== "entries") {
+      throw new Error(`the read gave ${page.tag}`);
+    }
+
+    expect(page.entries.map(({ entry }) => entry.length)).toEqual([small.length, large.length]);
+    total += page.entries.reduce((sum, { entry }) => sum + entry.length + 210, 0);
+  }
+
+  expect(total).toBe(2 * (65_535 + 4 * 1024 * 1024 + 210));
+});
+
+test("a part of a log in an object ends at 64 KiB", async () => {
+  const { storage } = newStorage();
+  const journal = openObjectJournal(storage, () => "history");
+  const { batch } = await claimed(journal);
+  const small = Array.from({ length: 10 }, () => new Uint8Array(16 * 1024));
+
+  await journal.commit({ ...batch, entries: [...small, new Uint8Array(1024 * 1024)] });
+
+  const lengthAfter = async (after: number) => {
+    const reading = await journal.read(batch, after);
+
+    return reading.tag === "entries" ? [reading.head, reading.entries.length] : reading;
+  };
+
+  expect(await lengthAfter(0)).toEqual([11, 4]);
+  expect(await lengthAfter(10), "the first entry fills the part").toEqual([11, 1]);
+});

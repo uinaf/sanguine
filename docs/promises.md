@@ -10,6 +10,10 @@ A machine does this again with every mistake on this page when our code changes.
 
 Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.
 
+[CI](../.github/workflows/ci.yml) runs `verify:tests`, `verify:browser`, `verify:model` and `verify:programs` on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs `verify:tools` and `pnpm guard`. [The daily workflow](../.github/workflows/daily.yml) runs `verify:tools`, the longer random stories and browser runs. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
+
+Of the 109 rules, 51 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 13 are partly built, 23 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+
 ## The promises
 
 ### Your work is safe
@@ -47,10 +51,14 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A write that waited too long still lands after the page said that it is not kept](../lab/guard/breaks/a-write-lands-after-not-kept.patch)
 - Checked by: [an edit that the log has is never stored again](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [The journal stores an edit again that the log has](../lab/guard/breaks/an-edit-is-stored-a-second-time.patch)
+- Checked by: [an edit that only looks like an initial edit does not stop setup](../packages/client/test/initial.test.ts)
+  - Caught this mistake: [Any edit that looks like an initial edit counts as one](../lab/guard/breaks/an-initial-shape-is-enough.patch)
 - Checked by: [the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts)
   - Caught this mistake: [Two connections with one client id stay open](../lab/guard/breaks/an-older-connection-goes-on.patch)
 - Checked by: [a look that comes from an older copy is made again](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room believes a look into an older copy of the log](../lab/guard/breaks/an-older-copy-says-not-in-the-log.patch)
+- Checked by: [setup is shared across people and a different setup cannot take its place](../packages/testing/test/app.test.ts)
+  - Caught this mistake: [Two people give the initial edit different ids](../lab/guard/breaks/each-page-starts-its-own-set.patch)
 - Checked by: [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts)
   - Caught this mistake: [In the main demo, the undo of the second tab gets an entry of its own](../lab/guard/breaks/the-demo-undoes-twice.patch)
 
@@ -129,10 +137,21 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts)
   - Caught this mistake: [A Durable Object does not store that a check began, so a checker that ends it does so again after each start](../lab/guard/breaks/a-checker-ends-the-canvas-again-and-again.patch)
+- Checked by: [a snapshot with another text is wrong](../packages/checker/test/check.test.ts)
+  - Caught this mistake: [A readable snapshot passes even if its text differs from the log](../lab/guard/breaks/a-checker-ignores-a-different-value.patch)
 - Checked by: [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [A part of a snapshot that the disk has damaged is read as good](../lab/guard/breaks/a-damaged-part-is-read-as-good.patch)
 - Checked by: [a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts)
   - Caught this mistake: [A canvas opens from a snapshot that nobody has checked](../lab/guard/breaks/a-snapshot-that-nobody-checked-opens.patch)
+
+#### A canvas never grows so long that it cannot open again. Changes wait for the next snapshot instead
+
+- Checked by: [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts)
+  - Caught this mistake: [A canvas takes edits also when its log is too long to open again](../lab/guard/breaks/a-canvas-outgrows-its-start.patch)
+- Checked by: [P11: a check at 59 seconds keeps its deadline across restarts (told: true)](../packages/cloudflare/test/retry.test.ts)
+  - Caught this mistake: [A restart makes waiting edits wait another minute for a snapshot check](../lab/guard/breaks/a-restart-delays-the-next-check.patch)
+- Checked by: [while no snapshot succeeds, the room tries again each minute, and no edit is stored](../packages/room/test/length.test.ts)
+  - Caught this mistake: [At the limit nothing starts the snapshot for which the edits wait](../lab/guard/breaks/a-waiting-edit-starts-no-snapshot.patch)
 
 #### A stored log that does not fit is refused, and nothing of it is loaded
 
@@ -166,6 +185,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [an edit with a create after a delete is refused and changes nothing](../packages/core/test/refusals.test.ts)
   - Caught this mistake: [The id of a deleted object is free again](../lab/guard/breaks/a-deleted-id-comes-back.patch)
+- Checked by: [a restored deletion stays deleted and a new setup gets new node ids](../packages/testing/test/app.test.ts)
+  - Caught this mistake: [A restored setup reuses the fixed node ids of an older history](../lab/guard/breaks/a-restored-setup-reuses-deleted-node-ids.patch)
 
 #### No object is left without the one in which it lies, and none lies in itself
 
@@ -182,6 +203,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
   - Caught this mistake: [A server gives a canvas back as free while a hold still runs](../lab/guard/breaks/a-canvas-with-a-hold-is-given-back-as-free.patch)
 - Checked by: [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts)
   - Caught this mistake: [The holds of a closed connection go before the room has decided its last edits](../lab/guard/breaks/a-closed-connection-lets-go-at-once.patch)
+- Checked by: [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts)
+  - Caught this mistake: [An outside agent repeats a refused edit after a hold without reading again](../lab/guard/breaks/a-held-edit-repeats.patch)
 - Checked by: [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts)
   - Caught this mistake: [A page counts its hold from the answer, so it believes in a hold that the server has ended](../lab/guard/breaks/a-page-counts-its-hold-from-the-answer.patch)
 - Checked by: [while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts)
@@ -212,15 +235,24 @@ An agent works only when somebody asks it. It never takes a card out of your han
 - Checked by: [Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts)
   - Caught this mistake: [In the main demo, a change that the agent sends after Stop is saved](../lab/guard/breaks/the-demo-takes-a-late-change.patch)
 
+#### When the planner fails, the demo says so and lets you undo the work it saved
+
+- Checked by: [Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts)
+  - Caught this mistake: [The planner returns normally after an unexpected error](../lab/guard/breaks/the-planner-hides-an-error.patch)
+
 #### After Stop or undo, the agent stops its work
 
 - Checked by: [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts)
   - Caught this mistake: [An agent works on after a person stopped its run](../lab/guard/breaks/a-stop-does-not-reach-the-agent.patch)
 
-#### Undo keeps later work and lists it
+#### Undo lists later work and says when a hold kept a field from going back
 
+- Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)
+  - Caught this mistake: [The client reports a held field as a later edit](../lab/guard/breaks/undo-forgets-why-a-field-stayed.patch)
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)
   - Caught this mistake: [An undo also takes back what somebody else wrote after the run](../lab/guard/breaks/undo-takes-later-work-back.patch)
+- Checked by: [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts)
+  - Caught this mistake: [An undo stores an empty line when an earlier undo removed the field](../lab/guard/breaks/undo-writes-an-empty-line.patch)
 
 #### An undo sees all that its run changed until then, and never overtakes an earlier change of the same person on that page
 
@@ -269,6 +301,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [A reading goes on in another copy](../lab/guard/breaks/a-reading-changes-its-copy.patch)
 - Checked by: [a move in one tab appears in the other](../lab/test/browser.test.ts)
   - Caught this mistake: [New entries go only to the tab that wrote them](../lab/guard/breaks/entries-reach-only-the-writer.patch)
+- Checked by: [two tabs of the copied starter see a week change, the planner and undo](../tools/pack/test/starter.test.ts)
+  - Caught this mistake: [The other tab gets no update when a week is saved](../lab/guard/breaks/the-other-tab-gets-no-update.patch)
 
 #### What a screen shows before the answer never becomes a saved fact
 
@@ -300,6 +334,8 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 - Checked by: [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts)
   - Caught this mistake: [A page says that the browser is full while another tab holds it up](../lab/guard/breaks/a-blocked-device-is-called-full.patch)
+- Checked by: [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts)
+  - Caught this mistake: [A canvas that waits for a snapshot does not tell the page why its changes wait](../lab/guard/breaks/a-canvas-that-needs-a-snapshot-gives-no-reason.patch)
 - Checked by: [says to somebody who only looks that the canvas can only be read and that newer changes are missing](../packages/client/test/canvas.test.ts)
   - Caught this mistake: [A page does not say that its canvas can only be read](../lab/guard/breaks/a-canvas-to-read-gives-no-reason.patch)
 - Checked by: [a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts)
@@ -315,6 +351,18 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 
 - Checked by: [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [The server takes a client id from everybody who says it](../lab/guard/breaks/a-client-id-counts-for-everybody.patch)
+
+#### When the host requires approval, even a trusted agent cannot edit directly
+
+- Checked by: [a trusted agent without a pass respects requireAgentApproval=true](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [A trusted agent keeps edit permission when approval is required](../lab/guard/breaks/a-trusted-agent-skips-approval.patch)
+
+#### A smaller pass stops new changes, and a saved edit still gets its first answer
+
+- Checked by: [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts)
+  - Caught this mistake: [The core checks permission before looking up a saved edit](../lab/guard/breaks/a-smaller-pass-hides-a-saved-edit.patch)
+- Checked by: [a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [The room sends waiting edits without their current rights](../lab/guard/breaks/a-waiting-edit-keeps-its-rights.patch)
 
 #### When a pass is over, its page hears and saves nothing more, and loses no work
 
@@ -342,7 +390,7 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 
 ### One person cannot slow down the others
 
-What one person sends, or does not receive, has a limit. So the others can go on.
+What one person sends, or does not receive, has a limit. So the others can go on. Drag relay below is server-side: no page sends or displays live drags yet (W9 in the rules).
 
 #### Many edits of one person do not hold up the edits of the others
 
@@ -372,11 +420,26 @@ What one person sends, or does not receive, has a limit. So the others can go on
 
 - Checked by: [a core that loaded 10,000 objects and 10,000 entries stays in its budget](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A room loads its log in pieces of 4 MiB](../lab/guard/breaks/a-log-loads-in-large-pieces.patch)
+- Checked by: [a page of 10,000 entries of one length stops before it holds them all](../packages/journal/test/object.test.ts)
+  - Caught this mistake: [A page of the log takes every row from SQLite before it cuts the list](../lab/guard/breaks/a-log-page-collects-every-row.patch)
+  - Caught this mistake: [A page of the log counts only the bytes of its entries](../lab/guard/breaks/a-log-page-counts-only-its-payload.patch)
+- Checked by: [a page of the log is bounded by its rows as well as their bytes](../packages/journal/test/postgres.test.ts)
+  - Caught this mistake: [A page of the log in Postgres counts only the bytes of its entries](../lab/guard/breaks/a-log-page-in-postgres-counts-only-its-payload.patch)
 
-#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room
+#### A page that left and a room that ended stay in no memory, except for the newest edits that trapped. The cache counts the cost of each older entry and drops late reads when the last reader leaves. A finished sleep or deferred run leaves no listener, and an answered device request leaves no timer. A stopped checker sends no late reads to its thread
 
+- Checked by: [a page that arrives after the last reader leaves is forgotten](../packages/room/test/older.test.ts)
+  - Caught this mistake: [An older page stays after its last reader leaves](../lab/guard/breaks/a-late-page-stays-in-memory.patch)
 - Checked by: [an open room keeps nothing of a page that was welcomed](../packages/room/test/memory.test.ts)
   - Caught this mistake: [The room keeps the connection of every page that left](../lab/guard/breaks/a-page-that-left-stays-in-memory.patch)
+- Checked by: [a late journal page never reaches a stopped thread](../packages/checker/test/check.test.ts)
+  - Caught this mistake: [A late read reaches a checker after its thread closed](../lab/guard/breaks/a-stopped-check-keeps-reading.patch)
+- Checked by: [once the end of a run is saved, the server keeps no listener for it](../packages/server/test/agents.test.ts)
+  - Caught this mistake: [A run whose end waited for space keeps its listener on the server](../lab/guard/breaks/a-wait-that-ended-still-listens.patch)
+- Checked by: [a request that answers leaves no timer and no listener behind](../packages/client/test/device.test.ts)
+  - Caught this mistake: [A device request that answered keeps its timer](../lab/guard/breaks/a-wait-that-ended-still-times-out.patch)
+- Checked by: [small pages of older entries stay up to the same number of bytes](../packages/room/test/older.test.ts)
+  - Caught this mistake: [The cache counts an older entry as only its payload](../lab/guard/breaks/older-entries-cost-only-their-payload.patch)
 
 #### The core that every page downloads stays below its limit
 
@@ -430,7 +493,7 @@ What an app can expect of our packages, and what an operator can.
 
 ## The rules
 
-[The rules](rules.md) say exactly how saving, reconnecting and undo have to work. A rule that is built has a test, and we have seen that test fail with the rule taken out. **Kept** means that the mistake is in the list above, so the machine makes it again. For the others we did it once, by hand.
+[The rules](rules.md) say exactly how saving, reconnecting and undo have to work. A rule that is built has a test, and we have seen that test fail with the rule taken out. **Kept** means that the mistake is in the list above, so the machine makes it again. For the others we did it once, by hand. The table also says which rules are partly built, not built, or definitions without a separate test.
 
 ### [1. Journal](rules.md#1-journal)
 
@@ -442,7 +505,7 @@ What an app can expect of our packages, and what an operator can.
 | J4 | [a log with a hole is never read as if it were whole](../packages/journal/test/sqlite.test.ts) (kept)<br>[a log without its beginning does not open as an empty canvas](../packages/room/test/opening.test.ts) (kept)<br>[two canvases in one store never touch each other](../packages/journal/test/sqlite.test.ts) (kept) |
 | J5 | [an edit is never refused while the journal does not answer at all](../packages/room/test/room.test.ts) (kept) |
 | J6 | [on macOS a journal starts only when a flush reaches the disk](../packages/journal/test/sqlite.test.ts) (kept)<br>[a database that may lose a confirmed batch, or reads old rows, is refused](../packages/journal/test/postgres.test.ts) (kept) |
-| J7 | It says what the journal does not have. |
+| J7 | Definition without a separate test: It says what the journal does not have. |
 | J8 | [a room that lost its claim does not say refused objectMissing, also not again](../packages/room/test/refusals.test.ts) (kept) |
 | J9 | [a client that came back while the room asked hears refused only after a new question](../packages/room/test/refusals.test.ts) |
 | J10 | [the operator hears of the third restore in a minute, with the history that the room had](../packages/room/test/setbacks.test.ts) (kept)<br>[an owner with another fence reads and finds nothing, and the history counts first](../packages/journal/test/sqlite.test.ts) (kept) |
@@ -458,7 +521,7 @@ What an app can expect of our packages, and what an operator can.
 | O3 | [a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server](../packages/room/test/room.test.ts) (kept)<br>[a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts) (kept) |
 | O7 | [a quiet room says why an edit waits, only to its page, and sends all away after 30 seconds](../packages/room/test/quiet.test.ts) |
 | O4 | Not built: [#76](https://github.com/uinaf/sanguine/issues/76) |
-| O5 | The condition is in O9. |
+| O5 | Definition without a separate test: The condition is in O9. |
 | O6 | [an object that is not the object any more shows nothing and ends its room](../packages/cloudflare/test/claims.test.ts) (kept) |
 | O8 | [a room that loses its claim halfway through a large group stops there](../packages/room/test/room.test.ts) |
 | O9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
@@ -481,7 +544,7 @@ What an app can expect of our packages, and what an operator can.
 | Rule | Its test |
 | --- | --- |
 | E1 | [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts) (kept)<br>[a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts) (kept)<br>[both questions about a client id share the 5 seconds](../packages/room/test/look.test.ts) (kept)<br>[two people at one computer \> a tab with the work of somebody else sends nothing of it, and starts a new record](../packages/client/test/page.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[of two pages that come at once with the same client id, one gets a new one, and both stay open](../packages/room/test/look.test.ts) (kept) |
-| E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept) |
+| E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept)<br>[an edit that only looks like an initial edit does not stop setup](../packages/client/test/initial.test.ts) (kept)<br>[setup is shared across people and a different setup cannot take its place](../packages/testing/test/app.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet. |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/device.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
@@ -507,11 +570,11 @@ What an app can expect of our packages, and what an operator can.
 | S5 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S6 | [who may only look sends no drag and holds nothing, also what they held before](../packages/room/test/gate.test.ts)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S7 | [an agent never has more than its person](../packages/access/test/pass.test.ts) (kept) |
-| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
+| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept)<br>[Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts) (kept) |
 | S9 | [a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
 | S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept) |
-| S12 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
+| S12 | [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts) (kept)<br>[a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts) (kept) |
 | S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept) |
 | S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |
@@ -528,8 +591,8 @@ What an app can expect of our packages, and what an operator can.
 | H6 | [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts) (kept) |
 | H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
-| H9 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
-| H10 | [an undo puts back what nobody holds, whoever asks for it](../packages/core/test/holds.test.ts) |
+| H9 | [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts) (kept)<br>[nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
+| H10 | [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts) (kept) |
 | H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept) |
 | H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |
 
@@ -540,7 +603,7 @@ What an app can expect of our packages, and what an operator can.
 | U1 | [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts) (kept) |
 | U2 | [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts) (kept) |
 | U3 | [a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
-| U4 | [an undo gives back what stood under the last write of the run](../packages/core/test/runs.test.ts) |
+| U4 | [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
 | U5 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
 | U6 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
 | U7 | [an undo of 2023 objects](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
@@ -566,15 +629,16 @@ What an app can expect of our packages, and what an operator can.
 | Rule | Its test |
 | --- | --- |
 | P1 | [the next snapshot waits until the log since the last one is as large as that one](../packages/room/test/snapshots.test.ts) |
-| P2 | [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts) (kept)<br>[a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept) |
+| P2 | [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts) (kept)<br>[a snapshot with another text is wrong](../packages/checker/test/check.test.ts) (kept)<br>[a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept)<br>[a late journal page never reaches a stopped thread](../packages/checker/test/check.test.ts) (kept) |
 | P3 | [a snapshot stays as it was at its first part, whatever is saved between two parts](../packages/core/test/snapshots.test.ts) |
 | P4 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | P5 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | P6 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | P7 | [the oldest of three goes, with its parts, after both newer ones were read](../packages/room/test/snapshots.test.ts) |
 | P8 | [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts) (kept) |
-| P9 | [an edit with a create after a delete is refused and changes nothing](../packages/core/test/refusals.test.ts) (kept) |
+| P9 | [an edit with a create after a delete is refused and changes nothing](../packages/core/test/refusals.test.ts) (kept)<br>[a restored deletion stays deleted and a new setup gets new node ids](../packages/testing/test/app.test.ts) (kept) |
 | P10 | Not built: [#98](https://github.com/uinaf/sanguine/issues/98) |
+| P11 | [a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it](../packages/room/test/length.test.ts) (kept)<br>[P11: a check at 59 seconds keeps its deadline across restarts (told: true)](../packages/cloudflare/test/retry.test.ts) (kept)<br>[while no snapshot succeeds, the room tries again each minute, and no edit is stored](../packages/room/test/length.test.ts) (kept) |
 
 ### [11. What is on its way to a reader](rules.md#11-what-is-on-its-way-to-a-reader)
 
@@ -588,4 +652,4 @@ What an app can expect of our packages, and what an operator can.
 | W6 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | W7 | [a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | W8 | [the 513th person hears that the canvas is full, and one of the others can come back](../packages/room/test/window.test.ts) |
-| W9 | [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept) |
+| W9 | [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept)<br>Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: The room relays drags and its tests cover that relay, but no page sends or shows live drags yet. |

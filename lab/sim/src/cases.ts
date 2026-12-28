@@ -89,8 +89,8 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
     never: "no page names a position that it has not read. The tests of the room do",
   },
   ...{
-    notAllowed: { never: "the core checks no pass yet (#47)" },
-    startNeedsNewPass: { never: "the core checks no pass yet (#47)" },
+    notAllowed: { never: "the simulator uses trusted connections without passes" },
+    startNeedsNewPass: { never: "the core does not track pass positions yet (#47)" },
   },
   ...{ parentDeleted: "often", parentMissing: "often", wouldLoop: "often" },
   ...{ moved: "often", hasChildren: "often" },

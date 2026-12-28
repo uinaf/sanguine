@@ -1,0 +1,21 @@
+---
+import Layout from "../../Layout.astro";
+import "./docs.css";
+
+interface Props {
+  title: string;
+}
+---
+
+<Layout>
+  <Fragment slot="title">{Astro.props.title} · Sanguine</Fragment>
+  <article class="guide">
+    <nav aria-label="Documentation">
+      <a href="/docs/">First canvas</a>
+      <a href="/docs/limits/">Limits</a>
+      <a href="/docs/#packages">Packages</a>
+    </nav>
+    <h1>{Astro.props.title}</h1>
+    <slot />
+  </article>
+</Layout>

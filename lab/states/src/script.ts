@@ -78,7 +78,7 @@ const cards = titles.map((title, index) =>
   ),
 );
 
-const run = cards.length + 1;
+export const run = cards.length + 1;
 export const planner = `Planner ${run}/you`;
 
 /** The planner has moved two of the three cards that it wanted to move. */
@@ -253,6 +253,7 @@ export const servers = {
   readOnly: { script: readOnly(cards.length) },
   older: { script: readOnly(cards.length + 2) },
   noSpace: savesLater(LaterReason.storageFull),
+  noSnapshot: savesLater(LaterReason.needsSnapshot),
   /** Its connection ends, and the canvas comes back from an older copy. */
   restored: {
     door: (connection) => connection !== 2,

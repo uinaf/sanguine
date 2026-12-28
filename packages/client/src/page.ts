@@ -62,6 +62,7 @@ export interface Page {
   /** As in the client. It also rejects an undo while `mayUndo` is not `yes`. */
   readonly add: Client["add"];
   readonly history: Client["history"];
+  readonly initialName: Client["initialName"];
   readonly hold: Client["hold"];
   readonly seen: (key: string) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -467,6 +468,7 @@ export async function openPage(
       return own.add(work, ...rest);
     },
     history: own.history,
+    initialName: own.initialName,
     hold: own.hold,
     seen: async (key) => {
       if (helpers.some(({ client }) => client.picture().list.some(isSavedAs(key)))) {

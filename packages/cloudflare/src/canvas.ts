@@ -44,7 +44,7 @@ const clock: Clock = {
     }),
 };
 
-const { windows, memory, coreBytes } = smallHost;
+const { windows, memory, longestLog, coreBytes } = smallHost;
 
 const newId = () => crypto.randomUUID();
 
@@ -188,7 +188,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
       const rooms = openRooms({
         claims: keepWithObject({ journal, storage, now: Date.now, newId }),
         journal,
-        ...{ windows, memory },
+        ...{ windows, memory, longestLog, note },
         grantsHolds: true,
         keepsUnused: true,
         clients: openObjectClients(storage, objectBytes),

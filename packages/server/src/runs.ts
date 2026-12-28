@@ -4,17 +4,12 @@ import { inspect } from "node:util";
 import type { Tab } from "@sanguine.build/client";
 import type { Agent } from "@sanguine.build/client/agent";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
-import {
-  type Copies,
-  type LiveCanvas,
-  openCopies,
-  openOn,
-  startRun,
-} from "@sanguine.build/client/inside";
+import { type LiveCanvas, type SaveState, openOn, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
 import { noSpaceMs, stopMs, taskBytes } from "./budget.ts";
+import { type CopiesOf, newCopies } from "./copies.ts";
 import { checkNames } from "./names.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -27,6 +22,7 @@ type Parts = {
   readonly openTab: (canvas: string, sender: Sender) => Tab;
   readonly note: (line: string) => void;
   readonly noSpaceMs?: number;
+  readonly copiesOf?: CopiesOf;
 };
 
 export interface Runs extends AsyncDisposable {
@@ -37,8 +33,24 @@ export interface Runs extends AsyncDisposable {
   readonly runOf: (agent: AnyAgent) => number | null;
 }
 
-const noSpace =
-  "The server has no space left. Nothing is saved until there is. Do not send it again.";
+const waits = {
+  storage_full: {
+    refused: "The server has no space left. Nothing is saved until there is. Do not send it again.",
+    ended: "stopped, because the server has no space left",
+    until: "once there is space",
+  },
+  needs_snapshot: {
+    refused:
+      "The server must first save a copy of this canvas. Nothing is saved until it has one. Do not send it again.",
+    ended: "stopped, because the server must first save a copy of this canvas",
+    until: "once the server has saved a copy of it",
+  },
+} as const;
+
+type Wait = (typeof waits)[keyof typeof waits];
+
+const waitIn = (why: SaveState["why"]): Wait | undefined =>
+  why === "storage_full" || why === "needs_snapshot" ? waits[why] : undefined;
 
 type Work = { run: number | null; readonly done: Promise<void> };
 
@@ -47,6 +59,7 @@ type Tally = {
   readonly others: Map<string, number>;
   readonly open: Set<Promise<unknown>>;
   run: "none" | "started" | "ending" | "ended";
+  until: string;
 };
 
 /** Refuses agents that a page could not ask for, or that have no canvas here. */
@@ -90,7 +103,8 @@ function counted<C extends AnyCanvas>(
     ...canvas,
     edit: (changes) => {
       if (stopped.aborted) {
-        const why = stopped.reason === noSpace ? noSpace : "the agent was stopped";
+        const wait = Object.values(waits).find(({ refused }) => refused === stopped.reason);
+        const why = wait?.refused ?? "the agent was stopped";
         const refused = Promise.reject(new Error(why));
 
         refused.catch(() => {});
@@ -128,7 +142,7 @@ function counted<C extends AnyCanvas>(
   };
 }
 
-function describe(name: string, how: string, { saved, others, open, run }: Tally): string {
+function describe(name: string, how: string, { saved, others, open, run, until }: Tally): string {
   const all = new Map(others);
 
   if (open.size > 0) {
@@ -141,7 +155,7 @@ function describe(name: string, how: string, { saved, others, open, run }: Tally
     `${name} ${how.replace(/\.$/u, "")}. ${saved} ${saved === 1 ? "edit" : "edits"} saved${count === 0 ? "." : `, ${count} not:`}`,
     ...[...all].map(([said, times]) => (times === 1 ? said : `${said} (${times} times)`)),
     ...(run === "started" ? ["The canvas does not say that this run has ended."] : []),
-    ...(run === "ending" ? ["The canvas says that this run has ended once there is space."] : []),
+    ...(run === "ending" ? [`The canvas says that this run has ended ${until}.`] : []),
   ].join("\n");
 }
 
@@ -153,9 +167,10 @@ const ignoreResult = (work: Promise<unknown>): Promise<void> =>
 
 function watchSpace(
   canvas: LiveCanvas<AnyCanvas>,
-  { ms, saved, giveUp }: { ms: number; saved: () => number; giveUp: () => void },
+  { ms, saved, giveUp }: { ms: number; saved: () => number; giveUp: (wait: Wait) => void },
 ): () => void {
   let waiting: AbortController | undefined;
+  let latest: Wait | undefined;
   let before = 0;
 
   const look = () => {
@@ -166,10 +181,21 @@ function watchSpace(
       waiting = undefined;
     }
 
-    if (why === "storage_full" && waiting === undefined) {
+    const wait = waitIn(why);
+
+    if (wait !== undefined) {
+      latest = wait;
+    }
+
+    if (wait !== undefined && waiting === undefined) {
       before = saved();
       waiting = new AbortController();
-      sleep(ms, undefined, { signal: waiting.signal }).then(giveUp, () => {});
+      sleep(ms, undefined, { signal: waiting.signal }).then(
+        () => {
+          giveUp(latest ?? wait);
+        },
+        () => {},
+      );
     }
   };
 
@@ -183,21 +209,26 @@ function watchSpace(
 
 /** Runs agents in this process, and each only when a person asks for it. */
 export function openRuns(parts: Parts): Runs {
-  const { openTab, note } = parts;
+  const { openTab, note, copiesOf = newCopies() } = parts;
   const patienceMs = parts.noSpaceMs ?? noSpaceMs;
   const stopped = new AbortController();
   const working = new Map<AnyAgent, Work>();
-  const shared = new Map<AnyCanvas, Copies<AnyCanvas>>();
   const ending = new Map<AnyAgent, Promise<void>>();
 
   function endLater(agent: AnyAgent, canvas: AsyncDisposable, ended: Promise<void>): void {
     const over = Promise.withResolvers<void>();
+    const onStop = () => over.resolve();
 
-    stopped.signal.addEventListener("abort", () => over.resolve(), { once: true });
+    if (stopped.signal.aborted) {
+      onStop();
+    } else {
+      stopped.signal.addEventListener("abort", onStop, { once: true });
+    }
 
     const closed = Promise.race([ended, over.promise])
       .then(() => canvas[Symbol.asyncDispose]())
       .finally(() => {
+        stopped.signal.removeEventListener("abort", onStop);
         ending.delete(agent);
       });
 
@@ -212,7 +243,7 @@ export function openRuns(parts: Parts): Runs {
     began: (run: number) => void,
   ): Promise<string> {
     const { name, canvas: definition } = agent;
-    const tally: Tally = { saved: 0, others: new Map(), open: new Set(), run: "none" };
+    const tally: Tally = { saved: 0, others: new Map(), open: new Set(), run: "none", until: "" };
     const over = new AbortController();
     const cut = Promise.withResolvers<void>();
     const full = new AbortController();
@@ -225,20 +256,23 @@ export function openRuns(parts: Parts): Runs {
     };
 
     const sender = { id: name, agent: { personId } };
-    const copies = shared.get(definition) ?? openCopies(definition);
-
-    shared.set(definition, copies);
 
     const tab = openTab(definition.name, sender);
-    const canvas = await openOn(definition, definition.name, { ...tab, copies });
+
+    const canvas = await openOn(definition, definition.name, {
+      ...tab,
+      copies: copiesOf(definition),
+    });
+
     const drop = (id: string) => canvas.drop(id).catch(tab.report);
 
     const unwatch = watchSpace(canvas, {
       ms: patienceMs,
       saved: () => tally.saved,
-      giveUp: () => {
-        endedBy ||= "stopped, because the server has no space left";
-        full.abort(noSpace);
+      giveUp: (wait) => {
+        endedBy ||= wait.ended;
+        tally.until = wait.until;
+        full.abort(wait.refused);
         cutLater();
       },
     });
