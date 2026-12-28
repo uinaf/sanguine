@@ -23,6 +23,7 @@ import {
   lastNumber,
   maxSize,
   RefusalReason,
+  RunEnd,
   StateCopy,
 } from "./messages.ts";
 import type {
@@ -407,7 +408,7 @@ export interface Decided {
 
 export const decideEdit = (
   before: Copy,
-  { sender, oldestOpenEdit, edit }: Proposal,
+  { sender, oldestOpenEdit, edit, can }: Proposal,
   { refuseNew, isGuess = false, held = nobodyHolds }: How = {},
 ): Decided => {
   const { clientId, number, digest, changes, request } = edit;
@@ -445,6 +446,28 @@ export const decideEdit = (
 
   const refuse = (reason: RefusalReason): Decided =>
     settledAs({ case: "refused", value: { reason } });
+
+  if (can) {
+    const kind = request?.kind;
+    let allowed = can.canEdit;
+
+    if (kind?.case === "startRun") {
+      allowed ||=
+        can.canAdmin || can.canApprove || can.canComment || can.canExport || can.canSuggest;
+    } else if (kind?.case === "endRun") {
+      const { run, reason } = kind.value;
+      const owner = before.runs.get(run)?.author.agent?.personId;
+
+      allowed =
+        reason === RunEnd.stopped
+          ? can.canAdmin || can.canEdit || owner === (sender.agent?.personId ?? sender.id)
+          : sender.agent !== undefined && run === edit.run;
+    }
+
+    if (!can.canView || !allowed) {
+      return refuse(RefusalReason.notAllowed);
+    }
+  }
 
   if (refuseNew !== undefined) {
     return refuse(refuseNew);

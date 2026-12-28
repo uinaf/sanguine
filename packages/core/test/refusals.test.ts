@@ -156,6 +156,37 @@ test("only the same number and digest get the first answer again", async () => {
   });
 });
 
+test("a smaller pass keeps the first answer and refuses only new edits", async () => {
+  const core = await newCore();
+
+  const can = {
+    canView: true,
+    canSuggest: true,
+    canEdit: false,
+    canComment: false,
+    canAdmin: false,
+    canExport: false,
+    canApprove: false,
+  };
+
+  const saved = edit("A1/x", "ann", [create("card")]);
+  const next = edit("A2/x", "ann", [remove("card")]);
+
+  tell(core, decide(saved));
+  tell(core, stored(1));
+  expect(
+    answersTo(core, { ...saved, can }, { ...edit("A1/y", "ann", []), can }, { ...next, can }, next),
+  ).toEqual({
+    answers: [
+      "A1 saved at 1",
+      "A1 refused numberReused",
+      "A2 refused notAllowed",
+      "A2 refused notAllowed",
+    ],
+  });
+  expect(brief(core, decide(next))).toBe("A2 refused notAllowed");
+});
+
 test("a digest that differs only in its last byte is another digest", async () => {
   const core = await newCore();
   const first = edit("A1/x", "ann", [remove("none")]);

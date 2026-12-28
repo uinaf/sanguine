@@ -174,7 +174,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 **Before it is sent:**
 
 - The client id of each edit was given out by the server, and the message comes from the newest connection of that client (E1, E7, E12).
-- No permission was checked, because that comes after the look at settled numbers (section 4).
+- The host gives each proposal the effective rights (`can`) of the current signed pass at decision time. Only trusted hosts and local previews may omit them. The client cannot supply them. A host requiring agent approval withholds `edit` from agents and preserves the right to suggest that `edit` implies.
 - An edit has the same digest each time it is sent. The digest does not cover the oldest open number, because that can change between two sends.
 - The host gives the ids of all objects that somebody holds at this moment (`held_ids`), in byte order and each once (H1). They count for the whole group. There are at most 10,000, so a host grants no hold above that. **Chosen here.**
 - The server sets the sender. It takes the id and the responsible person from the signed-in connection, never from a message of the client. The run comes from the edit, because a late edit must keep the run that it was made in.
@@ -315,6 +315,12 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
    Neither changes anything.
 
+   **For a new number only, check permission now (S12).** Without `can` the host vouches for the operation. Otherwise require `view` and the following authority, or settle the number with `not_allowed`:
+
+   - Changes and undo require `edit`. An agent needs a permission other than `view` to start a run.
+   - To stop a run, the sender must act for the person responsible for it, or have `edit` or `admin`. Look up the run in the decided copy, including earlier starts in this group.
+   - Only an agent naming its acting run can finish it or report failure. Step 6 checks the author and whether the run is open.
+
 3. **Which floor will its entry have?** From here on the edit is new. Take the smaller of its oldest open number and its own number. If that is below the client's floor, take the floor. It counts only if the edit is saved (step 12). **Chosen here:** its own number is the upper bound, because an edit that is being sent is still open.
 4. **Does it have changes or a request?** If neither, refuse with `no_changes`. An unknown part counts as a request here, so an edit with only an unknown request, or only an unknown field, goes on to step 5.
 5. **Does this core know all of it?** If any part of the edit is unknown, refuse with `unknown_kind`: a kind of change, of request or of value, or a field anywhere in the edit as the client sent it. So nothing unknown is ever stored, and the size of an entry is always right. These count as unknown too: changes and a request in one edit, an unknown reason for an end, a start by a person, and a start with an acting run. The schema already refuses a target run of 0 and an end without a reason, so such bytes are `unreadable`.
@@ -363,11 +369,11 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
 **Only an entry moves a floor.** A refusal, the answer `undone`, a repeated edit and a dropped group store nothing, so a new core could not know that they had moved it. The price: a client whose edits are all refused keeps these refusals until one of its edits is saved, or until newer ones take their place.
 
-**Permission checks belong in the core, directly after step 2.** The lab has none yet. #31 and #47 add them there. Checked earlier, they could hide the truth: an edit can be saved, its answer lost, and the permission removed before the client asks again. That client must still hear "saved" (E3, S5).
+**A saved edit stays saved under a smaller pass.** The answer can be lost and the permission removed before the client asks again (E3, S5).
 
 What the core remembers:
 
-- The answers of steps 4 to 12 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
+- `not_allowed` and the answers of steps 4 to 12 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
 - Two reasons come only from the host, because the core does not see edit ids: `other_content` and `place_above_head`. The host looks into the log before it asks the core (E3). It also puts the position into `forgotten`, where the core says 0.
 - `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer, for as long as the core remembers it.
 
@@ -589,6 +595,7 @@ A run can be too large for its undo: at most 2,034 objects with one short field 
 | Reason             | Settles the number        |
 | ------------------ | ------------------------- |
 | `number_reused`    | no                        |
+| `not_allowed`      | yes                       |
 | `no_changes`       | yes                       |
 | `unknown_kind`     | yes                       |
 | `canvas_full`      | yes                       |

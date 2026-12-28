@@ -13,6 +13,8 @@ message Proposal {
   sanguine.v1.Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
+  // Effective rights at decision time. Absent for trusted hosts and local previews.
+  sanguine.v1.Rights can = 4;
 }
 
 message Decide {
