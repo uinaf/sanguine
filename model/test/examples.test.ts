@@ -1085,6 +1085,19 @@ test("a snapshot while edits go on", () => {
     step(opened, { case: "loadPart", value: { part: parts[number] ?? new Uint8Array() } }).output;
 
   expect(give(0)).toEqual(output({}));
+
+  const endAccess = {
+    case: "endAccess",
+    value: {
+      personId: "ann",
+      endsRuns: true,
+      requestId: new Uint8Array(16),
+      by: "admin",
+      savedAt: 1000,
+    },
+  } as const;
+
+  expect(step(opened, endAccess).output).toEqual(output({ fault: Fault.opening }));
   expect(readPage(opened, "confirmed", 0)).toEqual({ tag: "fault", fault: Fault.opening });
   expect(give(2)).toEqual(output({ fault: Fault.badPart }));
   expect([give(0), give(1), give(2)]).toEqual([output({}), output({}), output({})]);

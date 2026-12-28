@@ -72,6 +72,8 @@ export const seen: Readonly<Record<string, Seen>> = {
     test: "packages/access/test/held.test.ts > a new pass for another person ends the connection",
   },
   S13: { open: [47] },
+  S16: { open: [47, 48] },
+  S17: { open: [48] },
   H2: {
     test: "packages/room/test/holds.test.ts > while the change of an agent is being stored, nobody gets a new hold",
   },

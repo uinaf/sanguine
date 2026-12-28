@@ -296,7 +296,7 @@ Page 0 of `read` or of `changes`, or part 0 of `compare_part`, always starts a n
 For every input, the core looks for faults in this order and gives the first one:
 
 1. `unreadable`: the bytes are not an input of the schema. This includes an entry of zero bytes or with more bytes than the schema allows for one entry, an unknown part outside an edit and an entry, and an unknown kind of input, copy or answer for `dropped`.
-2. `opening`.
+2. `opening`. This includes a well-formed `end_access` while loading a snapshot. Outside opening the current core still reports `unreadable` for that reserved input ([#48](https://github.com/uinaf/sanguine/issues/48)).
 3. `batch_open` or `no_batch`.
 4. `wrong_position` or `wrong_head`.
 5. `bad_entry` or `bad_part`. The core looks into an entry or a part only here. So one that has an allowed length and cannot be read has this fault.

@@ -205,7 +205,18 @@ test("a core opens from parts, and refuses everything else until the last one", 
 
   expect(brief(core, loadPart(byHand[0]))).toBe("nothing");
 
-  for (const input of [read("confirmed"), decide(), preview(), givePart(0), load(0)]) {
+  const endAccess = {
+    case: "endAccess",
+    value: {
+      personId: "ann",
+      endsRuns: true,
+      requestId: new Uint8Array(16),
+      by: "admin",
+      savedAt: 1000,
+    },
+  } as const;
+
+  for (const input of [read("confirmed"), decide(), preview(), givePart(0), load(0), endAccess]) {
     expect(brief(core, input)).toBe("fault opening");
   }
 
