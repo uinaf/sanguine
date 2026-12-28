@@ -1,4 +1,4 @@
-import { ReconnectReason } from "@sanguine.build/proto/v1";
+import { ReconnectReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
@@ -11,6 +11,8 @@ import {
   dragsMs,
   holdMs,
   joinAnswerMs,
+  leastMessageBytes,
+  usualWindows,
   strangers,
   unusedMs,
   usualMemory,
@@ -386,6 +388,7 @@ test("expiry while answering a saved retry frees the next edit and leaves other 
   if (opened?.type !== "return") {
     throw new Error("missing reader");
   }
+
   const reader = opened.value;
   const free = shares?.left("A");
   const answer = reader.answer;
@@ -435,6 +438,70 @@ test("expiry while answering a saved retry frees the next edit and leaves other 
   await hears(back, "A2 saved");
   await hears(ben, "entry 3 is A2");
 });
+
+test.each(["pong", "refusal", "passWanted"])(
+  "a failed queued %s closes only its reader before the next rights note",
+  async (first) => {
+    const readers = vi.spyOn(await import("../src/window.ts"), "openReader");
+    onTestFinished(() => {
+      readers.mockRestore();
+    });
+    const { here } = world({ watches: false });
+    const ann = await enters(here);
+    const ben = await joined(here, "B", { author: "ben" });
+    const opened = readers.mock.results[0];
+
+    if (opened?.type !== "return") {
+      throw new Error("missing reader");
+    }
+
+    const notes = vi.spyOn(opened.value, "note");
+    ann.isDeaf(true);
+    const places = usualWindows.bytes / leastMessageBytes;
+
+    for (let i = 0; i < places && ann.heard.length + ann.marks.length < places; i += 1) {
+      ann.say({ case: "ping", value: {} });
+    }
+
+    await settle();
+    const before = ann.heard.length;
+    expect(before + ann.marks.length).toBe(places);
+
+    if (first === "pong") {
+      ann.say({ case: "ping", value: {} });
+    } else if (first === "passWanted") {
+      opened.value.note("passWanted", () => ({ case: "passWanted", value: {} }));
+    }
+
+    ann.say({ case: "newPass", value: { pass: passOf(here, { scope: "view" }) } });
+    await becomes(() => notes.mock.calls.at(-1)?.[0], "rights");
+
+    if (first === "refusal") {
+      opened.value.answerAfter(0, {
+        clientId: "A",
+        editNumber: 1,
+        outcome: { case: "refused", value: { reason: RefusalReason.objectExists } },
+      });
+    }
+
+    expect(ann.heard).toHaveLength(before);
+    const [bytes] = ann.marks;
+
+    if (!bytes) {
+      throw new Error("missing mark");
+    }
+
+    ann.breaks();
+    expect(() => ann.say({ case: "mark", value: { bytes } })).not.toThrow();
+    await becomes(ann.connection, "closed");
+    expect(here.problems.map(({ error }) => error.message)).toEqual([
+      "a connection did not take a message",
+    ]);
+    expect(ben.connection()).toBe("open");
+    ben.edit(edit("B1/x", "ben", [create("card")]));
+    await hears(ben, "B1 saved");
+  },
+);
 
 test("a smaller pass applies to waiting edits and preserves a saved retry", async () => {
   const { here } = world();
