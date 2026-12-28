@@ -1,12 +1,18 @@
-import { array, object, parse, string, unknown } from "valibot";
+import { array, object, optional, parse, string, unknown } from "valibot";
 
 export const endpoint = "https://fixture.invalid/v1/chat/completions";
 
 const Chat = object({
   model: string(),
   tools: array(object({ function: object({ name: string() }) })),
-  messages: array(object({ role: string(), content: unknown() })),
+  messages: array(object({ role: string(), content: unknown(), tool_call_id: optional(string()) })),
 });
+
+export async function lastTool(request: Request) {
+  const { messages } = parse(Chat, await request.json());
+
+  return messages.findLast((message) => message.role === "tool");
+}
 
 const script = [
   ["execute", { code: "return 1" }],

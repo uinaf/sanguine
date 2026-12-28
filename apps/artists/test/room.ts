@@ -26,7 +26,7 @@ export default {
   async fetch(request: Request, env: { ROOM: Namespace; ARTIST: Namespace }) {
     const path = new URL(request.url).pathname;
 
-    if (["/human", "/read", "/traffic"].includes(path)) {
+    if (["/human", "/read", "/traffic", "/probe-room"].includes(path)) {
       return env.ROOM.getByName("canvas").fetch(request);
     }
 
@@ -49,6 +49,10 @@ export class Room {
 
   async fetch(request: Request) {
     const path = new URL(request.url).pathname;
+
+    if (path === "/probe-room") {
+      return globalThis.fetch("http://127.0.0.1/room");
+    }
 
     if (path === "/human") {
       this.sql.exec("INSERT INTO ink VALUES ('human','[0,0,1,1]')");

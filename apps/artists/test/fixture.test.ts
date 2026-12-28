@@ -13,7 +13,9 @@ const config :Workerd.Config = (
    (name = "room",worker = .room),
    (name = "artist",worker = .artist),
    (name = "disk",disk = (path = "disk",writable = true)),
-   (name = "deny",worker = (compatibilityDate = "2026-12-01",modules = [(name = "deny.js",esModule = "export default {fetch(){return new Response(null,{status:403})}}")]))
+   (name = "deny",worker = (
+     compatibilityDate = "2026-12-01",
+     modules = [(name = "deny.js",esModule = "export default {fetch(request){return new Response('outbound denied: '+request.url,{status:403})}}")]))
  ],
  sockets = [(name = "http",address = "127.0.0.1:0",http = (),service = "room")]);
 const room :Workerd.Worker = (
@@ -95,6 +97,13 @@ const Report = object({
 
 const idle = { offers: [], calls: [], results: [], blocked: 0, finished: false };
 
+test.each(["room", "artist"])("%s global fetch reaches the denial Worker", async (worker) => {
+  const get = await start();
+  const response = await get(`probe-${worker}`);
+  expect(await response.text()).toBe(`outbound denied: http://127.0.0.1/${worker}`);
+  expect(response.status).toBe(403);
+});
+
 test("only the four canvas tools reach the fixture and only a valid path reaches SQLite", async () => {
   const get = await start();
   const startTime = performance.now();
@@ -122,13 +131,13 @@ test("only the four canvas tools reach the fixture and only a valid path reaches
   expect(await (await get("read")).json()).toEqual([feather]);
 });
 
-test("a lost tool reply leaves the room usable and the recovered artist disabled", async () => {
+test("a lost tool reply leaves the room usable and the replay blocked", async () => {
   const get = await start();
   expect(await (await get("interrupt")).text()).toContain("lost tool reply");
   expect(await (await get("human")).text()).toBe("saved");
-  expect(await (await get("recover")).json()).toEqual(idle);
-  expect((await get("draw")).status).toBe(403);
-  expect(await (await get("traffic")).json()).toEqual([
+  const traffic = await (await get("traffic")).json();
+  const ink = await (await get("read")).json();
+  expect(traffic).toEqual([
     "/model",
     "/model",
     "/observe",
@@ -139,10 +148,23 @@ test("a lost tool reply leaves the room usable and the recovered artist disabled
     "/model",
     "/draw",
   ]);
-  expect(await (await get("read")).json()).toEqual([
-    feather,
-    { author: "human", points: "[0,0,1,1]" },
-  ]);
+  expect(ink).toEqual([feather, { author: "human", points: "[0,0,1,1]" }]);
+
+  expect(await (await get("replay")).json()).toEqual({
+    ...idle,
+    blocked: 1,
+    replay: {
+      status: 403,
+      tool: {
+        role: "tool",
+        tool_call_id: "call4",
+        content: expect.stringContaining("Tool execution interrupted: draw"),
+      },
+    },
+  });
+  expect((await get("draw")).status).toBe(403);
+  expect(await (await get("traffic")).json()).toEqual(traffic);
+  expect(await (await get("read")).json()).toEqual(ink);
 });
 
 test("interruption before the prompt cannot authorize a recovered host", async () => {

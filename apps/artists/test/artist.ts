@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin";
 import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 
-import { endpoint, Fixture } from "./provider.ts";
+import { endpoint, Fixture, lastTool } from "./provider.ts";
 
 type Storage = Parameters<typeof OpenCodeWorkerd.create>[0]["storage"];
 
@@ -27,6 +27,7 @@ const inputs = {
 export class Artist {
   readonly host: Promise<OpenCodeWorkerd.Interface>;
   readonly fixture = new Fixture();
+  readonly denied = Promise.withResolvers<{ request: Request; status: number }>();
   readonly calls: Array<string> = [];
   readonly state: State;
   readonly room: Room;
@@ -115,16 +116,17 @@ export class Artist {
         },
         fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
           const request = new Request(input, init);
+          const completion = request.method === "POST" && request.url === endpoint;
 
-          if (
-            !this.grant ||
-            !this.session ||
-            request.method !== "POST" ||
-            request.url !== endpoint
-          ) {
+          if (!this.grant || !this.session || !completion) {
             this.blocked++;
+            const response = new Response(null, { status: 403 });
 
-            return new Response(null, { status: 403 });
+            if (completion && !this.grant && !this.session) {
+              this.denied.resolve({ request, status: response.status });
+            }
+
+            return response;
           }
 
           if ((await this.ask("model", "")) !== "allowed") {
@@ -152,6 +154,10 @@ export class Artist {
     const host = await this.host;
     const trial = new URL(request.url).pathname.slice(1);
 
+    if (trial === "probe-artist") {
+      return globalThis.fetch("http://127.0.0.1/artist");
+    }
+
     if (trial === "pressure") {
       const blocks: Array<Uint8Array> = [];
 
@@ -162,11 +168,18 @@ export class Artist {
       return new Response("limit missing");
     }
 
-    if (trial === "recover") {
+    let replay;
+
+    if (trial === "recover" || trial === "replay") {
       const id = await this.state.storage.get("session");
 
       if (!id) {
         throw Error("Missing persisted session");
+      }
+
+      if (trial === "replay") {
+        const denied = await this.denied.promise;
+        replay = { status: denied.status, tool: await lastTool(denied.request) };
       }
 
       await host.sessions.wait({ sessionID: id });
@@ -200,6 +213,7 @@ export class Artist {
     }
 
     return Response.json({
+      replay,
       calls: this.calls,
       offers: this.fixture.offers,
       results: this.fixture.results,
