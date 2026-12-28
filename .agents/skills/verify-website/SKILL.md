@@ -55,8 +55,6 @@ At both widths, tap Pen and the canvas with touch emulation. Check that the red 
 lands at the tap and that the canvas has no pointer focus outline. Tap Hand, tap the
 canvas and send a horizontal wheel event. Starting the agent must preserve the opening
 view (99% at 390 px, 84% at 1280 px). A real pan must still trigger Fit.
-The [surface test](../../../apps/www/test/surface.test.ts) also reverses a pan and a zoom
-and checks the view after resizing. Run `pnpm exec vp test apps/www/test/surface.test.ts`.
 Choose white ink from the toolbar swatch for the keyboard and mouse traces.
 Keyboard activation must leave a visible focus outline on the canvas.
 At 1280 px the mouse draws while the agent works. The [cursor check](../../../apps/www/test/website-agent.ts)
@@ -66,6 +64,13 @@ Both journeys restart the room and undo the agent. The [drawing check](../../../
 compares visible paths with the static picture, then checks each saved stroke and its writer
 against the download from the reopened journal. Expect 20 unchanged heart strokes, five moved
 feathers, 35 empty slots, one undo and one freehand stroke.
+
+Run `pnpm exec vp test apps/www/test/surface.test.ts`. The [surface tests](../../../apps/www/test/surface.test.ts)
+reverse a pan and a zoom and check the view after resizing. In the static artwork fixture,
+selecting or erasing the heart and wings must produce no edit. Draw and erase at negative
+coordinates after panning and zooming. In the private exercise, a feather must still move.
+With 100, 1,000 and 10,000 strokes, erasing the first must remove one group without
+rewriting later paths or losing keyboard focus. These counts do not measure frame rate.
 
 Local Chromium opens the palette at 568×320, 667×375, 844×501 and 1024×600.
 The disclosure, hint, action, toolbar and palette must clear the heart and wings.
@@ -124,7 +129,7 @@ On an unexpected failure, compare the same case on the base branch and keep both
 
 ## Scope
 
-`synced-at`: `6c2990281f973534ac83400435f72417e910dda2` for the [homepage](../../../apps/www/src/pages/index.astro),
+`synced-at`: `41a545748acf7b4e42b44a49d5a6af20ae6ba3fc` for the [homepage](../../../apps/www/src/pages/index.astro),
 [controls](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 
