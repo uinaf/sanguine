@@ -686,6 +686,29 @@ test("a node that a person holds is refused, and can be edited after that", asyn
   await sees(() => page.get(Task, task.id)?.week, 3);
 });
 
+test.each([false, true])(
+  "E15: removal uses the placement shown by changed (place: %s)",
+  async (place) => {
+    const { page, call } = await openWeeks("Paint");
+    const run = runIn(await call("start", claude));
+    const update = refIn(await call("read", { run, ...all, place }));
+    const [task = expect.fail("missing task")] = page.list(Task);
+    await page.edit([Task.update(task, { week: 20 }), Task.move(task, { x: 300 })]);
+    const changed = await call("edit", { run, changes: [{ update, set: { week: 3 } }] });
+    expect(changed.text).toContain("Not saved: changed.");
+    expect(rowsIn(changed)[0]?.[2]["x"]).toBe(place ? 300 : undefined);
+    const answer = await call("edit", { run, changes: [{ remove: refIn(changed) }] });
+
+    if (place) {
+      expect(answer.status).toBe(200);
+      await sees(() => page.list(Task).length, 0);
+    } else {
+      expect(answer).toMatchObject({ status: 400, text: expect.stringContaining('"place": true') });
+      expect(page.get(Task, task.id)?.week).toBe(20);
+    }
+  },
+);
+
 test("E15: a field-only reread cannot authorize removal after a human move", async () => {
   const { page, call } = await openWeeks("Paint");
   const run = runIn(await call("start", claude));
