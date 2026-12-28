@@ -36,7 +36,11 @@ export type Ears = {
   readonly note: (line: string) => void;
 };
 
-export type HostOptions = Place & Ears & { readonly passes: Passes };
+export type HostOptions = Place &
+  Ears & {
+    readonly passes: Passes;
+    readonly requireAgentApproval?: boolean;
+  };
 
 /** The canvases of a server, without a port and without a word on who comes in. */
 export type Host = AsyncDisposable & {
@@ -177,8 +181,9 @@ export async function openHost(options: HostOptions): Promise<Host> {
 
   const rooms = openRooms({
     ...{ claims, passes: options.passes },
+    requireAgentApproval: options.requireAgentApproval ?? false,
     grantsHolds: true,
-    ...{ journal, clients, clock, newId: randomUUID, nextTurn, report },
+    ...{ journal, clients, clock, newId: randomUUID, nextTurn, report, note: options.note },
     newMark: () => new Uint8Array(randomBytes(8)),
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
     openCore: () => openCore(module),

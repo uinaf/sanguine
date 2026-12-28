@@ -1,14 +1,21 @@
-import { once } from "node:events";
+import { getEventListeners, once } from "node:events";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineAgent } from "@sanguine.build/client/agent";
 import { openOn } from "@sanguine.build/client/inside";
 import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
-import type { Sender } from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
+import {
+  decodeServerMessage,
+  encodeServerMessage,
+  LaterReason,
+  type Sender,
+} from "@sanguine.build/proto/v1";
+import { openReview, type Suggestion } from "@sanguine.build/room";
+import { expect, test, vi } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
+import { editOrSuggest } from "../src/agents.ts";
 import { openRuns } from "../src/runs.ts";
 import {
   ask,
@@ -44,6 +51,187 @@ const weeks = (tab: Tab): Array<number> =>
   );
 
 const agentTab = (port: number) => openTab(port, "weeks");
+
+test("a local server requiring approval refuses direct agent changes", async () => {
+  const agent = defineAgent(Weeks, {
+    name: "Writer",
+    task: "Add a task",
+    run: async (canvas) => {
+      const answer = await canvas.edit(Task.create({ title: "Review", week: 3 }));
+
+      return answer.status === "refused" ? answer.code : answer.status;
+    },
+  });
+
+  const { port, notes } = await open({
+    canvases: [Weeks],
+    agents: [agent],
+    requireAgentApproval: true,
+  });
+
+  const tab = await agentTab(port);
+  await press(port, "Writer");
+  await sees(() => notes.length, 2);
+  expect(notes.at(-1)).toContain("not_allowed");
+  expect(weeks(tab)).toEqual([]);
+});
+
+test("a required review goes straight to a suggestion and Stop prevents the next one", async () => {
+  const ready = Promise.withResolvers<Tab>();
+  const proposals: Array<Suggestion<typeof Weeks>> = [];
+
+  const planner = defineAgent(Weeks, {
+    name: "Draft",
+    task: "Propose a new task",
+    run: async (canvas, stopped) => {
+      const history = (await ready.promise).history();
+
+      const review = openReview({
+        canvas: Weeks,
+        history,
+        requireAgentApproval: true,
+        moment: () => ({ now: Date.now(), position: 0 }),
+        target: () => undefined,
+      }).forPass({
+        canvas: "weeks",
+        history,
+        position: 0,
+        endsAt: Date.now() + 60_000,
+        person: { id: "you", name: "You" },
+        agent: { id: "Draft", name: "Draft" },
+        can: new Set(["view", "edit"]),
+      });
+
+      const draft = async (signal: AbortSignal) => {
+        const answer = await editOrSuggest(canvas, {
+          stopped: signal,
+          review,
+          note: "Review this first",
+          read: () => Task.create({ title: "Review", week: 3 }),
+        });
+
+        if (answer.status === "suggested") {
+          proposals.push(answer.suggestion);
+        }
+
+        return answer.status;
+      };
+
+      await draft(stopped);
+
+      return draft(AbortSignal.abort(new Error("Stopped")));
+    },
+  });
+
+  const { port, notes } = await open({
+    canvases: [Weeks],
+    agents: [planner],
+    requireAgentApproval: true,
+  });
+
+  const tab = await agentTab(port);
+  await sees(() => tab.history() !== "", true);
+  ready.resolve(tab);
+  await press(port, "Draft");
+  await sees(() => notes.length, 2);
+  expect(notes.at(-1)).toContain("Stopped");
+  expect(proposals).toHaveLength(1);
+  expect(proposals[0]).toMatchObject({ status: "open", changes: [{ kind: "create" }] });
+  expect(weeks(tab)).toEqual([]);
+});
+
+test(
+  "after three holds an agent leaves one suggestion and no edit",
+  { timeout: 20_000 },
+  async () => {
+    const ready = Promise.withResolvers<Tab>();
+    let reads = 0;
+    let proposal: Suggestion<typeof Weeks> | undefined;
+
+    const planner = defineAgent(Weeks, {
+      name: "Suggest",
+      task: "Move a task",
+      run: async (canvas, stopped) => {
+        const tab = await ready.promise;
+        const history = tab.history();
+
+        const review = openReview({
+          canvas: Weeks,
+          history,
+          moment: () => ({ now: Date.now(), position: 0 }),
+          target: (id) => {
+            const task = tab.picture().objects.get(id);
+
+            return task && { type: task.type, revision: tab.confirmed().position };
+          },
+        }).forPass({
+          canvas: "weeks",
+          history,
+          position: 2,
+          endsAt: Date.now() + 60_000,
+          person: { id: "you", name: "You" },
+          agent: { id: "Suggest", name: "Suggest" },
+          can: new Set(["view", "edit"]),
+        });
+
+        const answer = await editOrSuggest(canvas, {
+          stopped,
+          review,
+          note: "Try next week",
+          read: () => {
+            reads += 1;
+            const [task] = canvas.list(Task);
+
+            if (!task) {
+              throw new Error("Missing task");
+            }
+
+            return Task.update(task, { week: task.week + 1 });
+          },
+        });
+
+        if (answer.status === "suggested") {
+          proposal = answer.suggestion;
+
+          return answer.held.map(({ by }) => by.id);
+        }
+
+        return answer.status;
+      },
+    });
+
+    const { port, notes } = await open({ canvases: [Weeks], agents: [newMaker(1), planner] });
+    const tab = await agentTab(port);
+    await press(port, "Maker");
+    await sees(() => weeks(tab), [1]);
+    const [id = ""] = tab.picture().objects.keys();
+    const hold = tab.hold([id]);
+    await sees(hold.isGranted, true);
+    ready.resolve(tab);
+    await press(port, "Suggest");
+    await sees(() => reads, 1);
+    const field = { name: "week", value: { kind: { case: "whole", value: 5 } } } as const;
+    await tab.add({
+      kind: "changes",
+      changes: [{ seenUpTo: 0, kind: { case: "setField", value: { objectId: id, field } } }],
+    });
+    await sees(() => tab.picture().list.at(-1)?.state, "saved");
+    const revision = tab.confirmed().position;
+    await expect.poll(() => notes.length, { timeout: 15_000 }).toBe(4);
+    hold.letGo();
+    expect(notes.at(-1)).toContain("you");
+    expect(notes.at(-1)).toContain("0 edits saved");
+    expect(reads).toBe(3);
+    expect(proposal).toMatchObject({
+      status: "open",
+      note: "Try next week",
+      agent: "Suggest",
+      changes: [{ node: id, fields: { week: 6 } }],
+      targets: [{ node: id, revision }],
+    });
+    expect(weeks(tab)).toEqual([5]);
+  },
+);
 
 const listed = (run: number | null) =>
   JSON.stringify([
@@ -599,7 +787,32 @@ test("an agent does not start on a canvas that can only be read", async () => {
   expect(notes[2]).toMatch(/^Maker could not work: .*Do not decide anything from it\.$/u);
 });
 
-async function openOnFullServer(noSpaceMs: number) {
+function atOpenRuns<T>(onStopped: (signal: AbortSignal) => void, open: () => T): T {
+  const RealAbortController = globalThis.AbortController;
+  let stopped: AbortController | undefined;
+
+  vi.stubGlobal(
+    "AbortController",
+    class extends RealAbortController {
+      constructor() {
+        super();
+        stopped ??= this;
+      }
+    },
+  );
+
+  try {
+    return open();
+  } finally {
+    vi.unstubAllGlobals();
+
+    if (stopped !== undefined) {
+      onStopped(stopped.signal);
+    }
+  }
+}
+
+async function openOnFullServer(noSpaceMs: number, onStopped?: (signal: AbortSignal) => void) {
   const { openTab: openAgentTab, fill, readLog: read, ...rest } = await newAgentTabs();
   const notes: Array<string> = [];
   const heard: Array<string> = [];
@@ -618,12 +831,15 @@ async function openOnFullServer(noSpaceMs: number) {
     },
   });
 
-  const runs = openRuns({
-    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs },
-    note: (line) => {
-      notes.push(line);
-    },
-  });
+  const open = () =>
+    openRuns({
+      ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs },
+      note: (line) => {
+        notes.push(line);
+      },
+    });
+
+  const runs = onStopped === undefined ? open() : atOpenRuns(onStopped, open);
 
   runs.start(agent, "you");
   await sees(() => notes.length, 1);
@@ -650,12 +866,107 @@ test("the run of an agent ends when the server has no space for too long, and sa
   expect(await read()).toHaveLength(2);
 });
 
+test("the run of an agent ends when its canvas waits for a snapshot for too long, and says why", async () => {
+  let switched = false;
+
+  const { openTab: openAgentTab, readLog: read } = await newAgentTabs(
+    undefined,
+    {
+      longestLog: { entries: 2 },
+    },
+    (message, send) => {
+      const decoded = decodeServerMessage(message);
+
+      if (decoded.ok && decoded.value.kind.case === "later" && !switched) {
+        const earlier = encodeServerMessage({
+          kind: {
+            case: "later",
+            value: {
+              ...decoded.value.kind.value,
+              reason: LaterReason.storageFull,
+            },
+          },
+        });
+
+        if (earlier.ok) {
+          send(earlier.bytes);
+          switched = true;
+        }
+      }
+    },
+  );
+
+  const notes: Array<string> = [];
+  const heard: Array<string> = [];
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Writer", task: "Write until the end" },
+    run: async (canvas, stopped) => {
+      await canvas.edit(Task.create({ title: "first", week: 1 }));
+      void canvas.edit(Task.create({ title: "second", week: 1 }));
+      await once(stopped, "abort");
+      await canvas.edit(Task.create({ title: "third", week: 1 })).catch((error: unknown) => {
+        heard.push(String(error));
+      });
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs: 200 },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(() => notes.length, 2);
+  expect(switched).toBe(true);
+  expect(notes[1]).toBe(
+    [
+      "Writer stopped, because the server must first save a copy of this canvas. 1 edit saved, 1 not:",
+      "The server has not answered. Look at the canvas: it may be saved or not.",
+      "The canvas says that this run has ended once the server has saved a copy of it.",
+    ].join("\n"),
+  );
+  expect(heard).toEqual([
+    "Error: The server must first save a copy of this canvas. Nothing is saved until it has one. Do not send it again.",
+  ]);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toHaveLength(2);
+});
+
 test("once there is space, the last edit of such a run is saved and then its end, and nothing after it", async () => {
   const { runs, notes, empty, read } = await openOnFullServer(200);
 
   await sees(() => notes.length, 2);
   empty();
   await sleep(2000);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toEqual([
+    '1: Writer 1 for you starts "Write until the end"',
+    "2: Writer 1 for you, edit",
+    "3: Writer 1 for you, edit",
+    "4: Writer 1 for you ends 1, stopped",
+  ]);
+  expect(notes).toHaveLength(2);
+});
+
+test("once the end of a run is saved, the server keeps no listener for it", async () => {
+  let stopped: AbortSignal | undefined;
+
+  const { runs, agent, notes, empty, read } = await openOnFullServer(200, (signal) => {
+    stopped = signal;
+  });
+
+  if (stopped === undefined) {
+    throw new Error("the runs did not make their signal");
+  }
+
+  await sees(() => notes.length, 2);
+
+  empty();
+  await sees(() => runs.isWorking(agent), false);
+  expect(getEventListeners(stopped, "abort")).toHaveLength(0);
   await runs[Symbol.asyncDispose]();
   expect(await read()).toEqual([
     '1: Writer 1 for you starts "Write until the end"',

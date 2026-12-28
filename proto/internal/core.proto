@@ -15,6 +15,15 @@ message Proposal {
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
 }
 
+message Grant {
+  // Absent only when the host vouches for this sender.
+  sanguine.v1.Rights can = 1;
+}
+
+message Grants {
+  repeated Grant grants = 1 [(sanguine.limits.field) = {max_count: 256}];
+}
+
 message Decide {
   repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 256}];
   // For every entry of this group. The core copies it and never looks at it.
@@ -22,6 +31,8 @@ message Decide {
   // Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The
   // core takes them as they are.
   repeated string held_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 10000}];
+  // One grant per proposal, in order. A trusted host may omit the whole list.
+  Grants access = 4;
 }
 
 // Ends every pass of a person that was signed before. It makes one entry, alone in its group. The
@@ -114,7 +125,7 @@ message ComparePart {
 // The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
 // is refused alone, and the encoded entries and parts.
 //
-// Its items are the proposals, everything that counts for the edits in them and the held ids, or the
+// Its items are the proposals, their grants, everything that counts for the edits and the held ids, or the
 // entries to load. Any edit fits alone, also with every held id. The host splits a group with more
 // items and never refuses an edit for this.
 //

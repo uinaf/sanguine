@@ -101,6 +101,7 @@ export const forget = (rules: Rules, state: State): State => {
 
   const isLate =
     rules.has("a name is never used twice") &&
+    rules.has("the verdict counts only for the snapshot with this name") &&
     checker.tag !== "idle" &&
     !snapshots.some(({ name, tag }) => name === checker.name && tag === "stored");
 

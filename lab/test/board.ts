@@ -204,6 +204,16 @@ export async function withBoard<T>(
 
   const context = await browser.newContext({ viewport: { width: 1000, height: 760 } });
   const notes: Array<string> = [];
+  const wire: Array<string> = [];
+
+  context.on("page", (page) => {
+    const who = `tab ${context.pages().length}`;
+    page.on("websocket", (socket) => {
+      socket.on("framesent", ({ payload }) => {
+        wire.push(`${who} -> ${Buffer.isBuffer(payload) ? payload.toString("hex") : payload}`);
+      });
+    });
+  });
 
   try {
     await lab.start();
@@ -219,6 +229,7 @@ export async function withBoard<T>(
     await rm(folder, { recursive: true, force: true });
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, "console.txt"), `${notes.join("\n")}\n`);
+    await writeFile(join(folder, "wire.txt"), `${wire.join("\n")}\n`);
     await writeFile(
       join(folder, "stored.json"),
       JSON.stringify(await saved().then(movesOf, String), undefined, 2),

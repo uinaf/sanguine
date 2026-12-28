@@ -1,4 +1,4 @@
-import type { Entry, Value } from "@sanguine.build/proto/v1";
+import type { Author, Entry, Value } from "@sanguine.build/proto/v1";
 
 import { viewObjects } from "../../../model/src/document.ts";
 import { newState, step } from "../../../model/src/model.ts";
@@ -21,7 +21,7 @@ function valueOf(fields: Fields, wanted: string): string | number {
 }
 
 /** What the model makes of the log alone. No code of the core, the server or the page has a part in it. */
-export function weeksIn(log: Log): Weeks {
+export function tasksIn(log: Log) {
   const { state, output } = step(newState, {
     kind: { case: "load", value: { after: 0, entries: [...log] } },
   });
@@ -30,18 +30,23 @@ export function weeksIn(log: Log): Weeks {
     throw new Error(`the model does not read the log: ${output.case}`);
   }
 
-  return Object.fromEntries(
-    viewObjects(state.confirmed.document).map(({ fields }) => [
-      valueOf(fields, "title"),
-      Number(valueOf(fields, "week")),
-    ]),
-  );
+  return viewObjects(state.confirmed.document).map(({ fields }) => ({
+    title: String(valueOf(fields, "title")),
+    week: valueOf(fields, "week"),
+    writer: named(fields.find(({ name }) => name === "week")?.writer),
+  }));
 }
 
-const writerOf = ({ writers: [author] }: Entry): string =>
+export function weeksIn(log: Log): Weeks {
+  return Object.fromEntries(tasksIn(log).map(({ title, week }) => [title, Number(week)]));
+}
+
+const named = (author: Author | undefined): string =>
   author?.agent === undefined
     ? (author?.id ?? "nobody")
     : `${author.id} in run ${author.agent.run} for ${author.agent.personId}`;
+
+const writerOf = ({ writers: [author] }: Entry): string => named(author);
 
 /** Such as `1 undo, then nothing`. */
 export function undosIn(log: Log): string {

@@ -107,6 +107,21 @@ test("the same value saved twice makes two nodes", async () => {
   expect(new Set(plan.canvas.list(Note).map(({ id }) => id)).size).toBe(2);
 });
 
+test("only creates can initialize a canvas and a second click cannot share a pending answer", async () => {
+  const plan = await livePlan(task("one"));
+  expect(await plan.canvas.initialize(Task.update(first(plan), { week: 4 }))).toMatchObject({
+    status: "refused",
+    code: "invalid",
+  });
+  const pending = plan.canvas.initialize(Note.create({ text: "one" }));
+  const other = plan.canvas.initialize(Note.create({ text: "two" }));
+  await arrives(plan.server, 1);
+  saves(plan.server, 1);
+  expect(await pending).toMatchObject({ status: "saved" });
+  expect(await other).toMatchObject({ status: "refused", code: "unavailable", id: null });
+  expect(sentTo(plan.server)).toHaveLength(1);
+});
+
 test("a refused change says why, and stays until the person drops it", async () => {
   const plan = await livePlan(task("one"));
   const answered = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
@@ -323,10 +338,14 @@ test("a change that was put aside before the canvas has loaded goes nowhere when
   for (const _ of ["once", "twice"]) {
     const again = plan.canvas.sendAgain(early?.id ?? "none");
 
+    await sees(
+      () => plan.canvas.unsaved()[0]?.code === "invalid" || sentTo(server).length > 0,
+      true,
+    );
     await settle();
     expect(sentTo(server)).toEqual([]);
-    expect(await again).toMatchObject({ code: "invalid" });
     expect(plan.canvas.unsaved()).toMatchObject([{ code: "invalid", canSendAgain: false }]);
+    expect(await again).toMatchObject({ code: "invalid" });
   }
 });
 
@@ -359,6 +378,7 @@ test.each([
 
   const again = plan.canvas.sendAgain(plan.canvas.unsaved()[0]?.id ?? "none");
 
+  await sees(() => plan.canvas.unsaved()[0]?.code === "invalid" || sentTo(server).length > 0, true);
   await settle();
   expect(sentTo(server)).toEqual([]);
   expect(await again).toMatchObject({ code: "invalid" });
@@ -377,6 +397,19 @@ test("an app that empties its list while it waits still hears that the change wa
   await arrives(plan.server, 1);
   saves(plan.server, 1);
   expect(await answered).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 4 }] });
+});
+
+test("an existing id does not mean this edit was saved", async () => {
+  const plan = await livePlan(task("one"));
+  const answered = plan.canvas.edit(Note.create({ text: "new" }));
+
+  await arrives(plan.server, 1);
+  plan.server.tell(refused(1, "objectExists"));
+  expect(await answered).toMatchObject({
+    status: "refused",
+    message: "A node with this id already exists.",
+    next: "Drop this change.",
+  });
 });
 
 test("the server decides about a node that the page does not have", async () => {
@@ -599,6 +632,56 @@ test("a page that the server forgot sends its edits under its new id", async () 
   await arrives(server, 1);
   expect(sentTo(server)).toMatchObject([{ clientId: "B", number: 1 }]);
   expect(plan.canvas.unsaved()).toEqual([]);
+});
+
+test("closed tabs keep competing initial edits and share identical copies", async () => {
+  const store: Store = { records: new Map(), locks: new Set() };
+
+  for (const [index, title] of ["First", "Second", "First"].entries()) {
+    const tab = await livePlan(task("one"));
+    tab.server.cut();
+    await sees(() => tab.canvas.saveState().why, "offline");
+    void tab.canvas.initialize(Task.create({ title }));
+    await sees(() => tab.device.kept?.edits.length, 1);
+    store.records.set(String(index), tab.device.kept ?? expect.fail("missing offline edit"));
+  }
+
+  const plan = await openPlan(newDevice(undefined, store), store);
+  const server = await plan.line(0);
+  greet(server);
+  await plan.canvas.loaded;
+  await sees(() => store.records.size, 1);
+
+  const titles = () =>
+    plan.canvas
+      .unsaved()
+      .flatMap(({ work }) =>
+        work.kind === "changes" ? work.changes.map(({ fields }) => fields["title"]) : [],
+      );
+
+  expect(titles()).toEqual(["First", "Second"]);
+  expect(plan.device.kept?.unseen).toHaveLength(2);
+  tellFound(server, notInLog);
+  await sees(() => server.said.filter(({ kind }) => kind.case === "question").length, 2);
+  const second = server.said.filter(({ kind }) => kind.case === "question")[1]?.kind;
+
+  if (second?.case !== "question") {
+    throw new Error("no question about the second draft");
+  }
+
+  const { editNumber, random } = second.value;
+  server.tell({
+    case: "found",
+    value: {
+      editNumber,
+      random,
+      outcome: { case: "refused", value: { reason: RefusalReason.otherContent } },
+    },
+  });
+  await sees(() => plan.canvas.unsaved().map(({ canSendAgain }) => canSendAgain), [true, false]);
+  await plan.canvas.drop(plan.canvas.unsaved()[0]?.id ?? expect.fail("missing first edit"));
+  expect(titles()).toEqual(["Second"]);
+  expect(plan.device.kept?.unseen).toHaveLength(1);
 });
 
 test("what a closed tab never sent waits for the person", async () => {

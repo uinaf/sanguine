@@ -1,7 +1,17 @@
 export const rowBytes = 1024;
 
-/** A part of a log ends with the entry that reaches this size. */
+/**
+ * What an entry costs beside its own bytes in the room's estimate. In Node, 1,000,000 entries of 122
+ * bytes took 329 bytes for each, their own bytes among them. A page of the log charges this for each
+ * row too, so that the newest page and the next read fit beside each other (#618).
+ */
+export const eachEntryBytes = 210;
+
+/** A page of a log ends with the entry that reaches this size, and counts the overhead of its rows. */
 export const partBytes = 1024 * 1024;
+
+/** The same in a Durable Object. It has 128 MB for everything, and the way to its SQLite is short. */
+export const objectPartBytes = 64 * 1024;
 
 /**
  * Of a part of a snapshot, packed. It has at most 256 KiB before that, and what cannot be packed gets about

@@ -39,7 +39,8 @@ export type SaveState = {
    * edits and does not know if the canvas is still its own, so it saves them later or another server
    * does. `read_only`: a saved change cannot be read, so nobody can save until the operator has
    * repaired the canvas. A page hears it as soon as it has loaded, also when nothing waits. `storage_full`:
-   * the server has no space left, and it saves the edits by itself when there is some. `device_full`: the browser takes
+   * the server has no space left, and it saves the edits by itself when there is some. `needs_snapshot`: the server has to save a copy of the
+   * canvas first, and then it saves the edits by itself. `device_full`: the browser takes
    * nothing more, so what it lacks waits on this page. The page tries again by itself. `device_blocked`:
    * the same, because another tab of the canvas stands still and keeps this one out. `no_pass`: the app
    * gives no pass now, and the page asks again by itself. `no_access`: the app says that this person may
@@ -62,6 +63,7 @@ export type SaveState = {
     | "server_quiet"
     | "read_only"
     | "storage_full"
+    | "needs_snapshot"
     | "device_full"
     | "device_blocked"
     | null;
@@ -78,6 +80,8 @@ export type SaveState = {
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
+  /** Create the initial nodes as one shared edit. Every page must give the same creates in order. */
+  readonly initialize: OpenCanvas<C>["edit"];
   /**
    * Resolves once everything that was saved is there. Before that, an empty list says nothing. Without
    * a network it waits on. Closing the canvas ends the wait, and then it rejects. An app that never
@@ -92,13 +96,15 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly unsaved: () => ReadonlyArray<Unsaved>;
   /**
    * Stops the run of an agent for good. Nothing more of it is saved once this is `saved`. What it has
-   * saved before stays.
+   * saved before stays. A number refers to the displayed history when you read `stop`. After a
+   * restore, choose a run again: the same number can now name another run.
    */
   readonly stop: (run: number) => Promise<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
    * stayed is in `kept` of that run. Nobody can take an undo back. It is refused when `canUndo` of the
-   * run has become false since the page showed it.
+   * run has become false since the page showed it. Like `stop`, a saved `undo` function keeps the
+   * history it came from. A new call to `canvas.undo(number)` uses the history on display now.
    */
   readonly undo: (run: number) => Promise<WriteResult>;
   /**
@@ -132,7 +138,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName" | "hold"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -140,6 +146,7 @@ type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
 
 type InRun<C extends AnyCanvas> = {
   readonly number: number;
+  readonly history: string;
   readonly canvas: OpenCanvas<C>;
   readonly stopped: AbortSignal;
   readonly end: (reason: "finished" | "stopped" | "failed") => Promise<void>;
@@ -149,13 +156,40 @@ const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
   one?.id === other?.id && one?.agent?.personId === other?.agent?.personId;
 
 type Inside = {
+  readonly target: ((id: string) => { type: string; revision: number } | undefined) | undefined;
   readonly edits: ReturnType<typeof newEdits>;
   readonly history: () => string;
+  readonly shownHistory: () => string;
   readonly shows: () => number;
   readonly isReadOnly: () => boolean;
 };
 
 const insides = new WeakMap<object, Inside>();
+
+/** Only use the shared ledger when this reader has caught up with the room. */
+export function reviewState(canvas: object) {
+  const inside = insides.get(canvas);
+
+  if (!inside) {
+    throw new Error("Only an open canvas has a review position");
+  }
+
+  return { position: inside.shows(), target: inside.target };
+}
+
+/**
+ * `now`: the history in which new work goes out. `shown`: the one that the runs and nodes are from. They
+ * differ from the moment that the server tells of a restore until the canvas shows it.
+ */
+export function historyOf(canvas: object): { readonly now: string; readonly shown: string } {
+  const inside = insides.get(canvas);
+
+  if (inside === undefined) {
+    throw new Error("only the canvas that openOn gave has a history");
+  }
+
+  return { now: inside.history(), shown: inside.shownHistory() };
+}
 
 const whyOver = {
   undone: "the run was undone",
@@ -248,7 +282,7 @@ export async function startRun<C extends AnyCanvas>(
   look();
 
   return {
-    ...{ number, stopped: stopped.signal },
+    ...{ number, history: runOf, stopped: stopped.signal },
     canvas: {
       ...canvas,
       get: (type, id) => {
@@ -439,9 +473,20 @@ export async function openOn<C extends AnyCanvas>(
 
   const live: LiveCanvas<C> = {
     ...{ canvas, id, loaded: loaded.promise },
+    initialize: edits.initialize,
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
-    ...{ stop: edits.stop, undo: edits.undo, hold: client.hold },
+    get stop() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.stop(run, historyId);
+    },
+    get undo() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.undo(run, historyId);
+    },
+    hold: client.hold,
     runs: () => readRuns(client.picture()),
     you: () => {
       const now = client.picture().you ?? null;
@@ -480,7 +525,9 @@ export async function openOn<C extends AnyCanvas>(
   };
 
   insides.set(live, {
+    target: seat?.target,
     ...{ edits, history: client.history, shows: () => shows },
+    shownHistory: () => client.confirmed().historyId,
     isReadOnly: () => client.picture().unreadUpTo > 0,
   });
 

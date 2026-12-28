@@ -23,6 +23,7 @@ import {
   type Seat,
 } from "./room.ts";
 import { encode } from "./sending.ts";
+import { longestOf } from "./length.ts";
 import { memoryOf } from "./shares.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
 import { windowsOf } from "./window.ts";
@@ -45,9 +46,17 @@ export type {
   SnapshotHost,
 } from "./room.ts";
 
-export { type Memory, smallHost, type Windows } from "./budget.ts";
+export { type LongestLog, type Memory, smallHost, type Windows } from "./budget.ts";
 
 export type { Passes, Reached } from "./gate.ts";
+
+export {
+  InvalidSuggestion,
+  openReview,
+  type Review,
+  type ReviewOptions,
+  type Suggestion,
+} from "./review.ts";
 
 /** Their pass says who they are. */
 export type Stranger = Pick<Peer, "send" | "close"> & {
@@ -108,10 +117,11 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
   const place = newPlace();
 
   windowsOf(host.windows);
+  longestOf(host.longestLog);
 
   if (host.passes?.reach === "network") {
     throw new Error(
-      "The core does not check yet what a pass allows (#47), so a server with passes may only listen on this computer.",
+      "Until the core checks pass positions (#47), a server with passes may only listen on this computer.",
     );
   }
 

@@ -37,9 +37,12 @@ function afterCrash(at: number) {
   return {
     clock,
     begun: () => begun,
-    next: async () => {
+    crashes: (tries: number) => {
+      kept.set("check", JSON.stringify({ tries, at: clock.now, isTold: true }));
+    },
+    next: async (isUrgent = false) => {
       const place = { canvas: "plan", history: "one", fence: 1 };
-      const { outcome } = await check(place, "snapshot", new AbortController().signal);
+      const { outcome } = await check(place, "snapshot", new AbortController().signal, isUrgent);
 
       return outcome.tag;
     },
@@ -69,6 +72,34 @@ test("a clock that goes backwards begins no check, and the wait starts again", a
   await next();
   expect(begun()).toBe(1);
 });
+
+test.each([
+  ["nobody waits for it", false, [1, 11, 1451, 2891]],
+  ["edits wait for it", true, [1, 2, 3, 4]],
+])(
+  "while each check ends its canvas and %s, the next come in these minutes",
+  async (_, isUrgent, wanted) => {
+    const { clock, next, crashes, begun } = afterCrash(0);
+    const minutes: Array<number> = [];
+
+    await next(isUrgent);
+
+    while (minutes.length < wanted.length && clock.now < 3 * 1440 * minute) {
+      clock.now += minute;
+
+      const before = begun();
+
+      await next(isUrgent);
+
+      if (begun() > before) {
+        minutes.push(clock.now / minute);
+        crashes(1 + minutes.length);
+      }
+    }
+
+    expect(minutes).toEqual(wanted);
+  },
+);
 
 test("a checker that never answers costs 30 seconds, and nothing stays open", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

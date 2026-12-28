@@ -1,5 +1,6 @@
 import { type Edit, RunEnd } from "@sanguine.build/proto/v1";
 import type { Kept, UnseenEdit, Work } from "./client.ts";
+import type { InitialName } from "./initial.ts";
 
 export const undoMeaning = 1;
 
@@ -16,7 +17,7 @@ export type HoldBack = "no" | "until it has looked" | "for an unresolved undo";
 const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
   reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
 
-export function workOf({ changes, run, request, countsIn }: Edit): Work {
+export function workOf({ changes, run, request, countsIn }: Edit, initial?: InitialName): Work {
   const acting = { ...(run !== 0 && { run }), ...(countsIn !== "" && { countsIn }) };
 
   if (request?.kind.case === "startRun") {
@@ -38,7 +39,7 @@ export function workOf({ changes, run, request, countsIn }: Edit): Work {
     return { kind: "undo", target: request.kind.value.run, ...acting, countsIn };
   }
 
-  return { kind: "changes", changes, ...acting };
+  return { kind: "changes", changes, ...acting, ...(initial !== undefined && { initial }) };
 }
 
 export function isOld({ edit, undoMeans }: Named): boolean {

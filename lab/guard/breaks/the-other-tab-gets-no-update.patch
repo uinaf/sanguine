@@ -1,0 +1,32 @@
+Break: The other tab gets no update when a week is saved
+Promise: same-canvas
+Rule: rules 1
+Test: tools/pack/test/starter.test.ts > two tabs of the copied starter see a week change, the planner and undo
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -896,21 +896,23 @@
+     let decided = before;
+ 
+     for (const [index, value] of answers.entries()) {
+       if (value.outcome.case === "saved") {
+         decided = Math.max(decided, value.outcome.value.position);
+       } else if (isMine(index)) {
+         reader?.answerAfter(decided, value, group[index]?.held);
+       }
+     }
+ 
+-    reader?.more();
++    if (answers.some((_, index) => isMine(index))) {
++      reader?.more();
++    }
+ 
+     for (const [index, value] of answers.entries()) {
+       if (isSaved(value) && isMine(index)) {
+         reader?.answer(value);
+       }
+     }
+   }
+ 
+   function release(
+     { answers: decidedAnswers, toSend }: Released,

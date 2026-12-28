@@ -118,10 +118,17 @@ test("Tab goes through the cards as a person sees them, and a card that moves ke
 
   const next = async () => {
     await page.keyboard.press("Tab");
-    expect(await focus()).toMatch(/^Title of /u);
+    const move = await focus();
+    await page.keyboard.press("Tab");
+    const title = await focus();
     await page.keyboard.press("Tab");
 
-    return focus();
+    const week = await focus();
+    const card = week?.replace(/^Week of /u, "");
+    expect(move).toBe(`Move ${card} with the arrow keys`);
+    expect(title).toBe(`Title of ${card}`);
+
+    return week;
   };
 
   await page.goto(`${url}/?state=canvas-card_moves`);

@@ -10,6 +10,21 @@ const held = "Choose the date";
 
 const bothSdks = ways.filter(({ name }) => name.endsWith("SQLite"));
 
+test("undo names the held field and says how to change it", async () => {
+  const { ann, other } = await setStage(promiseOnSqlite);
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await other.clicks(askPlanner);
+  expect(await lookFor(other.run, moved(40))).toBe(moved(40));
+  await ann.beginsToType(held);
+  expect(await lookFor(ann.holds, held)).toBe(held);
+  await other.clicks("Undo");
+  await expect.poll(other.kept).toContain(held);
+  expect(await other.kept()).toBe(
+    `${held}: week 11 stayed because the card was held. You can change it by hand.`,
+  );
+});
+
 test.each(bothSdks)(
   "$name: an agent waits for a card that Ann types in, and moves it after she lets go",
   async (way) => {
@@ -73,6 +88,29 @@ test("a card stays in the hand when Ann types in its title and then drags it", a
   expect(await ann.holds()).toBe(title);
   await ann.drops();
   expect(await lookFor(ann.holds, "")).toBe("");
+});
+
+test("a card that loses pointer capture gives its hold back and stops looking grabbed", async () => {
+  const { ann, other } = await setStage(promiseOnSqlite);
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+  const before = await ann.leftOf(held);
+
+  await ann.drags(held, 40);
+  expect(await lookFor(ann.holds, held)).toBe(held);
+  expect(await lookFor(() => ann.cursorOf(held), "grabbing")).toBe("grabbing");
+  expect(await ann.leftOf(held), "she sees it move").toBe(before + 40);
+
+  await ann.losesCapture();
+
+  expect(await lookFor(ann.holds, "")).toBe("");
+  expect(await lookFor(() => ann.cursorOf(held), "grab")).toBe("grab");
+  expect(await lookFor(async () => String(await ann.leftOf(held)), `${before}`)).toBe(`${before}`);
+  await ann.drops();
+  await other.clicks(askPlanner);
+  expect(await lookFor(other.run, moved(40))).toBe(moved(40));
 });
 
 test("a tab in the background gives its card back, and holds it again when Ann is back", async () => {

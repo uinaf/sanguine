@@ -26,6 +26,7 @@ type Base<C extends AnyCanvas> = {
   readonly objects: ReadonlyMap<string, WrittenObject>;
   readonly nodes: Nodes<C>;
   readonly ledger: Ledger;
+  readonly revisions: ReadonlyMap<string, number>;
   readonly unread: Set<Layer>;
   readonly loaded: () => number;
   readonly shown: () => number;
@@ -38,6 +39,7 @@ type Base<C extends AnyCanvas> = {
 
 /** The place of one agent. What happened to its own work, it hears only from its own connection. */
 export type Seat<C extends AnyCanvas> = {
+  readonly target: (id: string) => { type: string; revision: number } | undefined;
   /** Fails when no core opens, before the agent connects. */
   readonly joinCopy: (options: Omit<CopyOptions, "core">) => Promise<Copy>;
   readonly nodes: Nodes<C>;
@@ -75,6 +77,7 @@ function openBase<C extends AnyCanvas>(
   { ended, leave, nodeOf, ...around }: Around<C>,
 ): Base<C> {
   const objects = new Map<string, WrittenObject>();
+  const revisions = new Map<string, number>();
   const unread = new Set<Layer>();
   const nodes = newNodes(canvas, nodeOf);
   let [loaded, shown, number] = [0, 0, 0];
@@ -150,7 +153,7 @@ function openBase<C extends AnyCanvas>(
   }
 
   return {
-    ...{ objects, nodes, unread, refresh, leave, ledger: newLedger() },
+    ...{ objects, nodes, unread, refresh, leave, revisions, ledger: newLedger(revisions) },
     loaded: () => loaded,
     shown: () => shown,
     hasFault: () => fault !== undefined,
@@ -328,6 +331,12 @@ function newSeat<C extends AnyCanvas>({ enter, exit, join }: Room<C>): Seat<C> {
   }
 
   return {
+    target: (id) => {
+      const object = view.base?.objects.get(id);
+      const revision = view.base?.revisions.get(id);
+
+      return object && revision !== undefined ? { type: object.type, revision } : undefined;
+    },
     nodes: newLayers({
       find,
       ids,

@@ -49,7 +49,18 @@ export function newRuns(ledger: Ledger = newLedger()): Runs {
       throw new RangeError(`the log has no start of run ${number}`);
     }
 
-    put({ ...run, ...what });
+    const { state } = what;
+
+    const stopped =
+      state?.case === "ended" && state.reason === "stopped" && state.by.agent === undefined;
+
+    if (run.state.case === "open" && (stopped || state?.case === "undone")) {
+      const stoppedAt = Object.freeze({ position: state.position, at: state.at });
+
+      put({ ...run, ...what, stoppedAt });
+    } else {
+      put({ ...run, ...what });
+    }
   }
 
   function remove(object: WrittenObject): void {

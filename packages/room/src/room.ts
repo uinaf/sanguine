@@ -23,11 +23,13 @@ import {
   type Question,
   LaterReason,
   ReconnectReason,
+  type Rights,
   RunEnd,
   type RunRequestKind,
   type Sender,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
+import { pageBytes, protocol } from "@sanguine.build/proto/protocol";
 
 import {
   dragBytes,
@@ -35,8 +37,8 @@ import {
   heldPeople,
   leastMessageBytes,
   limits,
-  logPageBytes,
   openEdits,
+  type LongestLog,
   openNumbers,
   quiet as quietTimes,
   rate,
@@ -64,6 +66,7 @@ import type { Place } from "./place.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
 import { memoryOf, newShares } from "./shares.ts";
+import { longestOf, newLength } from "./length.ts";
 import { newWaiters } from "./read-only.ts";
 import { keepSnapshots, type SnapshotHost } from "./snapshots.ts";
 import { newTimes } from "./times.ts";
@@ -76,9 +79,6 @@ import { openReader, type Reader, windowsOf } from "./window.ts";
 export type { Clock } from "./clock.ts";
 
 export type { CheckSnapshot, Finding, Growth, Packer, SnapshotHost } from "./snapshots.ts";
-
-const protocol = 6;
-const pageBytes = 16;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
@@ -112,6 +112,8 @@ export type Host = {
   readonly windows?: Partial<Windows>;
   /** The same with `usualMemory`. */
   readonly memory?: Partial<Memory>;
+  /** The same with `usualLongest`. */
+  readonly longestLog?: Partial<LongestLog>;
   readonly clock: Clock;
   /**
    * Resolves after the host has read its other connections, such as `setImmediate` of Node. A
@@ -119,8 +121,12 @@ export type Host = {
    */
   readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
+  /** Good news for the operator, such as the end of a problem. */
+  readonly note?: (line: string) => void;
   /** With it, somebody without a `sender` can join with a signed pass. */
   readonly passes?: Passes | undefined;
+  /** Agents can propose changes but cannot write directly, even with edit permission. */
+  readonly requireAgentApproval?: boolean;
   /**
    * `false` on a host that forgets its holds at a start and does not wait after it (H5). Then nobody
    * gets a hold, and an agent can change what a person drags.
@@ -185,6 +191,8 @@ export type Sending = {
 
 /** What the saves of artifacts get from the room, which alone has the claim of the canvas. */
 export type Door = {
+  readonly reached: Room["reached"];
+  readonly endedAt: Room["endedAt"];
   readonly owner: Owner;
   /** Ends when the claim is lost or the room stops. Drop everything that is not sent then (O8). */
   readonly ended: AbortSignal;
@@ -224,6 +232,7 @@ type Connection = {
   debtor: Debtor | undefined;
   isPassWanted: boolean;
   countsUntil: number;
+  lastRights?: Rights | undefined;
 };
 
 type Submission = Waiting &
@@ -247,10 +256,6 @@ type Decision = {
 const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
-
-const rightsOf =
-  ({ rights }: PeerPass) =>
-  (): ServerMessageKind => ({ case: "rights", value: rights() });
 
 function hasOwnDigest(edit: Edit, digest: Host["digest"]): boolean {
   const content = encodeEditContent(edit);
@@ -403,6 +408,39 @@ type Start = {
 
 function runRoom(start: Start): Room {
   const { canvas, claim, kept, opened, host, traps, place } = start;
+
+  const needsApproval = (peer: Peer): boolean =>
+    host.requireAgentApproval === true && peer.sender.agent !== undefined;
+
+  function effective(peer: Peer): Rights | undefined {
+    const rights = peer.pass?.rights();
+
+    if (!needsApproval(peer)) {
+      return rights;
+    }
+
+    return {
+      canView: true,
+      canComment: false,
+      canApprove: false,
+      canExport: false,
+      canAdmin: false,
+      ...rights,
+      canEdit: false,
+      canSuggest: rights === undefined || rights.canSuggest || rights.canEdit,
+    };
+  }
+
+  const rightsOf = (peer: Peer) => (): ServerMessageKind => {
+    const value = effective(peer);
+
+    if (value === undefined) {
+      throw new Broken("a peer without a pass was asked for its rights");
+    }
+
+    return { case: "rights", value };
+  };
+
   const { core, log } = opened;
   const { clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
@@ -462,12 +500,48 @@ function runRoom(start: Start): Room {
   let borrowed = 0;
   let quiet: AbortController | undefined;
   let full: AbortController | undefined;
+  let tooLong: AbortController | undefined;
   let isConfirming = false;
   let isWaitingForHolds = false;
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
   const pending = newPending();
   const holds = newHolds(kept, pending);
+
+  const longest = longestOf(host.longestLog);
+
+  const length = newLength(longest, log, (now, entries) => {
+    if (now === "over") {
+      host.note?.(`"${canvas}" has a new checked snapshot. Saving goes on.`);
+
+      return;
+    }
+
+    if (now === "damaged") {
+      report(
+        new Broken(
+          `"${canvas}" lost its opening snapshot to damage. New edits wait for a checked snapshot because the server cannot count the older bytes (P8)`,
+        ),
+      );
+
+      return;
+    }
+
+    const start = `"${canvas}" has ${entries} changes since its newest checked snapshot`;
+
+    const next =
+      keeper === undefined
+        ? "This server takes no snapshots of it, so one that does has to open it"
+        : "The server takes the next one by itself";
+
+    report(
+      new Broken(
+        now === "half"
+          ? `${start}. At ${longest.entries} changes or ${longest.bytes} bytes, new ones wait for another snapshot. ${next}`
+          : `${start}, so new ones wait for another snapshot. What was saved is safe. ${next}`,
+      ),
+    );
+  });
 
   function answered(edit: Edit, isSaved: boolean): void {
     pending.answered(edit);
@@ -570,13 +644,66 @@ function runRoom(start: Start): Room {
       return false;
     }
 
-    if (look.judge(submission).tag !== "ask") {
-      return true;
+    const verdict = look.judge(submission);
+
+    if (verdict.tag !== "ask") {
+      return verdict.tag === "there" || mayGrow(submission);
     }
 
     look.ask(submission);
 
     return false;
+  }
+
+  function mayGrow({ from, proposal: { edit } }: Submission): boolean {
+    const mayPass =
+      !length.isFull() ||
+      stops(from.peer, edit) ||
+      asksByHand(from.peer, edit, "undoRun") ||
+      opened.unreadUpTo !== undefined ||
+      answerFromLog(traps, edit, log) !== undefined;
+
+    if (!mayPass && tooLong === undefined) {
+      tooLong = new AbortController();
+      void waitForSnapshot(AbortSignal.any([tooLong.signal, stopped.signal]));
+    }
+
+    return mayPass;
+  }
+
+  async function waitForSnapshot(over: AbortSignal): Promise<void> {
+    length.tell();
+
+    while (!over.aborted && waiting.some(({ isAway }) => !isAway)) {
+      const newest = new Map<Connection, number>();
+
+      for (const { from, isAway, proposal } of waiting) {
+        if (!isAway) {
+          newest.set(from, Math.max(newest.get(from) ?? 0, proposal.edit.number));
+        }
+      }
+
+      for (const [{ reader }, number] of newest) {
+        reader?.later(number, LaterReason.needsSnapshot);
+      }
+
+      keeper?.goOn();
+      await clock.sleep(Math.min(rate.tellMs, keeper?.pauseLeft() || rate.tellMs), over);
+    }
+
+    if (!over.aborted) {
+      tooLong = undefined;
+    }
+  }
+
+  function hearChecked(position: number): void {
+    length.checked(position);
+
+    if (!length.isFull() && tooLong !== undefined) {
+      tooLong.abort();
+      tooLong = undefined;
+      answerAll();
+    }
   }
 
   function noteUse(): void {
@@ -588,6 +715,10 @@ function runRoom(start: Start): Room {
   }
 
   function drop(connection: Connection): void {
+    if (connection.state === "offline") {
+      return;
+    }
+
     const { peer } = connection;
 
     if (connection.state === "live") {
@@ -597,6 +728,7 @@ function runRoom(start: Start): Room {
     }
 
     connection.countsUntil = peer.pass?.endsAt() ?? Infinity;
+    connection.lastRights = effective(peer);
     connection.state = "offline";
     connection.peer = nobody;
     connection.stopWaiting();
@@ -659,7 +791,7 @@ function runRoom(start: Start): Room {
         drags.leaves(connection.client);
       }
 
-      connection.reader?.note("rights", rightsOf(pass));
+      connection.reader?.note("rights", rightsOf(connection.peer));
     }
   }
 
@@ -798,7 +930,7 @@ function runRoom(start: Start): Room {
     await clock.sleep(waited, over);
 
     while (!over.aborted && waited < quietTimes.leaveMs) {
-      if (full === undefined) {
+      if (full === undefined && tooLong === undefined) {
         sayLater(LaterReason.quiet);
       }
 
@@ -846,7 +978,7 @@ function runRoom(start: Start): Room {
         reader?.more();
       }
     },
-    Math.max(1, Math.floor(memory.keptPieceBytes / logPageBytes)),
+    memory.keptPieceBytes,
   );
 
   async function readOlder(after: number): Promise<ReadonlyArray<Uint8Array> | undefined> {
@@ -927,6 +1059,7 @@ function runRoom(start: Start): Room {
     );
 
     log.push(toSend?.entries ?? []);
+    length.grow(toSend?.entries ?? []);
     keeper?.grow(toSend?.entries ?? []);
 
     const wrong = findWrong(answers, group, log, positions);
@@ -1161,6 +1294,12 @@ function runRoom(start: Start): Room {
       edit: inThisHistory(proposal.edit),
     }));
 
+    const grants = group.map(({ from }) => ({
+      can: from.state === "offline" ? from.lastRights : effective(from.peer),
+    }));
+
+    const access = grants.some(({ can }) => can !== undefined) ? { grants } : undefined;
+
     try {
       const held = holds.opened(proposals);
 
@@ -1170,7 +1309,7 @@ function runRoom(start: Start): Room {
 
       const output = ask(core, {
         case: "decide",
-        value: { proposals, savedAt, heldIds: held.ids },
+        value: { proposals, savedAt, heldIds: held.ids, access },
       });
 
       for (const edit of edits) {
@@ -1387,7 +1526,9 @@ function runRoom(start: Start): Room {
 
       endOldPasses();
 
-      const taken = takeGroup(waiting, isReady, mostEdits);
+      const taken = takeGroup(waiting, isReady, mostEdits, ({ from, proposal }) =>
+        stops(from.peer, proposal.edit),
+      );
 
       if (taken.length === 0) {
         break;
@@ -1635,7 +1776,7 @@ function runRoom(start: Start): Room {
           ...{ historyId: claim.history, position: head, unreadUpTo: opened.unreadUpTo ?? 0 },
         },
       },
-      pass === undefined ? undefined : rightsOf(pass),
+      pass === undefined ? undefined : rightsOf(connection.peer),
     );
 
     if (connection.isPassWanted) {
@@ -1887,9 +2028,10 @@ function runRoom(start: Start): Room {
         turnAway(connection, ReconnectReason.passNeeded);
       });
     } else if (
-      pass !== undefined &&
-      ((kind.case === "drag" && pass.may("drag") !== "yes") ||
-        (kind.case === "hold" && !kind.value.over && pass.may("hold") !== "yes"))
+      (kind.case === "drag" && needsApproval(connection.peer)) ||
+      (pass !== undefined &&
+        ((kind.case === "drag" && pass.may("drag") !== "yes") ||
+          (kind.case === "hold" && !kind.value.over && pass.may("hold") !== "yes")))
     ) {
       return;
     } else if (kind.case === "drag" && connection.state === "live") {
@@ -1968,6 +2110,8 @@ function runRoom(start: Start): Room {
             blameSnapshot(cause);
             void stepDown();
           },
+          isUrgent: () => tooLong !== undefined,
+          checked: hearChecked,
         });
 
   const unused =
@@ -1984,6 +2128,10 @@ function runRoom(start: Start): Room {
 
   noteUse();
 
+  if (opened.unreadUpTo === undefined) {
+    length.tell();
+  }
+
   return {
     state: () => state,
     ...{ ended, reached, newest, endedAt },
@@ -1993,7 +2141,7 @@ function runRoom(start: Start): Room {
     },
     stop: () => (stopping ??= stop()),
     door: {
-      ...{ owner, ended: stopped.signal, send: sendSave },
+      ...{ owner, ended: stopped.signal, send: sendSave, reached, endedAt },
       renew: async () => {
         noteUse();
         await confirmClaim();
