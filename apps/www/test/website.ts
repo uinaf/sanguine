@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import { preview } from "astro";
 import { loseWorker, observeWorker, recoverEdit } from "./worker-failure.ts";
 import type { Page } from "playwright";
@@ -11,16 +12,24 @@ import { CouldNotRun, exit } from "../../../tools/exit.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { picture, type Picture } from "./website-drawing.ts";
 import { play } from "./website-play.ts";
+import { delayed, firstFrame, startup } from "./website-frames.ts";
+import { compareStartup } from "./website-compare.ts";
 
 const {
-  values: { url, revision, red },
+  values: { url, revision, red, compare },
 } = parseArgs({
-  options: { url: { type: "string" }, revision: { type: "string" }, red: { type: "string" } },
+  options: {
+    url: { type: "string" },
+    revision: { type: "string" },
+    red: { type: "string" },
+    compare: { type: "boolean" },
+  },
 });
 
 assert.equal(url === undefined, revision === undefined, "Supply --url and --revision together");
 
 if (url !== undefined) {
+  assert.ok(!compare, "Compare only local builds");
   assert.equal(red, undefined, "Red controls require a local build");
   const target = new URL(url);
   assert.equal(target.protocol, "https:");
@@ -28,7 +37,7 @@ if (url !== undefined) {
 }
 
 if (red !== undefined) {
-  assert.match(red, /^(missing|writer|revision)$/u);
+  assert.match(red, /^(missing|writer|revision|drop|mark|delay)$/u);
 }
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -43,6 +52,8 @@ const folder = fileURLToPath(new URL("../../../.sanguine/evidence/website/", imp
 await mkdir(folder, { recursive: true });
 
 const evidence = await mkdtemp(`${folder}run-`);
+const samples = [];
+const delays = [];
 
 process.stdout.write(`Website evidence: ${evidence}\n`);
 
@@ -101,11 +112,12 @@ try {
       const cases = ["static", "keyboard", "mouse"];
 
       if (server) {
-        cases.push("failure");
+        cases.push("failure", "wide-failure");
       }
 
       for (const scenario of cases) {
-        const width = scenario === "mouse" ? 1280 : 390;
+        const width = scenario === "mouse" || scenario === "wide-failure" ? 1280 : 390;
+        const failure = scenario.endsWith("failure");
         const prefix = `${evidence}/${engine}-${scenario}`;
         const reducedMotion = scenario === "keyboard" ? "reduce" : "no-preference";
 
@@ -139,10 +151,12 @@ try {
         try {
           let blocked = false;
 
-          if (scenario === "failure") {
+          const core = /\/core[-.][^/]*\.wasm$/u;
+
+          if (failure) {
             await observeWorker(page);
             await page.route(
-              /\/core[-.][^/]*\.wasm$/u,
+              core,
               async (route) => {
                 await loading.promise;
                 blocked = true;
@@ -150,6 +164,19 @@ try {
               },
               { times: 1 },
             );
+          } else if (scenario !== "static") {
+            await firstFrame(page);
+
+            if (red === "delay") {
+              await page.route(
+                core,
+                async (route) => {
+                  await delay(2000);
+                  await route.continue();
+                },
+                { times: 1 },
+              );
+            }
           }
 
           const start = performance.now();
@@ -169,12 +196,13 @@ try {
             .getByRole("button", { name: "Draw with agent" })
             .and(page.locator(":enabled"));
 
-          if (scenario === "failure") {
+          if (failure) {
             await page
               .locator("#loading")
               .filter({ hasText: /Opening a private canvas/u })
               .waitFor();
             await fallback(page);
+            const held = await delayed(page);
             await page.screenshot({ path: `${prefix}-loading.png`, fullPage: true });
             loading.resolve();
             await page
@@ -183,20 +211,39 @@ try {
               .waitFor();
             assert.ok(blocked, "No core request was blocked");
             await fallback(page);
+            const unavailable = await delayed(page);
             await page.screenshot({ path: `${prefix}-unavailable.png`, fullPage: true });
             await page.getByRole("button", { name: "Try again" }).click();
             await ready.waitFor();
             await page.locator("#loading").waitFor({ state: "hidden" });
             assert.equal((await picture(page)).length, 20);
-            await recoverEdit(page);
-            await loseWorker(page, prefix);
+            const retry = await delayed(page);
+            const geometry = { held, unavailable, retry };
+            Object.assign(report, geometry);
+            delays.push({ engine, width, ...geometry });
+
+            if (scenario === "failure") {
+              await recoverEdit(page);
+              await loseWorker(page, prefix);
+            }
           } else if (scenario === "static") {
             example = await fallback(page);
           } else {
             await ready.waitFor();
-            Object.assign(report, { readyMs: Math.round(performance.now() - start) });
+            const readyMs = Math.round(performance.now() - start);
             await page.locator("#loading").waitFor({ state: "hidden" });
-            await play(page, scenario === "keyboard", prefix, example, red);
+            const metrics = await startup(page);
+            Object.assign(report, { readyMs, ...metrics });
+            const intervalsMs = await play(page, scenario === "keyboard", prefix, example, red);
+            Object.assign(report, { intervalsMs });
+            samples.push({
+              engine,
+              version: browser.version(),
+              width,
+              readyMs,
+              ...metrics,
+              intervalsMs,
+            });
           }
 
           assert.deepEqual(errors, []);
@@ -230,6 +277,15 @@ try {
     } finally {
       await browser.close();
     }
+  }
+
+  await writeFile(
+    `${evidence}/baseline.json`,
+    JSON.stringify({ revision: expected, samples, delays }, null, 2),
+  );
+
+  if (compare || red === "delay") {
+    compareStartup(samples);
   }
 } catch (error) {
   if (!Error.isError(error) || error.name !== CouldNotRun.name) {

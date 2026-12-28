@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import type { Locator, Page } from "playwright";
 import { checkStroke, watchAgent } from "./website-agent.ts";
 import { check, picture, verifyDownload, type Picture } from "./website-drawing.ts";
+import { keyboardPath, mousePath, trace } from "./website-trace.ts";
 
 async function activate(page: Page, control: Locator, keyboard: boolean) {
   await control.waitFor();
@@ -85,29 +86,21 @@ export async function play(
 
   await press("Pen");
 
-  if (keyboard) {
-    for (let i = 0; i < 5; i++) {
-      await page.keyboard.press("Shift+ArrowUp");
-    }
-
-    for (const key of [
-      "Enter",
-      "Shift+ArrowRight",
-      "Shift+ArrowRight",
-      "Shift+ArrowDown",
-      "Enter",
-    ]) {
-      await page.keyboard.press(key);
-    }
-  } else {
-    await drag(page, 512, 166, 128, 64);
-  }
+  const intervals = await trace(page, keyboard, red === "drop");
 
   await checkStroke(page, keyboard);
   const drawing = await picture(page);
-  const free = drawing.filter((mark) => mark.writer === "You");
-  assert.equal(free.length, 1);
-  assert.equal(free[0]?.ink.color, "white");
+  const human = drawing.filter((mark) => mark.writer === "You");
+  const id = human[0]?.id;
+  assert.ok(id, "Missing pen stroke");
+
+  const free = {
+    id,
+    writer: "You",
+    ink: { d: keyboard ? keyboardPath : mousePath, color: "white" as const, width: 4, x: 0, y: 0 },
+  };
+
+  check("Pen trace", human, [free]);
   check(
     "drawing",
     drawing.filter((mark) => mark.writer === "Setup"),
@@ -155,14 +148,14 @@ export async function play(
   );
 
   assert.deepEqual(clipped, []);
-  check("planner", planned.slice(40), [...heart, ...free]);
+  check("planner", planned.slice(40), [...heart, free]);
   assert.deepEqual(
     wings.map((mark) => mark.ink),
     example.slice(0, 40).map((mark) => mark.ink),
   );
   assert.ok(wings.every((mark) => mark.writer === "Planner"));
   await page.context().setOffline(true);
-  const saved = structuredClone(planned);
+  const saved = structuredClone([...wings, ...heart, free]);
   const status = page.locator("#save");
 
   if (!keyboard) {
@@ -215,6 +208,11 @@ export async function play(
   await page.screenshot({ path: `${prefix}-edited.png` });
   await press("Restart room");
   await button("Undo agent").waitFor();
+
+  if (red === "mark") {
+    await page.locator(`#paper g[data-mark="${free.id}"]`).evaluate((group) => group.remove());
+  }
+
   check("restarted", await picture(page), saved);
   await press("Undo agent");
   await page.locator('#paper g[data-writer="Planner"]').first().waitFor({ state: "detached" });
@@ -234,4 +232,6 @@ export async function play(
   await download.saveAs(path);
   await verifyDownload(path, saved, red);
   await page.keyboard.press("Escape");
+
+  return intervals;
 }

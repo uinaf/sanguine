@@ -1,0 +1,205 @@
+{
+  "revision": "41a9b41c1499622da06562c092ccd9000b81c516",
+  "samples": [
+    {
+      "engine": "chromium",
+      "version": "161.0.8219.4",
+      "width": 390,
+      "readyMs": 173,
+      "firstFrameMs": 11,
+      "first": {
+        "heart": [153.2, 332.2, 234.8, 443],
+        "tools": null
+      },
+      "transferBytes": 654977,
+      "ready": {
+        "heart": [119.5, 315.1, 266.8, 515.2],
+        "tools": [37, 782, 353, 834]
+      },
+      "intervalsMs": [16.6, 16.7, 16.7, 16.7]
+    },
+    {
+      "engine": "chromium",
+      "version": "161.0.8219.4",
+      "width": 1280,
+      "readyMs": 174,
+      "firstFrameMs": 11,
+      "first": {
+        "heart": [542.1, 383.6, 733.1, 643],
+        "tools": null
+      },
+      "transferBytes": 654977,
+      "ready": {
+        "heart": [514.7, 244.6, 759.2, 576.7],
+        "tools": [24, 264, 76, 580]
+      },
+      "intervalsMs": [16.7, 16.6, 16.8, 16.6, 16.7, 16.6, 16.7, 16.6, 16.7]
+    },
+    {
+      "engine": "firefox",
+      "version": "162.0.1",
+      "width": 390,
+      "readyMs": 196,
+      "firstFrameMs": 30,
+      "first": {
+        "heart": [152, 331, 235.9, 444.2],
+        "tools": null
+      },
+      "transferBytes": 685752,
+      "ready": {
+        "heart": [117.5, 313.1, 268.9, 517.3],
+        "tools": [37, 782, 353, 834]
+      },
+      "intervalsMs": [17.1, 16.1, 17.1, 17.1]
+    },
+    {
+      "engine": "firefox",
+      "version": "162.0.1",
+      "width": 1280,
+      "readyMs": 186,
+      "firstFrameMs": 23,
+      "first": {
+        "heart": [539.4, 380.9, 735.8, 645.8],
+        "tools": null
+      },
+      "transferBytes": 685752,
+      "ready": {
+        "heart": [511.3, 241.1, 762.6, 580.2],
+        "tools": [24, 264, 76, 580]
+      },
+      "intervalsMs": [17.1, 16.1, 17.1, 16.1, 17.1, 16.1, 17.1, 17.1, 16.1]
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "width": 390,
+      "readyMs": 177,
+      "firstFrameMs": 19,
+      "first": {
+        "heart": [153.2, 332.2, 234.8, 443],
+        "tools": null
+      },
+      "transferBytes": 654977,
+      "ready": {
+        "heart": [119.5, 315.1, 266.8, 515.2],
+        "tools": [37, 782, 353, 834]
+      },
+      "intervalsMs": [17, 17, 17, 16, 17]
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "width": 1280,
+      "readyMs": 176,
+      "firstFrameMs": 18,
+      "first": {
+        "heart": [542.1, 383.6, 733.1, 643],
+        "tools": null
+      },
+      "transferBytes": 654977,
+      "ready": {
+        "heart": [514.7, 244.6, 759.2, 576.7],
+        "tools": [24, 264, 76, 580]
+      },
+      "intervalsMs": [17, 16, 17, 17, 16, 17]
+    }
+  ],
+  "delays": [
+    {
+      "engine": "chromium",
+      "width": 390,
+      "held": {
+        "heart": [153.2, 332.2, 234.8, 443],
+        "tools": null
+      },
+      "unavailable": {
+        "heart": [153.2, 332.2, 234.8, 443],
+        "tools": null
+      },
+      "retry": {
+        "heart": [119.5, 315.1, 266.8, 515.2],
+        "tools": [37, 782, 353, 834]
+      }
+    },
+    {
+      "engine": "chromium",
+      "width": 1280,
+      "held": {
+        "heart": [542.1, 383.6, 733.1, 643],
+        "tools": null
+      },
+      "unavailable": {
+        "heart": [542.1, 383.6, 733.1, 643],
+        "tools": null
+      },
+      "retry": {
+        "heart": [514.7, 244.6, 759.2, 576.7],
+        "tools": [24, 264, 76, 580]
+      }
+    },
+    {
+      "engine": "firefox",
+      "width": 390,
+      "held": {
+        "heart": [152, 331, 235.9, 444.2],
+        "tools": null
+      },
+      "unavailable": {
+        "heart": [152, 331, 235.9, 444.2],
+        "tools": null
+      },
+      "retry": {
+        "heart": [117.5, 313.1, 268.9, 517.3],
+        "tools": [37, 782, 353, 834]
+      }
+    },
+    {
+      "engine": "firefox",
+      "width": 1280,
+      "held": {
+        "heart": [539.4, 380.9, 735.8, 645.8],
+        "tools": null
+      },
+      "unavailable": {
+        "heart": [539.4, 380.9, 735.8, 645.8],
+        "tools": null
+      },
+      "retry": {
+        "heart": [511.3, 241.1, 762.6, 580.2],
+        "tools": [24, 264, 76, 580]
+      }
+    },
+    {
+      "engine": "webkit",
+      "width": 390,
+      "held": {
+        "heart": [153.2, 332.2, 234.8, 443],
+        "tools": null
+      },
+      "unavailable": {
+        "heart": [153.2, 332.2, 234.8, 443],
+        "tools": null
+      },
+      "retry": {
+        "heart": [119.5, 315.1, 266.8, 515.2],
+        "tools": [37, 782, 353, 834]
+      }
+    },
+    {
+      "engine": "webkit",
+      "width": 1280,
+      "held": {
+        "heart": [542.1, 383.6, 733.1, 643],
+        "tools": null
+      },
+      "unavailable": {
+        "heart": [542.1, 383.6, 733.1, 643],
+        "tools": null
+      },
+      "retry": {
+        "heart": [514.7, 244.6, 759.2, 576.7],
+        "tools": [24, 264, 76, 580]
+      }
+    }
+  ]
+}

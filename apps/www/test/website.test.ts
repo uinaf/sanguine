@@ -1,0 +1,20 @@
+import { expect, test } from "vite-plus/test";
+import { stroke } from "../src/drawing/ink.ts";
+import baseline from "./website-baseline.json" with { type: "json" };
+import { compareStartup, slowStartup } from "./website-compare.ts";
+import { mousePath } from "./website-trace.ts";
+
+test("the pen keeps the middle bend even when both endpoints match", () => {
+  const pen = stroke("pen", { x: -100, y: -200 });
+  pen({ x: -75, y: -175 });
+  pen({ x: -50, y: -200 });
+  pen({ x: -25, y: -175 });
+  expect(pen({ x: 0, y: -150 })).toBe(mousePath);
+});
+
+test("a two second startup delay exceeds the comparison allowance", () => {
+  const delayed = baseline.samples.map((sample) => ({ ...sample, readyMs: sample.readyMs + 2000 }));
+  expect(() => compareStartup(delayed)).toThrow(/readyMs: .* exceeds baseline/u);
+  expect(slowStartup(200, 700)).toBe(false);
+  expect(slowStartup(200, 701)).toBe(true);
+});
