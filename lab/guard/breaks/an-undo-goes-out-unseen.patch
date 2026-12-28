@@ -5,7 +5,7 @@ Test: packages/client/test/runs.test.ts > an undo waits while nobody can see wha
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -370,10 +370,6 @@
+@@ -499,10 +499,6 @@
    }
  
    function mayUndo(): PagePicture["mayUndo"] {
@@ -13,6 +13,6 @@ Test: packages/client/test/runs.test.ts > an undo waits while nobody can see wha
 -      return "no device";
 -    }
 -
-     const hasLooked =
-       looked !== undefined && looked.person !== undefined && looked.person === personNow();
+     const isSaving = hasMore || helpers.some(({ client }) => client.picture().list.some(isWaiting));
  
+     if (!isSaving) {
