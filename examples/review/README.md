@@ -2,8 +2,8 @@
 
 From a [configured Sanguine checkout](https://github.com/uinaf/sanguine/blob/main/AGENTS.md#run),
 run `pnpm exec vp run @sanguine.build/blood#build` at the root, then
-`pnpm --dir examples/review start`. With the three Sanguine dependencies installed from
-matching package tarballs and Valibot installed, the copied folder also runs with `npm start`.
+`pnpm --dir examples/review start`. To run a copy, use `npm install` and `npm start`
+with a local registry that serves the packed Sanguine packages and their dependencies.
 The packages aren’t on npm yet.
 
 Open [localhost:4000](http://localhost:4000) in two browser profiles. Comment

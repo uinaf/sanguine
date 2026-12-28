@@ -1,6 +1,13 @@
 # Design a festival page together
 
-Run `pnpm run setup` at the repository root, then `pnpm --dir examples/page start`.
+From the repository root, install the tools, build the core and start the editor:
+
+```sh
+pnpm run setup
+pnpm exec vp run @sanguine.build/blood#build
+pnpm --dir examples/page start
+```
+
 Open [Ada’s editor](http://localhost:4200) and [Bo’s editor](http://localhost:4201).
 These local ports give each editor a name. Anyone on this machine can use either name.
 
