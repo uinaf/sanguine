@@ -41,6 +41,7 @@ export const mostUnreadBytes = 1024;
  * waits for the canvas, because the program that called gives up at some time too.
  */
 export const outside = {
+  ...{ suggestions: 128, suggestionBytes: 64 * 1024 },
   ...{ open: 20, closed: 1000, quietMs: 30 * 60_000 },
   ...{ startMs: 10_000, editMs: 20_000, heldMs: 10_000, heldNodes: 8 },
   ...{ endMs: 30_000, endAttempts: 3, endRetryMs: 250 },

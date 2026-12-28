@@ -88,7 +88,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       }),
     );
 
-    return { url: server.url, people: server.people, [Symbol.asyncDispose]: end };
+    return {
+      url: server.url,
+      people: server.people,
+      review: server.review,
+      [Symbol.asyncDispose]: end,
+    };
   } catch (error) {
     if (Error.isError(error) && error.name === "Refusal") {
       complain(error.message);

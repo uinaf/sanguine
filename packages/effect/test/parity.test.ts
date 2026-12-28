@@ -226,6 +226,9 @@ test.each(Object.entries(started))("a server of %s without a port has 4000", asy
   asked.mockReset();
   asked.mockResolvedValue({
     ...{ url: "http://localhost:4000", people: [] },
+    review: async () => {
+      throw new Error("No canvas in the startup test");
+    },
     [Symbol.asyncDispose]: async () => {},
   });
   await start();

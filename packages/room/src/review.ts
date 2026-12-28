@@ -118,7 +118,7 @@ export function openReview<C extends AnyCanvas>({
       const written = writeChanges(canvas, changes, () => crypto.randomUUID());
 
       if (written.tag === "invalid") {
-        throw new Error(written.message);
+        throw new RangeError(written.message);
       }
 
       const nodes = new Map<string, number>();

@@ -322,6 +322,125 @@ test("required approval lets an outside agent read but saves none of its changes
   expect(reopened.list(Task)).toMatchObject([{ title: "Paint", week: 1 }]);
 });
 
+test.each(["approve", "decline"] as const)(
+  "outside suggestions: %s records only a decision, lost on restart",
+  async (action) => {
+    const options = {
+      canvases: [Weeks],
+      people: [{ name: "Ann" }, { name: "Ben" }],
+      requireAgentApproval: true,
+    } as const;
+
+    const { server, port, file } = await open(options);
+    const page = await openPage(port, Weeks);
+    await page.edit(Task.create({ title: "Paint", week: 1 }));
+    const call = callAt(port);
+    const run = runIn(await call("start", claude));
+    const update = refIn(await call("read", { run, ...all }));
+
+    const proposal = {
+      run,
+      changes: [
+        { update, set: { week: 2 } },
+        { create: "task", as: "next", set: { title: "Build", week: 3 } },
+      ],
+      why: "Wait for paint",
+    };
+
+    const reply = await call("suggest", proposal);
+    expect(reply).toMatchObject({
+      status: 200,
+      text: expect.stringContaining("waiting for review"),
+    });
+    const id = reply.text.split(" ")[1]?.split(":")[0] ?? "";
+    expect(await call("suggest", proposal)).toEqual(reply);
+    expect((await call("finish", { run })).text).toContain("Suggestions waiting for review: 1.");
+    await expect(server.review("weeks", "Ann", id, action)).rejects.toThrow("not_allowed");
+    await expect(server.review("weeks", "Ben", id)).resolves.toMatchObject({
+      author: "Ann",
+      agent: claude.agent,
+      note: proposal.why,
+      status: "open",
+      changes: [
+        { kind: "update", fields: { week: 2 } },
+        { kind: "create", fields: { title: "Build" } },
+      ],
+      targets: [{ revision: 1 }],
+    });
+    await expect(server.review("weeks", "Ben", id, action)).resolves.toMatchObject({
+      status: action === "approve" ? "accepted" : "declined",
+      decision: { by: "Ben", answer: action === "approve" ? "approved" : "changes_wanted" },
+    });
+    await page[Symbol.asyncDispose]();
+    await server[Symbol.asyncDispose]();
+    expect(readLog(file).filter((line) => line.endsWith(", edit"))).toHaveLength(1);
+    const again = await open({ ...options, file });
+    await expect(again.server.review("weeks", "Ben", id, action)).rejects.toThrow(
+      "Unknown suggestion",
+    );
+    expect((await openPage(again.port, Weeks)).list(Task)).toMatchObject([
+      { title: "Paint", week: 1 },
+    ]);
+  },
+);
+
+test("only a configured person on the same canvas can see a pending suggestion", async () => {
+  const other = defineCanvas("other", { nodes: [Task] });
+  const options = { canvases: [Weeks, other], people: [{ name: "Ann" }, { name: "Ben" }] } as const;
+  const { server, port, file } = await open(options);
+  const call = callAt(port);
+  const run = runIn(await call("start", claude));
+  const changes = [{ create: "task", as: "paint", set: { title: "Paint", week: 1 } }];
+  const reply = await call("suggest", { run, changes, why: "Start here" });
+  expect(reply.status).toBe(200);
+  const id = reply.text.split(" ")[1]?.split(":")[0] ?? "";
+  await expect(server.review("other", "Ben", id)).rejects.toThrow("Unknown suggestion");
+  await expect(server.review("weeks", "Eve", id)).rejects.toThrow("not_allowed");
+  await expect(server.review("weeks", "Ben", id)).resolves.toMatchObject({ status: "open" });
+  await call("finish", { run });
+  await server[Symbol.asyncDispose]();
+  const again = await open({ ...options, file });
+  await expect(again.server.review("weeks", "Ben", id, "approve")).rejects.toThrow(
+    "Unknown suggestion",
+  );
+  expect((await openPage(again.port, Weeks)).list(Task)).toHaveLength(0);
+});
+
+test("an invalid proposal refuses the whole batch without reporting a server fault", async () => {
+  const { call, problems } = await openWeeks("Paint");
+  const run = runIn(await call("start", claude));
+  const update = refIn(await call("read", { run, ...all }));
+
+  const changes = [
+    { update, set: { week: 2 } },
+    { create: "task", as: "new", set: { title: "Build", week: 99 } },
+  ];
+
+  expect((await call("suggest", { run, changes, why: "Delay" })).status).toBe(400);
+  expect((await call("finish", { run })).text).not.toContain("Suggestions submitted:");
+  expect(problems).toEqual([]);
+});
+
+test("a reverted target invalidates both the proposal and the original read", async () => {
+  const { page, call, server } = await openWeeks("Paint");
+  const run = runIn(await call("start", claude));
+  const update = refIn(await call("read", { run, ...all }));
+  const input = { run, changes: [{ update, set: { week: 4 } }], why: "Later" };
+  const reply = await call("suggest", input);
+  expect(reply.status).toBe(200);
+  const id = reply.text.split(" ")[1]?.split(":")[0] ?? "";
+
+  for (const week of [2, 1]) {
+    const [task = expect.fail("missing task")] = page.list(Task);
+    await page.edit(Task.update(task, { week }));
+  }
+
+  await expect(server.review("weeks", server.people[0]?.name ?? "", id)).resolves.toMatchObject({
+    status: "outdated",
+  });
+  expect((await call("suggest", { ...input, why: "Again" })).text).toContain("stale_observation");
+});
+
 test("an agent of another program reads, edits, makes a node and finishes", async () => {
   const { server, file, page, call, notes, problems } = await openWeeks("Paint", "Build");
   const started = await call("start", claude);
@@ -888,7 +1007,7 @@ test("a wrong call says what is wrong, and saves nothing", async () => {
     ["read", { run, type: "task", where: { nope: 1 } }, 400, "task has no field nope"],
     ["read", { run, type: "task", limit: 5 }, 400, "limit"],
     ["edit", { run, more: "a".repeat(1024 * 1024) }, 413, "at most"],
-    ["draw", {}, 404, "start, read, edit, finish"],
+    ["draw", {}, 404, "start, read, edit, suggest, finish"],
   ];
 
   for (const [tool, input, status, text] of cases) {

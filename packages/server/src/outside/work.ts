@@ -44,6 +44,8 @@ export type Work = Who & {
   /** The names of new nodes in a call that nobody knows the end of. */
   readonly unsure: Set<string>;
   readonly tally: Tally;
+  readonly suggestions: Map<string, string>;
+  waiting?: () => number;
   readonly ending: AbortController;
   /** Forgets a refused edit, so that it takes no place. It never fails. */
   readonly drop: (id: string) => Promise<void>;
@@ -379,6 +381,7 @@ export function openOutsideRuns({
             made: new Map(),
             unsure: new Set(),
             tally: { saved: 0, unknown: 0 },
+            suggestions: new Map(),
             ending: new AbortController(),
             drop: (id) => live.drop(id).catch(report),
             report,
