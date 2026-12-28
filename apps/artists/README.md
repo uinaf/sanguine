@@ -28,6 +28,8 @@ workerd's memory warning for the artist and checks a human save in the room.
 The tests use `valibot` and `vite-plus` from the workspace root. Workspace installs, including
 the website workflow, also pull in OpenCode and its platform packages. The shared lockfile
 resolves Astro's `unstorage` with the optional `aws4fetch@1.0.20` peer brought in by OpenCode.
+Adding `esbuild@0.28.2` for this trial also satisfies the optional `esbuild` peer of
+`@voidzero-dev/vite-plus-core` across the workspace.
 
 The workspace overrides target OpenCode 2.6.7. The Worker has no terminal and uses
 bundled plugins only. Omitting OpenTUI from the simulation package avoids its native LGPL
@@ -38,7 +40,14 @@ The test uses the platform esbuild binary and the repository's pinned workerd. N
 nor the unused native file watcher needs an install script.
 
 The driver reports the minified bundle size and elapsed time from the first local request
-until the host is ready. One Linux run measured 9,454,626 bytes (3,223,004 gzip) and 70 ms.
-Sampling `VmHWM` every 10 ms for the workerd process during the drawing test gave 249,968 KiB.
-That includes the runtime and both Workers. The 128 MiB limit in the test applies separately
-to the artist isolate. These local observations do not establish hosted performance.
+until the host is ready. Two local Linux runs gave these results:
+
+| Revision                                 | Minified bytes | Gzip bytes | First ready response |
+| ---------------------------------------- | -------------: | ---------: | -------------------: |
+| `8d597731c` (initial trial)              |      9,454,626 |  3,223,004 |                70 ms |
+| `c4b285877` (replay and outbound checks) |      9,455,372 |  3,223,182 |                52 ms |
+
+Only the initial trial has a memory measurement. Sampling `VmHWM` every 10 ms during the
+drawing test gave 249,968 KiB for the workerd process, including the runtime and both Workers.
+The 128 MiB limit in the test applies separately to the artist isolate. These local observations
+do not establish hosted performance.
