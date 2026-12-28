@@ -71,9 +71,14 @@ const problemsIn = (app: string, file: string, source: string): Array<string> =>
   ];
 };
 
-test("the demo, the starter and the review are among the apps", () => {
+test("the demo, starter, review and page editor are among the apps", () => {
   expect(apps).toEqual(
-    expect.arrayContaining(["examples/main-demo", "examples/starter", "examples/review"]),
+    expect.arrayContaining([
+      "examples/main-demo",
+      "examples/starter",
+      "examples/review",
+      "examples/page",
+    ]),
   );
 });
 
