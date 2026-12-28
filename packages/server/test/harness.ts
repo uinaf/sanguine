@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
+import { checkSnapshot } from "@sanguine.build/checker";
+import { openThread } from "@sanguine.build/checker/thread";
 import { type Kept, openClient } from "@sanguine.build/client";
 import { type Core, openCore } from "@sanguine.build/core";
 import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
@@ -282,7 +284,7 @@ export const isSaved = (tab: Page): boolean =>
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
 export async function newAgentTabs(
   plant: (core: Core) => Core = (core) => core,
-  host: Partial<Host> = {},
+  { beforeCheck, ...host }: Partial<Host> & { beforeCheck?: Promise<void> } = {},
   beforeSend?: (message: Uint8Array, send: (bytes: Uint8Array) => void) => void,
 ) {
   const parts = new AsyncDisposableStack();
@@ -330,6 +332,19 @@ export async function newAgentTabs(
 
   const rooms = openRooms({
     ...host,
+    ...(beforeCheck && {
+      snapshots: {
+        journal,
+        check: async (place, name, stopped) => {
+          await beforeCheck;
+
+          return checkSnapshot({
+            ...{ journal, place, name, stopped, sleep: clock.sleep },
+            openCore: () => openThread(module),
+          });
+        },
+      },
+    }),
     grantsHolds: true,
     claims: keepWithTimer({
       ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
