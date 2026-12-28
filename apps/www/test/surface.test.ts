@@ -13,41 +13,105 @@ declare global {
   }
 }
 
+async function openSurface(browser: Awaited<ReturnType<typeof launchBrowser>>) {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 600 }, hasTouch: true });
+  await page.route("https://sanguine.build/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+
+    if (path === "/") {
+      await route.fulfill({
+        contentType: "text/html",
+        body: `<body style="margin:0"><svg style="width:100vw;height:100vh;display:block"></svg><button style="position:fixed;top:0">Next</button>
+          <script type="importmap">{"imports":{"valibot":"/valibot"}}</script>
+          <script type="module">import {surface} from "/surface.ts"; window.surface = surface;</script>`,
+      });
+
+      return;
+    }
+
+    if (path === "/valibot") {
+      await route.fulfill({
+        contentType: "text/javascript",
+        path: new URL(import.meta.resolve("valibot")).pathname,
+      });
+
+      return;
+    }
+
+    const file = new URL(`../src/drawing${path}`, import.meta.url);
+    await route.fulfill({
+      contentType: "text/javascript",
+      body: stripTypeScriptTypes(await readFile(file, "utf8")),
+    });
+  });
+  await page.goto("https://sanguine.build/");
+
+  return page;
+}
+
+test("agent fit depends on displacement from the opening view, even after resize", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    const svg = page.locator("svg");
+    await svg.evaluate((node: SVGSVGElement) => {
+      window.drawing = window.surface(
+        node,
+        {
+          save() {},
+          select() {},
+          zoom(percent) {
+            node.dataset["zoom"] = String(percent);
+          },
+        },
+        new DOMMatrix([0.84, 0, 0, 0.84, 500, 275]),
+      );
+      window.drawing.tool("hand");
+    });
+    const moved = () => page.evaluate(() => window.drawing.moved());
+    const width = () => svg.evaluate((node: SVGSVGElement) => node.viewBox.baseVal.width);
+    expect(await svg.getAttribute("data-zoom")).toBe("84");
+    await page.touchscreen.tap(325, 211);
+    expect(await moved()).toBe(false);
+    await page.mouse.move(325, 211);
+    await page.mouse.down();
+    await page.mouse.move(420, 230);
+    expect(await moved()).toBe(true);
+    await page.mouse.move(325, 211);
+    await page.mouse.up();
+    expect(await moved()).toBe(false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(width).toBeCloseTo(860 / 0.84);
+    expect(await moved()).toBe(false);
+    await page.evaluate(() => window.drawing.zoom(1.7));
+    expect(await moved()).toBe(true);
+    await page.evaluate(() => window.drawing.zoom(1 / 1.7));
+    expect(await moved()).toBe(false);
+    await page.evaluate(() => window.drawing.fit());
+    expect(await svg.getAttribute("data-zoom")).toBe("100");
+    expect(await width()).toBeCloseTo(860);
+    expect(await moved()).toBe(false);
+    await page.mouse.move(120, 220);
+    await page.mouse.down();
+    await page.mouse.move(160, 250);
+    await page.mouse.up();
+    await page.setViewportSize({ width: 1000, height: 600 });
+    await expect.poll(width).toBeCloseTo(1000);
+    expect(await moved()).toBe(true);
+    await page.evaluate(() => window.drawing.fit());
+    expect(await svg.getAttribute("viewBox")).toBe("-500 -300 1000 600");
+    expect(await moved()).toBe(false);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("draw, select and edit the same stroke across renders and viewport changes", async () => {
   const browser = await launchBrowser();
 
   try {
-    const page = await browser.newPage({ viewport: { width: 1000, height: 600 }, hasTouch: true });
-    await page.route("https://sanguine.build/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
-
-      if (path === "/") {
-        await route.fulfill({
-          contentType: "text/html",
-          body: `<body style="margin:0"><svg style="width:100vw;height:100vh;display:block"></svg><button style="position:fixed;top:0">Next</button>
-          <script type="importmap">{"imports":{"valibot":"/valibot"}}</script>
-          <script type="module">import {surface} from "/surface.ts"; window.surface = surface;</script>`,
-        });
-
-        return;
-      }
-
-      if (path === "/valibot") {
-        await route.fulfill({
-          contentType: "text/javascript",
-          path: new URL(import.meta.resolve("valibot")).pathname,
-        });
-
-        return;
-      }
-
-      const file = new URL(`../src/drawing${path}`, import.meta.url);
-      await route.fulfill({
-        contentType: "text/javascript",
-        body: stripTypeScriptTypes(await readFile(file, "utf8")),
-      });
-    });
-    await page.goto("https://sanguine.build/");
+    const page = await openSurface(browser);
     await page.evaluate(() => {
       const svg = document.querySelector("svg");
 

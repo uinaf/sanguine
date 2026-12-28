@@ -19,6 +19,7 @@ const cursor = label("cursor");
 const hint = label("hint");
 const action = button("action");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const zoomStep = () => (innerWidth < 700 ? 1.7 : 1.2);
 
 function pointAtStroke(id: string) {
   const path = paper.querySelector<SVGPathElement>(`[data-mark="${CSS.escape(id)}"] path`);
@@ -43,6 +44,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   let phase: Phase = "ready";
   let selected: string | null = null;
   let pending = 0;
+  let edited = false;
   let failedEdit: Promise<void> | undefined;
   let connection: "live" | "paused" | "resuming" = "live";
   const pause = button("pause");
@@ -85,59 +87,64 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
       save.textContent = "Waiting in this tab";
     } else if (pending || state.state === "saving") {
       save.textContent = "Saving…";
-    } else if (problem.hidden) {
+    } else if (problem.hidden && (edited || phase !== "ready")) {
       save.textContent = "Saved in this tab";
     } else {
       save.textContent = "";
     }
   }
 
-  const view = surface(paper, {
-    select: selection,
-    zoom(percent) {
-      button("fit").textContent = `${Math.round(percent)}%`;
-      cursor.hidden = true;
-    },
-    save(id, ink) {
-      pending++;
-      buttons();
-      const previousFailure = failedEdit;
-      const write = id === null ? room.add(ink) : room.change(id, ink);
-      void write
-        .then(() => {
-          if (previousFailure && previousFailure === failedEdit && !room.stopped.aborted) {
-            failedEdit = undefined;
-            problem.hidden = true;
-            problem.textContent = "";
-          }
-        })
-        .catch((error: unknown) => {
-          if (room.stopped.aborted) {
-            return;
-          }
+  const example = element<SVGSVGElement>("#example");
 
-          failedEdit = write;
-          problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
-          problem.hidden = false;
-        })
-        .finally(() => {
-          pending--;
-          buttons();
-        });
-    },
-  });
+  const view = surface(
+    paper,
+    {
+      select: selection,
+      zoom(percent) {
+        button("fit").textContent = `${Math.round(percent)}%`;
+        cursor.hidden = true;
+      },
+      save(id, ink) {
+        pending++;
+        buttons();
+        const previousFailure = failedEdit;
+        const write = id === null ? room.add(ink) : room.change(id, ink);
+        void write
+          .then(() => {
+            edited = true;
 
-  if (innerWidth < 700 && innerHeight > 600) {
-    view.zoom(1.7);
-  }
+            if (previousFailure && previousFailure === failedEdit && !room.stopped.aborted) {
+              failedEdit = undefined;
+              problem.hidden = true;
+              problem.textContent = "";
+            }
+          })
+          .catch((error: unknown) => {
+            if (room.stopped.aborted) {
+              return;
+            }
+
+            failedEdit = write;
+            problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
+            problem.hidden = false;
+          })
+          .finally(() => {
+            pending--;
+            buttons();
+          });
+      },
+    },
+    example.getScreenCTM(),
+  );
 
   const plan = document.createElementNS("http://www.w3.org/2000/svg", "g");
   plan.id = "plan";
   plan.setAttribute("aria-hidden", "true");
 
-  const planned = wings.map(({ d }) => {
+  const planned = wings.map(({ d, width }) => {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", d);
+    path.setAttribute("stroke-width", String(width));
     plan.append(path);
 
     return path;
@@ -165,6 +172,8 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
 
   const tools = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-tool]"));
   const names: Array<Tool> = ["select", "pen", "arrow", "box", "ellipse", "eraser", "hand"];
+  paper.onpointerdown = () => paper.classList.remove("keyboard");
+  paper.onkeydown = () => paper.classList.add("keyboard");
 
   for (const control of tools) {
     const tool = names.find((name) => name === control.dataset["tool"]);
@@ -173,27 +182,39 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
       throw new Error("Unknown drawing tool");
     }
 
-    control.onclick = () => {
+    if (control.ariaPressed === "true") {
+      view.tool(tool);
+    }
+
+    control.onclick = (event) => {
       view.tool(tool);
 
       for (const other of tools) {
         other.setAttribute("aria-pressed", String(other === control));
       }
 
+      paper.classList.toggle("keyboard", event.detail === 0);
       paper.focus();
     };
   }
 
   for (const color of ["red", "white"] as const) {
+    if (button(color).ariaPressed === "true") {
+      view.color(color);
+    }
+
     button(color).onclick = () => {
       view.color(color);
       button("red").setAttribute("aria-pressed", String(color === "red"));
       button("white").setAttribute("aria-pressed", String(color === "white"));
+      button("swatch").ariaLabel = `Ink color: ${color}`;
+      label("colors").hidePopover();
+      button("swatch").focus();
     };
   }
 
-  button("in").onclick = () => view.zoom(1.2);
-  button("out").onclick = () => view.zoom(1 / 1.2);
+  button("in").onclick = () => view.zoom(zoomStep());
+  button("out").onclick = () => view.zoom(1 / zoomStep());
   button("fit").onclick = () => view.fit();
   button("about").onclick = () => dialog.showModal();
   pause.onclick = async () => {
@@ -243,16 +264,20 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     try {
       if (phase === "ready") {
         phase = "drawing";
-        view.fit();
+
+        if (view.moved()) {
+          view.fit();
+        }
+
         plan.classList.add("drawing");
         buttons();
-        hint.textContent = "Drag a feather or pick the pen.";
+        hint.textContent = "Choose Select to drag a feather.";
         await room.play(
           wings.map((stroke) => JSON.stringify(stroke)),
           reduced.matches ? 0 : 115,
         );
         phase = "drawn";
-        hint.textContent = "Move a feather. Restart keeps your drawing.";
+        hint.textContent = "Use Select to move a feather. Restart keeps your drawing.";
         action.textContent = "Restart room";
       } else if (phase === "drawn") {
         phase = "restarting";
@@ -291,7 +316,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     view.dispose();
     paper.setAttribute("inert", "");
     label("tools").inert = true;
-    label("colors").inert = true;
+    label("colors").hidePopover();
     label("zoom").inert = true;
     problem.textContent = "Editing stopped. Unsaved edits may be missing.";
     problem.hidden = false;
@@ -321,6 +346,7 @@ export async function start() {
 
   try {
     const room = await openDrawing(heart.map((stroke) => JSON.stringify(stroke)));
+    window.scrollTo(0, 0);
     label("studio").hidden = false;
 
     try {
@@ -331,6 +357,7 @@ export async function start() {
     }
 
     label("fallback").hidden = true;
+    label("controls").inert = false;
   } catch (error) {
     label("studio").hidden = true;
     loading.textContent = "Drawing is unavailable. The picture above is a static example.";
