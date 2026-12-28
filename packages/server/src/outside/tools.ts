@@ -48,7 +48,7 @@ import {
   refused,
   runEnded,
 } from "./say.ts";
-import type { OutsideRuns, Work } from "./work.ts";
+import { currentTally, type OutsideRuns, type Work } from "./work.ts";
 
 const Value = union(
   [null_(), boolean(), number(), string()],
@@ -519,15 +519,11 @@ export const edit = (at: At, input: Input<"edit">) =>
 
 export const finish = (at: At, input: Input<"finish">) =>
   withRun(at, input.run, async (work) => {
-    if (work.saving !== undefined && !(await endsWithin(outside.editMs, work.saving))) {
-      return stillWaits;
-    }
-
     const isSaid = await at.runs.finish(work);
 
     return isSaid
       ? done(`Your work has ended. ${countsOf(work.tally)}`)
-      : endUnconfirmed(work.tally);
+      : endUnconfirmed(currentTally(work));
   });
 
 /** A wrong call is an answer too, because the agent can put it right. */

@@ -4,8 +4,9 @@ import { decodeClientMessage } from "@sanguine.build/proto/v1";
 import { safeParse } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { call, outside } from "../src/budget.ts";
+import { call, outside, stopMs } from "../src/budget.ts";
 import { newCopies } from "../src/copies.ts";
+import { endsWithin } from "../src/host.ts";
 import { newShortIds } from "../src/outside/short-ids.ts";
 import { nameRun, nameStop } from "../src/outside/stops.ts";
 import { answered as toAnswer, edit, finish, inputs, read, start } from "../src/outside/tools.ts";
@@ -768,6 +769,32 @@ test.each(["finished", "failed", "open"] as const)(
     }
   },
 );
+
+test("S8: finish closes admission while the previous edit waits for an answer", async () => {
+  const { ann, openProcess, readLog } = await openHost();
+  const { at, begin, gate } = openProcess();
+  const { name: run } = await begin();
+  gate.hold();
+  const pending = edit(at, make(run));
+  await sees(() => gate.held.length, 1);
+  const ending = Promise.resolve(finish(at, { run }));
+
+  try {
+    expect(await endsWithin(stopMs + 500, ending), "finish has its own deadline").toBe(true);
+    expect((await ending).text).toContain("not confirmed");
+    expect((await ending).text).toContain("Calls that nobody knows the end of: 1.");
+    expect((await edit(at, make(run, 4))).text).toContain("run_ended");
+    expect(ann.runs()[0]?.state.case).toBe("open");
+  } finally {
+    gate.letGo("open");
+  }
+
+  expect((await pending).tag).toBe("done");
+  await sees(() => ann.runs()[0]?.state, expect.objectContaining({ reason: "finished" }));
+  const log = await readLog();
+  expect(log.filter((line) => line.includes("ends 2"))).toHaveLength(1);
+  expect(log.filter((line) => line.includes("Claude") && line.endsWith(", edit"))).toHaveLength(1);
+});
 
 test("S8: a late end stays pending until the room stores it once", async () => {
   const { ann, openProcess, readLog } = await openHost();
