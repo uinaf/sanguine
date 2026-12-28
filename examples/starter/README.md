@@ -21,11 +21,12 @@ npm start
 
 ## The first shared edit
 
-1. Wait for `Canvas "plan"` in the terminal. Leave it running. Open the address on that line (normally <http://localhost:4000>) in two tabs of the same browser profile. Both tabs act as the same person. The planner calls you `you` in its run.
-2. On an empty canvas, press **Add 12 cards** in the first tab. Wait for both tabs to show the cards. **Talk to five customers** starts at week 1 and **Sketch the first screen** at week 2. Press **+** once on **Talk to five customers**. Wait for **Saved** beside **Plan**. Both tabs should show week 2 for that card without a refresh.
-3. In the first tab, press **Move every task one week later**. Wait for **Finished** in both tabs. Both cards now show week 3. In the second tab, press **+** on **Sketch the first screen**. Wait for **Saved**. Check both tabs: the customers card shows week 3 and the sketch shows week 4.
-4. In the first tab, press **Undo** beside the planner's run. **Undo** is final. Both tabs say **11 cards are back**. The customers card returns to week 2. The sketch stays at week 4 because you changed it after the planner. Look directly below the run for **Sketch the first screen: week 4, by you**.
-5. Press Ctrl+C in the terminal. When the prompt returns, restart in the same folder with `npm start` in a copy or `pnpm starter` in a clone. Wait for the address and reload both tabs. Check for all 12 cards, weeks 2 and 4, and the undone run. Open the address in a fresh browser profile to check that the server saved them.
+1. Wait for `Canvas "plan"` in the terminal. Leave it running. Open the address on that line (normally <http://localhost:4000>) in two tabs of the same browser profile. Both tabs act as the same person, shown as `you` in the run history.
+2. When you see **No cards yet**, press **Add 12 cards** in the first tab. Wait for both tabs to show the cards. **Talk to five customers** starts at week 1 and **Sketch the first screen** at week 2. Press **+** once on **Talk to five customers**. Wait for **Saved** beside **Plan**. Both tabs should show week 2 for that card without a refresh.
+3. In the first tab, press **Move every task one week later**. Even if **Undo** appears, wait for the **Pretend planner** run to say **Finished** in both tabs. The “at work” message can take a moment to clear. Both cards now show week 3.
+4. In the second tab, press **+** on **Sketch the first screen**. Wait for **Saved**. Check both tabs: **Talk to five customers** shows week 3 and **Sketch the first screen** shows week 4.
+5. In the first tab, press **Undo** beside the run. **Undo** is final. Both tabs say **11 cards are back**. **Talk to five customers** returns to week 2. **Sketch the first screen** stays at week 4 because you changed it after the planner. Look directly below the run for **Sketch the first screen: week 4, by you**.
+6. Press Ctrl+C in the terminal. The tabs lose their connection while the server is stopped. When the prompt returns, restart in the same folder with `npm start` in a copy or `pnpm starter` in a clone. Wait for the address and reload both tabs. Check for all 12 cards, weeks 2 and 4, and the undone run. Open the address in a fresh browser profile to check that the server saved them.
 
 Both tabs share the same first 12 cards, even if both add them while offline.
 
