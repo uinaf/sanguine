@@ -85,5 +85,5 @@ and [drawing room](../../../apps/www/src/room/ink.ts).
 The [process-kill test](../../../examples/main-demo/test/kill.test.ts) checks a separate server.
 This journey cannot prove process recovery, real Safari or phone behavior.
 The [docs check](../../../apps/www/test/docs.ts) runs against the local build. The deployed review journey checks the docs link and private review only.
-Review `synced-at`: `0ba67c6feb736fede1ae219bfdc7da7cd7896114` for the [page](../../../apps/www/src/pages/review.astro) and [incident](../../../examples/review/incident.ts).
+Review `synced-at`: `e2271481904783aaf6fc845e9fb019509e626d6c` for the [page](../../../apps/www/src/pages/review.astro) and [incident](../../../examples/review/incident.ts).
 Update this skill with `sync-verify-skill` when the page, room or driver changes.
