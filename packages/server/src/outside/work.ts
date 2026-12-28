@@ -46,7 +46,7 @@ export type Work = Who & {
   readonly tally: Tally;
   readonly suggestions: Map<string, string>;
   room?: AbortSignal;
-  waiting?: () => number;
+  waiting?: () => { count: number } | { renewed: Promise<number> };
   readonly ending: AbortController;
   /** Forgets a refused edit, so that it takes no place. It never fails. */
   readonly drop: (id: string) => Promise<void>;
@@ -209,7 +209,13 @@ export function openOutsideRuns({
 
       if (work.waiting) {
         try {
-          work.tally.waiting = work.waiting();
+          const pending = work.waiting();
+
+          if ("count" in pending) {
+            work.tally.waiting = pending.count;
+          } else if (await endsWithin(outside.reviewMs, pending.renewed)) {
+            work.tally.waiting = await pending.renewed;
+          }
         } catch (error) {
           if (
             !Error.isError(error) ||

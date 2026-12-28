@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { openOn } from "@sanguine.build/client/inside";
 import { parse, record, string, tuple, unknown } from "valibot";
 import { type AnyCanvas, defineCanvas, defineNode, field } from "@sanguine.build/core/define";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { newTab } from "../../testing/src/tab.ts";
 import { call as limits } from "../src/budget.ts";
@@ -404,6 +404,24 @@ test("only a configured person on the same canvas can see a pending suggestion",
     "Unknown suggestion",
   );
   expect((await openPage(again.port, Weeks)).list(Task)).toHaveLength(0);
+});
+
+test("finish counts proposals after the suggestion pass expires", async () => {
+  const now = Date.now.bind(Date);
+  const slept = { ms: 0 };
+  vi.spyOn(Date, "now").mockImplementation(() => now() + slept.ms);
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const { call } = await openWeeks("Paint");
+  const run = runIn(await call("start", claude));
+  const update = refIn(await call("read", { run, ...all }));
+  const proposal = { run, changes: [{ update, set: { week: 2 } }], why: "Delay" };
+  expect((await call("suggest", proposal)).status).toBe(200);
+  slept.ms = 11 * 60_000;
+  const end = await call("finish", { run });
+  expect(end.text).toContain("Suggestions waiting for review: 1.");
+  expect(end.status).toBe(200);
 });
 
 test("a Stop still reports pending proposals when the agent asks to finish", async () => {

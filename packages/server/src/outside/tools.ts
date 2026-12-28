@@ -645,12 +645,32 @@ export const suggest = (at: At, input: Input<"suggest">) =>
         return proposal;
       });
 
-      work.waiting = () =>
-        consult(
-          (book) =>
-            Array.from(work.suggestions.values()).filter((id) => book.read(id).status === "open")
-              .length,
-        );
+      work.waiting = () => {
+        if (room.aborted) {
+          return { count: 0 };
+        }
+
+        const count = (read: typeof consult) =>
+          read(
+            (book) =>
+              Array.from(work.suggestions.values()).filter((id) => book.read(id).status === "open")
+                .length,
+          );
+
+        try {
+          return { count: count(consult) };
+        } catch (error) {
+          if (!Error.isError(error) || error.message !== "pass_needed") {
+            throw error;
+          }
+        }
+
+        return {
+          renewed: visit(work.definition, sender, work.live).then((fresh) =>
+            fresh.room === room ? count(fresh.consult) : 0,
+          ),
+        };
+      };
 
       return done(
         `Suggestion ${record.id}: ${record.status === "open" ? "waiting for review" : record.status}. No changes were saved.`,
