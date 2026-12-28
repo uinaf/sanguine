@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import type { BrowserContext, Locator, Page } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
 import { object, parse, record, string } from "valibot";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
@@ -91,7 +91,7 @@ let project = "";
 let effectProject = "";
 let registry: Registry = { url: "", close: () => {} };
 let people: ReadonlyArray<BrowserContext> = [];
-let closeBrowser = async () => {};
+let browser: Browser;
 
 const settings = () => ({
   ...cleanEnvironment(),
@@ -160,14 +160,12 @@ beforeAll(async () => {
     'node_modules/effect"',
   );
 
-  const browser = await launchBrowser();
-
-  closeBrowser = () => browser.close();
+  browser = await launchBrowser();
   people = [await browser.newContext(), await browser.newContext()];
 }, 300_000);
 
 afterAll(async () => {
-  await closeBrowser();
+  await browser?.close();
   registry.close();
   await rm(folder, { recursive: true, force: true });
 });
@@ -453,6 +451,12 @@ test("the starter guide links work outside the checkout", async () => {
 test("two tabs of the copied starter see a week change, the planner and undo", async () => {
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
 
+  const guide = await readFile(join(project, "README.md"), "utf8");
+  expect(guide).toContain("```sh\nnpm install\nnpm start\n```");
+  expect(guide).toMatch(/Ctrl\+C.*`npm start`/u);
+  const ready = 'Canvas "plan"';
+  expect(guide).toContain(ready);
+
   const server = await start(project);
   const first = await openTab(server.url, 0);
   const second = await openTab(server.url, 0);
@@ -463,6 +467,11 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
 
   const earlier = "Talk to five customers";
   const later = "Sketch the first screen";
+
+  for (const tab of [first, second]) {
+    await tab.getByRole("button", { name: "Add 12 cards" }).waitFor();
+    expect(await cardsOf(tab)).toHaveLength(0);
+  }
 
   await first.getByRole("button", { name: "Add 12 cards" }).click();
   await until(
@@ -479,8 +488,11 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
   const before = await cardsOf(first);
   const beforeSum = sumWeeks(before);
 
+  expect(await weekOf(first, earlier)).toBe(1);
+  expect(await weekOf(first, later)).toBe(2);
   await first.getByRole("button", { name: `One week later: ${earlier}` }).click();
   await expect.poll(() => statusOf(first)).toBe("Saved");
+  expect(await weekOf(first, earlier)).toBe(2);
   await until(
     () => weekOf(second, earlier),
     (week) => week === 2,
@@ -514,6 +526,8 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
     "the other tab sees every planner move",
   );
 
+  expect(await weekOf(second, earlier)).toBe(3);
+  expect(await weekOf(second, later)).toBe(3);
   await second.getByRole("button", { name: `One week later: ${later}` }).click();
   await expect.poll(() => statusOf(second)).toBe("Saved");
   await until(
@@ -521,6 +535,11 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
     (week) => week === 4,
     "the first tab sees the later week",
   );
+
+  for (const tab of [first, second]) {
+    expect(await weekOf(tab, earlier)).toBe(3);
+    expect(await weekOf(tab, later)).toBe(4);
+  }
 
   await first.getByRole("button", { name: "Undo" }).click();
 
@@ -560,7 +579,25 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
   );
   expect(await cardsOf(first)).toEqual(await cardsOf(second));
   expect(sumWeeks(await cardsOf(first))).toBe(beforeSum + 3);
-  await server.pressCtrlC();
+  const saved = await cardsOf(first);
+  expect(saved).toHaveLength(12);
+  expect(await server.pressCtrlC()).toContain(ready);
+  const restarted = await start(project, new URL(server.url).port);
+  const fresh = await browser.newContext();
+
+  onTestFinished(() => fresh.close());
+  const reopened = await fresh.newPage();
+
+  expect(people.includes(reopened.context()), "restart uses a fresh profile").toBe(false);
+  await reopened.goto(restarted.url);
+  await Promise.all([first.reload(), second.reload()]);
+
+  for (const tab of [first, second, reopened]) {
+    await expect.poll(() => cardsOf(tab)).toEqual(saved);
+    await expect.poll(() => runOf(tab)).toBe(undone);
+  }
+
+  await restarted.pressCtrlC();
 });
 
 test.each(starts)("two %s add one set of starter cards", async (mode) => {
