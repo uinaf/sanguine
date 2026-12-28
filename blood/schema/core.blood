@@ -129,6 +129,21 @@ pub struct Proposal {
 }
 
 @derive(Eq, Show)
+pub struct Grant {
+    /// Absent only when the host vouches for this sender.
+    pub can: Option<Rights>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Grants {
+    pub grants: Vec<Grant>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
 pub struct Decide {
     pub proposals: Vec<Proposal>
     /// For every entry of this group. The core copies it and never looks at it.
@@ -136,6 +151,8 @@ pub struct Decide {
     /// Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The
     /// core takes them as they are.
     pub held_ids: Vec<str>
+    /// One grant per proposal, in order. A trusted host may omit the whole list.
+    pub access: Option<Grants>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -264,7 +281,7 @@ pub enum CoreInputKind {
 /// The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
 /// is refused alone, and the encoded entries and parts.
 /// 
-/// Its items are the proposals, everything that counts for the edits in them and the held ids, or the
+/// Its items are the proposals, their grants, everything that counts for the edits and the held ids, or the
 /// entries to load. Any edit fits alone, also with every held id. The host splits a group with more
 /// items and never refuses an edit for this.
 /// 
@@ -501,10 +518,76 @@ priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wi
     w.message(10, before_sender)?
 }
 
+priv fn read_grant(data: [u8], mut r: schema.wire.Reader, end: u64) -> Grant fails { schema.wire.ReadRefused } {
+    let can_: Option<Rights> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_rights(data, mut r, stop)?
+                can_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    Grant { can: move can_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_grant(m: Grant, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Grant.unknown")?
+    if m.can is .Some(value) {
+        let before = w.used()
+        write_rights(value, mut w)?
+        w.message(10, before)?
+    }
+}
+
+priv fn read_grants(data: [u8], mut r: schema.wire.Reader, end: u64) -> Grants fails { schema.wire.ReadRefused } {
+    let grants_: Vec<Grant> = []
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                r.room(grants_.len(), 256, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_grant(data, mut r, stop)?
+                grants_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    Grants { grants: move grants_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_grants(m: Grants, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Grants.unknown")?
+    let count_grants = m.grants.len()
+    w.count(count_grants, 256, "Grants.grants")?
+    for index in 0..count_grants {
+        let before = w.used()
+        write_grant(m.grants[count_grants - 1 - index], mut w)?
+        w.message(10, before)?
+    }
+}
+
 priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide fails { schema.wire.ReadRefused } {
     let proposals_: Vec<Proposal> = []
     let saved_at_: u64 = 0
     let held_ids_: Vec<str> = []
+    let access_: Option<Grants> = .None
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -528,17 +611,28 @@ priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide f
                 let value = r.text(data, end, 1, 64)?
                 held_ids_.push(move value)
             }
+            34 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_grants(data, mut r, stop)?
+                access_ = .Some(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 14, start, end)?
+                newer = newer + r.skip(data, key, 30, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 4, end)?
-    Decide { proposals: move proposals_, saved_at: move saved_at_, held_ids: move held_ids_, unknown: r.unknown(data, from, end, 14, newer) }
+    Decide { proposals: move proposals_, saved_at: move saved_at_, held_ids: move held_ids_, access: move access_, unknown: r.unknown(data, from, end, 30, newer) }
 }
 
 priv fn write_decide(m: Decide, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 14, "Decide.unknown")?
+    w.unknown(m.unknown, 30, "Decide.unknown")?
+    if m.access is .Some(value) {
+        let before = w.used()
+        write_grants(value, mut w)?
+        w.message(34, before)?
+    }
     let count_held_ids = m.held_ids.len()
     w.count(count_held_ids, 10000, "Decide.held_ids")?
     for index in 0..count_held_ids {
@@ -1830,11 +1924,32 @@ pub fn Proposal.has_unknown(m: Proposal) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Grant.has_unknown(m: Grant) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.can is .Some(value) {
+        if value.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Grants.has_unknown(m: Grants) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.grants {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 /// It does not look into Edit.
 pub fn Decide.has_unknown(m: Decide) -> bool {
     if m.unknown.len() > 0 { return true }
     for item in m.proposals {
         if item.has_unknown() { return true }
+    }
+    if m.access is .Some(value) {
+        if value.has_unknown() { return true }
     }
     false
 }

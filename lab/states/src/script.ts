@@ -78,7 +78,7 @@ const cards = titles.map((title, index) =>
   ),
 );
 
-const run = cards.length + 1;
+export const run = cards.length + 1;
 export const planner = `Planner ${run}/you`;
 
 /** The planner has moved two of the three cards that it wanted to move. */

@@ -61,6 +61,10 @@ export const planner = defineAgent(Plan, {
     try {
       return await moveAll(canvas, stopped);
     } catch (error) {
+      if (!stopped.aborted) {
+        throw error;
+      }
+
       console.log(`Planner could not go on: ${String(error)}`);
 
       return undefined;

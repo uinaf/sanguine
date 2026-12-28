@@ -9,13 +9,15 @@ import { promiseOnSqlite } from "./places.ts";
 import { lookFor, setStage, type Tab } from "./stage.ts";
 import { askPlanner, moved, offline, weekOf } from "./words.ts";
 
+const lost = "This change is only on this page. It is lost if you close or reload the page.";
+
 const asks = (week: number) =>
-  `Not saved: week ${week}. This was never sent, because its page was closed. Send it now, or drop it. It can undo newer work.Send againDrop it`;
+  `Not saved: week ${week} for "Choose the date". This was never sent, because its page was closed. Send it now, or drop it. It can undo newer work. | Send again | Drop it`;
 
 const heldUp = "Another tab of this page holds up this browser. Close it, or open it again";
 
 const notKept = (week: number) =>
-  `Not saved: week ${week}. This device could not keep the change. Send it again before you close the page.Send againDrop it`;
+  `Not saved: week ${week} for "Choose the date". This device could not keep the change. Send it again before you close the page. ${lost} | Send again | Drop it`;
 
 test("a tab beside one that is frozen shows everything, takes no edit and says why", async () => {
   const { log, ann, other, open, kill } = await setStage(promiseOnSqlite);
@@ -45,7 +47,9 @@ test("a tab beside one that is frozen shows everything, takes no edit and says w
   expect(await other.status(), "after more tries").toBe(heldUp);
   await ann.closes();
   expect(await onDevice, "what went in after all").toBe(0);
-  expect(await lookFor(other.status, "Saved"), "once the frozen tab is gone").toBe("Saved");
+  expect(await lookFor(other.status, "Changes to review"), "once the frozen tab is gone").toBe(
+    "Changes to review",
+  );
   await other.clicks("Send again");
   expect(await lookFor(other.unsaved, "")).toBe("");
   expect(await lookFor(other.status, "Saved")).toBe("Saved");
@@ -93,8 +97,7 @@ test("an undo never passes an edit of a closed tab that a frozen one hides", asy
   await other.closes();
   await next.clicks("Undo");
 
-  const didNotStart =
-    "Not saved: the undo of an agent's work. This undo did not start. Try it again in a moment.Send againDrop it";
+  const didNotStart = `Not saved: the undo of "Move every task one week later" (run 2). This undo did not start. Try it again in a moment. ${lost} | Send again | Drop it`;
 
   await expect
     .poll(async () => (await next.isStopped()) || (await next.unsaved()) === didNotStart, {

@@ -1,3 +1,5 @@
+import { availableParallelism } from "node:os";
+
 import { CheckerBroken, sourcesOf } from "./check.ts";
 import type { Found, Plan, Result } from "./check.ts";
 import { Thread } from "./check-thread.ts";
@@ -19,7 +21,7 @@ const longestWaitMs = 30_000;
 export const checkParallel = async (
   core: string,
   plan: Plan,
-  jobs: number,
+  jobs = Math.min(4, availableParallelism()),
   waitMs = longestWaitMs,
 ): Promise<ParallelResult> => {
   const sources = sourcesOf(plan);

@@ -12,7 +12,7 @@ import {
   string,
 } from "valibot";
 
-import { claimTimes, partBytes, rowBytes } from "./budget.ts";
+import { claimTimes, eachEntryBytes, partBytes, rowBytes } from "./budget.ts";
 import type {
   Answer,
   Batch,
@@ -455,7 +455,7 @@ export function openJournal(
 
         entries.push({ position, entry });
         last = position;
-        size += entry.length;
+        size += entry.length + eachEntryBytes;
 
         if (size >= mostBytes) {
           break;

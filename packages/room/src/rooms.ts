@@ -50,6 +50,8 @@ export { type LongestLog, type Memory, smallHost, type Windows } from "./budget.
 
 export type { Passes, Reached } from "./gate.ts";
 
+export { openReview, type Review, type ReviewOptions, type Suggestion } from "./review.ts";
+
 /** Their pass says who they are. */
 export type Stranger = Pick<Peer, "send" | "close"> & {
   readonly sender?: undefined;
@@ -113,7 +115,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
 
   if (host.passes?.reach === "network") {
     throw new Error(
-      "The core does not check yet what a pass allows (#47), so a server with passes may only listen on this computer.",
+      "Until the core checks pass positions (#47), a server with passes may only listen on this computer.",
     );
   }
 

@@ -12,7 +12,7 @@ import {
 export type KeptPart = { readonly object: string; readonly gone: WrittenObject | undefined } & (
   | { readonly why: "deleted" }
   | {
-      readonly why: "changed";
+      readonly why: "changed" | "held";
       readonly field: string;
       /** What the undo kept. The field can have another value by now. */
       readonly value: Value;
@@ -170,7 +170,9 @@ export function newLedger(): Ledger {
         } else if (now === undefined) {
           throw new RangeError(`an undo kept ${field} of ${objectId}, and no run wrote it`);
         } else {
-          kept.push({ ...part, why: "changed", field, ...now });
+          const why = reason === KeptReason.held ? "held" : "changed";
+
+          kept.push({ ...part, why, field, ...now });
         }
       }
     }

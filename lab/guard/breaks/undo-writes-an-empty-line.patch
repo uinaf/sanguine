@@ -1,0 +1,14 @@
+Break: An undo stores an empty line when an earlier undo removed the field
+Promise: undo-keeps-later-work
+Rule: U4
+Test: packages/core/test/runs.test.ts > an undo of a field that another undo took away has no line
+
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -292,6 +292,2 @@
+         let line = put_back(mut object, before, run_author, is_held, d.position, mut writers)
+-        if line.back.len() == 0 && line.kept_parts.len() == 0 {
+-            d.leave(mut top.document, move object)
+-            continue
+-        }
+         if line.back.len() > 0 { top.document.objects.insert(id.clone(), move object) } else { d.leave(mut top.document, move object) }

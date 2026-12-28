@@ -19,6 +19,7 @@ import {
   claimed,
   isTaken,
   testJournal,
+  testJournalPages,
   whatItReads,
 } from "../../testing/src/suite.ts";
 import { takes } from "../../testing/src/takes.ts";
@@ -61,6 +62,8 @@ async function opened(): Promise<Claimed & { database: DatabaseSync }> {
 }
 
 testJournal(sqliteFile);
+
+testJournalPages(sqliteFile);
 
 testSnapshots(sqliteFile);
 

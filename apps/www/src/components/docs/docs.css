@@ -1,0 +1,50 @@
+.guide {
+  font-family: "GT America", system-ui, sans-serif;
+  max-width: 66ch;
+  margin: 1rem auto 4rem;
+  overflow-wrap: anywhere;
+}
+.guide h1,
+.guide h2 {
+  font-family: inherit;
+}
+.guide code,
+.guide pre,
+.guide li a {
+  font-family: "Berkeley Mono", ui-monospace, monospace;
+}
+.guide nav {
+  justify-content: start;
+  font-size: 0.9rem;
+  color: #bcbcbc;
+  margin-bottom: 2rem;
+}
+.guide h1 {
+  font-size: clamp(2rem, 6vw, 3.6rem);
+}
+.guide h2 {
+  margin-top: 2.25rem;
+}
+.guide p {
+  max-width: none;
+  font-size: 1rem;
+}
+.guide p a {
+  display: inline;
+  color: #f8f6f1;
+}
+.guide pre {
+  padding: 1rem;
+  background: #161616;
+  white-space: pre-wrap;
+  font-size: 0.86rem;
+}
+.guide li {
+  flex-wrap: wrap;
+  padding: 0.4rem 0;
+  gap: 0 1rem;
+  color: #bcbcbc;
+}
+.guide li a {
+  color: #f8f6f1;
+}

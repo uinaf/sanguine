@@ -1,0 +1,13 @@
+Break: A device request that answered keeps its timer
+Promise: what-is-gone-is-forgotten
+Rule: #2, #615
+Test: packages/client/test/device.test.ts > a request that answers leaves no timer and no listener behind
+
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
+@@ -130,5 +130,4 @@
+     const settle = () => {
+-      clearTimeout(timer);
+       request.removeEventListener("success", onSuccess);
+       request.removeEventListener("error", onError);
+     };

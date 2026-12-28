@@ -29,14 +29,25 @@ await startLocalServer({
 
 ## Agents
 
+Set `requireAgentApproval: true` on `startLocalServer` to refuse direct agent changes on all its canvases. Set the same option on `openReview` so the agent knows to suggest immediately. The review alone cannot prevent a direct edit.
+
+For an agent that can leave work for a reviewer, use [`editOrSuggest`](src/suggest.ts) from `@sanguine.build/server/agents`. Give it the agent canvas, a `read` function that makes the changes from the latest nodes, the run's `stopped` signal, a `note` and the agent's [review](../room/README.md#review-a-change).
+
+With `requireAgentApproval` on the review or a suggest-only pass, it proposes the changes immediately. Otherwise it waits for the longest reported hold and reads again. Without a list of holders it waits four seconds. After three held refusals it returns `suggested` with the suggestion and the last list of holders. It never retries an uncertain save.
+
 ```ts
 const planner = defineAgent(Plan, {
   name: "Planner",
   task: "Move every task one week later",
   run: async (canvas, stopped) => {
-    for (const task of canvas.list(Task)) {
+    for (const { id } of canvas.list(Task)) {
       stopped.throwIfAborted();
-      await canvas.edit(Task.update(task, { week: task.week + 1 }));
+      const task = canvas.get(Task, id);
+
+      if (task !== undefined) {
+        const answer = await canvas.edit(Task.update(task, { week: task.week + 1 }));
+        if (answer.status !== "saved") console.log(`Skipped ${id}: ${answer.message}`);
+      }
     }
   },
 });
@@ -45,15 +56,16 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 ```
 
 - **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas`, `isWorking` and `run` of each agent, for your buttons and for a page that was loaded again. `run` is the number of the run that it works on, or `null`. A run that is open and that no agent has there was cut off, by a crash for example. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
+- **Agent discovery assumes one origin.** The page fetches `/sanguine/agents` relative to its own origin. It must be served by this server; a page from another origin cannot discover or start its agents.
 - **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
 - **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
-- **An agent cannot overwrite what it has not seen.** When somebody else has changed a field after the agent read the node, `edit` refuses with the code `changed`. Read the node again with `get`, and make a new edit from it.
+- **An agent cannot overwrite what it has not seen.** If someone changes the week between `get` and `edit`, the edit can return `changed`. The sample skips that task and prints why. To retry, read the task again and calculate the new week from that value.
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
 - **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, `failed` after an error, or `stopped` after Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
 - **On a full disk a run ends after a minute.** The command says why and how many edits were saved. What it sent before and its end are saved as soon as there is space, in this order. When the server stops first, the run stays open, and a person can stop or undo it later.
 - **A person stops or undoes a run on the page,** and the server needs no call for it. `stopped` ends then too, and `edit` fails from then on. After two seconds the agent counts as ended, also when it does not listen, so the person can ask again.
 - **On a canvas that can only be read, no agent works** ([R4](../../docs/rules.md)). One that starts there fails and says why. One that works gets `stopped` with the reason `read_only`. What it has sent waits until the operator has repaired the canvas, and then its run ends as `failed`. Until then it counts as working. When the server ends before the repair, the end of the run is missing, as after a crash.
-- **An undo puts back every field that the run changed and nobody changed later.** A run that made or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)).
+- **An undo puts back every field that the run changed and nobody changed later.** A run that moved, created or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)). An undo must fit in one entry: at most 2,034 objects with one short field each fit today.
 
 ## Who can come in
 

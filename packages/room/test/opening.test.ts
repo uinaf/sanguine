@@ -93,10 +93,32 @@ test("a log that needs two messages opens whole and takes the next edit", async 
   });
 
   await store(here, moves(10_001));
+  const pages: Array<[number, number, number]> = [];
+
+  here.reads(async (from, after, read) => {
+    const page = await read(from, after);
+
+    if (page.tag === "entries") {
+      pages.push([after, after + page.entries.length, page.head]);
+    }
+
+    return page;
+  });
 
   const ann = arrives(here, 10_000);
 
-  await hears(ann, "welcome ann as A at 10001");
+  await passUntil(here, ann, "welcome ann as A at 10001");
+  expect(pages.length).toBeGreaterThan(1);
+  let last = 0;
+
+  for (const [after, end, head] of pages) {
+    expect(after).toBe(last);
+    expect(end).toBeGreaterThan(after);
+    expect(head).toBe(10_001);
+    last = end;
+  }
+
+  expect(last).toBe(10_001);
   ann.edit(edit("A1/x", "ann", [set("card", "x", 0)]));
   await hears(ann, "A1 saved");
   expect(ann.heard).toEqual([

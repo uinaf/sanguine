@@ -23,11 +23,13 @@ import {
   type Question,
   LaterReason,
   ReconnectReason,
+  type Rights,
   RunEnd,
   type RunRequestKind,
   type Sender,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
+import { pageBytes, protocol } from "@sanguine.build/proto/protocol";
 
 import {
   dragBytes,
@@ -78,9 +80,6 @@ export type { Clock } from "./clock.ts";
 
 export type { CheckSnapshot, Finding, Growth, Packer, SnapshotHost } from "./snapshots.ts";
 
-const protocol = 6;
-const pageBytes = 16;
-
 export type RoomState = "serving" | BatchState | "stepped down";
 
 /**
@@ -126,6 +125,8 @@ export type Host = {
   readonly note?: (line: string) => void;
   /** With it, somebody without a `sender` can join with a signed pass. */
   readonly passes?: Passes | undefined;
+  /** Agents can propose changes but cannot write directly, even with edit permission. */
+  readonly requireAgentApproval?: boolean;
   /**
    * `false` on a host that forgets its holds at a start and does not wait after it (H5). Then nobody
    * gets a hold, and an agent can change what a person drags.
@@ -229,6 +230,7 @@ type Connection = {
   debtor: Debtor | undefined;
   isPassWanted: boolean;
   countsUntil: number;
+  lastRights?: Rights | undefined;
 };
 
 type Submission = Waiting &
@@ -252,10 +254,6 @@ type Decision = {
 const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
-
-const rightsOf =
-  ({ rights }: PeerPass) =>
-  (): ServerMessageKind => ({ case: "rights", value: rights() });
 
 function hasOwnDigest(edit: Edit, digest: Host["digest"]): boolean {
   const content = encodeEditContent(edit);
@@ -408,6 +406,39 @@ type Start = {
 
 function runRoom(start: Start): Room {
   const { canvas, claim, kept, opened, host, traps, place } = start;
+
+  const needsApproval = (peer: Peer): boolean =>
+    host.requireAgentApproval === true && peer.sender.agent !== undefined;
+
+  function effective(peer: Peer): Rights | undefined {
+    const rights = peer.pass?.rights();
+
+    if (!needsApproval(peer)) {
+      return rights;
+    }
+
+    return {
+      canView: true,
+      canComment: false,
+      canApprove: false,
+      canExport: false,
+      canAdmin: false,
+      ...rights,
+      canEdit: false,
+      canSuggest: rights === undefined || rights.canSuggest || rights.canEdit,
+    };
+  }
+
+  const rightsOf = (peer: Peer) => (): ServerMessageKind => {
+    const value = effective(peer);
+
+    if (value === undefined) {
+      throw new Broken("a peer without a pass was asked for its rights");
+    }
+
+    return { case: "rights", value };
+  };
+
   const { core, log } = opened;
   const { clients, newId } = host;
   const owner = { canvas, history: claim.history, fence: claim.fence };
@@ -682,6 +713,10 @@ function runRoom(start: Start): Room {
   }
 
   function drop(connection: Connection): void {
+    if (connection.state === "offline") {
+      return;
+    }
+
     const { peer } = connection;
 
     if (connection.state === "live") {
@@ -691,6 +726,7 @@ function runRoom(start: Start): Room {
     }
 
     connection.countsUntil = peer.pass?.endsAt() ?? Infinity;
+    connection.lastRights = effective(peer);
     connection.state = "offline";
     connection.peer = nobody;
     connection.stopWaiting();
@@ -753,7 +789,7 @@ function runRoom(start: Start): Room {
         drags.leaves(connection.client);
       }
 
-      connection.reader?.note("rights", rightsOf(pass));
+      connection.reader?.note("rights", rightsOf(connection.peer));
     }
   }
 
@@ -1256,6 +1292,12 @@ function runRoom(start: Start): Room {
       edit: inThisHistory(proposal.edit),
     }));
 
+    const grants = group.map(({ from }) => ({
+      can: from.state === "offline" ? from.lastRights : effective(from.peer),
+    }));
+
+    const access = grants.some(({ can }) => can !== undefined) ? { grants } : undefined;
+
     try {
       const held = holds.opened(proposals);
 
@@ -1265,7 +1307,7 @@ function runRoom(start: Start): Room {
 
       const output = ask(core, {
         case: "decide",
-        value: { proposals, savedAt, heldIds: held.ids },
+        value: { proposals, savedAt, heldIds: held.ids, access },
       });
 
       for (const edit of edits) {
@@ -1732,7 +1774,7 @@ function runRoom(start: Start): Room {
           ...{ historyId: claim.history, position: head, unreadUpTo: opened.unreadUpTo ?? 0 },
         },
       },
-      pass === undefined ? undefined : rightsOf(pass),
+      pass === undefined ? undefined : rightsOf(connection.peer),
     );
 
     if (connection.isPassWanted) {
@@ -1984,9 +2026,10 @@ function runRoom(start: Start): Room {
         turnAway(connection, ReconnectReason.passNeeded);
       });
     } else if (
-      pass !== undefined &&
-      ((kind.case === "drag" && pass.may("drag") !== "yes") ||
-        (kind.case === "hold" && !kind.value.over && pass.may("hold") !== "yes"))
+      (kind.case === "drag" && needsApproval(connection.peer)) ||
+      (pass !== undefined &&
+        ((kind.case === "drag" && pass.may("drag") !== "yes") ||
+          (kind.case === "hold" && !kind.value.over && pass.may("hold") !== "yes")))
     ) {
       return;
     } else if (kind.case === "drag" && connection.state === "live") {

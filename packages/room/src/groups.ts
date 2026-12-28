@@ -61,31 +61,43 @@ export function takeGroup<T extends Waiting>(
   return group;
 }
 
-/** Cuts a list of entries into pieces that fit in one message. */
+/** A replay flushes at 1 MiB of payload even when journal pages end elsewhere.
+ * Changing the size of a load changes the core's peak memory. */
+export type Replay = { bytes: number; more: boolean };
+
+/** Cuts a list of entries into pieces that fit in one message. When more entries follow,
+ * the caller keeps the unfinished piece for the next read. */
 export function* inPieces(
   after: number,
   entries: ReadonlyArray<Uint8Array>,
+  replay?: Replay,
 ): Generator<{ after: number; entries: Array<Uint8Array> }> {
   let piece: Array<Uint8Array> = [];
   let bytes = 0;
   let start = after;
 
-  for (const entry of entries) {
-    if (
-      piece.length === maxEntries ||
-      (piece.length > 0 && bytes + entry.length > maxEntriesBytes)
-    ) {
+  for (const [index, entry] of entries.entries()) {
+    piece.push(entry);
+    bytes += entry.length;
+
+    const next = entries[index + 1];
+    const total = (replay?.bytes ?? 0) + bytes;
+    const flush = replay !== undefined && total >= 1024 * 1024;
+
+    const full =
+      next === undefined
+        ? !replay?.more || bytes >= maxEntriesBytes
+        : bytes + next.length > maxEntriesBytes;
+
+    if (flush || full || piece.length === maxEntries) {
+      if (replay !== undefined) {
+        replay.bytes = flush ? 0 : total;
+      }
+
       yield { after: start, entries: piece };
       start += piece.length;
       piece = [];
       bytes = 0;
     }
-
-    piece.push(entry);
-    bytes += entry.length;
-  }
-
-  if (piece.length > 0) {
-    yield { after: start, entries: piece };
   }
 }

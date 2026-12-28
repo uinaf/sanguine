@@ -80,6 +80,8 @@ export type SaveState = {
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
+  /** Create the initial nodes as one shared edit. Every page must give the same creates in order. */
+  readonly initialize: OpenCanvas<C>["edit"];
   /**
    * Resolves once everything that was saved is there. Before that, an empty list says nothing. Without
    * a network it waits on. Closing the canvas ends the wait, and then it rejects. An app that never
@@ -94,13 +96,15 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly unsaved: () => ReadonlyArray<Unsaved>;
   /**
    * Stops the run of an agent for good. Nothing more of it is saved once this is `saved`. What it has
-   * saved before stays.
+   * saved before stays. A number refers to the displayed history when you read `stop`. After a
+   * restore, choose a run again: the same number can now name another run.
    */
   readonly stop: (run: number) => Promise<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
    * stayed is in `kept` of that run. Nobody can take an undo back. It is refused when `canUndo` of the
-   * run has become false since the page showed it.
+   * run has become false since the page showed it. Like `stop`, a saved `undo` function keeps the
+   * history it came from. A new call to `canvas.undo(number)` uses the history on display now.
    */
   readonly undo: (run: number) => Promise<WriteResult>;
   /**
@@ -134,7 +138,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName" | "hold"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -441,9 +445,20 @@ export async function openOn<C extends AnyCanvas>(
 
   const live: LiveCanvas<C> = {
     ...{ canvas, id, loaded: loaded.promise },
+    initialize: edits.initialize,
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
-    ...{ stop: edits.stop, undo: edits.undo, hold: client.hold },
+    get stop() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.stop(run, historyId);
+    },
+    get undo() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.undo(run, historyId);
+    },
+    hold: client.hold,
     runs: () => readRuns(client.picture()),
     you: () => {
       const now = client.picture().you ?? null;
