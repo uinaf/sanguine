@@ -211,7 +211,7 @@ test("E15: an identical partial reread invalidates only that row, even for a rem
   );
 });
 
-test.each(["edit", "finish"])("P11: HTTP %s waits for a checked snapshot", async (waiting) => {
+test.each(["edit", "finish", "stop"])("P11: HTTP snapshot wait (%s)", async (waiting) => {
   const resume = Promise.withResolvers<void>();
 
   const { openTab, readLog: log } = await newAgentTabs(undefined, {
@@ -252,19 +252,26 @@ test.each(["edit", "finish"])("P11: HTTP %s waits for a checked snapshot", async
 
   const update = refIn(await call("read", { run, ...all }));
   const change = { run, changes: [{ update, set: { week: 3 } }] };
-  const pending = waiting === "edit" ? call("edit", change) : call("finish", { run });
+  const pending = waiting === "finish" ? call("finish", { run }) : call("edit", change);
 
   try {
     await sees(() => work.live.saveState().why, "needs_snapshot");
     const during = await call("read", { run, ...all });
     expect(during.status).toBe(409);
-    expect(during.text).toContain(waiting === "edit" ? "busy" : "run_ended");
+    expect(during.text).toContain(waiting === "finish" ? "run_ended" : "busy");
     expect(rowsIn(during)).toEqual([]);
     expect(page.list(Task)[0]?.week).toBe(1);
     expect(page.runs()[0]?.state.case).toBe("open");
-    const ending = waiting === "edit" ? await call("finish", { run }) : await pending;
-    expect(ending.status).toBe(409);
-    expect(ending.text).toContain("not confirmed");
+
+    if (waiting === "stop") {
+      expect(await page.stop(numberOf(run))).toEqual({ status: "saved" });
+      expect((await call("start", claude)).text).toContain("stopped_by_person");
+    } else {
+      const ending = waiting === "edit" ? await call("finish", { run }) : await pending;
+      expect(ending.status).toBe(409);
+      expect(ending.text).toContain("not confirmed");
+    }
+
     expect((await call("edit", change)).text).toContain("run_ended");
   } finally {
     resume.resolve();
@@ -272,9 +279,12 @@ test.each(["edit", "finish"])("P11: HTTP %s waits for a checked snapshot", async
 
   if (waiting === "edit") {
     expect((await pending).status).toBe(200);
+  } else if (waiting === "stop") {
+    expect((await pending).status).toBe(409);
   }
 
-  await sees(() => page.runs()[0]?.state, expect.objectContaining({ reason: "finished" }));
+  const reason = waiting === "stop" ? "stopped" : "finished";
+  await sees(() => page.runs()[0]?.state, expect.objectContaining({ reason }));
   expect(page.list(Task)[0]?.week).toBe(waiting === "edit" ? 3 : 1);
   const lines = await log();
   expect(lines.filter((line) => line.endsWith(", edit"))).toHaveLength(waiting === "edit" ? 2 : 1);
