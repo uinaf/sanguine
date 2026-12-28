@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import type { BrowserContext, Locator, Page } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
 import { object, parse, record, string } from "valibot";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
@@ -91,7 +91,7 @@ let project = "";
 let effectProject = "";
 let registry: Registry = { url: "", close: () => {} };
 let people: ReadonlyArray<BrowserContext> = [];
-let closeBrowser = async () => {};
+let browser: Browser;
 
 const settings = () => ({
   ...cleanEnvironment(),
@@ -160,14 +160,12 @@ beforeAll(async () => {
     'node_modules/effect"',
   );
 
-  const browser = await launchBrowser();
-
-  closeBrowser = () => browser.close();
+  browser = await launchBrowser();
   people = [await browser.newContext(), await browser.newContext()];
 }, 300_000);
 
 afterAll(async () => {
-  await closeBrowser();
+  await browser?.close();
   registry.close();
   await rm(folder, { recursive: true, force: true });
 });
@@ -585,9 +583,13 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
   expect(saved).toHaveLength(12);
   expect(await server.pressCtrlC()).toContain(ready);
   const restarted = await start(project, new URL(server.url).port);
-  const reopened = await openTab(restarted.url, 1);
+  const fresh = await browser.newContext();
 
-  onTestFinished(() => reopened.close());
+  onTestFinished(() => fresh.close());
+  const reopened = await fresh.newPage();
+
+  expect(people.includes(reopened.context()), "restart uses a fresh profile").toBe(false);
+  await reopened.goto(restarted.url);
   await Promise.all([first.reload(), second.reload()]);
 
   for (const tab of [first, second, reopened]) {
