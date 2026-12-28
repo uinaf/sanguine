@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
@@ -359,6 +361,21 @@ test.for([
   if (!isForgotten) {
     expect(decide(core, ...group).output).toEqual(output({ answers }));
   }
+});
+
+test("format 5 replays the old undo by run number", () => {
+  const file = new URL("../../packages/core/test/undo-5.hex", import.meta.url);
+
+  const entries = readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((hex) => Buffer.from(hex, "hex"));
+
+  const core = openModel();
+  expect(load(core, 0, entries).output).toEqual(output({}));
+  expect(readView(core, "confirmed").objects[0]?.fields).toMatchObject([
+    { name: "x", value: whole(0), writer: authorOf("ann") },
+  ]);
 });
 
 test("a late copy", () => {

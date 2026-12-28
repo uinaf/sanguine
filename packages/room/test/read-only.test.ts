@@ -331,7 +331,7 @@ test("reopen without a repair gives the same state and the same alert again", as
   expect(again.heard[0]).toBe("welcome ann as A at 3");
   expect(again.unreadUpTo).toEqual([5]);
 
-  const alert = 'open it again with rooms.reopen("canvas")';
+  const alert = 'After the repair, open it again with reopen("canvas")';
 
   expect(messagesIn(here)).toEqual([
     expect.stringContaining(alert),

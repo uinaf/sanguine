@@ -19,8 +19,8 @@ export type LiveCanvasProps<C extends AnyCanvas> = {
   /** Where `core.wasm` is, when the page does not find it by itself. */
   readonly coreUrl?: string | URL;
   /**
-   * Asks your backend for a signed pass of the person who is signed in. `null`: no access. The canvas
-   * keeps the function that it opened with.
+   * Asks your backend for a signed pass of the person who is signed in. `null`: no access. Give a
+   * stable function; when it changes, the canvas closes and opens again with the new one.
    */
   readonly getPass?: CanvasOptions["getPass"];
   /** Hears what a developer should see. Without it, the console of the browser. */
@@ -46,6 +46,28 @@ function numberOf(canvas: AnyCanvas): number {
   return newest;
 }
 
+type Pass = NonNullable<CanvasOptions["getPass"]>;
+
+const passNumbers = new WeakMap<Pass, number>();
+let newestPass = 0;
+
+function numberOfPass(getPass: Pass | undefined): number {
+  if (getPass === undefined) {
+    return 0;
+  }
+
+  const known = passNumbers.get(getPass);
+
+  if (known !== undefined) {
+    return known;
+  }
+
+  newestPass += 1;
+  passNumbers.set(getPass, newestPass);
+
+  return newestPass;
+}
+
 /** Shows one canvas and keeps it live. Give `views` and `canvas` from outside of a component. */
 export function LiveCanvas<C extends AnyCanvas>(props: LiveCanvasProps<C>): ReactNode {
   const {
@@ -67,12 +89,13 @@ export function LiveCanvas<C extends AnyCanvas>(props: LiveCanvasProps<C>): Reac
       ...(getPass === undefined ? null : { getPass }),
     });
 
-  const key = JSON.stringify([numberOf(canvas), id, url, String(coreUrl ?? "")]);
+  const group = JSON.stringify([numberOf(canvas), id, url, String(coreUrl ?? "")]);
+  const key = JSON.stringify([group, numberOfPass(getPass)]);
 
   return createElement(
     Shown,
     {
-      ...{ key, use: () => share({ id, key }, open), report },
+      ...{ key, use: () => share({ id, key, group }, open), report },
       views: new Map(Object.entries(views)),
     },
     children,

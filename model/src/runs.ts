@@ -1,5 +1,5 @@
 import { isTooLarge, plainValue, refused, viewObject } from "./document.ts";
-import type { Cover, Document, Held, HeldObject, RefusedChange } from "./document.ts";
+import type { Cover, Document, Held, RefusedChange } from "./document.ts";
 import { KeptReason, RefusalReason } from "./messages.ts";
 import type { Author, Edit, Kept, Sender, StoredChange, Undo, UndoneObject } from "./messages.ts";
 import { byBytes, same } from "./values.ts";
@@ -132,26 +132,30 @@ export const undoRun = (
 
   const lines = [...run.wrote]
     .toSorted(([a], [b]) => byBytes(a, b))
-    .map(([objectId, wrote]): UndoneObject => {
+    .flatMap(([objectId, wrote]): ReadonlyArray<UndoneObject> => {
       const object = objects.get(objectId);
 
       if (!object) {
         const gone: Kept = { field: "", reason: KeptReason.deleted, writer: 0 };
 
-        return { objectId, back: [], keptParts: [gone] };
+        return [{ objectId, back: [], keptParts: [gone] }];
       }
 
-      const names = [...wrote.keys()].toSorted(byBytes);
-      const isOwn = (name: string): boolean => isWrittenBy(object, name, run.author);
+      const names = [...wrote.keys()].toSorted(byBytes).filter((name) => object.fields.has(name));
+
+      if (names.length === 0) {
+        return [];
+      }
+
       const fields = new Map(object.fields);
 
       const back = names.flatMap((name) => {
-        if (!isOwn(name) || isCovered(objectId)) {
+        const held = object.fields.get(name);
+        const earlier = wrote.get(name) ?? null;
+
+        if (!held || !sameAuthor(held.writer, run.author) || isCovered(objectId)) {
           return [];
         }
-
-        const earlier = wrote.get(name) ?? null;
-        const replaced = object.fields.get(name)?.value ?? never(name);
 
         if (earlier) {
           fields.set(name, { ...earlier, at: position });
@@ -163,19 +167,25 @@ export const undoRun = (
           name,
           ...(earlier && { value: earlier.value }),
           writer: earlier ? writers.numberOf(earlier.writer) : 0,
-          replaced,
+          replaced: held.value,
         };
       });
 
       const keptParts = names.flatMap((name): ReadonlyArray<Kept> => {
-        const { writer } = object.fields.get(name) ?? never(name);
+        const held = object.fields.get(name);
 
-        if (!isOwn(name)) {
-          return [{ field: name, reason: KeptReason.changed, writer: writers.numberOf(writer) }];
+        if (!held) {
+          return [];
+        }
+
+        if (!sameAuthor(held.writer, run.author)) {
+          return [
+            { field: name, reason: KeptReason.changed, writer: writers.numberOf(held.writer) },
+          ];
         }
 
         return isCovered(objectId)
-          ? [{ field: name, reason: KeptReason.held, writer: writers.numberOf(writer) }]
+          ? [{ field: name, reason: KeptReason.held, writer: writers.numberOf(held.writer) }]
           : [];
       });
 
@@ -184,7 +194,7 @@ export const undoRun = (
       isAbove ||= isTooLarge(viewObject(objectId, next));
       objects.set(objectId, next);
 
-      return { objectId, back, keptParts };
+      return [{ objectId, back, keptParts }];
     });
 
   return isAbove
@@ -195,16 +205,6 @@ export const undoRun = (
         objects: lines,
         writers: writers.list,
       };
-};
-
-const never = (name: string): never => {
-  throw new Error(`the run wrote ${name}, and the object does not have it`);
-};
-
-const isWrittenBy = ({ fields }: HeldObject, name: string, author: Author): boolean => {
-  const held = fields.get(name);
-
-  return held !== undefined && sameAuthor(held.writer, author);
 };
 
 const isInOrder = (names: ReadonlyArray<string>): boolean =>
@@ -226,6 +226,15 @@ export const applyUndo = (
   const used = new Writers();
   used.numberOf(author);
   const objects = new Map(document.objects);
+  let byAuthor = true;
+  let byNumber = true;
+
+  const fits = (writer: Author, belongs: boolean) => {
+    byAuthor &&= sameAuthor(writer, run) === belongs;
+    byNumber &&= (writer.agent?.run === run.agent?.run) === belongs;
+
+    return byAuthor || byNumber;
+  };
 
   for (const { objectId, back, keptParts } of lines) {
     if (document.deleted.has(objectId)) {
@@ -252,7 +261,7 @@ export const applyUndo = (
       const held = object.fields.get(name);
       const writer = list[number - 1];
 
-      if (!held || !sameAuthor(held.writer, run) || !same(held.value, plainValue(replaced))) {
+      if (!held || !fits(held.writer, true) || !same(held.value, plainValue(replaced))) {
         return null;
       }
 
@@ -261,7 +270,7 @@ export const applyUndo = (
         continue;
       }
 
-      if (!value || !writer || sameAuthor(writer, run)) {
+      if (!value || !writer || !fits(writer, false)) {
         return null;
       }
 
@@ -277,7 +286,11 @@ export const applyUndo = (
         return null;
       }
 
-      if (reason !== (sameAuthor(writer, run) ? KeptReason.held : KeptReason.changed)) {
+      if (reason !== KeptReason.held && reason !== KeptReason.changed) {
+        return null;
+      }
+
+      if (!fits(writer, reason === KeptReason.held)) {
         return null;
       }
 

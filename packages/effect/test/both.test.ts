@@ -82,6 +82,14 @@ describe.each(sdks)("$name", ({ Task, open, runAgent }) => {
     expect(await page.leftOut()).toBe(1);
   });
 
+  test("lists only the nodes that a page asks for", async () => {
+    const { page } = await openPlan(task("one", { week: 1 }), task("two", { week: 2 }));
+
+    expect(await page.list(({ week }) => week === 2)).toMatchObject([{ id: "two" }]);
+    expect(await page.list(() => false)).toEqual([]);
+    expect(await page.list()).toHaveLength(2);
+  });
+
   test("counts what does not fit for one type, and for all", async () => {
     const { page } = await openPlan(
       ...[task("one"), task("late", { week: 54 })],

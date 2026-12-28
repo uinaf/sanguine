@@ -9,6 +9,7 @@ type Why = NonNullable<SaveState["why"]>;
 
 type BeforeItOpens =
   | "opening"
+  | "cannot_load"
   | "keeps_nothing"
   | "did_not_open"
   | Extract<Why, "offline" | "page_too_old" | "too_many_people" | "no_pass" | "no_access">;
@@ -18,9 +19,20 @@ const mark = demo("demo.test.ts", "the main demo gets exactly as far");
 const tooManyPeople = room("window.test.ts", "the 513th person hears that the canvas is full");
 const tooOld = lab("versions.test.ts", "a page that is too old says so, stops trying");
 
-const noRoomAsks: Proof = { gap: "No room asks for a pass yet." };
+const scriptedPass: Proof = { gap: "This page scripts the pass state without a live room." };
+
+const cannotLoad =
+  "This page cannot show the canvas right now. A saved change stops it. It tries again by itself.";
+
+const planted = { gap: "Only the page has a planted stop at a saved change." };
+
+const blocked =
+  'Not saved: week 20 for "Choose the date". This device could not keep the change. Send it again before you close the page. This change is only on this page. It is lost if you close or reload the page.';
+
+const blockedTarget = 'week 20 for "Choose the date"';
 
 const beforeItOpens: Record<BeforeItOpens, Row> = {
+  cannot_load: { server: servers.firstCard, says: [cannotLoad], proof: planted },
   opening: {
     server: servers.slow,
     says: ["Opening the canvas"],
@@ -46,13 +58,13 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
     server: servers.cards,
     setup: { passes: "never" },
     says: ["This page cannot check who you are right now. The canvas opens as soon as it can."],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   no_access: {
     server: servers.cards,
     setup: { passes: "no access" },
     says: ["You have no access to this canvas."],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   keeps_nothing: {
     server: servers.cards,
@@ -98,7 +110,7 @@ const canvas: Record<Canvas, Row> = {
     setup: { hand: "title" },
     says: ["Saved", "Agents wait"],
     hears: [],
-    proof: demo("demo.test.ts", "an agent waits for a card that Ann types in"),
+    proof: demo("holds.test.ts", "an agent waits for a card that Ann types in"),
   },
   in_hand_without_answer: {
     server: servers.cards,
@@ -151,6 +163,12 @@ const saveStates: Record<Exclude<SaveState["state"], "saved">, Row> = {
 };
 
 const whys: Record<Why, Row> = {
+  cannot_load: {
+    server: servers.stopsAfterEdit,
+    setup: { change: "move", changesOnce: null },
+    says: [`${cannotLoad} Your changes wait on this device.`],
+    proof: planted,
+  },
   offline: { server: servers.leaves, says: ["No connection"], proof: kill },
   loading: {
     server: servers.thenSlow,
@@ -172,18 +190,18 @@ const whys: Record<Why, Row> = {
     server: servers.leaves,
     setup: { passes: "once" },
     says: ["This page cannot check who you are right now. It tries again"],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   no_access: {
     server: servers.leaves,
     setup: { passes: "once, then no access" },
     says: ["You no longer have access to this canvas"],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   view_only: {
     server: servers.onlyShows,
     says: ["You may only look at this canvas"],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   too_many_unsaved: {
     server: servers.cards,
@@ -226,24 +244,21 @@ const whys: Record<Why, Row> = {
   device_blocked: {
     server: servers.cards,
     setup: { device: "blocked", change: "move", changesOnce: null },
-    says: [
-      "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
-      "Another tab of this page holds up this browser. Close it, or open it again",
-    ],
+    says: [blocked, "Another tab of this page holds up this browser. Close it, or open it again"],
     buttons: [
       {
-        name: "Send again",
+        name: `Send again: ${blockedTarget}`,
         then: [
-          "Not saved: week 20. This device could not keep the change. Send it again before you close the page.",
+          blocked,
           "Another tab of this page holds up this browser. Close it, or open it again",
         ],
       },
       {
-        name: "Drop it",
+        name: `Drop it: ${blockedTarget}`,
         then: ["Another tab of this page holds up this browser. Close it, or open it again"],
       },
     ],
-    proof: demo("demo.test.ts", "a tab beside one that is frozen shows everything"),
+    proof: demo("device.test.ts", "a tab beside one that is frozen shows everything"),
   },
 };
 

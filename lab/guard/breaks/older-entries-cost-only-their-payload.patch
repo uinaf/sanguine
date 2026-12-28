@@ -1,0 +1,12 @@
+Break: The cache counts an older entry as only its payload
+Promise: what-is-gone-is-forgotten
+Rule: #618
+Test: packages/room/test/older.test.ts > small pages of older entries stay up to the same number of bytes
+
+--- a/packages/room/src/older.ts
++++ b/packages/room/src/older.ts
+@@ -66,3 +66,2 @@
+-      const bytes = entries.reduce((sum, { length }) => sum + length + eachEntryBytes, 0);
+-
++      const bytes = entries.reduce((sum, { length }) => sum + length, 0);
+       keep([{ after: position - 1, entries, bytes }, ...pages]);

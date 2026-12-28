@@ -64,6 +64,7 @@ header p {
 }
 
 .unsaved {
+  overflow-wrap: anywhere;
   width: calc(100vw - 48px);
   margin-bottom: 16px;
 }

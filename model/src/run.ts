@@ -930,7 +930,14 @@ interface Group extends Around {
 
 const groupOf = ({ proposals, savedAt = usualTime, heldIds = [] }: Group): CoreInputKind => ({
   case: "decide",
-  value: { proposals, savedAt, heldIds },
+  value: {
+    proposals,
+    savedAt,
+    heldIds,
+    access: proposals.some(({ can }) => can !== undefined)
+      ? { grants: proposals.map(({ can }) => ({ can })) }
+      : undefined,
+  },
 });
 
 const emptyProposal: Proposal = {

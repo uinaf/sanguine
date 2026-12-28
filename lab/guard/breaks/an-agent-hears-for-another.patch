@@ -17,7 +17,7 @@ index 23ae0bc9..9239eeee 100644
    type Known = { readonly users: Set<object>; readonly base: Promise<Base<C>> };
  
 @@ -476,7 +478,12 @@ function newSeat<C extends AnyCanvas>({ enter, exit, join }: Room<C>): Seat<C> {
-             base.load({ after: base.loaded(), entries: more });
+             base.load({ after: base.loaded(), entries: more }, apply);
            }
  
 -          readEntries({ after, entries }, part.runs, each);

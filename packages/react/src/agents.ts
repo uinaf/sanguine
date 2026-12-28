@@ -51,7 +51,7 @@ async function readList(): Promise<List | null> {
 type Why = ReturnType<Opened["saveState"]>["why"];
 
 const away: ReadonlySet<Why> = new Set([
-  ...(["offline", "loading", "page_too_old", "too_many_people"] as const),
+  ...(["offline", "loading", "cannot_load", "page_too_old", "too_many_people"] as const),
   ...(["no_pass", "no_access"] as const),
 ]);
 
@@ -166,6 +166,10 @@ function newKnown(open: Opened): Known {
 
       if (why === "loading") {
         return `The canvas is still loading. Start ${name} when it is there.`;
+      }
+
+      if (why === "cannot_load") {
+        return `A saved change stops this page, so ${name} cannot start yet.`;
       }
 
       if (why === "too_many_people") {

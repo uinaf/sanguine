@@ -1,0 +1,20 @@
+Break: Any edit that looks like an initial edit counts as one
+Promise: no-edit-twice
+Rule: E2
+Test: packages/client/test/initial.test.ts > an edit that only looks like an initial edit does not stop setup
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -567,11 +567,9 @@
+   async function initialNameOf(edit: Edit): Promise<InitialName | undefined> {
+     if (!isInitialEdit(edit)) {
+       return undefined;
+     }
+ 
+-    const name = await initialNameFor(edit.madeIn);
+-
+-    return isSame(name.random, edit.random) ? name : undefined;
++    return { madeIn: edit.madeIn, madeAt: 0, random: edit.random };
+   }
+ 
+   for (const each of [...(kept?.edits ?? []), ...(kept?.unseen ?? [])]) {

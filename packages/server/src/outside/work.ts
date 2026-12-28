@@ -54,6 +54,9 @@ export type Work = Who & {
   over: Why | undefined;
 };
 
+export const currentTally = ({ sending, tally }: Work): Tally =>
+  sending ? { ...tally, unknown: tally.unknown + 1 } : tally;
+
 export type Started =
   | { readonly tag: "started"; readonly work: Work }
   | { readonly tag: "stopped"; readonly stop: string }
@@ -201,7 +204,7 @@ export function openOutsideRuns({
     async function end(why: Why): Promise<boolean> {
       quiet.abort();
 
-      if (work.saving !== undefined) {
+      if (why !== "finished" && work.saving !== undefined) {
         await endsWithin(stopMs, work.saving);
       }
 
@@ -430,13 +433,10 @@ export function openOutsideRuns({
           return undefined;
         }
 
-        const { over, tally, sending } = kept.work;
+        const { over } = kept.work;
 
         if (over !== undefined) {
-          return {
-            why: over,
-            tally: sending ? { ...tally, unknown: tally.unknown + 1 } : tally,
-          };
+          return { why: over, tally: currentTally(kept.work) };
         }
 
         kept.wake();

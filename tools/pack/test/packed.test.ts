@@ -139,6 +139,7 @@ const lists = [
     name: "@sanguine.build/proto",
     folder: "proto",
     exports: {
+      "./protocol": { types: "./ts/protocol.d.ts", default: "./ts/protocol.js" },
       "./quiet": { types: "./ts/quiet.d.ts", default: "./ts/quiet.js" },
       "./v1": { types: "./gen/v1.d.ts", default: "./gen/v1.js" },
       "./v1/json": { types: "./gen/v1.json.d.ts", default: "./gen/v1.json.js" },
@@ -157,8 +158,8 @@ const lists = [
       "gen/v1.schema.json",
       "limits.proto",
       "package.json",
-      ...["budget", "inflate", "json", "open-v1", "pack-v1", "quiet", "wire"].flatMap((name) =>
-        module(`ts/${name}`),
+      ...["budget", "inflate", "json", "open-v1", "pack-v1", "protocol", "quiet", "wire"].flatMap(
+        (name) => module(`ts/${name}`),
       ),
       "v1/sanguine.proto",
     ],

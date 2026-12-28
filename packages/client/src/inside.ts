@@ -30,7 +30,8 @@ export type SaveState = {
   readonly waiting: number;
   /**
    * Why nothing can be saved now, also when nothing waits. `loading`: there is a connection, and what
-   * was saved before is still on its way. Edits are saved meanwhile. `page_too_old`: the page stopped trying, so ask the person to reload
+   * was saved before is still on its way. Edits are saved meanwhile. `cannot_load`: a saved change
+   * stops this page. It tries again by itself. `page_too_old`: the page stopped trying, so ask the person to reload
    * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
    * work with `isOnDevice: false`. `too_many_people`: nobody else fits on this canvas, and the page goes
    * on trying until a place is free. `too_fast`: the server has the edits and saves them later, because
@@ -49,6 +50,7 @@ export type SaveState = {
   readonly why:
     | "offline"
     | "loading"
+    | "cannot_load"
     | "paused"
     | "page_too_old"
     | "too_many_people"
@@ -76,6 +78,8 @@ export type SaveState = {
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
+  /** Create the initial nodes as one shared edit. Every page must give the same creates in order. */
+  readonly initialize: OpenCanvas<C>["edit"];
   /**
    * Resolves once everything that was saved is there. Before that, an empty list says nothing. Without
    * a network it waits on. Closing the canvas ends the wait, and then it rejects. An app that never
@@ -90,13 +94,15 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly unsaved: () => ReadonlyArray<Unsaved>;
   /**
    * Stops the run of an agent for good. Nothing more of it is saved once this is `saved`. What it has
-   * saved before stays.
+   * saved before stays. A number refers to the displayed history when you read `stop`. After a
+   * restore, choose a run again: the same number can now name another run.
    */
   readonly stop: (run: number) => Promise<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
    * stayed is in `kept` of that run. Nobody can take an undo back. It is refused when `canUndo` of the
-   * run has become false since the page showed it.
+   * run has become false since the page showed it. Like `stop`, a saved `undo` function keeps the
+   * history it came from. A new call to `canvas.undo(number)` uses the history on display now.
    */
   readonly undo: (run: number) => Promise<WriteResult>;
   /**
@@ -130,7 +136,7 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName" | "hold"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -318,15 +324,16 @@ const isSame = (one: SaveState, other: SaveState): boolean =>
 function readSaveState({ picture, confirmed }: Shown, isFull: boolean): SaveState {
   const now = picture();
 
-  const { connection, isWelcome, isPaused, isClosedTabPaused, isClosedTabTooLarge, hasMore, list } =
-    now;
+  const { connection, isPaused, isClosedTabPaused, isClosedTabTooLarge, hasMore, list } = now;
 
   const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
   const waiting = steps.length + (hasMore === true ? 1 : 0);
   const isPausing = isPaused || isClosedTabPaused === true;
   const isViewOnly = now.access === "view_only";
   const whyNoPass = isViewOnly ? undefined : now.access;
-  const whyNotYet = whyNoPass ?? (now.isFull === true ? "too_many_people" : "offline");
+  const isWelcome = now.isWelcome && !now.cannotLoad;
+  const whyAway = now.cannotLoad ? "cannot_load" : "offline";
+  const whyNotYet = whyNoPass ?? (now.isFull === true ? "too_many_people" : whyAway);
   const whyNot = now.tooOld === "page" ? "page_too_old" : whyNotYet;
   const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
   const whyLittle = isViewOnly ? "view_only" : null;
@@ -452,9 +459,20 @@ export async function openOn<C extends AnyCanvas>(
 
   const live: LiveCanvas<C> = {
     ...{ canvas, id, loaded: loaded.promise },
+    initialize: edits.initialize,
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
-    ...{ stop: edits.stop, undo: edits.undo, hold: client.hold },
+    get stop() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.stop(run, historyId);
+    },
+    get undo() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.undo(run, historyId);
+    },
+    hold: client.hold,
     runs: () => readRuns(client.picture()),
     you: () => {
       const now = client.picture().you ?? null;
