@@ -172,6 +172,8 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
 
   const tools = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-tool]"));
   const names: Array<Tool> = ["select", "pen", "arrow", "box", "ellipse", "eraser", "hand"];
+  paper.onpointerdown = () => paper.classList.remove("keyboard");
+  paper.onkeydown = () => paper.classList.add("keyboard");
 
   for (const control of tools) {
     const tool = names.find((name) => name === control.dataset["tool"]);
@@ -180,22 +182,34 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
       throw new Error("Unknown drawing tool");
     }
 
-    control.onclick = () => {
+    if (control.ariaPressed === "true") {
+      view.tool(tool);
+    }
+
+    control.onclick = (event) => {
       view.tool(tool);
 
       for (const other of tools) {
         other.setAttribute("aria-pressed", String(other === control));
       }
 
+      paper.classList.toggle("keyboard", event.detail === 0);
       paper.focus();
     };
   }
 
   for (const color of ["red", "white"] as const) {
+    if (button(color).ariaPressed === "true") {
+      view.color(color);
+    }
+
     button(color).onclick = () => {
       view.color(color);
       button("red").setAttribute("aria-pressed", String(color === "red"));
       button("white").setAttribute("aria-pressed", String(color === "white"));
+      button("swatch").ariaLabel = `Ink color: ${color}`;
+      label("colors").hidePopover();
+      button("swatch").focus();
     };
   }
 
@@ -257,13 +271,13 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
 
         plan.classList.add("drawing");
         buttons();
-        hint.textContent = "Drag a feather or pick the pen.";
+        hint.textContent = "Choose Select to drag a feather.";
         await room.play(
           wings.map((stroke) => JSON.stringify(stroke)),
           reduced.matches ? 0 : 115,
         );
         phase = "drawn";
-        hint.textContent = "Move a feather. Restart keeps your drawing.";
+        hint.textContent = "Use Select to move a feather. Restart keeps your drawing.";
         action.textContent = "Restart room";
       } else if (phase === "drawn") {
         phase = "restarting";
@@ -302,7 +316,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     view.dispose();
     paper.setAttribute("inert", "");
     label("tools").inert = true;
-    label("colors").inert = true;
+    label("colors").hidePopover();
     label("zoom").inert = true;
     problem.textContent = "Editing stopped. Unsaved edits may be missing.";
     problem.hidden = false;

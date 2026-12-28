@@ -56,10 +56,17 @@ async function feather(page: Page, group: Locator) {
 }
 
 export async function tapPen(page: Page, width: number) {
-  await page.getByRole("button", { name: "Pen", exact: true }).tap();
+  const pen = page.getByRole("button", { name: "Pen", exact: true });
+  assert.equal(await pen.getAttribute("aria-pressed"), "true");
+  await pen.tap();
   await page.touchscreen.tap(width / 2, 240);
   const dot = page.locator('#paper g[data-writer="You"] path[data-ink]');
   await dot.waitFor({ state: "attached" });
+  assert.equal(await dot.getAttribute("stroke"), "#dc1f3a");
+  assert.equal(
+    await page.locator("#paper").evaluate((svg) => getComputedStyle(svg).outlineStyle),
+    "none",
+  );
 
   const position = await dot.evaluate((path: SVGPathElement) => {
     const matrix = path.getScreenCTM();
@@ -75,6 +82,24 @@ export async function tapPen(page: Page, width: number) {
 
   assert.deepEqual(position, [width / 2, 240]);
   await page.locator("#save").filter({ hasText: "Saved in this tab" }).waitFor();
+}
+
+export async function tapHand(page: Page, width: number) {
+  const paper = page.locator("#paper");
+  const opening = await paper.getAttribute("viewBox");
+  assert.ok(opening);
+  await page.getByRole("button", { name: "Hand", exact: true }).tap();
+  await page.touchscreen.tap(width / 2, 240);
+  assert.equal(await paper.getAttribute("viewBox"), opening, "Hand tap moved the view");
+  await paper.dispatchEvent("wheel", { deltaX: 40, deltaY: 0, clientX: 120, clientY: 180 });
+  assert.equal(await paper.getAttribute("viewBox"), opening, "horizontal wheel moved the view");
+  await page.getByRole("button", { name: "Draw with agent" }).tap();
+  await page.locator('#paper g[data-writer="Planner"]').first().waitFor();
+  assert.equal(
+    await paper.getAttribute("viewBox"),
+    opening,
+    "agent changed the view after Hand tap",
+  );
 }
 
 export async function play(
@@ -96,6 +121,15 @@ export async function play(
   );
   assert.ok(heart.every((mark) => mark.writer === "Setup"));
   const narrow = page.viewportSize()?.width === 390;
+
+  const swatch = page
+    .getByRole("group", { name: "Drawing tools" })
+    .getByRole("button", { name: "Ink color: red" });
+
+  await activate(page, swatch, keyboard);
+  await press("White ink");
+  assert.ok(await page.getByRole("button", { name: "Ink color: white" }).isVisible());
+  assert.ok(await page.getByRole("button", { name: "Red ink" }).isHidden());
   assert.equal(await page.locator("#fit").innerText(), narrow ? "99%" : "84%");
   await press("Fit drawing");
   assert.equal(await page.locator("#fit").innerText(), "100%");
@@ -116,12 +150,23 @@ export async function play(
   const monitor = await watchAgent(page);
 
   if (!keyboard) {
+    const paper = page.locator("#paper");
+    const fitted = await paper.getAttribute("viewBox");
+    await press("Hand");
+    await drag(page, 512, 166, 60, 40);
+    assert.notEqual(await paper.getAttribute("viewBox"), fitted, "Hand drag did not pan");
+    await page.mouse.click(512, 166);
     await press("Draw with agent");
+    assert.equal(await paper.getAttribute("viewBox"), fitted, "agent did not fit after pan");
     await page.locator('#paper g[data-writer="Planner"]').nth(7).waitFor();
     await page.locator("#cursor").waitFor();
   }
 
   await press("Pen");
+  assert.equal(
+    await page.locator("#paper").evaluate((svg) => getComputedStyle(svg).outlineStyle),
+    keyboard ? "solid" : "none",
+  );
 
   const intervals = await trace(page, keyboard, red === "drop");
 

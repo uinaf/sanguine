@@ -50,15 +50,22 @@ export function viewport(
   }
 
   function move(anchor: Point, screen: Point, factor = 1) {
-    moved = true;
+    const nextZoom = factor === 1 ? zoom : Math.min(8, Math.max(0.2, zoom * factor));
 
-    if (factor !== 1) {
-      zoom = Math.min(8, Math.max(0.2, zoom * factor));
+    if (nextZoom !== zoom) {
+      moved = true;
+      zoom = nextZoom;
       resize();
       report(Math.round(zoom * 100));
     }
 
     const current = point(screen);
+
+    if (anchor.x === current.x && anchor.y === current.y) {
+      return;
+    }
+
+    moved = true;
     center.x += anchor.x - current.x;
     center.y += anchor.y - current.y;
     resize();

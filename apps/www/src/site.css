@@ -23,7 +23,6 @@ footer,
 nav,
 .brand,
 #tools,
-#colors,
 #zoom,
 #next {
   display: flex;
@@ -229,6 +228,12 @@ header a:hover {
 #paper {
   touch-action: none;
   user-select: none;
+}
+#paper:focus {
+  outline: none;
+}
+#paper.keyboard:focus {
+  outline: 2px solid white;
   outline-offset: -3px;
 }
 #plan {
@@ -246,7 +251,6 @@ header a:hover {
   stroke-width: 1.5;
 }
 #tools,
-#colors,
 #zoom,
 #next,
 #about,
@@ -264,7 +268,7 @@ header a:hover {
 }
 #tools {
   left: 32px;
-  top: 50%;
+  top: 48.1dvh;
   transform: translateY(-50%);
   flex-direction: column;
 }
@@ -272,26 +276,40 @@ header a:hover {
   width: 42px;
   min-width: 0;
   min-height: 42px;
+  padding: 0;
+  border-radius: 6px;
+}
+#tools #swatch {
+  width: 34px;
+  min-height: 34px;
 }
 #colors {
-  left: 32px;
-  top: calc(50% + 168px);
+  margin: 0;
+  inset: calc(48.1dvh + 126px) auto auto 96px;
 }
+#colors:popover-open {
+  display: flex;
+}
+#swatch::before,
 #colors button::before {
   content: "";
   width: 18px;
   height: 18px;
-  background: #f8f8f8;
+  background: #dc1f3a;
   border-radius: 50%;
 }
-#colors #red::before {
-  background: #dc1f3a;
+#swatch::before {
+  border: 2px solid white;
+}
+#tools:has(#white[aria-pressed="true"]) #swatch::before,
+#colors #white::before {
+  background: #f8f8f8;
 }
 #colors [aria-pressed="true"]::before {
   outline: 1px solid white;
   outline-offset: 4px;
 }
-#tools [aria-pressed="true"],
+#tools > [aria-pressed="true"],
 #action,
 #retry,
 #download {
@@ -435,14 +453,13 @@ dialog a {
     font-size: 17px;
   }
   #tools {
-    bottom: max(9.48dvh, 72px, env(safe-area-inset-bottom));
+    --bottom: max(9.48dvh, 72px, env(safe-area-inset-bottom));
+    bottom: var(--bottom);
     top: auto;
     left: 50vw;
     transform: translateX(-50%);
     flex-direction: row;
-  }
-  #tools button {
-    width: min(42px, 12vw);
+    width: min(356px, 100vw - 24px);
   }
   #next,
   .startup {
@@ -458,8 +475,8 @@ dialog a {
     bottom: 8px;
   }
   #colors {
-    top: 104px;
-    left: 18px;
+    flex-direction: column;
+    inset: auto max(12px, 50vw - 178px) calc(var(--bottom) + 60px) auto;
   }
 }
 @media (max-width: 389px) {
@@ -469,11 +486,6 @@ dialog a {
   }
 }
 @media (max-height: 500px) {
-  #colors {
-    top: 100px;
-    left: 50vw;
-    transform: translateX(-50%);
-  }
   #next,
   .startup {
     left: auto;
@@ -481,6 +493,17 @@ dialog a {
     transform: none;
     width: 160px;
     font-size: 12px;
+  }
+}
+@media (max-height: 600px) and (min-width: 568px) {
+  #colors {
+    flex-direction: row;
+    inset: auto auto var(--bottom) min(50vw + 186px, 100vw - 102px);
+  }
+  #save {
+    top: -45px;
+    right: 50%;
+    transform: translateX(50%);
   }
 }
 #pause {

@@ -11,7 +11,7 @@ import type { BrowserName } from "../../../tools/browser.ts";
 import { CouldNotRun, exit } from "../../../tools/exit.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { picture, type Picture } from "./website-drawing.ts";
-import { play, tapPen } from "./website-play.ts";
+import { play, tapHand, tapPen } from "./website-play.ts";
 import {
   delayed,
   firstFrame,
@@ -276,12 +276,7 @@ try {
 
             if (touch) {
               await tapPen(page, width);
-              const paper = page.locator("#paper");
-              const opening = await paper.getAttribute("viewBox");
-              assert.ok(opening);
-              await ready.tap();
-              await page.locator('#paper g[data-writer="Planner"]').first().waitFor();
-              assert.equal(await paper.getAttribute("viewBox"), opening, "agent changed the view");
+              await tapHand(page, width);
               assert.deepEqual(
                 (await delayed(page)).heart,
                 metrics.ready.heart,

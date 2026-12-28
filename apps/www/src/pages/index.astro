@@ -73,7 +73,7 @@ const tools = [
           data-tool={tool}
           aria-label={name}
           title={name}
-          aria-pressed={String(tool === "select")}
+          aria-pressed={String(tool === "pen")}
         >
           <svg
             viewBox="0 0 24 24"
@@ -90,10 +90,16 @@ const tools = [
           </svg>
         </button>
       ))}
-    </div>
-    <div id="colors" role="group" aria-label="Ink">
-      <button id="white" title="White ink" aria-label="White ink" aria-pressed="true"></button>
-      <button id="red" title="Red ink" aria-label="Red ink" aria-pressed="false"></button>
+      <button
+        id="swatch"
+        title="Ink color"
+        aria-label="Ink color: red"
+        popovertarget="colors"
+      ></button>
+      <div id="colors" role="group" aria-label="Ink" popover="auto">
+        <button id="white" title="White ink" aria-label="White ink" aria-pressed="false"></button>
+        <button id="red" title="Red ink" aria-label="Red ink" aria-pressed="true"></button>
+      </div>
     </div>
     <div id="zoom">
       <button id="out" aria-label="Zoom out">
@@ -110,7 +116,7 @@ const tools = [
       <span id="problem" role="alert" hidden></span>
       <span id="author"></span>
       <span id="hint" role="status">
-        Pick the pen or watch the agent draw these wings.
+        Draw or watch the agent.
       </span>
       <button id="action" disabled>
         Draw with agent
