@@ -8,7 +8,7 @@ function required<T extends HTMLElement>(selector: string) {
   return node;
 }
 
-const docs = required(".docs");
+const docs = required("main .docs");
 const narrow = matchMedia("(max-width: 1000px)");
 
 const menu = [...docs.querySelectorAll<HTMLAnchorElement>(".menu a")];

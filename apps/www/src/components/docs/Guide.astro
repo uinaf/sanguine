@@ -17,8 +17,8 @@ const outlines = new Map<string, typeof quickstart | typeof limits>([
 
 <Layout>
   <Fragment slot="title">{Astro.props.title} · Sanguine</Fragment>
-  <div class="docs">
-    <header>
+  <div slot="header" class="docs" role="banner">
+    <div class="docs-bar">
       <a class="brand" href="/">
         <img src={icon.src} width="40" height="40" alt="" />
         sanguine
@@ -49,7 +49,9 @@ const outlines = new Map<string, typeof quickstart | typeof limits>([
       </button>
       <a href="/">Canvas ↗</a>
       <a href={source.replace("/blob/", "/tree/")}>GitHub ↗</a>
-    </header>
+    </div>
+  </div>
+  <div class="docs">
     <dialog aria-label="Search docs">
       <form method="dialog">
         <input type="search" aria-label="Search docs" placeholder="Search docs" autofocus />

@@ -118,6 +118,15 @@ try {
     assert.ok(response);
     const trigger = guide.getByRole("button", { name: "Search docs" });
     await trigger.waitFor();
+    assert.equal(await guide.locator('body > header, body > [role="banner"]').count(), 1);
+    assert.equal(
+      await guide
+        .locator('a[href="/docs/"]')
+        .filter({ hasText: /^Docs$/u })
+        .count(),
+      1,
+    );
+    assert.ok(await guide.getByRole("banner").getByRole("link", { name: "Docs" }).isVisible());
     assert.equal(await guide.locator('a[href="/review/"]').count(), 1);
     assert.ok(await guide.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
