@@ -388,6 +388,13 @@
     "openRooms": "value",
     "smallHost": "value"
   },
+  "@sanguine.build/room/review": {
+    "Review": "type",
+    "ReviewOptions": "type",
+    "Suggestion": "type",
+    "openReview": "value",
+    "openReviewSubject": "value"
+  },
   "@sanguine.build/server": {
     "AnyAgent": "type",
     "LocalServer": "type",

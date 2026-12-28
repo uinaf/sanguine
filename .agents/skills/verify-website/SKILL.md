@@ -1,6 +1,6 @@
 ---
 name: verify-website
-description: Check the drawing, room restart and selective undo on a built website or a specific deployment.
+description: Check the drawing, room restart, selective undo and incident review on a built website or a specific deployment.
 ---
 
 # Verify the website
@@ -28,6 +28,22 @@ node apps/www/test/website.ts --url "$ORIGIN" --revision "$SHA"
 ```
 
 Report preview and production separately. Stop on a redirect or revision mismatch.
+
+## Incident review
+
+Run the [review driver](../../../apps/www/test/review.ts) on the same build. For a local build omit both flags.
+
+```sh
+for engine in chromium firefox webkit; do
+  SANGUINE_BROWSER="$engine" node apps/www/test/review.ts --url "$ORIGIN" --revision "$SHA" || exit $?
+done
+```
+
+At 390 and 1280 px, follow the docs link, comment and approve revision 1.
+The status stays “Investigating”. Show the next on-call edit. Expect “Errors recurring”,
+“Approval outdated” and no Approve button. Reload, request changes and check that the comment is gone.
+Keep the screenshots in `.sanguine/evidence/review/`. Only same-origin GET requests are allowed.
+The [shared example](../../../examples/review/README.md) runs separately on loopback. Never deploy that server.
 
 ## Evidence
 
@@ -68,5 +84,6 @@ and [drawing room](../../../apps/www/src/room/ink.ts).
 
 The [process-kill test](../../../examples/main-demo/test/kill.test.ts) checks a separate server.
 This journey cannot prove process recovery, real Safari or phone behavior.
-The [docs check](../../../apps/www/test/docs.ts) runs against the local build. Deployed mode checks the homepage only.
+The [docs check](../../../apps/www/test/docs.ts) runs against the local build. The deployed review journey checks the docs link and private review only.
+Review `synced-at`: `e2271481904783aaf6fc845e9fb019509e626d6c` for the [page](../../../apps/www/src/pages/review.astro) and [incident](../../../examples/review/incident.ts).
 Update this skill with `sync-verify-skill` when the page, room or driver changes.
