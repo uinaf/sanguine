@@ -170,7 +170,7 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function start(cwd: string, port = "0", command = [npm, "start"]) {
+async function start(cwd: string, port = "0", command = [npm, "start"], doors = 1) {
   const child = spawn(join(node, "bin/node"), command, {
     ...{ cwd, env: { ...settings(), PORT: port }, detached: true },
     stdio: ["ignore", "pipe", "pipe"],
@@ -190,9 +190,10 @@ async function start(cwd: string, port = "0", command = [npm, "start"]) {
   const read = (text: string) => {
     printed += text;
 
-    const url = /http:\/\/localhost:\d+/u.exec(printed)?.[0];
+    const urls = printed.match(/http:\/\/localhost:\d+/gu) ?? [];
+    const [url] = urls;
 
-    if (url !== undefined) {
+    if (url !== undefined && urls.length >= doors) {
       ready.resolve(url);
     }
   };
@@ -210,6 +211,7 @@ async function start(cwd: string, port = "0", command = [npm, "start"]) {
 
   return {
     url: await ready.promise,
+    urls: printed.match(/http:\/\/localhost:\d+/gu) ?? [],
     kill: async () => {
       press("SIGKILL");
       await ended.promise;
@@ -788,6 +790,142 @@ const focusOf = (page: Page): Promise<string> =>
       : (focused.getAttribute("aria-label") ?? focused.textContent);
   });
 
+const button = (tab: Page, name: string) => tab.getByRole("button", { name, exact: true });
+
+const appearance = (tab: Page, name: string) =>
+  button(tab, name).evaluate((element) => {
+    const style = getComputedStyle(element);
+
+    return [style.color, style.backgroundColor, style.borderStyle];
+  });
+
+async function festival() {
+  const source = join(root, "examples/page");
+  const copy = await mkdtemp(join(folder, "festival-"));
+
+  for (const file of await starterFiles(source)) {
+    await cp(join(source, file), join(copy, file));
+  }
+
+  await install(copy);
+
+  return copy;
+}
+
+test("two designers and the stylist share a packed festival page through a crash", async () => {
+  const copy = await festival();
+  const checked = await run(join(node, "bin/node"), [npm, "run", "check"], copy, settings());
+  expect(checked, checked.output).toMatchObject({ code: 0 });
+  const server = await start(copy, "0", [npm, "start"], 2);
+  const [one, two] = server.urls;
+
+  if (!one || !two || one === two) {
+    throw new Error("Expected two designer addresses");
+  }
+
+  const ada = await openTab(one, 0);
+  const bo = await openTab(two, 1);
+  onTestFinished(async () => {
+    await Promise.all([ada.close(), bo.close()]);
+  });
+  await bo.setViewportSize({ width: 375, height: 812 });
+  await ada.getByText("Editing as Ada").waitFor();
+  await bo.getByText("Editing as Bo").waitFor();
+  await button(ada, "Create festival page").click();
+  await button(bo, "Dune Choir").click();
+  await button(bo, "Outline").click();
+  await button(bo, "Iris").click();
+
+  const plain = ["rgb(80, 48, 161)", "rgba(0, 0, 0, 0)", "none"];
+  const outlined = ["rgb(80, 48, 161)", "rgba(0, 0, 0, 0)", "solid"];
+
+  for (const tab of [ada, bo]) {
+    await expect.poll(() => appearance(tab, "Dune Choir")).toEqual(outlined);
+    await expect
+      .poll(() => appearance(tab, "Glass Lake").then(([, fill]) => fill))
+      .toBe("rgb(80, 48, 161)");
+  }
+
+  await button(ada, "Glass Lake").click();
+  await button(ada, "Swap sets").click();
+  await expect
+    .poll(() =>
+      button(bo, "Dune Choir").evaluate(
+        (el) =>
+          el.getBoundingClientRect().top <
+          (document.querySelector('[aria-label="Glass Lake"]')?.getBoundingClientRect().top ?? 0),
+      ),
+    )
+    .toBe(true);
+  await button(ada, "Feature the opening set").click();
+  await bo.getByText(/Stylist for Ada: finished/u).waitFor();
+
+  for (const tab of [ada, bo]) {
+    await expect
+      .poll(() => appearance(tab, "Dune Choir").then(([, fill]) => fill))
+      .toBe("rgb(80, 48, 161)");
+    await expect.poll(() => appearance(tab, "Glass Lake")).toEqual(plain);
+    expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+
+  await server.kill();
+  await ada.getByText("No connection").waitFor();
+  await bo.getByText("No connection").waitFor();
+  const restarted = await start(copy, "0", [npm, "start"], 2);
+  const [, second] = restarted.urls;
+
+  if (!second) {
+    throw new Error("Missing Bo’s editor after restart");
+  }
+
+  await Promise.all([ada.goto(restarted.url), bo.goto(second)]);
+  await bo.getByText("Editing as Bo").waitFor();
+  await ada.getByText("Editing as Ada").waitFor();
+
+  for (const tab of [ada, bo]) {
+    await tab.getByText(/Stylist for Ada: finished/u).waitFor();
+    expect(await appearance(tab, "Glass Lake")).toEqual(plain);
+    expect((await appearance(tab, "Dune Choir"))[1]).toBe("rgb(80, 48, 161)");
+  }
+
+  await button(bo, "Glass Lake").click();
+  await button(bo, "Outline").click();
+  await expect.poll(() => appearance(ada, "Glass Lake")).toEqual(outlined);
+  await ada.getByRole("button", { name: /^Undo run /u }).click();
+
+  for (const tab of [ada, bo]) {
+    await tab.getByText(/Stylist for Ada: undone/u).waitFor();
+    await tab.getByText("Later changes kept: 1").waitFor();
+    expect(await appearance(tab, "Glass Lake")).toEqual(outlined);
+    expect(await appearance(tab, "Dune Choir")).toEqual(outlined);
+  }
+});
+
+test("a designer can create and style a packed festival page with the keyboard", async ({
+  skip,
+}) => {
+  skip(process.platform === "darwin" && browserName() === "webkit", "Tab skips buttons there");
+  const server = await start(await festival());
+  const ada = await openTab(server.url, 0);
+  onTestFinished(() => ada.close());
+  await button(ada, "Create festival page").waitFor();
+  await presses(ada, button(ada, "Create festival page"), "Enter");
+  await button(ada, "Dune Choir").waitFor();
+  await presses(ada, button(ada, "Dune Choir"), "Enter");
+  await presses(ada, ada.getByRole("textbox", { name: "Artist" }), "ControlOrMeta+A");
+  await ada.keyboard.type("Blue Hour");
+  await ada.keyboard.press("Enter");
+  await presses(ada, button(ada, "Outline"), "Space");
+  await presses(ada, button(ada, "Iris"), "Enter");
+  await expect
+    .poll(() => appearance(ada, "Blue Hour"))
+    .toEqual(["rgb(80, 48, 161)", "rgba(0, 0, 0, 0)", "solid"]);
+  await presses(ada, button(ada, "Swap sets"), "Space");
+  await presses(ada, button(ada, "Feature the opening set"), "Enter");
+  await ada.getByText(/Stylist for Ada: finished/u).waitFor();
+  expect((await appearance(ada, "Blue Hour"))[1]).toBe("rgb(80, 48, 161)");
+});
+
 test("a person with only a keyboard can do all of it", async ({ skip }) => {
   skip(process.platform === "darwin" && browserName() === "webkit", "Tab skips buttons there");
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
@@ -873,6 +1011,35 @@ test("a person with only a keyboard can do all of it", async ({ skip }) => {
 
 const refusal =
   "This page has too many changes that are not saved yet. Wait until they are saved, or drop some of them. Then make this change again.";
+
+test("a refused festival page title survives selecting a different component on blur", async () => {
+  const server = await start(await festival());
+  const ada = await openTab(server.url, 0);
+  onTestFinished(() => ada.close());
+  await button(ada, "Create festival page").click();
+  const banner = ada.getByRole("textbox", { name: "Festival name" });
+
+  await banner.evaluate((input) => input.removeAttribute("maxlength"));
+  await banner.fill("x".repeat(600_000));
+  await banner.press("Enter");
+  await ada.locator(".unsaved").first().waitFor();
+
+  await button(ada, "Glass Lake").click();
+  const artist = ada.getByRole("textbox", { name: "Artist" });
+  const draft = "  Blue Hour  ";
+  await artist.fill(draft);
+  await button(ada, "Dune Choir").click();
+  await ada.getByRole("alert").filter({ hasText: refusal }).waitFor();
+  expect(await artist.inputValue()).toBe("Dune Choir");
+  await button(ada, "Glass Lake").click();
+  expect(await artist.inputValue()).toBe(draft);
+  await ada.getByText("Unsaved name. Press Enter to retry or Escape to discard.").waitFor();
+  await ada.getByRole("button", { name: /^Drop it:/u }).click();
+  await expect.poll(() => ada.locator(".unsaved").count()).toBe(0);
+  await artist.press("Enter");
+  await button(ada, "Blue Hour").waitFor();
+  await expect.poll(() => statusOf(ada)).toBe("Saved");
+});
 
 test("a refused week and title say why, keep the raw draft, and stay off the cards", async () => {
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
