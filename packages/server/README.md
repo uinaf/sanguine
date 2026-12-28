@@ -31,7 +31,7 @@ await startLocalServer({
 
 For an agent that can leave work for a reviewer, use [`editOrSuggest`](src/suggest.ts) from `@sanguine.build/server/agents`. Give it the agent canvas, a `read` function that makes the changes from the latest nodes, the run's `stopped` signal, a `note` and the agent's [review](../room/README.md#review-a-change).
 
-With `requireApproval` or a suggest-only pass, it proposes the changes immediately. Otherwise it waits for the longest reported hold and reads again. After three held refusals, or when the room gives no wait time, it returns `suggested` with the suggestion and the last list of holders. It never retries an uncertain save.
+With `requireAgentApproval` on the review or a suggest-only pass, it proposes the changes immediately. Otherwise it waits for the longest reported hold and reads again. Without a list of holders it waits four seconds. After three held refusals it returns `suggested` with the suggestion and the last list of holders. It never retries an uncertain save.
 
 ```ts
 const planner = defineAgent(Plan, {

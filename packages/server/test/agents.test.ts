@@ -60,9 +60,9 @@ test("a required review goes straight to a suggestion and Stop prevents the next
       const review = openReview({
         canvas: Weeks,
         history,
-        requireApproval: true,
+        requireAgentApproval: true,
         moment: () => ({ now: Date.now(), position: 0 }),
-        revision: () => undefined,
+        target: () => undefined,
       }).forPass({
         canvas: "weeks",
         history,
@@ -125,7 +125,11 @@ test(
           canvas: Weeks,
           history,
           moment: () => ({ now: Date.now(), position: 0 }),
-          revision: (id) => (tab.picture().objects.has(id) ? 2 : undefined),
+          target: (id) => {
+            const task = tab.picture().objects.get(id);
+
+            return task && { type: task.type, revision: tab.confirmed().position };
+          },
         }).forPass({
           canvas: "weeks",
           history,
@@ -171,7 +175,15 @@ test(
     await sees(hold.isGranted, true);
     ready.resolve(tab);
     await press(port, "Suggest");
-    await sees(() => notes.length, 4);
+    await sees(() => reads, 1);
+    const field = { name: "week", value: { kind: { case: "whole", value: 5 } } } as const;
+    await tab.add({
+      kind: "changes",
+      changes: [{ seenUpTo: 0, kind: { case: "setField", value: { objectId: id, field } } }],
+    });
+    await sees(() => tab.picture().list.at(-1)?.state, "saved");
+    const revision = tab.confirmed().position;
+    await expect.poll(() => notes.length, { timeout: 15_000 }).toBe(4);
     hold.letGo();
     expect(notes.at(-1)).toContain("you");
     expect(notes.at(-1)).toContain("0 edits saved");
@@ -180,9 +192,10 @@ test(
       status: "open",
       note: "Try next week",
       agent: "Suggest",
-      changes: [{ node: id, fields: { week: 2 } }],
+      changes: [{ node: id, fields: { week: 6 } }],
+      targets: [{ node: id, revision }],
     });
-    expect(weeks(tab)).toEqual([1]);
+    expect(weeks(tab)).toEqual([5]);
   },
 );
 

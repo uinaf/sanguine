@@ -22,7 +22,7 @@ function pass(id: string, ...can: Array<Permission>): Pass {
   };
 }
 
-function scenario(requireApproval = false) {
+function scenario(requireAgentApproval = false) {
   const revisions = new Map([
     ["a", 3],
     ["b", 4],
@@ -33,10 +33,14 @@ function scenario(requireApproval = false) {
 
   const book = openReview({
     canvas,
-    requireApproval,
+    requireAgentApproval,
     history: "first",
     moment: () => time,
-    revision: (node) => revisions.get(node),
+    target: (node) => {
+      const revision = revisions.get(node);
+
+      return revision === undefined ? undefined : { type: "card", revision };
+    },
   });
 
   const author = book.forPass(pass("A", "suggest"));
@@ -45,6 +49,35 @@ function scenario(requireApproval = false) {
 
   return { book, revisions, time, author, reviewer, change };
 }
+
+test("a proposal cannot describe a task as a card", () => {
+  const review = openReview({
+    canvas,
+    history: "first",
+    moment: () => ({ now: 10, position: 0 }),
+    target: () => ({ type: "task", revision: 3 }),
+  }).forPass(pass("A", "suggest"));
+
+  expect(() => review.suggest(scenario().change)).toThrow("type");
+});
+
+test("a hold answer that arrives after a write cannot attach old changes to the new revision", () => {
+  const { author, reviewer, revisions, change } = scenario();
+  const publish = author.prepare(change, { note: "Waiting for the hold" });
+  revisions.set("a", 8);
+  const stale = publish();
+  expect(stale.targets).toEqual([{ node: "a", revision: 3 }]);
+  expect(stale.status).toBe("outdated");
+  expect(() => reviewer.approve(stale.id)).toThrow("outdated");
+  expect(publish().id).toBe(stale.id);
+});
+
+test("a prepared suggestion still needs a current pass when sent", () => {
+  const { author, change, time } = scenario();
+  const publish = author.prepare(change);
+  time.position = 8;
+  expect(() => publish()).toThrow("pass_needed");
+});
 
 test("requiring approval directs only agents and suggest-only people to review", () => {
   const { book, author, reviewer } = scenario(true);
@@ -90,7 +123,10 @@ test("a suggestion keeps the ordered changes and the versions the reviewer sees"
   revisions.set("c", 8);
   expect(author.read(proposal.id).status).toBe("accepted");
   revisions.set("b", 9);
-  expect(author.read(proposal.id).status).toBe("outdated");
+  expect(author.read(proposal.id)).toMatchObject({
+    status: "outdated",
+    decision: { by: "B", answer: "approved" },
+  });
   expect(() => reviewer.approve(proposal.id)).toThrow();
 });
 
@@ -145,6 +181,9 @@ test("an agent cannot clear its own review, even with approval rights", () => {
   const { id } = agent.suggest(change);
   expect(reviewer.read(id)).toMatchObject({ author: "A", agent: "bot" });
   expect(() => agent.approve(id)).toThrow("not_allowed");
+  const other = book.forPass(pass("C", "edit")).suggest(change);
+  expect(() => agent.approve(other.id)).toThrow("not_allowed");
+  expect(() => book.forPass(pass("D")).approve(other.id)).toThrow("not_allowed");
   expect(reviewer.approve(id).status).toBe("accepted");
 });
 

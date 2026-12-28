@@ -10,6 +10,8 @@ import type {
 } from "@sanguine.build/core/define";
 import type { Review, Suggestion } from "@sanguine.build/room";
 
+const usualWaitMs = 4000;
+
 /** Read again after each hold. Only retry a refusal that proves the change was not saved. */
 export async function editOrSuggest<C extends AnyCanvas, Changes extends OneOrMore<ChangeFor<C>>>(
   canvas: OpenCanvas<C>,
@@ -35,9 +37,11 @@ export async function editOrSuggest<C extends AnyCanvas, Changes extends OneOrMo
   for (let attempt = 1; ; attempt += 1) {
     stopped.throwIfAborted();
     const changes = read();
+    stopped.throwIfAborted();
+    const publish = review.prepare(changes, { note });
 
     if (!review.canEdit()) {
-      return { status: "suggested", suggestion: review.suggest(changes, { note }), held: [] };
+      return { status: "suggested", suggestion: publish(), held: [] };
     }
 
     const answer = await canvas.edit<Changes>(changes);
@@ -49,10 +53,11 @@ export async function editOrSuggest<C extends AnyCanvas, Changes extends OneOrMo
     stopped.throwIfAborted();
     const held = answer.held ?? [];
 
-    if (attempt === 3 || held.length === 0) {
-      return { status: "suggested", suggestion: review.suggest(changes, { note }), held };
+    if (attempt === 3) {
+      return { status: "suggested", suggestion: publish(), held };
     }
 
-    await sleep(Math.max(...held.map((node) => node.leftMs)), undefined, { signal: stopped });
+    const wait = held.length === 0 ? usualWaitMs : Math.max(...held.map((node) => node.leftMs));
+    await sleep(wait, undefined, { signal: stopped });
   }
 }

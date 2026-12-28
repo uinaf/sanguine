@@ -20,15 +20,22 @@ export type Suggestion<C extends AnyCanvas> = {
 export type ReviewOptions<C extends AnyCanvas> = {
   readonly canvas: C;
   readonly history: string;
-  readonly requireApproval?: boolean;
+  readonly requireAgentApproval?: boolean;
   readonly moment: (person: string) => Moment;
   /** Last confirmed write to the node, including a move or undo. Missing after deletion. */
-  readonly revision: (node: string) => number | undefined;
+  readonly target: (
+    node: string,
+  ) => { readonly type: string; readonly revision: number } | undefined;
 };
 
 export interface Review<C extends AnyCanvas> {
   /** Whether this pass can try a direct edit. The core still decides each edit. */
   canEdit(): boolean;
+  /** Capture the reviewed versions now. Call the result to publish after a refusal. */
+  prepare(
+    changes: OneOrMore<ChangeFor<C>>,
+    options?: { readonly note: string },
+  ): () => Suggestion<C>;
   suggest(changes: OneOrMore<ChangeFor<C>>, options?: { readonly note: string }): Suggestion<C>;
   read(id: string): Suggestion<C>;
   approve(id: string): Suggestion<C>;
@@ -39,9 +46,9 @@ export interface Review<C extends AnyCanvas> {
 export function openReview<C extends AnyCanvas>({
   canvas,
   history,
-  requireApproval = false,
+  requireAgentApproval = false,
   moment,
-  revision,
+  target,
 }: ReviewOptions<C>): {
   readonly forPass: (pass: Pass) => Review<C>;
 } {
@@ -56,7 +63,7 @@ export function openReview<C extends AnyCanvas>({
 
     if (
       (record.status === "open" || record.status === "accepted") &&
-      record.targets.some((target) => revision(target.node) !== target.revision)
+      record.targets.some(({ node, revision }) => target(node)?.revision !== revision)
     ) {
       const outdated = { ...record, status: "outdated" } as const;
       proposals.set(id, outdated);
@@ -105,49 +112,64 @@ export function openReview<C extends AnyCanvas>({
       return structuredClone(result);
     }
 
+    const prepare: Review<C>["prepare"] = (input, { note } = { note: "" }) => {
+      check("suggest");
+      const changes = structuredClone("kind" in input ? [input] : input);
+      const written = writeChanges(canvas, changes, () => crypto.randomUUID());
+
+      if (written.tag === "invalid") {
+        throw new Error(written.message);
+      }
+
+      const nodes = new Map<string, number>();
+
+      for (const change of changes) {
+        if (change.kind === "create") {
+          continue;
+        }
+
+        const at = target(change.node);
+
+        if (!at || !Number.isSafeInteger(at.revision) || at.revision < 0) {
+          throw new Error("Missing target");
+        }
+
+        if (at.type !== change.type) {
+          throw new Error("Wrong target type");
+        }
+
+        nodes.set(change.node, at.revision);
+      }
+
+      const record: Suggestion<C> = {
+        id: crypto.randomUUID(),
+        author: pass.person.id,
+        ...(pass.agent && { agent: pass.agent.id }),
+        status: "open",
+        changes,
+        targets: [...nodes].map(([node, revision]) => ({ node, revision })),
+        note,
+      };
+
+      return () => {
+        check("suggest");
+
+        if (!proposals.has(record.id)) {
+          proposals.set(record.id, record);
+        }
+
+        return structuredClone(current(record.id));
+      };
+    };
+
     return {
       canEdit() {
         check("read");
 
-        return pass.can.has("edit") && !(pass.agent && requireApproval);
+        return pass.can.has("edit") && !(pass.agent && requireAgentApproval);
       },
-      suggest(input, { note } = { note: "" }) {
-        check("suggest");
-        const changes = structuredClone("kind" in input ? [input] : input);
-        const written = writeChanges(canvas, changes, () => crypto.randomUUID());
-
-        if (written.tag === "invalid") {
-          throw new Error(written.message);
-        }
-
-        const nodes = new Set(
-          changes.flatMap((change) => (change.kind === "create" ? [] : [change.node])),
-        );
-
-        const targets = [...nodes].map((node) => {
-          const at = revision(node);
-
-          if (at === undefined || !Number.isSafeInteger(at) || at < 0) {
-            throw new Error("Missing target");
-          }
-
-          return { node, revision: at };
-        });
-
-        const record: Suggestion<C> = {
-          id: crypto.randomUUID(),
-          author: pass.person.id,
-          ...(pass.agent && { agent: pass.agent.id }),
-          status: "open",
-          changes,
-          targets,
-          note,
-        };
-
-        proposals.set(record.id, record);
-
-        return structuredClone(record);
-      },
+      prepare,
+      suggest: (input, options) => prepare(input, options)(),
       read(id) {
         check("read");
 
