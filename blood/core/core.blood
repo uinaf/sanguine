@@ -7,6 +7,7 @@ pub const FORMAT: u32 = 5
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
     proposals: Vec<schema.v1.Proposal>
+    access: Option<schema.v1.Grants>
     answers: Vec<schema.v1.Answer>
     entries: Vec<Vec<u8>>
 }
@@ -117,6 +118,7 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
 
 priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
+    if asked.access is .Some(access) && access.grants.len() != asked.proposals.len() { fail Failed { fault: .Unreadable } }
     let layer = core.state.Layer.new(c.confirmed.head)
     layer.document.cover = core.tree.Cover.new(asked.held_ids)
     let answers: Vec<schema.v1.Answer> = []
@@ -127,7 +129,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     let is_alone = asked.proposals.len() == 1
     for proposal in asked.proposals {
         if !is_alone && !work.takes(c.confirmed, layer, proposal.edit) && names.len() > 0 { break }
-        let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+        let decided = core.decide.decide(c.confirmed, mut layer, proposal, asked.access, names.len(), .None)
         answers.push(answer_to(proposal, decided.outcome))
         let core.decide.Decided { saved, .. } = move decided
         let position = if saved is .Some(_) { expected_head + entries.len() + 1 } else { 0 }
@@ -149,7 +151,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     let proposals = move asked.proposals
     while proposals.len() > names.len() { let _ = proposals.try_pop() }
     c.layer = move layer
-    c.group = .Some(Group { proposals: move proposals, answers: move answers, entries: move entries })
+    c.group = .Some(Group { proposals: move proposals, access: move asked.access, answers: move answers, entries: move entries })
     .ToStore(schema.v1.Batch { expected_head, entries: move to_store, decided: move names })
 }
 
@@ -169,7 +171,7 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
     let answers: Vec<schema.v1.Answer> = []
     if always is .Some(_) {
         for proposal in group.proposals {
-            let decided = core.decide.decide(c.confirmed, mut layer, proposal, always)
+            let decided = core.decide.decide(c.confirmed, mut layer, proposal, group.access, answers.len(), always)
             answers.push(answer_to(proposal, decided.outcome))
         }
     }
@@ -188,7 +190,7 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
     for proposal in asked.proposals {
         if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before)) }
         let always: Option<schema.v1.RefusalReason> = if proposal.edit.request is .Some(_) { .Some(.NoChanges) } else { .None }
-        let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
+        let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None, 0, always)
     }
     c.listed.add(layer.document)
     c.listed.keep_limit()

@@ -240,7 +240,15 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
         return fault(Fault.batchOpen);
       }
 
-      const { proposals, heldIds } = input.value;
+      const { proposals: sent, heldIds, access } = input.value;
+
+      if (access && access.grants.length !== sent.length) {
+        return fault(Fault.unreadable);
+      }
+
+      const proposals = access
+        ? sent.map((proposal, index) => ({ ...proposal, can: access.grants[index]?.can }))
+        : sent;
 
       const { copy, answers, saved, names } = decideAll(decided, proposals, {
         held: new Set(heldIds),
