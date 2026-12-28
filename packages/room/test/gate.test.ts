@@ -3,6 +3,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { strangeNames } from "../../access/test/names.ts";
+import { GrantSource, type Grant } from "../../core/gen/core.ts";
 import { asks, create, edit, endRun, set, startRun, undoRun } from "../../core/test/words.ts";
 import {
   claims,
@@ -25,6 +26,7 @@ import {
   openWorld,
   passesMs,
   settle,
+  trappingCore,
   type World,
 } from "./harness.ts";
 
@@ -276,6 +278,53 @@ test.each(["view", "view suggest"])(
   },
 );
 
+test("decisions carry the signed position and rights together, even after leaving", async () => {
+  const grants: Array<Grant> = [];
+
+  const here = openWorld({
+    passes: usual,
+    openCore: () =>
+      trappingCore((input) => {
+        if (input.case === "decide" && input.value.access) {
+          grants.push(...input.value.access.grants);
+        }
+
+        return false;
+      }),
+  });
+
+  here.clients.set("A", "ann");
+  const ann = await enters(here);
+  ann.edit(edit("A1/x", "ann", [create("first")]));
+  await hears(ann, "A1 saved");
+  expect(grants).toMatchObject([
+    { source: GrantSource.signed, passPosition: 0, can: { canEdit: true } },
+  ]);
+  const stored = Promise.withResolvers<undefined>();
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(edit("A2/x", "ann", [create("second")]));
+  await becomes(() => here.batches.length, 2);
+  ann.edit(edit("A3/x", "ann", [create("third")]));
+  ann.say({
+    case: "newPass",
+    value: { pass: passOf(here, { position: 1, scope: "view suggest" }) },
+  });
+  await hears(ann, "rights canView canSuggest");
+  ann.leaves();
+  stored.resolve(undefined);
+  await becomes(() => grants.length, 3);
+  expect(grants[2]).toMatchObject({
+    source: GrantSource.signed,
+    passPosition: 1,
+    can: { canEdit: false, canSuggest: true },
+  });
+  expect(here.batches).toHaveLength(2);
+});
+
 test("a smaller pass applies to waiting edits and preserves a saved retry", async () => {
   const { here } = world();
   const ann = await enters(here);
@@ -371,7 +420,20 @@ test("a trusted agent needing approval cannot stop another person's run", async 
 test.each([true, false])(
   "a trusted agent without a pass respects requireAgentApproval=%s",
   async (requireAgentApproval) => {
-    const here = openWorld({ requireAgentApproval });
+    const grants: Array<Grant | undefined> = [];
+
+    const here = openWorld({
+      requireAgentApproval,
+      openCore: () =>
+        trappingCore((input) => {
+          if (input.case === "decide") {
+            grants.push(input.value.access?.grants[0]);
+          }
+
+          return false;
+        }),
+    });
+
     const ann = await joined(here, "A");
     const bot = await joined(here, "B", { author: "bot for ann" });
 
@@ -379,6 +441,18 @@ test.each([true, false])(
     await hears(ann, "A1 saved");
     bot.edit(asks("B1/x", "bot for ann", startRun("Plan")));
     await hears(bot, "B1 saved");
+    expect(grants[0]).toBeUndefined();
+
+    if (requireAgentApproval) {
+      expect(grants[1]).toMatchObject({
+        source: GrantSource.trusted,
+        passPosition: 0,
+        can: { canView: true, canSuggest: true, canEdit: false },
+      });
+    } else {
+      expect(grants[1]).toBeUndefined();
+    }
+
     bot.say(dragOf(1));
     await passesMs(here, dragsMs);
     bot.edit(edit("B2/x", "bot 2/ann", [set("card", "week", 1)]));

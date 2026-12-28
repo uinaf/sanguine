@@ -6,6 +6,33 @@ namespace schema.v1
 pub const MAX_CHANGES_REMOVED_IDS: u64 = 65536
 
 @derive(Copy, Eq, Show)
+pub enum GrantSource {
+    Unspecified
+    Signed
+    Trusted
+    /// A number that a newer peer sent.
+    Other(u32)
+}
+
+pub fn GrantSource.to_number(value: GrantSource) -> u32 {
+    match value {
+        .Unspecified => 0,
+        .Signed => 1,
+        .Trusted => 2,
+        .Other(number) => number,
+    }
+}
+
+pub fn GrantSource.from_number(number: u32) -> GrantSource {
+    match number {
+        0 => .Unspecified,
+        1 => .Signed,
+        2 => .Trusted,
+        other => .Other(other),
+    }
+}
+
+@derive(Copy, Eq, Show)
 pub enum DropReason {
     Unspecified
     Forget
@@ -82,6 +109,8 @@ pub enum Fault {
     BadPart
     /// The core has got a part of a snapshot, and not yet all of them.
     Opening
+    /// An earlier pass stops the whole group before lookup (S16).
+    AccessEnded
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -98,6 +127,7 @@ pub fn Fault.to_number(value: Fault) -> u32 {
         .ReadInterrupted => 7,
         .BadPart => 8,
         .Opening => 9,
+        .AccessEnded => 10,
         .Other(number) => number,
     }
 }
@@ -114,6 +144,7 @@ pub fn Fault.from_number(number: u32) -> Fault {
         7 => .ReadInterrupted,
         8 => .BadPart,
         9 => .Opening,
+        10 => .AccessEnded,
         other => .Other(other),
     }
 }
@@ -132,6 +163,10 @@ pub struct Proposal {
 pub struct Grant {
     /// Absent only when the host vouches for this sender.
     pub can: Option<Rights>
+    /// The head when the pass was signed, including zero. Always zero for TRUSTED.
+    pub pass_position: u64
+    /// SIGNED requires rights. TRUSTED still enforces any rights the host gives.
+    pub source: GrantSource
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -151,14 +186,14 @@ pub struct Decide {
     /// Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The
     /// core takes them as they are.
     pub held_ids: Vec<str>
-    /// One grant per proposal, in order. A trusted host may omit the whole list.
+    /// One marked grant per proposal, in order. Omit only if all are trusted and unrestricted.
     pub access: Option<Grants>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
 
-/// Ends every pass of a person that was signed before. It makes one entry, alone in its group. The
-/// core does not take it yet and answers UNREADABLE (#48).
+/// Ends every pass of a person that was signed before. It makes one entry, alone in its group.
+/// A well-formed input gets OPENING during snapshot loading and UNREADABLE otherwise (#48).
 @derive(Eq, Show)
 pub struct EndAccess {
     pub person_id: str
@@ -520,6 +555,8 @@ priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wi
 
 priv fn read_grant(data: [u8], mut r: schema.wire.Reader, end: u64) -> Grant fails { schema.wire.ReadRefused } {
     let can_: Option<Rights> = .None
+    let pass_position_: u64 = 0
+    let source_: GrantSource = GrantSource.from_number(0)
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -533,16 +570,34 @@ priv fn read_grant(data: [u8], mut r: schema.wire.Reader, end: u64) -> Grant fai
                 let value = read_rights(data, mut r, stop)?
                 can_ = .Some(move value)
             }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                pass_position_ = move value
+            }
+            24 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let number = r.unsigned(data, end, 0, 2147483647)?.to_u32()
+                let value = GrantSource.from_number(number)
+                source_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 2, start, end)?
+                newer = newer + r.skip(data, key, 14, start, end)?
             }
         }
     }
-    Grant { can: move can_, unknown: r.unknown(data, from, end, 2, newer) }
+    Grant { can: move can_, pass_position: move pass_position_, source: move source_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_grant(m: Grant, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 2, "Grant.unknown")?
+    w.unknown(m.unknown, 14, "Grant.unknown")?
+    if GrantSource.to_number(m.source) != 0 {
+        let number_source = GrantSource.to_number(m.source).to_u64()
+        w.unsigned(24, number_source, 0, 2147483647, "Grant.source")?
+    }
+    if m.pass_position != 0 {
+        w.unsigned(16, m.pass_position, 0, 9007199254740991, "Grant.pass_position")?
+    }
     if m.can is .Some(value) {
         let before = w.used()
         write_rights(value, mut w)?
@@ -1929,6 +1984,13 @@ pub fn Grant.has_unknown(m: Grant) -> bool {
     if m.can is .Some(value) {
         if value.has_unknown() { return true }
     }
+    if m.source is .Other(_) { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Grant.has_unknown_kind(m: Grant) -> bool {
+    if m.source is .Other(_) { return true }
     false
 }
 
@@ -1937,6 +1999,14 @@ pub fn Grants.has_unknown(m: Grants) -> bool {
     if m.unknown.len() > 0 { return true }
     for item in m.grants {
         if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Grants.has_unknown_kind(m: Grants) -> bool {
+    for item in m.grants {
+        if item.has_unknown_kind() { return true }
     }
     false
 }
@@ -1950,6 +2020,15 @@ pub fn Decide.has_unknown(m: Decide) -> bool {
     }
     if m.access is .Some(value) {
         if value.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+/// It does not look into Edit.
+pub fn Decide.has_unknown_kind(m: Decide) -> bool {
+    if m.access is .Some(value) {
+        if value.has_unknown_kind() { return true }
     }
     false
 }
@@ -2060,7 +2139,7 @@ pub fn CoreInput.has_unknown(m: CoreInput) -> bool {
 pub fn CoreInput.has_unknown_kind(m: CoreInput) -> bool {
     let in_kind = match m.kind {
         .Load(_) => false,
-        .Decide(_) => false,
+        .Decide(value) => value.has_unknown_kind(),
         .Stored(_) => false,
         .Dropped(value) => value.has_unknown_kind(),
         .Preview(_) => false,

@@ -1086,6 +1086,21 @@ test("a snapshot while edits go on", () => {
 
   expect(give(0)).toEqual(output({}));
 
+  const proposed = edit("A1/x", "ann", []);
+
+  const grant = (source: number): CoreInputKind => ({
+    case: "decide",
+    value: {
+      proposals: [proposed],
+      heldIds: [],
+      savedAt: 1000,
+      access: { grants: [{ source, passPosition: 0 }] },
+    },
+  });
+
+  expect(step(opened, grant(3)).output).toEqual(output({ fault: Fault.unreadable }));
+  expect(step(opened, grant(0)).output).toEqual(output({ fault: Fault.opening }));
+
   const endAccess = {
     case: "endAccess",
     value: {

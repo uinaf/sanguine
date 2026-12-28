@@ -1834,6 +1834,14 @@ priv fn describe_grant(m: schema.v1.Grant, mut out: std.bytes.Bytes) {
         describe_rights(value, mut out)
     } else { out.push_str("-") }
     out.push_str(";")
+    out.push_str("pass_position=")
+    out.push_str("n")
+    out.push_u64(m.pass_position)
+    out.push_str(";")
+    out.push_str("source=")
+    out.push_str("n")
+    out.push_u64(m.source.to_number().to_u64())
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -3450,8 +3458,10 @@ priv fn take_grant(data: [u8], mut at: u64) -> schema.v1.Grant {
         let value = take_rights(data, mut at)
         can_ = .Some(move value)
     }
+    let pass_position_ = schemacheck.take_u64(data, mut at)
+    let source_ = schema.v1.GrantSource.from_number(schemacheck.take_u32(data, mut at))
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Grant { can: move can_, unknown: move unknown_ }
+    schema.v1.Grant { can: move can_, pass_position: move pass_position_, source: move source_, unknown: move unknown_ }
 }
 
 priv fn take_grants(data: [u8], mut at: u64) -> schema.v1.Grants {

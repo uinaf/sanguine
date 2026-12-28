@@ -11,6 +11,7 @@ export {
   encodeCoreInput,
   encodeCoreOutput,
   Fault,
+  GrantSource,
   StateCopy,
 } from "../../packages/core/gen/core.ts";
 

@@ -29,6 +29,7 @@ import {
   DropReason,
   encodeEntry,
   Fault,
+  GrantSource,
   format,
   maxBytes,
   maxCount,
@@ -935,7 +936,13 @@ const groupOf = ({ proposals, savedAt = usualTime, heldIds = [] }: Group): CoreI
     savedAt,
     heldIds,
     access: proposals.some(({ can }) => can !== undefined)
-      ? { grants: proposals.map(({ can }) => ({ can })) }
+      ? {
+          grants: proposals.map(({ can }) => ({
+            can,
+            source: GrantSource.trusted,
+            passPosition: 0,
+          })),
+        }
       : undefined,
   },
 });

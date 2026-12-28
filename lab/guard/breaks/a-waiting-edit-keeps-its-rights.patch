@@ -6,8 +6,7 @@ Test: packages/room/test/gate.test.ts > a smaller pass applies to waiting edits 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1199,3 +1199,3 @@
-     const grants = group.map(({ from }) => ({
--      can: from.state === "offline" ? from.lastRights : effective(from.peer),
-+      can: from.lastRights,
-     }));
+@@ -1342,2 +1342,2 @@
+-      return grant;
++      return from.lastGrant ?? { source: GrantSource.trusted, passPosition: 0, can: undefined };
+     });

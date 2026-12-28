@@ -8,6 +8,7 @@ import {
   type Released,
   requireSameVersion,
 } from "@sanguine.build/core";
+import { type Grant, GrantSource } from "@sanguine.build/core/inside";
 import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
 import {
   type Held as HeldObject,
@@ -233,7 +234,7 @@ type Connection = {
   debtor: Debtor | undefined;
   isPassWanted: boolean;
   countsUntil: number;
-  lastRights?: Rights | undefined;
+  lastGrant?: Grant | undefined;
 };
 
 type Submission = Waiting &
@@ -424,9 +425,7 @@ function runRoom(start: Start): Room {
   const needsApproval = (peer: Peer): boolean =>
     host.requireAgentApproval === true && peer.sender.agent !== undefined;
 
-  function effective(peer: Peer): Rights | undefined {
-    const rights = peer.pass?.rights();
-
+  function effective(peer: Peer, rights?: Rights): Rights | undefined {
     if (!needsApproval(peer)) {
       return rights;
     }
@@ -443,8 +442,32 @@ function runRoom(start: Start): Room {
     };
   }
 
+  function authority(peer: Peer): { grant: Grant; until: number } | undefined {
+    if (!peer.pass) {
+      return {
+        grant: { source: GrantSource.trusted, passPosition: 0, can: effective(peer) },
+        until: Infinity,
+      };
+    }
+
+    const current = peer.pass.current();
+
+    if (!current) {
+      return undefined;
+    }
+
+    return {
+      grant: {
+        source: GrantSource.signed,
+        passPosition: current.position,
+        can: effective(peer, current.rights),
+      },
+      until: current.endsAt,
+    };
+  }
+
   const rightsOf = (peer: Peer) => (): ServerMessageKind => {
-    const value = effective(peer);
+    const value = authority(peer)?.grant.can;
 
     if (value === undefined) {
       throw new Broken("a peer without a pass was asked for its rights");
@@ -739,8 +762,9 @@ function runRoom(start: Start): Room {
       holds.leaves(connection);
     }
 
-    connection.countsUntil = peer.pass?.endsAt() ?? Infinity;
-    connection.lastRights = effective(peer);
+    const last = authority(peer);
+    connection.countsUntil = last?.until ?? 0;
+    connection.lastGrant = last?.grant;
     connection.state = "offline";
     connection.peer = nobody;
     connection.stopWaiting();
@@ -1308,11 +1332,21 @@ function runRoom(start: Start): Room {
       edit: inThisHistory(proposal.edit),
     }));
 
-    const grants = group.map(({ from }) => ({
-      can: from.state === "offline" ? from.lastRights : effective(from.peer),
-    }));
+    const grants = group.map(({ from }) => {
+      const grant = from.state === "offline" ? from.lastGrant : authority(from.peer)?.grant;
 
-    const access = grants.some(({ can }) => can !== undefined) ? { grants } : undefined;
+      if (!grant) {
+        throw new Broken("a decision needs a current grant for every sender");
+      }
+
+      return grant;
+    });
+
+    const access = grants.every(
+      ({ source, can }) => source === GrantSource.trusted && can === undefined,
+    )
+      ? undefined
+      : { grants };
 
     try {
       const held = holds.opened(proposals);
