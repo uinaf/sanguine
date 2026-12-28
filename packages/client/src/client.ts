@@ -1282,11 +1282,21 @@ export async function openClient(
     }
 
     const waiting = new Map(now.questions);
+    const drafts = new Set<Edit>();
 
     for (const { edit } of unseen) {
       const key = replyKey(edit.random, edit.number);
+      const other = waiting.get(key);
 
-      if (waiting.has(key) && waiting.get(key) !== edit) {
+      if (initialOf(edit) !== undefined) {
+        drafts.add(edit);
+      }
+
+      if (waiting.has(key) && other !== edit) {
+        if (other && drafts.has(edit) && initialOf(other) !== undefined) {
+          continue;
+        }
+
         waiting.set(key, undefined);
 
         if (now.questions.has(key)) {
@@ -1297,9 +1307,11 @@ export async function openClient(
       }
     }
 
-    now.toAsk = now.toAsk.filter(
-      (edit) => waiting.get(replyKey(edit.random, edit.number)) === edit,
-    );
+    now.toAsk = now.toAsk.filter((edit) => {
+      const first = waiting.get(replyKey(edit.random, edit.number));
+
+      return first === edit || (first !== undefined && drafts.has(edit));
+    });
 
     const free =
       Math.min(places.questions, places.edits - stillWaiting(now.onWay).size) - now.questions.size;
