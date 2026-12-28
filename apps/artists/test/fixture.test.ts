@@ -1,0 +1,165 @@
+import { builtinModules } from "node:module";
+import { gzipSync } from "node:zlib";
+
+import { build } from "esbuild";
+import { array, boolean, number, object, parse, string } from "valibot";
+import { beforeAll, expect, onTestFinished, test } from "vite-plus/test";
+
+import { startWorkerd } from "../../../tools/workerd.ts";
+
+const config = `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+ services = [
+   (name = "room",worker = .room),
+   (name = "artist",worker = .artist),
+   (name = "disk",disk = (path = "disk",writable = true)),
+   (name = "deny",worker = (compatibilityDate = "2026-12-01",modules = [(name = "deny.js",esModule = "export default {fetch(){return new Response(null,{status:403})}}")]))
+ ],
+ sockets = [(name = "http",address = "127.0.0.1:0",http = (),service = "room")]);
+const room :Workerd.Worker = (
+  globalOutbound = "deny",
+  modules = [(name = "room.js",esModule = embed "room.js")],
+  compatibilityDate = "2026-12-01",
+  bindings = [
+    (name = "ARTIST",durableObjectNamespace = (className = "Artist",serviceName = "artist")),
+    (name = "ROOM",durableObjectNamespace = "Room")
+  ],
+  durableObjectNamespaces = [(className = "Room",uniqueKey = "room",enableSql = true)],durableObjectStorage = (localDisk = "disk"));
+const artist :Workerd.Worker = (
+  globalOutbound = "deny",
+  modules = [(name = "artist.js",esModule = embed "artist.js")],
+  compatibilityDate = "2026-12-01", limits = (memoryMb = 128),
+  bindings = [(name = "ROOM",durableObjectNamespace = (className = "Room",serviceName = "room"))],
+  durableObjectNamespaces = [(className = "Artist",uniqueKey = "artist",enableSql = true)],durableObjectStorage = (localDisk = "disk"));`;
+
+async function bundle(entry: string) {
+  const result = await build({
+    absWorkingDir: import.meta.dirname,
+    entryPoints: [entry],
+    write: false,
+    bundle: true,
+    minify: true,
+    format: "esm",
+    conditions: ["workerd", "worker", "browser"],
+    external: ["node:*", ...builtinModules],
+    banner: { js: 'import {createRequire} from "node:module";const require=createRequire("/");' },
+    plugins: [
+      {
+        name: "deny-install",
+        setup(builder) {
+          builder.onResolve({ filter: /^(@npmcli\/(arborist|config)|pacote)(\/|$)/ }, () => ({
+            path: "denied",
+            namespace: "install",
+          }));
+          builder.onLoad({ filter: /.*/, namespace: "install" }, () => ({
+            contents: 'throw Error("Package installation disabled")',
+          }));
+        },
+      },
+    ],
+  });
+
+  const file = result.outputFiles[0];
+
+  if (!file) {
+    throw Error("No worker output");
+  }
+
+  return file.contents;
+}
+
+const files: Record<string, string | Uint8Array> = { "config.capnp": config };
+
+beforeAll(async () => {
+  files["artist.js"] = await bundle("artist.ts");
+  files["room.js"] = await bundle("room.ts");
+});
+
+async function start() {
+  const server = await startWorkerd(files);
+  onTestFinished(() => server.stop());
+
+  return (path: string) =>
+    fetch(`http://127.0.0.1:${server.port()}/${path}`, { signal: AbortSignal.timeout(15_000) });
+}
+
+const feather = { author: "pip", points: "[2,4,6,8]" };
+
+const Report = object({
+  offers: array(array(string())),
+  results: array(string()),
+  calls: array(string()),
+  blocked: number(),
+  finished: boolean(),
+});
+
+const idle = { offers: [], calls: [], results: [], blocked: 0, finished: false };
+
+test("only the four canvas tools reach the fixture and only a valid path reaches SQLite", async () => {
+  const get = await start();
+  const startTime = performance.now();
+  expect(await (await get("ready")).json()).toEqual(idle);
+  const startup = performance.now() - startTime;
+  const report = parse(Report, await (await get("draw")).json());
+  const code = files["artist.js"] ?? "";
+  process.stdout.write(
+    `Artist: ${code.length} bytes (${gzipSync(code).length} gzip), first ready response ${startup.toFixed()} ms\n`,
+  );
+
+  expect(report.offers).toEqual(
+    Array.from({ length: 6 }, () => ["draw", "finish", "inspect", "observe"]),
+  );
+  expect(report.calls).toEqual(["observe", "inspect", "draw", "draw", "finish"]);
+  expect(report.blocked).toBe(1);
+  expect(report.finished).toBe(true);
+  expect(report.results).toEqual([
+    expect.stringContaining(String.raw`No tool named \"execute\"`),
+    "empty",
+    "clear",
+    "invalid path",
+    "committed",
+  ]);
+  expect(await (await get("read")).json()).toEqual([feather]);
+});
+
+test("a lost tool reply leaves the room usable and the recovered artist disabled", async () => {
+  const get = await start();
+  expect(await (await get("interrupt")).text()).toContain("lost tool reply");
+  expect(await (await get("human")).text()).toBe("saved");
+  expect(await (await get("recover")).json()).toEqual(idle);
+  expect((await get("draw")).status).toBe(403);
+  expect(await (await get("traffic")).json()).toEqual([
+    "/model",
+    "/model",
+    "/observe",
+    "/model",
+    "/inspect",
+    "/model",
+    "/draw",
+    "/model",
+    "/draw",
+  ]);
+  expect(await (await get("read")).json()).toEqual([
+    feather,
+    { author: "human", points: "[0,0,1,1]" },
+  ]);
+});
+
+test("interruption before the prompt cannot authorize a recovered host", async () => {
+  const get = await start();
+  const interrupted = await get("startup");
+  expect(await interrupted.text()).toContain("interrupted before prompt");
+  expect(await (await get("recover")).json()).toEqual(idle);
+  expect((await get("startup")).status).toBe(403);
+  expect(await (await get("traffic")).json()).toEqual([]);
+  expect(await (await get("read")).json()).toEqual([]);
+});
+
+test("the room accepts ink after the artist exhausts its own memory", async () => {
+  const get = await start();
+  expect(await (await get("ready")).json()).toEqual(idle);
+  const pressure = await get("pressure");
+  expect(await pressure.text()).toContain("memory");
+  expect(await (await get("human")).text()).toBe("saved");
+  expect(await (await get("read")).json()).toEqual([{ author: "human", points: "[0,0,1,1]" }]);
+});
