@@ -19,6 +19,7 @@ const cursor = label("cursor");
 const hint = label("hint");
 const action = button("action");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const zoomStep = () => (innerWidth < 700 ? 1.7 : 1.2);
 
 function pointAtStroke(id: string) {
   const path = paper.querySelector<SVGPathElement>(`[data-mark="${CSS.escape(id)}"] path`);
@@ -92,52 +93,55 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     }
   }
 
-  const view = surface(paper, {
-    select: selection,
-    zoom(percent) {
-      button("fit").textContent = `${Math.round(percent)}%`;
-      cursor.hidden = true;
-    },
-    save(id, ink) {
-      pending++;
-      buttons();
-      const previousFailure = failedEdit;
-      const write = id === null ? room.add(ink) : room.change(id, ink);
-      void write
-        .then(() => {
-          if (previousFailure && previousFailure === failedEdit && !room.stopped.aborted) {
-            failedEdit = undefined;
-            problem.hidden = true;
-            problem.textContent = "";
-          }
-        })
-        .catch((error: unknown) => {
-          if (room.stopped.aborted) {
-            return;
-          }
+  const example = element<SVGSVGElement>("#example");
 
-          failedEdit = write;
-          problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
-          problem.hidden = false;
-        })
-        .finally(() => {
-          pending--;
-          buttons();
-        });
-    },
-  });
+  const view = surface(
+    paper,
+    {
+      select: selection,
+      zoom(percent) {
+        button("fit").textContent = `${Math.round(percent)}%`;
+        cursor.hidden = true;
+      },
+      save(id, ink) {
+        pending++;
+        buttons();
+        const previousFailure = failedEdit;
+        const write = id === null ? room.add(ink) : room.change(id, ink);
+        void write
+          .then(() => {
+            if (previousFailure && previousFailure === failedEdit && !room.stopped.aborted) {
+              failedEdit = undefined;
+              problem.hidden = true;
+              problem.textContent = "";
+            }
+          })
+          .catch((error: unknown) => {
+            if (room.stopped.aborted) {
+              return;
+            }
 
-  if (innerWidth < 700 && innerHeight > 600) {
-    view.zoom(1.7);
-  }
+            failedEdit = write;
+            problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
+            problem.hidden = false;
+          })
+          .finally(() => {
+            pending--;
+            buttons();
+          });
+      },
+    },
+    example.getScreenCTM(),
+  );
 
   const plan = document.createElementNS("http://www.w3.org/2000/svg", "g");
   plan.id = "plan";
   plan.setAttribute("aria-hidden", "true");
 
-  const planned = wings.map(({ d }) => {
+  const planned = wings.map(({ d, width }) => {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", d);
+    path.setAttribute("stroke-width", String(width));
     plan.append(path);
 
     return path;
@@ -192,8 +196,8 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     };
   }
 
-  button("in").onclick = () => view.zoom(1.2);
-  button("out").onclick = () => view.zoom(1 / 1.2);
+  button("in").onclick = () => view.zoom(zoomStep());
+  button("out").onclick = () => view.zoom(1 / zoomStep());
   button("fit").onclick = () => view.fit();
   button("about").onclick = () => dialog.showModal();
   pause.onclick = async () => {
@@ -321,6 +325,7 @@ export async function start() {
 
   try {
     const room = await openDrawing(heart.map((stroke) => JSON.stringify(stroke)));
+    window.scrollTo(0, 0);
     label("studio").hidden = false;
 
     try {
@@ -331,6 +336,7 @@ export async function start() {
     }
 
     label("fallback").hidden = true;
+    label("controls").inert = false;
   } catch (error) {
     label("studio").hidden = true;
     loading.textContent = "Drawing is unavailable. The picture above is a static example.";

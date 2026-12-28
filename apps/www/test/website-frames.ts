@@ -30,6 +30,8 @@ function geometry(recordFirst: boolean) {
   const measure = () => ({
     heart: bounds('#fallback path[stroke="#dc1f3a"], #paper g[data-writer="Setup"] path[data-ink]'),
     tools: bounds("#tools"),
+    skull: bounds(".brand img"),
+    wings: bounds('#fallback path[stroke="#f8f8f8"], #plan path'),
   });
 
   if (recordFirst) {
@@ -64,4 +66,34 @@ export async function startup(page: Page) {
 
 export async function delayed(page: Page) {
   return page.evaluate(geometry, false);
+}
+
+export function stationary(
+  before: ReturnType<typeof geometry>,
+  after: ReturnType<typeof geometry>,
+  phase: string,
+) {
+  for (const part of ["heart", "tools", "skull", "wings"] as const) {
+    const a = before[part];
+    const b = after[part];
+    assert.ok(a && b, `${phase}: missing ${part}`);
+    assert.ok(
+      a.every((n, i) => Math.abs(n - (b[i] ?? Number.NaN)) <= 0.5),
+      `${phase}: ${part} moved from ${a.join(", ")} to ${b.join(", ")}`,
+    );
+  }
+}
+
+export async function fonts(page: Page) {
+  const loaded = await page.evaluate(async () => {
+    await document.fonts.ready;
+
+    return Array.from(document.fonts)
+      .filter((face) => face.status === "loaded")
+      .map((face) => face.family);
+  });
+
+  for (const family of ["Inter", "OpenMono"]) {
+    assert.ok(loaded.includes(family), `${family} did not load`);
+  }
 }

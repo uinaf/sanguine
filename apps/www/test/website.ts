@@ -11,8 +11,8 @@ import type { BrowserName } from "../../../tools/browser.ts";
 import { CouldNotRun, exit } from "../../../tools/exit.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { picture, type Picture } from "./website-drawing.ts";
-import { play } from "./website-play.ts";
-import { delayed, firstFrame, startup } from "./website-frames.ts";
+import { play, tapPen } from "./website-play.ts";
+import { delayed, firstFrame, fonts, startup, stationary } from "./website-frames.ts";
 import { compareStartup } from "./website-compare.ts";
 
 const {
@@ -37,7 +37,7 @@ if (url !== undefined) {
 }
 
 if (red !== undefined) {
-  assert.match(red, /^(missing|writer|revision|drop|mark|delay)$/u);
+  assert.match(red, /^(missing|writer|revision|drop|mark|delay|jump)$/u);
 }
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -109,20 +109,34 @@ try {
 
     try {
       let example: Picture = [];
-      const cases = ["static", "keyboard", "mouse"];
+
+      const cases = [
+        "static",
+        "wide-static",
+        "keyboard",
+        "mouse",
+        "wide-keyboard",
+        "touch",
+        "wide-touch",
+      ];
+
+      const staticFrames = new Map<number, Awaited<ReturnType<typeof delayed>>>();
 
       if (server) {
         cases.push("failure", "wide-failure");
       }
 
       for (const scenario of cases) {
-        const width = scenario === "mouse" || scenario === "wide-failure" ? 1280 : 390;
+        const width = scenario === "mouse" || scenario.startsWith("wide-") ? 1280 : 390;
         const failure = scenario.endsWith("failure");
+        const noScript = scenario.endsWith("static");
+        const touch = scenario.endsWith("touch");
         const prefix = `${evidence}/${engine}-${scenario}`;
-        const reducedMotion = scenario === "keyboard" ? "reduce" : "no-preference";
+        const reducedMotion = scenario.endsWith("keyboard") ? "reduce" : "no-preference";
 
         const page = await browser.newPage({
-          javaScriptEnabled: scenario !== "static",
+          javaScriptEnabled: !noScript,
+          hasTouch: touch,
           reducedMotion,
           viewport: { width, height: 844 },
         });
@@ -164,7 +178,7 @@ try {
               },
               { times: 1 },
             );
-          } else if (scenario !== "static") {
+          } else if (!noScript) {
             await firstFrame(page);
 
             if (red === "delay") {
@@ -196,6 +210,8 @@ try {
             .getByRole("button", { name: "Draw with agent" })
             .and(page.locator(":enabled"));
 
+          const reference = staticFrames.get(width);
+
           if (failure) {
             await page
               .locator("#loading")
@@ -203,6 +219,8 @@ try {
               .waitFor();
             await fallback(page);
             const held = await delayed(page);
+            assert.ok(reference);
+            stationary(reference, held, "held");
             await page.screenshot({ path: `${prefix}-loading.png`, fullPage: true });
             loading.resolve();
             await page
@@ -212,12 +230,14 @@ try {
             assert.ok(blocked, "No core request was blocked");
             await fallback(page);
             const unavailable = await delayed(page);
+            stationary(held, unavailable, "unavailable");
             await page.screenshot({ path: `${prefix}-unavailable.png`, fullPage: true });
             await page.getByRole("button", { name: "Try again" }).click();
             await ready.waitFor();
             await page.locator("#loading").waitFor({ state: "hidden" });
             assert.equal((await picture(page)).length, 20);
             const retry = await delayed(page);
+            stationary(held, retry, "retry");
             const geometry = { held, unavailable, retry };
             Object.assign(report, geometry);
             delays.push({ engine, width, ...geometry });
@@ -226,24 +246,51 @@ try {
               await recoverEdit(page);
               await loseWorker(page, prefix);
             }
-          } else if (scenario === "static") {
+          } else if (noScript) {
             example = await fallback(page);
+            staticFrames.set(width, await delayed(page));
           } else {
             await ready.waitFor();
             const readyMs = Math.round(performance.now() - start);
             await page.locator("#loading").waitFor({ state: "hidden" });
+
+            if (red === "jump") {
+              await page.addStyleTag({ content: "#tools { translate: 0 12px; }" });
+            }
+
             const metrics = await startup(page);
             Object.assign(report, { readyMs, ...metrics });
-            const intervalsMs = await play(page, scenario === "keyboard", prefix, example, red);
-            Object.assign(report, { intervalsMs });
-            samples.push({
-              engine,
-              version: browser.version(),
-              width,
-              readyMs,
-              ...metrics,
-              intervalsMs,
-            });
+            assert.ok(reference);
+            stationary(reference, metrics.first, "first frame");
+            stationary(metrics.first, metrics.ready, "ready");
+            await fonts(page);
+            stationary(metrics.ready, await delayed(page), "fonts loaded");
+            await page.screenshot({ path: `${prefix}-ready.png` });
+
+            if (touch) {
+              await tapPen(page, width);
+            } else {
+              const intervalsMs = await play(
+                page,
+                scenario.endsWith("keyboard"),
+                prefix,
+                example,
+                red,
+              );
+
+              Object.assign(report, { intervalsMs });
+
+              if (scenario === "keyboard" || scenario === "mouse") {
+                samples.push({
+                  engine,
+                  version: browser.version(),
+                  width,
+                  readyMs,
+                  ...metrics,
+                  intervalsMs,
+                });
+              }
+            }
           }
 
           assert.deepEqual(errors, []);

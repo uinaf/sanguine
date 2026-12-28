@@ -55,6 +55,28 @@ async function feather(page: Page, group: Locator) {
   await drag(page, point.x, point.y, 0, 32);
 }
 
+export async function tapPen(page: Page, width: number) {
+  await page.getByRole("button", { name: "Pen", exact: true }).tap();
+  await page.touchscreen.tap(width / 2, 240);
+  const dot = page.locator('#paper g[data-writer="You"] path[data-ink]');
+  await dot.waitFor({ state: "attached" });
+
+  const position = await dot.evaluate((path: SVGPathElement) => {
+    const matrix = path.getScreenCTM();
+
+    if (!matrix) {
+      throw new Error("Missing touch transform");
+    }
+
+    const point = path.getPointAtLength(0).matrixTransform(matrix);
+
+    return [Math.round(point.x), Math.round(point.y)];
+  });
+
+  assert.deepEqual(position, [width / 2, 240]);
+  await page.locator("#save").filter({ hasText: "Saved in this tab" }).waitFor();
+}
+
 export async function play(
   page: Page,
   keyboard: boolean,
@@ -73,8 +95,23 @@ export async function play(
     example.slice(40).map((mark) => mark.ink),
   );
   assert.ok(heart.every((mark) => mark.writer === "Setup"));
-  assert.equal(await page.locator("#fit").innerText(), keyboard ? "170%" : "100%");
-  assert.ok(await page.locator("#plan").isHidden());
+  const narrow = page.viewportSize()?.width === 390;
+  assert.equal(await page.locator("#fit").innerText(), narrow ? "99%" : "84%");
+  await press("Fit drawing");
+  assert.equal(await page.locator("#fit").innerText(), "100%");
+
+  if (keyboard) {
+    await press("Zoom in");
+    assert.equal(await page.locator("#fit").innerText(), narrow ? "170%" : "120%");
+  }
+
+  const preview = page.locator("#plan path");
+  assert.equal(await preview.count(), 40);
+  assert.ok(await preview.first().isVisible());
+  assert.equal(
+    await preview.first().evaluate((path) => getComputedStyle(path).strokeDasharray),
+    "none",
+  );
 
   const monitor = await watchAgent(page);
 

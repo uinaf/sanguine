@@ -19,10 +19,12 @@ const tools = [
 
 <Layout>
   <Fragment slot="title">Sanguine · Draw with an agent</Fragment>
+  <span slot="disclosure" class="privacy">
+    Private demo · Reload clears this tab
+  </span>
   <article id="fallback">
-    <h1>Draw with an agent.</h1>
-    <p>Sanguine is an open-source library for canvases that people and agents edit together.</p>
     <svg
+      id="example"
       viewBox="-420 -185 840 340"
       role="img"
       aria-label="A red heart with forty white wing strokes"
@@ -34,27 +36,35 @@ const tools = [
         <path d={d} stroke={color === "red" ? "#dc1f3a" : "#f8f8f8"} stroke-width={width} />
       ))}
     </svg>
-    <p>
-      The scripted agent draws the wings in 40 strokes. Move a feather and undo the agent. The
-      feather you moved stays.
-    </p>
-    <p>
-      In the interactive demo, restarting the room reopens the drawing saved in this tab. Reloading
-      the page clears it. <a href="/docs/limits/">See what survives a restart</a>.
-    </p>
-    <noscript>Enable JavaScript to draw. The picture above shows the finished wings.</noscript>
-    <p id="loading" role="status" hidden>
-      Opening a private canvas…
-    </p>
-    <button id="retry" hidden>
-      Try again
-    </button>
+    <div class="explanation">
+      <h1>Draw with an agent.</h1>
+      <p>Sanguine is an open-source library for canvases that people and agents edit together.</p>
+      <p>
+        The scripted agent draws the wings in 40 strokes. Move a feather and undo the agent. The
+        feather you moved stays.
+      </p>
+      <p>
+        In the interactive demo, restarting the room reopens the drawing saved in this tab.
+        Reloading the page clears it. <a href="/docs/limits/">See what survives a restart</a>.
+      </p>
+    </div>
+    <div class="startup">
+      <noscript>Enable JavaScript to draw. The picture above shows the finished wings.</noscript>
+      <p id="loading" role="status" hidden>
+        Opening a private canvas…
+      </p>
+      <button id="retry" hidden>
+        Try again
+      </button>
+    </div>
   </article>
   <section id="studio" aria-label="Drawing room" hidden>
     <svg id="paper" tabindex="0" aria-label="Canvas" aria-describedby="keys"></svg>
     <span id="cursor" hidden aria-hidden="true">
       agent
     </span>
+  </section>
+  <div id="controls" inert>
     <div id="tools" role="group" aria-label="Drawing tools">
       {tools.map(([tool, name, d]) => (
         <button
@@ -98,9 +108,11 @@ const tools = [
       <span id="problem" role="alert" hidden></span>
       <span id="author"></span>
       <span id="hint" role="status">
-        Pick the pen or let the agent add wings.
+        Pick the pen or watch the agent draw these wings.
       </span>
-      <button id="action">Draw with agent</button>
+      <button id="action" disabled>
+        Draw with agent
+      </button>
     </div>
     <button id="about" aria-haspopup="dialog">
       How it works
@@ -130,7 +142,7 @@ const tools = [
       <button id="download">Download saved drawing</button>
       <a href="/docs/limits/">Recovery limits</a>
     </dialog>
-  </section>
+  </div>
 </Layout>
 <script>
   import { start } from "../studio.ts";
