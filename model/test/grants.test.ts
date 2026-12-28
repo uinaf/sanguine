@@ -9,6 +9,7 @@ import {
 import { create, decide, edit, newCore, preview, stored } from "../../packages/core/test/words.ts";
 import { checkGroup, emptyAccess, followAccess } from "../protocol/removal/access.ts";
 import { encodeInput, send, type Core } from "../src/core.ts";
+import { Coverage } from "../src/coverage.ts";
 import { Fault, type CoreInputKind } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
 
@@ -74,6 +75,17 @@ test("the decision wire keeps a signed zero distinct from a trusted grant with t
   });
 });
 
+test("until #48, coverage requires zero accessEnded faults", () => {
+  const coverage = new Coverage();
+  const name = "fault accessEnded";
+  expect(coverage.counts.get(name)).toBe(0);
+  expect(coverage.missing()).not.toContain(name);
+  expect(coverage.unexpected()).toEqual([]);
+
+  coverage.add({ counts: new Map([[name, 1]]), inputs: 1, edits: 0, changes: 0 });
+  expect(coverage.unexpected()).toEqual([name]);
+});
+
 test("a preview carries only the proposal, even for a signed sender", () => {
   const withGrant = { ...first, ...signed, passPosition: 42 };
   expect(encodeInput(preview(withGrant))).toEqual(encodeInput(preview(first)));
@@ -83,6 +95,23 @@ for (const [name, open] of [
   ["core", newCore],
   ["model", openModel],
 ] as const) {
+  test(`${name} refuses endAccess until #48`, async () => {
+    const core: Core = await open();
+
+    const bytes = encodeInput({
+      case: "endAccess",
+      value: {
+        personId: "ben",
+        endsRuns: false,
+        requestId: new Uint8Array(16),
+        by: "admin",
+        savedAt: 1000,
+      },
+    });
+
+    expect(send(core, bytes).output.fault).toBe(Fault.unreadable);
+  });
+
   test(`${name} checks all grant sources before lookup, after the open group`, async () => {
     const core: Core = await open();
     const ask = (kind: CoreInputKind) => send(core, encodeInput(kind)).output;

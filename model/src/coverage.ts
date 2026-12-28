@@ -509,6 +509,7 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused placeAboveHead", "only the host gives it"],
   ["refused unavailable", "its number is only reserved"],
   ["refused startNeedsNewPass", "the core does not track pass positions yet (#47)"],
+  ["fault accessEnded", "reserved until the core records ends of access (#48, S16)"],
 ]);
 
 const sizeOf = ({ document }: Copy, ids: ReadonlyArray<string>): number =>
@@ -599,6 +600,10 @@ export class Coverage implements Watcher {
 
   missing(): ReadonlyArray<Case> {
     return cases.filter((name) => this.counts.get(name) === 0 && !notReachable.has(name));
+  }
+
+  unexpected(): ReadonlyArray<Case> {
+    return cases.filter((name) => notReachable.has(name) && this.counts.get(name) !== 0);
   }
 
   #saw(name: Case, ...when: ReadonlyArray<boolean | undefined>): void {
