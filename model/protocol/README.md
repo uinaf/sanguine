@@ -117,13 +117,14 @@ In two cases Ann does more ([#45](https://github.com/uinaf/sanguine/issues/45)):
 - **She sends an edit, and right after it her release.** The server counts the release only when it has decided the edit (H11). Otherwise an agent gets in between.
 - **Her question for a hold comes while an agent's edit is open.** The server remembers it, and decides no edit of an agent and no undo until it has answered (H12). Otherwise an agent that edits again and again keeps her out. When the question is too old, nobody waits for it any more.
 
-`removal` asks what a person hears after the app has called "remove this person", and what the canvas keeps of them. The rules for one entry that ends every pass, and for a canvas that can only be read, come with [#48](https://github.com/uinaf/sanguine/issues/48). What the cases show:
+`removal` asks what a person hears after the app has called "remove this person", and what the canvas keeps of them. The [access model](removal/access.ts) follows confirmed entries in one history (S16). It checks the pass positions of a whole group before any edit is decided. Its two maps describe what must survive a cut; it does not encode a snapshot or check the running core. [#48](https://github.com/uinaf/sanguine/issues/48) still needs to store the entry. What the cases show:
 
 - **After "removed", nobody with an older pass hears anything.** That counts for the agents of the person too. The call waits until an older server is quiet, also when it finds the removal in the log and stores nothing.
 - **The truth comes before the end of the connection (S5), also after a crash.** When the server crashes between the removal and the truth, the person comes back with an old pass, or with a new one from before the removal. The server then answers a question about their edit, and sends nothing else. While the door is closed, the person hears nothing about a stored edit either (S9). The truth comes when the removal is stored. Without that, the edit is saved and its author never hears it.
 - **"Removed" is only said about a stored removal (S1).**
 - **An open edit is not refused.** The person can be let in again, and a refusal is final.
 - **The removal and the end of the runs are one entry.** With two, a crash comes between them. The repeated call finds the removal and returns, and the run stays open for ever.
+- **Fewer permissions leave the runs open.** In a read-only room the call returns "not yet" and changes no connection (S17). The old passes can still read until they expire.
 - **The core is a second lock.** When the door lets an agent through with an old pass, the core stores nothing of it. So an edit under such a pass needs two mistakes.
 - **After an entry that traps, the room reads the removals from the bytes.** The entry that traps counts too, because it can be the removal itself. When nobody can read it, nobody comes in.
 - **A new pass takes the head of the journal as its position.** With the head of the core, somebody who was let in again gets a pass from before their own removal, and never comes in.

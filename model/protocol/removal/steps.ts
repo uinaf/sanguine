@@ -326,6 +326,10 @@ const callSteps = (config: Config, has: Has, state: State, name: ServerName, roo
     return [step(title, withRoom(made, name, { removal: "door closed" }))];
   }
 
+  if (!config.endsRuns && has("fewer permissions leave a read-only connection alone")) {
+    return [step(`${title}: not yet, old passes still count`, made)];
+  }
+
   const isShut = has("a removal that nobody can store shuts the person out at once");
 
   const said = withServer(made, name, {
