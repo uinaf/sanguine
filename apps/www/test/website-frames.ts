@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import type { Page } from "playwright";
+import { chromium, type Page } from "playwright";
 
 declare global {
   interface Window {
@@ -31,7 +31,9 @@ function geometry(recordFirst: boolean) {
     heart: bounds('#fallback path[stroke="#dc1f3a"], #paper g[data-writer="Setup"] path[data-ink]'),
     tools: bounds("#tools"),
     skull: bounds(".brand img"),
-    wings: bounds('#fallback path[stroke="#f8f8f8"], #plan path'),
+    wings: bounds(
+      '#fallback path[stroke="#f8f8f8"], #plan path, #paper g[data-writer="Planner"] path[data-ink]',
+    ),
   });
 
   if (recordFirst) {
@@ -66,6 +68,49 @@ export async function startup(page: Page) {
 
 export async function delayed(page: Page) {
   return page.evaluate(geometry, false);
+}
+
+export async function scrollbarStartup(url: string) {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+
+  try {
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      const hold = Promise.withResolvers<void>();
+
+      try {
+        await page.route(/\/core[-.][^/]*\.wasm$/u, async (route) => {
+          await hold.promise;
+          await route.continue();
+        });
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        await page.locator("#loading").waitFor();
+        await page.locator("#example").waitFor();
+        const before = await delayed(page);
+        const gutter = await page.evaluate(() => innerWidth - document.documentElement.clientWidth);
+
+        if (process.platform === "linux") {
+          assert.ok(gutter > 0, "Chromium did not reserve scrollbar space");
+        }
+
+        hold.resolve();
+        await page.locator("#action:enabled").waitFor();
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+            }),
+        );
+        assert.equal(await page.evaluate(() => document.documentElement.clientWidth), width);
+        stationary(before, await delayed(page), `scrollbar ${gutter}px at ${width}px`);
+      } finally {
+        hold.resolve();
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
 }
 
 export function stationary(

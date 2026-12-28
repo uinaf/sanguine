@@ -250,7 +250,11 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     try {
       if (phase === "ready") {
         phase = "drawing";
-        view.fit();
+
+        if (view.moved()) {
+          view.fit();
+        }
+
         plan.classList.add("drawing");
         buttons();
         hint.textContent = "Drag a feather or pick the pen.";

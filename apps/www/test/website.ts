@@ -12,7 +12,14 @@ import { CouldNotRun, exit } from "../../../tools/exit.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { picture, type Picture } from "./website-drawing.ts";
 import { play, tapPen } from "./website-play.ts";
-import { delayed, firstFrame, fonts, startup, stationary } from "./website-frames.ts";
+import {
+  delayed,
+  firstFrame,
+  fonts,
+  scrollbarStartup,
+  startup,
+  stationary,
+} from "./website-frames.ts";
 import { compareStartup } from "./website-compare.ts";
 
 const {
@@ -269,6 +276,9 @@ try {
 
             if (touch) {
               await tapPen(page, width);
+              await ready.tap();
+              await page.locator('#paper g[data-writer="Planner"]').first().waitFor();
+              stationary(metrics.ready, await delayed(page), "agent start");
             } else {
               const intervalsMs = await play(
                 page,
@@ -324,6 +334,10 @@ try {
     } finally {
       await browser.close();
     }
+  }
+
+  if (server) {
+    await scrollbarStartup(target.href);
   }
 
   await writeFile(

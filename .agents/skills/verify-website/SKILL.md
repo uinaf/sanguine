@@ -52,6 +52,7 @@ feathers offline at 390 and 1280 px. Fit the drawing and zoom in with the keyboa
 Starting the agent must return from 170% on mobile or 120% on desktop to 100%.
 With reduced motion, the agent cursor must stay hidden. At both widths, tap Pen and
 the canvas with touch emulation. Check that the saved mark lands at the tap.
+Start the agent without zooming or panning. The artwork must stay in place.
 At 1280 px the mouse draws while the agent works. The [cursor check](../../../apps/www/test/website-agent.ts)
 compares its position with the latest feather tip. Five drags and two successive nudges on
 the last feather must appear while paused. Expect seven waiting edits before resume.
@@ -60,7 +61,9 @@ compares visible paths with the static picture, then checks each saved stroke an
 against the download from the reopened journal. Expect 20 unchanged heart strokes, five moved
 feathers, 35 empty slots, one undo and one freehand stroke.
 
-Only local runs interrupt the core download. Check the static picture and source links
+Local Chromium also runs with browser scrollbars enabled. The artwork and tools
+must stay still when the scrollbar disappears. Only local runs interrupt the core download.
+Check the static picture and source links
 during loading, after failure and without JavaScript. Try again must open the canvas.
 Reject an oversized pen stroke, then save a short line. The alert must clear and the page must
 say “Saved in this tab”. The [worker check](../../../apps/www/test/worker-failure.ts) then interrupts the paused room.

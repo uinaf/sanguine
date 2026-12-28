@@ -94,6 +94,7 @@ button:disabled {
   background: #090909 radial-gradient(#252525 1px, transparent 1px) 0 0/24px 24px;
   min-height: 100dvh;
   width: 100%;
+  overflow-x: clip;
 }
 .home:has(#fallback[hidden]) {
   overflow: hidden;
@@ -159,7 +160,7 @@ button:disabled {
 .sdk {
   position: absolute;
   bottom: 32px;
-  left: 50%;
+  left: 50vw;
   transform: translateX(-50%);
   text-decoration: none;
   color: #bdbdbd;
@@ -185,7 +186,8 @@ button:disabled {
 #example {
   position: absolute;
   top: 48.1dvh;
-  left: 50%;
+  /* Keep the same center when hiding the explanation removes its scrollbar. */
+  left: 50vw;
   transform: translate(-50%, -50%);
   width: min(70.625vw, 107dvh);
   aspect-ratio: 840 / 340;
@@ -221,7 +223,7 @@ header a:hover {
 #paper {
   position: fixed;
   inset: 0;
-  width: 100%;
+  width: 100vw;
   height: 100%;
 }
 #paper {
@@ -308,7 +310,7 @@ header a:hover {
   background: #ddd;
 }
 #next {
-  left: 50%;
+  left: 50vw;
   transform: translateX(-50%);
   bottom: 12.56dvh;
   width: min(94%, 490px);
@@ -435,7 +437,7 @@ dialog a {
   #tools {
     bottom: max(9.48dvh, 72px, env(safe-area-inset-bottom));
     top: auto;
-    left: 50%;
+    left: 50vw;
     transform: translateX(-50%);
     flex-direction: row;
   }
@@ -469,7 +471,7 @@ dialog a {
 @media (max-height: 500px) {
   #colors {
     top: 100px;
-    left: 50%;
+    left: 50vw;
     transform: translateX(-50%);
   }
   #next,

@@ -578,6 +578,7 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks, initial?: DOMM
       color = next;
     },
     fit: () => view.fit(),
+    moved: view.moved,
     zoom: (factor: number) => view.zoom(factor),
     dispose() {
       controller.abort();

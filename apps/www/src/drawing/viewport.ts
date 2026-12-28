@@ -8,6 +8,7 @@ export function viewport(
   let center = { x: 0, y: 0 };
   let zoom = 1;
   let scale = 1;
+  let moved = false;
 
   function resize() {
     const { width, height, left, top } = svg.getBoundingClientRect();
@@ -49,6 +50,8 @@ export function viewport(
   }
 
   function move(anchor: Point, screen: Point, factor = 1) {
+    moved = true;
+
     if (factor !== 1) {
       zoom = Math.min(8, Math.max(0.2, zoom * factor));
       resize();
@@ -64,6 +67,7 @@ export function viewport(
   return {
     point,
     move,
+    moved: () => moved,
     center: () => ({ ...center }),
     scale: () => scale,
     zoom(factor: number) {
@@ -71,6 +75,7 @@ export function viewport(
       move(center, { x: left + width / 2, y: top + height / 2 }, factor);
     },
     fit() {
+      moved = false;
       center = { x: 0, y: 0 };
       zoom = 1;
       resize();
