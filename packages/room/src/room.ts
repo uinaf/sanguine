@@ -1324,23 +1324,17 @@ function runRoom(start: Start): Room {
     }
   }
 
-  function askToDecide(group: ReadonlyArray<Submission>, savedAt: number): CoreOutputKind {
+  function askToDecide(
+    group: ReadonlyArray<Submission>,
+    grants: ReadonlyArray<Grant>,
+    savedAt: number,
+  ): CoreOutputKind {
     const edits = group.map(({ proposal }) => proposal.edit);
 
     const proposals = group.map(({ proposal }) => ({
       ...proposal,
       edit: inThisHistory(proposal.edit),
     }));
-
-    const grants = group.map(({ from }) => {
-      const grant = from.state === "offline" ? from.lastGrant : authority(from.peer)?.grant;
-
-      if (!grant) {
-        throw new Broken("a decision needs a current grant for every sender");
-      }
-
-      return grant;
-    });
 
     const access = grants.every(
       ({ source, can }) => source === GrantSource.trusted && can === undefined,
@@ -1374,6 +1368,14 @@ function runRoom(start: Start): Room {
 
       throw error;
     }
+  }
+
+  function grantFor(from: Connection, now: number): Grant | undefined {
+    if (from.state === "offline") {
+      return now < from.countsUntil ? from.lastGrant : undefined;
+    }
+
+    return isWelcome(from, now) ? authority(from.peer)?.grant : undefined;
   }
 
   function answerKnown(group: ReadonlyArray<Submission>): Array<Submission> {
@@ -1415,9 +1417,9 @@ function runRoom(start: Start): Room {
     return true;
   }
 
-  async function decide(group: Array<Submission>): Promise<Decision> {
+  async function decide(group: Array<Submission>, grants: ReadonlyArray<Grant>): Promise<Decision> {
     const savedAt = nextTime();
-    const output = askToDecide(group, savedAt);
+    const output = askToDecide(group, grants, savedAt);
 
     if (output.case === "fault" && output.value === Fault.unreadable) {
       return setAside(group, "the core cannot read it");
@@ -1591,7 +1593,25 @@ function runRoom(start: Start): Room {
         }
       }
 
-      const group = answerKnown(taken);
+      const remaining = answerKnown(taken);
+
+      const now = clock.now();
+      const grants: Array<Grant> = [];
+
+      const group = remaining.filter((each) => {
+        const grant = grantFor(each.from, now);
+
+        if (!grant) {
+          forget(each);
+          each.cost(0);
+
+          return false;
+        }
+
+        grants.push(grant);
+
+        return true;
+      });
 
       if (opened.unreadUpTo !== undefined) {
         for (const each of group) {
@@ -1603,7 +1623,7 @@ function runRoom(start: Start): Room {
         continue;
       }
 
-      const { released, isOwner, positions } = await decide(group);
+      const { released, isOwner, positions } = await decide(group, grants);
 
       holds.closed();
       needsTurn = true;
