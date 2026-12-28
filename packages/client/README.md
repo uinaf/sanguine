@@ -125,7 +125,7 @@ const plan = await openCanvas(Plan, {
 - **Sign a new pass on each call.** The page counts half of its life from the moment it gets it, so an old one costs an extra connection.
 - **A call has 30 seconds.** After that it counts as failed, but its pass is still taken when it comes.
 - **No edit is refused because a pass ended.** It goes out again under the next one.
-- **`why` is `view_only`** when the pass lacks `edit`, even if it allows suggestions. A new direct edit gets `not_allowed`. After gaining permission, the person can send it as a new edit. A retry of an already saved edit still gets its saved answer.
+- **`why` is `view_only`** when the pass lacks `edit`, even if it allows suggestions. A new direct edit gets `not_allowed`. After gaining permission, use `sendAgain` to try a new number with the same edit id. A retry of an already saved edit still gets its saved answer.
 - **The page never stores or reports a pass.** An error that `getPass` throws goes to `report` as it is, so put no pass into it.
 - **The local server signs its own passes.** A server that takes passes over a network still waits for [#47](https://github.com/uinaf/sanguine/issues/47).
 
@@ -164,7 +164,7 @@ if (answer.status !== "saved") {
 - **A refused or undecided change stays until its entry comes, or the person calls `drop(id)` or `sendAgain(id)`.** Another page or a `sendAgain` can store it later; its entry then takes it off the list. It is there after the page was closed only with `isOnDevice: true`; with `isOnDevice: false` it is lost with the page. When `edit` returns `id: null` because the list is full, it is not on the list: keep what the person asked for.
 - **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.
 - **Show `next` before `sendAgain`.** For `never_sent`, the edit never went out. For `unknown`, it may already be saved. Sending it again can store it twice.
-- **`sendAgain` uses the same edit again unless the answer was `unknown`.** For a refusal or work that never went out, it keeps the edit id, so the server finds it if it is already saved. For `unknown`, nobody knows whether the old edit was saved, so it starts a new edit with a new id and can store the change twice.
+- **`sendAgain` assigns a new number.** For refused or never-sent work, it keeps the edit id when the content is unchanged. The server can then find an earlier save. For `unknown`, nobody knows whether the old edit was saved. `sendAgain` assigns a new id too and can store the change twice.
 - **Calling `edit` again by hand is a manual resubmission.** It always makes a new edit with a new id, also when the earlier change was refused, and it can store the change twice. Use `sendAgain` for refused or never-sent work.
 - **After the device went back to an older copy, the list can still offer `sendAgain` for an edit that is already saved, and sending it again can store the change twice.** While [#39](https://github.com/uinaf/sanguine/issues/39) is open this has two cases: an open page took over a closed tab and has not read the log again yet, or the person tried it before and the device could not keep the new edit. The page then shows "not kept" and does not say that the first one is saved.
 - **A full device does not stop a page.** It stays connected and shows the work of others. A new edit is refused, one that the device has not marked goes out later, and `saveState().why` says `device_full`.

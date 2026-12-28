@@ -413,10 +413,10 @@ function runRoom(start: Start): Room {
 
     return {
       canView: true,
-      canComment: true,
-      canApprove: true,
-      canExport: true,
-      canAdmin: true,
+      canComment: false,
+      canApprove: false,
+      canExport: false,
+      canAdmin: false,
       ...rights,
       canEdit: false,
       canSuggest: rights === undefined || rights.canSuggest || rights.canEdit,
@@ -1191,11 +1191,16 @@ function runRoom(start: Start): Room {
   function askToDecide(group: ReadonlyArray<Submission>, savedAt: number): CoreOutputKind {
     const edits = group.map(({ proposal }) => proposal.edit);
 
-    const proposals = group.map(({ proposal, from }) => ({
+    const proposals = group.map(({ proposal }) => ({
       ...proposal,
-      can: from.state === "offline" ? from.lastRights : effective(from.peer),
       edit: inThisHistory(proposal.edit),
     }));
+
+    const grants = group.map(({ from }) => ({
+      can: from.state === "offline" ? from.lastRights : effective(from.peer),
+    }));
+
+    const access = grants.some(({ can }) => can !== undefined) ? { grants } : undefined;
 
     try {
       const held = holds.opened(proposals);
@@ -1206,7 +1211,7 @@ function runRoom(start: Start): Room {
 
       const output = ask(core, {
         case: "decide",
-        value: { proposals, savedAt, heldIds: held.ids },
+        value: { proposals, savedAt, heldIds: held.ids, access },
       });
 
       for (const edit of edits) {

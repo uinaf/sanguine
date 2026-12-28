@@ -85,8 +85,17 @@ export interface Proposal {
   readonly sender: v1.Sender;
   readonly oldestOpenEdit: number;
   readonly edit: v1.Edit;
-  /** Effective rights at decision time. Absent for trusted hosts and local previews. */
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface Grant {
+  /** Absent only when the host vouches for this sender. */
   readonly can?: v1.Rights | undefined;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface Grants {
+  readonly grants: readonly Grant[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -96,6 +105,8 @@ export interface Decide {
   readonly savedAt: number;
   /** Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The core takes them as they are. */
   readonly heldIds: readonly string[];
+  /** One grant per proposal, in order. A trusted host may omit the whole list. */
+  readonly access?: Grants | undefined;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -182,7 +193,7 @@ export type CoreInputKind =
   | { readonly case: "endAccess"; readonly value: EndAccess }
   | { readonly case: "unknown" };
 
-/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries and parts.  Its items are the proposals, everything that counts for the edits in them and the held ids, or the entries to load. Any edit fits alone, also with every held id. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 2.2 KiB for each item, so any input takes less than 310 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 140 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
+/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries and parts.  Its items are the proposals, their grants, everything that counts for the edits and the held ids, or the entries to load. Any edit fits alone, also with every held id. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 2.2 KiB for each item, so any input takes less than 310 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 140 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
 export interface CoreInput {
   readonly kind: CoreInputKind;
   readonly unknown?: Uint8Array | undefined;
@@ -318,7 +329,6 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
   let sender: v1.Sender | undefined = undefined;
   let oldestOpenEdit: number = 0;
   let edit: v1.Edit | undefined = undefined;
-  let can: v1.Rights | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -339,12 +349,8 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
         seen = reader.once(seen, 8, 8, start);
         edit = v1.readEdit(reader, reader.message(end, 1048576));
         break;
-      case 34:
-        seen = reader.once(seen, 16, 16, start);
-        can = v1.readRights(reader, reader.message(end, 9007199254740991));
-        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -353,16 +359,11 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
   if (sender === undefined) return reader.stop("missing", end);
   if (edit === undefined) return reader.stop("missing", end);
 
-  return { sender, oldestOpenEdit, edit, can, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { sender, oldestOpenEdit, edit, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeProposal = (writer: Writer, value: Proposal): void => {
-  writer.unknown(value.unknown, 30, "Proposal.unknown");
-  if (value.can !== undefined) {
-    const before = writer.used;
-    v1.writeRights(writer, value.can);
-    writer.message(34, before);
-  }
+  writer.unknown(value.unknown, 14, "Proposal.unknown");
   {
     const before = writer.used;
     const outer = writer.narrow(1048576, "too_long", "Proposal.edit");
@@ -380,10 +381,80 @@ export const writeProposal = (writer: Writer, value: Proposal): void => {
   }
 };
 
+export const readGrant = (reader: Reader, end: number): Grant => {
+  let can: v1.Rights | undefined = undefined;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        can = v1.readRights(reader, reader.message(end, 9007199254740991));
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { can, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeGrant = (writer: Writer, value: Grant): void => {
+  writer.unknown(value.unknown, 2, "Grant.unknown");
+  if (value.can !== undefined) {
+    const before = writer.used;
+    v1.writeRights(writer, value.can);
+    writer.message(10, before);
+  }
+};
+
+export const readGrants = (reader: Reader, end: number): Grants => {
+  const grants: Grant[] = [];
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        reader.room(grants.length, 256, start);
+        grants.push(readGrant(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { grants, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeGrants = (writer: Writer, value: Grants): void => {
+  writer.unknown(value.unknown, 2, "Grants.unknown");
+  writer.count(value.grants.length, 256, "Grants.grants");
+
+  for (let index = value.grants.length - 1; index >= 0; index -= 1) {
+    const item = value.grants[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeGrant(writer, item);
+      writer.message(10, before);
+    }
+  }
+};
+
 export const readDecide = (reader: Reader, end: number): Decide => {
   const proposals: Proposal[] = [];
   let savedAt: number = 0;
   const heldIds: string[] = [];
+  let access: Grants | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -404,19 +475,28 @@ export const readDecide = (reader: Reader, end: number): Decide => {
         reader.room(heldIds.length, 10000, start);
         heldIds.push(reader.text(end, 1, 64));
         break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        access = readGrants(reader, reader.message(end, 9007199254740991));
+        break;
       default:
-        reader.skip(key, 14, start, end);
+        reader.skip(key, 30, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 4) !== 4) return reader.stop("missing", end);
 
-  return { proposals, savedAt, heldIds, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { proposals, savedAt, heldIds, access, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeDecide = (writer: Writer, value: Decide): void => {
-  writer.unknown(value.unknown, 14, "Decide.unknown");
+  writer.unknown(value.unknown, 30, "Decide.unknown");
+  if (value.access !== undefined) {
+    const before = writer.used;
+    writeGrants(writer, value.access);
+    writer.message(34, before);
+  }
   writer.count(value.heldIds.length, 10000, "Decide.heldIds");
 
   for (let index = value.heldIds.length - 1; index >= 0; index -= 1) {
@@ -1777,12 +1857,20 @@ export const writeCoreOutput = (writer: Writer, value: CoreOutput): void => {
 
 export const hasUnknownProposal = (value: Proposal): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  v1.hasUnknownSender(value.sender) ||
+  v1.hasUnknownSender(value.sender);
+
+export const hasUnknownGrant = (value: Grant): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
   (value.can !== undefined && v1.hasUnknownRights(value.can));
+
+export const hasUnknownGrants = (value: Grants): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.grants.some(hasUnknownGrant);
 
 export const hasUnknownDecide = (value: Decide): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  value.proposals.some(hasUnknownProposal);
+  value.proposals.some(hasUnknownProposal) ||
+  (value.access !== undefined && hasUnknownGrants(value.access));
 
 export const hasUnknownEndAccess = (value: EndAccess): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
@@ -1949,9 +2037,13 @@ export const hasUnknownKindCoreOutput = (value: CoreOutput): boolean =>
 export const itemsInProposal = (value: Proposal): number =>
   v1.itemsInEdit(value.edit);
 
+export const itemsInGrants = (value: Grants): number =>
+  value.grants.length;
+
 export const itemsInDecide = (value: Decide): number =>
   total(value.proposals, itemsInProposal) +
-  value.heldIds.length;
+  value.heldIds.length +
+  (value.access === undefined ? 0 : itemsInGrants(value.access));
 
 export const itemsInShowOpenEdits = (value: ShowOpenEdits): number =>
   total(value.proposals, itemsInProposal);

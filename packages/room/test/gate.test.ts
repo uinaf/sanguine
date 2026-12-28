@@ -353,6 +353,45 @@ test("a signed agent cannot hold, drag without edit or finish another run", asyn
   await hears(ben, "A drags card to 2");
 });
 
+test("a trusted agent needing approval cannot stop another person's run", async () => {
+  const here = openWorld({ requireAgentApproval: true });
+  const bot = await joined(here, "A", { author: "bot for ann" });
+  const planner = await joined(here, "B", { author: "planner for ben" });
+
+  planner.edit(asks("B1/x", "planner for ben", startRun("Plan")));
+  await hears(planner, "B1 saved");
+  bot.edit(asks("A1/x", "bot for ann", startRun("Plan")));
+  await hears(bot, "A1 saved");
+  bot.edit(asks("A2/x", "bot 2/ann", endRun(1, "stopped")));
+  await hears(bot, "A2 refused notAllowed");
+  planner.edit(asks("B2/x", "planner 1/ben", endRun(1)));
+  await hears(planner, "B2 saved");
+});
+
+test.each([true, false])(
+  "a trusted agent without a pass respects requireAgentApproval=%s",
+  async (requireAgentApproval) => {
+    const here = openWorld({ requireAgentApproval });
+    const ann = await joined(here, "A");
+    const bot = await joined(here, "B", { author: "bot for ann" });
+
+    ann.edit(edit("A1/x", "ann", [create("card")]));
+    await hears(ann, "A1 saved");
+    bot.edit(asks("B1/x", "bot for ann", startRun("Plan")));
+    await hears(bot, "B1 saved");
+    bot.say(dragOf(1));
+    await passesMs(here, dragsMs);
+    bot.edit(edit("B2/x", "bot 2/ann", [set("card", "week", 1)]));
+    const answer = requireAgentApproval ? "refused notAllowed" : "saved";
+
+    await hears(bot, `B2 ${answer}`);
+    bot.edit(asks("B3/x", "bot 2/ann", undoRun(2)));
+    await hears(bot, `B3 ${answer}`);
+    expect(ann.heard.includes("B drags card to 1")).toBe(!requireAgentApproval);
+    expect(here.batches).toHaveLength(requireAgentApproval ? 2 : 4);
+  },
+);
+
 test("required approval leaves an agent able to start but unable to edit or undo", async () => {
   const { here } = world({}, true);
   const bot = await enters(here, { act: { sub: "bot", name: "Bot" } });

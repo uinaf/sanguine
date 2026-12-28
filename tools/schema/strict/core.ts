@@ -11,7 +11,18 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"sender","wire":2,"message":"Sender"}],
       [2, {"name":"oldestOpenEdit","wire":0}],
       [3, {"name":"edit","wire":2,"message":"Edit"}],
-      [4, {"name":"can","wire":2,"message":"Rights"}],
+    ]),
+  }],
+  ["Grant", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"can","wire":2,"message":"Rights"}],
+    ]),
+  }],
+  ["Grants", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"grants","wire":2,"many":true,"message":"Grant"}],
     ]),
   }],
   ["Decide", {
@@ -20,6 +31,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"proposals","wire":2,"many":true,"message":"Proposal"}],
       [2, {"name":"savedAt","wire":0}],
       [3, {"name":"heldIds","wire":2,"many":true}],
+      [4, {"name":"access","wire":2,"message":"Grants"}],
     ]),
   }],
   ["EndAccess", {

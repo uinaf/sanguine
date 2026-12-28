@@ -337,6 +337,11 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 - Checked by: [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [The server takes a client id from everybody who says it](../lab/guard/breaks/a-client-id-counts-for-everybody.patch)
 
+#### When the host requires approval, even a trusted agent cannot edit directly
+
+- Checked by: [a trusted agent without a pass respects requireAgentApproval=true](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [A trusted agent keeps edit permission when approval is required](../lab/guard/breaks/a-trusted-agent-skips-approval.patch)
+
 #### A smaller pass stops new changes, and a saved edit still gets its first answer
 
 - Checked by: [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts)

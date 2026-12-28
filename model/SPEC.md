@@ -174,7 +174,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 **Before it is sent:**
 
 - The client id of each edit was given out by the server, and the message comes from the newest connection of that client (E1, E7, E12).
-- The host gives each proposal the effective rights (`can`) of the current signed pass at decision time. Only trusted hosts and local previews may omit them. The client cannot supply them. A host requiring agent approval withholds `edit` from agents and preserves the right to suggest that `edit` implies.
+- With `decide`, the host gives one grant per proposal, in the same order. A different count is `unreadable` after the check for an open group. Each grant holds the effective rights (`can`) of the current signed pass at decision time. Only a trusted host may omit rights or the whole list. The client cannot supply them. A host requiring agent approval withholds `edit` from agents and preserves the right to suggest that `edit` implies. Without a pass, such an agent gets only `view` and `suggest`.
 - An edit has the same digest each time it is sent. The digest does not cover the oldest open number, because that can change between two sends.
 - The host gives the ids of all objects that somebody holds at this moment (`held_ids`), in byte order and each once (H1). They count for the whole group. There are at most 10,000, so a host grants no hold above that. **Chosen here.**
 - The server sets the sender. It takes the id and the responsible person from the signed-in connection, never from a message of the client. The run comes from the edit, because a late edit must keep the run that it was made in.

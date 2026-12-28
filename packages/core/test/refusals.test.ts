@@ -174,8 +174,21 @@ test("a smaller pass keeps the first answer and refuses only new edits", async (
 
   tell(core, decide(saved));
   tell(core, stored(1));
+
+  const group = {
+    proposals: [saved, edit("A1/y", "ann", []), next, next],
+    heldIds: [],
+    savedAt: 1000,
+  };
+
+  expect(brief(core, { case: "decide", value: { ...group, access: { grants: [{ can }] } } })).toBe(
+    "fault unreadable",
+  );
   expect(
-    answersTo(core, { ...saved, can }, { ...edit("A1/y", "ann", []), can }, { ...next, can }, next),
+    tell(core, {
+      case: "decide",
+      value: { ...group, access: { grants: [{ can }, { can }, { can }, {}] } },
+    }),
   ).toEqual({
     answers: [
       "A1 saved at 1",
