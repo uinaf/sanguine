@@ -19,7 +19,9 @@ import type { Has } from "./change.ts";
 import { emptyRoom, serverNames, started } from "./state.ts";
 import type { Config, PassName, Room, Server, ServerName, State, Who } from "./state.ts";
 
-type Steps = ReadonlyArray<Step<State>>;
+type Steps = ReadonlyArray<
+  Step<State> & { readonly reply?: "not_yet" | "out_here_only" | "removed" }
+>;
 
 const step = (name: string, next: State): Step<State> => ({ name, next });
 
@@ -327,7 +329,7 @@ const callSteps = (config: Config, has: Has, state: State, name: ServerName, roo
   }
 
   if (!config.endsRuns && has("fewer permissions leave a read-only connection alone")) {
-    return [step(`${title}: not yet, old passes still count`, made)];
+    return [{ name: `${title}: not yet, old passes still count`, reply: "not_yet", next: made }];
   }
 
   const isShut = has("a removal that nobody can store shuts the person out at once");
@@ -341,8 +343,8 @@ const callSteps = (config: Config, has: Has, state: State, name: ServerName, roo
 
   return [
     has("a removal that nobody can store is not a success")
-      ? step(`${title}: not removed yet, but out here`, next)
-      : step(`${title}: removed`, returned(next)),
+      ? { name: `${title}: not removed yet, but out here`, reply: "out_here_only", next }
+      : { name: `${title}: removed`, reply: "removed", next: returned(next) },
   ];
 };
 

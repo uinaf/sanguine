@@ -73,3 +73,29 @@ export function checkGroup({ endedAt }: Access, group: ReadonlyArray<Signed>) {
 
   return "decide";
 }
+
+/** Only otherwise valid edits. Each name stands for one edit identity. */
+export function decideGroup(
+  access: Access,
+  group: ReadonlyArray<Signed & { readonly edit: string }>,
+  savedAt: (edit: string) => number | undefined,
+) {
+  if (checkGroup(access, group) === "access_ended") {
+    return { result: "access_ended", answers: [], toStore: [] } as const;
+  }
+
+  const answers = [];
+  const toStore = [];
+
+  for (const { edit } of group) {
+    const position = savedAt(edit);
+
+    if (position === undefined) {
+      toStore.push(edit);
+    } else {
+      answers.push({ edit, position });
+    }
+  }
+
+  return { result: "decide", answers, toStore } as const;
+}

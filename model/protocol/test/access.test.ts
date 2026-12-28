@@ -1,7 +1,7 @@
 import type { Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 import { ended, started, undone } from "../../../packages/core/test/words.ts";
-import { checkGroup, emptyAccess, followAccess } from "../removal/access.ts";
+import { checkGroup, decideGroup, emptyAccess, followAccess } from "../removal/access.ts";
 
 const end = (endsRuns: boolean, id: number, personId = "ben"): Entry => ({
   format: 5,
@@ -15,6 +15,41 @@ const end = (endsRuns: boolean, id: number, personId = "ben"): Entry => ({
 
 const ann = { sender: { id: "ann" }, position: 0 };
 const bot = { id: "bot", agent: { personId: "ben" } };
+
+test("one older pass stops the group before lookup but leaves a saved answer recoverable", () => {
+  const before = followAccess(emptyAccess, started("B1/a", "bot 1/ben"));
+  const reduced = followAccess(before, end(false, 1));
+  const saved = { sender: bot, position: 2, edit: "B1/a" };
+  const fresh = { ...ann, edit: "A1/b" };
+  const old = { sender: { id: "ben" }, position: 1, edit: "C1/c" };
+  const lookedUp: Array<string> = [];
+
+  const savedAt = (edit: string) => {
+    lookedUp.push(edit);
+
+    return edit === "B1/a" ? 1 : undefined;
+  };
+
+  for (const group of [
+    [saved, fresh, old],
+    [old, fresh, saved],
+    [fresh, { ...saved, position: 1 }],
+  ]) {
+    expect(decideGroup(reduced, group, savedAt)).toEqual({
+      result: "access_ended",
+      answers: [],
+      toStore: [],
+    });
+    expect(lookedUp).toEqual([]);
+  }
+
+  expect(savedAt(saved.edit)).toBe(1);
+  expect(decideGroup(reduced, [saved, fresh, { ...old, position: 2 }], savedAt)).toEqual({
+    result: "decide",
+    answers: [{ edit: "B1/a", position: 1 }],
+    toStore: ["A1/b", "C1/c"],
+  });
+});
 
 test("one removal ends only Ben's runs and rejects a whole group with one older pass", () => {
   const before = [
