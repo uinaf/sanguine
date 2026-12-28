@@ -1,3 +1,4 @@
+import { undoMeaning } from "../src/meaning.ts";
 import { type Edit, type Entry, RunEnd } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -304,7 +305,8 @@ async function comesBackWith(what: keyof typeof byHand, keptIn: string) {
   const { tab, line, lines, clock } = newWires(
     newDevice({
       ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 9 },
-      ...{ edits: [], unseen: [{ edit, how: { state: "left" }, historyId: keptIn }] },
+      edits: [],
+      unseen: [{ edit, how: { state: "left" }, historyId: keptIn, undoMeans: undoMeaning }],
     }),
   );
 
