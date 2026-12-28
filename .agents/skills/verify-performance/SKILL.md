@@ -12,7 +12,7 @@ Check one fixed workload against the reviewed counts before interpreting timings
 
 ## Run
 
-Use a disposable checkout, Node from `.node-version`, pnpm from `package.json` and `cc`.
+Use a clean disposable checkout, Node from `.node-version`, pnpm from `package.json` and `cc`.
 Run `pnpm run setup && pnpm exec vp run @sanguine.build/blood#build` once at the root.
 Record `git rev-parse HEAD` and `pnpm run doctor`.
 
@@ -41,7 +41,10 @@ counts to clear a failure.
 
 ## Scope and upkeep
 
-Simulated tabs, transport and time make the counts repeatable. Use the
+The [shipped client](../../../lab/bench/tabs.ts) runs in Node and talks to a separate
+[server process](../../../lab/bench/server.ts) over loopback WebSockets. The bench controls
+time and client randomness and keeps device state in memory. It exercises neither a browser
+nor a network between machines. Use the
 [timing procedure](../../../lab/bench/README.md) for speed and memory and
 [verify-website](../verify-website/SKILL.md) for browser startup.
 Hosted admission, sustained drawing with three artists and physical 120 Hz delivery still
