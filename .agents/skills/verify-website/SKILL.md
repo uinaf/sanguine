@@ -98,7 +98,9 @@ without red controls and format it with `pnpm exec vp fmt apps/www/test/website-
   Only `--compare` and `--red delay` flag increases over 500 ms in either time.
   This leaves room for scheduling and locator polling. Repeat an unexpected slowdown.
 - `first`, `ready` and the delayed cases (`held`, `unavailable`, `retry`) give the bounds
-  of the skull, heart, wings and drawing tools. Check against the page without JavaScript.
+  of the skull, heart, wings and drawing tools. For the reference without JavaScript,
+  wait for the load event and check that the stylesheet positioned the drawing.
+  Keep recording the first animation frame on the interactive page.
   A missing element or movement over half a CSS pixel fails the run. Check again after
   Inter and OpenMono load. The white wings preview the agent's work; the room starts
   with only the 20 heart strokes.
@@ -124,7 +126,7 @@ On an unexpected failure, compare the same case on the base branch and keep both
 
 ## Scope
 
-`synced-at`: `6c2990281f973534ac83400435f72417e910dda2` for the [homepage](../../../apps/www/src/pages/index.astro),
+`synced-at`: `27f277181bbc03ea539a23c4b5778903f9bd3efd` for the [homepage](../../../apps/www/src/pages/index.astro),
 [controls](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 
