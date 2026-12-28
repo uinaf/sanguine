@@ -48,8 +48,10 @@ The [shared example](../../../examples/review/README.md) runs separately on loop
 ## Evidence
 
 The [keyboard journey](../../../apps/www/test/website-play.ts) draws a stroke and moves five
-feathers offline at 390 px. The view must fit the drawing from 170% to 100%.
-With reduced motion, the agent cursor must stay hidden.
+feathers offline at 390 and 1280 px. Fit the drawing and zoom in with the keyboard.
+Starting the agent must return from 170% on mobile or 120% on desktop to 100%.
+With reduced motion, the agent cursor must stay hidden. At both widths, tap Pen and
+the canvas with touch emulation. Check that the saved mark lands at the tap.
 At 1280 px the mouse draws while the agent works. The [cursor check](../../../apps/www/test/website-agent.ts)
 compares its position with the latest feather tip. Five drags and two successive nudges on
 the last feather must appear while paused. Expect seven waiting edits before resume.
@@ -82,11 +84,11 @@ without red controls and format it with `pnpm exec vp fmt apps/www/test/website-
   from the driver's navigation call until Playwright sees Draw with agent enabled.
   Only `--compare` and `--red delay` flag increases over 500 ms in either time.
   This leaves room for scheduling and locator polling. Repeat an unexpected slowdown.
-- `first`, `ready` and the delayed cases (`held`, `unavailable`, `retry`) give the heart
-  and drawing tools' left, top, right and bottom in CSS pixels. `null` means hidden or absent.
-  The current fallback has no toolbar and the heart moves when the canvas opens.
-  The comparison records these bounds. [#656](https://github.com/uinaf/sanguine/issues/656)
-  will check for layout shifts.
+- `first`, `ready` and the delayed cases (`held`, `unavailable`, `retry`) give the bounds
+  of the skull, heart, wings and drawing tools. Check against the page without JavaScript.
+  A missing element or movement over half a CSS pixel fails the run. Check again after
+  Inter and OpenMono load. The white wings preview the agent's work; the room starts
+  with only the 20 heart strokes.
 - `transferBytes` sums Playwright's HTTP response headers and encoded bodies at readiness.
   Compare within one engine. `intervalsMs` records animation callbacks during the fixed
   [pen input](../../../apps/www/test/website-trace.ts): keyboard at 390, mouse at 1280.
@@ -103,12 +105,13 @@ Expect failures naming the edited stroke ID and, independently, a revision misma
 Expect `Pen trace` to name the stroke and show both paths. `--red mark` removes the entire
 line after restart. Expect `restarted` to name the missing stroke. `--red delay` holds the core
 request for two seconds. Expect `readyMs` to exceed the baseline.
+`--red jump` moves the toolbar down 12 CSS pixels at readiness. Expect `tools moved`.
 Set `PLAYWRIGHT_BROWSERS_PATH` to an empty directory for one run to check exit 2.
 On an unexpected failure, compare the same case on the base branch and keep both reports.
 
 ## Scope
 
-`synced-at`: `d8caf477dd35027d408ea25ab881c4a39e1874a2` for the [homepage](../../../apps/www/src/pages/index.astro),
+`synced-at`: `bfdd9588289d76a86b8c1b225befeea94a6ffb5f` for the [homepage](../../../apps/www/src/pages/index.astro),
 [controls](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 
