@@ -1,0 +1,24 @@
+Break: A canvas takes edits also when its log is too long to open again
+Promise: a-canvas-never-outgrows-its-start
+Rule: P11
+Test: packages/room/test/length.test.ts > a canvas at its limit takes no edit before the next checked snapshot, and the edit that waits starts it
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 76f6fc68c..235c53581 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -605,13 +605,13 @@ function runRoom(start: Start): Room {
+ 
+     return false;
+   }
+ 
+   function mayGrow({ from, proposal: { edit } }: Submission): boolean {
+     const mayPass =
+-      !length.isFull() ||
++      true ||
+       stops(from.peer, edit) ||
+       asksByHand(from.peer, edit, "undoRun") ||
+       opened.unreadUpTo !== undefined ||
+       answerFromLog(traps, edit, log) !== undefined;
+ 
+     if (!mayPass && tooLong === undefined) {

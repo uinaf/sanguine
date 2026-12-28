@@ -11,12 +11,13 @@ const itemsOf = (edit: Edit): number =>
 
 /**
  * Takes the edits of the next group out of the list, in order. One that is not ready stays, and so do
- * the later ones of its client. No edit stands twice in a group (E3).
+ * the later ones of its client, but for a Stop (E14). No edit stands twice in a group (E3).
  */
 export function takeGroup<T extends Waiting>(
   waiting: Array<T>,
   isReady: (next: T) => boolean = () => true,
   most: number = limits.proposals,
+  passesOwn: (next: T) => boolean = () => false,
 ): Array<T> {
   const group: Array<T> = [];
   const left: Array<T> = [];
@@ -27,7 +28,7 @@ export function takeGroup<T extends Waiting>(
   for (const next of waiting) {
     const { clientId } = next.proposal.edit;
 
-    if (late.has(clientId) || !isReady(next)) {
+    if ((late.has(clientId) && !passesOwn(next)) || !isReady(next)) {
       late.add(clientId);
       left.push(next);
       continue;

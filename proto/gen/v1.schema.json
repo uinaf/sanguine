@@ -3718,8 +3718,13 @@
               "description": "The storage of the server has no space left. The edit is saved when there is some."
             },
             {
+              "const": 5,
+              "title": "needsSnapshot",
+              "description": "The log is too long since the newest checked snapshot. The edit is saved after the next one."
+            },
+            {
               "type": "integer",
-              "minimum": 5,
+              "minimum": 6,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }

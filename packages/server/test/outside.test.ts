@@ -1,4 +1,5 @@
-import { request } from "node:http";
+import { once } from "node:events";
+import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -10,8 +11,9 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import { newTab } from "../../testing/src/tab.ts";
 import { call as limits } from "../src/budget.ts";
 import { newCopies } from "../src/copies.ts";
+import { answerCall } from "../src/outside/door.ts";
 import { openOutsideRuns } from "../src/outside/work.ts";
-import { newAgentTabs, newDevice, open, readLog, sees } from "./harness.ts";
+import { freePort, newAgentTabs, newDevice, open, readLog, sees } from "./harness.ts";
 import { Task, Weeks } from "./planner.ts";
 
 type Called = { readonly status: number; readonly text: string };
@@ -207,6 +209,86 @@ test("E15: an identical partial reread invalidates only that row, even for a rem
         .toSorted((a, b) => a - b),
     [4, 5],
   );
+});
+
+test.each(["edit", "finish", "stop"])("P11: HTTP snapshot wait (%s)", async (waiting) => {
+  const resume = Promise.withResolvers<void>();
+
+  const { openTab, readLog: log } = await newAgentTabs(undefined, {
+    longestLog: { entries: 2 },
+    beforeCheck: resume.promise,
+  });
+
+  await using page = await openOn(Weeks, "weeks", openTab("weeks", { id: "ann" }));
+  await page.loaded;
+  await page.edit(Task.create({ title: "Paint", week: 1 }));
+  const copies = newCopies();
+
+  await using runs = openOutsideRuns({
+    note: () => {},
+    report: (error) => {
+      throw error;
+    },
+    openCanvas: (canvas, sender) =>
+      openOn(canvas, canvas.name, { ...openTab(canvas.name, sender), copies: copies(canvas) }),
+  });
+
+  const at = { canvas: Weeks, person: "ann", runs };
+
+  await using server = createServer((req, res) => {
+    void answerCall(at, req.url?.split("/").at(-1) ?? "", req, res);
+  });
+
+  const port = await freePort();
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  const call = callAt(port);
+  const run = runIn(await call("start", claude));
+  const work = runs.find(Weeks, "ann", run);
+
+  if (!work || "why" in work) {
+    return expect.fail("the run did not open");
+  }
+
+  const update = refIn(await call("read", { run, ...all }));
+  const change = { run, changes: [{ update, set: { week: 3 } }] };
+  const pending = waiting === "finish" ? call("finish", { run }) : call("edit", change);
+
+  try {
+    await sees(() => work.live.saveState().why, "needs_snapshot");
+    const during = await call("read", { run, ...all });
+    expect(during.status).toBe(409);
+    expect(during.text).toContain(waiting === "finish" ? "run_ended" : "busy");
+    expect(rowsIn(during)).toEqual([]);
+    expect(page.list(Task)[0]?.week).toBe(1);
+    expect(page.runs()[0]?.state.case).toBe("open");
+
+    if (waiting === "stop") {
+      expect(await page.stop(numberOf(run))).toEqual({ status: "saved" });
+      expect((await call("start", claude)).text).toContain("stopped_by_person");
+    } else {
+      const ending = waiting === "edit" ? await call("finish", { run }) : await pending;
+      expect(ending.status).toBe(409);
+      expect(ending.text).toContain("not confirmed");
+    }
+
+    expect((await call("edit", change)).text).toContain("run_ended");
+  } finally {
+    resume.resolve();
+  }
+
+  if (waiting === "edit") {
+    expect((await pending).status).toBe(200);
+  } else if (waiting === "stop") {
+    expect((await pending).status).toBe(409);
+  }
+
+  const reason = waiting === "stop" ? "stopped" : "finished";
+  await sees(() => page.runs()[0]?.state, expect.objectContaining({ reason }));
+  expect(page.list(Task)[0]?.week).toBe(waiting === "edit" ? 3 : 1);
+  const lines = await log();
+  expect(lines.filter((line) => line.endsWith(", edit"))).toHaveLength(waiting === "edit" ? 2 : 1);
+  expect(lines.filter((line) => line.includes("ends 2"))).toHaveLength(1);
 });
 
 test("required approval lets an outside agent read but saves none of its changes", async () => {
