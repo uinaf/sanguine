@@ -668,7 +668,9 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
   const saved = await cardsOf(first);
   expect(saved).toHaveLength(12);
   expect(await server.pressCtrlC()).toContain(ready);
-  const restarted = await start(project, new URL(server.url).port);
+
+  const viteReloads = [first, second].map((tab) => tab.waitForEvent("load", { timeout: 30_000 }));
+  const [restarted] = await Promise.all([start(project, new URL(server.url).port), ...viteReloads]);
   const fresh = await browser.newContext();
 
   onTestFinished(() => fresh.close());
@@ -676,7 +678,6 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
 
   expect(people.includes(reopened.context()), "restart uses a fresh profile").toBe(false);
   await reopened.goto(restarted.url);
-  await Promise.all([first.reload(), second.reload()]);
 
   for (const tab of [first, second, reopened]) {
     await expect.poll(() => cardsOf(tab)).toEqual(saved);
