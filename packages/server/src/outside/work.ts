@@ -22,7 +22,7 @@ export type Why =
   | "restored";
 
 /** `unknown`: calls that were sent, and nobody knows if they were saved. */
-export type Tally = { saved: number; unknown: number };
+export type Tally = { saved: number; unknown: number; submitted?: number; waiting?: number };
 
 export type Over = {
   readonly why: Why;
@@ -45,6 +45,7 @@ export type Work = Who & {
   readonly unsure: Set<string>;
   readonly tally: Tally;
   readonly suggestions: Map<string, string>;
+  room?: AbortSignal;
   waiting?: () => number;
   readonly ending: AbortController;
   /** Forgets a refused edit, so that it takes no place. It never fails. */
@@ -205,6 +206,19 @@ export function openOutsideRuns({
 
     async function end(why: Why): Promise<boolean> {
       quiet.abort();
+
+      if (work.waiting) {
+        try {
+          work.tally.waiting = work.waiting();
+        } catch (error) {
+          if (
+            !Error.isError(error) ||
+            !["busy", "pass_needed", "not_allowed"].includes(error.message)
+          ) {
+            work.report(new Error("Could not count pending proposals", { cause: error }));
+          }
+        }
+      }
 
       if (why !== "finished" && work.saving !== undefined) {
         await endsWithin(stopMs, work.saving);

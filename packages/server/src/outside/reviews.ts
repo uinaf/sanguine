@@ -110,8 +110,10 @@ export function openReviews(
     const book = books.get(door) ?? newBook(canvas, door, required);
     books.set(door, book);
 
-    return <T>(act: (review: Review<AnyCanvas>, target: Target) => T) =>
+    const consult = <T>(act: (review: Review<AnyCanvas>, target: Target) => T) =>
       book(result.pass, live, act);
+
+    return { consult, room: door.ended };
   }
 
   const review: ReviewCall = async (name, person, id, action = "read") => {
@@ -128,7 +130,7 @@ export function openReviews(
       throw new Error("busy");
     }
 
-    const consult = await visit(canvas, sender, live);
+    const { consult } = await visit(canvas, sender, live);
 
     return consult((book) => book[action](id));
   };

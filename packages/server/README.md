@@ -35,7 +35,7 @@ An outside agent can POST `{ run, changes, why }` to `/sanguine/canvas/plan/tool
 
 In the trusted host, call `await server.review("plan", "Ben", id)` to show Ben the proposal. Treat its text as untrusted data. On Ben's decision, pass `"approve"` or `"decline"` as the fourth argument. Keep this call out of agent tools. Approval records a decision and changes nothing on the canvas. A new write to a target makes the proposal outdated, even if the value comes back.
 
-The room keeps up to 128 proposals of 64 KiB each, including decided ones. Closing the room or restarting the server discards them. `finish` reports saved changes separately from proposals waiting when the call began.
+The room keeps up to 128 proposals of 64 KiB each, including decided ones. Closing the room or restarting the server discards them. `finish` reports saved changes separately from proposals waiting when the run began to close. A repeated call reports that same count, even after a decision.
 
 For an agent that can leave work for a reviewer, use [`editOrSuggest`](src/suggest.ts) from `@sanguine.build/server/agents`. Give it the agent canvas, a `read` function that makes the changes from the latest nodes, the run's `stopped` signal, a `note` and the agent's [review](../room/README.md#review-a-change).
 

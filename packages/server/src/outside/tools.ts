@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { EditResult } from "@sanguine.build/client/canvas";
 import { reviewState } from "@sanguine.build/client/inside";
+import { InvalidSuggestion } from "@sanguine.build/room";
 import type { AnyCanvas, AnyNode, NodeId, StoredValue } from "@sanguine.build/core/define";
 import { describeFields } from "@sanguine.build/core/inside";
 import {
@@ -599,11 +600,16 @@ export const suggest = (at: At, input: Input<"suggest">) =>
     const sender = { id: work.agent, agent: { personId: work.person } };
 
     try {
-      const consult = await visit(work.definition, sender, work.live);
+      const { consult, room } = await visit(work.definition, sender, work.live);
 
       const record = consult((book, target) => {
         if (work.over || work.saving) {
           throw new Error("busy");
+        }
+
+        if (work.room !== room) {
+          work.room = room;
+          work.suggestions.clear();
         }
 
         const previous = work.suggestions.get(key);
@@ -632,18 +638,11 @@ export const suggest = (at: At, input: Input<"suggest">) =>
           }
         }
 
-        try {
-          const proposal = book.suggest(written.changes, { note: input.why });
-          work.suggestions.set(key, proposal.id);
+        const proposal = book.suggest(written.changes, { note: input.why });
+        work.suggestions.set(key, proposal.id);
+        work.tally.submitted = (work.tally.submitted ?? 0) + 1;
 
-          return proposal;
-        } catch (error) {
-          if (is(instance(RangeError), error)) {
-            throw new WrongCall(asData([JSON.stringify(error.message)]));
-          }
-
-          throw error;
-        }
+        return proposal;
       });
 
       work.waiting = () =>
@@ -660,6 +659,10 @@ export const suggest = (at: At, input: Input<"suggest">) =>
     } catch (error) {
       if (work.over) {
         return runEnded({ why: work.over, tally: currentTally(work) });
+      }
+
+      if (is(instance(InvalidSuggestion), error)) {
+        return invalid("Not suggested: invalid changes.", isData, asData([error.message]));
       }
 
       if (
@@ -685,25 +688,11 @@ export const suggest = (at: At, input: Input<"suggest">) =>
 
 export const finish = (at: At, input: Input<"finish">) =>
   withRun(at, input.run, async (work) => {
-    const summary: Array<string> = [];
-
-    if (work.waiting) {
-      summary.push(`Suggestions submitted: ${work.suggestions.size}.`);
-
-      try {
-        summary.push(`Suggestions waiting for review: ${work.waiting()}.`);
-      } catch {
-        summary.push("The review status is unknown.");
-      }
-    }
-
     const isSaid = await at.runs.finish(work);
 
-    const answer = isSaid
+    return isSaid
       ? done(`Your work has ended. ${countsOf(work.tally)}`)
       : endUnconfirmed(currentTally(work));
-
-    return { ...answer, text: [answer.text, ...summary].join("\n") };
   });
 
 /** A wrong call is an answer too, because the agent can put it right. */

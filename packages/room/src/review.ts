@@ -118,7 +118,7 @@ export function openReview<C extends AnyCanvas>({
       const written = writeChanges(canvas, changes, () => crypto.randomUUID());
 
       if (written.tag === "invalid") {
-        throw new RangeError(written.message);
+        throw new InvalidSuggestion(written.message);
       }
 
       const nodes = new Map<string, number>();
@@ -181,4 +181,8 @@ export function openReview<C extends AnyCanvas>({
   }
 
   return { forPass };
+}
+
+export class InvalidSuggestion extends Error {
+  override readonly name = "InvalidSuggestion";
 }

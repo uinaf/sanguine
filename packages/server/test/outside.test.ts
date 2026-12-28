@@ -406,6 +406,20 @@ test("only a configured person on the same canvas can see a pending suggestion",
   expect((await openPage(again.port, Weeks)).list(Task)).toHaveLength(0);
 });
 
+test("a Stop still reports pending proposals when the agent asks to finish", async () => {
+  const { page, call } = await openWeeks("Paint");
+  const run = runIn(await call("start", claude));
+  const update = refIn(await call("read", { run, ...all }));
+  const proposal = { run, changes: [{ update, set: { week: 2 } }], why: "Delay" };
+  expect((await call("suggest", proposal)).status).toBe(200);
+  expect(await page.stop(numberOf(run))).toEqual({ status: "saved" });
+  await expect.poll(async () => (await call("read", { run, ...all })).status).toBe(409);
+  const ended = await call("finish", { run });
+  expect(ended.status).toBe(409);
+  expect(ended.text).toContain("Suggestions waiting for review: 1.");
+  expect((await call("suggest", proposal)).status).toBe(409);
+});
+
 test("an invalid proposal refuses the whole batch without reporting a server fault", async () => {
   const { call, problems } = await openWeeks("Paint");
   const run = runIn(await call("start", claude));

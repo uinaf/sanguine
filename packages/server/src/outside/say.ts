@@ -53,9 +53,17 @@ const whyOver: Record<Why, readonly [string, string]> = {
 };
 
 /** What the run saved, and what nobody knows. */
-export const countsOf = ({ saved, unknown }: Over["tally"]): string =>
+export const countsOf = ({ saved, unknown, submitted, waiting }: Over["tally"]): string =>
   [
     `Changes that this run saved: ${saved}.`,
+    ...(submitted === undefined
+      ? []
+      : [
+          `Suggestions submitted: ${submitted}.`,
+          waiting === undefined
+            ? "The review status is unknown."
+            : `Suggestions waiting for review: ${waiting}. Counted when the run began to close.`,
+        ]),
     ...(unknown === 0
       ? []
       : [
