@@ -343,7 +343,7 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 #### The pen keeps the bends between the ends of a stroke
 
-- Checked by: [the pen keeps the middle bend even when both endpoints match](../apps/www/test/website.test.ts)
+- Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)
   - Caught this mistake: [The pen drops the middle bend of the line](../lab/guard/breaks/website-pen.patch)
 
 ### Only the right people get in
@@ -489,7 +489,7 @@ What an app can expect of our packages, and what an operator can.
 
 #### The website comparison flags a two second startup delay
 
-- Checked by: [a two second startup delay exceeds the comparison allowance](../apps/www/test/website.test.ts)
+- Checked by: [a two second startup delay exceeds the comparison allowance](../lab/guard/test/website.test.ts)
   - Caught this mistake: [The comparison accepts a two second delay](../lab/guard/breaks/website-startup.patch)
 
 #### We ship nothing with a license that we cannot ship

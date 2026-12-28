@@ -1,8 +1,8 @@
 import { expect, test } from "vite-plus/test";
-import { stroke } from "../src/drawing/ink.ts";
-import baseline from "./website-baseline.json" with { type: "json" };
-import { compareStartup, slowStartup } from "./website-compare.ts";
-import { mousePath } from "./website-trace.ts";
+import { stroke } from "../../../apps/www/src/drawing/ink.ts";
+import baseline from "../../../apps/www/test/website-baseline.json" with { type: "json" };
+import { compareStartup, slowStartup } from "../../../apps/www/test/website-compare.ts";
+import { mousePath } from "../../../apps/www/test/website-trace.ts";
 
 test("the pen keeps the middle bend even when both endpoints match", () => {
   const pen = stroke("pen", { x: -100, y: -200 });

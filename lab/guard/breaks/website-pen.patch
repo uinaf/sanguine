@@ -1,7 +1,7 @@
 Break: The pen drops the middle bend of the line
 Promise: website-pen
 Rule: #649
-Test: apps/www/test/website.test.ts > the pen keeps the middle bend even when both endpoints match
+Test: lab/guard/test/website.test.ts > the pen keeps the middle bend even when both endpoints match
 
 --- a/apps/www/src/drawing/ink.ts
 +++ b/apps/www/src/drawing/ink.ts
