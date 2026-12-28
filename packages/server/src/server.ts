@@ -36,6 +36,8 @@ export type Options = Place &
     readonly canvases: readonly [AnyCanvas, ...ReadonlyArray<AnyCanvas>];
     /** Each begins only when a person asks for it on the page, and works in this process. */
     readonly agents?: ReadonlyArray<AnyAgent>;
+    /** Refuse direct agent changes on every canvas served here. */
+    readonly requireAgentApproval?: boolean;
     /**
      * Gets every request that does not begin with `/sanguine/`. The server that it is given opens no
      * port. It is there for the event `upgrade`, so the page needs no port of its own for a WebSocket.

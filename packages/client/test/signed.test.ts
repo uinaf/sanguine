@@ -288,7 +288,7 @@ test("who may only look hears it, and can send again with more rights", async ()
   page.server.tell(refused(1, "notAllowed"));
   expect(await answered).toMatchObject({
     ...{ status: "refused", code: "not_allowed" },
-    message: "You may only look at this canvas.",
+    message: "You do not have permission for this change.",
   });
   page.server.tell(rights(true));
   await sees(() => page.canvas.saveState().why, null);

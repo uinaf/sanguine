@@ -4,7 +4,17 @@ Holds the open canvases of one server. It decides edits in groups, stores them, 
 
 **Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
-`openRooms` is the only entry. The host brings the journal, the clock, the connections and `nextTurn`. That lets it read its other connections before the room goes on with a busy one. It also brings `newMark`, eight random bytes from a secure source. The room gives them to a page and gets them back, so it knows what arrived ([W5](../../docs/rules.md)). At most 32 KiB are on their way to a page that has not confirmed them, and 1 MiB while it opens the canvas. Answers to its edits come on top, at most 64. 16 pages have the larger one at once. A host with less memory gives smaller numbers in `windows` and `memory`. `smallHost` has both for one canvas in 128 MB, and `coreBytes` for `openCore`. A page that is silent for 10 seconds has to connect again. It needs Node 24.15 or newer, but not 25.0 to 25.7.
+`openRooms` starts the rooms. The host brings the journal, the clock, the connections and `nextTurn`. That lets it read its other connections before the room goes on with a busy one. It also brings `newMark`, eight random bytes from a secure source. The room gives them to a page and gets them back, so it knows what arrived ([W5](../../docs/rules.md)). At most 32 KiB are on their way to a page that has not confirmed them, and 1 MiB while it opens the canvas. Answers to its edits come on top, at most 64. 16 pages have the larger one at once. A host with less memory gives smaller numbers in `windows` and `memory`. `smallHost` has both for one canvas in 128 MB, and `coreBytes` for `openCore`. A page that is silent for 10 seconds has to connect again. It needs Node 24.15 or newer, but not 25.0 to 25.7.
+
+## Review a change
+
+Set `requireAgentApproval: true` on `openRooms` to refuse direct agent changes. Set it on `openReview` too so `canEdit()` reports that policy to agents.
+
+Use [`openReview`](src/review.ts) once per canvas history. Read each target's type and last confirmed write position from the same copy that supplied the change. Include moves and undo. Return `undefined` for a deleted node. Use a position that increases even when someone puts a field back the way it was.
+
+Call `forPass` with the current verified pass for each request. Never take a pass object from a page. `moment` gives the current time in milliseconds and the position of the last removal for that person. Discard the review when the room closes or the history changes. Suggestions and decisions live in memory.
+
+`suggest` takes the same changes as `edit`. For a delayed submission, `prepare` captures the versions now and returns a function that submits once. Only a different person with `approve` can call `approve(id)` or `decline(id)`. Agents cannot decide. Approval records a decision. It grants no write permission and applies no edit. Call `read(id)` for the current status. A change to any target makes an open or accepted suggestion `outdated`, even if another target stayed the same.
 
 **While its claim is not sure, a room is quiet** ([O3, O7](../../docs/rules.md)). `Kept.mayShow` of the host decides that, and the room asks it right before each message. A quiet room keeps its connections, goes on saving and tells a page after 2 seconds why its edits wait. After 30 seconds it sends its pages away, and it speaks again as soon as the claim is extended.
 

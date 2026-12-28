@@ -1,0 +1,13 @@
+Break: The room sends waiting edits without their current rights
+Promise: the-current-pass-decides
+Rule: S12
+Test: packages/room/test/gate.test.ts > a smaller pass applies to waiting edits and preserves a saved retry
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1199,3 +1199,3 @@
+     const grants = group.map(({ from }) => ({
+-      can: from.state === "offline" ? from.lastRights : effective(from.peer),
++      can: from.lastRights,
+     }));

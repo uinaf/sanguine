@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) runs `verify:tests`, `verify:browser`, `verify:model` and `verify:programs` on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs `verify:tools` and `pnpm guard`. [The daily workflow](../.github/workflows/daily.yml) runs `verify:tools`, the longer random stories and browser runs. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 108 rules, 49 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 13 are partly built, 24 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+Of the 108 rules, 50 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 13 are partly built, 23 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -337,6 +337,18 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 - Checked by: [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [The server takes a client id from everybody who says it](../lab/guard/breaks/a-client-id-counts-for-everybody.patch)
 
+#### When the host requires approval, even a trusted agent cannot edit directly
+
+- Checked by: [a trusted agent without a pass respects requireAgentApproval=true](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [A trusted agent keeps edit permission when approval is required](../lab/guard/breaks/a-trusted-agent-skips-approval.patch)
+
+#### A smaller pass stops new changes, and a saved edit still gets its first answer
+
+- Checked by: [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts)
+  - Caught this mistake: [The core checks permission before looking up a saved edit](../lab/guard/breaks/a-smaller-pass-hides-a-saved-edit.patch)
+- Checked by: [a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [The room sends waiting edits without their current rights](../lab/guard/breaks/a-waiting-edit-keeps-its-rights.patch)
+
 #### When a pass is over, its page hears and saves nothing more, and loses no work
 
 - Checked by: [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts)
@@ -547,7 +559,7 @@ What an app can expect of our packages, and what an operator can.
 | S9 | [a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
 | S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept) |
-| S12 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
+| S12 | [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts) (kept)<br>[a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts) (kept) |
 | S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept) |
 | S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |

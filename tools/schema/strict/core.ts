@@ -13,12 +13,25 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"edit","wire":2,"message":"Edit"}],
     ]),
   }],
+  ["Grant", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"can","wire":2,"message":"Rights"}],
+    ]),
+  }],
+  ["Grants", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"grants","wire":2,"many":true,"message":"Grant"}],
+    ]),
+  }],
   ["Decide", {
     kinds: [],
     fields: new Map([
       [1, {"name":"proposals","wire":2,"many":true,"message":"Proposal"}],
       [2, {"name":"savedAt","wire":0}],
       [3, {"name":"heldIds","wire":2,"many":true}],
+      [4, {"name":"access","wire":2,"message":"Grants"}],
     ]),
   }],
   ["EndAccess", {

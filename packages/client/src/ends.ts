@@ -171,8 +171,8 @@ function readRefusal(reason: RefusalReason): End {
     case RefusalReason.notAllowed:
       return refused(
         "not_allowed",
-        "You may only look at this canvas.",
-        "Ask somebody who runs it for more. Then send this one again.",
+        "You do not have permission for this change.",
+        "Ask for permission before trying again.",
         true,
       );
     case RefusalReason.startNeedsNewPass:
