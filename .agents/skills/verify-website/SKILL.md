@@ -50,9 +50,15 @@ The [shared example](../../../examples/review/README.md) runs separately on loop
 The [keyboard journey](../../../apps/www/test/website-play.ts) draws a stroke and moves five
 feathers offline at 390 and 1280 px. Fit the drawing and zoom in with the keyboard.
 Starting the agent must return from 170% on mobile or 120% on desktop to 100%.
-With reduced motion, the agent cursor must stay hidden. At both widths, tap Pen and
-the canvas with touch emulation. Check that the saved mark lands at the tap.
-Start the agent without zooming or panning. The artwork must stay in place.
+With reduced motion, the agent cursor must stay hidden. Pen starts selected with red ink.
+At both widths, tap Pen and the canvas with touch emulation. Check that the red mark
+lands at the tap and that the canvas has no pointer focus outline. Tap Hand, tap the
+canvas and send a horizontal wheel event. Starting the agent must preserve the opening
+view (99% at 390 px, 84% at 1280 px). A real pan must still trigger Fit.
+The [surface test](../../../apps/www/test/surface.test.ts) also reverses a pan and a zoom
+and checks the view after resizing. Run `pnpm exec vp test apps/www/test/surface.test.ts`.
+Choose white ink from the toolbar swatch for the keyboard and mouse traces.
+Keyboard activation must leave a visible focus outline on the canvas.
 At 1280 px the mouse draws while the agent works. The [cursor check](../../../apps/www/test/website-agent.ts)
 compares its position with the latest feather tip. Five drags and two successive nudges on
 the last feather must appear while paused. Expect seven waiting edits before resume.
@@ -60,6 +66,10 @@ Both journeys restart the room and undo the agent. The [drawing check](../../../
 compares visible paths with the static picture, then checks each saved stroke and its writer
 against the download from the reopened journal. Expect 20 unchanged heart strokes, five moved
 feathers, 35 empty slots, one undo and one freehand stroke.
+
+Local Chromium opens the palette at 568×320, 667×375, 844×501 and 1024×600.
+The disclosure, hint, action, toolbar and palette must clear the heart and wings.
+Tap white ink and check that it becomes selected.
 
 Local Chromium also runs with browser scrollbars enabled. The artwork and tools
 must stay still when the scrollbar disappears. Only local runs interrupt the core download.
@@ -114,7 +124,7 @@ On an unexpected failure, compare the same case on the base branch and keep both
 
 ## Scope
 
-`synced-at`: `bfdd9588289d76a86b8c1b225befeea94a6ffb5f` for the [homepage](../../../apps/www/src/pages/index.astro),
+`synced-at`: `6c2990281f973534ac83400435f72417e910dda2` for the [homepage](../../../apps/www/src/pages/index.astro),
 [controls](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 
