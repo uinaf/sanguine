@@ -1,50 +1,308 @@
-.guide {
-  font-family: "GT America", system-ui, sans-serif;
-  max-width: 66ch;
-  margin: 1rem auto 4rem;
+body:has(.docs) {
+  width: min(100%, 1360px);
+  font-family: Inter, system-ui, sans-serif;
+  --mono: OpenMono, ui-monospace, monospace;
+}
+body:has(.docs) > header {
+  display: none;
+}
+body:has(.docs) > footer {
+  margin-inline: 3%;
+}
+.docs {
+  color: #bdbdbd;
+  font-size: 14px;
+  line-height: 21px;
   overflow-wrap: anywhere;
 }
-.guide h1,
-.guide h2 {
-  font-family: inherit;
+.docs a {
+  display: block;
+  min-height: 0;
+  text-decoration: none;
 }
-.guide code,
-.guide pre,
-.guide li a {
-  font-family: "Berkeley Mono", ui-monospace, monospace;
+.docs a:hover {
+  text-decoration: underline;
 }
-.guide nav {
+.docs button,
+.docs input {
+  font: inherit;
+  color: inherit;
+}
+.docs header {
+  font: inherit;
+  color: inherit;
   justify-content: start;
-  font-size: 0.9rem;
-  color: #bcbcbc;
-  margin-bottom: 2rem;
+  height: 76px;
+  padding: 0 36px;
+  border-bottom: 1px solid #262626;
 }
-.guide h1 {
-  font-size: clamp(2rem, 6vw, 3.6rem);
+.docs .brand {
+  display: flex;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.06em;
 }
-.guide h2 {
-  margin-top: 2.25rem;
+.docs header > a:nth-last-child(2) {
+  margin-left: auto;
 }
-.guide p {
-  max-width: none;
-  font-size: 1rem;
+#search-docs {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  width: 360px;
+  padding-inline: 12px;
+  min-height: 40px;
+  background: #141414;
+  border: 1px solid #333;
+  border-radius: 7px;
 }
-.guide p a {
+.docs kbd {
+  margin-left: auto;
+}
+.docs dialog {
+  width: min(92%, 540px);
+  max-height: 75dvh;
+  padding: 0 16px 16px;
+  border: 1px solid #444;
+  border-radius: 8px;
+  background: #141414;
+}
+.docs dialog::backdrop {
+  background: #000a;
+}
+.docs form {
+  position: sticky;
+  top: 0;
+  background: inherit;
+  display: flex;
+  gap: 12px;
+  padding-block: 12px;
+}
+.docs input {
+  min-width: 0;
+  flex: 1;
+  padding: 8px;
+  font-size: 16px;
+}
+.docs dialog a {
+  padding: 10px;
+  scroll-margin-top: 76px;
+}
+.docs dialog a:hover,
+.docs dialog a:focus {
+  background: #333;
+}
+.docs .columns {
+  display: grid;
+  grid-template-columns: 19% minmax(0, 704px) 17%;
+  justify-content: space-between;
+  column-gap: 4%;
+  margin: 40px 2.5% 80px;
+}
+.docs details {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 12px 4px;
+  align-self: start;
+}
+.docs nav {
+  display: block;
+  color: #aaa;
+}
+.docs section {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 32px;
+}
+.docs strong,
+.docs nav a:hover {
+  color: white;
+  font-weight: 600;
+}
+.docs section strong {
+  padding-inline: 10px;
+}
+.docs section a {
+  padding: 7px 10px;
+}
+.docs [aria-current] {
+  background: #191919;
+  color: white;
+}
+.docs .outline {
+  grid-column: 3;
+  font-size: 13px;
+}
+.docs .outline a {
+  margin-top: 15px;
+}
+.docs .outline a:last-child {
+  padding-top: 18px;
+  border-top: 1px solid #262626;
+}
+.docs summary,
+.docs .trail {
+  display: none;
+}
+.docs article {
+  grid-area: 1 / 2;
+  font:
+    17px/27px Inter,
+    system-ui,
+    sans-serif;
+  color: #c9c9c9;
+}
+.docs h1,
+.docs h2 {
+  color: #fafafa;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+  scroll-margin-top: 20px;
+}
+.docs h1 {
+  font-size: 40px;
+  line-height: 48px;
+  margin: 0;
+}
+.docs h2 {
+  font-size: 26px;
+  line-height: 34px;
+  margin: 40px 0 0;
+}
+.docs p {
+  margin: 14px 0 0;
+}
+.docs article a {
   display: inline;
-  color: #f8f6f1;
+  color: white;
+  text-decoration: underline;
 }
-.guide pre {
-  padding: 1rem;
-  background: #161616;
+.docs code,
+.docs pre,
+.docs kbd,
+.docs li a {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  color: #fafafa;
+}
+.docs pre,
+.docs .terminal {
   white-space: pre-wrap;
-  font-size: 0.86rem;
+  margin: 20px 0;
+  border-radius: 8px;
+  background: #171717;
+  padding: 16px;
 }
-.guide li {
-  flex-wrap: wrap;
-  padding: 0.4rem 0;
-  gap: 0 1rem;
-  color: #bcbcbc;
+.docs .terminal {
+  padding: 0;
+  font: 13px/25px var(--mono);
 }
-.guide li a {
-  color: #f8f6f1;
+.docs .terminal div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 16px;
+  border-bottom: 1px solid #333;
+  min-height: 46px;
+}
+.docs .terminal code {
+  display: block;
+  padding: 16px;
+  font: 15px/28px var(--mono);
+}
+.docs li {
+  padding-block: 6px;
+}
+.docs li a {
+  margin-right: 12px;
+}
+@media (max-width: 1000px) {
+  .docs header {
+    height: 62px;
+    padding: 0 20px;
+  }
+  .docs .brand img {
+    width: 34px;
+    height: 34px;
+  }
+  .docs header > a:nth-last-child(-n + 2),
+  #search-docs span,
+  #search-docs kbd,
+  .docs .outline strong {
+    display: none;
+  }
+  #search-docs {
+    left: auto;
+    right: 56px;
+    top: 9px;
+    transform: none;
+    width: 44px;
+    height: 44px;
+    border: none;
+    background: transparent;
+  }
+  .docs .columns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: space-between;
+    margin: 0 20px 48px;
+    font-size: 13px;
+  }
+  .docs details {
+    position: static;
+    overflow: visible;
+    max-height: none;
+    padding: 0;
+  }
+  .docs summary,
+  .docs .trail {
+    display: block;
+    padding: 18px 0;
+  }
+  .docs summary {
+    cursor: pointer;
+  }
+  .docs .menu {
+    width: 100%;
+  }
+  .docs .menu summary {
+    position: absolute;
+    top: 0;
+    right: 8px;
+    width: 44px;
+    text-align: center;
+    font-size: 20px;
+  }
+  .docs .menu nav {
+    padding-top: 20px;
+  }
+  .docs .outline summary::after {
+    content: " ⌄";
+  }
+  .docs .outline[open] {
+    width: 100%;
+  }
+  .docs article {
+    width: 100%;
+    margin-top: 16px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .docs h1 {
+    font-size: 30px;
+    line-height: 38px;
+  }
+  .docs h2 {
+    font-size: 22px;
+    line-height: 30px;
+    margin-top: 30px;
+  }
+  .docs .terminal code {
+    font: 12px/24px var(--mono);
+  }
 }

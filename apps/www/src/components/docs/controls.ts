@@ -1,0 +1,128 @@
+function required<T extends HTMLElement>(selector: string) {
+  const node = document.querySelector<T>(selector);
+
+  if (!node) {
+    throw new Error(`Missing ${selector}`);
+  }
+
+  return node;
+}
+
+const docs = required(".docs");
+const narrow = matchMedia("(max-width: 1000px)");
+
+for (const panel of docs.querySelectorAll("details")) {
+  const resize = () => {
+    panel.open = !narrow.matches;
+  };
+
+  resize();
+  narrow.addEventListener("change", resize);
+
+  for (const link of panel.querySelectorAll("a")) {
+    link.addEventListener("click", () => {
+      if (narrow.matches) {
+        panel.open = false;
+      }
+    });
+  }
+
+  panel.addEventListener("keydown", (event) => {
+    if (narrow.matches && event.key === "Escape") {
+      panel.open = false;
+      panel.querySelector("summary")?.focus();
+    }
+  });
+}
+
+const trigger = required<HTMLButtonElement>("#search-docs");
+const dialog = required<HTMLDialogElement>(".docs dialog");
+const input = required<HTMLInputElement>(".docs dialog input");
+const links = [...dialog.querySelectorAll("a")];
+const status = required('.docs dialog [role="status"]');
+
+function filter() {
+  const words = input.value.trim().toLowerCase().split(/\s+/u);
+  let count = 0;
+
+  for (const link of links) {
+    const text = `${link.textContent} ${link.dataset["keywords"] ?? ""}`.toLowerCase();
+    link.hidden = !words.every((word) => text.includes(word));
+
+    if (!link.hidden) {
+      count++;
+    }
+  }
+
+  status.textContent = count ? `${count} ${count === 1 ? "result" : "results"}` : "No results";
+}
+
+function search() {
+  input.value = "";
+  filter();
+  dialog.showModal();
+  input.focus();
+}
+
+trigger.hidden = false;
+
+trigger.addEventListener("click", search);
+
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+
+    if (!dialog.open) {
+      search();
+    }
+  }
+});
+
+input.addEventListener("input", filter);
+
+for (const link of links) {
+  link.addEventListener("click", () => dialog.close());
+}
+
+dialog.addEventListener("keydown", (event) => {
+  const visible = links.filter((link) => !link.hidden);
+
+  if (event.key === "Enter" && event.target === input) {
+    event.preventDefault();
+    visible[0]?.click();
+  }
+
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const focused = dialog.querySelector<HTMLAnchorElement>("a:focus");
+    const current = focused ? visible.indexOf(focused) : -1;
+    const next = current + (event.key === "ArrowDown" ? 1 : -1);
+    (visible[next] ?? input).focus();
+  }
+});
+
+for (const button of docs.querySelectorAll<HTMLButtonElement>(".terminal button")) {
+  const code = button.closest(".terminal")?.querySelector("code");
+
+  if (!code) {
+    throw new Error("Missing terminal commands");
+  }
+
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    const manual = () => {
+      window.getSelection()?.selectAllChildren(code);
+      button.textContent = "Copy manually";
+    };
+
+    if (!navigator.clipboard) {
+      manual();
+
+      return;
+    }
+
+    void navigator.clipboard.writeText(code.textContent).then(() => {
+      button.textContent = "Copied";
+    }, manual);
+  });
+}
