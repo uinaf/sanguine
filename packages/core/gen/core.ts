@@ -85,6 +85,8 @@ export interface Proposal {
   readonly sender: v1.Sender;
   readonly oldestOpenEdit: number;
   readonly edit: v1.Edit;
+  /** Effective rights at decision time. Absent for trusted hosts and local previews. */
+  readonly can?: v1.Rights | undefined;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -316,6 +318,7 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
   let sender: v1.Sender | undefined = undefined;
   let oldestOpenEdit: number = 0;
   let edit: v1.Edit | undefined = undefined;
+  let can: v1.Rights | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -336,8 +339,12 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
         seen = reader.once(seen, 8, 8, start);
         edit = v1.readEdit(reader, reader.message(end, 1048576));
         break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        can = v1.readRights(reader, reader.message(end, 9007199254740991));
+        break;
       default:
-        reader.skip(key, 14, start, end);
+        reader.skip(key, 30, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -346,11 +353,16 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
   if (sender === undefined) return reader.stop("missing", end);
   if (edit === undefined) return reader.stop("missing", end);
 
-  return { sender, oldestOpenEdit, edit, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { sender, oldestOpenEdit, edit, can, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeProposal = (writer: Writer, value: Proposal): void => {
-  writer.unknown(value.unknown, 14, "Proposal.unknown");
+  writer.unknown(value.unknown, 30, "Proposal.unknown");
+  if (value.can !== undefined) {
+    const before = writer.used;
+    v1.writeRights(writer, value.can);
+    writer.message(34, before);
+  }
   {
     const before = writer.used;
     const outer = writer.narrow(1048576, "too_long", "Proposal.edit");
@@ -1765,7 +1777,8 @@ export const writeCoreOutput = (writer: Writer, value: CoreOutput): void => {
 
 export const hasUnknownProposal = (value: Proposal): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  v1.hasUnknownSender(value.sender);
+  v1.hasUnknownSender(value.sender) ||
+  (value.can !== undefined && v1.hasUnknownRights(value.can));
 
 export const hasUnknownDecide = (value: Decide): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||

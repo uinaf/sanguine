@@ -124,6 +124,8 @@ pub struct Proposal {
     pub sender: Sender
     pub oldest_open_edit: u64
     pub edit: Edit
+    /// Effective rights at decision time. Absent for trusted hosts and local previews.
+    pub can: Option<Rights>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -453,6 +455,7 @@ priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Propos
     let sender_: Option<Sender> = .None
     let oldest_open_edit_: u64 = 0
     let edit_: Option<Edit> = .None
+    let can_: Option<Rights> = .None
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -477,19 +480,30 @@ priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Propos
                 let value = read_edit(data, mut r, stop)?
                 edit_ = .Some(move value)
             }
+            34 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_rights(data, mut r, stop)?
+                can_ = .Some(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 14, start, end)?
+                newer = newer + r.skip(data, key, 30, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 4, end)?
     let .Some(sender_) = move sender_ else { fail schema.wire.missing(end) }
     let .Some(edit_) = move edit_ else { fail schema.wire.missing(end) }
-    Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: r.unknown(data, from, end, 14, newer) }
+    Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, can: move can_, unknown: r.unknown(data, from, end, 30, newer) }
 }
 
 priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 14, "Proposal.unknown")?
+    w.unknown(m.unknown, 30, "Proposal.unknown")?
+    if m.can is .Some(value) {
+        let before = w.used()
+        write_rights(value, mut w)?
+        w.message(34, before)?
+    }
     let before_edit = w.used()
     let outer_edit = w.narrow(1048576, "Proposal.edit")
     write_edit(m.edit, mut w)?
@@ -1826,6 +1840,9 @@ priv fn write_core_output(m: CoreOutput, mut w: schema.wire.Writer) fails { sche
 pub fn Proposal.has_unknown(m: Proposal) -> bool {
     if m.unknown.len() > 0 { return true }
     if m.sender.has_unknown() { return true }
+    if m.can is .Some(value) {
+        if value.has_unknown() { return true }
+    }
     false
 }
 

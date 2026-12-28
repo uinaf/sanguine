@@ -3,10 +3,11 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { strangeNames } from "../../access/test/names.ts";
-import { asks, create, edit, set, startRun } from "../../core/test/words.ts";
+import { asks, create, edit, endRun, set, startRun, undoRun } from "../../core/test/words.ts";
 import {
   claims,
   clockMarginMs,
+  dragsMs,
   holdMs,
   joinAnswerMs,
   strangers,
@@ -32,10 +33,11 @@ const minute = 60_000;
 
 const usual: Passes = { secrets: [secret], watches: true, reach: "this_computer" };
 
-function world(passes: Partial<Passes> = {}) {
+function world(passes: Partial<Passes> = {}, requireAgentApproval = false) {
   const cost = { claims: 0, reads: 0, questions: 0 };
 
   const here = openWorld({
+    requireAgentApproval,
     passes: { ...usual, ...passes },
     clients: {
       knows: async () => {
@@ -251,6 +253,126 @@ test("each new pass that is taken is answered with its rights, also when they ar
   const again = await enters(here);
 
   expect(again.heard.at(-1)).toBe("rights canView canEdit");
+});
+
+test.each(["view", "view suggest"])(
+  "%s cannot edit, undo or end another person's run",
+  async (scope) => {
+    const { here } = world();
+    const bot = await joined(here, "B", { author: "bot for ben" });
+    const ann = await enters(here, { scope });
+
+    bot.edit(asks("B1/x", "bot for ben", startRun("Plan")));
+    await hears(bot, "B1 saved");
+    ann.edit(edit("A1/x", "ann", [create("card")]));
+    ann.edit(asks("A2/x", "ann", undoRun(1)));
+    ann.edit(asks("A3/x", "ann", endRun(1, "stopped")));
+    ann.edit(asks("A4/x", "ann", endRun(1)));
+    await hears(ann, "A4 refused notAllowed");
+    expect(ann.heard.filter((line) => line.includes("refused"))).toEqual(
+      [1, 2, 3, 4].map((number) => `A${number} refused notAllowed`),
+    );
+    expect(here.batches).toHaveLength(1);
+  },
+);
+
+test("a smaller pass applies to waiting edits and preserves a saved retry", async () => {
+  const { here } = world();
+  const ann = await enters(here);
+  const saved = edit("A1/x", "ann", [create("card")]);
+  const waiting = edit("A2/x", "ann", [create("other")]);
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(saved);
+  await becomes(() => here.batches.length, 1);
+  ann.edit(waiting);
+  ann.say({ case: "newPass", value: { pass: passOf(here, { scope: "view suggest" }) } });
+  await hears(ann, "rights canView canSuggest");
+  stored.resolve(undefined);
+  await hears(ann, "A2 refused notAllowed");
+  ann.edit(saved);
+  await becomes(() => ann.heard.filter((line) => line === "A1 saved").length, 2);
+  expect(here.batches).toHaveLength(1);
+});
+
+test("leaving does not turn a waiting edit into a trusted edit", async () => {
+  const { here } = world();
+  const ann = await enters(here, { scope: "view" });
+  const ben = await joined(here, "B", { author: "ben" });
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  await becomes(() => here.batches.length, 1);
+  ann.edit(edit("A1/x", "ann", [create("other")]));
+  await settle();
+  ann.leaves();
+  ben.edit(edit("B2/x", "ben", [create("other")]));
+  stored.resolve(undefined);
+  await hears(ben, "B2 saved");
+  expect(ben.heard).toContain("entry 2 is B2");
+});
+
+test("a signed agent cannot hold, drag without edit or finish another run", async () => {
+  const { here } = world();
+  const act = { sub: "bot", name: "Bot" };
+  const bot = await enters(here, { act, scope: "view" });
+  const ben = await joined(here, "B", { author: "planner for ben" });
+
+  ben.edit(asks("B1/x", "planner for ben", startRun("Plan")));
+  await hears(ben, "B1 saved");
+  bot.edit(asks("A1/x", "bot for ann", startRun("Plan")));
+  await hears(bot, "A1 refused notAllowed");
+  bot.say({ case: "newPass", value: { pass: passOf(here, { act, scope: "view suggest" }) } });
+  await hears(bot, "rights canView canSuggest");
+  bot.edit(asks("A2/x", "bot for ann", startRun("Plan")));
+  await hears(bot, "A2 saved");
+  bot.say(dragOf(1));
+  await passesMs(here, dragsMs);
+  bot.edit(asks("A3/x", "bot 2/ann", endRun(1, "stopped")));
+  bot.edit(asks("A4/x", "bot 2/ann", endRun(1, "failed")));
+  await hears(bot, "A3 refused notAllowed");
+  await hears(bot, "A4 refused notAllowed");
+  bot.say({ case: "newPass", value: { pass: passOf(here, { act }) } });
+  await hears(bot, "rights canView canEdit");
+  bot.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  bot.edit(asks("A5/x", "bot 2/ann", endRun(2)));
+  await hears(bot, "A5 saved");
+  expect(bot.heard.filter((line) => line.startsWith("hold"))).toEqual([]);
+  expect(ben.heard.filter((line) => line.includes("drag"))).toEqual([]);
+  bot.say(dragOf(2));
+  await hears(ben, "A drags card to 2");
+});
+
+test("required approval leaves an agent able to start but unable to edit or undo", async () => {
+  const { here } = world({}, true);
+  const bot = await enters(here, { act: { sub: "bot", name: "Bot" } });
+
+  bot.edit(asks("A1/x", "bot for ann", startRun("Plan")));
+  await hears(bot, "A1 saved");
+  bot.edit(edit("A2/x", "bot 1/ann", [create("card")]));
+  bot.edit(asks("A3/x", "bot 1/ann", undoRun(1)));
+  await hears(bot, "A3 refused notAllowed");
+  expect(bot.heard).toContain("A2 refused notAllowed");
+  expect(bot.heard).toContain("rights canView canSuggest");
+  expect(here.batches).toHaveLength(1);
+
+  const ann = await enters(here, {}, "B");
+
+  bot.say(dragOf(1));
+  await passesMs(here, dragsMs);
+  ann.edit(edit("B1/x", "ann", [create("card")]));
+  await hears(ann, "B1 saved");
+  expect(ann.heard.filter((line) => line.includes("drag"))).toEqual([]);
 });
 
 test("who may only look sends no drag and holds nothing, also what they held before", async () => {
@@ -800,7 +922,7 @@ test("a page whose pass is half over while its canvas still opens is asked for a
   expect(ann.heard).toEqual(["welcome ann as A at 0", "rights canView canEdit", "passWanted"]);
 });
 
-test("until the core checks what a pass allows, a server with passes opens to no network", () => {
+test("until the core checks pass positions, a server with passes opens to no network", () => {
   expect(() => openWorld({ passes: { ...usual, reach: "network" } })).toThrow(
     "may only listen on this computer",
   );

@@ -113,7 +113,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
 
   if (host.passes?.reach === "network") {
     throw new Error(
-      "The core does not check yet what a pass allows (#47), so a server with passes may only listen on this computer.",
+      "Until the core checks pass positions (#47), a server with passes may only listen on this computer.",
     );
   }
 

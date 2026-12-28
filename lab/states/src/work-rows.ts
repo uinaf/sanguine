@@ -135,9 +135,8 @@ export const unsaved: Record<Code | Others, Row> = {
   not_allowed: again(
     refused({
       server: refuses(RefusalReason.notAllowed),
-      words:
-        "You may only look at this canvas. Ask somebody who runs it for more. Then send this one again.",
-      proof: { gap: "No room refuses for a pass yet." },
+      words: "You do not have permission for this change. Ask for permission before trying again.",
+      proof: { gap: "The room tests refusal after renewal. This page scripts the retry." },
     }),
     week20,
     "Saving",

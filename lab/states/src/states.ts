@@ -19,7 +19,7 @@ const mark = demo("demo.test.ts", "the main demo gets exactly as far");
 const tooManyPeople = room("window.test.ts", "the 513th person hears that the canvas is full");
 const tooOld = lab("versions.test.ts", "a page that is too old says so, stops trying");
 
-const noRoomAsks: Proof = { gap: "No room asks for a pass yet." };
+const scriptedPass: Proof = { gap: "This page scripts the pass state without a live room." };
 
 const cannotLoad =
   "This page cannot show the canvas right now. A saved change stops it. It tries again by itself.";
@@ -58,13 +58,13 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
     server: servers.cards,
     setup: { passes: "never" },
     says: ["This page cannot check who you are right now. The canvas opens as soon as it can."],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   no_access: {
     server: servers.cards,
     setup: { passes: "no access" },
     says: ["You have no access to this canvas."],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   keeps_nothing: {
     server: servers.cards,
@@ -190,18 +190,18 @@ const whys: Record<Why, Row> = {
     server: servers.leaves,
     setup: { passes: "once" },
     says: ["This page cannot check who you are right now. It tries again"],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   no_access: {
     server: servers.leaves,
     setup: { passes: "once, then no access" },
     says: ["You no longer have access to this canvas"],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   view_only: {
     server: servers.onlyShows,
     says: ["You may only look at this canvas"],
-    proof: noRoomAsks,
+    proof: scriptedPass,
   },
   too_many_unsaved: {
     server: servers.cards,

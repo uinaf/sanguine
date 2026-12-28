@@ -1,4 +1,4 @@
-import type { Permission, Secrets } from "@sanguine.build/access";
+import type { Secrets } from "@sanguine.build/access";
 import {
   type HeldPass,
   holdPass,
@@ -75,8 +75,6 @@ export function openGate(outside: Outside): Gate {
     ended: turnAway,
   };
 
-  let can: ReadonlySet<Permission> = new Set();
-
   const held = holdPass({
     at: { secrets: passes.secrets, canvas },
     ...{ clock, watches: passes.watches, report },
@@ -94,18 +92,10 @@ export function openGate(outside: Outside): Gate {
     },
   });
 
-  async function take(signed: string) {
-    const pass = await held.take(signed);
-
-    can = pass?.can ?? can;
-
-    return pass;
-  }
-
   return {
     look: held.look,
     read: async (signed) => {
-      const pass = await take(signed);
+      const pass = await held.take(signed);
 
       if (pass === undefined) {
         return undefined;
@@ -131,16 +121,20 @@ export function openGate(outside: Outside): Gate {
 
         return isGood;
       },
-      renew: async (signed) => (await take(signed)) !== undefined,
-      rights: () => ({
-        canView: can.has("view"),
-        canComment: can.has("comment"),
-        canSuggest: can.has("suggest"),
-        canEdit: can.has("edit"),
-        canApprove: can.has("approve"),
-        canExport: can.has("export"),
-        canAdmin: can.has("admin"),
-      }),
+      renew: async (signed) => (await held.take(signed)) !== undefined,
+      rights: () => {
+        const can = held.permissions();
+
+        return {
+          canView: can.has("view"),
+          canComment: can.has("comment"),
+          canSuggest: can.has("suggest"),
+          canEdit: can.has("edit"),
+          canApprove: can.has("approve"),
+          canExport: can.has("export"),
+          canAdmin: can.has("admin"),
+        };
+      },
     },
   };
 }

@@ -730,6 +730,39 @@ const damagedEntries: ReadonlyArray<Op> = (() => {
 })();
 
 export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
+  "pass: the first answer survives a change of rights": told(({ edit, start, undo, end }) => {
+    const view = {
+      canView: true,
+      canEdit: false,
+      canSuggest: false,
+      canAdmin: false,
+      canComment: false,
+      canApprove: false,
+      canExport: false,
+    };
+
+    const suggest = { ...view, canSuggest: true };
+    const editor = { ...view, canEdit: true };
+    const saved = edit(ann, make("card"));
+    const denied = edit(ann, make("other"));
+
+    return [
+      together(
+        { ...saved, can: editor },
+        { ...saved, can: view },
+        { ...denied, can: suggest },
+        { ...denied, can: editor },
+        { ...start(bot(2)), can: view },
+        { ...start(bot(2)), can: suggest },
+        { ...edit(bot(2), set("card", "x")), can: suggest },
+        { ...undo(ann, 2), can: suggest },
+        { ...end(ben, 2, RunEnd.stopped), can: view },
+        { ...end(ann, 2, RunEnd.stopped), can: view },
+      ),
+      reloaded,
+      decide({ ...saved, can: view }, { ...undo(ben, 2), can: editor }),
+    ];
+  }),
   "run: one click puts it back, and a second one hears it": mainStory,
   "run: what was there before it": whatWasThere,
   "run: it writes a field again, before and after somebody else": writtenTwice,
