@@ -23,7 +23,7 @@ import {
   type Seat,
 } from "./room.ts";
 import { encode } from "./sending.ts";
-  import { countSetbacks } from "./setbacks.ts";
+import { countSetbacks } from "./setbacks.ts";
 import { longestOf } from "./length.ts";
 import { memoryOf } from "./shares.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
