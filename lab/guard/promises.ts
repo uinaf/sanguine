@@ -236,6 +236,11 @@ export const promises: Array<Promised> = [
     promise: "Nobody takes the connection of another person",
   },
   {
+    id: "agents-need-approval",
+    group: "access",
+    promise: "When the host requires approval, even a trusted agent cannot edit directly",
+  },
+  {
     id: "the-current-pass-decides",
     group: "access",
     promise: "A smaller pass stops new changes, and a saved edit still gets its first answer",

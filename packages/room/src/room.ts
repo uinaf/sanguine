@@ -413,10 +413,10 @@ function runRoom(start: Start): Room {
 
     return {
       canView: true,
-      canComment: true,
-      canApprove: true,
-      canExport: true,
-      canAdmin: true,
+      canComment: false,
+      canApprove: false,
+      canExport: false,
+      canAdmin: false,
       ...rights,
       canEdit: false,
       canSuggest: rights === undefined || rights.canSuggest || rights.canEdit,
