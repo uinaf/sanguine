@@ -7,6 +7,7 @@ import { asks, create, edit, endRun, set, startRun, undoRun } from "../../core/t
 import {
   claims,
   clockMarginMs,
+  dragsMs,
   holdMs,
   joinAnswerMs,
   strangers,
@@ -321,6 +322,37 @@ test("leaving does not turn a waiting edit into a trusted edit", async () => {
   expect(ben.heard).toContain("entry 2 is B2");
 });
 
+test("a signed agent cannot hold, drag without edit or finish another run", async () => {
+  const { here } = world();
+  const act = { sub: "bot", name: "Bot" };
+  const bot = await enters(here, { act, scope: "view" });
+  const ben = await joined(here, "B", { author: "planner for ben" });
+
+  ben.edit(asks("B1/x", "planner for ben", startRun("Plan")));
+  await hears(ben, "B1 saved");
+  bot.edit(asks("A1/x", "bot for ann", startRun("Plan")));
+  await hears(bot, "A1 refused notAllowed");
+  bot.say({ case: "newPass", value: { pass: passOf(here, { act, scope: "view suggest" }) } });
+  await hears(bot, "rights canView canSuggest");
+  bot.edit(asks("A2/x", "bot for ann", startRun("Plan")));
+  await hears(bot, "A2 saved");
+  bot.say(dragOf(1));
+  await passesMs(here, dragsMs);
+  bot.edit(asks("A3/x", "bot 2/ann", endRun(1, "stopped")));
+  bot.edit(asks("A4/x", "bot 2/ann", endRun(1, "failed")));
+  await hears(bot, "A3 refused notAllowed");
+  await hears(bot, "A4 refused notAllowed");
+  bot.say({ case: "newPass", value: { pass: passOf(here, { act }) } });
+  await hears(bot, "rights canView canEdit");
+  bot.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  bot.edit(asks("A5/x", "bot 2/ann", endRun(2)));
+  await hears(bot, "A5 saved");
+  expect(bot.heard.filter((line) => line.startsWith("hold"))).toEqual([]);
+  expect(ben.heard.filter((line) => line.includes("drag"))).toEqual([]);
+  bot.say(dragOf(2));
+  await hears(ben, "A drags card to 2");
+});
+
 test("required approval leaves an agent able to start but unable to edit or undo", async () => {
   const { here } = world({}, true);
   const bot = await enters(here, { act: { sub: "bot", name: "Bot" } });
@@ -337,6 +369,7 @@ test("required approval leaves an agent able to start but unable to edit or undo
   const ann = await enters(here, {}, "B");
 
   bot.say(dragOf(1));
+  await passesMs(here, dragsMs);
   ann.edit(edit("B1/x", "ann", [create("card")]));
   await hears(ann, "B1 saved");
   expect(ann.heard.filter((line) => line.includes("drag"))).toEqual([]);

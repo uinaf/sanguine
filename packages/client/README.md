@@ -125,9 +125,9 @@ const plan = await openCanvas(Plan, {
 - **Sign a new pass on each call.** The page counts half of its life from the moment it gets it, so an old one costs an extra connection.
 - **A call has 30 seconds.** After that it counts as failed, but its pass is still taken when it comes.
 - **No edit is refused because a pass ended.** It goes out again under the next one.
-- **`why` is `view_only`** when this person may only look. An edit is then refused with `not_allowed`, and they can send it again when they may edit.
+- **`why` is `view_only`** when the pass lacks `edit`, even if it allows suggestions. A new direct edit gets `not_allowed`. After gaining permission, the person can send it as a new edit. A retry of an already saved edit still gets its saved answer.
 - **The page never stores or reports a pass.** An error that `getPass` throws goes to `report` as it is, so put no pass into it.
-- **No server of ours asks for a pass yet** ([#47](https://github.com/uinaf/sanguine/issues/47)).
+- **The local server signs its own passes.** A server that takes passes over a network still waits for [#47](https://github.com/uinaf/sanguine/issues/47).
 
 ## The parts for a browser
 

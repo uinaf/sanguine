@@ -136,7 +136,7 @@ export const unsaved: Record<Code | Others, Row> = {
     refused({
       server: refuses(RefusalReason.notAllowed),
       words: "You do not have permission for this change. Ask for permission before trying again.",
-      proof: { gap: "No room refuses for a pass yet." },
+      proof: { gap: "The room tests refusal after renewal. This page scripts the retry." },
     }),
     week20,
     "Saving",
