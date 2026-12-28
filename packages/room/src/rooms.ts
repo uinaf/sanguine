@@ -49,6 +49,8 @@ export { type Memory, smallHost, type Windows } from "./budget.ts";
 
 export type { Passes, Reached } from "./gate.ts";
 
+export { openReview, type Review, type ReviewOptions, type Suggestion } from "./review.ts";
+
 /** Their pass says who they are. */
 export type Stranger = Pick<Peer, "send" | "close"> & {
   readonly sender?: undefined;

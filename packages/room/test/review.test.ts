@@ -1,0 +1,144 @@
+import type { Pass, Permission } from "@sanguine.build/access";
+import { defineCanvas, defineNode, field } from "@sanguine.build/core/define";
+import { expect, test } from "vite-plus/test";
+
+import { openReview } from "../src/rooms.ts";
+
+const Card = defineNode("card", {
+  fields: { title: field.string() },
+  size: { width: 100, height: 50 },
+});
+
+const canvas = defineCanvas("incident", { nodes: [Card] });
+
+function pass(id: string, ...can: Array<Permission>): Pass {
+  return {
+    canvas: canvas.name,
+    history: "first",
+    person: { id, name: id },
+    can: new Set<Permission>(["view", ...can]),
+    position: 7,
+    endsAt: 100,
+  };
+}
+
+function scenario() {
+  const revisions = new Map([
+    ["a", 3],
+    ["b", 4],
+    ["c", 5],
+  ]);
+
+  const time = { now: 10, position: 0 };
+
+  const book = openReview({
+    canvas,
+    history: "first",
+    moment: () => time,
+    revision: (node) => revisions.get(node),
+  });
+
+  const author = book.forPass(pass("A", "suggest"));
+  const reviewer = book.forPass(pass("B", "approve"));
+  const change = { kind: "update", type: "card", node: "a", fields: { title: "Fixed" } } as const;
+
+  return { book, revisions, time, author, reviewer, change };
+}
+
+test("a suggestion keeps the ordered changes and the versions the reviewer sees", () => {
+  const { author, reviewer, change, revisions } = scenario();
+  const fields = { title: "Fix" };
+
+  const changes = [
+    { ...change, fields },
+    { ...change, node: "b" },
+  ];
+
+  const proposal = author.suggest(changes, { note: "Ready" });
+  fields.title = "Different";
+  changes.reverse();
+  Object.assign(proposal.changes[0] ?? {}, { node: "c" });
+  expect(reviewer.read(proposal.id)).toMatchObject({
+    status: "open",
+    author: "A",
+    note: "Ready",
+    changes: [{ node: "a", fields: { title: "Fix" } }, { node: "b" }],
+    targets: [
+      { node: "a", revision: 3 },
+      { node: "b", revision: 4 },
+    ],
+  });
+  expect(() => author.approve(proposal.id)).toThrow("not_allowed");
+  expect(() => author.decline(proposal.id)).toThrow("not_allowed");
+  expect(reviewer.approve(proposal.id)).toMatchObject({
+    status: "accepted",
+    decision: { by: "B", answer: "approved" },
+  });
+  expect(() => reviewer.decline(proposal.id)).toThrow();
+  revisions.set("c", 8);
+  expect(author.read(proposal.id).status).toBe("accepted");
+  revisions.set("b", 9);
+  expect(author.read(proposal.id).status).toBe("outdated");
+  expect(() => reviewer.approve(proposal.id)).toThrow();
+});
+
+test("a missing target invalidates an open review and a late decision cannot revive it", () => {
+  const { author, reviewer, change, revisions } = scenario();
+  const { id } = author.suggest(change);
+  revisions.delete("a");
+  expect(() => reviewer.approve(id)).toThrow("outdated");
+  expect(author.read(id).status).toBe("outdated");
+  expect(() => author.suggest(change)).toThrow();
+});
+
+test("a decline is final; a new suggestion has its own decision", () => {
+  const { reviewer, change, book } = scenario();
+  const editor = book.forPass(pass("A", "edit"));
+  const { id } = editor.suggest(change);
+  expect(reviewer.decline(id).status).toBe("declined");
+  expect(() => reviewer.approve(id)).toThrow();
+  expect(editor.suggest(change).id).not.toBe(id);
+});
+
+test("review checks permission, canvas, history, expiry and removal on each call", () => {
+  const { author, reviewer, change, book, time } = scenario();
+  const { id } = author.suggest(change);
+  const other = pass("C", "approve", "suggest");
+
+  for (const wrong of [
+    { ...other, history: "older" },
+    { ...other, canvas: "another" },
+  ]) {
+    expect(() => book.forPass(wrong).read(id)).toThrow();
+  }
+
+  expect(() => reviewer.suggest(change)).toThrow("not_allowed");
+  expect(() => book.forPass(pass("A", "approve")).approve(id)).toThrow("not_allowed");
+  time.now = 100;
+  expect(() => reviewer.approve(id)).toThrow("pass_needed");
+  time.now = 99;
+  time.position = 8;
+  expect(() => author.read(id)).toThrow("pass_needed");
+  expect(() => reviewer.decline(id)).toThrow("pass_needed");
+});
+
+test("an agent cannot clear its own review, even with approval rights", () => {
+  const { book, reviewer, change } = scenario();
+
+  const agent = book.forPass({
+    ...pass("A", "approve", "edit"),
+    agent: { id: "bot", name: "Bot" },
+  });
+
+  const { id } = agent.suggest(change);
+  expect(reviewer.read(id)).toMatchObject({ author: "A", agent: "bot" });
+  expect(() => agent.approve(id)).toThrow("not_allowed");
+  expect(reviewer.approve(id).status).toBe("accepted");
+});
+
+test("the canvas definition checks suggestions just as it checks edits", () => {
+  const { author, change } = scenario();
+  expect(() => author.suggest([])).toThrow();
+  expect(() => author.suggest({ ...change, fields: { title: 1 } })).toThrow();
+  expect(author.suggest(Card.create({ title: "New" })).status).toBe("open");
+});
