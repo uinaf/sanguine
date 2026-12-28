@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) runs `verify:tests`, `verify:browser`, `verify:model` and `verify:programs` on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs `verify:tools` and `pnpm guard`. [The daily workflow](../.github/workflows/daily.yml) runs `verify:tools`, the longer random stories and browser runs. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 109 rules, 51 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 13 are partly built, 23 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+Of the 111 rules, 51 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 13 are partly built, 25 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -590,6 +590,8 @@ What an app can expect of our packages, and what an operator can.
 | S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept) |
 | S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |
+| S16 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) and [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S17 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 
 ### [6. Holds](rules.md#6-holds)
 

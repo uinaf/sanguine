@@ -12,6 +12,7 @@ export const guards = [
   "the core stores nothing under a pass that is over",
   "a removal ends the runs in the same entry",
   "fewer permissions end no run",
+  "fewer permissions leave a read-only connection alone",
   "the room reads on after an entry that traps",
   "the entry that traps counts too",
   "an entry that nobody can read lets nobody in",
@@ -113,6 +114,7 @@ export type RemovalPromise =
   | "an edit is stored under a pass that is over"
   | "a removal has returned, and a run of the person is still open"
   | "a run ends although the person only got other permissions"
+  | "a reduction that cannot be stored shuts somebody out"
   | "somebody who was let in again stays out";
 
 export interface State {

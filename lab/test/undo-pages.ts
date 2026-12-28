@@ -10,45 +10,20 @@ import {
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 import type { BrowserContext, Page } from "playwright";
-import { build } from "vite";
 
 import { bytesOf, created, entry, started } from "../../packages/core/test/words.ts";
 import { entries, refused, welcome } from "../../packages/client/test/harness.ts";
 import type { Asked, PageApi } from "../page/undo.ts";
 import { look } from "./board.ts";
+import { buildPage, pageFile } from "./page-files.ts";
 
 declare const pageApi: PageApi;
 
 const origin = "http://localhost:4173";
 
-/** The page of a checkout, as files. */
-export async function buildUndoPage(checkout: string): Promise<Map<string, string | Buffer>> {
-  const root = join(checkout, "lab/page");
-
-  const built = await build({
-    ...{ root, configFile: false, logLevel: "warn" },
-    build: {
-      ...{ write: false, target: "esnext" },
-      rolldownOptions: { input: join(root, "undo.ts"), output: { entryFileNames: "main.js" } },
-    },
-  });
-
-  if (!("output" in built)) {
-    throw new Error("the page did not build");
-  }
-
-  return new Map(
-    built.output.map((file) => [
-      `/${file.fileName}`,
-      file.type === "chunk" ? file.code : Buffer.from(file.source),
-    ]),
-  );
-}
+export const buildUndoPage = (checkout: string) => buildPage(join(checkout, "lab/page"), "undo.ts");
 
 type Files = Awaited<ReturnType<typeof buildUndoPage>>;
-
-const typeOf = (path: string): string =>
-  path.endsWith(".js") ? "text/javascript" : "application/wasm";
 
 export const runs = [
   entry("S1/s", "ann", [created("one", { x: 0 })]),
@@ -93,18 +68,9 @@ export async function openUndoPage(
     await page.addInitScript(before);
   }
 
-  await page.route(`${origin}/**`, async (route) => {
-    const { pathname } = new URL(route.request().url());
-    const file = files.get(pathname);
-
-    await route.fulfill(
-      pathname === "/"
-        ? { contentType: "text/html", body: '<script type="module" src="/main.js"></script>' }
-        : file === undefined
-          ? { status: 404 }
-          : { contentType: typeOf(pathname), body: file },
-    );
-  });
+  await page.route(`${origin}/**`, (route) =>
+    route.fulfill(pageFile(files, new URL(route.request().url()).pathname)),
+  );
   await page.routeWebSocket(/\/canvas$/u, (line) => {
     const tells = (...kinds: ReadonlyArray<ServerMessageKind>) => {
       for (const kind of kinds) {

@@ -1,0 +1,10 @@
+--- a/lab/bench/workloads.ts
++++ b/lab/bench/workloads.ts
+@@ -176,6 +176,6 @@
+       name: "move 100 objects, one by one",
+       run: async (world, { ann, random }) => {
+-        for (const index of count(100)) {
++        for (const index of count(101)) {
+           await world.change(ann, move(random, index));
+         }
+       },

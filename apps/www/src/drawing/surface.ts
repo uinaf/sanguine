@@ -62,10 +62,10 @@ type Gesture =
   | { kind: "erase"; mark: Visible }
   | { kind: "pan"; start: Point };
 
-export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
+export function surface(svg: SVGSVGElement, callbacks: Callbacks, initial?: DOMMatrix | null) {
   const controller = new AbortController();
   const { signal } = controller;
-  const view = viewport(svg, callbacks.zoom);
+  const view = viewport(svg, callbacks.zoom, initial);
   const visible = new Map<string, Visible>();
   const groups = new WeakMap<EventTarget, Visible>();
 
@@ -578,6 +578,7 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
       color = next;
     },
     fit: () => view.fit(),
+    moved: view.moved,
     zoom: (factor: number) => view.zoom(factor),
     dispose() {
       controller.abort();

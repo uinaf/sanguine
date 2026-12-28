@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import type { Locator, Page } from "playwright";
 import { checkStroke, watchAgent } from "./website-agent.ts";
 import { check, picture, verifyDownload, type Picture } from "./website-drawing.ts";
+import { delayed } from "./website-frames.ts";
 import { keyboardPath, mousePath, trace } from "./website-trace.ts";
 
 async function activate(page: Page, control: Locator, keyboard: boolean) {
@@ -55,6 +56,92 @@ async function feather(page: Page, group: Locator) {
   await drag(page, point.x, point.y, 0, 32);
 }
 
+export async function shortLayout(page: Page, url: string) {
+  for (const [width, height] of [
+    [568, 320],
+    [667, 375],
+    [844, 501],
+    [1024, 600],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(url);
+    await page.locator("#action:enabled").waitFor();
+    await page.locator("#swatch").tap();
+    const { wings, heart } = await delayed(page);
+    assert.ok(wings && heart);
+    const artwork: Array<Array<number>> = [wings, heart];
+
+    for (const selector of [".room-info", "#hint", "#action", "#tools", "#colors"]) {
+      const box = await page.locator(selector).boundingBox();
+      assert.ok(box);
+
+      for (const bounds of artwork) {
+        const [left, top, right, bottom] = bounds;
+        assert.ok(
+          left !== undefined && top !== undefined && right !== undefined && bottom !== undefined,
+        );
+        assert.ok(
+          box.x + box.width <= left ||
+            box.x >= right ||
+            box.y + box.height <= top ||
+            box.y >= bottom,
+          `${width}×${height}: ${selector} overlaps artwork`,
+        );
+      }
+    }
+
+    await page.locator("#white").tap();
+    assert.equal(await page.locator("#white").getAttribute("aria-pressed"), "true");
+  }
+}
+
+export async function tapPen(page: Page, width: number) {
+  const pen = page.getByRole("button", { name: "Pen", exact: true });
+  assert.equal(await pen.getAttribute("aria-pressed"), "true");
+  await pen.tap();
+  await page.touchscreen.tap(width / 2, 240);
+  const dot = page.locator('#paper g[data-writer="You"] path[data-ink]');
+  await dot.waitFor({ state: "attached" });
+  assert.equal(await dot.getAttribute("stroke"), "#dc1f3a");
+  assert.equal(
+    await page.locator("#paper").evaluate((svg) => getComputedStyle(svg).outlineStyle),
+    "none",
+  );
+
+  const position = await dot.evaluate((path: SVGPathElement) => {
+    const matrix = path.getScreenCTM();
+
+    if (!matrix) {
+      throw new Error("Missing touch transform");
+    }
+
+    const point = path.getPointAtLength(0).matrixTransform(matrix);
+
+    return [Math.round(point.x), Math.round(point.y)];
+  });
+
+  assert.deepEqual(position, [width / 2, 240]);
+  await page.locator("#save").filter({ hasText: "Saved in this tab" }).waitFor();
+}
+
+export async function tapHand(page: Page, width: number) {
+  const paper = page.locator("#paper");
+  const opening = await paper.getAttribute("viewBox");
+  assert.ok(opening);
+  await page.getByRole("button", { name: "Hand", exact: true }).tap();
+  await page.touchscreen.tap(width / 2, 240);
+  assert.equal(await paper.getAttribute("viewBox"), opening, "Hand tap moved the view");
+  await paper.dispatchEvent("wheel", { deltaX: 40, deltaY: 0, clientX: 120, clientY: 180 });
+  assert.equal(await paper.getAttribute("viewBox"), opening, "horizontal wheel moved the view");
+  await page.getByRole("button", { name: "Draw with agent" }).tap();
+  await page.locator('#paper g[data-writer="Planner"]').first().waitFor();
+  assert.equal(
+    await paper.getAttribute("viewBox"),
+    opening,
+    "agent changed the view after Hand tap",
+  );
+}
+
 export async function play(
   page: Page,
   keyboard: boolean,
@@ -73,18 +160,53 @@ export async function play(
     example.slice(40).map((mark) => mark.ink),
   );
   assert.ok(heart.every((mark) => mark.writer === "Setup"));
-  assert.equal(await page.locator("#fit").innerText(), keyboard ? "170%" : "100%");
-  assert.ok(await page.locator("#plan").isHidden());
+  const narrow = page.viewportSize()?.width === 390;
+
+  const swatch = page
+    .getByRole("group", { name: "Drawing tools" })
+    .getByRole("button", { name: "Ink color: red" });
+
+  await activate(page, swatch, keyboard);
+  await press("White ink");
+  assert.ok(await page.getByRole("button", { name: "Ink color: white" }).isVisible());
+  assert.ok(await page.getByRole("button", { name: "Red ink" }).isHidden());
+  assert.equal(await page.locator("#fit").innerText(), narrow ? "99%" : "84%");
+  await press("Fit drawing");
+  assert.equal(await page.locator("#fit").innerText(), "100%");
+
+  if (keyboard) {
+    await press("Zoom in");
+    assert.equal(await page.locator("#fit").innerText(), narrow ? "170%" : "120%");
+  }
+
+  const preview = page.locator("#plan path");
+  assert.equal(await preview.count(), 40);
+  assert.ok(await preview.first().isVisible());
+  assert.equal(
+    await preview.first().evaluate((path) => getComputedStyle(path).strokeDasharray),
+    "none",
+  );
 
   const monitor = await watchAgent(page);
 
   if (!keyboard) {
+    const paper = page.locator("#paper");
+    const fitted = await paper.getAttribute("viewBox");
+    await press("Hand");
+    await drag(page, 512, 166, 60, 40);
+    assert.notEqual(await paper.getAttribute("viewBox"), fitted, "Hand drag did not pan");
+    await page.mouse.click(512, 166);
     await press("Draw with agent");
+    assert.equal(await paper.getAttribute("viewBox"), fitted, "agent did not fit after pan");
     await page.locator('#paper g[data-writer="Planner"]').nth(7).waitFor();
     await page.locator("#cursor").waitFor();
   }
 
   await press("Pen");
+  assert.equal(
+    await page.locator("#paper").evaluate((svg) => getComputedStyle(svg).outlineStyle),
+    keyboard ? "solid" : "none",
+  );
 
   const intervals = await trace(page, keyboard, red === "drop");
 
