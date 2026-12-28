@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { CouldNotRun } from "../../../tools/exit.ts";
 import baseline from "./website-baseline.json" with { type: "json" };
 
 export function slowStartup(before: number, after: number) {
@@ -23,8 +24,16 @@ export function compareStartup(samples: Array<Sample>) {
     const { engine, width, version } = sample;
     const key = `${engine} ${width}px`;
     const before = baseline.samples.find((row) => row.engine === engine && row.width === width);
-    assert.ok(before, `Missing baseline: ${key}`);
-    assert.equal(version, before.version, `Browser changed: ${key}`);
+
+    if (!before) {
+      throw new CouldNotRun(`Missing baseline: ${key}`);
+    }
+
+    if (version !== before.version) {
+      throw new CouldNotRun(
+        `Browser changed: ${key} is ${version}, baseline uses ${before.version}`,
+      );
+    }
 
     for (const metric of ["firstFrameMs", "readyMs"] as const) {
       if (slowStartup(before[metric], sample[metric])) {

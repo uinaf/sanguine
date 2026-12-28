@@ -3,6 +3,18 @@ import { stroke } from "../../../apps/www/src/drawing/ink.ts";
 import baseline from "../../../apps/www/test/website-baseline.json" with { type: "json" };
 import { compareStartup, slowStartup } from "../../../apps/www/test/website-compare.ts";
 import { mousePath } from "../../../apps/www/test/website-trace.ts";
+import { CouldNotRun } from "../../../tools/exit.ts";
+
+test.each([{ width: 999 }, { version: "different" }])(
+  "an unmatched browser sample cannot run the comparison: %j",
+  (change) => {
+    const samples = baseline.samples.map((sample, index) =>
+      index === 0 ? { ...sample, ...change } : sample,
+    );
+
+    expect(() => compareStartup(samples)).toThrow(CouldNotRun);
+  },
+);
 
 test("the pen keeps the middle bend even when both endpoints match", () => {
   const pen = stroke("pen", { x: -100, y: -200 });

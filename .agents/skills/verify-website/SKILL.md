@@ -73,6 +73,8 @@ response body bytes, time to the enabled Draw with agent button and failure trac
 After the builds above, run `node apps/www/test/website.ts --compare` on an idle machine.
 The [baseline](../../../apps/www/test/website-baseline.json) records one local run at the
 listed revision. Compare the same browser versions, tracing on, at 390 and 1280 × 844.
+To reproduce it, build that revision and run the driver without flags. A missing baseline
+row or a different browser version prevents comparison (exit 2).
 To refresh it after reviewing a change, copy `baseline.json` from a successful local run
 without red controls and format it with `pnpm exec vp fmt apps/www/test/website-baseline.json`.
 
@@ -83,6 +85,8 @@ without red controls and format it with `pnpm exec vp fmt apps/www/test/website-
 - `first`, `ready` and the delayed cases (`held`, `unavailable`, `retry`) give the heart
   and drawing tools' left, top, right and bottom in CSS pixels. `null` means hidden or absent.
   The current fallback has no toolbar and the heart moves when the canvas opens.
+  The comparison records these bounds. [#656](https://github.com/uinaf/sanguine/issues/656)
+  will check for layout shifts.
 - `transferBytes` sums Playwright's HTTP response headers and encoded bodies at readiness.
   Compare within one engine. `intervalsMs` records animation callbacks during the fixed
   [pen input](../../../apps/www/test/website-trace.ts): keyboard at 390, mouse at 1280.
