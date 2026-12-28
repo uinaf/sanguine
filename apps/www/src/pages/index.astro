@@ -19,9 +19,11 @@ const tools = [
 
 <Layout>
   <Fragment slot="title">Sanguine · Draw with an agent</Fragment>
-  <span slot="disclosure" class="privacy">
-    Private demo · Reload clears this tab
-  </span>
+  <div slot="disclosure" class="room-info">
+    <span class="privacy">Private demo</span>
+    <span class="retention">Reload clears the drawing</span>
+    <span id="save" role="status"></span>
+  </div>
   <article id="fallback">
     <svg
       id="example"
@@ -117,7 +119,6 @@ const tools = [
     <button id="about" aria-haspopup="dialog">
       How it works
     </button>
-    <span id="save" role="status"></span>
     <dialog aria-labelledby="title">
       <form method="dialog">
         <button aria-label="Close">×</button>
@@ -143,6 +144,9 @@ const tools = [
       <a href="/docs/limits/">Recovery limits</a>
     </dialog>
   </div>
+  <a class="sdk" href="/docs/">
+    Open-source SDK for collaborative canvases ↗
+  </a>
 </Layout>
 <script>
   import { start } from "../studio.ts";

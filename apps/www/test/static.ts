@@ -48,7 +48,7 @@ try {
     assert.equal(await page.getByRole("link", { name: "Docs" }).getAttribute("href"), "/docs/");
 
     for (const name of ["Source", "Starter", "Server process-kill test"]) {
-      const link = page.getByRole("link", { name });
+      const link = page.getByRole("link", { name, exact: true });
       assert.ok(await link.isVisible());
       assert.ok((await link.getAttribute("href"))?.includes(revision));
     }

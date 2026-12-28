@@ -44,6 +44,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
   let phase: Phase = "ready";
   let selected: string | null = null;
   let pending = 0;
+  let edited = false;
   let failedEdit: Promise<void> | undefined;
   let connection: "live" | "paused" | "resuming" = "live";
   const pause = button("pause");
@@ -86,7 +87,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
       save.textContent = "Waiting in this tab";
     } else if (pending || state.state === "saving") {
       save.textContent = "Saving…";
-    } else if (problem.hidden) {
+    } else if (problem.hidden && (edited || phase !== "ready")) {
       save.textContent = "Saved in this tab";
     } else {
       save.textContent = "";
@@ -110,6 +111,8 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
         const write = id === null ? room.add(ink) : room.change(id, ink);
         void write
           .then(() => {
+            edited = true;
+
             if (previousFailure && previousFailure === failedEdit && !room.stopped.aborted) {
               failedEdit = undefined;
               problem.hidden = true;
