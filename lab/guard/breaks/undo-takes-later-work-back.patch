@@ -9,7 +9,7 @@ Test: packages/core/test/runs.test.ts > one click puts a run back, as in the spe
          let (found, at) = object.find(field.name)
          if !found { continue }
          line += PART_BASE + field.name.len()
--        if is_held || object.writer_at(at).run != number { continue }
+-        if is_held || object.writer_at(at) != run_author { continue }
 +        if is_held { continue }
          let old = object.fields[at].value.size()
          let new = field.value.size()
@@ -18,7 +18,7 @@ Test: packages/core/test/runs.test.ts > one click puts a run back, as in the spe
          let field = before.fields[index]
          let (found, at) = object.find(field.name)
          if !found { continue }
--        if is_held || object.writer_at(at).run != number {
+-        if is_held || object.writer_at(at) != run_author {
 +        if is_held {
              stays.push(index)
              continue

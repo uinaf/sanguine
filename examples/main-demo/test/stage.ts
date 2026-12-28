@@ -1,9 +1,12 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Page, WebSocketRoute } from "playwright";
 import { array, object, optional, parse, string, unknown } from "valibot";
 import { onTestFinished } from "vite-plus/test";
 
+import { readEntries } from "../../../packages/core/test/words.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { listenToThePage } from "./listen.ts";
 import type { Log, Weeks } from "./log.ts";
@@ -45,7 +48,18 @@ export type Tab = {
   /** Moves a card with the mouse, and does not let go. */
   readonly drags: (title: string, right: number) => Promise<void>;
   readonly drops: () => Promise<void>;
+  /** The browser takes the pointer capture of the drag away, without a pointerup. */
+  readonly losesCapture: () => Promise<void>;
   readonly leftOf: (title: string) => Promise<number>;
+  readonly topOf: (title: string) => Promise<number>;
+  /** What the cursor over the card looks like. */
+  readonly cursorOf: (title: string) => Promise<string>;
+  /** Puts the keyboard focus on the card itself, not in its title or week. */
+  readonly focusesCard: (title: string) => Promise<void>;
+  /** Presses one key on what has the focus. */
+  readonly pressesKey: (key: string) => Promise<void>;
+  /** Chooses a week with the arrow keys, as somebody without a mouse does. */
+  readonly picksWeek: (title: string, week: number) => Promise<void>;
   /** The cards on which agents have to wait for this page. */
   readonly holds: () => Promise<string>;
   /** Tells the page that another tab covers it, or that it is back. No browser of a test hides one. */
@@ -135,7 +149,7 @@ export async function lookFor(read: () => Promise<string>, wanted: string): Prom
 
 const withoutTimes = (words: string): string => words.replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, "");
 
-export async function tabOf(page: Page): Promise<Tab> {
+export async function tabOf(page: Page, sent?: (frame: string | Buffer) => void): Promise<Tab> {
   const sockets = new Set<WebSocketRoute>();
   const newest = page.locator(".runs > li").first();
   const deaf = new Set<WebSocketRoute>();
@@ -163,6 +177,7 @@ export async function tabOf(page: Page): Promise<Tab> {
       socket.onMessage((message) => {
         if (!mute.has(socket)) {
           server.send(message);
+          sent?.(message);
         }
       });
       sockets.add(socket);
@@ -190,6 +205,8 @@ export async function tabOf(page: Page): Promise<Tab> {
   const buttonOf = (name: string) => page.getByRole("button", { name }).first();
 
   const titleOf = (title: string) => page.getByLabel(`Title of ${title}`, { exact: true });
+
+  const cardOf = (title: string) => page.locator("article", { has: titleOf(title) });
 
   const placeOf = async (title: string) => {
     const place = await titleOf(title).boundingBox();
@@ -244,7 +261,21 @@ export async function tabOf(page: Page): Promise<Tab> {
       return [withoutTimes(words), ...buttons].join(" | ");
     },
     kept: async () => (await newest.locator("li").allTextContents()).toSorted().join(" | "),
-    unsaved: async () => (await page.locator(".unsaved").allTextContents()).join(" | "),
+    unsaved: async () =>
+      (
+        await page.locator(".unsaved").evaluateAll((rows) =>
+          rows.map((row) => {
+            const buttons = [...row.querySelectorAll("button")].map((button) => button.textContent);
+
+            const message = [...row.childNodes]
+              .flatMap((child) => (child.nodeType === Node.TEXT_NODE ? [child.textContent] : []))
+              .join("")
+              .trim();
+
+            return [message, ...buttons].join(" | ");
+          }),
+        )
+      ).join("\n"),
     disconnects: async () => {
       isCut = true;
       await Promise.all([...sockets].map((socket) => socket.close()));
@@ -359,12 +390,58 @@ export async function tabOf(page: Page): Promise<Tab> {
     drags: async (title, right) => {
       const { x, y, height } = await placeOf(title);
 
+      await page.evaluate(() => {
+        addEventListener(
+          "pointerdown",
+          (event) => {
+            document.documentElement.dataset["pointer"] = String(event.pointerId);
+          },
+          { capture: true, once: true },
+        );
+      });
       await page.mouse.move(x + 150, y + height + 20);
       await page.mouse.down();
       await page.mouse.move(x + 150 + right, y + height + 20, { steps: 5 });
     },
     drops: () => page.mouse.up(),
+    losesCapture: async () => {
+      await page.evaluate(() => {
+        const pointer = Number(document.documentElement.dataset["pointer"]);
+
+        const card = [...document.querySelectorAll("article")].find((each) =>
+          each.hasPointerCapture(pointer),
+        );
+
+        if (card === undefined) {
+          throw new Error("no card holds the pointer");
+        }
+
+        card.releasePointerCapture(pointer);
+      });
+      await page.mouse.move(1, 1);
+    },
     leftOf: async (title) => Math.round((await placeOf(title)).x),
+    topOf: async (title) => Math.round((await placeOf(title)).y),
+    cursorOf: (title) => cardOf(title).evaluate((card) => getComputedStyle(card).cursor),
+    focusesCard: (title) => cardOf(title).focus(),
+    pressesKey: (key) => page.keyboard.press(key),
+    picksWeek: async (title, week) => {
+      const select = page.getByLabel(`Week of ${title}`, { exact: true });
+
+      await select.focus();
+
+      const from = Number(await select.inputValue());
+      const step = Math.sign(week - from);
+
+      for (let at = from; at !== week; at += step) {
+        await page.keyboard.press(step > 0 ? "ArrowDown" : "ArrowUp");
+        const wanted = String(at + step);
+
+        if ((await lookFor(() => select.inputValue(), wanted)) !== wanted) {
+          throw new Error(`The week of ${title} did not reach ${wanted}`);
+        }
+      }
+    },
     holds: async () =>
       (
         await page
@@ -480,10 +557,67 @@ export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): P
   onTestFinished(() => browser.close());
 
   const context = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+  const notes: Array<string> = [];
+  const wire: Array<string> = [];
+
+  const log = async () => {
+    await settle();
+
+    return readLog(app.folder);
+  };
+
+  onTestFinished(async ({ task }) => {
+    if (task.result?.state !== "fail") {
+      return;
+    }
+
+    const folder = join(import.meta.dirname, "../../../.sanguine/evidence", `demo-${task.id}`);
+    await rm(folder, { recursive: true, force: true });
+    await mkdir(folder, { recursive: true });
+
+    const captures = await Promise.allSettled([
+      writeFile(join(folder, "console.txt"), `${notes.join("\n")}\n`),
+      writeFile(join(folder, "wire.txt"), `${wire.join("\n")}\n`),
+      ...context.pages().map((page, index) =>
+        page.screenshot({
+          path: join(folder, `tab-${index + 1}.png`),
+          fullPage: true,
+          timeout: 5000,
+        }),
+      ),
+    ]);
+
+    const failures: Array<unknown> = [];
+
+    for (const result of captures) {
+      if (result.status === "rejected") {
+        failures.push(result.reason);
+      }
+    }
+
+    try {
+      await app.kill();
+      await writeFile(join(folder, "stored.json"), JSON.stringify(readEntries(await log())));
+    } catch (error) {
+      failures.push(error);
+    }
+
+    if (failures.length > 0) {
+      throw new Error(`Incomplete evidence in ${folder}: ${failures.join("; ")}`, {
+        cause: new AggregateError(failures),
+      });
+    }
+  });
 
   const open = async () => {
     const page = await context.newPage();
-    const tab = await tabOf(page);
+    const who = `tab ${context.pages().length}`;
+    page.on("console", (line) => notes.push(`${who} ${line.type()}: ${line.text()}`));
+    page.on("pageerror", (error) => notes.push(`${who} ${error.message}`));
+
+    const tab = await tabOf(page, (frame) => {
+      wire.push(`${who} -> ${Buffer.isBuffer(frame) ? frame.toString("hex") : frame}`);
+    });
 
     await page.goto(app.url);
     await page.locator("header").waitFor();
@@ -492,11 +626,7 @@ export async function setStage({ sdk, openPlace }: Way, standsAfter?: number): P
   };
 
   return {
-    log: async () => {
-      await settle();
-
-      return readLog(app.folder);
-    },
+    log,
     ...{ cutOff: sdk.cutOff, plan: sdk.plan },
     isSurelyLate: canLandLate,
     printed: app.output,

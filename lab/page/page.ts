@@ -4,7 +4,7 @@ import type { PagePicture } from "@sanguine.build/client/page";
 import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
-import { pauseIn } from "./pause.ts";
+import { loadProblem, pauseIn } from "./pause.ts";
 import { changesOf } from "../work.ts";
 import { openDrawn, type Opened } from "./silence.ts";
 import { canReload, sayProblem, versionIn, unreadable } from "./versions.ts";
@@ -184,6 +184,12 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
 }
 
 function withConnection(said: string, picture: PagePicture, isLoading: boolean): string {
+  const problem = loadProblem(picture);
+
+  if (problem !== undefined) {
+    return problem;
+  }
+
   const { connection, isStuck } = picture;
   const text = isStuck ? said : `${said}${pauseIn(picture)}`;
 

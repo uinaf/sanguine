@@ -11,16 +11,32 @@ type Ended = Extract<TaskRun["state"], { case: "ended" }>;
 
 type Undone = Extract<TaskRun["state"], { case: "undone" }>;
 
-const waitingWords = {
-  offline: { stop: "Not stopped yet. No connection", undo: "Not undone yet. No connection" },
-  sent: { stop: "Stopping", undo: "Undoing" },
-};
+function waitingWords(
+  waiting: "stop" | "undo",
+  state: ReturnType<typeof useSaveState>["state"],
+  why: ReturnType<typeof useSaveState>["why"],
+): string {
+  if (why === "offline") {
+    return waiting === "stop" ? "Not stopped yet. No connection" : "Not undone yet. No connection";
+  }
 
-const away: ReadonlySet<ReturnType<typeof useSaveState>["why"]> = new Set([
-  ...(["offline", "too_many_people", "no_pass", "no_access"] as const),
-]);
+  if (state !== "on_this_device") {
+    return waiting === "stop" ? "Stopping" : "Undoing";
+  }
+
+  return waiting === "stop"
+    ? "Not stopped yet. Kept on this device"
+    : "Not undone yet. Kept on this device";
+}
 
 const cards = (count: number): string => (count === 1 ? "1 card" : `${count} cards`);
+
+const fields = (count: number): string => (count === 1 ? "1 field" : `${count} fields`);
+
+const fieldsBack = (count: number): string => `${fields(count)} ${count === 1 ? "is" : "are"} back`;
+
+const keptChanges = (count: number): string =>
+  count === 1 ? "1 change stays as it is" : `${count} changes stay as they are`;
 
 const timeOf = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -51,6 +67,12 @@ function describe(
 
   const stay = new Set(state.kept.map(({ node }) => node)).size;
   const back = changed - stay;
+  const byCard = stay === 0 || state.back + state.kept.length === changed;
+
+  if (!byCard) {
+    return `Undone by ${nameOf(state.by.id)} ${at}. ${fieldsBack(state.back)}. ${keptChanges(state.kept.length)}:`;
+  }
+
   const undone = `Undone by ${nameOf(state.by.id)} ${at}. ${cards(back)} ${back === 1 ? "is" : "are"} back`;
 
   return stay === 0
@@ -65,13 +87,23 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
     <ul className="kept">
       {parts.map((part) => {
         const task = tasks.find(({ id }) => id === part.node) ?? part.gone;
-        const title = task?.title ?? "Card without a title";
+        const title = task?.title || "Card without a title";
+
+        const value =
+          part.why !== "removed"
+            ? part.value === undefined
+              ? "a value this page cannot read"
+              : String(part.value)
+            : "";
 
         return part.why === "removed" ? (
           <li key={part.node}>{title}: deleted</li>
         ) : (
           <li key={`${part.node} ${part.field}`}>
-            {title}: {part.field} {part.value}, by {nameOf(part.by.id)}
+            {title}: {part.field} {value}
+            {part.why === "held"
+              ? " stayed because the card was held. You can change it by hand."
+              : `, by ${nameOf(part.by.id)}`}
           </li>
         );
       })}
@@ -86,17 +118,23 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
 export function Runs() {
   const runs = useAgentRuns(Plan);
   const you = useYou();
-  const { why } = useSaveState();
+  const { state, why } = useSaveState();
   const [problem, setProblem] = useState<string | null>(null);
   const nameOf: Name = (id) => (id === you?.id ? "you" : id);
 
   const click = (button: HTMLElement, act: TaskRun["stop"]) => {
     button.closest("li")?.focus();
-    act().then((answer) => {
-      const isListed = answer.status === "saved" || answer.id !== null;
+    act().then(
+      (answer) => {
+        const isListed = answer.status === "saved" || answer.id !== null;
 
-      setProblem(isListed ? null : `${answer.message} ${answer.next}`);
-    }, reportError);
+        setProblem(isListed ? null : `${answer.message} ${answer.next}`);
+      },
+      (error: unknown) => {
+        reportError(error);
+        setProblem(Error.isError(error) ? error.message : "This run did not answer.");
+      },
+    );
   };
 
   return (
@@ -117,7 +155,7 @@ export function Runs() {
             {run.canStop && (
               <button
                 type="button"
-                aria-label={`Stop: ${run.name}`}
+                aria-label={`Stop: ${run.name} (run ${run.number})`}
                 aria-live="off"
                 onClick={({ currentTarget }) => click(currentTarget, run.stop)}
               >
@@ -127,7 +165,7 @@ export function Runs() {
             {run.canUndo && (
               <button
                 type="button"
-                aria-label={`Undo: ${run.name}`}
+                aria-label={`Undo: ${run.name} (run ${run.number})`}
                 aria-live="off"
                 onClick={({ currentTarget }) => click(currentTarget, run.undo)}
               >
@@ -139,9 +177,7 @@ export function Runs() {
                 No undo now. {run.whyNoUndo.message} {run.whyNoUndo.next}
               </span>
             )}
-            {run.waiting !== null && (
-              <span>{waitingWords[away.has(why) ? "offline" : "sent"][run.waiting]}</span>
-            )}
+            {run.waiting !== null && <span>{waitingWords(run.waiting, state, why)}</span>}
             {run.state.case === "undone" && <Kept parts={run.state.kept} nameOf={nameOf} />}
           </li>
         ))}

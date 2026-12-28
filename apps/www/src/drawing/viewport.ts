@@ -1,0 +1,66 @@
+import type { Point } from "./ink.ts";
+
+export function viewport(svg: SVGSVGElement, report: (percent: number) => void) {
+  let center = { x: 0, y: 0 };
+  let zoom = 1;
+  let scale = 1;
+
+  function resize() {
+    const { width, height } = svg.getBoundingClientRect();
+
+    if (!width || !height) {
+      return;
+    }
+
+    scale =
+      zoom *
+      (width < 700 ? Math.min(width / 860, height / 700) : Math.min(width / 1000, height / 600));
+    const w = width / scale;
+    const h = height / scale;
+    svg.setAttribute("viewBox", `${center.x - w / 2} ${center.y - h / 2} ${w} ${h}`);
+  }
+
+  const observer = new ResizeObserver(resize);
+  observer.observe(svg);
+  resize();
+
+  function point({ x, y }: Point) {
+    const rect = svg.getBoundingClientRect();
+
+    return {
+      x: center.x + (x - rect.left - rect.width / 2) / scale,
+      y: center.y + (y - rect.top - rect.height / 2) / scale,
+    };
+  }
+
+  function move(anchor: Point, screen: Point, factor = 1) {
+    if (factor !== 1) {
+      zoom = Math.min(8, Math.max(0.2, zoom * factor));
+      resize();
+      report(Math.round(zoom * 100));
+    }
+
+    const current = point(screen);
+    center.x += anchor.x - current.x;
+    center.y += anchor.y - current.y;
+    resize();
+  }
+
+  return {
+    point,
+    move,
+    center: () => ({ ...center }),
+    scale: () => scale,
+    zoom(factor: number) {
+      const { left, top, width, height } = svg.getBoundingClientRect();
+      move(center, { x: left + width / 2, y: top + height / 2 }, factor);
+    },
+    fit() {
+      center = { x: 0, y: 0 };
+      zoom = 1;
+      resize();
+      report(100);
+    },
+    dispose: () => observer.disconnect(),
+  };
+}

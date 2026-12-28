@@ -27,7 +27,8 @@ export const groups = [
   {
     id: "others",
     title: "One person cannot slow down the others",
-    about: "What one person sends, or does not receive, has a limit. So the others can go on.",
+    about:
+      "What one person sends, or does not receive, has a limit. So the others can go on. Drag relay below is server-side: no page sends or displays live drags yet (W9 in the rules).",
   },
   {
     id: "builders",
@@ -159,6 +160,12 @@ export const promises: Array<Promised> = [
     promise: "After Stop, nothing more from the run is saved",
   },
   {
+    id: "the-demo-reports-agent-failure",
+    group: "agents",
+    promise: "When the planner fails, the demo says so and lets you undo the work it saved",
+    alsoIn: ["examples/main-demo/planner.ts"],
+  },
+  {
     id: "a-stop-reaches-the-agent",
     group: "agents",
     promise: "After Stop or undo, the agent stops its work",
@@ -166,7 +173,7 @@ export const promises: Array<Promised> = [
   {
     id: "undo-keeps-later-work",
     group: "agents",
-    promise: "Undo keeps later work and lists it",
+    promise: "Undo lists later work and says when a hold kept a field from going back",
   },
   {
     id: "undo-waits-its-turn",
@@ -229,6 +236,16 @@ export const promises: Array<Promised> = [
     promise: "Nobody takes the connection of another person",
   },
   {
+    id: "agents-need-approval",
+    group: "access",
+    promise: "When the host requires approval, even a trusted agent cannot edit directly",
+  },
+  {
+    id: "the-current-pass-decides",
+    group: "access",
+    promise: "A smaller pass stops new changes, and a saved edit still gets its first answer",
+  },
+  {
     id: "a-pass-that-is-over-counts-no-more",
     group: "access",
     promise: "When a pass is over, its page hears and saves nothing more, and loses no work",
@@ -282,7 +299,7 @@ export const promises: Array<Promised> = [
     id: "what-is-gone-is-forgotten",
     group: "others",
     promise:
-      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. The cache counts the cost of each older entry and drops late reads when the last reader leaves. A finished sleep or deferred run leaves no listener, and an answered device request leaves no timer. A stopped checker sends no late reads to its thread",
   },
   {
     id: "the-core-stays-small",

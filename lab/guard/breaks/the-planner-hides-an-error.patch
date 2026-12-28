@@ -1,0 +1,15 @@
+Break: The planner returns normally after an unexpected error
+Promise: the-demo-reports-agent-failure
+Rule: S8
+Test: examples/main-demo/test/failure.test.ts > Promise: a planner fault leaves a failed run with undo
+
+--- a/examples/main-demo/planner.ts
++++ b/examples/main-demo/planner.ts
+@@ -62,7 +62,3 @@
+       return await moveAll(canvas, stopped);
+     } catch (error) {
+-      if (!stopped.aborted) {
+-        throw error;
+-      }
+-
+       console.log(`Planner could not go on: ${String(error)}`);

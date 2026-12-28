@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { entries, newDevice, newWires, welcome } from "../../client/test/harness.ts";
+import { trappingCore } from "../../room/test/harness.ts";
 import { bytesOf, created, entry } from "../../core/test/words.ts";
 import { agentsEveryMs } from "../src/budget.ts";
 import { Around } from "../src/hooks.ts";
@@ -62,8 +63,7 @@ const settle = () =>
     });
   });
 
-async function openTab() {
-  const wires = newWires(newDevice());
+async function openTab(wires = newWires(newDevice())) {
   const open = await openOn(Plan, "plan", wires.tab);
   const root = createRoot(document.createElement("main"));
   let agents: ReadonlyArray<Agent> = [];
@@ -236,6 +236,47 @@ test("an agent cannot start on a page that is too old to show its work", async (
   expect(ann.says()).toEqual(["Planner waits"]);
   expect(await ann.start()).toBe("This page is too old, so Planner cannot start. Reload it.");
   expect(server.started).toBe(0);
+});
+
+test("an agent waits for the page to read past a saved change that stopped it twice", async () => {
+  const { server } = await setUp();
+  let stops = true;
+
+  const wires = newWires(newDevice(), () =>
+    trappingCore((input) => stops && input.case === "load"),
+  );
+
+  const ann = await openTab(wires);
+  const row = entries(0, bytesOf(entry("S1/s", "ann", [created("a", { title: "Paint" }, "task")])));
+
+  await ann.connect();
+  expect(ann.says()).toEqual(["Planner can start"]);
+
+  for (const [index, ms] of [0, 1000, 3000].entries()) {
+    stops = index < 2;
+    await act(async () => {
+      wires.clock.pass(ms);
+      await settle();
+      const line = await wires.line(index);
+
+      if (index > 0) {
+        line.tell(welcome(1));
+      }
+
+      line.tell(row);
+      await settle();
+    });
+
+    if (index === 1) {
+      expect(ann.says()).toEqual(["Planner waits"]);
+      expect(await ann.start()).toBe(
+        "A saved change stops this page, so Planner cannot start yet.",
+      );
+      expect(server.started).toBe(0);
+    }
+  }
+
+  expect(ann.says()).toEqual(["Planner can start"]);
 });
 
 test("a page asks again after an answer that it cannot read", async () => {

@@ -1,0 +1,16 @@
+Break: Two people give the initial edit different ids
+Promise: no-edit-twice
+Rule: E2
+Test: packages/testing/test/app.test.ts > setup is shared across people and a different setup cannot take its place
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -545,7 +545,7 @@
+     const waiting = initialPending.get(madeIn);
+ 
+     if (waiting !== undefined) {
+       return waiting;
+     }
+ 
+-    const pending = digest(new TextEncoder().encode(`initialize:${madeIn}`)).then(
++    const pending = digest(new TextEncoder().encode(`initialize:${madeIn}:${person}`)).then(

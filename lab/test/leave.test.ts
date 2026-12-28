@@ -8,6 +8,8 @@ import { launchBrowser } from "../../tools/launch.ts";
 import { lookMs } from "../../packages/client/src/budget.ts";
 import { readEntries } from "../../packages/core/test/words.ts";
 import { bytesIn, cleanUp, clientsIn, type Lab, later, namesIn, newLab } from "./lab.ts";
+import { placesIn, withPeople } from "./people.ts";
+import { holdThroughReload, traceReopen } from "./reopen.ts";
 
 const limitMs = 60_000;
 
@@ -59,8 +61,11 @@ const editsOfOne = (count: number): Array<string> =>
 
 test(
   "who leaves and comes back in one moment goes on with one record",
-  async () => {
+  async ({ task, onTestFailed }) => {
     const { lab, page } = await openLab();
+    const trace = await traceReopen(page, task.name);
+
+    onTestFailed(trace.save);
 
     await clicks(page, "open");
     await says(page, "live");
@@ -76,6 +81,146 @@ test(
     }
   },
   limitMs,
+);
+
+test(
+  "the same record gets a new client id while the old socket is still open",
+  async ({ task, onTestFailed }) => {
+    const { lab, page } = await openLab();
+    const trace = await traceReopen(page, task.name);
+
+    onTestFailed(trace.save);
+    await clicks(page, "open");
+    await says(page, "live");
+    await clicks(page, "move");
+    await says(page, "live, 1 saved");
+    await page.evaluate(() => {
+      const { close } = WebSocket.prototype;
+
+      WebSocket.prototype.close = function (...args) {
+        WebSocket.prototype.close = close;
+        addEventListener("finish close", () => close.apply(this, args), { once: true });
+      };
+    });
+    await clicks(page, "again");
+    await says(page, "live, 1 saved");
+    expect(trace.lines.join("\n")).toMatch(/granted R1.*granted R1.*hello C1.*welcome C2/su);
+    expect(clientsIn(lab)).toHaveLength(2);
+    expect(editsIn(lab).toSorted()).toEqual(["client 1, edit 1", "client 2, edit 1"]);
+    await page.evaluate(() => dispatchEvent(new Event("finish close")));
+  },
+  limitMs,
+);
+
+test(
+  "a page takes a new record when the old lock stays held through the deadline",
+  async ({ task, onTestFailed }) => {
+    const { lab, page } = await openLab();
+    const trace = await traceReopen(page, task.name);
+
+    onTestFailed(trace.save);
+    await clicks(page, "open");
+    await says(page, "live");
+    await page.evaluate(() => {
+      const record = sessionStorage.getItem("sanguine leave");
+      const held = Promise.withResolvers<void>();
+
+      addEventListener("release record", () => held.resolve(), { once: true });
+      void navigator.locks.request(`sanguine tab ${record}`, () => held.promise);
+    });
+    await clicks(page, "again");
+    await says(page, "live");
+    expect(trace.lines.join("\n")).toMatch(
+      /resume R1.*timeout R1.*granted R2.*hello none.*welcome C2/su,
+    );
+    await page.evaluate(() => dispatchEvent(new Event("release record")));
+    await says(page, "live, 1 left");
+    expect(clientsIn(lab)).toHaveLength(2);
+    expect(editsIn(lab)).toEqual([]);
+  },
+  limitMs,
+);
+
+test(
+  "a page waits for its last write before it asks for the lock again",
+  async ({ task, onTestFailed }) => {
+    const { lab, page } = await openLab();
+    const trace = await traceReopen(page, task.name);
+
+    onTestFailed(trace.save);
+    await clicks(page, "open");
+    await says(page, "live");
+    await page.evaluate(() => {
+      const { put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (...args) {
+        const result = put.apply(this, args);
+
+        if (this.name === "tabs" && args[1] === sessionStorage.getItem("sanguine leave")) {
+          IDBObjectStore.prototype.put = put;
+          let waiting = true;
+
+          const keepOpen = () => {
+            if (waiting) {
+              this.count().addEventListener("success", keepOpen);
+            }
+          };
+
+          addEventListener("finish write", () => {
+            waiting = false;
+          });
+          this.transaction.addEventListener("complete", () => console.debug("write complete"));
+          keepOpen();
+          console.debug("write pending");
+        }
+
+        return result;
+      };
+    });
+
+    await Promise.all([
+      clicks(page, "again"),
+      page
+        .waitForEvent("console", (message) => message.text() === "write pending")
+        .then(async () => {
+          await page.evaluate(() => dispatchEvent(new Event("finish write")));
+        }),
+    ]);
+    await says(page, "live, 1 saved");
+    expect(trace.lines.join("\n")).toMatch(
+      /write pending.*write complete.*resume R1.*granted R1/su,
+    );
+    expect(clientsIn(lab)).toHaveLength(1);
+    expect(editsIn(lab)).toEqual(editsOfOne(1));
+  },
+  limitMs,
+);
+
+test(
+  "a reload that cannot lock its record leaves the move for the person",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann", holdThroughReload);
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await lab.kill();
+      await ann.sees({ status: "Nothing to save. No connection" });
+      await ann.drags(200, 100);
+      await ann.sees({ card: "280 180", status: "Not saved yet. No connection" });
+      await lab.start();
+      await ann.reloads();
+      await ann.sees({
+        card: "80 80",
+        status: "Needs your answer",
+        question: "A closed tab has a move to 280 180 that was not saved. The card is at 80 80",
+      });
+      expect(clientsIn(lab)).toHaveLength(2);
+      expect(placesIn(lab)).toEqual(["80 80"]);
+      await ann.clicks("Move it to 280 180");
+      await ann.sees({ card: "280 180", status: "Saved", question: "" });
+      expect(placesIn(lab)).toEqual(["80 80", "280 180"]);
+      expect(editsIn(lab).toSorted()).toEqual(["client 1, edit 1", "client 2, edit 1"]);
+    }),
 );
 
 test(

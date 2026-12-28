@@ -187,12 +187,18 @@ export function openRuns(parts: Parts): Runs {
 
   function endLater(agent: AnyAgent, canvas: AsyncDisposable, ended: Promise<void>): void {
     const over = Promise.withResolvers<void>();
+    const onStop = () => over.resolve();
 
-    stopped.signal.addEventListener("abort", () => over.resolve(), { once: true });
+    if (stopped.signal.aborted) {
+      onStop();
+    } else {
+      stopped.signal.addEventListener("abort", onStop, { once: true });
+    }
 
     const closed = Promise.race([ended, over.promise])
       .then(() => canvas[Symbol.asyncDispose]())
       .finally(() => {
+        stopped.signal.removeEventListener("abort", onStop);
         ending.delete(agent);
       });
 

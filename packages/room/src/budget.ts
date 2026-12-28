@@ -1,4 +1,9 @@
 import { seconds } from "@sanguine.build/access/inside";
+import {
+  holdObjects as sharedHoldObjects,
+  openEdits as sharedOpenEdits,
+  stopPlaces as sharedStopPlaces,
+} from "@sanguine.build/proto/protocol";
 
 /**
  * O2 and O9. `lastsMs` is the time of the journal, counted from the question. `everyMs`: the timer of a
@@ -102,7 +107,7 @@ export type Memory = {
    */
   readonly placeBytes: number;
   readonly sharedBytes: number;
-  /** Encoded pieces for the readers that are behind. */
+  /** Encoded pieces for the readers that are behind, and as much again for older entries from the journal. */
   readonly keptPieceBytes: number;
   /**
    * The newest entries of the log, with `eachEntryBytes` for each. The room reads older ones from the
@@ -123,7 +128,7 @@ export const usualMemory: Memory = {
 
 /**
  * What an entry in memory counts beside its own bytes. In Node, 1,000,000 entries of 122 bytes took 329
- * bytes for each, their own bytes among them.
+ * bytes for each, their own bytes among them. The journal charges a page the same for each row (#618).
  */
 export const eachEntryBytes = 210;
 
@@ -176,7 +181,7 @@ export const releasedMs = 1000;
  * What one connection may hold or ask for at the same time, also with what it released and what still
  * waits for its last edits. It is as many as it can drag.
  */
-export const holdObjects = 100;
+export const holdObjects = sharedHoldObjects;
 
 /** What everybody on a canvas may hold together. The core takes no longer list. */
 export const mostHeldObjects = 10_000;
@@ -281,7 +286,7 @@ export const silenceMs = 10_000;
 export const helloBytes = 8 * 1024;
 
 /** How many edits of one connection the room decides before their answers are confirmed. */
-export const openEdits = 64;
+export const openEdits = sharedOpenEdits;
 
 /**
  * A canvas that nobody uses for this long leaves the memory. It is longer than a reload or a short
@@ -290,10 +295,7 @@ export const openEdits = 64;
 export const unusedMs = 60_000;
 
 /** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
-export const stopPlaces = 4;
-
-/** A page of the log, as the journal gives it. */
-export const logPageBytes = 1024 * 1024;
+export const stopPlaces = sharedStopPlaces;
 
 /**
  * How long an opening waits for one answer of the journal. A slow one is better than none, and then the

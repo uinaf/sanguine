@@ -15,7 +15,7 @@ import { type Access, openLocalAccess } from "./access.ts";
 import { pageMs } from "./budget.ts";
 import { newCopies } from "./copies.ts";
 import { coreFile, type Ears, endsWithin, openHost } from "./host.ts";
-import { listen } from "./listen.ts";
+import { listen, turnAway } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { answerCall } from "./outside/door.ts";
 import { openOutsideRuns } from "./outside/work.ts";
@@ -41,6 +41,8 @@ export type Options = Place &
     readonly canvases: readonly [AnyCanvas, ...ReadonlyArray<AnyCanvas>];
     /** Each begins only when a person asks for it on the page, and works in this process. */
     readonly agents?: ReadonlyArray<AnyAgent>;
+    /** Refuse direct agent changes on every canvas served here. */
+    readonly requireAgentApproval?: boolean;
     /**
      * Gets every request that does not begin with `/sanguine/`. The server that it is given opens no
      * port. It is there for the event `upgrade`, so the page needs no port of its own for a WebSocket.
@@ -262,12 +264,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       if (isWelcome && canvas !== undefined) {
         host.letIn(canvas, request, socket, head, passFor(canvas, { id: person.name }));
       } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
-        socket.end(
-          "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
-          () => {
-            socket.destroy();
-          },
-        );
+        turnAway(socket, "403 Forbidden");
       }
     });
 

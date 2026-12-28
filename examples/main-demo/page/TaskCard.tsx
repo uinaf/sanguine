@@ -1,7 +1,8 @@
 import { type NodeProps, useCanvas, useHold } from "@sanguine.build/react";
-import { type PointerEvent, useState } from "react";
+import { type PointerEvent, useRef } from "react";
 
 import { firstWeek, lastWeek, Plan, Task } from "../plan.ts";
+import { useTitle, useWatchEdit } from "./problems.tsx";
 import { useDrag } from "./useDrag.ts";
 
 const weeks = Array.from({ length: lastWeek - firstWeek + 1 }, (_, at) => firstWeek + at);
@@ -14,36 +15,34 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
   const plan = useCanvas(Plan);
   const hand = useHold(node);
   const drag = useDrag(node);
-  const [typed, setTyped] = useState<string | null>(null);
-
-  const leave = () => {
-    const title = typed?.trim() ?? "";
-
-    if (title !== "" && title !== node.title) {
-      plan.edit(Task.update(node, { title })).catch(reportError);
-    }
-
-    setTyped(null);
-    hand.letGo();
-  };
+  const watch = useWatchEdit();
+  const title = useTitle(node.title, (value) => plan.edit(Task.update(node, { title: value })));
+  const entered = useRef(false);
 
   return (
     <article className="card" {...drag.props}>
       <input
         aria-label={`Title of ${node.title}`}
         title={node.title}
-        value={typed ?? node.title}
+        value={title.value}
         onPointerDown={keepFromDrag}
         onFocus={hand.take}
-        onBlur={leave}
-        onChange={(event) => {
-          setTyped(event.target.value);
+        onBlur={() => {
+          title.save(entered.current);
+          entered.current = false;
+          hand.letGo();
         }}
+        onChange={(event) => title.change(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          if (event.nativeEvent.isComposing) {
+            return;
+          }
+
+          if (event.key === "Enter") {
+            entered.current = true;
             event.currentTarget.blur();
           } else if (event.key === "Escape") {
-            setTyped(null);
+            title.change(null);
           }
         }}
       />
@@ -53,7 +52,7 @@ export function TaskCard({ node }: NodeProps<typeof Task>) {
           value={node.week}
           onPointerDown={keepFromDrag}
           onChange={(event) => {
-            plan.edit(Task.update(node, { week: Number(event.target.value) })).catch(reportError);
+            watch(plan.edit(Task.update(node, { week: Number(event.target.value) })));
           }}
         >
           {weeks.map((week) => (

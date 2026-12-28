@@ -1,4 +1,4 @@
-import { type Change, changesIn, undosIn, type Weeks, weeksIn } from "./log.ts";
+import { type Change, changesIn, type Log, tasksIn, undosIn, type Weeks, weeksIn } from "./log.ts";
 import { lookFor, type Stage, type Tab } from "./stage.ts";
 
 export type Fact = { readonly what: string; readonly wanted: string; readonly got: string };
@@ -15,6 +15,37 @@ const five = [
   "Design the poster",
   "Buy the prizes",
 ];
+
+const restored = [
+  ...["Choose the date", "Ask the neighbours", "Write to the town", "Draw the street plan"],
+  ...["Book the band", "Book the choir", "Invite the school"],
+  ...["Rent 60 tables", "Rent 240 chairs", "Count the plugs"],
+  ...["Order the lights", "Rent a generator", "Plan the parking", "Close the street"],
+  ...["Find ten helpers", "Ask the fire brigade", "Book first aid"],
+  ...["Set the budget", "Ask for donations", "Open a cash box", "Insure the day"],
+  ...["Print the poster", "Hang the poster", "Tell the newspaper"],
+  ...["Plan the menu", "Find three bakers", "Order the bread", "Order the drinks"],
+  ...["Borrow the grill", "Buy the cups", "Plan the games"],
+  ...["Order the bins", "Write the rain plan", "Clean the street", "Thank everybody"],
+];
+
+function* afterUndo(log: Log): Generator<Fact> {
+  const tasks = tasksIn(log);
+  const expected = [...five, ...restored];
+
+  for (const title of expected) {
+    const matches = tasks.filter((task) => task.title === title);
+    yield {
+      what: `${title} in the reopened log`,
+      wanted: `week ${five.includes(title) ? 20 : 10} by you`,
+      got:
+        matches.map(({ week, writer }) => `week ${JSON.stringify(week)} by ${writer}`).join(", ") ||
+        "missing",
+    };
+  }
+
+  yield { what: "tasks in the log", wanted: "40", got: String(tasks.length) };
+}
 
 const askPlanner = "Move every task one week later";
 const movedLater = "35 on week 11, 5 on week 20";
@@ -182,15 +213,17 @@ export const steps: ReadonlyArray<Step<Stage>> = [
       yield await onScreen("the weeks that Ann sees", ann, "35 on week 10, 5 on week 20");
       yield await hasStatus("what her page says", ann, "Saved");
       await kill();
+      const reopened = await log();
       yield {
         what: "the undo in the log",
         wanted: "1 undo, then nothing",
-        got: undosIn(await log()),
+        got: undosIn(reopened),
       };
+      yield* afterUndo(reopened);
       yield {
-        what: "the weeks in the log",
-        wanted: "35 on week 10, 5 on week 20",
-        got: countWeeks(weeksIn(await log())),
+        what: "the canvas after undo",
+        wanted: inWords(weeksIn(reopened)),
+        got: inWords(await ann.weeks()),
       };
       await start();
     },
@@ -230,10 +263,17 @@ export const steps: ReadonlyArray<Step<Stage>> = [
         "Saved",
       );
       await kill();
+      const reopened = await log();
       yield {
         what: "the undo in the log",
         wanted: "1 undo, then edit, edit",
-        got: undosIn(await log()),
+        got: undosIn(reopened),
+      };
+      yield* afterUndo(reopened);
+      yield {
+        what: "the reconnected second tab after undo",
+        wanted: inWords(weeksIn(reopened)),
+        got: inWords(await other.weeks()),
       };
       await start();
     },

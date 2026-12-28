@@ -5,7 +5,7 @@ import type { Change } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
-import { pauseIn } from "./pause.ts";
+import { loadProblem, pauseIn } from "./pause.ts";
 import { changesOf } from "../work.ts";
 import { openDrawn, type Opened } from "./silence.ts";
 import { canReload, sayProblem, versionIn, unreadable } from "./versions.ts";
@@ -267,7 +267,9 @@ function run({ client, isSilent }: Opened): () => void {
     const isQuiet = isLive || isStuck || (connection === "hello" && !wasLive && !isSilent());
     const why = picture.tooOld === undefined ? ". No connection" : versionIn(picture);
 
-    status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${isQuiet ? "" : why}`;
+    status.textContent =
+      loadProblem(picture) ??
+      `${describe(picture, wasLive)}${pauseIn(picture)}${isQuiet ? "" : why}`;
   }
 
   fill.addEventListener("click", () => {

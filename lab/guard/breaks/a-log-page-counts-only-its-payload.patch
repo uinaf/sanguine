@@ -1,0 +1,16 @@
+Break: A page of the log counts only the bytes of its entries
+Promise: loading-leaves-little
+Rule: #618
+Test: packages/journal/test/object.test.ts > a page of 10,000 entries of one length stops before it holds them all
+
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
+@@ -15,2 +15,2 @@
+-import { claimTimes, eachEntryBytes, partBytes, rowBytes } from "./budget.ts";
++import { claimTimes, partBytes, rowBytes } from "./budget.ts";
+ import type {
+@@ -456,3 +456,3 @@
+         entries.push({ position, entry });
+         last = position;
+-        size += entry.length + eachEntryBytes;
++        size += entry.length;

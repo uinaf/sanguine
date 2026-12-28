@@ -81,7 +81,11 @@ export default defineConfig({
         cache: false,
         dependsOn: ["setup-all"],
       },
-      "ready-without-tests": { command: "node tools/doctor.ts", cache: false, dependsOn: still },
+      "ready-without-tests": {
+        command: "node tools/doctor.ts",
+        cache: false,
+        dependsOn: [...still, "@sanguine.build/blood#build"],
+      },
       ready: { command: "node tools/doctor.ts", cache: false, dependsOn: [...still, "test"] },
     },
   },

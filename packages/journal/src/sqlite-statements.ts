@@ -12,7 +12,7 @@ import {
   string,
 } from "valibot";
 
-import { claimTimes, partBytes, rowBytes } from "./budget.ts";
+import { claimTimes, eachEntryBytes, partBytes, rowBytes } from "./budget.ts";
 import type {
   Answer,
   Batch,
@@ -217,7 +217,11 @@ const hasTwice = (ids: ReadonlyArray<EditId>): boolean =>
   new Set(ids.map(({ madeAt, random }) => `${madeAt} ${random.join()}`)).size < ids.length;
 
 /** Creates its tables when they are not there. */
-export function openJournal(file: Database, newHistory: () => string): ClaimingJournal & Snapshots {
+export function openJournal(
+  file: Database,
+  newHistory: () => string,
+  mostBytes = partBytes,
+): ClaimingJournal & Snapshots {
   requireTables(file);
 
   const database = withVersion(file);
@@ -451,9 +455,9 @@ export function openJournal(file: Database, newHistory: () => string): ClaimingJ
 
         entries.push({ position, entry });
         last = position;
-        size += entry.length;
+        size += entry.length + eachEntryBytes;
 
-        if (size >= partBytes) {
+        if (size >= mostBytes) {
           break;
         }
       }
