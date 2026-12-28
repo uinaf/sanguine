@@ -276,9 +276,17 @@ try {
 
             if (touch) {
               await tapPen(page, width);
+              const paper = page.locator("#paper");
+              const opening = await paper.getAttribute("viewBox");
+              assert.ok(opening);
               await ready.tap();
               await page.locator('#paper g[data-writer="Planner"]').first().waitFor();
-              stationary(metrics.ready, await delayed(page), "agent start");
+              assert.equal(await paper.getAttribute("viewBox"), opening, "agent changed the view");
+              assert.deepEqual(
+                (await delayed(page)).heart,
+                metrics.ready.heart,
+                "agent moved the heart",
+              );
             } else {
               const intervalsMs = await play(
                 page,

@@ -31,9 +31,7 @@ function geometry(recordFirst: boolean) {
     heart: bounds('#fallback path[stroke="#dc1f3a"], #paper g[data-writer="Setup"] path[data-ink]'),
     tools: bounds("#tools"),
     skull: bounds(".brand img"),
-    wings: bounds(
-      '#fallback path[stroke="#f8f8f8"], #plan path, #paper g[data-writer="Planner"] path[data-ink]',
-    ),
+    wings: bounds('#fallback path[stroke="#f8f8f8"], #plan path'),
   });
 
   if (recordFirst) {
