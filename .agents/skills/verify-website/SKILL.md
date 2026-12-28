@@ -68,11 +68,41 @@ The driver closes browsers and the local server. Keep the printed directory unde
 `.sanguine/evidence/website/`. It contains screenshots, receipts, browser versions,
 response body bytes, time to the enabled Draw with agent button and failure traces.
 
+## Compare the local homepage
+
+After the builds above, run `node apps/www/test/website.ts --compare` on an idle machine.
+The [baseline](../../../apps/www/test/website-baseline.json) records one local run at the
+listed revision. Compare the same browser versions, tracing on, at 390 and 1280 × 844.
+To reproduce it, build that revision and run the driver without flags. A missing baseline
+row or a different browser version prevents comparison (exit 2).
+To refresh it after reviewing a change, copy `baseline.json` from a successful local run
+without red controls and format it with `pnpm exec vp fmt apps/www/test/website-baseline.json`.
+
+- `firstFrameMs` runs from navigation to the first animation callback. `readyMs` runs
+  from the driver's navigation call until Playwright sees Draw with agent enabled.
+  Only `--compare` and `--red delay` flag increases over 500 ms in either time.
+  This leaves room for scheduling and locator polling. Repeat an unexpected slowdown.
+- `first`, `ready` and the delayed cases (`held`, `unavailable`, `retry`) give the heart
+  and drawing tools' left, top, right and bottom in CSS pixels. `null` means hidden or absent.
+  The current fallback has no toolbar and the heart moves when the canvas opens.
+  The comparison records these bounds. [#656](https://github.com/uinaf/sanguine/issues/656)
+  will check for layout shifts.
+- `transferBytes` sums Playwright's HTTP response headers and encoded bodies at readiness.
+  Compare within one engine. `intervalsMs` records animation callbacks during the fixed
+  [pen input](../../../apps/www/test/website-trace.ts): keyboard at 390, mouse at 1280.
+  Neither measure establishes presented frames, input latency or 120 Hz performance.
+- The expected white line comes from the fixed input. Only its generated ID comes from
+  the page. Check the whole curve after drawing, restart, undo and in the downloaded journal.
+
 ## Red controls
 
 After building locally, run `node apps/www/test/website.ts --red missing`.
 Repeat with `--red writer` and `--red revision`. The first two alter a copy of the receipt.
 Expect failures naming the edited stroke ID and, independently, a revision mismatch.
+`--red drop` omits the mouse sample at (576, 166) while preserving both endpoints.
+Expect `Pen trace` to name the stroke and show both paths. `--red mark` removes the entire
+line after restart. Expect `restarted` to name the missing stroke. `--red delay` holds the core
+request for two seconds. Expect `readyMs` to exceed the baseline.
 Set `PLAYWRIGHT_BROWSERS_PATH` to an empty directory for one run to check exit 2.
 On an unexpected failure, compare the same case on the base branch and keep both reports.
 

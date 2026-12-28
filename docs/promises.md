@@ -345,6 +345,11 @@ Everybody gets the same changes in the same order, and what your page only guess
 - Checked by: [a room without space says so at once and every 5 seconds, only to who waits, and saves once there is space](../packages/room/test/quiet.test.ts)
   - Caught this mistake: [A server without space does not tell the page why its changes wait](../lab/guard/breaks/a-full-server-gives-no-reason.patch)
 
+#### The pen keeps the bends between the ends of a stroke
+
+- Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)
+  - Caught this mistake: [The pen drops the middle bend of the line](../lab/guard/breaks/website-pen.patch)
+
 ### Only the right people get in
 
 Nobody takes over the connection of another person. A canvas that asks for a pass opens only with a good one. Passes are not finished yet, so do not open a canvas to a network today.
@@ -454,7 +459,7 @@ What an app can expect of our packages, and what an operator can.
 
 <details>
 
-<summary>7 promises</summary>
+<summary>8 promises</summary>
 
 #### A page in React renders only what changed, shares one open canvas, and says why it has none
 
@@ -485,6 +490,11 @@ What an app can expect of our packages, and what an operator can.
 
 - Checked by: [a problem names its canvas, also when no room is open there](../packages/room/test/trouble.test.ts)
   - Caught this mistake: [A room that does not open names the canvas that opened first](../lab/guard/breaks/a-problem-names-another-canvas.patch)
+
+#### The website comparison flags a two second startup delay
+
+- Checked by: [a two second startup delay exceeds the comparison allowance](../lab/guard/test/website.test.ts)
+  - Caught this mistake: [The comparison accepts a two second delay](../lab/guard/breaks/website-startup.patch)
 
 #### We ship nothing with a license that we cannot ship
 

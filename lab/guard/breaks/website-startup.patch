@@ -1,0 +1,12 @@
+Break: The comparison accepts a two second delay
+Promise: website-startup
+Rule: #649
+Test: lab/guard/test/website.test.ts > a two second startup delay exceeds the comparison allowance
+
+--- a/apps/www/test/website-compare.ts
++++ b/apps/www/test/website-compare.ts
+@@ -3,3 +3,3 @@
+ export function slowStartup(before: number, after: number) {
+-  return after > before + 500;
++  return after > before + 2000;
+ }

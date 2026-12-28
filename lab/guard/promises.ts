@@ -354,6 +354,18 @@ export const promises: Array<Promised> = [
     promise: "A problem that the operator hears of names the canvas that has it",
   },
   {
+    id: "website-pen",
+    group: "truth",
+    promise: "The pen keeps the bends between the ends of a stroke",
+    alsoIn: ["apps/www/src/drawing/ink.ts"],
+  },
+  {
+    id: "website-startup",
+    group: "builders",
+    promise: "The website comparison flags a two second startup delay",
+    alsoIn: ["apps/www/test/website-compare.ts"],
+  },
+  {
     id: "licenses-fit",
     group: "builders",
     promise: "We ship nothing with a license that we cannot ship",
