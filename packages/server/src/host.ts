@@ -183,7 +183,7 @@ export async function openHost(options: HostOptions): Promise<Host> {
     ...{ claims, passes: options.passes },
     requireAgentApproval: options.requireAgentApproval ?? false,
     grantsHolds: true,
-    ...{ journal, clients, clock, newId: randomUUID, nextTurn, report },
+    ...{ journal, clients, clock, newId: randomUUID, nextTurn, report, note: options.note },
     newMark: () => new Uint8Array(randomBytes(8)),
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
     openCore: () => openCore(module),
