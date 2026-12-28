@@ -403,6 +403,7 @@
     "Runs": "type",
     "checkAgents": "value",
     "checkNames": "value",
+    "editOrSuggest": "value",
     "openInnerTab": "value",
     "openRuns": "value"
   },

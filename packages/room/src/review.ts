@@ -20,12 +20,15 @@ export type Suggestion<C extends AnyCanvas> = {
 export type ReviewOptions<C extends AnyCanvas> = {
   readonly canvas: C;
   readonly history: string;
+  readonly requireApproval?: boolean;
   readonly moment: (person: string) => Moment;
   /** Last confirmed write to the node, including a move or undo. Missing after deletion. */
   readonly revision: (node: string) => number | undefined;
 };
 
 export interface Review<C extends AnyCanvas> {
+  /** Whether this pass can try a direct edit. The core still decides each edit. */
+  canEdit(): boolean;
   suggest(changes: OneOrMore<ChangeFor<C>>, options?: { readonly note: string }): Suggestion<C>;
   read(id: string): Suggestion<C>;
   approve(id: string): Suggestion<C>;
@@ -36,6 +39,7 @@ export interface Review<C extends AnyCanvas> {
 export function openReview<C extends AnyCanvas>({
   canvas,
   history,
+  requireApproval = false,
   moment,
   revision,
 }: ReviewOptions<C>): {
@@ -102,6 +106,11 @@ export function openReview<C extends AnyCanvas>({
     }
 
     return {
+      canEdit() {
+        check("read");
+
+        return pass.can.has("edit") && !(pass.agent && requireApproval);
+      },
       suggest(input, { note } = { note: "" }) {
         check("suggest");
         const changes = structuredClone("kind" in input ? [input] : input);

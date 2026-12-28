@@ -22,7 +22,7 @@ function pass(id: string, ...can: Array<Permission>): Pass {
   };
 }
 
-function scenario() {
+function scenario(requireApproval = false) {
   const revisions = new Map([
     ["a", 3],
     ["b", 4],
@@ -33,6 +33,7 @@ function scenario() {
 
   const book = openReview({
     canvas,
+    requireApproval,
     history: "first",
     moment: () => time,
     revision: (node) => revisions.get(node),
@@ -44,6 +45,17 @@ function scenario() {
 
   return { book, revisions, time, author, reviewer, change };
 }
+
+test("requiring approval directs only agents and suggest-only people to review", () => {
+  const { book, author, reviewer } = scenario(true);
+  const person = pass("A", "edit");
+  const agent = { ...person, agent: { id: "bot", name: "Bot" } };
+  expect(author.canEdit()).toBe(false);
+  expect(reviewer.canEdit()).toBe(false);
+  expect(book.forPass(person).canEdit()).toBe(true);
+  expect(book.forPass(agent).canEdit()).toBe(false);
+  expect(scenario().book.forPass(agent).canEdit()).toBe(true);
+});
 
 test("a suggestion keeps the ordered changes and the versions the reviewer sees", () => {
   const { author, reviewer, change, revisions } = scenario();

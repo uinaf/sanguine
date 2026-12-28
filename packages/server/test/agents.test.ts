@@ -6,9 +6,11 @@ import { defineAgent } from "@sanguine.build/client/agent";
 import { openOn } from "@sanguine.build/client/inside";
 import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
 import type { Sender } from "@sanguine.build/proto/v1";
+import { openReview, type Suggestion } from "@sanguine.build/room";
 import { expect, test, vi } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
+import { editOrSuggest } from "../src/agents.ts";
 import { openRuns } from "../src/runs.ts";
 import {
   ask,
@@ -44,6 +46,145 @@ const weeks = (tab: Tab): Array<number> =>
   );
 
 const agentTab = (port: number) => openTab(port, "weeks");
+
+test("a required review goes straight to a suggestion and Stop prevents the next one", async () => {
+  const ready = Promise.withResolvers<Tab>();
+  const proposals: Array<Suggestion<typeof Weeks>> = [];
+
+  const planner = defineAgent(Weeks, {
+    name: "Draft",
+    task: "Propose a new task",
+    run: async (canvas, stopped) => {
+      const history = (await ready.promise).history();
+
+      const review = openReview({
+        canvas: Weeks,
+        history,
+        requireApproval: true,
+        moment: () => ({ now: Date.now(), position: 0 }),
+        revision: () => undefined,
+      }).forPass({
+        canvas: "weeks",
+        history,
+        position: 0,
+        endsAt: Date.now() + 60_000,
+        person: { id: "you", name: "You" },
+        agent: { id: "Draft", name: "Draft" },
+        can: new Set(["view", "edit"]),
+      });
+
+      const draft = async (signal: AbortSignal) => {
+        const answer = await editOrSuggest(canvas, {
+          stopped: signal,
+          review,
+          note: "Review this first",
+          read: () => Task.create({ title: "Review", week: 3 }),
+        });
+
+        if (answer.status === "suggested") {
+          proposals.push(answer.suggestion);
+        }
+
+        return answer.status;
+      };
+
+      await draft(stopped);
+
+      return draft(AbortSignal.abort(new Error("Stopped")));
+    },
+  });
+
+  const { port, notes } = await open({ canvases: [Weeks], agents: [planner] });
+  const tab = await agentTab(port);
+  await sees(() => tab.history() !== "", true);
+  ready.resolve(tab);
+  await press(port, "Draft");
+  await sees(() => notes.length, 2);
+  expect(notes.at(-1)).toContain("Stopped");
+  expect(proposals).toHaveLength(1);
+  expect(proposals[0]).toMatchObject({ status: "open", changes: [{ kind: "create" }] });
+  expect(weeks(tab)).toEqual([]);
+});
+
+test(
+  "after three holds an agent leaves one suggestion and no edit",
+  { timeout: 20_000 },
+  async () => {
+    const ready = Promise.withResolvers<Tab>();
+    let reads = 0;
+    let proposal: Suggestion<typeof Weeks> | undefined;
+
+    const planner = defineAgent(Weeks, {
+      name: "Suggest",
+      task: "Move a task",
+      run: async (canvas, stopped) => {
+        const tab = await ready.promise;
+        const history = tab.history();
+
+        const review = openReview({
+          canvas: Weeks,
+          history,
+          moment: () => ({ now: Date.now(), position: 0 }),
+          revision: (id) => (tab.picture().objects.has(id) ? 2 : undefined),
+        }).forPass({
+          canvas: "weeks",
+          history,
+          position: 2,
+          endsAt: Date.now() + 60_000,
+          person: { id: "you", name: "You" },
+          agent: { id: "Suggest", name: "Suggest" },
+          can: new Set(["view", "edit"]),
+        });
+
+        const answer = await editOrSuggest(canvas, {
+          stopped,
+          review,
+          note: "Try next week",
+          read: () => {
+            reads += 1;
+            const [task] = canvas.list(Task);
+
+            if (!task) {
+              throw new Error("Missing task");
+            }
+
+            return Task.update(task, { week: task.week + 1 });
+          },
+        });
+
+        if (answer.status === "suggested") {
+          proposal = answer.suggestion;
+
+          return answer.held.map(({ by }) => by.id);
+        }
+
+        return answer.status;
+      },
+    });
+
+    const { port, notes } = await open({ canvases: [Weeks], agents: [newMaker(1), planner] });
+    const tab = await agentTab(port);
+    await press(port, "Maker");
+    await sees(() => weeks(tab), [1]);
+    const [id = ""] = tab.picture().objects.keys();
+    const hold = tab.hold([id]);
+    await sees(hold.isGranted, true);
+    ready.resolve(tab);
+    await press(port, "Suggest");
+    await sees(() => notes.length, 4);
+    hold.letGo();
+    expect(notes.at(-1)).toContain("you");
+    expect(notes.at(-1)).toContain("0 edits saved");
+    expect(reads).toBe(3);
+    expect(proposal).toMatchObject({
+      status: "open",
+      note: "Try next week",
+      agent: "Suggest",
+      changes: [{ node: id, fields: { week: 2 } }],
+    });
+    expect(weeks(tab)).toEqual([1]);
+  },
+);
 
 const listed = (run: number | null) =>
   JSON.stringify([
