@@ -79,6 +79,38 @@ test("a prepared suggestion still needs a current pass when sent", () => {
   expect(() => publish()).toThrow("pass_needed");
 });
 
+test("an edit can arrive at any point between preparing a suggestion and reading the decision", () => {
+  for (const when of ["before publication", "before decision", "after decision"]) {
+    for (const decide of ["approve", "decline"] as const) {
+      const { author, reviewer, change, revisions } = scenario();
+      const publish = author.prepare(change);
+
+      if (when === "before publication") {
+        revisions.set("a", 8);
+      }
+
+      const { id } = publish();
+
+      if (when === "before decision") {
+        revisions.set("a", 8);
+      }
+
+      if (when === "after decision") {
+        reviewer[decide](id);
+        revisions.set("a", 8);
+      } else {
+        expect(() => reviewer[decide](id)).toThrow("outdated");
+      }
+
+      const result = publish();
+      const declined = when === "after decision" && decide === "decline";
+      expect(result.id).toBe(id);
+      expect(result.status).toBe(declined ? "declined" : "outdated");
+      expect(result.decision !== undefined).toBe(when === "after decision");
+    }
+  }
+});
+
 test("requiring approval directs only agents and suggest-only people to review", () => {
   const { book, author, reviewer } = scenario(true);
   const person = pass("A", "edit");

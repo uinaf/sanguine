@@ -47,6 +47,30 @@ const weeks = (tab: Tab): Array<number> =>
 
 const agentTab = (port: number) => openTab(port, "weeks");
 
+test("a local server requiring approval refuses direct agent changes", async () => {
+  const agent = defineAgent(Weeks, {
+    name: "Writer",
+    task: "Add a task",
+    run: async (canvas) => {
+      const answer = await canvas.edit(Task.create({ title: "Review", week: 3 }));
+
+      return answer.status === "refused" ? answer.code : answer.status;
+    },
+  });
+
+  const { port, notes } = await open({
+    canvases: [Weeks],
+    agents: [agent],
+    requireAgentApproval: true,
+  });
+
+  const tab = await agentTab(port);
+  await press(port, "Writer");
+  await sees(() => notes.length, 2);
+  expect(notes.at(-1)).toContain("not_allowed");
+  expect(weeks(tab)).toEqual([]);
+});
+
 test("a required review goes straight to a suggestion and Stop prevents the next one", async () => {
   const ready = Promise.withResolvers<Tab>();
   const proposals: Array<Suggestion<typeof Weeks>> = [];
@@ -94,7 +118,12 @@ test("a required review goes straight to a suggestion and Stop prevents the next
     },
   });
 
-  const { port, notes } = await open({ canvases: [Weeks], agents: [planner] });
+  const { port, notes } = await open({
+    canvases: [Weeks],
+    agents: [planner],
+    requireAgentApproval: true,
+  });
+
   const tab = await agentTab(port);
   await sees(() => tab.history() !== "", true);
   ready.resolve(tab);
