@@ -18,6 +18,7 @@ import { coreFile, type Ears, endsWithin, openHost } from "./host.ts";
 import { listen, turnAway } from "./listen.ts";
 import { checkNames } from "./names.ts";
 import { answerCall } from "./outside/door.ts";
+import { openReviews, type ReviewCall } from "./outside/reviews.ts";
 import { openOutsideRuns } from "./outside/work.ts";
 import { openPackedCore } from "./packed-core.ts";
 import { openPasses } from "./passes.ts";
@@ -55,6 +56,8 @@ export type Options = Place &
   };
 
 export type LocalServer = AsyncDisposable & {
+  /** A trusted host acts for a configured person. Decisions never apply edits. */
+  readonly review: ReviewCall;
   /** Where the first person works. */
   readonly url: string;
   readonly people: ReadonlyArray<Person & { readonly url: string }>;
@@ -118,7 +121,8 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     }
   });
 
-  const { passes, passFor } = openPasses(Date.now);
+  const signer = openPasses(Date.now);
+  const { passes, passFor } = signer;
   const host = parts.use(await openHost({ ...options, passes }));
   const { rooms, clock, module } = host;
   const packedCore = openPackedCore(coreFile);
@@ -138,14 +142,25 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     openRuns({ agents, canvases: options.canvases, note: options.note, openTab, copiesOf }),
   );
 
+  const openCanvas = (canvas: AnyCanvas, sender: Sender) =>
+    openOn(canvas, canvas.name, {
+      ...openTab(canvas.name, sender),
+      copies: copiesOf(canvas),
+    });
+
+  const { review, visit } = openReviews(
+    rooms,
+    signer,
+    options.requireAgentApproval ?? false,
+    options.canvases,
+    people,
+    openCanvas,
+  );
+
   const outsideRuns = parts.use(
     openOutsideRuns({
       ...{ note: options.note, report: options.report },
-      openCanvas: (canvas, sender) =>
-        openOn(canvas, canvas.name, {
-          ...openTab(canvas.name, sender),
-          copies: copiesOf(canvas),
-        }),
+      openCanvas,
     }),
   );
 
@@ -186,7 +201,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
       if (mayCall(request)) {
         answerCall(
-          { runs: outsideRuns, canvas, person: person.name },
+          { runs: outsideRuns, canvas, person: person.name, visit },
           tool,
           request,
           response,
@@ -308,6 +323,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   const open = parts.move();
 
   return {
+    review,
     url: place.url,
     people: [place, ...letOthersIn.map((letIn) => letIn())],
     [Symbol.asyncDispose]: () => open.disposeAsync(),

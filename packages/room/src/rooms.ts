@@ -50,7 +50,13 @@ export { type LongestLog, type Memory, smallHost, type Windows } from "./budget.
 
 export type { Passes, Reached } from "./gate.ts";
 
-export { openReview, type Review, type ReviewOptions, type Suggestion } from "./review.ts";
+export {
+  InvalidSuggestion,
+  openReview,
+  type Review,
+  type ReviewOptions,
+  type Suggestion,
+} from "./review.ts";
 
 /** Their pass says who they are. */
 export type Stranger = Pick<Peer, "send" | "close"> & {

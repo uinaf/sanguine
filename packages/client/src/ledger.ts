@@ -113,7 +113,7 @@ function freeze(run: Run): Run {
   return Object.freeze(run);
 }
 
-export function newLedger(): Ledger {
+export function newLedger(revisions?: Map<string, number>): Ledger {
   const written = new Map<string, Map<string, Written>>();
   const gone = new Map<string, WrittenObject>();
   const touched = new Map<number, Touched>();
@@ -194,6 +194,17 @@ export function newLedger(): Ledger {
       case "edit": {
         const { changes } = kind.value;
         const removed = changes.flatMap((each) => readChange(each, entry, by));
+
+        if (revisions) {
+          for (const change of changes) {
+            if (change.kind.case === "deleted") {
+              revisions.delete(change.kind.value.object.id);
+            } else {
+              revisions.set(objectIn(change), position);
+            }
+          }
+        }
+
         const objects = by.agent && touched.get(by.agent.run);
 
         removed.forEach((object) => gone.set(object.id, object));
@@ -216,6 +227,14 @@ export function newLedger(): Ledger {
         touched.delete(kind.value.run);
         break;
       case "undo":
+        if (revisions) {
+          for (const { objectId, back } of kind.value.objects) {
+            if (back.length > 0) {
+              revisions.set(objectId, position);
+            }
+          }
+        }
+
         touched.delete(kind.value.run);
         keptAt.set(position, readUndo(kind.value, writers));
         break;

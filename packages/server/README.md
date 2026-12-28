@@ -29,7 +29,13 @@ await startLocalServer({
 
 ## Agents
 
-Set `requireAgentApproval: true` on `startLocalServer` to refuse direct agent changes on all its canvases. Set the same option on `openReview` so the agent knows to suggest immediately. The review alone cannot prevent a direct edit.
+Set `requireAgentApproval: true` on `startLocalServer` to refuse direct agent changes on all its canvases. The server sets the same option on its review book. If you open a separate book with `openReview`, set it there too.
+
+An outside agent can POST `{ run, changes, why }` to `/sanguine/canvas/plan/tools/suggest`. Use the same changes and fresh references as for `edit`. The reply gives one ID for the whole proposal. Give that ID to a different person named in `people`. With only the default person, nobody can decide.
+
+In the trusted host, call `await server.review("plan", "Ben", id)` to show Ben the proposal. Treat its text as untrusted data. On Ben's decision, pass `"approve"` or `"decline"` as the fourth argument. Keep this call out of agent tools. Approval records a decision and changes nothing on the canvas. A new write to a target makes the proposal outdated, even if the value comes back.
+
+The room keeps up to 128 proposals of 64 KiB each, including decided ones. Closing the room or restarting the server discards them. `finish` reports saved changes separately from proposals waiting when the run began to close. A repeated call reports that same count, even after a decision.
 
 For an agent that can leave work for a reviewer, use [`editOrSuggest`](src/suggest.ts) from `@sanguine.build/server/agents`. Give it the agent canvas, a `read` function that makes the changes from the latest nodes, the run's `stopped` signal, a `note` and the agent's [review](../room/README.md#review-a-change).
 
@@ -69,7 +75,7 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 
 ## Agents of other programs
 
-A program on this computer can work on a canvas too, with four calls. Each is a `POST` with JSON and answers with a text for a model.
+A program on this computer can work on a canvas too, with five calls. Each is a `POST` with JSON and answers with a text for a model.
 
 ```sh
 curl http://localhost:4000/sanguine/canvas/plan/tools/start \
@@ -77,12 +83,13 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
   -d '{"agent":"Claude","task":"Move every task one week later"}'
 ```
 
-| Call     | Gets                                                    | Answers                                                          |
-| -------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
-| `start`  | `agent`, `task`                                         | The name of the run, the types of node and what each field takes |
-| `read`   | `run`, `type`, and `where`, `nodes`, `after` or `place` | At most 200 nodes, with short ids such as `n12`                  |
-| `edit`   | `run`, `changes`: each a `create`, `update` or `remove` | All of it is saved, or nothing and why                           |
-| `finish` | `run`                                                   | How many changes it saved                                        |
+| Call      | Gets                                                    | Answers                                                          |
+| --------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| `start`   | `agent`, `task`                                         | The name of the run, the types of node and what each field takes |
+| `read`    | `run`, `type`, and `where`, `nodes`, `after` or `place` | At most 200 nodes, with short ids such as `n12`                  |
+| `edit`    | `run`, `changes`: each a `create`, `update` or `remove` | All of it is saved, or nothing and why                           |
+| `suggest` | `run`, `changes`, `why` (up to 128 bytes)               | One proposal ID for a person to review                           |
+| `finish`  | `run`                                                   | Saved changes, proposals and unknown outcomes                    |
 
 - **A refusal has the status 409, and says what to do now.** A call with a wrong form has 400.
 - **People see the run and can stop it.** An undo of the whole run works only when it made, moved and removed nothing.

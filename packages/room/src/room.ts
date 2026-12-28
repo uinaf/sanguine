@@ -191,6 +191,8 @@ export type Sending = {
 
 /** What the saves of artifacts get from the room, which alone has the claim of the canvas. */
 export type Door = {
+  readonly reached: Room["reached"];
+  readonly endedAt: Room["endedAt"];
   readonly owner: Owner;
   /** Ends when the claim is lost or the room stops. Drop everything that is not sent then (O8). */
   readonly ended: AbortSignal;
@@ -2139,7 +2141,7 @@ function runRoom(start: Start): Room {
     },
     stop: () => (stopping ??= stop()),
     door: {
-      ...{ owner, ended: stopped.signal, send: sendSave },
+      ...{ owner, ended: stopped.signal, send: sendSave, reached, endedAt },
       renew: async () => {
         noteUse();
         await confirmClaim();

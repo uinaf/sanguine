@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { EditResult } from "@sanguine.build/client/canvas";
+import { reviewState } from "@sanguine.build/client/inside";
+import { InvalidSuggestion } from "@sanguine.build/room";
 import type { AnyCanvas, AnyNode, NodeId, StoredValue } from "@sanguine.build/core/define";
 import { describeFields } from "@sanguine.build/core/inside";
 import {
@@ -35,6 +37,7 @@ import {
   writeAll,
   WrongCall,
 } from "./changes.ts";
+import type { openReviews } from "./reviews.ts";
 import type { Known } from "./short-ids.ts";
 import {
   type Answer,
@@ -60,6 +63,18 @@ const Values = record(Word, Value);
 const Name = pipe(string(), maxLength(40));
 const name = (most: number) => pipe(string(), minLength(1), maxBytes(most));
 
+const Changes = pipe(
+  array(
+    union([
+      strictObject({ create: Word, as: name(nameBytes), set: Values }),
+      strictObject({ update: Word, set: Values }),
+      strictObject({ remove: Word }),
+    ]),
+  ),
+  minLength(1),
+  maxLength(call.changes),
+);
+
 export const inputs = {
   start: strictObject({
     agent: name(nameBytes),
@@ -74,20 +89,8 @@ export const inputs = {
     after: optional(Word),
     place: optional(boolean(), false),
   }),
-  edit: strictObject({
-    run: Name,
-    changes: pipe(
-      array(
-        union([
-          strictObject({ create: Word, as: name(nameBytes), set: Values }),
-          strictObject({ update: Word, set: Values }),
-          strictObject({ remove: Word }),
-        ]),
-      ),
-      minLength(1),
-      maxLength(call.changes),
-    ),
-  }),
+  edit: strictObject({ run: Name, changes: Changes }),
+  suggest: strictObject({ run: Name, changes: Changes, why: name(taskBytes) }),
   finish: strictObject({ run: Name }),
 };
 
@@ -98,10 +101,13 @@ export const descriptions = {
     "Start a run with your agent name and task. After a Stop, ask the person before sending after_stop.",
   read: `Read rows as [node,type,values,ref]. Use node only for nodes and after. Each row replaces its previous ref. Read with place:true to move, resize or remove a node. ${isData}`,
   edit: "Use the latest ref for update or remove. Moving, resizing or removing requires a row with position and size. Ask for place:true when reading. Read each saved node again before editing it. A stale reference refuses the entire call. A changed reply can include new [node,type,values,ref] rows with the same columns. Reconsider before using the new references.",
-  finish: "End the run and report saved changes and unknown outcomes.",
+  suggest:
+    "Propose changes for another person to review. Use the same changes and fresh refs as edit. Give a reason in why. Approval records a decision. It never applies the changes.",
+  finish: "End the run and report saved changes, suggestions and unknown outcomes.",
 };
 
-type At = {
+export type At = {
+  readonly visit?: ReturnType<typeof openReviews>["visit"];
   readonly runs: OutsideRuns;
   readonly canvas: AnyCanvas;
   readonly person: string;
@@ -139,6 +145,7 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
         ...canvas.nodes.map((type) => describeType(type, live.list(type).length)),
         "Each node also has x, y, width and height, in pixels. Read only what you need.",
         descriptions.edit,
+        descriptions.suggest,
       );
     }
 
@@ -178,7 +185,12 @@ function rowOf({ type, short }: Known, node: object, place: boolean) {
 }
 
 function show(work: Work, known: Known, row: ReturnType<typeof rowOf>): string {
-  known.observation = { ref: row.ref, place: row.place, digest: row.digest };
+  known.observation = {
+    ref: row.ref,
+    place: row.place,
+    digest: row.digest,
+    position: reviewState(work.live).position,
+  };
   work.canvas.get(known.type, known.id);
 
   return row.text;
@@ -567,6 +579,132 @@ export const read = (at: At, input: Input<"read">) =>
 
 export const edit = (at: At, input: Input<"edit">) =>
   withRun(at, input.run, (work) => editNodes(work, input, at.editMs, at.waitForHold));
+
+export const suggest = (at: At, input: Input<"suggest">) =>
+  withRun(at, input.run, async (work) => {
+    const { visit } = at;
+
+    if (!visit) {
+      return refused("Not suggested: unavailable. This server has no review book.");
+    }
+
+    const body = JSON.stringify(input);
+
+    if (!input.why.trim() || Buffer.byteLength(body) > outside.suggestionBytes) {
+      return invalid(
+        `Give a reason and keep the proposal within ${outside.suggestionBytes} bytes.`,
+      );
+    }
+
+    const key = createHash("sha256").update(body).digest("hex");
+    const sender = { id: work.agent, agent: { personId: work.person } };
+
+    try {
+      const { consult, room } = await visit(work.definition, sender, work.live);
+
+      const record = consult((book, target) => {
+        if (work.over || work.saving) {
+          throw new Error("busy");
+        }
+
+        if (work.room !== room) {
+          work.room = room;
+          work.suggestions.clear();
+        }
+
+        const previous = work.suggestions.get(key);
+
+        if (previous) {
+          return book.read(previous);
+        }
+
+        const written = writeAll(work, input.changes);
+
+        if (written.old.length > 0) {
+          throw new WrongCall("Choose a new name for each proposed create. Nothing was suggested.");
+        }
+
+        for (const change of input.changes) {
+          if ("create" in change) {
+            continue;
+          }
+
+          const ref = "update" in change ? change.update : change.remove;
+          const known = nodeOf(work, ref.split(".", 1)[0] ?? "");
+          const current = target(known.id);
+
+          if (!current || !known.observation || current.revision > known.observation.position) {
+            throw new StaleObservation(known.short);
+          }
+        }
+
+        const proposal = book.suggest(written.changes, { note: input.why });
+        work.suggestions.set(key, proposal.id);
+        work.tally.submitted = (work.tally.submitted ?? 0) + 1;
+
+        return proposal;
+      });
+
+      work.waiting = () => {
+        if (room.aborted) {
+          return { count: 0 };
+        }
+
+        const count = (read: typeof consult) =>
+          read(
+            (book) =>
+              Array.from(work.suggestions.values()).filter((id) => book.read(id).status === "open")
+                .length,
+          );
+
+        try {
+          return { count: count(consult) };
+        } catch (error) {
+          if (!Error.isError(error) || error.message !== "pass_needed") {
+            throw error;
+          }
+        }
+
+        return {
+          renewed: visit(work.definition, sender, work.live).then((fresh) =>
+            fresh.room === room ? count(fresh.consult) : 0,
+          ),
+        };
+      };
+
+      return done(
+        `Suggestion ${record.id}: ${record.status === "open" ? "waiting for review" : record.status}. No changes were saved.`,
+        "Give this ID to the reviewer. The server forgets suggestions when the room closes.",
+      );
+    } catch (error) {
+      if (work.over) {
+        return runEnded({ why: work.over, tally: currentTally(work) });
+      }
+
+      if (is(instance(InvalidSuggestion), error)) {
+        return invalid("Not suggested: invalid changes.", isData, asData([error.message]));
+      }
+
+      if (
+        Error.isError(error) &&
+        ["busy", "not_allowed", "pass_needed", "review_full"].includes(error.message)
+      ) {
+        return refused(`Not suggested: ${error.message}. Nothing was saved.`);
+      }
+
+      if (
+        is(instance(WrongCall), error) ||
+        is(instance(StaleObservation), error) ||
+        is(instance(TooManyNodes), error)
+      ) {
+        throw error;
+      }
+
+      work.report(new Error("Could not submit a suggestion", { cause: error }));
+
+      return refused("Not suggested: check the changes and read again.");
+    }
+  });
 
 export const finish = (at: At, input: Input<"finish">) =>
   withRun(at, input.run, async (work) => {

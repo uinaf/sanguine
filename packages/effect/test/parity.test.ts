@@ -1,7 +1,7 @@
 import type { GetPass } from "@sanguine.build/client";
 import { openCanvas as openInBrowser } from "@sanguine.build/client/browser";
 import type { Code as PromiseCode } from "@sanguine.build/client/canvas";
-import { Effect, Exit, Layer, Scope } from "effect";
+import { Effect, Exit, Scope } from "effect";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { openOn } from "../../client/src/inside.ts";
@@ -217,7 +217,7 @@ test("without getPass, openCanvas gets none", async () => {
 const started = {
   "the Promise SDK": () => startLocalServer({ canvases: [Plan] }),
   "the Effect SDK": () =>
-    Effect.runPromise(Effect.scoped(Layer.build(LocalServer.layer({ canvases: [Plan] })))),
+    Effect.runPromise(Effect.provide(LocalServer, LocalServer.layer({ canvases: [Plan] }))),
 };
 
 test.each(Object.entries(started))("a server of %s without a port has 4000", async (_, start) => {
@@ -226,8 +226,11 @@ test.each(Object.entries(started))("a server of %s without a port has 4000", asy
   asked.mockReset();
   asked.mockResolvedValue({
     ...{ url: "http://localhost:4000", people: [] },
+    review: async () => {
+      throw new Error("No canvas in the startup test");
+    },
     [Symbol.asyncDispose]: async () => {},
   });
-  await start();
+  expect((await start()).review).toBeTypeOf("function");
   expect(asked.mock.calls.map(([{ port }]) => port)).toEqual([4000]);
 });

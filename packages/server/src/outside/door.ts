@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { AnyCanvas } from "@sanguine.build/core/define";
 import {
   type BaseIssue,
   getDotPath,
@@ -11,10 +10,7 @@ import {
 
 import { call } from "../budget.ts";
 import { type Answer, invalid } from "./say.ts";
-import { answered, edit, finish, inputs, read, start } from "./tools.ts";
-import type { OutsideRuns } from "./work.ts";
-
-type At = { readonly runs: OutsideRuns; readonly canvas: AnyCanvas; readonly person: string };
+import { answered, type At, edit, finish, inputs, read, start, suggest } from "./tools.ts";
 
 type Tool = (at: At, given: string) => Promise<Answer>;
 
@@ -54,6 +50,7 @@ const tools = new Map<string, Tool>([
   ["start", newTool(inputs.start, start)],
   ["read", newTool(inputs.read, read)],
   ["edit", newTool(inputs.edit, edit)],
+  ["suggest", newTool(inputs.suggest, suggest)],
   ["finish", newTool(inputs.finish, finish)],
 ]);
 

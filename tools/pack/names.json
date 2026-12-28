@@ -129,6 +129,7 @@
     "historyOf": "value",
     "openCopies": "value",
     "openOn": "value",
+    "reviewState": "value",
     "startRun": "value"
   },
   "@sanguine.build/client/page": {
@@ -366,6 +367,7 @@
     "Finding": "type",
     "Growth": "type",
     "Host": "type",
+    "InvalidSuggestion": "value",
     "Kept": "type",
     "LongestLog": "type",
     "Memory": "type",

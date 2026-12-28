@@ -156,6 +156,7 @@ const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
   one?.id === other?.id && one?.agent?.personId === other?.agent?.personId;
 
 type Inside = {
+  readonly target: ((id: string) => { type: string; revision: number } | undefined) | undefined;
   readonly edits: ReturnType<typeof newEdits>;
   readonly history: () => string;
   readonly shownHistory: () => string;
@@ -164,6 +165,17 @@ type Inside = {
 };
 
 const insides = new WeakMap<object, Inside>();
+
+/** Only use the shared ledger when this reader has caught up with the room. */
+export function reviewState(canvas: object) {
+  const inside = insides.get(canvas);
+
+  if (!inside) {
+    throw new Error("Only an open canvas has a review position");
+  }
+
+  return { position: inside.shows(), target: inside.target };
+}
 
 /**
  * `now`: the history in which new work goes out. `shown`: the one that the runs and nodes are from. They
@@ -513,6 +525,7 @@ export async function openOn<C extends AnyCanvas>(
   };
 
   insides.set(live, {
+    target: seat?.target,
     ...{ edits, history: client.history, shows: () => shows },
     shownHistory: () => client.confirmed().historyId,
     isReadOnly: () => client.picture().unreadUpTo > 0,

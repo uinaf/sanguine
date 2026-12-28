@@ -22,7 +22,7 @@ export type Why =
   | "restored";
 
 /** `unknown`: calls that were sent, and nobody knows if they were saved. */
-export type Tally = { saved: number; unknown: number };
+export type Tally = { saved: number; unknown: number; submitted?: number; waiting?: number };
 
 export type Over = {
   readonly why: Why;
@@ -44,6 +44,9 @@ export type Work = Who & {
   /** The names of new nodes in a call that nobody knows the end of. */
   readonly unsure: Set<string>;
   readonly tally: Tally;
+  readonly suggestions: Map<string, string>;
+  room?: AbortSignal;
+  waiting?: () => { count: number } | { renewed: Promise<number> };
   readonly ending: AbortController;
   /** Forgets a refused edit, so that it takes no place. It never fails. */
   readonly drop: (id: string) => Promise<void>;
@@ -203,6 +206,25 @@ export function openOutsideRuns({
 
     async function end(why: Why): Promise<boolean> {
       quiet.abort();
+
+      if (work.waiting) {
+        try {
+          const pending = work.waiting();
+
+          if ("count" in pending) {
+            work.tally.waiting = pending.count;
+          } else if (await endsWithin(outside.reviewMs, pending.renewed)) {
+            work.tally.waiting = await pending.renewed;
+          }
+        } catch (error) {
+          if (
+            !Error.isError(error) ||
+            !["busy", "pass_needed", "not_allowed"].includes(error.message)
+          ) {
+            work.report(new Error("Could not count pending proposals", { cause: error }));
+          }
+        }
+      }
 
       if (why !== "finished" && work.saving !== undefined) {
         await endsWithin(stopMs, work.saving);
@@ -379,6 +401,7 @@ export function openOutsideRuns({
             made: new Map(),
             unsure: new Set(),
             tally: { saved: 0, unknown: 0 },
+            suggestions: new Map(),
             ending: new AbortController(),
             drop: (id) => live.drop(id).catch(report),
             report,
