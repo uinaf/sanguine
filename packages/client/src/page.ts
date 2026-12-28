@@ -89,11 +89,6 @@ const isSavedAs =
   (item: Item): boolean =>
     item.key === key && item.state === "saved";
 
-const itemOfHelper = (item: Item): Item =>
-  item.state === "saved"
-    ? item
-    : { key: item.key, work: item.work, state: "waiting", step: "sent" };
-
 const blockerKey = ({ closed, undo }: Blocker): string =>
   JSON.stringify([closed.name, identity(undo.edit)]);
 
@@ -155,7 +150,7 @@ export async function openPage(
   let untouched: ReadonlyArray<ClosedTab> = [];
   let done: ReadonlyArray<ClosedTab> = [];
   let peopleBefore = 0;
-  let saved: ReadonlyArray<Item> = [];
+  let saved: ReadonlyArray<{ readonly item: Item; readonly historyId: string }> = [];
   const settled = new Set<string>();
   let hasMore = false;
   let isTooLarge = false;
@@ -267,15 +262,28 @@ export async function openPage(
     return you && personOf(you);
   }
 
+  const isPresent = (historyId: string): boolean =>
+    own.history() === "" || historyId === own.history();
+
+  const isSettledIn = (client: Client, item: Item): boolean =>
+    item.state === "saved" && isPresent(client.savedIn(item.key));
+
+  const itemOfHelper = (client: Client, item: Item): Item =>
+    isSettledIn(client, item)
+      ? item
+      : { key: item.key, work: item.work, state: "waiting", step: "sent" };
+
   function listAll(): Array<Item> {
     const { list } = own.picture();
     const known = new Set(list.map(({ key }) => key));
 
     return [
       ...list,
-      ...saved.filter(({ key }) => !known.has(key)),
+      ...saved
+        .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
+        .map(({ item }) => item),
       ...helpers
-        .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
+        .flatMap(({ client }) => client.picture().list.map((item) => itemOfHelper(client, item)))
         .filter(({ key }) => !known.has(key) && !settled.has(key)),
       ...blockers.map(itemOfBlocker).filter(({ key }) => !known.has(key)),
     ];
@@ -299,7 +307,10 @@ export async function openPage(
       await own.adopt(unseen, { name: closed.name, kept: undefined }, kept.person);
       saved = [
         ...saved,
-        ...client.picture().list.filter(({ key, state }) => state === "saved" && !settled.has(key)),
+        ...client
+          .picture()
+          .list.filter(({ key, state }) => state === "saved" && !settled.has(key))
+          .map((item) => ({ item, historyId: client.savedIn(item.key) })),
       ];
       helpers = helpers.filter((other) => other !== helper);
       own.announce();
@@ -312,7 +323,15 @@ export async function openPage(
 
   async function finishEach(): Promise<void> {
     for (const helper of helpers) {
-      if (!helper.client.picture().list.some(isWaiting)) {
+      const { client } = helper;
+
+      const mustWait = client
+        .picture()
+        .list.some(
+          (item) => isWaiting(item) || (item.state === "saved" && !isSettledIn(client, item)),
+        );
+
+      if (!mustWait) {
         await finish(helper);
       }
     }
@@ -610,8 +629,8 @@ export async function openPage(
         own.announce();
       }
 
-      if (saved.some((item) => item.key === key)) {
-        saved = saved.filter((item) => item.key !== key);
+      if (saved.some(({ item }) => item.key === key)) {
+        saved = saved.filter(({ item }) => item.key !== key);
         own.announce();
       }
 
