@@ -209,6 +209,37 @@ test("E15: an identical partial reread invalidates only that row, even for a rem
   );
 });
 
+test("required approval lets an outside agent read but saves none of its changes", async () => {
+  const { port, server, file } = await open({ canvases: [Weeks], requireAgentApproval: true });
+  const page = await openPage(port, Weeks);
+  expect(await page.edit(Task.create({ title: "Paint", week: 1 }))).toMatchObject({
+    status: "saved",
+  });
+  const call = callAt(port);
+  const run = runIn(await call("start", claude));
+  const update = refIn(await call("read", { run, ...all }));
+
+  expect(
+    await call("edit", {
+      run,
+      changes: [
+        { update, set: { week: 2 } },
+        { create: "task", as: "lamps", set: { title: "Lamps", week: 3 } },
+      ],
+    }),
+  ).toMatchObject({ status: 409, text: expect.stringContaining("Not saved: not_allowed.") });
+  expect(await call("finish", { run })).toMatchObject({
+    status: 200,
+    text: expect.stringContaining("Changes that this run saved: 0."),
+  });
+  await page[Symbol.asyncDispose]();
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file).filter((line) => line.endsWith(", edit"))).toHaveLength(1);
+  const again = await open({ canvases: [Weeks], file });
+  const reopened = await openPage(again.port, Weeks);
+  expect(reopened.list(Task)).toMatchObject([{ title: "Paint", week: 1 }]);
+});
+
 test("an agent of another program reads, edits, makes a node and finishes", async () => {
   const { server, file, page, call, notes, problems } = await openWeeks("Paint", "Build");
   const started = await call("start", claude);
