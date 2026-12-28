@@ -910,9 +910,19 @@ test("a designer can create and style a packed festival page with the keyboard",
   onTestFinished(() => ada.close());
   await button(ada, "Create festival page").waitFor();
   await presses(ada, button(ada, "Create festival page"), "Enter");
-  await button(ada, "Dune Choir").waitFor();
-  await presses(ada, button(ada, "Dune Choir"), "Enter");
+  const set = button(ada, "Dune Choir");
+  await set.waitFor();
+  await presses(ada, set, "Enter");
+  await expect.poll(() => set.getAttribute("aria-pressed")).toBe("true");
+
+  const ring = () =>
+    set.evaluate((element) => Number.parseFloat(getComputedStyle(element).outlineWidth));
+
+  const focused = await ring();
   await presses(ada, ada.getByRole("textbox", { name: "Artist" }), "ControlOrMeta+A");
+  expect(focused, "keyboard focus has a thicker ring than selection alone").toBeGreaterThan(
+    await ring(),
+  );
   await ada.keyboard.type("Blue Hour");
   await ada.keyboard.press("Enter");
   await presses(ada, button(ada, "Outline"), "Space");

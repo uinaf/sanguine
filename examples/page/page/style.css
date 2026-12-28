@@ -216,7 +216,7 @@ strong {
 .Outline:hover {
   border: 2px solid var(--ink);
 }
-:is(.set, .banner):is(:hover, [aria-pressed="true"]) {
+:where(.set, .banner):is(:hover, [aria-pressed="true"]) {
   outline: 2px solid #4374d8;
   outline-offset: 3px;
 }
