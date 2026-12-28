@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import type { Locator, Page } from "playwright";
 import { checkStroke, watchAgent } from "./website-agent.ts";
 import { check, picture, verifyDownload, type Picture } from "./website-drawing.ts";
+import { delayed } from "./website-frames.ts";
 import { keyboardPath, mousePath, trace } from "./website-trace.ts";
 
 async function activate(page: Page, control: Locator, keyboard: boolean) {
@@ -53,6 +54,45 @@ async function feather(page: Page, group: Locator) {
   });
 
   await drag(page, point.x, point.y, 0, 32);
+}
+
+export async function shortLayout(page: Page, url: string) {
+  for (const [width, height] of [
+    [568, 320],
+    [667, 375],
+    [844, 501],
+    [1024, 600],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(url);
+    await page.locator("#action:enabled").waitFor();
+    await page.locator("#swatch").tap();
+    const { wings, heart } = await delayed(page);
+    assert.ok(wings && heart);
+    const artwork: Array<Array<number>> = [wings, heart];
+
+    for (const selector of [".room-info", "#hint", "#action", "#tools", "#colors"]) {
+      const box = await page.locator(selector).boundingBox();
+      assert.ok(box);
+
+      for (const bounds of artwork) {
+        const [left, top, right, bottom] = bounds;
+        assert.ok(
+          left !== undefined && top !== undefined && right !== undefined && bottom !== undefined,
+        );
+        assert.ok(
+          box.x + box.width <= left ||
+            box.x >= right ||
+            box.y + box.height <= top ||
+            box.y >= bottom,
+          `${width}×${height}: ${selector} overlaps artwork`,
+        );
+      }
+    }
+
+    await page.locator("#white").tap();
+    assert.equal(await page.locator("#white").getAttribute("aria-pressed"), "true");
+  }
 }
 
 export async function tapPen(page: Page, width: number) {

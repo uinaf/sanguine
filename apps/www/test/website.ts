@@ -11,7 +11,7 @@ import type { BrowserName } from "../../../tools/browser.ts";
 import { CouldNotRun, exit } from "../../../tools/exit.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { picture, type Picture } from "./website-drawing.ts";
-import { play, tapHand, tapPen } from "./website-play.ts";
+import { play, shortLayout, tapHand, tapPen } from "./website-play.ts";
 import {
   delayed,
   firstFrame,
@@ -331,6 +331,16 @@ try {
         } finally {
           loading.resolve();
           await writeFile(`${prefix}.json`, JSON.stringify(report, null, 2));
+          await page.close();
+        }
+      }
+
+      if (server && engine === "chromium") {
+        const page = await browser.newPage({ hasTouch: true });
+
+        try {
+          await shortLayout(page, target.href);
+        } finally {
           await page.close();
         }
       }

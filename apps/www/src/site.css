@@ -485,13 +485,38 @@ dialog a {
     gap: 6px;
   }
 }
+@media (500px < height <= 600px) {
+  #example {
+    top: calc(50dvh - 64px);
+    width: min(97vw, 93dvh, (100dvh - 352px) * 840 / 340);
+  }
+}
 @media (max-height: 500px) {
+  .home header {
+    padding-block: 6px;
+  }
+  .room-info {
+    top: 52px;
+  }
+  #example {
+    left: calc(50vw - 80px);
+    top: calc(50dvh - 27px);
+    width: min(100vw - 200px, 93dvh, (100dvh - 220px) * 840 / 340);
+  }
   #next,
   .startup {
     left: auto;
     right: 8px;
     transform: none;
     width: 160px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 600px) and (scripting: none) {
+  .startup:has(#retry[hidden]) {
+    inset: auto 4% 12px;
+    padding-bottom: 0;
+    width: auto;
     font-size: 12px;
   }
 }
@@ -504,6 +529,11 @@ dialog a {
     top: -45px;
     right: 50%;
     transform: translateX(50%);
+  }
+}
+@media (max-height: 500px) and (min-width: 568px) {
+  #save {
+    top: -32px;
   }
 }
 #pause {
