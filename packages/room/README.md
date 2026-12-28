@@ -10,6 +10,8 @@ Holds the open canvases of one server. It decides edits in groups, stores them, 
 
 Set `requireAgentApproval: true` on `openRooms` to refuse direct agent changes. Set it on `openReview` too so `canEdit()` reports that policy to agents.
 
+For a private canvas with one node, import `openReviewSubject` and `openReview` from `@sanguine.build/room/review`. The [incident example](../../examples/review/incident.ts) saves a create and then an update. Only the trusted host writes the subject. Each save returns the confirmed node and revision. Closing the process or page discards this canvas.
+
 Use [`openReview`](src/review.ts) once per canvas history. Read each target's type and last confirmed write position from the same copy that supplied the change. Include moves and undo. Return `undefined` for a deleted node. Use a position that increases even when someone puts a field back the way it was.
 
 Call `forPass` with the current verified pass for each request. Never take a pass object from a page. `moment` gives the current time in milliseconds and the position of the last removal for that person. Discard the review when the room closes or the history changes. Suggestions and decisions live in memory.

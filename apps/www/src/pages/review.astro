@@ -1,0 +1,61 @@
+---
+import Layout from "../Layout.astro";
+import { source } from "../components/docs/packages";
+import "../../../../examples/review/style.css";
+---
+
+<Layout>
+  <Fragment slot="title">Incident review · Sanguine</Fragment>
+  <div id="review">
+    <div id="incident">Opening the incident…</div>
+    <p role="alert" hidden>
+      Couldn’t update this review. Reload to start again.
+    </p>
+    <noscript>Enable JavaScript to review the incident.</noscript>
+    <p>Private to this tab. Reloading starts a new review.</p>
+    <a href={`${source}/examples/review/README.md`}>Run the shared example locally</a>
+  </div>
+</Layout>
+
+<script>
+  import { coreUrl } from "@sanguine.build/core/url";
+  import { openIncident } from "../../../../examples/review/incident.ts";
+  import { page } from "../../../../examples/review/page.ts";
+
+  const incident = document.getElementById("incident");
+  const error = document.querySelector<HTMLElement>("#review [role=alert]");
+
+  if (incident && error) {
+    try {
+      const session = await openIncident(await WebAssembly.compileStreaming(fetch(coreUrl)));
+      incident.innerHTML = page(await session("You"));
+      incident.addEventListener("submit", (event) => {
+        event.preventDefault();
+
+        const target = Array.from(incident.querySelectorAll("form")).find(
+          (element) => element === event.target,
+        );
+
+        if (!target) {
+          return;
+        }
+
+        const form = new FormData(target, event.submitter);
+        incident.setAttribute("inert", "");
+        session("You", String(form.get("action")), String(form.get("text") ?? ""))
+          .then((state) => {
+            incident.innerHTML = page(state);
+            incident.removeAttribute("inert");
+            const focus = form.get("action") === "comment" ? "#reply" : "[role=status]";
+            incident.querySelector<HTMLElement>(focus)?.focus();
+          })
+          .catch(() => {
+            error.hidden = false;
+          });
+      });
+    } catch {
+      incident.textContent = "Checkout failures";
+      error.hidden = false;
+    }
+  }
+</script>

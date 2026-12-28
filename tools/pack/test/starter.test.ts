@@ -308,6 +308,92 @@ const leaveUnreadable = (page: Page): Promise<void> =>
     }
   });
 
+async function copiedReview(name: string) {
+  const source = join(root, "examples/review");
+  const cwd = join(folder, name);
+
+  for (const file of await starterFiles(source)) {
+    await cp(join(source, file), join(cwd, file));
+  }
+
+  await install(cwd);
+
+  return cwd;
+}
+
+test("two reviewers share one packed incident and a later edit expires approval", async () => {
+  const cwd = await copiedReview("review");
+
+  expect(await run(join(root, "node_modules/.bin/tsc"), ["-p", "."], cwd)).toEqual({
+    ...{ code: 0, output: "", problems: "" },
+  });
+
+  const server = await start(cwd);
+  const first = await openTab(server.url, 0);
+  const second = await openTab(server.url, 1);
+  onTestFinished(async () => {
+    await Promise.all([first.close(), second.close()]);
+  });
+  await first.getByLabel("Reply as Reviewer 1").fill("Mobile checkout is clear.");
+  await first.getByRole("button", { name: "Comment" }).click();
+  await first.getByText("Mobile checkout is clear.").waitFor();
+  await second.reload();
+  await second.getByText("Mobile checkout is clear.").waitFor();
+  await second.getByRole("button", { name: "Approve" }).click();
+  await second.getByText(/Reviewer 2 approved revision 1/u).waitFor();
+  expect(await second.locator(".incident strong").innerText()).toBe("Investigating");
+  await second.getByRole("button", { name: "Show the next on-call edit" }).click();
+  await second.getByText("Errors recurring").waitFor();
+  await first.reload();
+  expect(await statusOf(first)).toContain("Approval outdated");
+  expect(await first.getByRole("button", { name: "Approve" }).count()).toBe(0);
+  await server.kill();
+});
+
+test("a packed review can be discussed and decided with only the keyboard", async () => {
+  const server = await start(await copiedReview("keyboard"));
+  const page = await openTab(server.url, 0);
+  onTestFinished(() => page.close());
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+  await presses(page, page.getByRole("textbox"), "M");
+  await page.keyboard.type("obile looks good.");
+  await page.keyboard.press("Enter");
+  await page.getByText("Mobile looks good.").waitFor();
+  await presses(page, button("Approve"), "Enter");
+  await page.getByText(/approved revision 1/u).waitFor();
+  await presses(page, button("Show the next on-call edit"), "Enter");
+  await page.getByText(/Approval outdated/u).waitFor();
+  await server.kill();
+});
+
+test("a packed review rejects an old approval form after a process kill", async () => {
+  const cwd = await copiedReview("crash");
+  const server = await start(cwd);
+  const old = await openTab(server.url, 0);
+  const second = await openTab(server.url, 1);
+  onTestFinished(async () => {
+    await Promise.all([old.close(), second.close()]);
+  });
+  await second.getByRole("button", { name: "Approve" }).click();
+  await second.getByRole("button", { name: "Show the next on-call edit" }).click();
+  await second.getByText(/Approval outdated/u).waitFor();
+  await server.kill();
+
+  const restarted = await start(cwd, new URL(server.url).port);
+  await second.reload();
+  await second.getByRole("button", { name: "Approve" }).waitFor();
+  const submitted = old.waitForResponse((response) => response.request().method() === "POST");
+  await old.getByRole("button", { name: "Approve" }).click();
+  expect((await submitted).status()).toBe(409);
+  await old.getByRole("link", { name: "Refresh review" }).click();
+  await old.getByRole("button", { name: "Request changes" }).click();
+  await old.getByText(/requested changes/u).waitFor();
+  await second.reload();
+  expect(await statusOf(second)).toContain("requested changes");
+  await restarted.kill();
+});
+
 test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start", async (sdk) => {
   const cwd = sdk === "Promise" ? project : effectProject;
   const first = await start(cwd);
