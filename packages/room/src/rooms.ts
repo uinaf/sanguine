@@ -23,6 +23,7 @@ import {
   type Seat,
 } from "./room.ts";
 import { encode } from "./sending.ts";
+import { countSetbacks } from "./setbacks.ts";
 import { longestOf } from "./length.ts";
 import { memoryOf } from "./shares.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
@@ -128,6 +129,10 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
   if (host.passes !== undefined) {
     checkSecrets(host.passes.secrets);
   }
+
+  const restored = countSetbacks(clock, (canvas, error) => {
+    host.report({ canvas, error });
+  });
 
   let askedFor = "";
 
@@ -265,7 +270,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
     };
 
     const shared = {
-      ...{ traps: remembered, place },
+      ...{ traps: remembered, place, restored },
       isAwaited: () => waiting.has(canvas),
       unused: () => {
         const room = open.get(canvas);

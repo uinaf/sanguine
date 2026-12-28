@@ -1,3 +1,4 @@
+import { undoMeaning } from "../src/meaning.ts";
 import { type Edit, ReconnectReason, type RunRequestKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -121,7 +122,11 @@ test("after a new connection, the same 64 and the stop go out again, and no othe
 });
 
 test("an undo keeps its turn, and needs none of the 64 places", async () => {
-  const undo = openEdit(66, { case: "undoRun", value: { run: 2 } });
+  const undo = {
+    ...openEdit(66, { case: "undoRun", value: { run: 2 } }),
+    undoMeans: undoMeaning,
+  };
+
   const tab = await backWith(kept([undo, openEdit(67)], 65));
 
   expect(sentOn(tab.server), "one change still waits before it").toEqual(upTo(64));

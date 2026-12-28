@@ -472,6 +472,16 @@ export function openWorld(...given: Parameters<typeof newWorld>): World {
   return world;
 }
 
+/** The operator took the canvas back to this position, and the log has no entry after it. */
+export function restore({ database }: World, backTo: number, history = "restored"): void {
+  database
+    .prepare(
+      `UPDATE canvas SET history = ?, extended = NULL, address = '', for_stop = 0,
+        earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))`,
+    )
+    .run(history, backTo);
+}
+
 export type Tab = {
   /** What the tab heard, in the words of the specification. */
   heard: Array<string>;

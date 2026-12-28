@@ -4,13 +4,10 @@ Rule: P2
 Test: packages/room/test/from-snapshot.test.ts > a canvas never opens from a snapshot that nobody has checked
 
 diff --git a/packages/room/src/opening.ts b/packages/room/src/opening.ts
-index 7734479b..923a96aa 100644
+index 4955ca38b..a2f1fd096 100644
 --- a/packages/room/src/opening.ts
 +++ b/packages/room/src/opening.ts
-@@ -140,13 +140,13 @@ async function findStart(
-     if (list.tag === "restored") {
-       throw new Broken(`the canvas "${canvas}" was restored while it opened`);
-     }
+@@ -136,7 +136,7 @@ async function findStart(
  
      const snapshot = list.snapshots.find(
        ({ name, state, position }) =>
@@ -19,6 +16,3 @@ index 7734479b..923a96aa 100644
      );
  
      if (snapshot === undefined) {
-       if (list.start > 1) {
-         throw new Broken(
-           `the canvas "${canvas}" has no snapshot that this server can use, and its log starts at ${list.start} (P8)`,

@@ -1,6 +1,7 @@
 import { decodeEdit, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
 import {
   array,
+  boolean,
   fallback,
   type InferOutput,
   instance,
@@ -25,15 +26,20 @@ import { type Leave, newDoor } from "./door.ts";
 
 const State = picklist(["open", "sent", "saved"]);
 
+const marks = { undoMeans: fallback(optional(number()), undefined) };
+
 const Stored = object({
   id: optional(string(), ""),
   person: optional(string(), ""),
   clientId: string(),
   historyId: string(),
   nextNumber: number(),
-  edits: array(object({ edit: instance(Uint8Array), state: State })),
+  edits: array(object({ ...marks, edit: instance(Uint8Array), state: State })),
   unseen: array(
     object({
+      ...marks,
+      isUnknown: fallback(optional(boolean()), undefined),
+      goesAfter: fallback(optional(boolean()), undefined),
       edit: instance(Uint8Array),
       how: variant("state", [
         object({ state: literal("refused"), reason: union([literal("not saved"), number()]) }),
@@ -82,13 +88,13 @@ function toEdit(bytes: Uint8Array): Edit {
 
 const write = ({ edits, unseen, ...rest }: Kept, id: string): Stored => ({
   ...{ ...rest, id },
-  edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
+  edits: edits.map(({ edit, ...rest }) => ({ ...rest, edit: toBytes(edit) })),
   unseen: unseen.map(({ edit, ...end }) => ({ edit: toBytes(edit), ...end })),
 });
 
 const read = ({ id: _, edits, unseen, ...rest }: Stored): Kept => ({
   ...rest,
-  edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
+  edits: edits.map(({ edit, ...rest }) => ({ ...rest, edit: toEdit(edit) })),
   unseen: unseen.map(({ edit, ...end }) => ({ edit: toEdit(edit), ...end })),
 });
 
@@ -103,9 +109,9 @@ function withSteps(stored: Stored, steps: Steps | undefined): Stored {
 
   return {
     ...stored,
-    edits: stored.edits.map(({ edit, state }, index) => ({
-      edit,
-      state: steps.states[index] ?? state,
+    edits: stored.edits.map((each, index) => ({
+      ...each,
+      state: steps.states[index] ?? each.state,
     })),
   };
 }

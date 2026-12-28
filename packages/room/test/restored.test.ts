@@ -11,16 +11,7 @@ import {
   startRun,
   undoRun,
 } from "../../core/test/words.ts";
-import { hears, joined, openWorld, type World } from "./harness.ts";
-
-function restore({ database }: World, backTo: number, history = "restored"): void {
-  database
-    .prepare(
-      `UPDATE canvas SET history = ?, extended = NULL, address = '', for_stop = 0,
-        earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))`,
-    )
-    .run(history, backTo);
-}
+import { hears, joined, openWorld, restore, type World } from "./harness.ts";
 
 test("after a restore no older run goes on, and it can still be undone", async () => {
   const here = openWorld();
