@@ -2,7 +2,7 @@
 
 A canvas with cards that you and an agent change at the same time. The agent is a script, so you need no account, no key and no Docker.
 
-**The packages are not on npm yet,** so for now it starts only inside our repository. You need [Node](https://nodejs.org), in the version of [`.node-version`](https://github.com/uinaf/sanguine/blob/main/.node-version), and [pnpm](https://pnpm.io/installation):
+**From a clone.** Use this path with the public npm registry. The Sanguine packages are not published there yet. You need [Node](https://nodejs.org), in the version of [`.node-version`](https://github.com/uinaf/sanguine/blob/main/.node-version), and [pnpm](https://pnpm.io/installation):
 
 ```sh
 git clone https://github.com/uinaf/sanguine
@@ -10,15 +10,22 @@ cd sanguine
 pnpm starter
 ```
 
-The first start takes longer, because it installs and builds everything. Later, a copy of this folder needs only `npm install` and `npm start`.
+The first start takes longer, because it installs and builds everything.
+
+**From a copy of the starter.** Use this path if your npm registry already has the Sanguine packages. In the folder with `server.ts` and `package.json`, use Node 24.15 or later on the 24.x line, or Node 25.8 or later:
+
+```sh
+npm install
+npm start
+```
 
 ## The first shared edit
 
-1. Open <http://localhost:4000> in two tabs of the same browser profile. Both tabs are the same person, `you`.
-2. Press **Add 12 cards** in one tab. Press **+** on a card to change its week in one tab. Wait until that tab says **Saved**, then look at the other tab. It shows the same week.
-3. Press **Move every task one week later**. When the run finishes, change the week of another card in the other tab and wait for **Saved**. Both tabs show both changes.
-4. Press **Undo** beside the planner's run. Both tabs show the planner's weeks back, your week stays, and the run lists the card that stayed. **Undo** is final: you cannot take it back.
-5. Press Ctrl+C in the terminal. Start again with `pnpm starter`. Every saved card is there, and the planner does not go on by itself.
+1. Wait for `Canvas "plan"` in the terminal. Leave it running. Open the address on that line (normally <http://localhost:4000>) in two tabs of the same browser profile. Both tabs act as the same person. The planner calls you `you` in its run.
+2. On an empty canvas, press **Add 12 cards** in the first tab. Wait for both tabs to show the cards. **Talk to five customers** starts at week 1 and **Sketch the first screen** at week 2. Press **+** once on **Talk to five customers**. Wait for **Saved** beside **Plan**. Both tabs should show week 2 for that card without a refresh.
+3. In the first tab, press **Move every task one week later**. Wait for **Finished** in both tabs. Both cards now show week 3. In the second tab, press **+** on **Sketch the first screen**. Wait for **Saved**. Check both tabs: the customers card shows week 3 and the sketch shows week 4.
+4. In the first tab, press **Undo** beside the planner's run. **Undo** is final. Both tabs say **11 cards are back**. The customers card returns to week 2. The sketch stays at week 4 because you changed it after the planner. Look directly below the run for **Sketch the first screen: week 4, by you**.
+5. Press Ctrl+C in the terminal. When the prompt returns, restart in the same folder with `npm start` in a copy or `pnpm starter` in a clone. Wait for the address and reload both tabs. Check for all 12 cards, weeks 2 and 4, and the undone run. Open the address in a fresh browser profile to check that the server saved them.
 
 Both tabs share the same first 12 cards, even if both add them while offline.
 
