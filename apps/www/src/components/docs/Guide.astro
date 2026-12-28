@@ -9,7 +9,7 @@ interface Props {
   title: string;
 }
 
-const outlines = new Map<string, ReadonlyArray<readonly [string, string]>>([
+const outlines = new Map<string, typeof quickstart | typeof limits>([
   ["/docs/", quickstart],
   ["/docs/limits/", limits],
 ]);

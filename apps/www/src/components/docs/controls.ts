@@ -11,6 +11,22 @@ function required<T extends HTMLElement>(selector: string) {
 const docs = required(".docs");
 const narrow = matchMedia("(max-width: 1000px)");
 
+const menu = [...docs.querySelectorAll<HTMLAnchorElement>(".menu a")];
+const page = menu.find((link) => link.pathname === location.pathname && !link.hash);
+
+function markCurrent() {
+  const section = menu.find(
+    (link) => link.pathname === location.pathname && link.hash && link.hash === location.hash,
+  );
+
+  docs.querySelector(".menu [aria-current]")?.removeAttribute("aria-current");
+  (section ?? page)?.setAttribute("aria-current", section ? "location" : "page");
+}
+
+markCurrent();
+
+window.addEventListener("hashchange", markCurrent);
+
 for (const panel of docs.querySelectorAll("details")) {
   const resize = () => {
     panel.open = !narrow.matches;

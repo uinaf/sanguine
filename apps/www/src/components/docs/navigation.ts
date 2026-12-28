@@ -3,7 +3,7 @@ import { packages } from "./packages.ts";
 export const quickstart = [
   ["start", "Start the server"],
   ["share", "Share an edit"],
-  ["undo", "Undo the planner’s edits"],
+  ["undo", "Undo the planner’s edits", "Undo an agent’s changes"],
   ["task", "Define a task"],
   ["effect-server", "Try the Effect server"],
   ["packages", "Packages"],
@@ -28,7 +28,7 @@ export const groups = [
     [
       ["/docs/core/", "Define a canvas"],
       ["/docs/#share", "Share edits"],
-      ["/docs/#undo", "Undo an agent’s changes"],
+      ["/docs/#undo", "Undo the planner’s edits"],
       ["/docs/limits/#restart", "Save and reconnect"],
     ],
   ],
@@ -43,7 +43,7 @@ export const groups = [
 
 const entries = [
   ...groups.flatMap(([, links]) => [...links]),
-  ...quickstart.map(([id, title]) => [`/docs/#${id}`, title] as const),
+  ...quickstart.map(([id, title, keywords]) => [`/docs/#${id}`, title, keywords] as const),
   ...limits.map(([id, title]) => [`/docs/limits/#${id}`, title] as const),
   ...packages.map(
     ([name, title, description]) => [`/docs/${name}/`, `${name} · ${title}`, description] as const,

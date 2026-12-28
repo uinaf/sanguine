@@ -33,6 +33,19 @@ async function serve(route: Route) {
   await route.fulfill({ path: join(dist, path, path.endsWith("/") ? "index.html" : "") });
 }
 
+function luminance(color: string) {
+  const channels = color.match(/\d+/gu)?.map((value) => {
+    const c = Number(value) / 255;
+
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+
+  assert.equal(channels?.length, 3, `Expected opaque RGB, got ${color}`);
+  const [r = 0, g = 0, b = 0] = channels;
+
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 try {
   const page = await browser.newPage({ javaScriptEnabled: false });
   await page.route("https://sanguine.build/**", serve);
@@ -96,7 +109,7 @@ try {
 
   await page.close();
 
-  for (const width of [390, 1280]) {
+  for (const width of [320, 390, 1280]) {
     const guide = await browser.newPage({ viewport: { width, height: 844 } });
     guide.setDefaultTimeout(5000);
     await guide.route("https://sanguine.build/**", serve);
@@ -108,7 +121,10 @@ try {
     assert.equal(await guide.locator('a[href="/review/"]').count(), 1);
     assert.ok(await guide.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-    if (width === 390) {
+    const current = guide.locator(".menu [aria-current]");
+    assert.equal(await current.getAttribute("href"), "/docs/");
+
+    if (width < 1000) {
       const menu = guide.locator(".menu summary");
       await menu.click();
       assert.ok(await guide.getByRole("link", { name: "Quickstart" }).isVisible());
@@ -137,12 +153,44 @@ try {
       }
     }
 
-    await trigger.focus();
+    const docsLink = guide.locator('.docs a[href="/docs/"]').filter({ hasText: /^Docs$/u });
+    await docsLink.focus();
+    await guide.keyboard.press("Tab");
+    assert.ok(await trigger.evaluate((node) => node.matches(":focus-visible")));
     await guide.keyboard.press("Control+k");
     const input = guide.getByRole("searchbox");
     assert.ok(await input.evaluate((node) => node.matches(":focus")));
+
+    const colors = await input.evaluate((node) => {
+      const placeholder = getComputedStyle(node, "::placeholder");
+
+      return {
+        foreground: placeholder.color,
+        background: getComputedStyle(node).backgroundColor,
+        opacity: placeholder.opacity,
+      };
+    });
+
+    assert.equal(colors.opacity, "1");
+    const contrast = (luminance(colors.foreground) + 0.05) / (luminance(colors.background) + 0.05);
+    assert.ok(contrast >= 4.5, `Search placeholder contrast ${contrast.toFixed(2)}:1`);
+    assert.ok(
+      await input.evaluate((node) => {
+        const field = node.getBoundingClientRect();
+        const dialog = node.closest("dialog")?.getBoundingClientRect();
+
+        return dialog && field.left >= dialog.left && field.right <= dialog.right;
+      }),
+      `Search field clipped at ${width}px`,
+    );
     await guide.keyboard.press("Escape");
     assert.ok(await trigger.evaluate((node) => node.matches(":focus")));
+    const docsBox = await docsLink.boundingBox();
+    const searchBox = await trigger.boundingBox();
+    assert.ok(
+      docsBox && searchBox && docsBox.x + docsBox.width <= searchBox.x,
+      `Search overlaps Docs at ${width}px`,
+    );
     await trigger.click();
     await input.fill("zzzzz");
     await guide.getByText("No results").waitFor();
@@ -154,9 +202,15 @@ try {
     assert.equal(await result.getAttribute("href"), "/docs/#undo", "undo planner destination");
     await guide.keyboard.press("ArrowDown");
     assert.ok(await result.evaluate((node) => node.matches(":focus")));
+    assert.ok(await result.evaluate((node) => node.matches(":focus-visible")));
     await guide.keyboard.press("Enter");
     await guide.waitForURL(`${origin}/docs/#undo`);
     assert.equal(await guide.getByRole("dialog").isVisible(), false);
+    await guide
+      .locator('.menu [aria-current="location"][href="/docs/#undo"]')
+      .waitFor({ state: "attached" });
+    assert.equal((await current.textContent())?.trim(), "Undo the planner’s edits");
+    assert.equal(await guide.locator("#undo").innerText(), "Undo the planner’s edits");
     assert.ok(
       await guide
         .locator("#undo")
