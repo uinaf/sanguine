@@ -8,7 +8,7 @@ export function viewport(
   let center = { x: 0, y: 0 };
   let zoom = 1;
   let scale = 1;
-  let moved = false;
+  let resting = { ...center, zoom };
 
   function resize() {
     const { width, height, left, top } = svg.getBoundingClientRect();
@@ -26,6 +26,7 @@ export function viewport(
         x: (left + width / 2 - initial.e) / initial.a,
         y: (top + height / 2 - initial.f) / initial.a,
       };
+      resting = { ...center, zoom };
       report(Math.round(zoom * 100));
       initial = null;
     }
@@ -53,7 +54,6 @@ export function viewport(
     const nextZoom = factor === 1 ? zoom : Math.min(8, Math.max(0.2, zoom * factor));
 
     if (nextZoom !== zoom) {
-      moved = true;
       zoom = nextZoom;
       resize();
       report(Math.round(zoom * 100));
@@ -65,7 +65,6 @@ export function viewport(
       return;
     }
 
-    moved = true;
     center.x += anchor.x - current.x;
     center.y += anchor.y - current.y;
     resize();
@@ -74,7 +73,7 @@ export function viewport(
   return {
     point,
     move,
-    moved: () => moved,
+    moved: () => Math.hypot(center.x - resting.x, center.y - resting.y, zoom - resting.zoom) > 1e-9,
     center: () => ({ ...center }),
     scale: () => scale,
     zoom(factor: number) {
@@ -82,9 +81,10 @@ export function viewport(
       move(center, { x: left + width / 2, y: top + height / 2 }, factor);
     },
     fit() {
-      moved = false;
+      initial = null;
       center = { x: 0, y: 0 };
       zoom = 1;
+      resting = { ...center, zoom };
       resize();
       report(100);
     },
