@@ -58,7 +58,13 @@ const words = {
 const toError = (cause: unknown): Error =>
   Error.isError(cause) ? cause : new Error("the drawing failed", { cause });
 
-function addressOf({ id = "drawing", url, presence, getPass }: Room): Address {
+function addressOf(room: Room): Address {
+  if (room.url !== undefined && room.id === undefined) {
+    throw new TypeError("A drawing with its own url needs its own id.");
+  }
+
+  const { id = "drawing", url, presence, getPass } = room;
+
   return {
     ...{ id, getPass },
     url: String(url ?? `/sanguine/canvas/${encodeURIComponent(id)}`),

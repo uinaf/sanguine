@@ -93,13 +93,26 @@ test("the cursor of a peer has a name only when the app gives one", () => {
 });
 
 test("it says that all is saved only when it is", () => {
-  const now: DrawingState = { isSaved: true, waiting: 0, why: null, canEdit: true, you: "ann" };
+  const now: DrawingState = {
+    isSaved: true,
+    waiting: 0,
+    keeping: 0,
+    why: null,
+    canEdit: true,
+    you: "ann",
+  };
 
   const say = (other: Partial<DrawingState>, isLoaded = true) =>
     describeState({ now: { ...now, ...other }, isLoaded, unsaved: [] });
 
   expect(say({})).toBe("Saved");
   expect(say({ isSaved: false })).toBe("Checking what is saved");
+  expect(say({ isSaved: false, waiting: 1, keeping: 1, why: "offline" })).toBe(
+    "No connection. 1 change is not saved yet. Saving to this device…",
+  );
+  expect(say({ isSaved: false, waiting: 1, why: "offline" })).toBe(
+    "No connection. 1 change is not saved yet. Kept on this device.",
+  );
   expect(say({ isSaved: false, waiting: 2 })).toBe("2 changes are not saved yet.");
   expect(say({ isSaved: false, waiting: 1, why: "storage_full" })).toBe(
     "The server has no space left. 1 change is not saved yet.",

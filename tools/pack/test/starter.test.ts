@@ -307,7 +307,7 @@ test("a clean React app draws locally and shares a room from the same packed edi
     await ben.mouse.up();
     await expect
       .poll(() => ben.locator(".sanguine-status").textContent())
-      .toBe("No connection. 1 change is not saved yet.");
+      .toBe("No connection. 1 change is not saved yet. Kept on this device.");
   } finally {
     await Promise.all([ann.close(), ben.close(), later.close()]);
   }

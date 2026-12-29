@@ -34,7 +34,7 @@ type Now = {
 
 /** What a person has to know about their work. It says "Saved" only when all of it is. */
 export function describeState({ now, isLoaded, unsaved }: Now): string {
-  const { why, waiting, isSaved } = now;
+  const { why, waiting, keeping, isSaved } = now;
 
   const parts = [
     ...(why === null ? [] : [reasons[why]]),
@@ -42,6 +42,14 @@ export function describeState({ now, isLoaded, unsaved }: Now): string {
     ...(waiting === 0 ? [] : [`${count(waiting, "is", "are")} not saved yet.`]),
     ...(unsaved.length === 0 ? [] : [`${count(unsaved.length, "needs", "need")} your decision.`]),
   ];
+
+  if (unsaved.some((change) => !change.isOnDevice)) {
+    parts.push("Keep this page open. Some work is only in this tab.");
+  } else if (keeping > 0) {
+    parts.push("Saving to this device…");
+  } else if (waiting > 0 && why === "offline") {
+    parts.push("Kept on this device.");
+  }
 
   if (parts.length > 0) {
     return parts.join(" ");

@@ -350,9 +350,9 @@ export async function recover(context: BrowserContext, ben: Page, url: string): 
     await drag(ann, from, to);
     await expect
       .poll(() => statusOn(ann).textContent())
-      .toBe("No connection. 1 change is not saved yet.");
+      .toBe("No connection. 1 change is not saved yet. Kept on this device.");
     expect(await inkOn(ann).count()).toBe((await inkOn(ben).count()) + 1);
-    await expect.poll(() => keptOn(ann)).toBe(1);
+    expect(await keptOn(ann)).toBe(1);
   };
 
   await drawOffline([200, 450], [260, 500]);
