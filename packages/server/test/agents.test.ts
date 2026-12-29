@@ -1021,6 +1021,7 @@ test.each([
   "a full canvas that can only be read %s says so, and the run ends once",
   async (_, noSpaceMs, why, end) => {
     let isPlanted = false;
+    let full = false;
     const tabs = await newAgentTabs(stopsAtSecond(() => isPlanted));
     const notes: Array<string> = [];
 
@@ -1029,6 +1030,7 @@ test.each([
       run: async (canvas, stopped) => {
         await canvas.edit(Task.create({ title: "first", week: 1 }));
         tabs.fill();
+        full = true;
         void canvas.edit(Task.create({ title: "second", week: 1 }));
         await once(stopped, "abort");
       },
@@ -1052,6 +1054,7 @@ test.each([
 
     runs.start(agent, "you");
     await sees(() => notes.length, 1);
+    await sees(() => full, true);
     void page.edit(Task.create({ title: "of the person", week: 1 }));
     await sees(() => page.saveState().why, "storage_full");
 
