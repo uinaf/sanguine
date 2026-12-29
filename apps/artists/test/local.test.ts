@@ -261,7 +261,7 @@ test("a stalled artist times out, releases the reservation and cannot resume", a
 
 test("expiry stops that visitor's artist even when a second visitor stays", async () => {
   const blocked = Promise.withResolvers<void>();
-  const { drawing, owner, marks } = await studio(() => blocked.promise);
+  const { drawing, owner, marks, notes } = await studio(() => blocked.promise);
   expect(drawing.join("eve", () => 0).summon("Pip")).toBeUndefined();
   const visitor = drawing.join("ben", () => 500);
   const deadlines = controlDeadline();
@@ -273,6 +273,7 @@ test("expiry stops that visitor's artist even when a second visitor stays", asyn
   expect(deadlines).toHaveLength(1);
   deadlines[0]?.abort(new DOMException("Expired", "TimeoutError"));
   await job?.done;
+  expect(notes).toContain("Orbit: drawing timed out");
   expect(owner.runs()[0]?.state).toMatchObject({ case: "ended", reason: "stopped" });
   expect(marks()).toHaveLength(1);
   blocked.resolve();

@@ -69,6 +69,7 @@ export function valid({ grant, expiresAt, signal }: Grant) {
 
 export function openTurn(session: Session, room: Room, endpoint: string, send: Transport) {
   let finished = false;
+  let busy = false;
   const closed = new AbortController();
   const signal = AbortSignal.any([session.signal, closed.signal]);
 
@@ -102,7 +103,7 @@ export function openTurn(session: Session, room: Room, endpoint: string, send: T
       input: ToolInput,
       context: { sessionID: string; messageID: string; id: string; signal: AbortSignal },
     ) {
-      if (!live(context.sessionID, context.signal)) {
+      if (busy || !live(context.sessionID, context.signal)) {
         return "disabled";
       }
 
@@ -118,46 +119,63 @@ export function openTurn(session: Session, room: Room, endpoint: string, send: T
         return "disabled";
       }
 
-      const result = await ask(
-        { ...call, messageID: context.messageID, callID: context.id },
-        context.signal,
-      );
+      busy = true;
 
-      if (name === "finish" && result === "finished") {
-        finished = true;
-        closed.abort();
+      try {
+        const result = await ask(
+          { ...call, messageID: context.messageID, callID: context.id },
+          context.signal,
+        );
+
+        if (name === "finish" && result === "finished") {
+          finished = true;
+          closed.abort();
+        }
+
+        return result;
+      } finally {
+        busy = false;
       }
-
-      return result;
     },
     async completion(request: Request) {
       const id = request.headers.get("x-opencode-session-id");
 
-      if (request.method !== "POST" || request.url !== endpoint || !live(id, request.signal)) {
+      if (
+        busy ||
+        request.method !== "POST" ||
+        request.url !== endpoint ||
+        !live(id, request.signal)
+      ) {
         return;
       }
 
-      if ((await ask({ name: "model" }, request.signal)) !== "allowed") {
-        closed.abort();
+      busy = true;
 
-        return;
+      try {
+        if ((await ask({ name: "model" }, request.signal)) !== "allowed") {
+          closed.abort();
+
+          return;
+        }
+
+        if (!live(id, request.signal)) {
+          return;
+        }
+
+        const response = await send(
+          new Request(request, { signal: AbortSignal.any([signal, request.signal]) }),
+        );
+
+        if (!live(id, request.signal)) {
+          await response.body?.cancel();
+
+          return;
+        }
+
+        return response;
+      } finally {
+        busy = false;
       }
-
-      if (!live(id, request.signal)) {
-        return;
-      }
-
-      const response = await send(
-        new Request(request, { signal: AbortSignal.any([signal, request.signal]) }),
-      );
-
-      if (!live(id, request.signal)) {
-        await response.body?.cancel();
-
-        return;
-      }
-
-      return response;
     },
   };
 }

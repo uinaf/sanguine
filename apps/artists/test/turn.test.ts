@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { expect, test, vi } from "vite-plus/test";
 
 import { inputs, openTurn, type Room, type Transport } from "../src/turn.ts";
@@ -48,6 +49,40 @@ function start(options: { room?: Room; send?: Transport; expiresAt?: number } = 
 }
 
 const line = { points: [-64, 1, 64, -2], color: "red" };
+
+test("neither the next model request nor another tool can overtake a save", async () => {
+  const save = Promise.withResolvers<string>();
+
+  const { turn, context, calls, sent } = start({
+    room: async (call) => (call.name === "draw" ? save.promise : "allowed"),
+  });
+
+  const pending = turn.execute("draw", line, context);
+  const next = turn.completion(completion());
+  const finish = turn.execute("finish", {}, { ...context, id: "finish" });
+  expect(calls.map((call) => call.name)).toEqual(["draw"]);
+  expect(await next).toBeUndefined();
+  expect(await finish).toBe("disabled");
+  expect(sent).toHaveLength(0);
+  save.resolve("committed");
+  expect(await pending).toBe("committed");
+  expect(await (await turn.completion(completion()))?.text()).toBe("answer");
+});
+
+test("a held save keeps the draw tool pending until the room answers", async () => {
+  const save = Promise.withResolvers<string>();
+  const { turn, context, calls } = start({ room: () => save.promise });
+  const answers: Array<string> = [];
+  const pending = turn.execute("draw", line, context).then((answer) => answers.push(answer));
+  expect(calls.map((call) => call.name)).toEqual(["draw"]);
+  await nextTurn();
+  expect(answers).toEqual([]);
+  save.resolve("denied");
+  await pending;
+  expect(answers).toEqual(["disabled"]);
+  expect(await turn.execute("finish", {}, context)).toBe("disabled");
+  expect(calls).toHaveLength(1);
+});
 
 test("a repeated tool call keeps its identity even when its arguments change", async () => {
   const { turn, calls, context } = start();
