@@ -126,7 +126,7 @@ export function recoveryDialog(status: HTMLElement, room: Awaited<ReturnType<typ
       describe(detail, "Only this page has the edit. Closing it loses the change.");
     }
 
-    if (edit.code === "unknown") {
+    if (edit.code === "unknown" && !row.hidden) {
       describe(detail, "It may already be saved. Sending it again could duplicate it.");
     } else if (edit.code === "never_sent" && !row.hidden) {
       describe(

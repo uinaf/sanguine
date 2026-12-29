@@ -55,7 +55,7 @@ export function recovery(
     const change = changes.length === 1 ? changes[0] : undefined;
     const hidden = changes.some((item) => removed.has(item.node));
     const current = hidden ? undefined : confirmed().find((mark) => mark.id === change?.node);
-    const ink = hidden ? undefined : change?.fields["ink"];
+    const ink = change?.fields["ink"];
     const stroke = change?.type === "stroke" && is(string(), ink);
 
     const action =
@@ -76,6 +76,7 @@ export function recovery(
       item.edit.madeIn === history.now;
 
     const canSend =
+      !hidden &&
       available &&
       !you?.agent &&
       edit.code === "never_sent" &&
@@ -113,7 +114,7 @@ export function recovery(
       action,
       hidden,
       current,
-      ink: is(string(), ink) ? ink : undefined,
+      ink: !hidden && is(string(), ink) ? ink : undefined,
       available,
       canSend,
       sameHistory,

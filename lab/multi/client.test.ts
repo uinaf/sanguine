@@ -96,6 +96,8 @@ test("a pending stroke survives an interrupted reread after another stroke is re
   await vi.waitFor(() => expect(device.kept?.edits).toHaveLength(1));
   const original = device.kept?.edits[0]?.edit ?? expect.fail();
   removed.add(id);
+  await expect(drawing.save(id, "")).rejects.toThrow("Stroke unavailable");
+  expect(device.kept?.edits).toHaveLength(1);
   clock.pass(10_000);
   const interrupted = await line(2);
   expect(interrupted.said[0]?.kind).toMatchObject({ case: "hello", value: { position: 0 } });
