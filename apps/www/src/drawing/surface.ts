@@ -62,10 +62,10 @@ type Gesture =
   | { kind: "erase"; mark: Visible }
   | { kind: "pan"; start: Point };
 
-export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
+export function surface(svg: SVGSVGElement, callbacks: Callbacks, initial?: DOMMatrix | null) {
   const controller = new AbortController();
   const { signal } = controller;
-  const view = viewport(svg, callbacks.zoom);
+  const view = viewport(svg, callbacks.zoom, initial);
   const visible = new Map<string, Visible>();
   const groups = new WeakMap<EventTarget, Visible>();
 
@@ -158,7 +158,15 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
   }
 
   function render(marks: ReadonlyArray<Mark>) {
-    const removed = new Set(visible.keys());
+    const present = new Set(marks.map(({ id }) => id));
+
+    for (const [id, mark] of visible) {
+      if (!present.has(id)) {
+        mark.group.remove();
+        visible.delete(id);
+      }
+    }
+
     const focus = document.activeElement && groups.get(document.activeElement)?.group;
     let previous: Element | null = null;
     let number = 0;
@@ -168,10 +176,11 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
       const ink = existing?.value === value ? existing.ink : decode(value);
 
       if (!ink) {
+        existing?.group.remove();
+        visible.delete(id);
         continue;
       }
 
-      removed.delete(id);
       const mark = existing ?? createMark(id, ink);
       number++;
 
@@ -182,13 +191,19 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
         markTool(mark);
       }
 
-      if (mark.value !== value || mark.writer !== writer || mark.number !== number) {
+      if (mark.number !== number || mark.ink.color !== ink.color || mark.writer !== writer) {
         mark.number = number;
-        mark.ink = ink;
-        mark.value = value;
+        mark.group.setAttribute("aria-label", `Stroke ${number}, ${ink.color}, by ${writer}`);
+      }
+
+      if (mark.writer !== writer || !existing) {
         mark.writer = writer;
         mark.group.setAttribute("data-writer", writer);
-        mark.group.setAttribute("aria-label", `Stroke ${number}, ${ink.color}, by ${writer}`);
+      }
+
+      if (mark.value !== value) {
+        mark.ink = ink;
+        mark.value = value;
         paint(mark.path, ink);
         mark.hit.setAttribute("d", ink.d);
         translate(
@@ -206,12 +221,7 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
       previous = mark.group;
     }
 
-    for (const id of removed) {
-      visible.get(id)?.group.remove();
-      visible.delete(id);
-    }
-
-    if (selected !== null && removed.has(selected)) {
+    if (selected !== null && !visible.has(selected)) {
       select(null);
     } else {
       outline();
@@ -578,6 +588,7 @@ export function surface(svg: SVGSVGElement, callbacks: Callbacks) {
       color = next;
     },
     fit: () => view.fit(),
+    moved: view.moved,
     zoom: (factor: number) => view.zoom(factor),
     dispose() {
       controller.abort();
