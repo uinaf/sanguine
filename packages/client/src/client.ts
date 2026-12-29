@@ -2154,15 +2154,28 @@ export async function openClient(
     saved = saved.filter((item) => item.key !== key);
     recorded = { ...recorded, saved: recorded.saved.filter((item) => item.key !== key) };
 
-    if (unseen.every(isOther)) {
+    const removing = unseen.find(({ edit }) => keyOf(edit) === key);
+
+    if (!removing) {
       showStates();
 
       return;
     }
 
+    const checked = connection?.notInLog;
+    const wasAbsent = checked?.delete(removing.edit);
+
+    if (wasAbsent) {
+      announce();
+    }
+
     try {
       await putAside(unseen.filter(isOther));
     } catch (error) {
+      if (wasAbsent) {
+        checked?.add(removing.edit);
+      }
+
       showStates();
       throw error;
     }
