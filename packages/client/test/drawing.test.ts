@@ -2,7 +2,7 @@ import { ReconnectReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { bytesOf, created, entry, fieldSet, withEdit } from "../../core/test/words.ts";
-import { asking, patience } from "../src/budget.ts";
+import { asking, patience, unsaved } from "../src/budget.ts";
 import { type DrawingOptions, openDrawing } from "../src/browser/browser.ts";
 import { drawingOn } from "../src/drawing/open.ts";
 import { openPasses } from "../src/passes.ts";
@@ -176,6 +176,27 @@ test("a new stroke can be moved and erased before the device has it", async () =
   expect(drawing.marks()).toContainEqual(kept);
   expect(drawing.marks()).toContainEqual({ id, ink: "", writer: "ann" });
   expect(seen.slice(1).every((each) => each.toSorted().join() === ["", ink].join())).toBe(true);
+});
+
+test("waiting for a new stroke cannot queue unlimited ink across strokes", async () => {
+  const { drawing, written } = await openSlow();
+  const first = drawing.save(null, ink);
+  const second = drawing.save(null, ink);
+  const [a, b] = drawing.marks();
+
+  if (!a || !b) {
+    throw new Error("both strokes should be visible");
+  }
+
+  const moving = drawing.save(a.id, "é".repeat(unsaved.bytes / 2));
+  const excess = drawing.save(b.id, movedInk);
+  const stopped = Promise.allSettled([first, second, moving, excess]);
+
+  expect(drawing.marks()[1]?.ink).toBe(ink);
+  await expect(excess).rejects.toThrow("Too many changes");
+  drawing.close();
+  written.resolve();
+  await stopped;
 });
 
 test("a change of a stroke that the device did not take is not sent", async () => {

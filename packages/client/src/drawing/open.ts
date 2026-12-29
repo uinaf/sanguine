@@ -1,6 +1,7 @@
 import type { WrittenObject } from "@sanguine.build/core";
 import { type NodeOf, readNode } from "@sanguine.build/core/define";
 
+import { unsaved } from "../budget.ts";
 import type { Difference, Tab } from "../client.ts";
 import { newEdits, type Unsaved } from "../edits.ts";
 import type { Mark, Presence } from "../editor/surface.ts";
@@ -78,6 +79,8 @@ export async function drawingOn(
   const known = new WeakMap<WrittenObject, Read>();
   const loaded = Promise.withResolvers<void>();
   const creates = new Map<string, Create>();
+  let queuedChanges = 0;
+  let queuedBytes = 0;
   const nobody: ReadonlyArray<Peer> = [];
   const updates = new Map<string, Mark>();
   let isOpen = false;
@@ -163,9 +166,8 @@ export async function drawingOn(
 
   function readNow(): DrawingState {
     const now = readState(page.picture(), isBehind(), mayOnlyLook);
-    const later = [...creates.values()].reduce((sum, { next }) => sum + next.length, 0);
 
-    return { ...now, waiting: now.waiting + later, keeping: now.keeping + later };
+    return { ...now, waiting: now.waiting + queuedChanges, keeping: now.keeping + queuedChanges };
   }
 
   function noteRights(): void {
@@ -291,12 +293,35 @@ export async function drawingOn(
   }
 
   function changeLater(id: string, ink: string, { next }: Create): Promise<Answer> {
+    const bytes = new TextEncoder().encode(ink).byteLength;
+
+    if (queuedChanges >= unsaved.edits || queuedBytes + bytes > unsaved.bytes) {
+      throw new Error(
+        "Too many changes are waiting for the device. Try again after it catches up.",
+      );
+    }
+
+    queuedChanges += 1;
+    queuedBytes += bytes;
+
+    const release = () => {
+      queuedChanges -= 1;
+      queuedBytes -= bytes;
+    };
+
     return new Promise((resolve, reject) => {
       next.push({
         start: () => {
-          resolve(change(id, ink));
+          release();
+
+          try {
+            resolve(change(id, ink));
+          } catch (error) {
+            reject(error);
+          }
         },
         stop: () => {
+          release();
           reject(new Error("The stroke was not saved, so this change of it was not saved either."));
         },
       });
