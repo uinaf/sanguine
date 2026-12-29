@@ -330,6 +330,51 @@ test("only the operator can pause workerd and a delayed retry cannot undo a resu
   ]);
 });
 
+test("replay retries a busy position once and cancels when the visitor moves on", async () => {
+  await using dir = await siteFolder();
+  const { origin } = await start(dir.path);
+  await using browser = await chromium.launch();
+  const tab = await browser.newPage();
+  tab.setDefaultTimeout(8000);
+  await joinRoom(tab, origin);
+  await tab.mouse.move(120, 245);
+  await tab.mouse.down();
+  await tab.mouse.move(195, 255);
+  await tab.mouse.up();
+  await tab.getByText("Saved", { exact: true }).waitFor();
+  const requests: Array<string> = [];
+  await tab.route("**/replay/*", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    requests.push(path);
+
+    if (requests.length === 2 || requests.length === 4) {
+      await route.continue();
+    } else {
+      await route.fulfill({ status: 429 });
+    }
+  });
+  await tab.locator("#menu").click();
+  await tab.getByRole("button", { name: "Replay", exact: true }).click();
+  const latest = tab.getByText("Replay · 1", { exact: true });
+  await latest.waitFor();
+  expect(requests).toEqual(["/replay/1", "/replay/1"]);
+  const now = Date.now();
+  await tab.clock.install({ time: now });
+  await tab.clock.pauseAt(now + 1000);
+  const slider = tab.getByRole("slider", { name: "Replay position" });
+  const busy = tab.waitForResponse("**/replay/0");
+  await slider.press("ArrowLeft");
+  expect((await busy).status()).toBe(429);
+  await slider.press("ArrowRight");
+  await latest.waitFor();
+  await tab.clock.fastForward(1000);
+  expect(await latest.isVisible()).toBe(true);
+  await tab.clock.resume();
+  await slider.press("ArrowLeft");
+  await tab.getByText("Replay unavailable", { exact: true }).waitFor();
+  expect(requests.slice(2)).toEqual(["/replay/0", "/replay/1", "/replay/0", "/replay/0"]);
+});
+
 test("workerd keeps removed ink out of existing tabs and new downloads across restart", async () => {
   await using dir = await siteFolder();
   const key = crypto.randomUUID();

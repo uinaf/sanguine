@@ -2,6 +2,7 @@ import { array, literal, object, parse, string } from "valibot";
 import type { board } from "../../apps/www/src/drawing/board.ts";
 import { button, label, paper } from "../../apps/www/src/drawing/controls.ts";
 import type { openDrawing } from "./client.ts";
+import { retryMs } from "./limits.ts";
 
 export function replay(
   room: Awaited<ReturnType<typeof openDrawing>>,
@@ -26,7 +27,7 @@ export function replay(
   let history: string | undefined;
   let pending: AbortController | undefined;
 
-  async function show() {
+  async function show(retry = true) {
     if (history === undefined) {
       return;
     }
@@ -44,6 +45,13 @@ export function replay(
         cache: "no-store",
         signal,
       });
+
+      if (response.status === 429 && retry && !signal.aborted) {
+        const timer = setTimeout(() => void show(false), retryMs);
+        signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+
+        return;
+      }
 
       if (!response.ok) {
         throw new Error("Replay unavailable");
