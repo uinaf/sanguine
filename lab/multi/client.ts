@@ -7,6 +7,7 @@ import type { Mark } from "../../apps/www/src/drawing/surface.ts";
 import { readObjects } from "../../apps/www/src/room/receipt.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
 import { presence } from "./presence.ts";
+import { recovery, trackedDevice } from "./recovery.ts";
 import { saveNotice } from "./save.ts";
 
 export async function openDrawing() {
@@ -34,9 +35,11 @@ function read(core: Core, copy: StateCopy): Array<Mark> {
 export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
   let core: Core | undefined;
   let checked: string | undefined;
+  const tracked = trackedDevice(tab.device);
 
   const canvas = await openOn(Drawing, Drawing.name, {
     ...tab,
+    device: tracked.device,
     closedTabs: {
       ...tab.closedTabs,
       async areWaiting(person) {
@@ -111,6 +114,12 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
   refresh();
 
   return {
+    review: recovery(
+      canvas,
+      tracked.record,
+      () => (closed || tab.closedTabs.areHidden?.() ? undefined : checked),
+      () => confirmed,
+    ),
     join(paper: SVGSVGElement) {
       live?.leave();
       live = presence(paper);
@@ -120,17 +129,19 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
     notice() {
       const you = canvas.you();
       const { position } = reviewState(canvas);
+      const unresolved = canvas.unsaved();
 
       return {
         author: you?.id ?? "",
         position,
+        unsaved: unresolved.length,
         ...saveNotice({
           you,
           checked,
           tabs: tab.closedTabs,
           history: historyOf(canvas),
           state: canvas.saveState(),
-          unresolved: canvas.unsaved(),
+          unresolved,
           untracked,
           pending: pending + Number(reconciling),
           confirmed: position > 0,
