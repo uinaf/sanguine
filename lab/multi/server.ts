@@ -331,6 +331,16 @@ export async function rehearsal(
             );
 
           return;
+        } else if (request.headers["sec-fetch-dest"] === "document") {
+          const cookie = profiles.renew(request);
+
+          if (!cookie) {
+            response.writeHead(403).end();
+
+            return;
+          }
+
+          response.setHeader("Set-Cookie", cookie);
         }
       } catch {
         response.writeHead(503).end();

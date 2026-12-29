@@ -22,7 +22,7 @@ async function refused(profile: BrowserContext, origin: string) {
       origin,
     ),
   ).toBe(403);
-  const response = await profile.request.get(origin);
+  const response = await profile.request.get(origin, { headers: { "Sec-Fetch-Dest": "document" } });
   expect(response.status()).toBe(403);
   expect(response.headers()["set-cookie"]).toBeUndefined();
 }
@@ -213,6 +213,18 @@ test("two profiles keep their writers and their strokes through a workerd restar
   }
 
   const first = (await joinRoom(ann, url)) ?? expect.fail();
+  const [original] = await profile.cookies(url);
+
+  if (!original) {
+    expect.fail("Missing profile");
+  }
+
+  expect((await profile.request.get(url)).headers()["set-cookie"]).toBeUndefined();
+  const renewed = await ann.reload();
+  const header = await renewed?.headerValue("set-cookie");
+  expect(header?.includes("Max-Age=2592000")).toBe(true);
+  expect(header?.startsWith(`${original.name}=${original.value};`)).toBe(true);
+  await ann.locator('#save[data-writer^="Visitor-"]').waitFor();
   expect(await profile.cookies(url)).toMatchObject([
     { name: `sang665_${port}`, httpOnly: true, sameSite: "Lax", path: "/" },
   ]);

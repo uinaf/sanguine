@@ -21,8 +21,14 @@ const deny = () => new Response(null, { status: 403 });
 const identify = (env: Env, request: Request, create: boolean) => {
   const { port } = new URL(request.url);
 
+  const action = create
+    ? request.headers.get("Sec-Fetch-Dest") === "document"
+      ? "visit"
+      : "open"
+    : "check";
+
   return env.CANVAS.getByName(Drawing.name).fetch(
-    new Request(`https://profiles.invalid/${create ? "open" : "check"}/${port}`, {
+    new Request(`https://profiles.invalid/${action}/${port}`, {
       headers: { cookie: request.headers.get("cookie") ?? "" },
     }),
   );
@@ -198,7 +204,7 @@ export class Canvas {
       return Response.json(answer, { status: answer.tag === "stored" ? 200 : 503 });
     }
 
-    if (credential.status === "absent" && action === "open") {
+    if (credential.status === "absent" && (action === "open" || action === "visit")) {
       const { hash, cookie } = cookies.issue();
       const writer = `Visitor-${randomUUID().slice(0, 8)}`;
       sql.exec(
@@ -218,6 +224,29 @@ export class Canvas {
 
     if (credential.status !== "present") {
       return deny();
+    }
+
+    if (action === "visit") {
+      const at = Date.now();
+
+      const [renewed] = sql.exec(
+        `UPDATE visitor SET expires=max(expires,?)
+        WHERE digest=? AND expires>? AND writer NOT IN (SELECT writer FROM removal)
+        RETURNING writer`,
+        (Math.floor(at / 1000) + this.lifetime) * 1000,
+        credential.hash,
+        at,
+      );
+
+      if (!renewed) {
+        return deny();
+      }
+
+      await this.storage.sync();
+
+      return new Response(parse(Writer, renewed["writer"]), {
+        headers: { "Set-Cookie": credential.renew() },
+      });
     }
 
     const [row] = sql.exec(

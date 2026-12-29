@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { z } from "astro/zod";
 import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/v1";
 import { chromium } from "playwright";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
@@ -6,6 +7,61 @@ import { rehearsal } from "../../../lab/multi/server.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
+
+test("an expired visitor's offline stroke stays on the device when a new profile joins", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "shared"));
+  const file = join(dir.path, "drawing.db");
+  let now = 1000;
+  await using original = await rehearsal(file, html, assets, 0, () => now);
+  await using browser = await launchBrowser();
+  await using context = await browser.newContext();
+  context.setDefaultTimeout(8000);
+  const tab = await context.newPage();
+  const author = await joinRoom(tab, original.url);
+  await original[Symbol.asyncDispose]();
+  await tab.getByText("Offline", { exact: true }).waitFor();
+  await tab.mouse.move(88, 220);
+  await tab.mouse.down();
+  await tab.mouse.move(123, 245);
+  await tab.mouse.up();
+  await tab.locator('#save[title="Changes waiting on this device."]').waitFor();
+  expect(await picture(tab)).toHaveLength(1);
+
+  const pending = async () => {
+    const state = await context.storageState({ indexedDB: true });
+
+    const store = z.object({ name: z.string(), records: z.array(z.unknown()) });
+    const db = z.object({ name: z.string(), stores: z.array(store) });
+
+    const origin = z
+      .object({ indexedDB: z.array(db) })
+      .parse(state.origins.find((item) => item.origin === new URL(original.url).origin));
+
+    const database = origin.indexedDB.find((item) => item.name === "sanguine drawing");
+
+    const rows = database?.stores.find((store) => store.name === "tabs")?.records ?? [];
+
+    return rows.filter((row) => JSON.stringify(row).includes(String(author)));
+  };
+
+  const kept = await pending();
+  expect(kept.length).toBeGreaterThan(0);
+  await tab.close();
+  now += 30 * 86_400_000;
+  await using next = await rehearsal(file, html, assets, original.port, () => now);
+  expect((await context.request.get(next.url)).status()).toBe(403);
+  await context.clearCookies();
+  const fresh = await context.newPage();
+  expect(await joinRoom(fresh, next.url)).not.toBe(author);
+  await fresh.getByText("Connected", { exact: true }).waitFor();
+  expect(await fresh.getByRole("button", { name: "Check unsaved edits" }).count()).toBe(0);
+  expect(await picture(fresh)).toEqual([]);
+  expect(await pending()).toEqual(kept);
+  const peer = await browser.newPage();
+  await joinRoom(peer, next.url);
+  expect(await picture(peer)).toEqual([]);
+});
 
 test("a lost save reply is resolved by the original edit ID after a tab closes", async () => {
   await using dir = await siteFolder();

@@ -158,11 +158,15 @@ checks again and tells a waiting tab to retry without joining the drawing.
 A page load does not reserve a seat.
 This is a local limit, not a measured public capacity.
 
-The rehearsal gives a profile 30 days. SQLite keeps the deadline across restarts.
+The profile expires after 30 idle days. A top-level visit to the drawing
+with a valid cookie renews the cookie and SQLite deadline on both hosts.
+Background fetches, socket reconnects and presence do not renew it.
+Expiry leaves the shared history intact. Unsent edits stay on the device.
+They must not move to a different writer without review.
 Rows from before the rehearsal recorded deadlines count as expired. The browser
 can rotate the cookie with a same-origin `POST /profile/rotate` and the header
 `X-Canvas-Profile: rotate`. This closes the profile's current connections and
-keeps the writer and original deadline. The public lifetime is still undecided.
+keeps the writer and current deadline.
 If the rotation response is lost, the old cookie no longer works. An expired
 or unrecognized cookie gets a 403. Reload after another tab finishes rotating.
 If the browser never received the replacement or still has a legacy cookie,

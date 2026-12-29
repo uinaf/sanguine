@@ -66,6 +66,9 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   const denied = db.prepare("SELECT request FROM removal WHERE writer = ?");
   const expires = db.prepare("SELECT expires FROM visitor WHERE writer = ?");
 
+  const renew = db.prepare(`UPDATE visitor SET expires=max(expires,?)
+    WHERE digest=? AND expires>? AND writer NOT IN (SELECT writer FROM removal)`);
+
   const replace = db.prepare(
     "UPDATE visitor SET digest = ? WHERE writer = ? AND digest = ? AND expires > ? AND NOT EXISTS (SELECT 1 FROM removal WHERE writer = ?)",
   );
@@ -159,6 +162,17 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
       add.run(hash, `Visitor-${randomUUID().slice(0, 8)}`, now() + profileSeconds * 1000);
 
       return cookie;
+    },
+    renew(request: IncomingMessage) {
+      const value = cookies.read(request.headers.cookie);
+      const at = now();
+
+      if (
+        value.status === "present" &&
+        renew.run(at + profileSeconds * 1000, value.hash, at).changes === 1
+      ) {
+        return value.renew();
+      }
     },
     rotate(request: IncomingMessage) {
       const hash = credential(request);

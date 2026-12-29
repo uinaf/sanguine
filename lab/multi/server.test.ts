@@ -202,6 +202,35 @@ test("a legacy profile without a deadline cannot acquire another lifetime on upg
   expect(await writer(url, await visit(url))).not.toBe("Visitor-12345678");
 });
 
+test("only a verified drawing visit renews the same profile for another 30 idle days", async () => {
+  await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
+  const file = join(folder.path, "drawing.db");
+  let now = 1000;
+  const begin = (port = 0) => rehearsal(file, "<main>Ink</main>", new Map(), port, () => now);
+  await using room = await begin();
+  const url = new URL(room.url);
+  const cookie = await visit(url);
+  const id = await writer(url, cookie);
+  const open = () => fetch(url, { headers: { cookie, "Sec-Fetch-Dest": "document" } });
+  now += 30 * 86_400_000 - 1000;
+  const response = await open();
+  expect(response.status).toBe(200);
+  const renewed = response.headers.get("set-cookie");
+  expect(renewed?.split(";")[0] === cookie).toBe(true);
+  expect(renewed).toContain("Max-Age=2592000");
+  expect(renewed).toContain("HttpOnly");
+  await room[Symbol.asyncDispose]();
+  await using restarted = await begin(room.port);
+  expect(restarted.url).toBe(url.href);
+  now += 30 * 86_400_000 - 1;
+  expect(await writer(url, cookie)).toBe(id);
+  expect((await fetch(url, { headers: { cookie } })).headers.has("set-cookie")).toBe(false);
+  now++;
+  const late = await open();
+  expect(late.status).toBe(403);
+  expect(late.headers.has("set-cookie")).toBe(false);
+});
+
 test("profile expiry survives restart and ends connected drawing and presence tabs", async () => {
   await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
   const file = join(folder.path, "drawing.db");
