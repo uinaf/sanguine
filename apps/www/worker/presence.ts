@@ -1,42 +1,9 @@
-import {
-  array,
-  type InferOutput,
-  maxLength,
-  maxValue,
-  minValue,
-  nullable,
-  number,
-  object,
-  parseJson,
-  picklist,
-  pipe,
-  safeParse,
-  string,
-  tuple,
-  uuid,
-} from "valibot";
+import { PresencePacket } from "@sanguine.build/client/drawing";
+import { type InferOutput, parseJson, pipe, safeParse, string } from "valibot";
 
 import { presence as limits } from "./limits.ts";
 
-const coordinate = pipe(number(), minValue(-limits.farthest), maxValue(limits.farthest));
-const point = tuple([coordinate, coordinate]);
-
-const Packet = pipe(
-  string(),
-  parseJson(),
-  object({
-    connection: pipe(string(), uuid()),
-    elapsed: pipe(number(), minValue(0)),
-    sample: nullable(
-      object({
-        at: point,
-        stroke: nullable(pipe(string(), uuid())),
-        color: picklist(["white", "red"]),
-        trail: pipe(array(point), maxLength(limits.points)),
-      }),
-    ),
-  }),
-);
+const Packet = pipe(string(), parseJson(), PresencePacket);
 
 type Sample = InferOutput<typeof Packet>["sample"];
 

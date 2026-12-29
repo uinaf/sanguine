@@ -1,3 +1,5 @@
+import { presenceLimits } from "@sanguine.build/client/drawing";
+
 /** Only for approved testers. A public host needs numbers from a load test (#664). */
 export const seats = { most: 16, eachProfile: 8 };
 
@@ -16,7 +18,9 @@ export const sockets = { helloMs: 5000, answerMs: 10_000, queuedBytes: 6 * 1024 
 export const passMessageBytes = 8 * 1024;
 
 export const presence = {
-  ...{ bytes: 8192, points: 128, everyMs: 50, staleMs: 3000, farthest: 1e6 },
+  bytes: presenceLimits.maxBytes,
+  everyMs: 50,
+  staleMs: presenceLimits.staleMs,
 };
 
 /** `againMs`: how soon an unknown key may ask for the list again. */

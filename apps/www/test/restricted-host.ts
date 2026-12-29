@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { glob, mkdtemp, readFile, rm } from "node:fs/promises";
 import {
   type IncomingHttpHeaders,
   type OutgoingHttpHeaders,
@@ -10,7 +10,7 @@ import {
 import { createServer, request } from "node:https";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { promisify } from "node:util";
 
 import { array, number, object, parse, string } from "valibot";
@@ -90,7 +90,7 @@ const settings = (origin: string) => ({
   TESTERS: "ann@example.org, Ben@example.org",
 });
 
-const configFor = (vars: Readonly<Record<string, string>>): string =>
+const configFor = (vars: Readonly<Record<string, string>>, modules: string): string =>
   `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
@@ -99,6 +99,7 @@ const config :Workerd.Config = (
       compatibilityDate = "2026-12-01",
       modules = [
         (name = "assets.js", esModule = embed "assets.js"),
+        ${modules}
         (name = "page.js", text = embed "page.js"),
         (name = "core.bin", data = embed "core.wasm"),
       ],
@@ -274,8 +275,49 @@ async function buildAll() {
   };
 }
 
+async function siteAssets(folder: string) {
+  const types = new Map([
+    [".js", "text/javascript"],
+    [".css", "text/css"],
+    [".html", "text/html; charset=utf-8"],
+    [".wasm", "application/wasm"],
+    [".woff2", "font/woff2"],
+    [".png", "image/png"],
+  ]);
+
+  const modules: Array<string> = [];
+  const entries: Array<string> = [];
+  const imports: Array<string> = [];
+  const content: Record<string, Uint8Array | string> = {};
+
+  for await (const path of glob(["index.html", "_astro/*", "fonts/*"], { cwd: folder })) {
+    const mime = types.get(extname(path));
+
+    if (!mime) {
+      continue;
+    }
+
+    const id = `file${modules.length}`;
+    const route = path === "index.html" ? "/" : `/${path}`;
+    modules.push(`(name = "${id}", data = embed "${id}"),`);
+    imports.push(`import ${id} from "${id}";`);
+    entries.push(`[${JSON.stringify(route)}, [${id}, "${mime}"]]`);
+    content[id] = await readFile(join(folder, path));
+  }
+
+  content["assets.js"] = `${imports.join("\n")}
+    const files = new Map([${entries.join(",")}]);
+    export default { fetch(request) {
+      const [body, type] = files.get(new URL(request.url).pathname) ?? [];
+      return body === undefined ? new Response(null, { status: 404 })
+        : new Response(body, { headers: { "Content-Type": type } });
+    } };`;
+
+  return { modules: modules.join("\n"), content };
+}
+
 /** The Worker of this folder in the server that Cloudflare publishes, behind HTTPS and Access. */
-export async function openRestricted(without?: string) {
+export async function openRestricted(without?: string, folder?: string) {
   files ??= buildAll();
 
   let port = 0;
@@ -284,10 +326,12 @@ export async function openRestricted(without?: string) {
   onTestFinished(edge.close);
 
   const vars = Object.entries(settings(edge.origin)).filter(([name]) => name !== without);
+  const site = folder ? await siteAssets(folder) : undefined;
 
   const server = await startWorkerd({
     ...(await files),
-    "config.capnp": configFor(Object.fromEntries(vars)),
+    ...site?.content,
+    "config.capnp": configFor(Object.fromEntries(vars), site?.modules ?? ""),
   });
 
   onTestFinished(server.stop);

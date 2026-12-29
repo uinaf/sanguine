@@ -4,6 +4,14 @@ Serves the regular build of the website and one shared drawing to approved teste
 
 Cloudflare Access must stand in front of the one address. The Worker checks its assertion again before it gives out anything, files too. It answers 503 to everybody while a setting is missing or wrong.
 
+Build from the repository root with `SANGUINE_CANVAS_MODE=restricted pnpm --dir apps/www build`.
+The default build opens a private drawing on the device. Use a separate origin for the preview.
+The build setting selects the client; only the Worker decides who gets in.
+
+`pnpm exec vp test apps/www/test/shared-home.test.ts` builds the Astro homepage and opens it in
+independent browser profiles against the Worker. A local HTTPS proxy stands in for Cloudflare
+Access. The room, pass service and cursor relay run in `workerd`.
+
 | Setting           | What it is                                                               |
 | ----------------- | ------------------------------------------------------------------------ |
 | `ORIGIN`          | The only address, such as `https://canvas.example.com`                   |

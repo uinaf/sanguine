@@ -286,9 +286,15 @@ importers:
       '@noble/hashes':
         specifier: 2.0.1
         version: 2.0.1
+      '@sanguine.build/access':
+        specifier: workspace:*
+        version: link:../../packages/access
       '@sanguine.build/client':
         specifier: workspace:*
         version: link:../../packages/client
+      '@sanguine.build/cloudflare':
+        specifier: workspace:*
+        version: link:../../packages/cloudflare
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../../packages/core
