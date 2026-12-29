@@ -93,9 +93,11 @@ try {
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.locator("h1").isVisible(), path);
+
       if (path === "/docs/core/" && width < 1000) {
         assert.match(await page.locator(".trail").innerText(), /^Guides \/ Define a canvas/u);
       }
+
       assert.ok(
         await page.evaluate(() => document.body.scrollWidth <= innerWidth),
         `${path} at ${width}`,

@@ -131,13 +131,16 @@ for (const button of docs.querySelectorAll<HTMLButtonElement>(".terminal button"
   }
 
   button.hidden = false;
+
   const reset = () => {
     button.textContent = "Copy";
   };
+
   button.addEventListener("blur", reset);
   button.addEventListener("pointerleave", reset);
   button.addEventListener("click", () => {
     reset();
+
     const manual = () => {
       window.getSelection()?.selectAllChildren(code);
       button.textContent = "Copy manually";
