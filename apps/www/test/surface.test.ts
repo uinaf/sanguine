@@ -3,7 +3,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { expect, test } from "vite-plus/test";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { heart, wings } from "../src/art.ts";
-import type { Mark, surface } from "../src/drawing/surface.ts";
+import type { Mark, surface } from "@sanguine.build/client/editor";
 
 declare global {
   interface Window {
@@ -27,7 +27,7 @@ async function openSurface(
         contentType: "text/html",
         body: `<body style="margin:0"><svg style="width:100vw;height:100vh;display:block"></svg><button style="position:fixed;top:0">Next</button>
           <script type="importmap">{"imports":{"valibot":"/valibot"}}</script>
-          <script type="module">import {surface} from "/surface.ts"; window.surface = surface;</script>`,
+          <script type="module">import {surface} from "/editor.ts"; window.surface = surface;</script>`,
       });
 
       return;
@@ -42,7 +42,7 @@ async function openSurface(
       return;
     }
 
-    const file = new URL(`../src/drawing${path}`, import.meta.url);
+    const file = new URL(`.${path}`, import.meta.resolve("@sanguine.build/client/editor"));
     await route.fulfill({
       contentType: "text/javascript",
       body: stripTypeScriptTypes(await readFile(file, "utf8")),

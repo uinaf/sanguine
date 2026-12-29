@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { stroke } from "../../../apps/www/src/drawing/ink.ts";
+import { stroke } from "../../../packages/client/src/editor/ink.ts";
 import baseline from "../../../apps/www/test/website-baseline.json" with { type: "json" };
 import { compareStartup, slowStartup } from "../../../apps/www/test/website-compare.ts";
 import { mousePath } from "../../../apps/www/test/website-trace.ts";

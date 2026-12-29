@@ -1,5 +1,5 @@
 import { bindTools, button, element, label, paper } from "./drawing/controls.ts";
-import { surface } from "./drawing/surface.ts";
+import { surface } from "@sanguine.build/client/editor";
 import { enableOffline } from "./offline/register.ts";
 import { openDevice } from "./room/device.ts";
 
