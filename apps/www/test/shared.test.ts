@@ -1,7 +1,9 @@
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
+import { archiveStopped } from "../../../lab/multi/rollover.ts";
 import { picture } from "./website-drawing.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 
@@ -75,6 +77,80 @@ test("reporting selected ink records one durable reference without hiding the dr
   await ann.reload();
   await ann.getByText("Saved", { exact: true }).waitFor();
   expect(await picture(ann)).toEqual(both.filter((mark) => mark.id !== stroke));
+});
+
+test("missing archived ink keeps the room paused until the operator verifies recovery", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "site"));
+  const file = join(dir.path, "room.db");
+  await using browser = await chromium.launch();
+  const ann = await browser.newPage();
+  const ben = await browser.newPage();
+  ann.setDefaultTimeout(8000);
+  ben.setDefaultTimeout(8000);
+  await using first = await rehearsal(file, html, assets);
+  const author = await joinRoom(ann, first.url);
+  await joinRoom(ben, first.url);
+  const marks = await draw(ann, ben, 1);
+  await first.readOnly(true);
+  await ann.getByText("View only", { exact: true }).waitFor();
+  await expect(archiveStopped(file)).rejects.toThrow("locked");
+  await first[Symbol.asyncDispose]();
+  expect(await archiveStopped(file)).toBe(1);
+  await using ready = await rehearsal(file, html, assets, first.port);
+
+  const resuming = expect(ready.readOnly(false)).rejects.toThrow(
+    "Pause changed while checking history",
+  );
+
+  await ready.readOnly(true);
+  await resuming;
+  await ready.readOnly(false);
+  expect(await joinRoom(ann, ready.url)).toBe(author);
+  await joinRoom(ben, ready.url);
+  const both = await draw(ben, ann, 2);
+  await ready[Symbol.asyncDispose]();
+  await expect(archiveStopped(file)).rejects.toThrow("Pause the drawing");
+  await rename(`${file}.archive`, `${file}.unavailable`);
+  await using broken = await rehearsal(file, html, assets, first.port);
+  expect(await joinRoom(ann, broken.url)).toBe(author);
+  await ann.getByText("View only", { exact: true }).waitFor();
+  expect(await picture(ann)).toEqual(both);
+  await expect(broken.readOnly(false)).rejects.toThrow("ENOENT");
+  await rename(`${file}.unavailable`, `${file}.archive`);
+  await broken.readOnly(false);
+  await ann.getByText("Saved", { exact: true }).waitFor();
+  await rename(`${file}.archive`, `${file}.unavailable`);
+  await expect(broken.readOnly(false)).rejects.toThrow("ENOENT");
+  await ann.getByText("View only", { exact: true }).waitFor();
+  await rename(`${file}.unavailable`, `${file}.archive`);
+  await broken.readOnly(false);
+  await ann.getByText("Saved", { exact: true }).waitFor();
+  await ann.locator("#menu").click();
+  await ann.getByRole("button", { name: "Replay", exact: true }).click();
+  await ann.getByText("Replay · 2", { exact: true }).waitFor();
+  expect(await picture(ann)).toEqual(both);
+  await ann.getByRole("slider", { name: "Replay position" }).press("ArrowLeft");
+  await ann.getByText("Replay · 1", { exact: true }).waitFor();
+  expect(await picture(ann)).toEqual(marks);
+  await rename(`${file}.archive`, `${file}.unavailable`);
+  await ann.getByRole("slider", { name: "Replay position" }).press("ArrowRight");
+  await ann.getByText("Replay unavailable", { exact: true }).waitFor();
+  await ann.getByRole("button", { name: "Return to live" }).click();
+  await ann.getByText("View only", { exact: true }).waitFor();
+  expect(await picture(ann)).toEqual(both);
+  await expect(broken.readOnly(false)).rejects.toThrow("ENOENT");
+  await broken[Symbol.asyncDispose]();
+  expect(await archiveStopped(file, { rebuild: true })).toBe(2);
+  await expect(archiveStopped(file, { rebuild: true })).rejects.toThrow("EEXIST");
+  await using rebuilt = await rehearsal(file, html, assets, first.port);
+  await rebuilt.readOnly(false);
+  expect(await joinRoom(ann, rebuilt.url)).toBe(author);
+  expect(await picture(ann)).toEqual(both);
+  await ann.locator("#menu").click();
+  await ann.getByRole("button", { name: "Replay", exact: true }).click();
+  await ann.getByText("Replay · 2", { exact: true }).waitFor();
+  expect(await picture(ann)).toEqual(both);
 });
 
 test("the operator can pause all edits across restart and restore access", async () => {

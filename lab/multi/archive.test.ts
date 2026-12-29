@@ -31,6 +31,7 @@ import { readBuilt } from "../../tools/built.ts";
 import { fileArchive, sqliteIdentities } from "./archive-local.ts";
 import { archivedHistory, type ArchiveStore, readSegment, writeSegment } from "./archive.ts";
 import { seek } from "./seek.ts";
+import { rollover } from "./rollover.ts";
 
 const module = await WebAssembly.compile(await readBuilt("core"));
 const { signal } = new AbortController();
@@ -305,6 +306,97 @@ test.each([10, 100])(
     expect(reads).toEqual([checkpoint, checkpoint]);
   },
 );
+
+test("a failed second page resumes from the verified prefix and preserves every edit", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "archive-"));
+  using db = new DatabaseSync(join(dir.path, "drawing.db"));
+  const { source, place, identities, operations } = await drawing(db);
+  const files = fileArchive(dir.path);
+  const state = join(dir.path, "progress.db");
+  const pages: Array<number> = [];
+  let fail = true;
+
+  const limited: typeof source.read = async (from, after) => {
+    pages.push(after);
+
+    if (fail && after === 2) {
+      throw new Error("Second page unavailable");
+    }
+    const page = await source.read(from, after);
+
+    return page.tag === "entries" ? { ...page, entries: page.entries.slice(0, 2) } : page;
+  };
+
+  const reader = { ...source, read: limited };
+  {
+    using before = new DatabaseSync(state);
+    await expect(rollover(before, reader, files).copy(place, 5, identities)).rejects.toThrow(
+      "Second page unavailable",
+    );
+  }
+
+  fail = false;
+  using after = new DatabaseSync(state);
+  const restarted = rollover(after, reader, files);
+  await expect(restarted.verify(place)).rejects.toThrow("Archive copy incomplete");
+  expect(await restarted.copy(place, 5, identities)).toBe(5);
+  expect(pages).toEqual([0, 2, 2, 4]);
+
+  for (const [start, end] of [
+    [0, 2],
+    [2, 4],
+    [4, 5],
+  ] as const) {
+    expect((await readSegment(files, place, end)).entries).toEqual(operations.slice(start, end));
+  }
+
+  const complete = await restarted.verify(place);
+  expect(await seek(module, complete, place, 5, signal)).toEqual(
+    await seek(module, source, place, 5, signal),
+  );
+});
+
+test("a lost publication reply blocks resume until the same range is verified after restart", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "archive-"));
+  using db = new DatabaseSync(join(dir.path, "drawing.db"));
+  const { source, place, identities } = await drawing(db);
+  const files = fileArchive(dir.path);
+  const state = join(dir.path, "progress.db");
+  let writes = 0;
+  {
+    using before = new DatabaseSync(state);
+
+    const interrupted = rollover(before, source, {
+      get: files.get,
+      async put(key, bytes) {
+        await files.put(key, bytes);
+
+        if (++writes === 2) {
+          throw new Error("Lost publication reply");
+        }
+      },
+    });
+
+    await expect(interrupted.copy(place, 3, identities)).rejects.toThrow("Lost publication reply");
+  }
+
+  using after = new DatabaseSync(state);
+  const restarted = rollover(after, source, files);
+  await expect(restarted.verify(place)).rejects.toThrow("Archive copy incomplete");
+  await expect(restarted.copy(place, 2, identities)).rejects.toThrow("backwards");
+  await expect(restarted.copy({ ...place, history: "different" }, 5, identities)).rejects.toThrow(
+    "another history",
+  );
+  expect(await restarted.copy(place, 5, identities)).toBe(5);
+  expect((await readSegment(files, place, 5)).after).toBe(3);
+  const verified = await restarted.verify(place);
+
+  for (const position of [1, 3, 4, 5]) {
+    expect(await seek(module, verified, place, position, signal)).toEqual(
+      await seek(module, source, place, position, signal),
+    );
+  }
+});
 
 test("interrupted rollover keeps the published prefix and the full SQLite replay", async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "archive-"));

@@ -256,6 +256,7 @@ export async function archivedHistory(
   store: ArchiveStore,
   requested: SnapshotPlace,
   through: number,
+  onMissing?: (cause: unknown) => Promise<void>,
 ): Promise<Reader> {
   requireRange(0, through);
   const place = { ...requested };
@@ -304,7 +305,11 @@ export async function archivedHistory(
         throw new Error("Missing archive segment");
       }
 
-      const segment = await readSegment(store, from, range.end);
+      const segment = await readSegment(store, from, range.end).catch(async (cause: unknown) => {
+        await onMissing?.(cause);
+        throw cause;
+      });
+
       const { head } = await checkHead(source, from, through);
 
       const entries = segment.entries

@@ -25,6 +25,8 @@ import { openHost } from "../../packages/server/src/host.ts";
 import { listen, turnAway } from "../../packages/server/src/listen.ts";
 import { openPasses, type Signer } from "../../packages/server/src/passes.ts";
 import { openProfiles } from "./access.ts";
+import { fileArchive } from "./archive-local.ts";
+import { rollover } from "./rollover.ts";
 import { seek } from "./seek.ts";
 import { inverse, undoGesture } from "./gesture.ts";
 import { markOf, undoWriter } from "./mark.ts";
@@ -69,6 +71,28 @@ export async function rehearsal(
   const host = parts.use(
     await openHost({ file, passes, note: console.log, report: console.error }),
   );
+
+  const archive = rollover(db, host.history, fileArchive(`${file}.archive`));
+
+  async function verifiedReader() {
+    if (!archive.recorded(Drawing.name)) {
+      return host.history;
+    }
+
+    const { history } = await host.rooms.reached(Drawing.name);
+
+    return archive.verify({ canvas: Drawing.name, history }, async (cause) => {
+      console.error(new Error("Archived segment unavailable. Pausing the drawing.", { cause }));
+      reader = undefined;
+      await setPause(true);
+    });
+  }
+
+  let reader = await verifiedReader().catch((cause: unknown) => {
+    console.error(new Error("Archive unavailable. Pausing the drawing.", { cause }));
+
+    return undefined;
+  });
 
   let seeking = 0;
   const undoing = new Set<string>();
@@ -123,7 +147,11 @@ export async function rehearsal(
         const issued = generation;
 
         try {
-          const gesture = await inverse(host.history, writer, history.output, position);
+          if (!reader) {
+            return 503;
+          }
+
+          const gesture = await inverse(reader, writer, history.output, position);
 
           const denied = () =>
             issued !== generation ||
@@ -337,9 +365,13 @@ export async function rehearsal(
           return;
         }
 
+        if (!reader) {
+          throw new Error("Archive unavailable");
+        }
+
         const result = await seek(
           host.module,
-          host.history,
+          reader,
           { canvas, history: expected },
           position,
           controller.signal,
@@ -561,9 +593,14 @@ export async function rehearsal(
     });
   });
   const gate = await listen(server, port);
-  const profiles = openProfiles(db, gate.port, profileNow);
-  const access = openLocalAccess(gate.port);
   parts.defer(gate.close);
+  const profiles = openProfiles(db, gate.port, profileNow);
+
+  if (!reader) {
+    profiles.pause(true);
+  }
+
+  const access = openLocalAccess(gate.port);
   parts.defer(() => {
     for (const client of peers.clients) {
       client.terminate();
@@ -572,6 +609,12 @@ export async function rehearsal(
     peers.close();
   });
   const running = parts.move();
+
+  async function setPause(paused: boolean) {
+    profiles.pause(paused);
+    generation++;
+    await Promise.all([host.rooms.reopen(Drawing.name), artists.stopAll()]);
+  }
 
   return {
     port: gate.port,
@@ -587,9 +630,26 @@ export async function rehearsal(
       return true;
     },
     async readOnly(paused: boolean) {
-      profiles.pause(paused);
-      generation++;
-      await Promise.all([host.rooms.reopen(Drawing.name), artists.stopAll()]);
+      if (!paused) {
+        const issued = generation;
+
+        const verified = await verifiedReader().catch(async (cause: unknown) => {
+          if (issued === generation && !profiles.paused()) {
+            reader = undefined;
+            await setPause(true);
+          }
+
+          throw cause;
+        });
+
+        if (issued !== generation) {
+          throw new Error("Pause changed while checking history");
+        }
+
+        reader = verified;
+      }
+
+      await setPause(paused);
     },
     async remove(personId: string) {
       const requestId = profiles.remove(personId);

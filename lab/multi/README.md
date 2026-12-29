@@ -62,6 +62,23 @@ case. A separate replay reads older positions from immutable files and the
 tail from SQLite. Opening that archive reader still checks every segment.
 The rehearsal keeps the entire SQLite log.
 
+For a local rollover call `await room.readOnly(true)`, close the rehearsal,
+then call `await archiveStopped(file)` from `rollover.ts` with the same SQLite
+path. The journal requires exclusive access. The copy records its target in
+the profiles database and advances only after rereading each published segment.
+Retry the same command after interruption. Keep the `.archive` directory and
+`.profiles.sqlite` file with the drawing.
+
+Start the rehearsal again and call `await room.readOnly(false)` to verify the
+archive and resume. Replay and personal undo read the archive before the live
+tail. An incomplete copy or missing segment keeps the room view-only. Losing
+a segment during a read also pauses the room. Restore the files and verify
+again. If the files are lost, pause and stop the rehearsal, move any remaining
+`.archive` directory aside and call `await archiveStopped(file, { rebuild: true })`.
+This requires the complete journal with the original history ID. After an
+interruption, retry with `archiveStopped(file)`. The rehearsal does no pruning,
+background rollover or R2 upload.
+
 Select a saved stroke and choose **Report selected stroke** in the menu.
 The server reads that position to find the writer. SQLite stores a reference
 to the stroke and the reporter. A repeated report at the same position takes
