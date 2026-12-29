@@ -1,11 +1,16 @@
 import { literal, parse, picklist, pipe, regex, strictObject, string } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { openOn } from "../../../packages/client/src/inside.ts";
+import { historyOf, openOn } from "../../../packages/client/src/inside.ts";
+import { defineCanvas, defineNode, field } from "../../../packages/core/src/define/define.ts";
 import { newAgentTabs, sees } from "../../../packages/server/test/harness.ts";
-import { slots } from "../src/ink.ts";
-import { Drawing, localDrawing, Stroke } from "../src/local.ts";
-import type { Artist } from "../src/sketch.ts";
+import { openArtists } from "../src/local.ts";
+
+const Stroke = defineNode("stroke", {
+  fields: { ink: field.string() },
+  size: { width: 1, height: 1 },
+});
+const Drawing = defineCanvas("drawing", { nodes: [Stroke] });
 
 const savedLine = strictObject({
   d: pipe(string(), regex(/^M-?\d+ -?\d+L-?\d+ -?\d+$/u)),
@@ -15,7 +20,7 @@ const savedLine = strictObject({
   color: picklist(["white", "red"]),
 });
 
-async function studio(artist: Artist, nextStroke?: (stopped: AbortSignal) => Promise<void>) {
+async function studio(nextStroke = async (_stopped: AbortSignal) => {}, timeoutMs?: number) {
   const { openTab, readLog } = await newAgentTabs();
   const visit = async (id: string) => {
     const page = await openOn(Drawing, Drawing.name, openTab(Drawing.name, { id }));
@@ -26,31 +31,25 @@ async function studio(artist: Artist, nextStroke?: (stopped: AbortSignal) => Pro
   };
 
   const owner = await visit("ann");
-  const initial = await owner.initialize(
-    Array.from({ length: slots }, () => Stroke.create({ ink: "" })),
-  );
-
-  if (initial.status !== "saved") {
-    throw new Error(initial.message);
-  }
-
   const notes: string[] = [];
-  const drawing = localDrawing({
-    owner,
+  const drawing = openArtists({
+    Drawing,
+    Stroke,
     openTab,
-    artist,
-    seed: 17,
-    blanks: initial.nodes.map(({ id }) => id),
     note: (line) => {
       notes.push(line);
     },
-    ...(nextStroke && { nextStroke }),
+    nextStroke,
+    ...(timeoutMs !== undefined && { timeoutMs }),
   });
   onTestFinished(() => drawing[Symbol.asyncDispose]());
 
   const marks = () => owner.list(Stroke, ({ ink }) => ink !== "");
 
-  return { owner, drawing, visit, marks, notes, readLog, blanks: initial.nodes };
+  const ann = drawing.join("ann");
+  const target = { history: historyOf(owner).shown, number: 2 };
+
+  return { owner, drawing, visit, marks, notes, readLog, ann, target };
 }
 
 test.each([
@@ -58,9 +57,11 @@ test.each([
   ["Moss", 39],
   ["Orbit", 36],
 ] as const)("%s saves a procedural run and undo keeps the visitor's stroke", async (artist, count) => {
-  const { owner, drawing, marks, notes, readLog } = await studio(artist);
-  expect(drawing.start(owner)).toBe(true);
-  await sees(drawing.working, false);
+  const { owner, ann, drawing, target, marks, notes, readLog } = await studio();
+  const job = ann.summon(artist);
+  expect(job?.artist).toBe(artist);
+  expect(await job?.started).toEqual(target);
+  await job?.done;
   await sees(() => marks().length, count);
   const inks = marks().map(({ ink }) => parse(savedLine, JSON.parse(ink)));
   expect(new Set(inks.map(({ color }) => color))).toEqual(new Set(["white", "red"]));
@@ -75,7 +76,6 @@ test.each([
     },
   ]);
   expect(notes.at(-1)).toContain(`${count} edits saved`);
-  expect(drawing.start(owner)).toBe(false);
   const [first] = marks();
 
   if (!first) {
@@ -84,7 +84,10 @@ test.each([
 
   const ink = JSON.stringify({ d: "M1 1L8 8", color: "white", width: 3, x: 5, y: 6 });
   expect(await owner.edit(Stroke.update(first, { ink }))).toMatchObject({ status: "saved" });
-  expect(await owner.undo(2)).toEqual({ status: "saved" });
+  expect(await drawing.join("ben").undo(target)).toBe(false);
+  expect(await ann.undo({ ...target, history: "old" })).toBe(false);
+  expect(await ann.undo(target)).toBe(true);
+  await sees(() => marks().length, 1);
   expect(marks()).toMatchObject([{ id: first.id, ink }]);
   expect(owner.runs()[0]?.state).toMatchObject({
     case: "undone",
@@ -102,47 +105,67 @@ test.each([
   ]);
 });
 
-test("a visitor can take an empty slot before the artist reaches it", async () => {
-  const { owner, drawing, marks, blanks, notes } = await studio("Pip");
-  const [slot] = blanks;
+test("a visitor can take a new slot while the artist draws; older blanks stay empty", async () => {
+  const release = Promise.withResolvers<void>();
+  const { owner, ann, marks, notes, visit } = await studio(() => release.promise);
+  const ben = await visit("ben");
+  const old = await ben.edit(Stroke.create({ ink: "" }));
+
+  if (old.status !== "saved") {
+    throw new Error(old.message);
+  }
+
+  const [blank] = old.nodes;
+  const job = ann.summon("Pip");
+  await sees(() => ben.list(Stroke, ({ ink }) => ink !== "").length, 1);
+  const [slot] = ben.list(Stroke, ({ ink, id }) => ink === "" && id !== blank.id);
 
   if (!slot) {
-    throw new Error("No blank to fill");
+    throw new Error("No new slot to fill");
   }
 
   const ink = JSON.stringify({ d: "M2 4L6 8", color: "red", width: 1, x: 0, y: 0 });
-  expect(await owner.edit(Stroke.update(slot, { ink }))).toMatchObject({ status: "saved" });
-  expect(drawing.start(owner)).toBe(true);
-  await sees(drawing.working, false);
+  expect(await ben.edit(Stroke.update(slot, { ink }))).toMatchObject({ status: "saved" });
+  expect(await ben.edit(Stroke.create({ ink }))).toMatchObject({ status: "saved" });
+  release.resolve();
+  await job?.done;
   expect(notes.at(-1)).toContain("34 edits saved");
-  expect(marks()).toHaveLength(35);
+  expect(marks()).toHaveLength(36);
   expect(owner.get(Stroke, slot.id)?.ink).toBe(ink);
+  expect(owner.get(Stroke, blank.id)?.ink).toBe("");
 });
 
 test("only the granted page can start, and a saved Stop ends work between strokes", async () => {
   const waiting = Promise.withResolvers<AbortSignal>();
   const release = Promise.withResolvers<void>();
-  const { owner, drawing, marks, visit, readLog } = await studio("Pip", async (stopped) => {
+  const { ann, target, drawing, marks, readLog } = await studio(async (stopped) => {
     waiting.resolve(stopped);
     await release.promise;
   });
 
-  const other = await visit("ben");
-  expect(drawing.start(other)).toBe(false);
-  expect(drawing.start(owner)).toBe(true);
-  expect(drawing.start(owner)).toBe(false);
+  const other = drawing.join("ben");
+  const gone = drawing.join("ann");
+  await gone.leave();
+  expect(gone.summon("Pip")).toBeUndefined();
+  const job = ann.summon("Pip");
+  expect(job?.artist).toBe("Pip");
+  expect(await job?.started).toEqual(target);
+  expect(other.summon("Pip")).toBeUndefined();
+  expect(ann.summon("Pip")).toBeUndefined();
 
   try {
     const signal = await waiting.promise;
     await sees(() => marks().length, 1);
-    expect(await owner.stop(2)).toEqual({ status: "saved" });
+    expect(await other.stop(target)).toBe(false);
+    expect(await gone.stop(target)).toBe(false);
+    expect(await ann.stop(target)).toBe(true);
     await sees(() => signal.aborted, true);
   } finally {
     release.resolve();
   }
 
-  await sees(drawing.working, false);
-  expect(drawing.start(owner)).toBe(false);
+  await job?.done;
+  expect(await ann.stop(target)).toBe(false);
   expect(marks()).toHaveLength(1);
   expect(await readLog()).toEqual([
     "1: ann undefined for undefined, edit",
@@ -150,4 +173,56 @@ test("only the granted page can start, and a saved Stop ends work between stroke
     "3: Pip 2 for ann, edit",
     "4: ann undefined for undefined ends 2, stopped",
   ]);
+});
+
+test("departure before the first room answer prevents a delayed start", async () => {
+  const { openTab, silence, readLog } = await newAgentTabs();
+  await using artists = openArtists({ Drawing, Stroke, openTab, note: () => {} });
+  const visitor = artists.join("ann");
+  silence();
+  const job = visitor.summon("Moss");
+  expect(job?.artist).toBe("Moss");
+  await visitor.leave();
+  expect(await job?.started).toBeUndefined();
+  expect(await readLog()).toEqual([]);
+});
+
+test("Surprise takes only a free artist and last departure stops all active work", async () => {
+  const blocked = Promise.withResolvers<void>();
+  const { drawing, ann, owner, marks, readLog } = await studio(() => blocked.promise);
+  const ben = drawing.join("ben");
+  const pip = ann.summon("Pip");
+  const orbit = ann.summon("Orbit");
+  const surprise = ben.summon("Surprise");
+  expect(surprise?.artist).toBe("Moss");
+  expect(ann.summon("Surprise")).toBeUndefined();
+  expect(ben.summon("Pip")).toBeUndefined();
+  await sees(() => marks().length, 3);
+  await ann.leave();
+  await ann.leave();
+  expect(owner.runs().map(({ state }) => state.case)).toEqual(["open", "open", "open"]);
+  await ben.leave();
+  await Promise.all([pip?.done, orbit?.done, surprise?.done]);
+  blocked.resolve();
+  await sees(() => owner.runs().filter(({ canStop }) => canStop).length, 0);
+  expect(marks()).toHaveLength(3);
+  const log = await readLog();
+  expect(log.filter((line) => line.endsWith(", stopped"))).toHaveLength(3);
+  expect(log.filter((line) => line.includes(" for ben, edit"))).toHaveLength(1);
+});
+
+test("a stalled artist times out, releases the reservation and cannot resume", async () => {
+  const blocked = Promise.withResolvers<void>();
+  const { ann, owner, marks, notes } = await studio(() => blocked.promise, 500);
+  const first = ann.summon("Orbit");
+  await sees(() => marks().length, 1);
+  await first?.done;
+  expect(notes).toContain("Orbit: drawing timed out");
+  expect(owner.runs()[0]?.state).toMatchObject({ case: "ended", reason: "stopped" });
+  blocked.resolve();
+  const next = ann.summon("Orbit");
+  expect(next?.artist).toBe("Orbit");
+  await next?.done;
+  expect(marks()).toHaveLength(37);
+  expect(owner.runs()[0]?.state).toMatchObject({ case: "ended", reason: "finished" });
 });

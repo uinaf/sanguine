@@ -1,115 +1,236 @@
+import { randomInt } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { defineAgent } from "../../../packages/client/src/agent.ts";
-import type { LiveCanvas } from "../../../packages/client/src/inside.ts";
-import {
-  defineCanvas,
-  defineNode,
-  field,
-  type NodeId,
-} from "../../../packages/core/src/define/define.ts";
-import { openRuns } from "../../../packages/server/src/agents.ts";
-import { slots } from "./ink.ts";
+import { historyOf, openOn } from "../../../packages/client/src/inside.ts";
+import type { CanvasDefinition, NodeType } from "../../../packages/core/src/define/define.ts";
+import { openRuns, type Runs } from "../../../packages/server/src/agents.ts";
+import { checkMs, controlMs, drawingMs, strokeMs } from "./limits.ts";
 import { sketch, type Artist } from "./sketch.ts";
 
-export const Stroke = defineNode("stroke", {
-  fields: { ink: field.string() },
-  size: { width: 1, height: 1 },
-});
-export const Drawing = defineCanvas("drawing", { nodes: [Stroke] });
-
-type Page = LiveCanvas<typeof Drawing>;
-
-// Local trial only. The trusted host grants one page one drawing. Do not connect
-// to a provider or a fallback timer without durable authorization and a run fence.
-export function localDrawing(options: {
-  owner: Page;
+type StrokeType = NodeType<"stroke", { ink: string }>;
+type Options = {
+  Drawing: CanvasDefinition<"drawing", StrokeType>;
+  Stroke: StrokeType;
   openTab: Parameters<typeof openRuns>[0]["openTab"];
   note: (line: string) => void;
-  artist: Artist;
-  seed: number;
-  blanks: ReadonlyArray<NodeId<"stroke">>;
   nextStroke?: (stopped: AbortSignal) => Promise<void>;
-}) {
-  const { owner, openTab, note, artist, seed, nextStroke } = options;
-  const person = owner.you();
+  timeoutMs?: number;
+};
 
-  if (!person || person.agent || owner.id !== Drawing.name) {
-    throw new Error("A visitor on the drawing is required");
+export type Target = { history: string; number: number };
+const artists: readonly Artist[] = ["Pip", "Moss", "Orbit"];
+const task = "Draw a procedural sketch";
+
+function until<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  const cancelled = Promise.withResolvers<never>();
+  const abort = () => cancelled.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+
+  if (signal.aborted) {
+    abort();
   }
 
-  if (options.blanks.length > slots || new Set(options.blanks).size !== options.blanks.length) {
-    throw new Error("Expected a separate blank slot for each stroke");
+  return Promise.race([work, cancelled.promise]).finally(() => {
+    signal.removeEventListener("abort", abort);
+  });
+}
+
+// One coordinator per local server. Only the host may join a verified visitor.
+// Neither membership nor reservations survive restart. No provider or fallback
+// may use them in place of durable authorization and a run fence.
+export function openArtists(options: Options) {
+  const { Drawing, Stroke, openTab, note } = options;
+  const active = new Map<Artist, { cancel: AbortController; done: Promise<void> }>();
+  const timeout = options.timeoutMs ?? drawingMs;
+  let visitors = 0;
+  let closed = false;
+
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > drawingMs) {
+    throw new RangeError("Invalid artist timeout");
   }
 
-  const targets = sketch(artist, seed).map((stroke, index) => {
-    const id = options.blanks[index];
+  const pageFor = (id: string) => openOn(Drawing, Drawing.name, openTab(Drawing.name, { id }));
 
-    if (!id) {
-      throw new Error("Too few stroke slots");
+  async function draw(
+    person: string,
+    artist: Artist,
+    signal: AbortSignal,
+    started: (target: Target) => void,
+  ) {
+    await using page = await pageFor(person);
+    await until(signal, page.loaded);
+    signal.throwIfAborted();
+    const history = historyOf(page).shown;
+    const inks = sketch(artist, randomInt(2 ** 32));
+
+    // Runs that create nodes cannot be undone. Reserve only fresh nodes in
+    // one visitor edit, then let this run update their individual ink fields.
+    const blanks = await until(signal, page.edit(inks.map(() => Stroke.create({ ink: "" }))));
+
+    if (blanks.status !== "saved") {
+      throw new Error(blanks.message);
     }
 
-    return { id, ink: JSON.stringify(stroke) };
-  });
+    signal.throwIfAborted();
+    const agent = defineAgent(Drawing, {
+      name: artist,
+      task,
+      async run(canvas, stopped) {
+        const number = runs.runOf(agent);
 
-  const agent = defineAgent(Drawing, {
-    name: artist,
-    task: "Draw a procedural sketch",
-    async run(canvas, stopped) {
-      let saved = 0;
-
-      for (const [index, { id, ink }] of targets.entries()) {
-        stopped.throwIfAborted();
-
-        if (index > 0 && nextStroke) {
-          await nextStroke(stopped);
-          stopped.throwIfAborted();
+        if (number === null || historyOf(page).shown !== history) {
+          throw new Error("Lost the drawing run");
         }
 
-        const stroke = canvas.get(Stroke, id);
+        started({ history, number });
+        const stop = AbortSignal.any([signal, stopped]);
+        let saved = 0;
 
-        if (!stroke) {
-          throw new Error("Missing stroke");
+        for (const [index, { id }] of blanks.nodes.entries()) {
+          stop.throwIfAborted();
+
+          if (index > 0) {
+            if (options.nextStroke) {
+              await until(stop, options.nextStroke(stop));
+            } else {
+              await sleep(strokeMs, undefined, { signal: stop });
+            }
+
+            stop.throwIfAborted();
+          }
+
+          const stroke = canvas.get(Stroke, id);
+          const ink = inks[index];
+
+          if (!stroke || !ink) {
+            throw new Error("Missing stroke");
+          }
+
+          if (stroke.ink !== "") {
+            continue;
+          }
+
+          const answer = await canvas.edit(Stroke.update(stroke, { ink: JSON.stringify(ink) }));
+
+          if (answer.status === "saved") {
+            saved++;
+          } else if (answer.status !== "refused" || answer.code !== "changed") {
+            throw new Error(answer.message);
+          }
         }
 
-        if (stroke.ink !== "") {
-          continue;
-        }
+        return { saved, skipped: inks.length - saved };
+      },
+    });
 
-        const result = await canvas.edit(Stroke.update(stroke, { ink }));
+    await using runs: Runs = openRuns({ agents: [agent], canvases: [Drawing], openTab, note });
+    runs.start(agent, person);
 
-        if (result.status === "saved") {
-          saved++;
-        } else if (result.status !== "refused" || result.code !== "changed") {
-          throw new Error(result.message);
-        }
+    while (runs.isWorking(agent)) {
+      await sleep(checkMs, undefined, { signal });
+    }
+  }
+
+  async function shutdown() {
+    const work = [...active.values()];
+
+    for (const { cancel } of work) {
+      cancel.abort();
+    }
+
+    await Promise.all(work.map(({ done }) => done));
+  }
+
+  function join(writer: string) {
+    if (closed || !writer) {
+      throw new Error("Cannot join the drawing");
+    }
+
+    visitors++;
+    let present = true;
+
+    async function control(action: "stop" | "undo", { history, number }: Target) {
+      if (!present || closed) {
+        return false;
       }
 
-      return { saved, skipped: targets.length - saved };
-    },
-  });
+      const signal = AbortSignal.timeout(controlMs);
+      await using page = await pageFor(writer);
+      await until(signal, page.loaded);
+      const run = page.runs().find((item) => item.number === number);
+      const { now, shown } = historyOf(page);
 
-  const runs = openRuns({ agents: [agent], canvases: [Drawing], openTab, note });
-  let available = true;
+      if (!present || closed || history !== now || history !== shown) {
+        return false;
+      }
 
-  return {
-    start(page: Page) {
       if (
-        !available ||
-        page !== owner ||
-        page.you() !== person ||
-        page.saveState().state !== "saved"
+        !run ||
+        run.person !== writer ||
+        run.name !== task ||
+        !artists.some((artist) => artist === run.agent) ||
+        !(action === "stop" ? run.canStop : run.canUndo)
       ) {
         return false;
       }
 
-      available = false;
+      return (await until(signal, page[action](number))).status === "saved";
+    }
 
-      return runs.start(agent, person.id);
-    },
-    working: () => runs.isWorking(agent),
+    return {
+      summon(choice: Artist | "Surprise") {
+        const free = artists.filter((artist) => !active.has(artist));
+
+        if (!present || closed || !free.length) {
+          return;
+        }
+
+        const artist = choice === "Surprise" ? free[randomInt(free.length)] : choice;
+
+        if (!artist || !free.includes(artist)) {
+          return;
+        }
+
+        const cancel = new AbortController();
+        const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(timeout)]);
+        const started = Promise.withResolvers<Target | undefined>();
+        const done = draw(writer, artist, signal, started.resolve)
+          .catch((error: unknown) => {
+            if (!cancel.signal.aborted) {
+              note(`${artist}: ${signal.aborted ? "drawing timed out" : String(error)}`);
+            }
+          })
+          .finally(() => {
+            started.resolve(undefined);
+            active.delete(artist);
+          });
+        active.set(artist, { cancel, done });
+
+        // `done` means the worker exited. The room's run state says what was saved.
+        return { artist, started: started.promise, done };
+      },
+      stop: (target: Target) => control("stop", target),
+      undo: (target: Target) => control("undo", target),
+      async leave() {
+        if (present) {
+          present = false;
+          visitors--;
+
+          if (!visitors) {
+            await shutdown();
+          }
+        }
+      },
+    };
+  }
+
+  return {
+    join,
     [Symbol.asyncDispose]() {
-      available = false;
+      closed = true;
 
-      return runs[Symbol.asyncDispose]();
+      return shutdown();
     },
   };
 }
