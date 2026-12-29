@@ -220,7 +220,7 @@ export async function openDrawing(options: DrawingOptions): Promise<OpenDrawing>
     ...others,
     id,
     report: report ?? reportError,
-    url: url ?? `/sanguine/canvas/${encodeURIComponent(id)}`,
+    url: url ?? `/sanguine/canvas/${encodeURIComponent(Drawing.name)}`,
   });
 
   return drawingOn(tab, { onChange, presence: address });
