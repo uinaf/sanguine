@@ -6,8 +6,18 @@ import { DatabaseSync } from "node:sqlite";
 import { ask, openCore } from "@sanguine.build/core";
 import type { Place } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
+import { decodeEntry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
-import { create, decide, edit, set, stored } from "../../packages/core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  created,
+  decide,
+  edit,
+  entry,
+  set,
+  stored,
+} from "../../packages/core/test/words.ts";
 import { settings } from "../../packages/journal/test/sqlite-file.ts";
 import { takes } from "../../packages/testing/src/takes.ts";
 import { readBuilt } from "../../tools/built.ts";
@@ -17,6 +27,101 @@ import { seek } from "./seek.ts";
 
 const module = await WebAssembly.compile(await readBuilt("core"));
 const { signal } = new AbortController();
+
+test("accessEnded keeps its own request id between indexed edits and alone", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "archive-"));
+  using db = new DatabaseSync(join(dir.path, "drawing.db"));
+  const { source, place, log, operations, identities } = await drawing(db);
+  const files = fileArchive(dir.path);
+  const change = entry("A6/6", "ann", [created("another")]);
+  const requestId = new Uint8Array(16).fill(42);
+  const another = new Uint8Array(16).fill(43);
+
+  const removal = (id: Uint8Array) =>
+    bytesOf({
+      format: change.format,
+      writers: [],
+      savedAt: change.savedAt,
+      kind: {
+        case: "accessEnded",
+        value: { personId: "bob", by: "ann", endsRuns: true, requestId: id },
+      },
+    });
+
+  if (change.kind.case !== "edit") {
+    throw new Error(change.kind.case);
+  }
+
+  const id = {
+    position: 7,
+    madeAt: 6,
+    random: new Uint8Array(16).fill(7),
+    digest: change.kind.value.digest,
+  };
+
+  const entries = [removal(requestId), bytesOf(change), removal(another)];
+
+  for (const [offset, bytes] of entries.entries()) {
+    const expectedHead = 5 + offset;
+    const batch = { ...log, batchId: randomUUID(), expectedHead, entries: [bytes] };
+    const edits = offset === 1 ? [id] : [];
+    expect(await source.commit({ ...batch, edits })).toEqual({
+      tag: "stored",
+      head: expectedHead + 1,
+    });
+  }
+
+  await writeSegment(source, identities, files, place, 0, 4);
+  const ids = await identities(place, 4, 7);
+  expect(ids.map(({ position }) => position)).toEqual([5, 7]);
+  const shifted = { ...id, position: 6 };
+
+  for (const [wrong, reason] of [
+    [ids.slice(0, 1), "Missing or misplaced"],
+    [[...ids, { ...id, position: 8 }], "Extra archive identity"],
+    [[...ids.slice(0, 1), shifted], "Missing or misplaced"],
+  ] as const) {
+    await expect(writeSegment(source, async () => wrong, files, place, 4, 7)).rejects.toThrow(
+      reason,
+    );
+    await expect(readSegment(files, place, 7)).rejects.toThrow("ENOENT");
+  }
+
+  await writeSegment(source, identities, files, place, 4, 7);
+  await expect(
+    writeSegment(source, async () => [{ ...id, position: 8 }], files, place, 7, 8),
+  ).rejects.toThrow("Extra archive identity");
+  await expect(readSegment(files, place, 8)).rejects.toThrow("ENOENT");
+  await writeSegment(source, identities, files, place, 7, 8);
+  const reopened = fileArchive(dir.path);
+  expect((await readSegment(reopened, place, 7)).entries).toEqual([
+    operations[4],
+    { position: 6, entry: entries[0], requestId },
+    { ...id, entry: entries[1] },
+  ]);
+  expect((await readSegment(reopened, place, 8)).entries).toEqual([
+    { position: 8, entry: entries[2], requestId: another },
+  ]);
+  const reader = await archivedHistory(source, reopened, place, 8);
+
+  for (const [after, expected] of [
+    [5, requestId],
+    [7, another],
+  ] as const) {
+    const page = await reader.read(log, after);
+
+    if (page.tag !== "entries") {
+      throw new Error(page.tag);
+    }
+
+    const bytes = page.entries[0]?.entry ?? expect.fail();
+    expect(bytes).toEqual(entries[after - 5]);
+    expect(decodeEntry(bytes)).toMatchObject({
+      ok: true,
+      value: { kind: { case: "accessEnded", value: { requestId: expected } } },
+    });
+  }
+});
 
 async function drawing(db: DatabaseSync) {
   db.exec(settings);

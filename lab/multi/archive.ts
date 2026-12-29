@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { EditId, Known, SnapshotPlace } from "@sanguine.build/journal";
 import { decodeEntry } from "@sanguine.build/proto/v1";
-import { array, literal, number, object, parse, string } from "valibot";
+import { array, literal, number, object, parse, strictObject, string, union } from "valibot";
 import type { Host } from "../../packages/server/src/host.ts";
 
 type Reader = Host["history"];
@@ -18,12 +18,16 @@ export type Identities = (
   through: number,
 ) => Promise<ReadonlyArray<EditId & Known>>;
 
+const Row = { position: number(), entry: string() };
+
 const Segment = object({
   version: literal(1),
   canvas: string(),
   history: string(),
   after: number(),
-  rows: array(object({ position: number(), entry: string(), madeAt: number(), random: string() })),
+  rows: array(
+    union([strictObject({ ...Row, madeAt: number(), random: string() }), strictObject(Row)]),
+  ),
 });
 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -41,14 +45,14 @@ function decode(text: string) {
   return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-function digestOf(bytes: Uint8Array) {
+function operationOf(bytes: Uint8Array) {
   const entry = decodeEntry(bytes);
 
-  if (!entry.ok || entry.value.kind.case === "unknown" || entry.value.kind.case === "accessEnded") {
+  if (!entry.ok || entry.value.kind.case === "unknown") {
     throw new Error("Unreadable archive operation");
   }
 
-  return entry.value.kind.value.digest;
+  return entry.value.kind;
 }
 
 function requireRange(after: number, through: number) {
@@ -83,25 +87,39 @@ async function load(store: ArchiveStore, place: SnapshotPlace, through: number, 
 
   const entries = rows.map((row, index) => {
     const entry = decode(row.entry);
-    const random = decode(row.random);
-    const { madeAt, position } = row;
+    const operation = operationOf(entry);
+    const { position } = row;
 
-    if (
-      position !== after + index + 1 ||
-      !Number.isSafeInteger(madeAt) ||
-      madeAt < 0 ||
-      random.length !== 16
-    ) {
-      throw new Error("Invalid archive position or identity");
+    if (position !== after + index + 1) {
+      throw new Error("Invalid archive position");
     }
 
-    return { position, entry, madeAt, random, digest: digestOf(entry) };
+    if (operation.case === "accessEnded") {
+      if ("madeAt" in row) {
+        throw new Error("Unexpected edit identity for accessEnded");
+      }
+
+      return { position, entry, requestId: operation.value.requestId };
+    }
+
+    if (!("madeAt" in row)) {
+      throw new Error("Missing archive identity");
+    }
+
+    const { madeAt } = row;
+    const random = decode(row.random);
+
+    if (!Number.isSafeInteger(madeAt) || madeAt < 0 || random.length !== 16) {
+      throw new Error("Invalid archive identity");
+    }
+
+    return { position, entry, madeAt, random, digest: operation.value.digest };
   });
 
   return { after, through, entries };
 }
 
-/** Only the publication marker makes a segment readable. */
+/** Only published segments are readable. Access ends carry requestId instead of an indexed edit id. */
 export async function readSegment(store: ArchiveStore, place: SnapshotPlace, through: number) {
   requireRange(0, through);
   const key = Buffer.from(await store.get(marker(place, through))).toString();
@@ -145,28 +163,40 @@ export async function writeSegment(
   const through = after + entries.length;
   const ids = await identities(place, after, through);
 
-  if (ids.length !== entries.length) {
-    throw new Error("Missing archive identities");
-  }
+  let used = 0;
 
   const rows = entries.map(({ position, entry }, index) => {
-    const id = ids[index];
-
-    if (position !== after + index + 1 || id?.position !== position) {
+    if (position !== after + index + 1) {
       throw new Error("Nonconsecutive archive history");
     }
 
-    if (!Buffer.from(digestOf(entry)).equals(id.digest)) {
+    const operation = operationOf(entry);
+    const row = { position, entry: Buffer.from(entry).toString("base64") };
+
+    if (operation.case === "accessEnded") {
+      return row;
+    }
+
+    const id = ids[used++];
+
+    if (id?.position !== position) {
+      throw new Error("Missing or misplaced archive identity");
+    }
+
+    if (!Buffer.from(operation.value.digest).equals(id.digest)) {
       throw new Error("Archive identity mismatch");
     }
 
     return {
-      position,
-      entry: Buffer.from(entry).toString("base64"),
+      ...row,
       madeAt: id.madeAt,
       random: Buffer.from(id.random).toString("base64"),
     };
   });
+
+  if (used !== ids.length) {
+    throw new Error("Extra archive identity");
+  }
 
   const bytes = Buffer.from(
     JSON.stringify({ version: 1, canvas: place.canvas, history: place.history, after, rows }),
@@ -176,15 +206,34 @@ export async function writeSegment(
   await store.put(key, bytes);
   const verified = await load(store, place, through, key);
 
+  let checked = 0;
+
   for (const [index, row] of verified.entries.entries()) {
     const original = entries[index];
-    const id = ids[index];
+
+    if (row.position !== original?.position || !Buffer.from(row.entry).equals(original.entry)) {
+      throw new Error("Archive reread differs from the journal");
+    }
+
+    if ("requestId" in row) {
+      const operation = operationOf(original.entry);
+
+      if (
+        operation.case !== "accessEnded" ||
+        !Buffer.from(row.requestId).equals(operation.value.requestId)
+      ) {
+        throw new Error("Archive request id differs from the journal");
+      }
+
+      continue;
+    }
+
+    const id = ids[checked++];
 
     if (
-      row.position !== original?.position ||
-      row.madeAt !== id?.madeAt ||
-      !Buffer.from(row.random).equals(id.random) ||
-      !Buffer.from(row.entry).equals(original.entry)
+      row.position !== id?.position ||
+      row.madeAt !== id.madeAt ||
+      !Buffer.from(row.random).equals(id.random)
     ) {
       throw new Error("Archive reread differs from the journal");
     }
