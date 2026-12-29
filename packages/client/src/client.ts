@@ -2207,6 +2207,18 @@ export async function openClient(
     return same === undefined ? item.key : keyOf(same.edit);
   }
 
+  function resumeOriginal(item: Item, original: UnseenEdit): string {
+    const key = keyOf(original.edit);
+    keeping = keeping.filter((other) => other.key !== item.key);
+    announce();
+
+    if (!listAll().some((each) => each.key === key)) {
+      throw new Broken("there is no such edit to replace");
+    }
+
+    return key;
+  }
+
   async function take(
     item: Item,
     work: Work,
@@ -2273,6 +2285,10 @@ export async function openClient(
         ? same
         : await signed(asked, name);
 
+    if (chosen && checking(chosen)) {
+      return resumeOriginal(item, chosen);
+    }
+
     const edit = { clientId, number: nextNumber, ...content };
 
     if (initial !== undefined) {
@@ -2289,10 +2305,21 @@ export async function openClient(
       origin !== historyId
     ) {
       nextNumber = edit.number + 1;
+      const rest = replaces === undefined ? unseen : unseen.filter(isNot(replaces));
+
+      try {
+        await putAside([...rest, { edit, how: { state: "asked" }, historyId: origin }]);
+      } catch (error) {
+        if (chosen?.how.state === "left" && !chosen.goesAfter) {
+          lost.add(item);
+        }
+
+        throw error;
+      }
+
       keeping = keeping.filter((other) => other.key !== item.key);
       notKept = notKept.filter((other) => other.key !== replaces);
-      const rest = replaces === undefined ? unseen : unseen.filter(isNot(replaces));
-      await putAside([...rest, { edit, how: { state: "asked" }, historyId: origin }]);
+      announce();
 
       if (connection?.state === "live") {
         connection.toAsk = [...connection.toAsk, edit];
@@ -2406,13 +2433,13 @@ export async function openClient(
         throw new Broken("there is no such edit to replace");
       }
 
-      function requireLookup() {
-        if (left && (checking(left) || !unseen.includes(left))) {
-          throw new Broken("the closed-tab edit has not been confirmed absent");
-        }
+      const lookupExpired = (original: UnseenEdit) =>
+        checking(original) || !unseen.includes(original);
+
+      if (left && lookupExpired(left)) {
+        throw new Broken("the closed-tab edit has not been confirmed absent");
       }
 
-      requireLookup();
       const preparation = preparations.get(work);
       let current = work;
 
@@ -2426,7 +2453,10 @@ export async function openClient(
           }
 
           requireHistory();
-          requireLookup();
+
+          if (left && lookupExpired(left)) {
+            return resumeOriginal(item, left);
+          }
 
           if (preparation !== undefined) {
             current = await preparation();

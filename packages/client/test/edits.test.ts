@@ -2,12 +2,13 @@ import type { Change } from "@sanguine.build/core/define";
 import { type Edit, LaterReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { bytesOf, created, entry, set, withEdit } from "../../core/test/words.ts";
+import { bytesOf, created, entry, fieldSet, set, withEdit } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { keptEachTime } from "../../room/test/kept.ts";
 import { patience, unsaved as limits } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
 import { newEdits } from "../src/edits.ts";
+import { openOn } from "../src/inside.ts";
 import {
   answer,
   digestIn,
@@ -15,6 +16,7 @@ import {
   type Line,
   liveTab,
   newDevice,
+  newWires,
   refused,
   sees,
   type Store,
@@ -700,6 +702,101 @@ async function recovered() {
 
   return { ...plan, server, original, id: keyFor("A/1") };
 }
+
+async function blockedRetry() {
+  const plan = await recovered();
+  const { server, canvas, device } = plan;
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+  const written = Promise.withResolvers<void>();
+  onTestFinished(() => written.resolve());
+  device.slow = written.promise;
+  const before = device.asked;
+  void canvas.edit(Note.create({ text: "other" }));
+  await sees(() => device.asked, before + 1);
+
+  return { ...plan, release: written.resolve };
+}
+
+test("E12: a saved entry ahead of a queued retry answers the click without another send", async () => {
+  const { canvas, server, id, original, release, problems, device } = await blockedRetry();
+  const saved = entry("Z1/z", "ann", [fieldSet("one", "week", 7, null)]);
+  server.tell(entries(1, bytesOf(withEdit(saved, { digest: original.digest }))));
+  const retry = canvas.sendAgain(id);
+  release();
+  await expect(retry).resolves.toMatchObject({ status: "saved", nodes: [{ id: "one", week: 7 }] });
+  expect(canvas.unsaved()).toEqual([]);
+  expect(device.kept?.unseen).toEqual([]);
+  expect(sentTo(server)).toHaveLength(1);
+  expect(sentTo(server).map(({ digest }) => digest)).not.toContainEqual(original.digest);
+  expect(problems).toEqual([]);
+});
+
+test("E12: a disconnect ahead of a queued retry requires a fresh absence", async () => {
+  const { canvas, server, id, original, release, problems, device, line, clock } =
+    await blockedRetry();
+
+  const retry = canvas.sendAgain(id);
+  server.cut();
+  release();
+  await expect(retry).resolves.toMatchObject({ status: "undecided", id });
+  expect(canvas.unsaved()).toMatchObject([{ id, canSendAgain: false, isOnDevice: true }]);
+  expect(device.kept?.unseen[0]?.edit).toEqual(original);
+  expect(sentTo(server)).toEqual([]);
+  expect(problems).toEqual([]);
+  clock.pass(patience.longestPauseMs);
+  const next = await line(1);
+  next.tell(welcome(1, "B"));
+  await sees(() => wordsOf(next).includes("question"), true);
+  expect(await canvas.sendAgain(id)).toMatchObject({ status: "undecided", id });
+  expect(sentTo(next)).toHaveLength(1);
+  expect(sentTo(next).map(({ digest }) => digest)).not.toContainEqual(original.digest);
+  tellFound(next, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+  const again = canvas.sendAgain(id);
+  await arrives(next, 2);
+  expect(sentTo(next)[1]).toEqual({ ...original, clientId: "B", number: 2 });
+  next.tell({
+    case: "answer",
+    value: { clientId: "B", editNumber: 2, outcome: { case: "saved", value: { position: 3 } } },
+  });
+  expect(await again).toMatchObject({ status: "saved" });
+});
+
+test("E12: a disconnect while signing a retry leaves the original on the device", async () => {
+  const { device, id, original } = await recovered();
+  const wires = newWires(newDevice(structuredClone(device.kept)));
+  const signing = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+
+  const canvas = await openOn(Plan, "plan-1", {
+    ...wires.tab,
+    digest: async (bytes) => {
+      signing.resolve();
+      await ready.promise;
+
+      return wires.tab.digest(bytes);
+    },
+  });
+
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+  const server = await wires.line(0);
+  greet(server, "B");
+  await canvas.loaded;
+  await sees(() => wordsOf(server), ["hello", "question"]);
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+  const retry = canvas.sendAgain(id);
+  await signing.promise;
+  server.cut();
+  ready.resolve();
+  await settle();
+  expect(wires.device.kept?.unseen[0]?.edit).toEqual(original);
+  expect(wires.device.kept?.edits).toEqual([]);
+  expect(await retry).toMatchObject({ status: "undecided", id });
+  expect(canvas.unsaved()).toMatchObject([{ id, canSendAgain: false }]);
+  expect(sentTo(server)).toEqual([]);
+});
 
 test("E12: a stale closed tab cannot repeat an edit already saved under another number", async () => {
   const { canvas, device, server, id, original } = await recovered();
