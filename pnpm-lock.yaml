@@ -1089,6 +1089,9 @@ importers:
       '@sanguine.build/proto-effect':
         specifier: workspace:*
         version: link:../../proto/effect
+      '@sanguine.build/react':
+        specifier: workspace:*
+        version: link:../../packages/react
       '@sanguine.build/room':
         specifier: workspace:*
         version: link:../../packages/room
@@ -1098,12 +1101,24 @@ importers:
       '@sanguine.build/testing':
         specifier: workspace:*
         version: link:../../packages/testing
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.4)
       effect:
         specifier: 'catalog:'
         version: 4.2.2
       playwright:
         specifier: 'catalog:'
         version: 1.66.1
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: 'catalog:'
         version: 7.1.2

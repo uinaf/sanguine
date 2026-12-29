@@ -47,6 +47,31 @@ const App = () => (
 - **Define the canvas outside of a component.** With a new definition, `LiveCanvas` closes the canvas and opens it again.
 - **A change renders only the nodes that changed.** `useNodes` renders its own component again when one of its nodes changed.
 
+## A whole drawing editor
+
+```tsx
+import { Editor, Place } from "@sanguine.build/react/editor";
+
+const Board = () => (
+  <div style={{ height: "100vh" }}>
+    <Editor room={{ id: "drawing", presence: "/presence" }}>
+      <Place x={40} y={-20}>
+        <p>A card of your app</p>
+      </Place>
+    </Editor>
+  </div>
+);
+```
+
+- **Without `room` it needs no server,** and has undo and redo. The drawing is gone with the page, unless your app keeps what `onMarksChange` gives and brings it back as `defaultMarks`.
+- **With `room` it draws together with others.** The server needs the canvas `Drawing` from `@sanguine.build/client/drawing`. `url`, `presence` and `getPass` say where the room is and who may enter. With a `url`, give an `id` too. The `id` separates device records and leaves the server address unchanged. `nameOf` gives the name beside the cursor of each writer. There is no undo in a room yet.
+- **Wait for device writes before changing rooms or replacing `getPass`.** Either change closes the current drawing. A stroke in progress is cancelled, and work held only in this page can be lost, including moves or erases waiting for a new stroke to reach the device.
+- **In a room it says what is saved,** and why something is not. Work that was refused, or that a closed page never sent, stays on a list until the person sends it again or drops it. Nothing on the list goes out by itself.
+- **A change of the room, its addresses or `getPass` gives up a stroke that is under way,** so it can never land in the next room.
+- **The editor does not save what stands in a `<Place>`.** Your app keeps it, and shares it when it has to. `useEditor().toCanvas` turns the place of a pointer into `x` and `y`. A person can touch it only with the tool `select`; with every other tool they draw over it.
+- **Choose what is in the bars** with `tools`, `defaultTool` and `controls`.
+- **Change the look** with a `className` that sets `--sanguine-background`, `--sanguine-grid`, `--sanguine-panel`, `--sanguine-line`, `--sanguine-text`, `--sanguine-active`, `--sanguine-active-text`, `--sanguine-white-ink`, `--sanguine-red-ink` or `--sanguine-font`.
+
 ## While a person types or drags
 
 ```tsx
