@@ -1,0 +1,12 @@
+Break: A reader whose send failed still builds a queued rights note
+Promise: a-pass-that-is-over-counts-no-more
+Rule: S11
+Test: packages/room/test/gate.test.ts > a failed queued pong closes only its reader before the next rights note
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -234,3 +234,3 @@
+       for (const [kind, make] of notes) {
+-        if (isOpen && has(leastMessageBytes)) {
++        if (has(leastMessageBytes)) {
+           notes.delete(kind);

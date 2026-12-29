@@ -1,0 +1,12 @@
+Break: An unmarked grant reaches saved-answer lookup
+Promise: the-current-pass-decides
+Rule: S12
+Test: model/test/grants.test.ts > core checks all grant sources before lookup, after the open group
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -126,3 +126,3 @@
+                 .Trusted => grant.pass_position == 0
+-                _ => false
++                _ => true
+             }

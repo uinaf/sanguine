@@ -372,9 +372,13 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
   - Caught this mistake: [The core checks permission before looking up a saved edit](../lab/guard/breaks/a-smaller-pass-hides-a-saved-edit.patch)
 - Checked by: [a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts)
   - Caught this mistake: [The room sends waiting edits without their current rights](../lab/guard/breaks/a-waiting-edit-keeps-its-rights.patch)
+- Checked by: [core checks all grant sources before lookup, after the open group](../model/test/grants.test.ts)
+  - Caught this mistake: [An unmarked grant reaches saved-answer lookup](../lab/guard/breaks/an-unmarked-pass-counts.patch)
 
 #### When a pass is over, its page hears and saves nothing more, and loses no work
 
+- Checked by: [a failed queued pong closes only its reader before the next rights note](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [A reader whose send failed still builds a queued rights note](../lab/guard/breaks/a-closed-reader-builds-a-note.patch)
 - Checked by: [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts)
   - Caught this mistake: [A pass still counts after its end](../lab/guard/breaks/a-pass-never-ends.patch)
 
@@ -596,8 +600,8 @@ What an app can expect of our packages, and what an operator can.
 | S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept)<br>[Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts) (kept) |
 | S9 | [S9: a removal drains every artifact log before it reaches the canvas](../packages/room/test/door.test.ts) (kept)<br>[a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
-| S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept)<br>[expiry while answering a saved retry frees the next edit and leaves other writers live](../packages/room/test/gate.test.ts) (kept) |
-| S12 | [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts) (kept)<br>[a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts) (kept) |
+| S11 | [a failed queued pong closes only its reader before the next rights note](../packages/room/test/gate.test.ts) (kept)<br>[no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept)<br>[expiry while answering a saved retry frees the next edit and leaves other writers live](../packages/room/test/gate.test.ts) (kept) |
+| S12 | [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts) (kept)<br>[a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts) (kept)<br>[core checks all grant sources before lookup, after the open group](../model/test/grants.test.ts) (kept) |
 | S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept) |
 | S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |
