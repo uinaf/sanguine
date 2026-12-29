@@ -1,4 +1,5 @@
 import {
+  array,
   check,
   integer,
   maxValue,
@@ -7,13 +8,21 @@ import {
   parse,
   picklist,
   pipe,
+  record,
+  string,
   strictObject,
   strictTuple,
+  union,
+  type InferOutput,
 } from "valibot";
 
 import type { Ink } from "../../www/src/drawing/ink.ts";
 
 export const slots = 40;
+export const ToolInput = record(string(), union([string(), number(), array(number())]));
+
+export type ToolInput = InferOutput<typeof ToolInput>;
+
 const coordinate = pipe(number(), integer(), minValue(-64), maxValue(64));
 
 const line = strictObject({
@@ -24,9 +33,7 @@ const line = strictObject({
   color: picklist(["white", "red"]),
 });
 
-type SketchLine = { points: Array<number>; color?: string };
-
-export function inkOf(input: SketchLine): Ink {
+export function inkOf(input: ToolInput): Ink {
   const {
     points: [x, y, u, v],
     color,

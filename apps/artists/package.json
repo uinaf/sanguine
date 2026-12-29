@@ -1,0 +1,12 @@
+{
+  "name": "@sanguine.build/artists",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@opencode/plugin": "2.6.7",
+    "@opencode/sdk": "2.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
