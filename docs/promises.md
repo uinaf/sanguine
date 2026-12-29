@@ -94,6 +94,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [An agent hears that its edit is saved from the connection of another agent](../lab/guard/breaks/an-agent-hears-for-another.patch)
 - Checked by: [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room still decides an edit that a page left under its older client id](../lab/guard/breaks/an-edit-under-an-older-client-id-is-still-decided.patch)
+- Checked by: [expiry while answering a saved retry frees the next edit and leaves other writers live](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [An edit whose pass ends during a saved reply gets a trusted grant](../lab/guard/breaks/an-expired-edit-becomes-trusted.patch)
 - Checked by: [a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room still decides what an older connection of the same page sent](../lab/guard/breaks/an-older-connection-saves-after-a-new-one.patch)
 - Checked by: [of two pages that come at once with the same client id, one gets a new one, and both stay open](../packages/room/test/look.test.ts)
@@ -585,7 +587,7 @@ What an app can expect of our packages, and what an operator can.
 | S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept)<br>[Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts) (kept) |
 | S9 | [a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
-| S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept) |
+| S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept)<br>[expiry while answering a saved retry frees the next edit and leaves other writers live](../packages/room/test/gate.test.ts) (kept) |
 | S12 | [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts) (kept)<br>[a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts) (kept) |
 | S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept) |

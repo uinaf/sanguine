@@ -15,9 +15,19 @@ message Proposal {
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
 }
 
+enum GrantSource {
+  GRANT_SOURCE_UNSPECIFIED = 0;
+  GRANT_SOURCE_SIGNED = 1;
+  GRANT_SOURCE_TRUSTED = 2;
+}
+
 message Grant {
   // Absent only when the host vouches for this sender.
   sanguine.v1.Rights can = 1;
+  // The head when the pass was signed, including zero. Always zero for TRUSTED.
+  uint64 pass_position = 2;
+  // SIGNED requires rights. TRUSTED still enforces any rights the host gives.
+  GrantSource source = 3;
 }
 
 message Grants {
@@ -31,12 +41,12 @@ message Decide {
   // Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The
   // core takes them as they are.
   repeated string held_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 10000}];
-  // One grant per proposal, in order. A trusted host may omit the whole list.
+  // One marked grant per proposal, in order. Omit only if all are trusted and unrestricted.
   Grants access = 4;
 }
 
-// Ends every pass of a person that was signed before. It makes one entry, alone in its group. The
-// core does not take it yet and answers UNREADABLE (#48).
+// Ends every pass of a person that was signed before. It makes one entry, alone in its group.
+// A well-formed input gets OPENING during snapshot loading and UNREADABLE otherwise (#48).
 message EndAccess {
   string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   bool ends_runs = 2;
@@ -171,6 +181,8 @@ enum Fault {
   FAULT_BAD_PART = 8;
   // The core has got a part of a snapshot, and not yet all of them.
   FAULT_OPENING = 9;
+  // An earlier pass stops the whole group before lookup (S16).
+  FAULT_ACCESS_ENDED = 10;
 }
 
 // The core did what the input asked and has nothing to say, also after a Decide without proposals.
