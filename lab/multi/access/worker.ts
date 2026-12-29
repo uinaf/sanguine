@@ -54,7 +54,13 @@ const app = cloudflareServer<Env>({
   async person(request, env) {
     const result = await identify(env, request, false);
 
-    return result.ok ? { id: parse(Writer, await result.text()) } : null;
+    if (!result.ok) {
+      return null;
+    }
+
+    const writer = parse(Writer, await result.text());
+
+    return { id: `${writer}:${result.headers.get("X-Profile-Version")}` };
   },
 });
 
@@ -89,8 +95,18 @@ export class Canvas {
       "CREATE TABLE IF NOT EXISTS removed_ink (stroke TEXT PRIMARY KEY) STRICT",
     );
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS visitor (
-      digest BLOB PRIMARY KEY, writer TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
+      digest BLOB PRIMARY KEY, writer TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL,
+      version INTEGER NOT NULL DEFAULT 0
     ) STRICT`);
+
+    if (
+      !Array.from(this.storage.sql.exec("PRAGMA table_info(visitor)")).some(
+        (row) => row["name"] === "version",
+      )
+    ) {
+      this.storage.sql.exec("ALTER TABLE visitor ADD COLUMN version INTEGER NOT NULL DEFAULT 0");
+    }
+
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS removal (
       writer TEXT PRIMARY KEY REFERENCES visitor(writer), request BLOB UNIQUE NOT NULL
     ) STRICT`);
@@ -211,13 +227,15 @@ export class Canvas {
         return deny();
       }
 
-      const id = parse(Writer, asked.person);
+      const [writer, version] = asked.person.split(":");
+      const id = parse(Writer, writer);
       const issued = this.generation;
 
       const deadline = () => {
         const [row] = this.storage.sql.exec(
-          "SELECT expires FROM visitor WHERE writer = ? AND writer NOT IN (SELECT writer FROM removal)",
+          "SELECT expires FROM visitor WHERE writer = ? AND version=? AND writer NOT IN (SELECT writer FROM removal)",
           id,
+          version ?? "",
         );
 
         return row ? parse(number(), row["expires"]) : 0;
@@ -284,7 +302,7 @@ export class Canvas {
           },
         },
         this.abort,
-        asked,
+        { ...asked, person: id },
       );
     }
 
@@ -339,7 +357,7 @@ export class Canvas {
       const { hash, cookie } = cookies.issue();
       const writer = `Visitor-${randomUUID().slice(0, 8)}`;
       sql.exec(
-        "INSERT INTO visitor VALUES (?, ?, ?)",
+        "INSERT INTO visitor (digest,writer,expires) VALUES (?, ?, ?)",
         hash,
         writer,
         (Math.floor(Date.now() / 1000) + this.lifetime) * 1000,
@@ -355,6 +373,40 @@ export class Canvas {
 
     if (credential.status !== "present") {
       return deny();
+    }
+
+    if (action === "rotate" && request.method === "POST") {
+      const now = Date.now();
+
+      const [profile] = sql.exec(
+        "SELECT writer,expires FROM visitor WHERE digest=? AND expires>=? AND writer NOT IN (SELECT writer FROM removal)",
+        credential.hash,
+        now + 1000,
+      );
+
+      if (!profile) {
+        return deny();
+      }
+
+      const next = cookies.issue(Math.floor((parse(number(), profile["expires"]) - now) / 1000));
+      sql.exec(
+        "UPDATE visitor SET digest=?, version=version+1 WHERE digest=?",
+        next.hash,
+        credential.hash,
+      );
+
+      for (const [disconnect, writer] of this.connections) {
+        if (writer === profile["writer"]) {
+          disconnect();
+        }
+      }
+
+      await this.storage.sync();
+
+      return new Response(null, {
+        status: 204,
+        headers: { "Set-Cookie": next.cookie, "Cache-Control": "no-store" },
+      });
     }
 
     if (action === "visit") {
@@ -380,12 +432,18 @@ export class Canvas {
       });
     }
 
-    const visitor = () => {
+    const profile = () => {
       const [row] = sql.exec(
-        "SELECT writer FROM visitor WHERE digest = ? AND expires > ? AND writer NOT IN (SELECT writer FROM removal)",
+        "SELECT writer,version FROM visitor WHERE digest = ? AND expires > ? AND writer NOT IN (SELECT writer FROM removal)",
         credential.hash,
         Date.now(),
       );
+
+      return row;
+    };
+
+    const visitor = () => {
+      const row = profile();
 
       return row ? parse(Writer, row["writer"]) : undefined;
     };
@@ -394,13 +452,16 @@ export class Canvas {
       return this.report(request, Number(url.pathname.split("/")[3]), visitor);
     }
 
-    const writer = visitor();
+    const row = profile();
+    const writer = row && parse(Writer, row["writer"]);
 
     if (writer && action === "removed") {
       return Response.json([...this.removedInk()], { headers: { "Cache-Control": "no-store" } });
     }
 
-    return writer ? new Response(writer) : deny();
+    return writer
+      ? new Response(writer, { headers: { "X-Profile-Version": String(row["version"]) } })
+      : deny();
   }
 }
 
@@ -410,6 +471,24 @@ export default {
 
     if (url.hostname !== "localhost" || !url.port || url.protocol !== "http:") {
       return new Response(null, { status: 403 });
+    }
+
+    if (url.pathname === "/profile/rotate") {
+      if (
+        request.method !== "POST" ||
+        request.headers.get("Origin") !== url.origin ||
+        request.headers.get("Sec-Fetch-Site") !== "same-origin" ||
+        request.headers.get("X-Canvas-Profile") !== "rotate"
+      ) {
+        return deny();
+      }
+
+      return env.CANVAS.getByName(Drawing.name).fetch(
+        new Request(`https://profiles.invalid/rotate/${url.port}`, {
+          method: "POST",
+          headers: { cookie: request.headers.get("cookie") ?? "" },
+        }),
+      );
     }
 
     if (/^\/reports\/[1-9]\d{0,15}$/u.test(url.pathname)) {

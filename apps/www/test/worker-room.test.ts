@@ -463,6 +463,51 @@ test("workerd removal closes both tabs and a retry after restart finds the origi
   expect(await picture(peer)).toEqual(saved);
 });
 
+test("workerd rotation reconnects both tabs as the same writer through restart", async () => {
+  await using dir = await siteFolder();
+  const { room, origin } = await start(dir.path);
+  await using browser = await chromium.launch();
+  await using profile = await browser.newContext();
+  profile.setDefaultTimeout(8000);
+  const first = await profile.newPage();
+  const second = await profile.newPage();
+  const writer = await joinRoom(first, origin);
+  expect(await joinRoom(second, origin)).toBe(writer);
+
+  for (const tab of [first, second]) {
+    await tab.getByText("Connected", { exact: true }).waitFor();
+  }
+
+  const original = (await profile.cookies(origin))[0] ?? expect.fail();
+  const path = `${origin}/profile/rotate`;
+  const headers = { "X-Canvas-Profile": "rotate", Origin: origin, "Sec-Fetch-Site": "same-origin" };
+  expect(
+    (
+      await profile.request.post(path, { headers: { ...headers, Origin: "https://example.org" } })
+    ).status(),
+  ).toBe(403);
+  const checks = [first, second].map((tab) => tab.waitForResponse("**/profile/status"));
+  const result = await profile.request.post(path, { headers });
+  expect(result.status()).toBe(204);
+  expect(result.headers()["cache-control"]).toBe("no-store");
+  await Promise.all(checks);
+  const renewed = (await profile.cookies(origin))[0] ?? expect.fail();
+  expect(renewed.value === original.value).toBe(false);
+  expect(renewed.expires).toBeLessThanOrEqual(original.expires + 1);
+
+  for (const tab of [first, second]) {
+    await tab.getByText("Connected", { exact: true }).waitFor();
+    expect(await tab.locator("#save").getAttribute("data-writer")).toBe(writer);
+  }
+
+  await room.kill();
+  await room.start();
+  const cookie = `${original.name}=${original.value}`;
+  expect((await fetch(path, { method: "POST", headers: { ...headers, cookie } })).status).toBe(403);
+  expect(await admission(new URL(origin), "/sanguine/canvas/drawing", cookie, origin)).toBe(403);
+  expect(await joinRoom(first, origin)).toBe(writer);
+});
+
 test("workerd expires two idle drawing sockets and refuses the old profile after restart", async () => {
   await using dir = await siteFolder();
   const { room, origin } = await start(dir.path, undefined, true);
