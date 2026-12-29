@@ -123,6 +123,7 @@ export async function openDevice() {
   const listeners = new Set<() => void>();
   const pending: Array<Change> = [];
   const unsaved: Array<Change> = [];
+  const staleSteps = new WeakSet<Change>();
   let closed = false;
   let saved: Drawing;
   let shown: Drawing;
@@ -233,17 +234,21 @@ export async function openDevice() {
     const expected = target(shown);
 
     if (expected) {
-      await submit((drawing) => {
+      const move: Change = (drawing) => {
         if (target(drawing) !== expected) {
+          staleSteps.add(move);
           throw new Error("Drawing history changed in another tab");
         }
 
         return { ...drawing, cursor: drawing.cursor + direction };
-      });
+      };
+
+      await submit(move);
     }
   }
 
   return {
+    staleStep: () => unsaved.length === 1 && unsaved.some((change) => staleSteps.has(change)),
     retry: async () => {
       if (closed) {
         throw new Error("Drawing closed");

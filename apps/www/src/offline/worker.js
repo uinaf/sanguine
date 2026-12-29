@@ -2,6 +2,7 @@ const shared = Object.hasOwn(self.sanguineManifest, "/offline-shell.html");
 const prefix = shared ? "sanguine-shared-home:" : "sanguine-private-home:";
 const name = prefix + self.sanguineVersion;
 const home = `${self.location.origin}/`;
+const atHome = (url) => url?.split("#", 1)[0] === home;
 const offlinePages = new Set();
 
 const assets = new Map(
@@ -65,7 +66,7 @@ async function complete() {
 }
 
 self.addEventListener("message", (event) => {
-  if (event.source?.url === home && event.data === "check-private-cache") {
+  if (atHome(event.source?.url) && event.data === "check-private-cache") {
     event.waitUntil(
       complete()
         .then((page) => (page ? undefined : populate()))
@@ -109,7 +110,7 @@ async function lazyAsset(event) {
   } catch (error) {
     const client = await self.clients.get(event.clientId);
 
-    if (client?.url !== home || client.frameType !== "top-level") {
+    if (!atHome(client?.url) || client.frameType !== "top-level") {
       throw error;
     }
 
@@ -128,7 +129,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (request.url === home && request.mode === "navigate" && request.destination === "document") {
+  if (atHome(request.url) && request.mode === "navigate" && request.destination === "document") {
     event.respondWith(navigate(event));
   } else if (event.clientId && request.url !== home && assets.has(request.url)) {
     const { destination, referrer, url } = request;

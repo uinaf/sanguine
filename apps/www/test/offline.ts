@@ -93,7 +93,7 @@ const address = parse(object({ port: number() }), server.address());
 
 const home = `http://127.0.0.1:${address.port}/`;
 
-async function visit(offline: boolean, check: (page: Page) => Promise<void>) {
+async function visit(offline: boolean, check: (page: Page) => Promise<void>, fragment = "") {
   disconnected = offline;
 
   const context = await chromium
@@ -113,7 +113,7 @@ async function visit(offline: boolean, check: (page: Page) => Promise<void>) {
     await context.addCookies([{ url: home, name: "test", value: "personal" }]);
     const page = await context.newPage();
     const previous = visits;
-    const response = await page.goto(home);
+    const response = await page.goto(home + fragment);
     assert.equal(visits, previous + (offline ? 0 : 1), "Online navigation must fetch current HTML");
     assert.equal(response?.status(), 200);
     assert.equal(await page.locator('meta[name="revision"]').getAttribute("content"), revision);
@@ -169,53 +169,84 @@ function update(page: Page, until: "installed" | "activated" = "installed") {
 
 try {
   let ids: Array<string | null> = [];
-  await visit(false, async (page) => {
-    ids = await draw(page, 1);
-    await page.waitForFunction(
-      async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
-    );
+  await visit(
+    false,
+    async (page) => {
+      ids = await draw(page, 1);
+      await page.waitForFunction(
+        async () =>
+          (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
+      );
 
-    const keys = await page.evaluate(async () => {
-      const [key] = await caches.keys();
+      const keys = await page.evaluate(async () => {
+        const [key] = await caches.keys();
 
-      if (!key) {
-        throw new Error("No offline cache");
+        if (!key) {
+          throw new Error("No offline cache");
+        }
+
+        return (await (await caches.open(key)).keys()).map((request) => request.url);
+      });
+
+      assert.ok(keys.includes(home));
+
+      for (const key of keys) {
+        const url = new URL(key);
+        assert.equal(url.origin, new URL(home).origin);
+        assert.equal(url.search, "");
+        assert.match(url.pathname, /^\/(?:_astro\/[\w.-]+\.(js|css|png)|fonts\/[\w.-]+\.woff2)?$/u);
+        assert.ok(anonymous.has(url.pathname), `Credentials on ${url.pathname}`);
+      }
+    },
+    "#section",
+  );
+  await visit(true, async (page) => {
+    assert.deepEqual(await strokes(page), ids);
+  });
+  await visit(
+    true,
+    async (page) => {
+      assert.equal(await page.locator("[data-mark]").getAttribute("data-mark"), ids[0]);
+      ids = await draw(page, 2);
+
+      for (const path of ["/", "/review/", "/?room=shared", "/api/data"]) {
+        assert.equal(
+          await page.evaluate(
+            (url) =>
+              fetch(url).then(
+                () => true,
+                () => false,
+              ),
+            path,
+          ),
+          false,
+        );
       }
 
-      return (await (await caches.open(key)).keys()).map((request) => request.url);
+      const other = await page.context().newPage();
+      await assert.rejects(other.goto(`${home}?room=shared`));
+      await assert.rejects(other.goto(`${home}review/`));
+    },
+    "#section",
+  );
+  await visit(false, async (page) => {
+    const second = await page.context().newPage();
+    await second.goto(home);
+    await second.locator("#undo:enabled").waitFor();
+    await page.evaluate(() => {
+      BroadcastChannel.prototype.postMessage = () => {};
     });
-
-    assert.ok(keys.includes(home));
-
-    for (const key of keys) {
-      const url = new URL(key);
-      assert.equal(url.origin, new URL(home).origin);
-      assert.equal(url.search, "");
-      assert.match(url.pathname, /^\/(?:_astro\/[\w.-]+\.(js|css|png)|fonts\/[\w.-]+\.woff2)?$/u);
-      assert.ok(anonymous.has(url.pathname), `Credentials on ${url.pathname}`);
-    }
-  });
-  await visit(true, async (page) => {
-    assert.equal(await page.locator("[data-mark]").getAttribute("data-mark"), ids[0]);
-    ids = await draw(page, 2);
-
-    for (const path of ["/", "/review/", "/?room=shared", "/api/data"]) {
-      assert.equal(
-        await page.evaluate(
-          (url) =>
-            fetch(url).then(
-              () => true,
-              () => false,
-            ),
-          path,
-        ),
-        false,
-      );
-    }
-
-    const other = await page.context().newPage();
-    await assert.rejects(other.goto(`${home}?room=shared`));
-    await assert.rejects(other.goto(`${home}review/`));
+    await page.locator("#undo").click();
+    await page.locator("#redo:enabled").waitFor();
+    await second.locator("#undo").click();
+    await second.getByText("Drawing history changed in another tab", { exact: true }).waitFor();
+    assert.equal(await second.locator("#retry").isVisible(), false, "Stale undo offers retry");
+    await second.getByRole("button", { name: "Return to drawing" }).click();
+    assert.deepEqual(await strokes(second), ids.slice(0, 1));
+    await second.locator("#redo").click();
+    await second.locator("#undo:enabled").waitFor();
+    assert.equal(await second.locator("#redo").isDisabled(), true);
+    assert.deepEqual(await strokes(second), ids);
   });
   await visit(false, async (page) => {
     assert.deepEqual(await strokes(page), ids);
