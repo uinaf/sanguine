@@ -1,4 +1,4 @@
-import type { Locator, Page, WebSocketRoute } from "playwright";
+import type { BrowserContext, Locator, Page, WebSocketRoute } from "playwright";
 import { looseObject, number, parse, parseJson, pipe, string, unknown } from "valibot";
 import { expect } from "vite-plus/test";
 
@@ -28,8 +28,15 @@ const marksOn = (page: Page): Locator => page.locator("[data-mark]");
 const inkOn = (page: Page): Locator => marksOn(page).locator("[data-ink]");
 const cardOn = (page: Page): Locator => page.locator(".card");
 
-const isReady = (page: Page): Promise<void> =>
-  expect.poll(() => page.getByRole("button", { name: "Pen", exact: true }).isEnabled()).toBe(true);
+const statusOn = (page: Page): Locator => page.locator(".sanguine-status");
+
+/** Open for drawing, and everything that this page knows is saved. */
+export async function isReady(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.getByRole("button", { name: "Pen", exact: true }).isEnabled())
+    .toBe(true);
+  await expect.poll(() => statusOn(page).textContent()).toBe("Saved");
+}
 
 const seenBy = (page: Page) => (): Promise<Array<string | null>> =>
   inkOn(page).evaluateAll((all) => all.map((one) => one.getAttribute("d")));
@@ -221,4 +228,170 @@ export async function watchDrawing(
     )
     .toContain("rgb(38, 34, 26)");
   await ben.setViewportSize(size);
+}
+
+/** A stroke that began in one room, or with one pass, never ends in the next. */
+export async function switchWhileDrawing(page: Page, url: string): Promise<void> {
+  await page.setViewportSize(size);
+  await page.goto(`${url}&other=second`);
+  await isReady(page);
+
+  const before = await inkOn(page).count();
+
+  const change = (name: string) =>
+    page.getByRole("button", { name, exact: true }).evaluate((node: HTMLElement) => {
+      node.click();
+    });
+
+  const drawOver = async (name: string) => {
+    await page.mouse.move(200, 300);
+    await page.mouse.down();
+    await page.mouse.move(240, 340);
+    await expect
+      .poll(() => page.locator(".sanguine-paper path[pointer-events=none]").count())
+      .toBe(1);
+    await change(name);
+    await isReady(page);
+    await page.mouse.move(300, 400);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    await isReady(page);
+  };
+
+  await press(page, "Rectangle");
+  await drawOver("Sign in");
+  expect(await inkOn(page).count()).toBe(before);
+
+  await drawOver("Other room");
+  expect(await inkOn(page).count()).toBe(0);
+
+  await drag(page, [600, 400], [660, 460]);
+  await expect.poll(() => inkOn(page).count()).toBe(1);
+  await isReady(page);
+  await change("Other room");
+  await expect.poll(() => inkOn(page).count()).toBe(before);
+}
+
+async function cutter(context: BrowserContext) {
+  const open = new Set<WebSocketRoute>();
+  let isCut = false;
+
+  await context.routeWebSocket(/\/sanguine\/canvas\//u, async (socket) => {
+    if (isCut) {
+      await socket.close();
+
+      return;
+    }
+
+    const server = socket.connectToServer();
+
+    open.add(socket);
+    socket.onClose(async (code, reason) => {
+      open.delete(socket);
+      await server.close({ ...(code === undefined ? null : { code }), reason: reason ?? "" });
+    });
+  });
+
+  return {
+    cut: async () => {
+      isCut = true;
+
+      for (const socket of open) {
+        await socket.close();
+      }
+
+      open.clear();
+    },
+    join: () => {
+      isCut = false;
+    },
+  };
+}
+
+const keptOn = (page: Page): Promise<number> =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const opening = indexedDB.open("sanguine drawing");
+
+        opening.addEventListener("error", () => reject(new Error("there is no store")));
+        opening.addEventListener("success", () => {
+          const store = opening.result;
+          const reading = store.transaction("tabs").objectStore("tabs").getAll();
+
+          reading.addEventListener("success", () => {
+            const tabs: Array<unknown> = reading.result;
+
+            store.close();
+            resolve(tabs.filter((tab) => JSON.stringify(tab).includes('"state":"open"')).length);
+          });
+        });
+      }),
+  );
+
+/** Draws without a connection, loads the page again, and decides about each stroke that never went out. */
+export async function recover(context: BrowserContext, ben: Page, url: string): Promise<void> {
+  const line = await cutter(context);
+  let ann = await context.newPage();
+
+  for (const page of [ann, ben]) {
+    await page.setViewportSize(size);
+    await page.goto(url);
+    await isReady(page);
+  }
+
+  const before = await inkOn(ben).count();
+  const items = () => ann.getByRole("group", { name: "Unsaved" }).getByRole("alert");
+
+  const drawOffline = async (from: At, to: At) => {
+    await line.cut();
+    await expect.poll(() => statusOn(ann).textContent()).toBe("No connection.");
+    await press(ann, "Rectangle");
+    await drag(ann, from, to);
+    await expect
+      .poll(() => statusOn(ann).textContent())
+      .toBe("No connection. 1 change is not saved yet.");
+    expect(await inkOn(ann).count()).toBe((await inkOn(ben).count()) + 1);
+    await expect.poll(() => keptOn(ann)).toBe(1);
+  };
+
+  await drawOffline([200, 450], [260, 500]);
+  await ann.reload();
+  await expect.poll(() => statusOn(ann).textContent()).toContain("No connection.");
+  expect(await statusOn(ann).textContent()).not.toContain("Saved");
+  await ann.close();
+
+  line.join();
+  ann = await context.newPage();
+  await ann.setViewportSize(size);
+  await ann.goto(url);
+  await expect.poll(() => items().count()).toBe(1);
+  await expect.poll(() => statusOn(ann).textContent()).toBe("1 change needs your decision.");
+  expect(await items().textContent()).toContain("a new white stroke");
+  await ann.waitForTimeout(1500);
+  expect([await inkOn(ann).count(), await inkOn(ben).count()]).toEqual([before, before]);
+
+  await ann.getByRole("button", { name: "Send again: a new white stroke" }).click();
+  await isReady(ann);
+  expect(await items().count()).toBe(0);
+  await expect.poll(() => inkOn(ben).count()).toBe(before + 1);
+
+  await ann.reload();
+  await isReady(ann);
+  expect([await items().count(), await inkOn(ann).count()]).toEqual([0, before + 1]);
+
+  await drawOffline([300, 450], [360, 500]);
+  await ann.close();
+  line.join();
+  ann = await context.newPage();
+  await ann.goto(url);
+  await ann.getByRole("button", { name: "Drop it: a new white stroke" }).click();
+  await isReady(ann);
+  await ann.reload();
+  await isReady(ann);
+  expect([await items().count(), await inkOn(ann).count(), await inkOn(ben).count()]).toEqual([
+    0,
+    before + 1,
+    before + 1,
+  ]);
 }

@@ -18,7 +18,13 @@ import { installedTool, tools } from "../../toolchain.ts";
 import { packAll } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { cleanEnvironment, run } from "../src/run.ts";
-import { drawAlone, drawTogether, watchDrawing } from "./editor-app/test/journey.ts";
+import {
+  drawAlone,
+  drawTogether,
+  recover,
+  switchWhileDrawing,
+  watchDrawing,
+} from "./editor-app/test/journey.ts";
 
 const starter = join(root, "examples/starter");
 const node = installedTool(root, tools.oldNode);
@@ -283,6 +289,15 @@ test("a clean React app draws locally and shares a room from the same packed edi
   try {
     await drawTogether({ ann, ben, later }, url);
     await watchDrawing({ ann, ben }, url);
+    await switchWhileDrawing(later, url);
+
+    const [one] = people;
+
+    if (one === undefined) {
+      throw new Error("there is no such person");
+    }
+
+    await recover(one, ben, url);
     await server.kill();
     await expect.poll(() => ben.locator(".sanguine-status").textContent()).toBe("No connection.");
     await ben.getByRole("button", { name: "Rectangle" }).click();
@@ -292,7 +307,7 @@ test("a clean React app draws locally and shares a room from the same packed edi
     await ben.mouse.up();
     await expect
       .poll(() => ben.locator(".sanguine-status").textContent())
-      .toBe("No connection. Your changes are not saved yet.");
+      .toBe("No connection. 1 change is not saved yet.");
   } finally {
     await Promise.all([ann.close(), ben.close(), later.close()]);
   }
