@@ -32,13 +32,19 @@ with one Chromium page and 15 protocol clients, then checks that another
 profile sees **Room full. Retrying…** and joins after a client leaves.
 Opening sockets have a separate limit. Loading the HTML reserves no place.
 
+Both hosts use the same relay for cursors and unfinished strokes. Each has
+16 separate presence slots. The workerd object checks the visitor cookie
+and closes presence sockets on rotation, expiry, removal or moderation.
+While paused, it accepts reconnects and drops samples. Presence alone
+cannot file a report. Slow readers still need testing on Cloudflare.
+
 Only `operator-fixture.ts` exposes a local removal command to the test,
 with a random key for that run. SQLite records the request ID and stops
 issuing passes and closes the profile's sockets before the room ends access.
 The operator must retry until the room answers `stored`. The test interrupts
 the first attempt after the profile block, then kills workerd. A repeat after
 restart must finish the removal exactly once. There is no
-public operator service, presence or artist here. Do not deploy it.
+public operator service or artist here. Do not deploy it.
 
 The same fixture records pause, resume, ink removal and report resolution
 decisions in SQLite. Resolving a report closes only the matching reporter,

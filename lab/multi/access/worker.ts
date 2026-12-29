@@ -5,17 +5,24 @@ import module from "@sanguine.build/core/core.wasm";
 import { seek } from "../seek.ts";
 import { markOf } from "../mark.ts";
 import { fileReport, recordedReport, reportTable } from "./reports.ts";
-import { instance, number, parse, safeParse } from "valibot";
+import { instance, is, number, parse, safeParse, string } from "valibot";
 import { signPass } from "../../../packages/access/src/access.ts";
 import { seconds } from "../../../packages/access/src/limits.ts";
 import { readAsked } from "../../../packages/cloudflare/src/asked.ts";
 import { openObjectRooms, seat } from "../../../packages/cloudflare/src/canvas.ts";
 import { openPasses } from "../../../packages/server/src/passes.ts";
 import { type Bindings, cloudflareServer } from "../../../packages/cloudflare/src/server.ts";
-import type { ObjectState } from "../../../packages/cloudflare/src/platform.ts";
+import {
+  openSocket,
+  type ObjectState,
+  type ServerSocket,
+} from "../../../packages/cloudflare/src/platform.ts";
+import { presenceRelay } from "../relay.ts";
 import { Drawing } from "../../page/stroke.ts";
 import {
   maxPeers,
+  maxBytes,
+  profileCheckMs,
   maxReports,
   maxReportsPerVisitor,
   maxSeeks,
@@ -75,6 +82,84 @@ export class Canvas {
   readonly lifetime;
   readonly storage;
   readonly connections = new Map<() => void, string>();
+  private readonly relay = presenceRelay<ServerSocket>(() => this.paused);
+  private readonly cursors = new Map<() => void, string>();
+
+  protected closeCursors(id?: string) {
+    for (const [close, writer] of this.cursors) {
+      if (id === undefined || writer === id) {
+        close();
+      }
+    }
+  }
+
+  private presence(writer: string, deadline: () => number) {
+    if (this.cursors.size >= maxPeers) {
+      return deny();
+    }
+
+    const { socket, answer } = openSocket();
+    socket.accept();
+    let expires = deadline();
+    let timer: ReturnType<typeof setTimeout>;
+
+    const stream = this.relay.join(socket, writer, (text) => {
+      if (
+        Date.now() < expires &&
+        socket.readyState === 1 &&
+        (socket.bufferedAmount ?? 0) < maxBytes
+      ) {
+        socket.send(text);
+      }
+    });
+
+    const close = () => {
+      if (this.cursors.delete(close)) {
+        clearTimeout(timer);
+        stream.leave();
+        socket.close();
+      }
+    };
+
+    const check = () => {
+      expires = deadline();
+      const left = expires - Date.now();
+
+      if (left <= 0) {
+        close();
+
+        return;
+      }
+
+      timer = setTimeout(check, Math.min(left, profileCheckMs));
+    };
+
+    this.cursors.set(close, writer);
+    socket.addEventListener("close", close);
+    socket.addEventListener("error", close);
+    socket.addEventListener("message", ({ data }) => {
+      if (
+        Date.now() >= expires ||
+        !is(string(), data) ||
+        data.length > maxBytes ||
+        new TextEncoder().encode(data).length > maxBytes
+      ) {
+        close();
+
+        return;
+      }
+
+      try {
+        stream.receive(data);
+      } catch {
+        close();
+      }
+    });
+    check();
+
+    return answer;
+  }
+
   constructor(state: ObjectState, env: Env) {
     const host = openObjectRooms(state, env, {
       passes: this.passes,
@@ -334,6 +419,7 @@ export class Canvas {
       }
 
       const requestId = new Uint8Array(parse(instance(ArrayBuffer), row["request"]));
+      this.closeCursors(personId);
 
       for (const [disconnect, writer] of this.connections) {
         if (writer === personId) {
@@ -394,6 +480,7 @@ export class Canvas {
         next.hash,
         credential.hash,
       );
+      this.closeCursors(parse(Writer, profile["writer"]));
 
       for (const [disconnect, writer] of this.connections) {
         if (writer === profile["writer"]) {
@@ -434,7 +521,7 @@ export class Canvas {
 
     const profile = () => {
       const [row] = sql.exec(
-        "SELECT writer,version FROM visitor WHERE digest = ? AND expires > ? AND writer NOT IN (SELECT writer FROM removal)",
+        "SELECT writer,version,expires FROM visitor WHERE digest = ? AND expires > ? AND writer NOT IN (SELECT writer FROM removal)",
         credential.hash,
         Date.now(),
       );
@@ -455,6 +542,10 @@ export class Canvas {
     const row = profile();
     const writer = row && parse(Writer, row["writer"]);
 
+    if (writer && action === "presence" && request.headers.get("Upgrade") === "websocket") {
+      return this.presence(writer, () => parse(number(), profile()?.["expires"] ?? 0));
+    }
+
     if (writer && action === "removed") {
       return Response.json([...this.removedInk()], { headers: { "Cache-Control": "no-store" } });
     }
@@ -471,6 +562,22 @@ export default {
 
     if (url.hostname !== "localhost" || !url.port || url.protocol !== "http:") {
       return new Response(null, { status: 403 });
+    }
+
+    if (url.pathname === "/presence") {
+      if (
+        request.method !== "GET" ||
+        request.headers.get("Origin") !== url.origin ||
+        request.headers.get("Upgrade") !== "websocket"
+      ) {
+        return deny();
+      }
+
+      return env.CANVAS.getByName(Drawing.name).fetch(
+        new Request(`https://profiles.invalid/presence/${url.port}`, {
+          headers: { Upgrade: "websocket", cookie: request.headers.get("cookie") ?? "" },
+        }),
+      );
     }
 
     if (url.pathname === "/profile/rotate") {

@@ -140,6 +140,9 @@ async function refused(profile: BrowserContext, origin: string) {
   }
 
   expect(
+    await admission(new URL(origin), "/presence", `${cookie.name}=${cookie.value}`, origin),
+  ).toBe(403);
+  expect(
     await admission(
       new URL(origin),
       "/sanguine/canvas/drawing",
@@ -240,12 +243,26 @@ test("only the operator can pause workerd and a delayed retry cannot undo a resu
     });
 
   expect((await decide("unknown", "pause", pause)).status).toBe(403);
+  let x = 110;
+  const cursor = ben.locator(`[data-peer="${writer}"]`);
+  await expect
+    .poll(
+      async () => {
+        await ann.mouse.move(x++, 215);
+
+        return cursor.count();
+      },
+      { timeout: 8000 },
+    )
+    .toBe(1);
   const pending = await Promise.all([decide(key, "pause", pause), decide(key, "pause", pause)]);
 
   for (const response of pending) {
     expect(response.status).toBe(204);
     expect(response.headers.get("X-Canvas-State")).toBe("paused");
   }
+
+  await cursor.waitFor({ state: "detached", timeout: 2000 });
 
   for (const page of [ann, ben]) {
     await page.getByText("View only", { exact: true }).waitFor({ timeout: 8000 });
@@ -562,6 +579,7 @@ test("workerd rotation reconnects both tabs as the same writer through restart",
   await room.kill();
   await room.start();
   const cookie = `${original.name}=${original.value}`;
+  expect(await admission(new URL(origin), "/presence", cookie, origin)).toBe(403);
   expect((await fetch(path, { method: "POST", headers: { ...headers, cookie } })).status).toBe(403);
   expect(await admission(new URL(origin), "/sanguine/canvas/drawing", cookie, origin)).toBe(403);
   expect(await joinRoom(first, origin)).toBe(writer);
@@ -615,6 +633,14 @@ test("two profiles keep their writers and their strokes through a workerd restar
     expect.fail("Missing profile");
   }
 
+  expect(
+    await admission(
+      new URL(url),
+      "/presence",
+      `${original.name}=${original.value}`,
+      "https://example.org",
+    ),
+  ).toBe(403);
   expect((await profile.request.get(url)).headers()["set-cookie"]).toBeUndefined();
   const forwarded = await profile.request.get(url, { headers: { "X-Canvas-Visit": "document" } });
   expect(forwarded.headers()["set-cookie"]?.includes("Max-Age=2592000")).toBe(true);
@@ -632,15 +658,30 @@ test("two profiles keep their writers and their strokes through a workerd restar
   expect(await joinRoom(other, url)).toBe(first);
   await other.close();
 
-  for (const [tab, y] of [
-    [ann, 245],
-    [ben, 305],
+  for (const [tab, reader, writer, y] of [
+    [ann, ben, first, 245],
+    [ben, ann, second, 305],
   ] as const) {
+    let x = 110;
+    const peer = reader.locator(`[data-peer="${writer}"]`);
+    await expect
+      .poll(
+        async () => {
+          await tab.mouse.move(x++, y);
+
+          return peer.count();
+        },
+        { timeout: 8000 },
+      )
+      .toBe(1);
     await tab.mouse.move(120, y);
     await tab.mouse.down();
     await tab.mouse.move(195, y + 10);
+    await peer.locator("polyline[data-preview]").waitFor();
+    expect((await picture(reader)).some((mark) => mark.writer === writer)).toBe(false);
     await tab.mouse.up();
     await tab.getByText("Saved", { exact: true }).waitFor();
+    await peer.locator("polyline[data-preview]").waitFor({ state: "detached" });
   }
 
   await expect

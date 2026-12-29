@@ -151,6 +151,7 @@ export class Canvas extends DrawingObject {
     }
 
     this.generation++;
+    this.closeCursors();
 
     for (const disconnect of this.connections.keys()) {
       disconnect();
