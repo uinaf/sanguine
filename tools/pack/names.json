@@ -127,8 +127,7 @@
     "Tool": "type",
     "decode": "value",
     "stroke": "value",
-    "surface": "value",
-    "viewport": "value"
+    "surface": "value"
   },
   "@sanguine.build/client/inside": {
     "Copies": "type",

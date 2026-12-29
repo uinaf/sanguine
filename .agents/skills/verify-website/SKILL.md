@@ -151,7 +151,7 @@ On an unexpected failure, compare the same case on the base branch and keep both
 
 Driver `synced-at`: `27f277181bbc03ea539a23c4b5778903f9bd3efd` for the [static reference](../../../apps/www/test/website.ts).
 
-`synced-at`: `d7310ba2a19a5f93f790599030e30e68260a05d3` for the [homepage](../../../apps/www/src/pages/index.astro),
+`synced-at`: `0b1d2cbf9b7d023054759fae5ccfc899512ee1ed` for the [homepage](../../../apps/www/src/pages/index.astro),
 [private drawing](../../../apps/www/src/canvas.ts), [example](../../../apps/www/src/studio.ts), [surface](../../../packages/client/src/editor/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 
