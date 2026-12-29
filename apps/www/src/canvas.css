@@ -109,10 +109,6 @@
   visibility: hidden;
   pointer-events: none;
 }
-.canvas #paper:focus-visible {
-  outline: 2px solid #ddd;
-  outline-offset: -2px;
-}
 .canvas .sdk {
   display: flex;
   bottom: var(--base);

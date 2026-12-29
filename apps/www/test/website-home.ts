@@ -269,6 +269,16 @@ export async function homepage(browser: Browser, url: string, revision: string, 
 
     const original = await artwork(page);
     const opening = await frame(page);
+    await page.touchscreen.tap(210, 212);
+    await page.locator("#save").filter({ hasText: "Saved on this device" }).waitFor();
+    assert.equal(
+      await page.locator("#paper").evaluate((node) => getComputedStyle(node).outlineStyle),
+      "none",
+      "Pointer drawing left a focus border",
+    );
+    await page.keyboard.press("Control+z");
+    await page.locator("[data-mark]").waitFor({ state: "detached" });
+    await page.locator("#redo:enabled").waitFor();
     await labels(page);
     await controls(page);
     await page.locator("#swatch").tap();
