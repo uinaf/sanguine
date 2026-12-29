@@ -1,4 +1,6 @@
+import { readdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { array, object, parse, string } from "valibot";
 import { chromium, type BrowserContext } from "playwright";
 import { admission, joinReply } from "../../../lab/multi/admission.ts";
@@ -461,6 +463,63 @@ test("workerd removal closes both tabs and a retry after restart finds the origi
   expect(await (await remove(key)).json()).toEqual(stored);
   expect(await joinRoom(peer, origin)).toBe(other);
   expect(await picture(peer)).toEqual(saved);
+});
+
+test("workerd upgrades an older profile and rotates it once without renewing it", async () => {
+  await using dir = await siteFolder();
+  const { room, origin } = await start(dir.path);
+  const initial = await fetch(origin);
+  const cookie = initial.headers.get("set-cookie")?.split(";")[0] ?? expect.fail();
+  await room.kill();
+  const disk = resolve(room.folder, "disk");
+
+  const files = (await readdir(disk, { recursive: true })).filter((name) =>
+    name.endsWith(".sqlite"),
+  );
+
+  const profiles = files.filter((file) => {
+    using db = new DatabaseSync(resolve(disk, file), { readOnly: true });
+
+    return db.prepare("SELECT 1 FROM sqlite_schema WHERE name='visitor'").get() !== undefined;
+  });
+
+  expect(profiles).toHaveLength(1);
+  const path = resolve(disk, profiles[0] ?? expect.fail());
+  const expires = Date.now() + 3_600_000;
+
+  const writer = (() => {
+    using db = new DatabaseSync(path);
+    db.exec("ALTER TABLE visitor DROP COLUMN version");
+
+    return db.prepare("UPDATE visitor SET expires=? RETURNING writer").get(expires)?.["writer"];
+  })();
+
+  expect(writer).toBeDefined();
+  await room.start();
+
+  const rotate = () =>
+    fetch(`${origin}/profile/rotate`, {
+      method: "POST",
+      headers: {
+        cookie,
+        Origin: origin,
+        "Sec-Fetch-Site": "same-origin",
+        "X-Canvas-Profile": "rotate",
+      },
+    });
+
+  const replies = await Promise.all([rotate(), rotate()]);
+  expect(replies.map((reply) => reply.status).sort((a, b) => a - b)).toEqual([204, 403]);
+  expect(replies.find((reply) => reply.status === 403)?.headers.has("set-cookie")).toBe(false);
+  const replacement = replies.find((reply) => reply.ok)?.headers.get("set-cookie") ?? expect.fail();
+  const age = Number(/Max-Age=(\d+)/iu.exec(replacement)?.[1]);
+  expect(age).toBeGreaterThan(3500);
+  expect(age).toBeLessThanOrEqual(3600);
+  await room.kill();
+  using db = new DatabaseSync(path, { readOnly: true });
+  expect(db.prepare("SELECT writer,expires,version FROM visitor").all()).toEqual([
+    { writer, expires, version: 1 },
+  ]);
 });
 
 test("workerd rotation reconnects both tabs as the same writer through restart", async () => {
