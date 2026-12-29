@@ -81,36 +81,25 @@ test.each([
     const ownerPage = await browser.newPage();
     ownerPage.setDefaultTimeout(8000);
     expect((await ownerPage.goto(landing))?.status()).toBe(403);
-    await ownerPage.route(`${landing}**`, async (route) => {
-      const headers = await route.request().allHeaders();
+    await ownerPage.setExtraHTTPHeaders({ "Cf-Access-Jwt-Assertion": token });
 
-      if (route.request().method() === "POST") {
-        expect(headers["origin"]).toBe(`http://localhost:${port}`);
-        headers["sec-fetch-site"] = "same-origin";
-        headers["origin"] = origin;
-      }
-
-      const response = await route.fetch({
-        headers: { ...headers, "Cf-Access-Jwt-Assertion": token },
-        maxRedirects: 0,
-      });
-
-      await route.fulfill({ response });
-    });
-
-    for (const [label, path] of [
-      ["Open reports", "reports"],
-      ["View audit log", "audit"],
-    ] as const) {
+    async function readOwner(path: "reports" | "audit") {
+      const label = path === "reports" ? "Open reports" : "View audit log";
       expect((await ownerPage.goto(landing))?.status()).toBe(200);
       const reply = ownerPage.waitForResponse(`${landing}/${path}`);
       await ownerPage.getByRole("button", { name: label }).click();
       const response = await reply;
+      expect(await response.request().headerValue("sec-fetch-site")).toBe("same-origin");
+      expect(await response.request().headerValue("origin")).toBe(`http://localhost:${port}`);
       expect(response.status()).toBe(200);
-      expect(await response.json()).toEqual([]);
+
+      const result: unknown = await response.json();
+
+      return result;
     }
 
-    await ownerPage.close();
+    expect(await readOwner("reports")).toEqual([]);
+    expect(await readOwner("audit")).toEqual([]);
     const tab = await browser.newPage();
     tab.setDefaultTimeout(8000);
     const visitor = await joinRoom(tab, `http://localhost:${port}`);
@@ -128,6 +117,7 @@ test.each([
     const queue = await (await post("operator/reports")).json();
     const key = encodeURIComponent(stroke.id);
     expect(queue).toMatchObject([{ reporter: visitor, author: visitor, position: 1, stroke: key }]);
+    expect(await readOwner("reports")).toEqual(queue);
     const [report] = parse(array(object({ history: string() })), queue);
     expect((await post("operator/pause")).status).toBe(enabled ? 204 : 403);
 
@@ -172,6 +162,8 @@ test.each([
     ).toBe(enabled ? 204 : 403);
     expect((await decide("resume")).status).toBe(enabled ? 204 : 403);
     expect(await (await post("operator/audit")).json()).toMatchObject(enabled ? decisions : []);
+    expect(await readOwner("audit")).toMatchObject(enabled ? decisions : []);
+    await ownerPage.close();
     expect(await (await post("operator/reports")).json()).toEqual(enabled ? [] : queue);
     await tab.reload();
     await tab.getByText("Saved", { exact: true }).waitFor();
@@ -823,6 +815,12 @@ test("workerd keeps a tab reconnecting while rotation is being saved", async () 
 
   try {
     await expect.poll(() => statuses.slice(0, 2), { timeout: 8000 }).toEqual([503, 503]);
+    const cookie = (await tab.context().cookies(origin))[0] ?? expect.fail();
+    const previous = `${cookie.name}=${cookie.value}`;
+    expect(await admission(new URL(origin), "/presence", previous, origin)).toBe(403);
+    expect(await admission(new URL(origin), "/sanguine/canvas/drawing", previous, origin)).toBe(
+      403,
+    );
   } finally {
     await control("release");
     expect((await rotated).status()).toBe(204);

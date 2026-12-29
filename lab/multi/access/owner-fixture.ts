@@ -22,6 +22,12 @@ export default {
       return visitors.fetch(request, env);
     }
 
-    return operator.fetch(new Request(env.OWNER_ORIGIN + url.pathname, request), env);
+    const forwarded = new Request(env.OWNER_ORIGIN + url.pathname, request);
+
+    if (request.headers.get("Origin") === url.origin) {
+      forwarded.headers.set("Origin", env.OWNER_ORIGIN);
+    }
+
+    return operator.fetch(forwarded, env);
   },
 };

@@ -131,7 +131,12 @@ export default {
     ${
       operator
         ? `if(pathname === "/operator" || pathname.startsWith("/operator/") || pathname.startsWith("/test/")){
-      return OPERATOR.fetch(new Request(${JSON.stringify(operator.origin)}+pathname, request));
+      const origin = ${JSON.stringify(operator.origin)};
+      const forwarded = new Request(origin + pathname, request);
+      if (request.headers.get("Origin") === new URL(request.url).origin) {
+        forwarded.headers.set("Origin", origin);
+      }
+      return OPERATOR.fetch(forwarded);
     }`
         : ""
     }
