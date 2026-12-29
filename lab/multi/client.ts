@@ -1,6 +1,6 @@
 import type { Tab } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
-import { historyOf, openOn, reviewState } from "@sanguine.build/client/inside";
+import { editWithReceipt, historyOf, openOn, reviewState } from "@sanguine.build/client/inside";
 import type { ClosedTabs } from "@sanguine.build/client/page";
 import { type Core, StateCopy, type WrittenObject } from "@sanguine.build/core";
 import type { Mark } from "../../apps/www/src/drawing/surface.ts";
@@ -9,6 +9,7 @@ import { Drawing, Stroke } from "../page/stroke.ts";
 import { presence } from "./presence.ts";
 import { recovery, trackedDevice } from "./recovery.ts";
 import { saveNotice } from "./save.ts";
+import { maxGestures } from "./limits.ts";
 
 export async function openDrawing(waiting?: (offline: boolean) => void) {
   const tab = await openTab({
@@ -67,6 +68,33 @@ export async function drawingOn(
   let replaying = false;
   const listeners = new Set<() => void>();
   let pending = 0;
+  const gestures: Array<{ writer: string; history: string; position: number }> = [];
+  let undoing = false;
+  let catchingUp: { history: string; position: number } | undefined;
+
+  function latest() {
+    const last = gestures.at(-1);
+    const history = historyOf(canvas);
+    const state = canvas.saveState();
+
+    return last &&
+      !closed &&
+      !replaying &&
+      !undoing &&
+      !catchingUp &&
+      !pending &&
+      !reconciling &&
+      last.writer === canvas.you()?.id &&
+      last.history === history.now &&
+      history.now === history.shown &&
+      !state.why &&
+      state.state === "saved" &&
+      !state.waiting &&
+      !canvas.unsaved().length
+      ? last
+      : undefined;
+  }
+
   let untracked: string | undefined;
   let marks: ReadonlyArray<Mark> = [];
   let confirmed: ReadonlyArray<Mark> = [];
@@ -79,6 +107,14 @@ export async function drawingOn(
   function refresh() {
     if (closed || !core) {
       return;
+    }
+
+    if (
+      catchingUp &&
+      (catchingUp.history !== historyOf(canvas).now ||
+        reviewState(canvas).position >= catchingUp.position)
+    ) {
+      catchingUp = undefined;
     }
 
     const objects = readObjects(core, StateCopy.confirmed);
@@ -131,6 +167,51 @@ export async function drawingOn(
   refresh();
 
   return {
+    canUndo: () => Boolean(latest()),
+    async undo() {
+      const gesture = latest();
+
+      if (!gesture) {
+        return;
+      }
+
+      undoing = true;
+      refresh();
+
+      try {
+        const response = await fetch(`/undo/${gesture.position}`, {
+          method: "POST",
+          headers: { "X-Canvas-History": gesture.history },
+        });
+
+        if (response.status === 204) {
+          const position = Number(response.headers.get("X-Canvas-Position"));
+
+          if (!Number.isSafeInteger(position) || position <= gesture.position) {
+            return "Undo unconfirmed. Check the drawing.";
+          }
+
+          catchingUp = { history: gesture.history, position };
+        }
+
+        if (response.status === 204 || response.status === 409) {
+          const index = gestures.indexOf(gesture);
+
+          if (index >= 0) {
+            gestures.splice(index, 1);
+          }
+
+          return response.status === 409 ? "Stroke changed. Undo skipped." : undefined;
+        }
+
+        return "Undo unconfirmed. Check the drawing.";
+      } catch {
+        return "Undo unconfirmed. Check the drawing.";
+      } finally {
+        undoing = false;
+        refresh();
+      }
+    },
     artists() {
       const writer = canvas.you()?.id;
 
@@ -202,7 +283,7 @@ export async function drawingOn(
           state: canvas.saveState(),
           unresolved,
           untracked,
-          pending: pending + Number(reconciling),
+          pending: pending + Number(reconciling || undoing || Boolean(catchingUp)),
           confirmed: position > 0,
         }),
       };
@@ -247,9 +328,18 @@ export async function drawingOn(
           throw new Error("Stroke unavailable");
         }
 
-        const result = await canvas.edit(
+        const { result, at } = await editWithReceipt(
+          canvas,
           previous ? Stroke.update(previous, { ink }) : Stroke.create({ ink }),
         );
+
+        if (result.status === "saved" && at && preview.writer === canvas.you()?.id) {
+          gestures.push({ ...at, writer: preview.writer });
+
+          if (gestures.length > maxGestures) {
+            gestures.shift();
+          }
+        }
 
         if (result.status !== "saved") {
           live?.refuse(ink);

@@ -1,5 +1,5 @@
 import { board } from "../../apps/www/src/drawing/board.ts";
-import { label, paper } from "../../apps/www/src/drawing/controls.ts";
+import { button, label, paper } from "../../apps/www/src/drawing/controls.ts";
 import { openDrawing } from "./client.ts";
 import { replay } from "./replay.ts";
 import { recoveryDialog } from "./recovery-dialog.ts";
@@ -18,6 +18,31 @@ export async function startCanvas() {
   room.join(paper);
   const recovery = recoveryDialog(status, room);
   const player = replay(room, view, render);
+  const undo = button("undo");
+  undo.hidden = false;
+  undo.onclick = async () => {
+    const message = await room.undo();
+
+    if (message && !player.active()) {
+      status.textContent = message;
+    }
+  };
+
+  function shortcut(event: KeyboardEvent) {
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === "z" &&
+      !player.active() &&
+      !document.querySelector("dialog[open]")
+    ) {
+      event.preventDefault();
+      undo.click();
+    }
+  }
+
+  window.addEventListener("keydown", shortcut);
 
   function render() {
     if (player.active()) {
@@ -25,6 +50,7 @@ export async function startCanvas() {
     }
 
     recovery.render();
+    undo.disabled = !room.canUndo();
     const { author, position } = room.notice();
     view.render(room.marks());
     menu(author, position, room.confirmedMine());
@@ -38,6 +64,7 @@ export async function startCanvas() {
     "pagehide",
     () => {
       unsubscribe();
+      window.removeEventListener("keydown", shortcut);
       player.close();
       recovery.dispose();
       view.dispose();

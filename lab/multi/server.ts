@@ -3,6 +3,8 @@ import { createServer, type IncomingMessage } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { picklist, safeParse, string, type InferOutput } from "valibot";
 import { openCore } from "@sanguine.build/core";
+import { openCopies, openOn, reviewState } from "@sanguine.build/client/inside";
+import type { Sender } from "@sanguine.build/proto/v1";
 import { openArtists } from "../../apps/artists/src/local.ts";
 import { openInnerTab } from "../../packages/server/src/tab.ts";
 import { type WebSocket, WebSocketServer } from "ws";
@@ -15,6 +17,7 @@ import {
   type Sample,
   sampleMs,
   staleMs,
+  undoWaitMs,
 } from "./limits.ts";
 import { openLocalAccess } from "../../packages/server/src/access.ts";
 import { openHost } from "../../packages/server/src/host.ts";
@@ -22,6 +25,7 @@ import { listen, turnAway } from "../../packages/server/src/listen.ts";
 import { openPasses, type Signer } from "../../packages/server/src/passes.ts";
 import { openProfiles } from "./access.ts";
 import { seek } from "./seek.ts";
+import { inverse, undoGesture } from "./gesture.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
 
 export async function rehearsal(
@@ -59,6 +63,15 @@ export async function rehearsal(
   );
 
   let seeking = 0;
+  const undoing = new Set<string>();
+
+  const openTab = (canvas: string, sender: Sender) =>
+    openInnerTab({
+      clock: host.clock,
+      openCore: () => openCore(host.module),
+      join: (peer) => host.rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
+      report: (error) => host.report({ canvas, error }),
+    });
 
   const artists = parts.use(
     openArtists({
@@ -66,13 +79,7 @@ export async function rehearsal(
       Stroke,
       note: console.log,
       placement: (artist) => ({ x: { Pip: -220, Moss: 0, Orbit: 220 }[artist], y: -195 }),
-      openTab: (canvas, sender) =>
-        openInnerTab({
-          clock: host.clock,
-          openCore: () => openCore(host.module),
-          join: (peer) => host.rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
-          report: (error) => host.report({ canvas, error }),
-        }),
+      openTab,
     }),
   );
 
@@ -82,6 +89,84 @@ export async function rehearsal(
   const visitor = (request: IncomingMessage) => profiles.visitor(request);
 
   const server = createServer((request, response) => {
+    if (request.method === "POST" && /^\/undo\/[1-9]\d{0,15}$/u.test(request.url ?? "")) {
+      response.setHeader("Cache-Control", "no-store");
+      const history = safeParse(string(), request.headers["x-canvas-history"]);
+      const position = Number(request.url?.slice("/undo/".length));
+
+      async function undo() {
+        const writer = access.isFromOurPage(request) && visitor(request);
+
+        if (
+          !writer ||
+          !visitors.has(writer) ||
+          request.headers["sec-fetch-site"] !== "same-origin" ||
+          !history.success
+        ) {
+          return 403;
+        }
+
+        if (undoing.has(writer) || undoing.size >= maxSeeks) {
+          return 429;
+        }
+
+        undoing.add(writer);
+
+        try {
+          const gesture = await inverse(host.history, writer, history.output, position);
+
+          if (!gesture || visitor(request) !== writer || !visitors.has(writer)) {
+            return 409;
+          }
+
+          const tab = openTab(Drawing.name, { id: "Undo", agent: { personId: writer } });
+
+          await using page = await openOn(Drawing, Drawing.name, {
+            ...tab,
+            copies: openCopies(Drawing),
+          });
+
+          const deadline = AbortSignal.timeout(
+            Math.min(undoWaitMs, Math.max(0, profiles.remaining(writer))),
+          );
+
+          const stop = () => {
+            void Promise.resolve(page[Symbol.asyncDispose]()).catch(console.error);
+          };
+
+          deadline.addEventListener("abort", stop, { once: true });
+
+          try {
+            await page.loaded;
+
+            if (visitor(request) !== writer || !visitors.has(writer)) {
+              return 403;
+            }
+
+            const answer = await undoGesture(page, gesture);
+
+            if (answer === "saved") {
+              response.setHeader("X-Canvas-Position", reviewState(page).position);
+
+              return 204;
+            }
+
+            return answer === "changed" ? 409 : 503;
+          } finally {
+            deadline.removeEventListener("abort", stop);
+          }
+        } finally {
+          undoing.delete(writer);
+        }
+      }
+
+      void undo()
+        .catch(() => 503)
+        .then((code) => response.writeHead(code).end());
+
+      return;
+    }
+
     if (request.method === "POST" && request.url === "/profile/rotate") {
       response.setHeader("Cache-Control", "no-store");
 

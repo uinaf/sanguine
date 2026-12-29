@@ -16,6 +16,25 @@ visitor cookie or keeping room data. After losing the connection, draw a line
 and close the tab. A fresh tab can reopen the shell offline. Drawing stays
 disabled until the room identifies the visitor. The visitor then reviews the
 unsent line and can choose to send it once the room has checked its original id.
+The test also crashes a Chromium renderer and reopens its profile. A separate
+case drops the save reply after another visitor sees the line. The next tab
+resends the identical open edit, and both visitors see one line.
+
+## Personal undo
+
+The Undo button and Ctrl or Command + Z use the last 100 confirmed gestures
+in this tab. Reloading clears that list. A receipt identifies the gesture by
+history and log position, even if the same batch contains newer edits.
+
+The server reads the entry, checks the author and derives the previous ink.
+It blanks a created stroke and restores an erased or moved stroke. A short
+server run named `Undo stroke` checks the revision when it reads the stroke.
+The core refuses the write if another writer changed the ink since that read.
+This protects even an identical rewrite. The run adds start and end entries.
+
+This rehearsal skips an older gesture on the same stroke after an undo has
+changed its revision. It has no redo or persistent undo list. It still needs
+moderation checks before any previous ink can be restored on a public canvas.
 
 ## Replaying older ink
 

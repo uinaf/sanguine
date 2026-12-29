@@ -83,6 +83,7 @@ export function replay(
     label("studio").inert = true;
     label("controls").hidden = true;
     button("menu").disabled = true;
+    button("undo").disabled = true;
     bar.hidden = false;
     slider.disabled = false;
     slider.max = String(room.notice().position);

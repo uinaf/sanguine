@@ -5,6 +5,43 @@ import { rehearsal } from "../../../lab/multi/server.ts";
 import { picture } from "./website-drawing.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 
+test("personal undo leaves a peer's stroke and skips ink the peer erased", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "site"));
+  await using server = await rehearsal(join(dir.path, "room.db"), html, assets);
+  await using browser = await chromium.launch();
+  const viewport = { width: 390, height: 844 };
+  const ann = await browser.newPage({ viewport });
+  const ben = await browser.newPage({ viewport });
+
+  for (const page of [ann, ben]) {
+    page.setDefaultTimeout(5000);
+    await joinRoom(page, server.url);
+  }
+
+  const [first] = await draw(ann, ben, 1);
+  expect(await ben.locator("#undo").isDisabled()).toBe(true);
+  await ben.mouse.move(120, 290);
+  await ben.mouse.down();
+  await ben.mouse.move(190, 305);
+  await ben.mouse.up();
+  await expect.poll(async () => (await picture(ann)).length).toBe(2);
+  const second = (await picture(ann)).find((mark) => mark.id !== first?.id) ?? expect.fail();
+  await ann.locator("#undo").click();
+  await expect.poll(() => picture(ben)).toEqual([second]);
+  await expect.poll(() => picture(ann)).toEqual([second]);
+  await ann.locator('[data-tool="eraser"]').click();
+  await ann.mouse.click(155, 298);
+  await expect.poll(() => picture(ben)).toEqual([]);
+  await ben.keyboard.press("Control+z");
+  await ben.getByText("Stroke changed. Undo skipped.", { exact: true }).waitFor();
+  expect(await picture(ben)).toEqual([]);
+  await ann.locator("#undo").click();
+  await expect.poll(async () => (await picture(ben))[0]?.ink).toEqual(second.ink);
+  await ben.reload();
+  await expect.poll(async () => (await picture(ben)).map((item) => item.id)).toEqual([second.id]);
+});
+
 async function draw(writer: Page, reader: Page, count: number) {
   await writer.mouse.move(115, 233);
   await writer.mouse.down();
