@@ -197,6 +197,7 @@ export function newObjects(): Objects {
   return {
     all,
     stage(core) {
+      staged = undefined;
       const news = readNews(core, number);
       const saved = new Map(news.isWhole ? undefined : all);
 

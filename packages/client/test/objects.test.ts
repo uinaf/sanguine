@@ -458,6 +458,71 @@ test.each([false, true])(
   },
 );
 
+test("a failed second staging cannot hide a newer peer change", async () => {
+  const plan: { stop: Stop | undefined } = { stop: undefined };
+  const core = cut(await newCore(), plan);
+  const { all, follow, stage } = newObjects();
+  follow(core);
+  tell(core, load(0, byBob(1, created("first", { x: 1 }))));
+  stage(core);
+  tell(core, load(1, byBob(2, created("second", { x: 2 }))));
+  plan.stop = "gives a fault";
+  expect(() => stage(core)).toThrow();
+  expect(all.size).toBe(0);
+  follow(core);
+  expect(plain(all.values())).toEqual({ first: { x: 1 }, second: { x: 2 } });
+});
+
+test("a preview interrupted before its last page keeps the staged peer on a partial retry", async () => {
+  const core = await newCore();
+  const { all, follow, stage } = newObjects();
+  let stop = true;
+  let whole = true;
+
+  const interrupted = {
+    ...core,
+    step(bytes: Uint8Array) {
+      const input = decodeCoreInput(bytes);
+
+      if (
+        stop &&
+        input.ok &&
+        input.value.kind.case === "changes" &&
+        input.value.kind.value.page === 1
+      ) {
+        throw new Error("stopped before page two");
+      }
+
+      const result = core.step(bytes);
+      const output = decodeCoreOutput(result);
+
+      if (output.ok && output.value.kind.case === "changes") {
+        whole = output.value.kind.value.whole;
+      }
+
+      return result;
+    },
+  };
+
+  follow(interrupted);
+  tell(core, load(0, byBob(1, created("peer", { x: 1 }))));
+  stage(interrupted);
+  const text = "x".repeat(60_000);
+
+  const edits = Array.from({ length: 90 }, (_, i) =>
+    edit(`A${i + 1}/x`, "ann", [create(`mine${i}`, { text })]),
+  );
+
+  tell(core, preview(...edits));
+  expect(() => follow(interrupted)).toThrow("stopped before page two");
+  expect(all.size).toBe(0);
+  stop = false;
+  follow(interrupted);
+  expect(whole).toBe(false);
+  expect(all.has("peer")).toBe(true);
+  expect(all.size).toBe(91);
+});
+
 test("two answers before the page hears make one difference", async () => {
   const core = await newCore();
   const { all, follow, takeDifference } = newObjects();
