@@ -303,6 +303,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [The client drops entries that do not follow its own, and goes on](../lab/guard/breaks/a-client-skips-an-entry.patch)
   - Caught this mistake: [A page that only looks never asks whether the server is still there](../lab/guard/breaks/a-page-never-asks-a-quiet-server.patch)
   - Caught this mistake: [A server never hears that another one has its canvas](../lab/guard/breaks/a-server-never-hears-that-its-claim-is-lost.patch)
+- Checked by: [a failed second staging cannot hide a newer peer change](../packages/client/test/objects.test.ts)
+  - Caught this mistake: [After a failed read a preview keeps old changes and loses a newer peer edit](../lab/guard/breaks/a-failed-read-keeps-old-changes.patch)
 - Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
   - Caught this mistake: [A stored group is sent as if it came after its own last entry](../lab/guard/breaks/a-group-is-sent-after-its-own-head.patch)
   - Caught this mistake: [An answer after a number that the core never gave is not whole](../lab/guard/breaks/a-number-from-the-future-gets-a-part.patch)

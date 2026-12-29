@@ -1,0 +1,11 @@
+Break: After a failed read a preview keeps old changes and loses a newer peer edit
+Promise: same-canvas
+Rule: SPEC 8
+Test: packages/client/test/objects.test.ts > a failed second staging cannot hide a newer peer change
+
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -199,3 +199,2 @@
+     stage(core) {
+-      staged = undefined;
+       const news = readNews(core, number);
