@@ -12,7 +12,6 @@ const forApps = new Set([
   "client/editor",
   "client/drawing",
   "react/editor",
-  "react/editor.css",
   ...["core/define", "core/core.wasm", "client/agent", "client/browser", "client/canvas", "react"],
   ...["effect", "effect/browser", "effect/server", "effect/cloudflare", "access", "room/review"],
   ...[

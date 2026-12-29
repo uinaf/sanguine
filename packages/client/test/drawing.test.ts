@@ -3,7 +3,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { bytesOf, created, entry, fieldSet, withEdit } from "../../core/test/words.ts";
 import { asking, patience } from "../src/budget.ts";
-import { type DrawingOptions, openDrawing } from "../src/drawing.ts";
+import { type DrawingOptions, openDrawing } from "../src/browser/browser.ts";
 import { drawingOn } from "../src/drawing/open.ts";
 import { openPasses } from "../src/passes.ts";
 import {

@@ -1,4 +1,4 @@
-import { type DrawingOptions, openDrawing } from "@sanguine.build/client/drawing";
+import { type DrawingOptions, openDrawing } from "@sanguine.build/client/browser";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,7 +8,7 @@ import { Frame } from "../src/editor/frame.ts";
 import { type Room, RoomEditor } from "../src/editor/room.ts";
 import type { Unsaved } from "../src/editor/words.ts";
 
-vi.mock("@sanguine.build/client/drawing", { spy: true });
+vi.mock("@sanguine.build/client/browser", { spy: true });
 
 vi.mock("../src/editor/frame.ts", { spy: true });
 

@@ -1,3 +1,4 @@
+export const styles = `
 /* No weight, so one class of an app can change each of these. */
 :where(.sanguine-editor) {
   --sanguine-background: #090909;
@@ -304,3 +305,4 @@
     max-height: calc(100% - 164px);
   }
 }
+`;

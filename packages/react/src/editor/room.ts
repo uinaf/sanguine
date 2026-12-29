@@ -147,7 +147,7 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
     };
 
     async function open(): Promise<void> {
-      const { openDrawing } = await import("@sanguine.build/client/drawing");
+      const { openDrawing } = await import("@sanguine.build/client/browser");
 
       if (isOver) {
         return;

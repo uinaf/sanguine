@@ -50,7 +50,6 @@ const App = () => (
 ## A whole drawing editor
 
 ```tsx
-import "@sanguine.build/react/editor.css";
 import { Editor, Place } from "@sanguine.build/react/editor";
 
 const Board = () => (

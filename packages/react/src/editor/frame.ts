@@ -12,6 +12,7 @@ import {
 import { newBoard } from "./board.ts";
 import { everyTool, type History, ToolBar, ViewBar } from "./controls.ts";
 import { AroundEditor } from "./place.ts";
+import { styles } from "./styles.ts";
 
 export type Look = {
   /** The tools in the bar, in this order. Without it, all of them. */
@@ -98,6 +99,7 @@ export function Frame(props: FrameProps): ReactNode {
   return createElement(
     "div",
     { className: `sanguine-editor ${className}`.trimEnd(), style, "data-tool": tool, onKeyDown },
+    createElement("style", { href: "sanguine-editor", precedence: "sanguine" }, styles),
     createElement("svg", {
       ...{ ref: setSvg, className: "sanguine-paper", role: "group", "aria-label": label },
       ...{ inert: !isOpen, "aria-busy": !isOpen },

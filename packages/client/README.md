@@ -19,14 +19,14 @@ Keeps an open page in step with its server. The browser can keep pending edits a
 
 ## Share a drawing
 
-`@sanguine.build/client/drawing` exports `Drawing` for the server and `openDrawing` for the browser.
+`@sanguine.build/client/drawing` exports `Drawing` for the server. In the page, use `openDrawing` from `@sanguine.build/client/browser`.
 The server hosts `Drawing` at `/sanguine/canvas/drawing` by default. Give each room its own `id`
 so the browser can keep its pending work apart. With a `url`, the `id` is required and cannot be
 empty: two rooms with one `id` would share their unsent strokes. Pass `getPass` when the server
 requires a pass.
 
 ```ts
-import { openDrawing } from "@sanguine.build/client/drawing";
+import { openDrawing } from "@sanguine.build/client/browser";
 import { surface } from "@sanguine.build/client/editor";
 
 let loaded = false;

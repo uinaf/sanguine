@@ -1,4 +1,3 @@
-import "@sanguine.build/react/editor.css";
 import "./style.css";
 
 import { StrictMode } from "react";

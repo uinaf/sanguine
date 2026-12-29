@@ -1,9 +1,5 @@
-import {
-  openDrawing,
-  type Peer,
-  type DrawingState,
-  type OpenDrawing,
-} from "@sanguine.build/client/drawing";
+import { openDrawing } from "@sanguine.build/client/browser";
+import type { Peer, DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
 import { button, element, label, paper } from "./controls.ts";
 
