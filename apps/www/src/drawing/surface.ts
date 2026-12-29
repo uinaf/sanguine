@@ -577,6 +577,7 @@ export function surface(
       if (inspecting === active) {
         return;
       }
+
       inspecting = active;
       this.tool(tool);
     },

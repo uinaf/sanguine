@@ -322,6 +322,7 @@ test("a failed second page resumes from the verified prefix and preserves every 
     if (fail && after === 2) {
       throw new Error("Second page unavailable");
     }
+
     const page = await source.read(from, after);
 
     return page.tag === "entries" ? { ...page, entries: page.entries.slice(0, 2) } : page;
