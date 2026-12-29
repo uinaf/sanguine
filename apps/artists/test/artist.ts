@@ -13,7 +13,11 @@ type State = {
   abort(reason: string): never;
 };
 
-type Room = { ROOM: { getByName(name: string): { fetch(request: Request): Promise<Response> } } };
+type Room = {
+  ROOM: { getByName(name: string): { fetch(request: Request): Promise<Response> } };
+  LOCAL?: { fetch(request: Request): Promise<Response> };
+  TRIAL?: string;
+};
 
 export class Artist {
   readonly host: ReturnType<typeof openWorkerdArtist>;
@@ -28,6 +32,7 @@ export class Artist {
   constructor(state: State, room: Room) {
     this.state = state;
     this.room = room;
+    this.fixture.twoLines = Boolean(room.LOCAL);
     this.host = state.blockConcurrencyWhile(() =>
       openWorkerdArtist({
         storage: state.storage,
@@ -85,9 +90,12 @@ export class Artist {
     signal?: AbortSignal,
     operation?: Array<string>,
   ) {
-    const result = await this.room.ROOM.getByName("canvas").fetch(
+    const target = this.room.LOCAL ?? this.room.ROOM.getByName("canvas");
+
+    const result = await target.fetch(
       new Request(`https://room.invalid/${name}`, {
         method: "POST",
+        ...(this.room.TRIAL && { headers: { "X-Trial": this.room.TRIAL } }),
         body: JSON.stringify({ grant, input, operation }),
         ...(signal && { signal }),
       }),

@@ -6,12 +6,17 @@ import { array, boolean, number, object, parse, string } from "valibot";
 import { beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
 import { startWorkerd } from "../../../tools/workerd.ts";
+import { openTrial } from "./trial.ts";
 
-const config = `using Workerd = import "/workerd/workerd.capnp";
+const config = (local?: {
+  port: number;
+  trial: string;
+}) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
  services = [
    (name = "room",worker = .room),
    (name = "artist",worker = .artist),
+   ${local ? `(name = "local", external = (address = "127.0.0.1:${local.port}", http = ())),` : ""}
    (name = "disk",disk = (path = "disk",writable = true)),
    (name = "deny",worker = (
      compatibilityDate = "2026-12-01",
@@ -31,7 +36,9 @@ const artist :Workerd.Worker = (
   globalOutbound = "deny",
   modules = [(name = "artist.js",esModule = embed "artist.js")],
   compatibilityDate = "2026-12-01", limits = (memoryMb = 128),
-  bindings = [(name = "ROOM",durableObjectNamespace = (className = "Room",serviceName = "room"))],
+  bindings = [
+    ${local ? `(name = "LOCAL", service = "local"), (name = "TRIAL", text = ${JSON.stringify(local.trial)}),` : ""}
+    (name = "ROOM",durableObjectNamespace = (className = "Room",serviceName = "room"))],
   durableObjectNamespaces = [(className = "Artist",uniqueKey = "artist",enableSql = true)],durableObjectStorage = (localDisk = "disk"));`;
 
 async function bundle(entry: string) {
@@ -70,15 +77,15 @@ async function bundle(entry: string) {
   return file.contents;
 }
 
-const files: Record<string, string | Uint8Array> = { "config.capnp": config };
+const files: Record<string, string | Uint8Array> = {};
 
 beforeAll(async () => {
   files["artist.js"] = await bundle("artist.ts");
   files["room.js"] = await bundle("room.ts");
 });
 
-async function start() {
-  const server = await startWorkerd(files);
+async function start(local?: { port: number; trial: string }) {
+  const server = await startWorkerd({ ...files, "config.capnp": config(local) });
   onTestFinished(() => server.stop());
 
   return (path: string) =>
@@ -104,6 +111,27 @@ const Report = object({
 });
 
 const idle = { offers: [], calls: [], results: [], blocked: 0, finished: false };
+
+test("OpenCode waits for Sanguine saves and undo leaves a changed feather", async () => {
+  const room = await openTrial();
+  const get = await start(room);
+  const report = parse(Report, await (await get("draw")).json());
+  expect(room.failures).toEqual([]);
+  expect(report.finished).toBe(true);
+  expect(report.results).toEqual(["empty", "committed", "committed"]);
+  expect(
+    room
+      .marks()
+      .map((mark) => mark.ink)
+      .sort(),
+  ).toEqual(
+    [feather.ink, JSON.stringify({ d: "M6 8L9 6", x: 0, y: 0, width: 2, color: "white" })].sort(),
+  );
+  await room.moveAndUndo();
+  expect(room.marks().map((mark) => mark.ink)).toEqual([
+    JSON.stringify({ d: "M2 4L6 8", x: 10, y: 0, width: 2, color: "red" }),
+  ]);
+});
 
 test.each(["room", "artist"])("%s global fetch reaches the denial Worker", async (worker) => {
   const get = await start();

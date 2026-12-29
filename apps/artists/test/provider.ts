@@ -24,6 +24,7 @@ const script = [
 ] as const;
 
 export class Fixture {
+  twoLines = false;
   readonly offers: Array<Array<string>> = [];
   readonly results: Array<string> = [];
 
@@ -33,10 +34,19 @@ export class Fixture {
     const turn = this.offers.length;
     this.offers.push(names);
 
+    const steps = this.twoLines
+      ? ([
+          ["observe", {}],
+          ["draw", { points: [2, 4, 6, 8], color: "red" }],
+          ["draw", { points: [6, 8, 9, 6], color: "white" }],
+          ["finish", {}],
+        ] as const)
+      : script;
+
     if (
       body.model !== "pip" ||
       names.join(",") !== "draw,finish,inspect,observe" ||
-      turn > script.length
+      turn > steps.length
     ) {
       return new Response(null, { status: 403 });
     }
@@ -47,7 +57,7 @@ export class Fixture {
       this.results.push(parse(string(), last.content));
     }
 
-    const call = script[turn];
+    const call = steps[turn];
 
     const delta = call
       ? {

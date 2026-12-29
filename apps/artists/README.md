@@ -23,9 +23,31 @@ and artist reservations disappear on restart. The visitor reserves blank nodes b
 artist writes ink because only field changes support run undo. `done` means the worker
 exited. Check the room's run state to learn what was saved.
 
-The room and artist run in separate workerd Workers with separate SQLite Durable Objects.
-The room here is a test double: it grants one trial, validates one line format and records calls
-and ink. It cannot establish recovery or undo for the shared Sanguine room.
+## Try selective undo with OpenCode
+
+From the repository root after setup, run:
+
+```sh
+pnpm exec vp run @sanguine.build/blood#build
+pnpm exec vp test apps/artists/test/fixture.test.ts -t "OpenCode waits"
+```
+
+The [test](test/fixture.test.ts) starts OpenCode inside a local Durable Object. A
+[scripted provider](test/provider.ts) asks it to draw two lines. No model is
+contacted. A service binding connects the artist to a [local Sanguine room](test/trial.ts)
+backed by SQLite. The artist's global fetch still goes to the denial Worker.
+
+1. Ann creates two empty strokes. Pip starts a run for Ann and observes the
+   empty drawing. The room accepts only the two lines in the exercise.
+2. For each `draw`, Pip reads the next blank stroke and changes its `ink` field.
+   The tool answers `committed` only after the room saves the edit.
+3. After `finish`, Ann moves the red line ten units to the right. She undoes
+   Pip's run. The white line disappears. The red line stays at its new position
+   because Ann made its last edit.
+
+The test keeps operation IDs in memory for one turn. It does not resume a run
+or accept arbitrary model output. The other Worker tests use a separate SQLite
+Durable Object as a room test double that records calls and ink.
 
 Each artist object retains one OpenCode host. Only the session of a newly granted trial can use
 the tools. The SDK's fetch handler answers a single Chat Completions URL in memory. The API key
