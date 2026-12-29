@@ -53,7 +53,27 @@ test("the owner service forwards only approved same-origin commands without brow
   expect((await decide("operator/pause")).status).toBe(403);
   assertion = await identity.sign("another@example.org");
   expect((await decide("operator/pause")).status).toBe(403);
+
+  const open = (site = origin) =>
+    serve(
+      new Request(`${site}/operator`, {
+        headers: { "Cf-Access-Jwt-Assertion": assertion },
+      }),
+    );
+
+  expect((await open()).status).toBe(403);
   assertion = await identity.sign(email);
+  expect((await open("https://other.example.org")).status).toBe(403);
+  const page = await open();
+  expect(page.status).toBe(200);
+  expect(page.headers.get("Cache-Control")).toBe("no-store");
+  expect(page.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+  const html = await page.text();
+  expect(html).toContain('action="/operator/reports"');
+  expect(html).toContain('action="/operator/audit"');
+  expect(html).not.toContain(email);
+  expect(html).not.toContain(assertion);
+  expect(html).not.toContain("/operator/pause");
   expect((await decide("operator/pause", "cross-site")).status).toBe(403);
   expect((await decide("operator/pause", "same-origin", "GET")).status).toBe(403);
   expect((await decide("operator/remove")).status).toBe(403);

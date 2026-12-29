@@ -77,6 +77,40 @@ test.each([
     expect((await post("operator/audit")).status).toBe(200);
     expect(await (await post("operator/audit")).json()).toEqual([]);
     await using browser = await chromium.launch();
+    const landing = `http://localhost:${port}/operator`;
+    const ownerPage = await browser.newPage();
+    ownerPage.setDefaultTimeout(8000);
+    expect((await ownerPage.goto(landing))?.status()).toBe(403);
+    await ownerPage.route(`${landing}**`, async (route) => {
+      const headers = await route.request().allHeaders();
+
+      if (route.request().method() === "POST") {
+        expect(headers["origin"]).toBe(`http://localhost:${port}`);
+        headers["sec-fetch-site"] = "same-origin";
+        headers["origin"] = origin;
+      }
+
+      const response = await route.fetch({
+        headers: { ...headers, "Cf-Access-Jwt-Assertion": token },
+        maxRedirects: 0,
+      });
+
+      await route.fulfill({ response });
+    });
+
+    for (const [label, path] of [
+      ["Open reports", "reports"],
+      ["View audit log", "audit"],
+    ] as const) {
+      expect((await ownerPage.goto(landing))?.status()).toBe(200);
+      const reply = ownerPage.waitForResponse(`${landing}/${path}`);
+      await ownerPage.getByRole("button", { name: label }).click();
+      const response = await reply;
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toEqual([]);
+    }
+
+    await ownerPage.close();
     const tab = await browser.newPage();
     tab.setDefaultTimeout(8000);
     const visitor = await joinRoom(tab, `http://localhost:${port}`);

@@ -18,6 +18,8 @@ export default {
 
     if (
       env.OWNER_ACTIONS !== "enabled" &&
+      path !== "/operator" &&
+      path !== "/operator/" &&
       path !== "/operator/reports" &&
       path !== "/operator/audit"
     ) {

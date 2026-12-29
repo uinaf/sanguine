@@ -130,7 +130,7 @@ export default {
     const {pathname}=new URL(request.url);
     ${
       operator
-        ? `if(pathname.startsWith("/operator/") || pathname.startsWith("/test/")){
+        ? `if(pathname === "/operator" || pathname.startsWith("/operator/") || pathname.startsWith("/test/")){
       return OPERATOR.fetch(new Request(${JSON.stringify(operator.origin)}+pathname, request));
     }`
         : ""

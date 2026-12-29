@@ -55,10 +55,11 @@ applying an old pause again. A new action needs a new ID. The test
 key stands in for the owner. The audit log records that role, the action,
 the target and the time. Restarting restores the last pause or resume.
 
-`ownerService` tests the separate HTTP boundary for `/operator/`. It accepts
-same-origin POST requests only, verifies the [Cloudflare Access assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
-against the configured issuer, application and owner, and forwards only
-decision and target headers. No Worker currently routes to this handler.
+`ownerService` verifies the [Cloudflare Access assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+against the configured issuer, application and owner. After sign-in, open
+`/operator` to read reports or the audit log. Each button submits a same-origin
+POST and displays the JSON response. Only decision and target headers reach
+the drawing. The page has no scripts or controls that change the drawing.
 The fixture's random key is for local tests only.
 
 `apps/www/test/cutover.test.ts` switches the same origin from the private build

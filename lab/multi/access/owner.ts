@@ -18,17 +18,38 @@ export function ownerService(
   return async (request: Request) => {
     const url = new URL(request.url);
     const command = url.pathname.slice("/operator/".length);
+    const landing = request.method === "GET" && ["/operator", "/operator/"].includes(url.pathname);
 
     if (
       url.origin !== origin ||
-      url.pathname !== `/operator/${command}` ||
-      !commands.has(command) ||
-      request.method !== "POST" ||
-      request.headers.get("Origin") !== origin ||
-      request.headers.get("Sec-Fetch-Site") !== "same-origin" ||
+      (!landing &&
+        (url.pathname !== `/operator/${command}` ||
+          !commands.has(command) ||
+          request.method !== "POST" ||
+          request.headers.get("Origin") !== origin ||
+          request.headers.get("Sec-Fetch-Site") !== "same-origin")) ||
       !(await verify(request.headers.get("Cf-Access-Jwt-Assertion")))
     ) {
       return new Response(null, { status: 403 });
+    }
+
+    if (landing) {
+      return new Response(
+        `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sanguine operator</title><h1>Sanguine operator</h1>
+<form method="post" action="/operator/reports"><button>Open reports</button></form>
+<form method="post" action="/operator/audit"><button>View audit log</button></form></html>`,
+        {
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "same-origin",
+            "Content-Security-Policy":
+              "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+          },
+        },
+      );
     }
 
     const headers = new Headers();

@@ -14,7 +14,11 @@ export default {
       return new Response(null, { status: 403 });
     }
 
-    if (!url.pathname.startsWith("/operator/") && !url.pathname.startsWith("/test/")) {
+    if (
+      url.pathname !== "/operator" &&
+      !url.pathname.startsWith("/operator/") &&
+      !url.pathname.startsWith("/test/")
+    ) {
       return visitors.fetch(request, env);
     }
 
