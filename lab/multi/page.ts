@@ -1,6 +1,7 @@
 import { board } from "../../apps/www/src/drawing/board.ts";
 import { button, element, label, paper } from "../../apps/www/src/drawing/controls.ts";
 import { openDrawing } from "./client.ts";
+import { sharedMenu } from "./menu.ts";
 
 export async function startCanvas() {
   const status = label("save");
@@ -14,14 +15,16 @@ export async function startCanvas() {
   const room = await openDrawing();
   label("studio").hidden = false;
   const view = board((id, ink) => void room.save(id, ink).catch(reportError));
+  const menu = sharedMenu((id) => view.jumpTo(id));
   room.join(paper);
 
   function render() {
-    const { author, problem, status: text } = room.notice();
+    const { author, position, problem, status: text } = room.notice();
     status.textContent = text;
     status.dataset["writer"] = author;
     status.title = problem;
     view.render(room.marks());
+    menu(author, position, room.confirmedMine());
   }
 
   const unsubscribe = room.subscribe(render);
