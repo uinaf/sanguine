@@ -223,14 +223,23 @@ export async function homepage(browser: Browser, url: string, revision: string, 
   const errors: Array<string> = [];
   context.on("weberror", (event) => errors.push(event.error().message));
   await context.tracing.start({ screenshots: true, snapshots: true });
+  let loaded = false;
 
   async function open(page: Page, reload = false) {
     const response = reload ? await page.reload() : await page.goto(url);
     assert.ok(response);
-    assert.equal(response.status(), 200);
+
+    if (page.context() !== context || !loaded || response.status() !== 304) {
+      assert.equal(response.status(), 200);
+    }
+
     assert.equal(response.request().redirectedFrom(), null);
     assert.equal(page.url(), url);
     assert.equal(await page.locator('meta[name="revision"]').getAttribute("content"), revision);
+
+    if (page.context() === context) {
+      loaded = true;
+    }
   }
 
   try {

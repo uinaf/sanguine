@@ -1,4 +1,8 @@
-# Restarting the room
+# Private drawings
+
+The homepage stores strokes and undo history in IndexedDB in this browser. Tabs share one drawing. A save finishes when the transaction commits. Clearing site data removes the drawing. Reopening the page requires a connection. The homepage never sends these strokes to a room.
+
+## Restarting the room in `/example/`
 
 Each visit opens a private canvas. The page keeps the client queue and a SQLite database in memory. Setup, the visitor and the scripted planner use separate clients. All send messages to the same dedicated worker. No collaboration server receives them.
 
