@@ -1,0 +1,175 @@
+import { type DrawingOptions, openDrawing } from "@sanguine.build/client/drawing";
+import { Window } from "happy-dom";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+
+import { Frame } from "../src/editor/frame.ts";
+import { type Room, RoomEditor } from "../src/editor/room.ts";
+import type { Unsaved } from "../src/editor/words.ts";
+
+vi.mock("@sanguine.build/client/drawing", { spy: true });
+
+vi.mock("../src/editor/frame.ts", { spy: true });
+
+const full = "Too many changes wait here. Send or drop some first.";
+const slow = "The server did not take this change. Send it again.";
+
+const refused = (id: string): Unsaved => ({
+  ...{ status: "refused", code: "unavailable", canSendAgain: true, id, isOnDevice: true },
+  ...{ message: "The server did not take this change.", next: "Send it again." },
+  work: { kind: "changes", changes: [{ kind: "create", node: "", type: "stroke", fields: {} }] },
+});
+
+async function newEditor() {
+  const window = new Window();
+  const answers: Array<PromiseWithResolvers<void>> = [];
+  const reported: Array<string> = [];
+  let unsaved: ReadonlyArray<Unsaved> = [];
+  let options: DrawingOptions | undefined;
+
+  vi.stubGlobal("window", window);
+  vi.stubGlobal("document", window.document);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+  const ask = (): Promise<void> => {
+    const answer = Promise.withResolvers<void>();
+
+    answers.push(answer);
+
+    return answer.promise;
+  };
+
+  vi.mocked(Frame).mockImplementation(({ notes }) => notes);
+  vi.mocked(openDrawing).mockImplementation(async (given) => {
+    options = given;
+
+    return {
+      ...{ loaded: Promise.resolve(), marks: () => [], peers: () => [], save: ask },
+      ...{ unsaved: () => unsaved, drop: ask, sendAgain: ask },
+      state: () => ({
+        ...{ isSaved: true, waiting: 0, keeping: 0, why: null, canEdit: true, you: "ann" },
+      }),
+      ...{ showPresence: () => {}, close: () => {} },
+    };
+  });
+
+  const main = document.createElement("main");
+  const root = createRoot(main);
+
+  const render = (room: Room) =>
+    act(async () => {
+      root.render(
+        createElement(RoomEditor, { room, report: ({ message }) => reported.push(message) }),
+      );
+    });
+
+  onTestFinished(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    vi.unstubAllGlobals();
+  });
+  await render({ id: "one" });
+
+  return {
+    ...{ render, reported },
+    alerts: () =>
+      [...main.querySelectorAll('p[role="alert"], [role="alert"] p')].map((p) => p.textContent),
+    draw: () =>
+      act(async () => {
+        vi.mocked(Frame).mock.lastCall?.[0].save(null, "ink");
+      }),
+    answer: (at: number, problem: string | null, list = unsaved) =>
+      act(async () => {
+        unsaved = list;
+        options?.onChange();
+
+        if (problem === null) {
+          answers[at]?.resolve();
+        } else {
+          answers[at]?.reject(new Error(problem));
+        }
+      }),
+    list: (next: ReadonlyArray<Unsaved>) =>
+      act(async () => {
+        unsaved = next;
+        options?.onChange();
+      }),
+    click: (name: string) =>
+      act(async () => {
+        const button = [...main.querySelectorAll("button")].find((each) =>
+          each.getAttribute("aria-label")?.startsWith(name),
+        );
+
+        expect(button, name).toBeDefined();
+        button?.click();
+      }),
+  };
+}
+
+const listed = `Not saved: an erased stroke. ${slow}`;
+
+test("a stroke that nothing else tells of stays until the person dismisses it", async () => {
+  const { draw, answer, alerts, click, render } = await newEditor();
+
+  await draw();
+  await draw();
+  await draw();
+  await answer(0, full);
+  await answer(1, null);
+  expect(alerts()).toEqual([full]);
+
+  await answer(2, full);
+  expect(alerts()).toEqual([`${full} (2 times)`]);
+
+  await render({ id: "one", getPass: async () => "a pass" });
+  expect(alerts()).toEqual([`${full} (2 times)`]);
+
+  await click("Dismiss");
+  expect(alerts()).toEqual([]);
+});
+
+test("a failure on the list is told once, and not again while it is sent again", async () => {
+  const { draw, answer, alerts, click, list, reported } = await newEditor();
+
+  await draw();
+  await answer(0, slow, [refused("a")]);
+  expect(alerts()).toEqual([listed]);
+  expect(reported).toEqual([slow]);
+
+  await click("Send again");
+  await list([]);
+  expect(alerts()).toEqual([]);
+
+  await answer(1, slow, [refused("b")]);
+  expect(alerts()).toEqual([listed]);
+});
+
+test("a new try forgets how the last one on the same work ended, and nothing else", async () => {
+  const { draw, answer, alerts, click, list } = await newEditor();
+
+  await draw();
+  await answer(0, full);
+  await list([refused("a"), refused("b")]);
+
+  await click("Send again");
+  await answer(1, "The canvas has not loaded yet.");
+  expect(alerts()).toEqual([full, "The canvas has not loaded yet.", listed, listed]);
+
+  await click("Send again");
+  expect(alerts()).toEqual([full, listed, listed]);
+
+  await answer(2, "The canvas has not loaded yet.");
+  await list([refused("b")]);
+  expect(alerts()).toEqual([full, listed]);
+});
+
+test("work that a failed action took off the list is not lost in silence", async () => {
+  const { answer, alerts, click, list } = await newEditor();
+
+  await list([refused("a")]);
+  await click("Send again");
+  await answer(0, full, []);
+  expect(alerts()).toEqual([full]);
+});

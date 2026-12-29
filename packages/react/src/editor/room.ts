@@ -5,7 +5,8 @@ import { createElement, type ReactNode, useEffect, useEffectEvent, useState } fr
 
 import { Frame, type Look } from "./frame.ts";
 import { PeerView } from "./peer.ts";
-import { UnsavedList } from "./unsaved.ts";
+import { keyOf, lostOnly, type Problem, stillTrue, withFailure, withoutItem } from "./problems.ts";
+import { type Act, ProblemList, UnsavedList } from "./unsaved.ts";
 import { describeState, type Unsaved } from "./words.ts";
 
 type Where =
@@ -42,7 +43,7 @@ type Open = {
   readonly peers: ReadonlyArray<Peer>;
   readonly unsaved: ReadonlyArray<Unsaved>;
   readonly now: DrawingState;
-  readonly act: (acting: Promise<void>) => void;
+  readonly act: Act;
 };
 
 type State = { readonly name: "opening" | "failed" } | Open;
@@ -95,48 +96,43 @@ function useSession(room: Room): Session {
   return next;
 }
 
-type Shown = {
-  readonly session: Session;
-  readonly state: State;
-  readonly problem: string | null;
-};
+type Shown = { readonly session: Session; readonly state: State };
 
 type Props = Look & { readonly room: Room; readonly report: (problem: Error) => void };
 
 export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   const session = useSession(room);
-  const [shown, setShown] = useState<Shown>({ session, state: opening, problem: null });
+  const [shown, setShown] = useState<Shown>({ session, state: opening });
+  const [problems, setProblems] = useState<ReadonlyArray<Problem>>([]);
   const tell = useEffectEvent(report);
 
   useEffect(() => {
     const { id, url, presence, getPass } = session.address;
     let isOver = false;
     let isLoaded = false;
-    let problem: string | null = null;
     let drawing: OpenDrawing | undefined;
 
     const show = (state: State): void => {
       if (!isOver) {
-        setShown({ session, state, problem });
+        setShown({ session, state });
       }
     };
 
-    const act = (acting: Promise<void>): void => {
-      acting.then(
-        () => {
-          problem = null;
-          look();
-        },
-        (cause: unknown) => {
-          if (!isOver) {
-            const error = toError(cause);
+    const act: Act = (acting, item) => {
+      if (item !== null) {
+        setProblems((before) => withoutItem(before, item));
+      }
 
-            tell(error);
-            problem = error.message;
-            look();
-          }
-        },
-      );
+      acting.catch((cause: unknown) => {
+        if (!isOver) {
+          const error = toError(cause);
+          const unsaved = drawing?.unsaved() ?? [];
+
+          tell(error);
+          setProblems((before) => withFailure(before, { item, text: error.message }, unsaved));
+          look();
+        }
+      });
     };
 
     const look = (): void => {
@@ -189,39 +185,40 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
     return () => {
       isOver = true;
       drawing?.close();
-      setShown({ session, state: opening, problem: null });
+      setShown({ session, state: opening });
+      setProblems(lostOnly);
     };
   }, [session]);
 
-  const { state, problem } = shown.session === session ? shown : { state: opening, problem: null };
+  const { state } = shown.session === session ? shown : { state: opening };
+
+  const dismiss = (problem: Problem): void => {
+    setProblems((before) => before.filter((each) => keyOf(each) !== keyOf(problem)));
+  };
 
   if (state.name !== "open") {
     return createElement(Frame, {
       ...look,
       ...{ session: session.number, marks: nothing, save: () => {} },
       ...{ isOpen: false, status: words[state.name] },
+      notes: createElement(ProblemList, { problems: lostOnly(problems), dismiss }),
     });
   }
 
   const { drawing, isLoaded, marks, peers, unsaved, now, act } = state;
-  const isListed = unsaved.some(({ message, next }) => `${message} ${next}`.trim() === problem);
 
   return createElement(Frame, {
     ...look,
     ...{ session: session.number, marks, presence: drawing.showPresence },
     save: (id, ink) => {
-      act(drawing.save(id, ink));
+      act(drawing.save(id, ink), null);
     },
     isOpen: isLoaded && now.canEdit,
     status: describeState({ now, isLoaded, unsaved }),
     notes: [
-      problem !== null &&
-        !isListed &&
-        createElement(
-          "p",
-          { key: "problem", className: "sanguine-problem", role: "alert" },
-          problem,
-        ),
+      createElement(ProblemList, {
+        ...{ key: "problems", problems: stillTrue(problems, unsaved), dismiss },
+      }),
       createElement(UnsavedList, {
         ...{ key: "unsaved", unsaved, act },
         ...{ drop: drawing.drop, sendAgain: drawing.sendAgain },
