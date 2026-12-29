@@ -191,7 +191,7 @@ export async function startCloudflare(
   return server;
 }
 
-/** A page that has said hello. */
+/** A page that has said hello. It sends each mark back, or it soon gets nothing more (W5). */
 export async function comeToCanvas(port: number, canvas = "plan") {
   const origin = `http://localhost:${port}`;
   const socket = knock({ port, origin, path: `/sanguine/canvas/${canvas}` });
@@ -207,7 +207,13 @@ export async function comeToCanvas(port: number, canvas = "plan") {
   socket.on("message", (data) => {
     const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
 
-    heard.push(message.ok ? message.value.kind : expect.fail("the page cannot read it"));
+    const kind = message.ok ? message.value.kind : expect.fail("the page cannot read it");
+
+    heard.push(kind);
+
+    if (kind.case === "mark") {
+      say({ case: "mark", value: kind.value });
+    }
   });
   await once(socket, "open");
 
