@@ -1,0 +1,108 @@
+/* global manifest, version */
+const prefix = "sanguine-private-home:";
+const name = prefix + version;
+const home = `${self.location.origin}/`;
+const offlinePages = new Set();
+const assets = new Map(
+  Object.entries(manifest).map(([path, digest]) => [new URL(path, home).href, digest]),
+);
+
+// Cache.addAll is atomic. A redirect, a partial deploy or even one mismatched
+// byte rejects installation while the previous worker keeps its own cache.
+async function populate() {
+  const cache = await caches.open(name);
+  await cache.addAll(
+    Array.from(
+      assets,
+      ([url, digest]) =>
+        new Request(url, {
+          credentials: "omit",
+          mode: "same-origin",
+          redirect: "error",
+          cache: "no-store",
+          integrity: `sha256-${digest}`,
+        }),
+    ),
+  );
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(populate());
+});
+
+// Let existing documents finish on their original worker.
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) {
+        if (key.startsWith(prefix) && key !== name) {
+          await caches.delete(key);
+        }
+      }
+    })().catch(() => {}),
+  );
+});
+
+async function verified(url) {
+  const response = await caches.match(url, { cacheName: name });
+  if (!response || response.status !== 200 || response.url !== url) {
+    return Response.error();
+  }
+  const digest = await crypto.subtle.digest("SHA-256", await response.clone().arrayBuffer());
+  return btoa(String.fromCharCode(...new Uint8Array(digest))) === assets.get(url)
+    ? response
+    : Response.error();
+}
+
+async function complete() {
+  const responses = await Promise.all(Array.from(assets.keys(), verified));
+  return responses.every((response) => response.ok) ? responses[0] : undefined;
+}
+
+// A browser can evict the cache without forgetting the worker registration.
+self.addEventListener("message", (event) => {
+  if (event.source?.url === home && event.data === "check-private-cache") {
+    event.waitUntil(
+      complete()
+        .then((page) => (page ? undefined : populate()))
+        .catch(() => {}),
+    );
+  }
+});
+
+async function navigate(event) {
+  try {
+    return await fetch(event.request, { cache: "no-store" });
+  } catch (error) {
+    if (!event.resultingClientId) {
+      throw error;
+    }
+    const page = await complete();
+    if (!page) {
+      throw error;
+    }
+    offlinePages.add(event.resultingClientId);
+    return page;
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (
+    request.method !== "GET" ||
+    request.headers.has("authorization") ||
+    request.headers.has("range")
+  ) {
+    return;
+  }
+  if (request.url === home && request.mode === "navigate" && request.destination === "document") {
+    event.respondWith(navigate(event));
+  } else if (
+    request.url !== home &&
+    assets.has(request.url) &&
+    offlinePages.has(event.clientId) &&
+    ["script", "style", "image", "font"].includes(request.destination)
+  ) {
+    event.respondWith(verified(request.url));
+  }
+});
