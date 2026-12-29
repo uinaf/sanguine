@@ -57,7 +57,6 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
   let peers: ReadonlyArray<Peer> = [];
   let socket: WebSocket | undefined;
   let allowed: Allowed = "none";
-  let connecting = 0;
   let joined: { readonly connection: string; readonly at: number } | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let retryMs = limits.firstRetryMs;
@@ -97,11 +96,16 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
     }
 
     const { connection, tab, writer, sequence, elapsed, sample } = message.output;
+
+    if (connection !== joined?.connection) {
+      return;
+    }
+
     const now = performance.now();
-    const until = Math.min(now, connecting + elapsed) + limits.staleMs;
+    const until = Math.min(now, joined.at + elapsed) + limits.staleMs;
     const before = seen.get(tab);
 
-    if (connection !== joined?.connection || until <= now || sequence <= (before?.sequence ?? 0)) {
+    if (until <= now || sequence <= (before?.sequence ?? 0)) {
       return;
     }
 
@@ -193,7 +197,6 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
     const own = new WebSocket(url);
 
     socket = own;
-    connecting = performance.now();
     joined = undefined;
     captured = undefined;
     mustClear = false;

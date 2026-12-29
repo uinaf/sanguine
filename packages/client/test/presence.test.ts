@@ -116,6 +116,36 @@ test("a late or repeated sample changes nothing", () => {
   expect(live.peers()).toMatchObject([{ at: { x: 3, y: 3 }, trail: [] }]);
 });
 
+test("a slow join shows fresh samples, and still no late, repeated or foreign ones", () => {
+  const { live, hear, socket } = open();
+  const next = "44444444-4444-4444-8444-444444444444";
+
+  const tell = (sequence: number, elapsed: number, sample: object, to = next) => {
+    socket().tell({ connection: to, tab, writer: "bob", sequence, elapsed, sample });
+  };
+
+  hear(1, pen);
+  socket().close();
+  vi.advanceTimersByTime(limits.firstRetryMs + limits.staleMs * 2);
+  tell(1, 0, pen);
+  expect(live.peers(), "before it joined").toEqual([]);
+  socket().tell({ joined: next });
+  vi.advanceTimersByTime(limits.staleMs + 200);
+  tell(1, 200, pen);
+  expect(live.peers(), "as old as the limit").toEqual([]);
+  tell(2, limits.staleMs + 200, pen, connection);
+  expect(live.peers(), "of the connection before").toEqual([]);
+  tell(3, limits.staleMs, pen);
+  expect(live.peers(), "200 ms old").toMatchObject([{ at: { x: 2, y: 2 }, trail: points }]);
+  tell(3, limits.staleMs + 200, hover);
+  tell(2, limits.staleMs + 200, hover);
+  expect(live.peers(), "repeated").toMatchObject([{ at: { x: 2, y: 2 }, trail: points }]);
+  vi.advanceTimersByTime(limits.staleMs - 300);
+  expect(live.peers(), "100 ms before the limit").toHaveLength(1);
+  vi.advanceTimersByTime(200);
+  expect(live.peers(), "its age on arrival counts").toEqual([]);
+});
+
 test("a stroke that nobody saves disappears, also while its pointer moves on", () => {
   const { live, hear } = open();
 
