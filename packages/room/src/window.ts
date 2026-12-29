@@ -69,6 +69,7 @@ type Way = {
   readonly newMark: () => Uint8Array;
   readonly windows: Windows;
   readonly write: (message: Uint8Array) => void;
+  readonly answered?: (number: number) => void;
   readonly isSilent: () => void;
   readonly borrow: () => (() => void) | undefined;
   readonly mayShow: () => boolean;
@@ -95,7 +96,7 @@ const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
 
 export function openReader(
   after: number,
-  { pieces, clock, newMark, windows, write, isSilent, borrow, mayShow }: Way,
+  { pieces, clock, newMark, windows, write, isSilent, borrow, mayShow, answered }: Way,
 ): Reader {
   const refused: Array<{ after: number; value: Answer; held: ReadonlyArray<Held> }> = [];
   const saved: Array<Answer> = [];
@@ -173,6 +174,7 @@ export function openReader(
     const isHeld = outcome.case === "refused" && outcome.value.reason === RefusalReason.held;
 
     answers += 1;
+    answered?.(editNumber);
     post(
       encode(
         isHeld && held.length > 0
@@ -199,6 +201,7 @@ export function openReader(
   function tellFound(): void {
     while (findings[0] !== undefined && first === undefined && mayShow()) {
       answers += 1;
+      answered?.(findings[0].editNumber);
       post(encode({ case: "found", value: findings[0] }));
       findings.shift();
     }

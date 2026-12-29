@@ -98,6 +98,7 @@ export {
   type SnapshotClient,
   type EarlierField,
   type SnapshotRun,
+  type SnapshotEnd,
   type SnapshotPart,
   type Saved,
   type Forgotten,

@@ -46,7 +46,7 @@ message Decide {
 }
 
 // Ends every pass of a person that was signed before. It makes one entry, alone in its group.
-// A well-formed input gets OPENING during snapshot loading and UNREADABLE otherwise (#48).
+// Only the log keeps request_id. The host checks for repeats before deciding (S16).
 message EndAccess {
   string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   bool ends_runs = 2;
@@ -203,11 +203,11 @@ message Batch {
   repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
   // One for each edit that the group took, in its order. They are the first proposals of the Decide, and
   // at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends
-  // early.
+  // early. Empty for EndAccess.
   repeated Decided decided = 3 [(sanguine.limits.field) = {max_count: 256}];
 }
 
-// Always has at least one answer. For a Decide without entries, there is one for each edit that the group
+// Empty answers for EndAccess. For a Decide without entries, there is one for each edit that the group
 // took, as in Batch.
 message Released {
   repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];

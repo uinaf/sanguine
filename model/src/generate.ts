@@ -122,6 +122,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     new Random(seed ^ 0x69_69_69_69),
     new Random(seed ^ 0x17_17_17_17),
     new Random(seed ^ 0x2b_2b_2b_2b),
+    new Random(seed ^ 0x47_47_47_47),
     kind,
   );
 
@@ -179,6 +180,7 @@ class World {
   readonly #hasHolds: boolean;
   readonly #parts: Random;
   readonly #trees: Random;
+  readonly #passes: Random;
   readonly #screens = new Map<string, Document>();
   readonly #kind: Kind;
   readonly #run = new Run<Model>(openModel());
@@ -198,10 +200,12 @@ class World {
     parts: Random,
     holds: Random,
     trees: Random,
+    passes: Random,
     kind: Kind,
   ) {
     this.#random = random;
     this.#trees = trees;
+    this.#passes = passes;
     this.#frames = frames;
     this.#seen = seen;
     this.#parts = parts;
@@ -444,8 +448,29 @@ class World {
 
   #decide(proposals: ReadonlyArray<Proposal>): Op {
     const heldIds = this.#heldIds(proposals);
+    const { head } = this.#run.core.state().confirmed;
 
-    return { tag: "decide", proposals, savedAt: this.#savedAt(), heldIds };
+    const grants = proposals.map((proposal) => {
+      if (!this.#passes.chance(35)) {
+        return proposal;
+      }
+
+      return {
+        ...proposal,
+        passPosition: this.#passes.between(0, head),
+        can: {
+          canView: true,
+          canEdit: this.#passes.chance(85),
+          canAdmin: false,
+          canApprove: false,
+          canExport: false,
+          canComment: false,
+          canSuggest: false,
+        },
+      };
+    });
+
+    return { tag: "decide", proposals: grants, savedAt: this.#savedAt(), heldIds };
   }
 
   #heldIds(proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> {

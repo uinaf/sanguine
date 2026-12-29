@@ -509,7 +509,6 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused placeAboveHead", "only the host gives it"],
   ["refused unavailable", "its number is only reserved"],
   ["refused startNeedsNewPass", "the core does not track pass positions yet (#47)"],
-  ["fault accessEnded", "reserved until the core records ends of access (#48, S16)"],
 ]);
 
 const sizeOf = ({ document }: Copy, ids: ReadonlyArray<string>): number =>

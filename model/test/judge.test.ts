@@ -2,6 +2,8 @@ import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
 import { check, CheckerBroken } from "../src/check.ts";
+import { Coverage } from "../src/coverage.ts";
+import { accessCase, runCases } from "../src/fixed-runs.ts";
 import { compare } from "../src/compare.ts";
 import type { Core, OpenCore } from "../src/core.ts";
 import { exactSignatureOf } from "../src/failure.ts";
@@ -400,4 +402,14 @@ test("a run that is too short names the cases that never occurred", async () => 
   expect(found).toBeNull();
   expect(coverage.missing()).toContain("refused numberReused");
   expect(coverage.missing()).not.toContain("refused canvasFull");
+});
+
+test("S16 coverage requires a stale pass before and after recovery", async () => {
+  const coverage = new Coverage();
+  const name = "fault accessEnded";
+  expect(coverage.missing()).toContain(name);
+  expect(await compare(openModel, runCases[accessCase] ?? expect.fail(), coverage)).toBeNull();
+  expect(coverage.counts.get(name)).toBe(3);
+  expect(coverage.missing()).not.toContain(name);
+  expect(coverage.unexpected()).toEqual([]);
 });

@@ -366,6 +366,8 @@
     "Clients": "type",
     "Clock": "type",
     "Door": "type",
+    "EndAccess": "type",
+    "EndResult": "type",
     "Finding": "type",
     "Growth": "type",
     "Host": "type",

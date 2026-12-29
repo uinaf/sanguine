@@ -193,7 +193,7 @@ pub struct Decide {
 }
 
 /// Ends every pass of a person that was signed before. It makes one entry, alone in its group.
-/// A well-formed input gets OPENING during snapshot loading and UNREADABLE otherwise (#48).
+/// Only the log keeps request_id. The host checks for repeats before deciding (S16).
 @derive(Eq, Show)
 pub struct EndAccess {
     pub person_id: str
@@ -358,13 +358,13 @@ pub struct Batch {
     pub entries: Vec<Vec<u8>>
     /// One for each edit that the group took, in its order. They are the first proposals of the Decide, and
     /// at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends
-    /// early.
+    /// early. Empty for EndAccess.
     pub decided: Vec<Decided>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
 
-/// Always has at least one answer. For a Decide without entries, there is one for each edit that the group
+/// Empty answers for EndAccess. For a Decide without entries, there is one for each edit that the group
 /// took, as in Batch.
 @derive(Eq, Show)
 pub struct Released {

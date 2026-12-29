@@ -107,6 +107,30 @@ priv fn before_of(base: core.state.State, top: core.state.Layer, number: u64, id
     core.document.Object.new(id, "", 0)
 }
 
+/// An end of access has no writer. A removal also ends runs started earlier in this load.
+pub fn end_access(base: core.state.State, mut top: core.state.Layer, end: schema.v1.AccessEnded) {
+    top.head += 1
+    top.ends.insert(end.person_id.clone(), top.head)
+    if !end.ends_runs { return }
+    let count = top.runs.len()
+    for index in 0..count {
+        if top.runs[index].author.person == end.person_id && top.runs[index].stage == .Open {
+            top.runs[index].stage = .Ended
+        }
+    }
+    for run in base.runs {
+        if run.stage != .Open || run.author.person != end.person_id { continue }
+        let found = false
+        for index in 0..count {
+            if top.runs[index].author.run == run.author.run {
+                found = true
+                break
+            }
+        }
+        if !found { top.runs.push(Changed { author: run.author.clone(), stage: .Ended, is_final: run.is_final, before: core.map.Map.new() }) }
+    }
+}
+
 /// Follows an entry that is in the document of the layer already. Its first writer made it.
 pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1.EntryKind, writers: core.writers.Listing) {
     let author = writers.at(1)

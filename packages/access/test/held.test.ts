@@ -186,6 +186,13 @@ test.each<[string, string, (here: ReturnType<typeof hold>) => Promise<void>]>([
     },
   ],
   [
+    "a removal before the next timer or explicit look",
+    "outdated",
+    async ({ ended }) => {
+      ended.at = 8;
+    },
+  ],
+  [
     "an entry that ends passes",
     "outdated",
     async ({ ended, held }) => {

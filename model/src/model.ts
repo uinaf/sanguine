@@ -76,6 +76,7 @@ export interface Copy {
   readonly head: number;
   readonly document: Document;
   readonly clients: ReadonlyMap<string, Client>;
+  readonly ends: ReadonlyMap<string, number>;
   readonly runs: Runs;
   /** Counts what was ever settled, so that the oldest refusal is known. */
   readonly turns: number;
@@ -133,6 +134,7 @@ const newCopy: Copy = {
   head: 0,
   document: emptyDocument,
   clients: new Map(),
+  ends: new Map(),
   runs: noRuns,
   turns: 0,
 };
@@ -256,6 +258,15 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
         }
       }
 
+      for (const [index, { sender }] of sent.entries()) {
+        const grant = access?.grants[index];
+        const ended = confirmed.ends.get(sender.agent?.personId ?? sender.id) ?? 0;
+
+        if (grant?.source === GrantSource.signed && grant.passPosition < ended) {
+          return fault(Fault.accessEnded);
+        }
+      }
+
       const proposals = access
         ? sent.map((proposal, index) => ({ ...proposal, can: access.grants[index]?.can }))
         : sent;
@@ -283,6 +294,30 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
           case: "toStore",
           value: { expectedHead: confirmed.head, entries, decided: names },
         },
+      };
+    }
+
+    case "endAccess": {
+      if (open) {
+        return fault(Fault.batchOpen);
+      }
+
+      if (confirmed.head === Number.MAX_SAFE_INTEGER) {
+        return fault(Fault.wrongPosition);
+      }
+
+      const { savedAt, ...value } = input.value;
+      const entries = [encoded({ writers: [], kind: { case: "accessEnded", value } }, savedAt)];
+
+      return {
+        tag: "changed",
+        copies: {
+          confirmed,
+          shown: confirmed,
+          decided: endAccess(confirmed, value),
+          open: { proposals: [], answers: [], entries },
+        },
+        output: { case: "toStore", value: { expectedHead: confirmed.head, entries, decided: [] } },
       };
     }
 
@@ -352,7 +387,6 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
     case "stopSnapshot":
     case "loadPart":
     case "comparePart":
-    case "endAccess":
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -692,15 +726,37 @@ export const applyFitting = (before: Copy, entries: ReadonlyArray<Uint8Array>) =
   return { copy, left: [] };
 };
 
+const endAccess = (
+  copy: Copy,
+  { personId, endsRuns }: { personId: string; endsRuns: boolean },
+): Copy => {
+  const head = copy.head + 1;
+  const runs = new Map(copy.runs);
+
+  if (endsRuns) {
+    for (const [number, run] of runs) {
+      if (run.state.tag === "open" && run.author.agent?.personId === personId) {
+        runs.set(number, { ...run, state: { tag: "ended" } });
+      }
+    }
+  }
+
+  return { ...copy, head, runs, ends: new Map(copy.ends).set(personId, head) };
+};
+
 const applyEntry = (copy: Copy, received: Entry): Copy | null => {
   const { kind, writers } = received;
   const [author] = writers;
 
-  if (received.format !== format || hasUnknownKind(received) || !author) {
+  if (received.format !== format || hasUnknownKind(received)) {
     return null;
   }
 
-  if (kind.case === "unknown" || kind.case === "accessEnded") {
+  if (kind.case === "accessEnded") {
+    return writers.length === 0 ? endAccess(copy, kind.value) : null;
+  }
+
+  if (kind.case === "unknown" || !author) {
     return null;
   }
 

@@ -34,6 +34,7 @@ pub struct State {
     pub document: core.document.Document
     pub clients: core.map.Map<Client>
     pub refusals: Refusals
+    pub ends: core.map.Map<u64>
     /// In the order of their numbers.
     pub runs: Vec<core.runs.Run>
 }
@@ -45,15 +46,16 @@ pub struct Layer {
     pub clients: core.map.Map<Client>
     /// In the order in which the edits were decided.
     pub refused: Vec<Refusal>
+    pub ends: core.map.Map<u64>
     pub runs: Vec<core.runs.Changed>
 }
 
 pub fn State.new(head: u64) -> State {
-    State { head, document: core.document.Document.new(), clients: core.map.Map.new(), refusals: Refusals { queue: [], first: 0, count: 0 }, runs: [] }
+    State { head, document: core.document.Document.new(), clients: core.map.Map.new(), refusals: Refusals { queue: [], first: 0, count: 0 }, ends: core.map.Map.new(), runs: [] }
 }
 
 pub fn Layer.new(head: u64) -> Layer {
-    Layer { head, document: core.document.Layer.new(), clients: core.map.Map.new(), refused: [], runs: [] }
+    Layer { head, document: core.document.Layer.new(), clients: core.map.Map.new(), refused: [], ends: core.map.Map.new(), runs: [] }
 }
 
 impl std.Default for Client { fn default() -> Self { Client.new(1) } }
@@ -273,11 +275,16 @@ priv fn absorb_clients(mut below: core.map.Map<Client>, move above: core.map.Map
 
 /// Makes the layer confirmed. The snapshot keeps what it still has to give.
 pub fn State.absorb(mut base: State, move top: Layer, mut snapshot: core.snapshot.Snapshot) {
-    let Layer { head, document, clients, refused, runs } = move top
+    let Layer { head, document, clients, refused, ends, runs } = move top
     base.head = head
     base.document.absorb(move document, mut snapshot)
     absorb_clients(mut base.clients, move clients, mut base.refusals.count, mut snapshot)
     for refusal in refused { base.refusals.queue.push(refusal.clone()) }
     base.forget_refusals()
+    while ends.pop_first() is .Some(entry) {
+        let (id, position) = move entry
+        let was = base.ends.replace(id.clone(), position)
+        if was is .Some(before) { snapshot.keep_end(move id, before) }
+    }
     core.runs.absorb(mut base.runs, move runs, mut snapshot)
 }

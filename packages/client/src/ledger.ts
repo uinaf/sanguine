@@ -117,6 +117,7 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
   const written = new Map<string, Map<string, Written>>();
   const gone = new Map<string, WrittenObject>();
   const touched = new Map<number, Touched>();
+  const owners = new Map<number, string>();
   const keptAt = new Map<number, ReadonlyArray<KeptPart>>();
   const goneAt = new Map<number, ReadonlyArray<WrittenObject>>();
   const newest = new Map<number, { readonly run: Run; readonly position: number }>();
@@ -186,6 +187,19 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
     const { kind, writers } = entry;
     const [by] = writers;
 
+    if (kind.case === "accessEnded") {
+      if (kind.value.endsRuns) {
+        for (const [run, person] of owners) {
+          if (person === kind.value.personId) {
+            touched.delete(run);
+            owners.delete(run);
+          }
+        }
+      }
+
+      return;
+    }
+
     if (by === undefined) {
       throw new RangeError(`nobody made the entry at ${position}`);
     }
@@ -222,8 +236,14 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
 
       case "runStarted":
         touched.set(position, new Map());
+
+        if (by.agent) {
+          owners.set(position, by.agent.personId);
+        }
+
         break;
       case "runEnded":
+        owners.delete(kind.value.run);
         touched.delete(kind.value.run);
         break;
       case "undo":
@@ -235,10 +255,10 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
           }
         }
 
+        owners.delete(kind.value.run);
         touched.delete(kind.value.run);
         keptAt.set(position, readUndo(kind.value, writers));
         break;
-      case "accessEnded":
       case "unknown":
         break;
     }

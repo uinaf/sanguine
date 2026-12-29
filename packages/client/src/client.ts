@@ -1540,6 +1540,18 @@ export async function openClient(
   }
 
   function settle(kind: KnownKind, position: number): void {
+    if (kind.case === "accessEnded") {
+      if (kind.value.endsRuns) {
+        for (const run of copy.newest().runs.list()) {
+          if (run.state.case === "ended" && run.state.position === position) {
+            endRequests(run, position);
+          }
+        }
+      }
+
+      return;
+    }
+
     const { clientId: writer, number, digest: stored } = kind.value;
 
     const ended = unseen.find((each) => !isOld(each) && isSame(each.edit.digest, stored));

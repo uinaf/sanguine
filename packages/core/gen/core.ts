@@ -128,7 +128,7 @@ export interface Decide {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Ends every pass of a person that was signed before. It makes one entry, alone in its group. A well-formed input gets OPENING during snapshot loading and UNREADABLE otherwise (#48). */
+/** Ends every pass of a person that was signed before. It makes one entry, alone in its group. Only the log keeps request_id. The host checks for repeats before deciding (S16). */
 export interface EndAccess {
   readonly personId: string;
   readonly endsRuns: boolean;
@@ -236,12 +236,12 @@ export interface Batch {
   readonly expectedHead: number;
   /** Each item is an encoded Entry. */
   readonly entries: readonly Uint8Array[];
-  /** One for each edit that the group took, in its order. They are the first proposals of the Decide, and at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends early. */
+  /** One for each edit that the group took, in its order. They are the first proposals of the Decide, and at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends early. Empty for EndAccess. */
   readonly decided: readonly Decided[];
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Always has at least one answer. For a Decide without entries, there is one for each edit that the group took, as in Batch. */
+/** Empty answers for EndAccess. For a Decide without entries, there is one for each edit that the group took, as in Batch. */
 export interface Released {
   readonly answers: readonly v1.Answer[];
   /** Absent when nothing new was confirmed. */

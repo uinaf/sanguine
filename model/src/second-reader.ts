@@ -161,7 +161,23 @@ const follow = (read: Read, entry: Entry): Read => ({
 const followKind = (read: Read, { writers, kind: entry }: Entry): Omit<Read, "clients"> => {
   const [author] = writers;
 
-  if (entry.case === "unknown" || entry.case === "accessEnded" || !author) {
+  if (entry.case === "accessEnded") {
+    const runs = new Map(read.runs);
+
+    for (const [id, run] of runs) {
+      if (
+        entry.value.endsRuns &&
+        run.state === "open" &&
+        run.author.agent?.personId === entry.value.personId
+      ) {
+        runs.set(id, { ...run, state: "ended" });
+      }
+    }
+
+    return { ...read, runs, position: read.position + 1 };
+  }
+
+  if (entry.case === "unknown" || !author) {
     throw new Error("a core loaded an entry of no kind or without an author");
   }
 

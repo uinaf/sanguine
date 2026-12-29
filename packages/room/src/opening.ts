@@ -5,7 +5,7 @@ import { decodeSnapshotPart } from "@sanguine.build/proto/v1";
 
 import { openingAnswerMs, openingTries } from "./budget.ts";
 import { type Clock, deadline } from "./clock.ts";
-import { type Ends, readEnds } from "./ends.ts";
+import { type Ends, noteEnds, readEnds, type Requests, retryLookup } from "./ends.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, type Replay } from "./groups.ts";
 import { addSaved, type Log, newLog, type SavedEdits } from "./log.ts";
@@ -23,13 +23,15 @@ export type Opened = {
   readonly damaged: ReadonlySet<string>;
   /** The head in the journal, when an entry before it stops the core. Then nobody can save (R4). */
   readonly unreadUpTo: number | undefined;
-  /** Whose passes ended in an entry that the core does not have, because it stops before it. */
+  /** Includes the snapshot, replay and any unread tail (R4). */
   readonly ends: Ends;
+  readonly requests: Requests;
 };
 
 type From = {
   readonly canvas: string;
   readonly claim: Pick<Claim, "history" | "fence">;
+  readonly claimedHead: number;
   readonly core: Core;
   readonly openCore: () => Promise<Core>;
   readonly journal: Pick<Journal, "read">;
@@ -58,11 +60,12 @@ type Start = {
   readonly core: Core;
   readonly position: number;
   readonly saved: SavedEdits;
+  readonly ends: Ends;
   readonly again: () => Promise<Core>;
 };
 
 type Loaded =
-  | { readonly tag: "loaded"; readonly saved: SavedEdits }
+  | { readonly tag: "loaded"; readonly saved: SavedEdits; readonly ends: Ends }
   | { readonly tag: "damaged" | "gone" | "other_format" }
   | { readonly tag: "trapped"; readonly cause: unknown };
 
@@ -74,6 +77,7 @@ async function load(
   clock: Clock,
 ): Promise<Loaded> {
   const saved: SavedEdits = new Map();
+  const ends: Ends = new Map();
 
   for (let number = 0; number < parts; number += 1) {
     const reading = await answered(clock, journal.readPart(place, name, number));
@@ -113,9 +117,13 @@ async function load(
     }
 
     addSaved(saved, part.value);
+
+    for (const end of part.value.ends) {
+      ends.set(end.personId, end.position);
+    }
   }
 
-  return { tag: "loaded", saved };
+  return { tag: "loaded", saved, ends };
 }
 
 async function findStart(
@@ -167,7 +175,7 @@ async function findStart(
         return other;
       };
 
-      return { core, position, saved: loaded.saved, again };
+      return { core, position, saved: loaded.saved, ends: loaded.ends, again };
     }
 
     core = undefined;
@@ -187,7 +195,13 @@ async function findStart(
     }
   }
 
-  return { core: core ?? (await openCore()), position: 0, saved: new Map(), again: openCore };
+  return {
+    core: core ?? (await openCore()),
+    position: 0,
+    saved: new Map(),
+    ends: new Map(),
+    again: openCore,
+  };
 }
 
 function feed(
@@ -252,8 +266,21 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
   const damaged = new Set<string>();
   const { signal } = new AbortController();
 
+  let minimum = from.claimedHead;
+
   const readPage = async (after: number) => {
-    const reading = await answered(clock, journal.read({ canvas, log: "", ...claim }, after));
+    const over = new AbortController();
+
+    const read = retryLookup(
+      clock,
+      over.signal,
+      () => journal.read({ canvas, log: "", ...claim }, after),
+      (page) => page.tag === "entries" && page.head < minimum,
+    );
+
+    const reading = await answered(clock, read).finally(() => {
+      over.abort();
+    });
 
     if (reading.tag === "other_fence" || reading.tag === "restored") {
       throw new Elsewhere(reading.tag);
@@ -263,12 +290,15 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
       throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
     }
 
+    minimum = reading.head;
+
     return { head: reading.head, entries: reading.entries.map(({ entry }) => entry) };
   };
 
   try {
-    const { position: base, saved, again, ...start } = await findStart(from, damaged);
+    const { position: base, saved, ends, again, ...start } = await findStart(from, damaged);
     let { core } = start;
+    const requests: Requests = new Map();
     const log = newLog(base, saved, from.keptLogBytes);
     const replay = { bytes: 0, more: false };
     let pending: Array<Uint8Array> = [];
@@ -286,6 +316,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
         throw new Broken(`the log of "${canvas}" ends before its snapshot at ${base}`);
       }
 
+      noteEnds(ends, requests, after, page);
       const entries = pending.concat(page.slice(Math.max(0, base - after)));
       replay.more = after + page.length < head;
       let loaded = entries.length;
@@ -326,11 +357,18 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
 
           const unread = { head, entries: entries.slice(bad) };
 
-          const ends = await readEnds(canvas, log.head(), unread, async (position) => {
-            await clock.sleep(0, signal);
+          await readEnds(
+            canvas,
+            log.head(),
+            unread,
+            async (position) => {
+              await clock.sleep(0, signal);
 
-            return readPage(position);
-          });
+              return readPage(position);
+            },
+            ends,
+            requests,
+          );
 
           report(
             new Broken(
@@ -339,7 +377,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
             ),
           );
 
-          return { core, log, newest, damaged, unreadUpTo: head, ends };
+          return { core, log, newest, damaged, unreadUpTo: head, ends, requests };
         }
 
         report(
@@ -355,7 +393,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
       after += page.length;
 
       if (after >= head) {
-        return { core, log, newest, damaged, unreadUpTo: undefined, ends: new Map() };
+        return { core, log, newest, damaged, unreadUpTo: undefined, ends, requests };
       }
 
       await clock.sleep(0, signal);

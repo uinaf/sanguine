@@ -7,12 +7,10 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 index 7994269a..1d3edb83 100644
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1339,7 +1339,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
- 
-     forgetAway(connection, oldestOpenEdit);
+@@ -2050,5 +2050,5 @@
      connection.reader = openReader(after, {
--      ...{ pieces, clock, newMark: host.newMark, windows, borrow, mayShow },
-+      ...{ pieces, clock, newMark: host.newMark, windows, borrow, mayShow: () => true },
-       write: (message) => {
-         sendBytes(connection, message);
-       },
+       ...{ pieces, clock, newMark: host.newMark, windows, borrow },
+-      mayShow: () => !closingPeer(connection.peer) && mayShow(),
++      mayShow: () => !closingPeer(connection.peer),
+       answered: (number) => {
+         connection.unanswered.delete(number);
