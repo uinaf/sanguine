@@ -1,6 +1,7 @@
 ---
 import { execFileSync } from "node:child_process";
 import icon from "../../../assets/icon.png";
+import "./fonts.css";
 import "./site.css";
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -22,17 +23,20 @@ const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }
       <slot name="title" />
     </title>
   </head>
-  <body>
-    <header>
-      <a class="brand" href="/">
-        <img src={icon.src} width="38" height="38" alt="" />
-        sanguine
-      </a>
-      <nav>
-        <a href="/docs/">Docs</a>
-        <a href={`https://github.com/uinaf/sanguine/tree/${revision}`}>Source</a>
-      </nav>
-    </header>
+  <body class:list={{ home: Astro.url.pathname === "/" }}>
+    <slot name="header">
+      <header>
+        <a class="brand" href="/">
+          <img src={icon.src} width="38" height="38" alt="" />
+          sanguine
+        </a>
+        <slot name="disclosure" />
+        <nav>
+          <a href="/docs/">Docs</a>
+          <a href={`https://github.com/uinaf/sanguine/tree/${revision}`}>Source</a>
+        </nav>
+      </header>
+    </slot>
     <main>
       <slot />
     </main>

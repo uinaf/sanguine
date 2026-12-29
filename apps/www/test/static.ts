@@ -36,6 +36,11 @@ try {
     assert.match(text, /feather you moved stays/u);
     assert.match(text, /restarting the room reopens the drawing saved in this tab/u);
     assert.match(text, /Reloading the page clears it/u);
+    assert.match(text, /Enable JavaScript to draw/u);
+    assert.match(await page.locator("header").innerText(), /Private demo/u);
+    assert.ok(await page.locator("#tools").isVisible());
+    assert.ok(await page.locator("#controls").evaluate((node) => node.hasAttribute("inert")));
+    assert.ok(await page.locator("#action").isDisabled());
     assert.ok(await page.locator('#fallback a[href="/docs/limits/"]').isVisible());
     assert.equal(await page.locator("#fallback path[stroke='#f8f8f8']").count(), 40);
     assert.equal(await page.locator("#fallback path[stroke='#dc1f3a']").count(), 20);
@@ -43,7 +48,7 @@ try {
     assert.equal(await page.getByRole("link", { name: "Docs" }).getAttribute("href"), "/docs/");
 
     for (const name of ["Source", "Starter", "Server process-kill test"]) {
-      const link = page.getByRole("link", { name });
+      const link = page.getByRole("link", { name, exact: true });
       assert.ok(await link.isVisible());
       assert.ok((await link.getAttribute("href"))?.includes(revision));
     }

@@ -48,8 +48,15 @@ The [shared example](../../../examples/review/README.md) runs separately on loop
 ## Evidence
 
 The [keyboard journey](../../../apps/www/test/website-play.ts) draws a stroke and moves five
-feathers offline at 390 px. The view must fit the drawing from 170% to 100%.
-With reduced motion, the agent cursor must stay hidden.
+feathers offline at 390 and 1280 px. Fit the drawing and zoom in with the keyboard.
+Starting the agent must return from 170% on mobile or 120% on desktop to 100%.
+With reduced motion, the agent cursor must stay hidden. Pen starts selected with red ink.
+At both widths, tap Pen and the canvas with touch emulation. Check that the red mark
+lands at the tap and that the canvas has no pointer focus outline. Tap Hand, tap the
+canvas and send a horizontal wheel event. Starting the agent must preserve the opening
+view (99% at 390 px, 84% at 1280 px). A real pan must still trigger Fit.
+Choose white ink from the toolbar swatch for the keyboard and mouse traces.
+Keyboard activation must leave a visible focus outline on the canvas.
 At 1280 px the mouse draws while the agent works. The [cursor check](../../../apps/www/test/website-agent.ts)
 compares its position with the latest feather tip. Five drags and two successive nudges on
 the last feather must appear while paused. Expect seven waiting edits before resume.
@@ -58,7 +65,20 @@ compares visible paths with the static picture, then checks each saved stroke an
 against the download from the reopened journal. Expect 20 unchanged heart strokes, five moved
 feathers, 35 empty slots, one undo and one freehand stroke.
 
-Only local runs interrupt the core download. Check the static picture and source links
+Run `pnpm exec vp test apps/www/test/surface.test.ts`. The [surface tests](../../../apps/www/test/surface.test.ts)
+reverse a pan and a zoom and check the view after resizing. In the static artwork fixture,
+selecting or erasing the heart and wings must produce no edit. Draw and erase at negative
+coordinates after panning and zooming. In the private exercise, a feather must still move.
+With 100, 1,000 and 10,000 strokes, erasing the first must remove one group without
+rewriting later paths or losing keyboard focus. These counts do not measure frame rate.
+
+Local Chromium opens the palette at 568×320, 667×375, 844×501 and 1024×600.
+The disclosure, hint, action, toolbar and palette must clear the heart and wings.
+Tap white ink and check that it becomes selected.
+
+Local Chromium also runs with browser scrollbars enabled. The artwork and tools
+must stay still when the scrollbar disappears. Only local runs interrupt the core download.
+Check the static picture and source links
 during loading, after failure and without JavaScript. Try again must open the canvas.
 Reject an oversized pen stroke, then save a short line. The alert must clear and the page must
 say “Saved in this tab”. The [worker check](../../../apps/www/test/worker-failure.ts) then interrupts the paused room.
@@ -82,11 +102,13 @@ without red controls and format it with `pnpm exec vp fmt apps/www/test/website-
   from the driver's navigation call until Playwright sees Draw with agent enabled.
   Only `--compare` and `--red delay` flag increases over 500 ms in either time.
   This leaves room for scheduling and locator polling. Repeat an unexpected slowdown.
-- `first`, `ready` and the delayed cases (`held`, `unavailable`, `retry`) give the heart
-  and drawing tools' left, top, right and bottom in CSS pixels. `null` means hidden or absent.
-  The current fallback has no toolbar and the heart moves when the canvas opens.
-  The comparison records these bounds. [#656](https://github.com/uinaf/sanguine/issues/656)
-  will check for layout shifts.
+- `first`, `ready` and the delayed cases (`held`, `unavailable`, `retry`) give the bounds
+  of the skull, heart, wings and drawing tools. For the reference without JavaScript,
+  wait for the load event and check that the stylesheet positioned the drawing.
+  Keep recording the first animation frame on the interactive page.
+  A missing element or movement over half a CSS pixel fails the run. Check again after
+  Inter and OpenMono load. The white wings preview the agent's work; the room starts
+  with only the 20 heart strokes.
 - `transferBytes` sums Playwright's HTTP response headers and encoded bodies at readiness.
   Compare within one engine. `intervalsMs` records animation callbacks during the fixed
   [pen input](../../../apps/www/test/website-trace.ts): keyboard at 390, mouse at 1280.
@@ -103,12 +125,15 @@ Expect failures naming the edited stroke ID and, independently, a revision misma
 Expect `Pen trace` to name the stroke and show both paths. `--red mark` removes the entire
 line after restart. Expect `restarted` to name the missing stroke. `--red delay` holds the core
 request for two seconds. Expect `readyMs` to exceed the baseline.
+`--red jump` moves the toolbar down 12 CSS pixels at readiness. Expect `tools moved`.
 Set `PLAYWRIGHT_BROWSERS_PATH` to an empty directory for one run to check exit 2.
 On an unexpected failure, compare the same case on the base branch and keep both reports.
 
 ## Scope
 
-`synced-at`: `d8caf477dd35027d408ea25ab881c4a39e1874a2` for the [homepage](../../../apps/www/src/pages/index.astro),
+Driver `synced-at`: `27f277181bbc03ea539a23c4b5778903f9bd3efd` for the [static reference](../../../apps/www/test/website.ts).
+
+`synced-at`: `00d9dfc58358b5cb2e82f50a95343927f06131b1` for the [homepage](../../../apps/www/src/pages/index.astro),
 [controls](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 
