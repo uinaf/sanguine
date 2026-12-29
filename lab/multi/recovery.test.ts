@@ -53,7 +53,9 @@ async function reopen(count = 1, owner = "ann", history = "history") {
 
 test("two identical strokes need separate decisions; a refusal is never retried", async () => {
   const { drawing, room } = await reopen(2);
+  expect(drawing.review().map((row) => row.canSend)).toEqual([false, false]);
   tellFound(room, notInLog, notInLog);
+  await vi.waitFor(() => expect(drawing.review().map((row) => row.canSend)).toEqual([true, true]));
   const [first, second] = drawing.review();
 
   if (!first || !second) {
@@ -116,12 +118,20 @@ test("a different person cannot see the edit; a restored history cannot send it"
 
 test("losing the connection invalidates permission to send an open choice", async () => {
   const { drawing, room } = await reopen();
+  const pending = drawing.review()[0] ?? expect.fail();
+  expect(pending.canSend).toBe(false);
+  await expect(pending.decide("send", () => true)).rejects.toThrow("unavailable");
+  tellFound(room, notInLog);
+  await vi.waitFor(() => expect(drawing.review()[0]?.canSend).toBe(true));
   const row = drawing.review()[0] ?? expect.fail();
   expect(row.canSend).toBe(true);
   room.cut();
   await vi.waitFor(() => expect(drawing.notice().status).toBe("Offline"));
   const confirm = vi.fn(() => true);
-  await expect(row.decide("send", confirm)).rejects.toThrow("unavailable");
+  await expect(row.decide("send", confirm)).rejects.toThrow("changed");
+  const offline = drawing.review()[0] ?? expect.fail();
+  expect(offline.canSend).toBe(false);
+  await expect(offline.decide("send", confirm)).rejects.toThrow("unavailable");
   expect(confirm).not.toHaveBeenCalled();
   expect(sentOn(room)).toEqual([]);
 });

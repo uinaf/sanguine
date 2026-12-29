@@ -126,7 +126,7 @@ export function recoveryDialog(status: HTMLElement, room: Awaited<ReturnType<typ
     } else if (edit.code === "never_sent") {
       describe(
         detail,
-        row.canSend
+        row.canSend || !edit.canSendAgain
           ? edit.next
           : row.sameHistory
             ? "Sending is unavailable. Check access and the current drawing."
