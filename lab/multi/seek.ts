@@ -1,14 +1,13 @@
 import { ask, openCore, StateCopy } from "@sanguine.build/core";
-import type { Journal, SnapshotPlace, Snapshots } from "@sanguine.build/journal";
+import type { SnapshotPlace } from "@sanguine.build/journal";
 import { unpackPart } from "@sanguine.build/proto/v1/pack";
 import { readObjects } from "../../apps/www/src/room/receipt.ts";
-
-type Reader = Pick<Journal, "read"> & Pick<Snapshots, "listSnapshots" | "readPart">;
+import type { Host } from "../../packages/server/src/host.ts";
 
 /** Read one fixed position without borrowing the live room's core or returning log bytes. */
 export async function seek(
   module: WebAssembly.Module,
-  journal: Reader,
+  journal: Host["history"],
   place: SnapshotPlace,
   position: number,
   signal: AbortSignal,

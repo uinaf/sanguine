@@ -8,6 +8,7 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { checkSnapshot } from "@sanguine.build/checker";
 import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
+import type { Journal, Snapshots } from "@sanguine.build/journal";
 import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { maxBytes } from "@sanguine.build/proto/v1";
@@ -45,6 +46,7 @@ export type HostOptions = Place &
 /** The canvases of a server, without a port and without a word on who comes in. */
 export type Host = AsyncDisposable & {
   readonly rooms: Rooms;
+  readonly history: Pick<Journal, "read"> & Pick<Snapshots, "listSnapshots" | "readPart">;
   readonly clock: Clock;
   /** Lets a WebSocket into a canvas. Without `getPass`, the page has to bring its pass. */
   readonly letIn: (
@@ -203,6 +205,11 @@ export async function openHost(options: HostOptions): Promise<Host> {
 
   return {
     ...{ rooms, clock, module, report },
+    history: {
+      read: journal.read,
+      listSnapshots: journal.listSnapshots,
+      readPart: journal.readPart,
+    },
     letIn: (canvas, request, socket, head, getPass) => {
       sockets.handleUpgrade(request, socket, head, (connection) => {
         seat(rooms, canvas, connection, getPass);

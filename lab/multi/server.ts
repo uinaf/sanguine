@@ -21,7 +21,6 @@ import { openLocalAccess } from "../../packages/server/src/access.ts";
 import { openHost } from "../../packages/server/src/host.ts";
 import { listen, turnAway } from "../../packages/server/src/listen.ts";
 import { openPasses } from "../../packages/server/src/passes.ts";
-import { openStorage } from "../../packages/server/src/storage.ts";
 import { seek } from "./seek.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
 
@@ -38,11 +37,8 @@ export async function rehearsal(
   const { passes, passFor } = openPasses(Date.now);
   await using parts = new AsyncDisposableStack();
 
-  const store = parts.use(await openStorage({ file }, console.error));
-  const storage = { name: "rehearsal", open: async () => store };
-
   const host = parts.use(
-    await openHost({ storage, passes, note: console.log, report: console.error }),
+    await openHost({ file, passes, note: console.log, report: console.error }),
   );
 
   let seeking = 0;
@@ -190,7 +186,7 @@ export async function rehearsal(
 
         const result = await seek(
           host.module,
-          store.journal,
+          host.history,
           { canvas, history: expected },
           position,
           controller.signal,
