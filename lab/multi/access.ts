@@ -5,6 +5,7 @@ import { instance, number, parse, safeParse, string } from "valibot";
 import { Writer, maxReports, maxReportsPerVisitor, profileSeconds } from "./limits.ts";
 
 import { profileCookie } from "./access/cookie.ts";
+import { fileReport, recordedReport, pendingReports, reportTable } from "./access/reports.ts";
 
 export function removedInk(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS removed_ink (
@@ -31,15 +32,7 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     id INTEGER PRIMARY KEY CHECK(id = 1),
     paused INTEGER NOT NULL CHECK(paused IN (0,1))
   ) STRICT;
-  CREATE TABLE IF NOT EXISTS report (
-    reporter TEXT NOT NULL REFERENCES visitor(writer),
-    history TEXT NOT NULL,
-    position INTEGER NOT NULL,
-    stroke TEXT NOT NULL,
-    author TEXT NOT NULL,
-    resolved INTEGER NOT NULL DEFAULT 0 CHECK(resolved IN (0,1)),
-    UNIQUE(reporter, history, position, stroke)
-  ) STRICT;
+  ${reportTable};
   CREATE TABLE IF NOT EXISTS hidden_replay (
     history TEXT NOT NULL,
     stroke TEXT NOT NULL,
@@ -57,6 +50,10 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     );
   }
 
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('report') WHERE name = 'reportedAt'").get()) {
+    db.exec("ALTER TABLE report ADD COLUMN reportedAt INTEGER");
+  }
+
   db.exec("CREATE INDEX IF NOT EXISTS pending_reports ON report(resolved, reporter)");
 
   const find = db.prepare("SELECT writer FROM visitor WHERE digest = ?");
@@ -64,13 +61,8 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   let editingPaused =
     db.prepare("SELECT paused FROM emergency WHERE id = 1").get()?.["paused"] !== 0;
 
-  const fileReport = db.prepare(`INSERT INTO report (reporter, history, position, stroke, author)
-    SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM report WHERE resolved=0) < ?
-    AND (SELECT count(*) FROM report WHERE reporter = ? AND resolved=0) < ?
-    ON CONFLICT DO NOTHING`);
-
-  const recorded = db.prepare(`SELECT 1 FROM report
-    WHERE reporter = ? AND history = ? AND position = ? AND stroke = ?`);
+  const submit = db.prepare(fileReport);
+  const recorded = db.prepare(recordedReport);
 
   const add = db.prepare("INSERT INTO visitor (digest, writer, expires) VALUES (?, ?, ?)");
   const denied = db.prepare("SELECT request FROM removal WHERE writer = ?");
@@ -141,12 +133,13 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
       );
     },
     report(reporter: string, history: string, position: number, stroke: string, author: string) {
-      fileReport.run(
+      submit.run(
         reporter,
         history,
         position,
         stroke,
         author,
+        now(),
         maxReports,
         reporter,
         maxReportsPerVisitor,
@@ -160,12 +153,7 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
 
       return resolve.run(reporter, history, position, stroke).changes === 1;
     },
-    reports: () =>
-      db
-        .prepare(
-          "SELECT reporter, history, position, stroke, author FROM report WHERE resolved=0 ORDER BY rowid",
-        )
-        .all(),
+    reports: () => db.prepare(pendingReports).all(),
     paused: () => editingPaused,
     pause: (paused: boolean) => {
       db.prepare("UPDATE emergency SET paused = ? WHERE id = 1").run(Number(paused));

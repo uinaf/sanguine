@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { profileCookie } from "./cookie.ts";
 import { publicEntry } from "./public-entry.ts";
+import module from "@sanguine.build/core/core.wasm";
+import { seek } from "../seek.ts";
+import { markOf } from "../mark.ts";
+import { fileReport, recordedReport, reportTable } from "./reports.ts";
 import { instance, number, parse, safeParse } from "valibot";
 import { signPass } from "../../../packages/access/src/access.ts";
 import { seconds } from "../../../packages/access/src/limits.ts";
@@ -10,7 +14,16 @@ import { openPasses } from "../../../packages/server/src/passes.ts";
 import { type Bindings, cloudflareServer } from "../../../packages/cloudflare/src/server.ts";
 import type { ObjectState } from "../../../packages/cloudflare/src/platform.ts";
 import { Drawing } from "../../page/stroke.ts";
-import { maxPeers, profileSeconds, shortProfileSeconds, StrokeId, Writer } from "../limits.ts";
+import {
+  maxPeers,
+  maxReports,
+  maxReportsPerVisitor,
+  maxSeeks,
+  profileSeconds,
+  shortProfileSeconds,
+  StrokeId,
+  Writer,
+} from "../limits.ts";
 import type { EndAccess, Reached } from "@sanguine.build/room";
 
 export { Checker } from "../../../packages/cloudflare/src/checker.ts";
@@ -47,13 +60,15 @@ const app = cloudflareServer<Env>({
 
 export class Canvas {
   readonly rooms;
+  readonly history;
+  private seeking = 0;
   readonly passes = openPasses(Date.now).passes;
   readonly abort;
   readonly lifetime;
   readonly storage;
   readonly connections = new Map<() => void, string>();
   constructor(state: ObjectState, env: Env) {
-    this.rooms = openObjectRooms(state, env, {
+    const host = openObjectRooms(state, env, {
       passes: this.passes,
       connections: maxPeers,
       forReaders: () => {
@@ -61,7 +76,10 @@ export class Canvas {
 
         return hidden.size ? (raw) => publicEntry(raw, hidden) : undefined;
       },
-    }).rooms;
+    });
+
+    this.rooms = host.rooms;
+    this.history = host.history;
     this.abort = (reason: string) => state.abort(reason);
     this.lifetime = env.SHORT_PROFILE === "yes" ? shortProfileSeconds : profileSeconds;
     this.storage = state.storage;
@@ -74,6 +92,10 @@ export class Canvas {
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS removal (
       writer TEXT PRIMARY KEY REFERENCES visitor(writer), request BLOB UNIQUE NOT NULL
     ) STRICT`);
+    this.storage.sql.exec(reportTable);
+    this.storage.sql.exec(
+      "CREATE INDEX IF NOT EXISTS pending_reports ON report(resolved, reporter)",
+    );
   }
 
   private removedInk() {
@@ -86,6 +108,80 @@ export class Canvas {
 
   protected finishRemoval(removal: EndAccess) {
     return this.rooms.endAccess(Drawing.name, removal);
+  }
+
+  private async report(request: Request, position: number, visitor: () => string | undefined) {
+    const history = request.headers.get("X-Canvas-History");
+    const stroke = safeParse(StrokeId, request.headers.get("X-Canvas-Stroke"));
+    const reporter = visitor();
+
+    if (
+      !history ||
+      !stroke.success ||
+      !reporter ||
+      !Number.isSafeInteger(position) ||
+      position < 1
+    ) {
+      return deny();
+    }
+
+    if (this.seeking >= maxSeeks) {
+      return new Response(null, { status: 429 });
+    }
+
+    this.seeking++;
+
+    try {
+      const canvas = Drawing.name;
+      const at = await this.rooms.reached(canvas);
+
+      if (at.history !== history || at.position < position) {
+        return new Response(null, { status: 409 });
+      }
+
+      const result = await seek(
+        module,
+        this.history,
+        { canvas, history },
+        position,
+        request.signal,
+      );
+
+      const object = result.objects.find((item) => item.id === stroke.output);
+      const mark = object && markOf(object);
+      const current = await this.rooms.reached(canvas);
+
+      if (
+        !mark?.ink ||
+        current.history !== history ||
+        visitor() !== reporter ||
+        ![...this.connections.values()].includes(reporter)
+      ) {
+        return new Response(null, { status: 409 });
+      }
+
+      const { sql } = this.storage;
+      sql.exec(
+        fileReport,
+        reporter,
+        history,
+        position,
+        mark.id,
+        mark.writer,
+        Date.now(),
+        maxReports,
+        reporter,
+        maxReportsPerVisitor,
+      );
+      const [saved] = sql.exec(recordedReport, reporter, history, position, mark.id);
+      await this.storage.sync();
+
+      return new Response(null, { status: saved ? 204 : 429 });
+    } catch {
+      return new Response(null, { status: 503 });
+    } finally {
+      this.seeking--;
+    }
   }
 
   async fetch(request: Request) {
@@ -270,17 +366,27 @@ export class Canvas {
       });
     }
 
-    const [row] = sql.exec(
-      "SELECT writer FROM visitor WHERE digest = ? AND expires > ? AND writer NOT IN (SELECT writer FROM removal)",
-      credential.hash,
-      Date.now(),
-    );
+    const visitor = () => {
+      const [row] = sql.exec(
+        "SELECT writer FROM visitor WHERE digest = ? AND expires > ? AND writer NOT IN (SELECT writer FROM removal)",
+        credential.hash,
+        Date.now(),
+      );
 
-    if (row && action === "removed") {
+      return row ? parse(Writer, row["writer"]) : undefined;
+    };
+
+    if (action === "report" && request.method === "POST") {
+      return this.report(request, Number(url.pathname.split("/")[3]), visitor);
+    }
+
+    const writer = visitor();
+
+    if (writer && action === "removed") {
       return Response.json([...this.removedInk()], { headers: { "Cache-Control": "no-store" } });
     }
 
-    return row ? new Response(parse(Writer, row["writer"])) : deny();
+    return writer ? new Response(writer) : deny();
   }
 }
 
@@ -290,6 +396,27 @@ export default {
 
     if (url.hostname !== "localhost" || !url.port || url.protocol !== "http:") {
       return new Response(null, { status: 403 });
+    }
+
+    if (/^\/reports\/[1-9]\d{0,15}$/u.test(url.pathname)) {
+      if (
+        request.method !== "POST" ||
+        request.headers.get("Origin") !== url.origin ||
+        request.headers.get("Sec-Fetch-Site") !== "same-origin"
+      ) {
+        return deny();
+      }
+
+      return env.CANVAS.getByName(Drawing.name).fetch(
+        new Request(`https://profiles.invalid/report/${url.port}/${url.pathname.slice(9)}`, {
+          method: "POST",
+          headers: {
+            cookie: request.headers.get("cookie") ?? "",
+            "X-Canvas-History": request.headers.get("X-Canvas-History") ?? "",
+            "X-Canvas-Stroke": request.headers.get("X-Canvas-Stroke") ?? "",
+          },
+        }),
+      );
     }
 
     if (

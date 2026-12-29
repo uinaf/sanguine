@@ -3,6 +3,7 @@ import type { EndAccess, EndResult } from "@sanguine.build/room";
 import { Drawing } from "../../page/stroke.ts";
 import { safeParse } from "valibot";
 import { StrokeId } from "../limits.ts";
+import { pendingReports } from "./reports.ts";
 
 export { Checker } from "./worker.ts";
 
@@ -19,11 +20,26 @@ export class Canvas extends DrawingObject {
   }
 
   override async fetch(request: Request) {
+    if (request.method === "POST" && request.url === "https://profiles.invalid/reports") {
+      return Response.json([...this.storage.sql.exec(pendingReports)], {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
     if (request.method === "POST" && request.url === "https://profiles.invalid/remove-ink") {
       const stroke = safeParse(StrokeId, request.headers.get("X-Canvas-Stroke"));
 
       if (!stroke.success) {
         return new Response(null, { status: 400 });
+      }
+
+      const [reported] = this.storage.sql.exec(
+        "SELECT 1 FROM report WHERE stroke=? LIMIT 1",
+        stroke.output,
+      );
+
+      if (!reported) {
+        return new Response(null, { status: 409 });
       }
 
       this.storage.sql.exec("INSERT OR IGNORE INTO removed_ink VALUES (?)", stroke.output);
@@ -55,7 +71,7 @@ export default {
   async fetch(request: Request, env: Fixture) {
     const url = new URL(request.url);
 
-    if (url.pathname !== "/test/remove" && url.pathname !== "/test/remove-ink") {
+    if (!["/test/remove", "/test/remove-ink", "/test/reports"].includes(url.pathname)) {
       return worker.fetch(request, env);
     }
 
@@ -69,19 +85,14 @@ export default {
     }
 
     return env.CANVAS.getByName(Drawing.name).fetch(
-      new Request(
-        url.pathname === "/test/remove"
-          ? "https://profiles.invalid/remove"
-          : "https://profiles.invalid/remove-ink",
-        {
-          method: "POST",
-          headers: {
-            "X-Writer": request.headers.get("X-Writer") ?? "",
-            "X-Canvas-Stroke": request.headers.get("X-Canvas-Stroke") ?? "",
-            "X-Interrupt": request.headers.get("X-Interrupt") ?? "",
-          },
+      new Request(`https://profiles.invalid${url.pathname.slice(5)}`, {
+        method: "POST",
+        headers: {
+          "X-Writer": request.headers.get("X-Writer") ?? "",
+          "X-Canvas-Stroke": request.headers.get("X-Canvas-Stroke") ?? "",
+          "X-Interrupt": request.headers.get("X-Interrupt") ?? "",
         },
-      ),
+      }),
     );
   },
 };

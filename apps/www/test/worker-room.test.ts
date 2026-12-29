@@ -97,8 +97,8 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   await using browser = await chromium.launch();
   const ann = await browser.newPage();
   const ben = await browser.newPage();
-  await joinRoom(ann, origin);
-  await joinRoom(ben, origin);
+  const author = await joinRoom(ann, origin);
+  const reporter = await joinRoom(ben, origin);
 
   for (const [tab, y] of [
     [ann, 245],
@@ -112,7 +112,9 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   }
 
   await expect.poll(async () => (await picture(ann)).length).toBe(2);
-  const [stroke, other] = await picture(ann);
+  const marks = await picture(ann);
+  const stroke = marks.find((mark) => mark.writer === author);
+  const other = marks.find((mark) => mark.writer === reporter);
 
   if (!stroke?.ink.d || !other) {
     expect.fail();
@@ -126,6 +128,22 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
 
   expect((await remove("unknown", stroke.id)).status).toBe(403);
   expect((await remove(key, "bad")).status).toBe(400);
+  expect((await remove(key, stroke.id)).status).toBe(409);
+
+  const reports = (operator: string) =>
+    fetch(`${origin}/test/reports`, { method: "POST", headers: { "X-Test-Operator": operator } });
+
+  expect((await reports("unknown")).status).toBe(403);
+  await ben.locator('[data-tool="select"]').click();
+  await ben.mouse.click(155, 250);
+  await ben.locator("#menu").click();
+  await ben.getByRole("button", { name: "Report selected stroke" }).click();
+  await ben.getByText("Stroke reported.", { exact: true }).waitFor({ timeout: 8000 });
+  const queue = await (await reports(key)).json();
+  expect(queue).toMatchObject([
+    { reporter, author, stroke: stroke.id, reportedAt: expect.any(Number), position: 2 },
+  ]);
+  expect((await remove(key, other.id)).status).toBe(409);
   expect((await remove(key, stroke.id)).status).toBe(204);
 
   for (const tab of [ann, ben]) {
@@ -134,6 +152,7 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
 
   await room.kill();
   await room.start();
+  expect(await (await reports(key)).json()).toEqual(queue);
   const fresh = await browser.newPage();
   const frames: Array<Buffer> = [];
   fresh.on("websocket", (socket) =>

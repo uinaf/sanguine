@@ -246,6 +246,7 @@ test("reporting selected ink records one durable reference without hiding the dr
     {
       author,
       reporter,
+      reportedAt: expect.any(Number),
       position: 1,
       stroke: marks[0]?.id,
       history: expect.any(String),

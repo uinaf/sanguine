@@ -13,9 +13,20 @@ test("reports from before review stay open until resolved and remain closed on r
   expect(profiles.reports()).toHaveLength(2);
   expect(profiles.resolveReport("Ann", "first", 1, "line")).toBe(true);
   const reopened = openProfiles(db, 1234, Date.now);
-  expect(reopened.reports()).toMatchObject([{ reporter: "Ben" }]);
+  expect(reopened.reports()).toMatchObject([{ reporter: "Ben", reportedAt: null }]);
   expect(reopened.report("Ann", "first", 1, "line", "Ben")).toBe(true);
   expect(reopened.reports()).toHaveLength(1);
+});
+
+test("a repeated report keeps its first timestamp after restart", () => {
+  using db = new DatabaseSync(":memory:");
+  const profiles = openProfiles(db, 1234, () => 1000);
+  profiles.create();
+  const reporter = String(db.prepare("SELECT writer FROM visitor").get()?.["writer"]);
+  expect(profiles.report(reporter, "one", 1, "stroke", "Ben")).toBe(true);
+  const again = openProfiles(db, 1234, () => 9000);
+  expect(again.report(reporter, "one", 1, "stroke", "Ben")).toBe(true);
+  expect(again.reports()).toMatchObject([{ reportedAt: 1000 }]);
 });
 
 test("a full report queue still acknowledges repeats and keeps the other reports", () => {

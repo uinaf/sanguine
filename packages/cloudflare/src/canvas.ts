@@ -235,7 +235,15 @@ export function openObjectRooms(
     },
   });
 
-  return { rooms, tell };
+  return {
+    rooms,
+    tell,
+    history: {
+      read: journal.read,
+      listSnapshots: journal.listSnapshots,
+      readPart: journal.readPart,
+    },
+  };
 }
 
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */

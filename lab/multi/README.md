@@ -38,7 +38,7 @@ issuing passes and closes the profile's sockets before the room ends access.
 The operator must retry until the room answers `stored`. The test interrupts
 the first attempt after the profile block, then kills workerd. A repeat after
 restart must finish the removal exactly once. There is no
-public operator service, presence, artist or report queue here. Do not deploy it.
+public operator service, presence or artist here. Do not deploy it.
 
 `apps/www/test/cutover.test.ts` switches the same origin from the private build
 to the rehearsal. A returning browser fetches the shared page online, drops
@@ -101,6 +101,11 @@ aside and rebuild again. A restored journal with a different history ID stays
 view-only. It needs review of the archive and moderation records before use.
 The rehearsal does no pruning, background rollover or R2 upload.
 
+Only the site owner may review reports, remove ink or pause the public
+canvas. Review is manual with no promised response time. The queue keeps
+the first report time in milliseconds since the Unix epoch, even after a
+retry. Reports filed before timestamps were recorded have an unknown time.
+
 Select a saved stroke and choose **Report selected stroke** in the menu.
 In view-only mode, choose **Select a stroke to report** first. Selecting
 ink this way leaves drawing, moving and erasing disabled.
@@ -134,11 +139,12 @@ the filtered history from the first entry so later edits agree with the
 values they replace. Pending edits keep their IDs. Offline copies cannot
 be recalled.
 
-The workerd operator fixture accepts a stroke ID directly with the test key.
-It stores exclusions in the same SQLite object as the drawing. The browser
-test checks both open tabs and a new download after restart. Public use
-still needs verified reports, operator authentication, bounded delivery of
-exclusions, offline retry checks and hosted recovery tests.
+The workerd fixture verifies a report against the drawing at that position.
+Only the test operator can list reports or remove reported ink. The fixture
+stores reports and exclusions in the same SQLite object as the drawing.
+The browser test checks both open tabs and a new download after restart.
+Public use still needs owner authentication, an audit log, bounded delivery
+of exclusions, offline retry checks and hosted recovery tests.
 
 ## Artists
 
