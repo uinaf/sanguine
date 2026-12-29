@@ -318,8 +318,14 @@ export async function homepage(browser: Browser, url: string, revision: string, 
     assert.deepEqual(await picture(reopened), drawn, "Reopening lost the stroke");
     assert.deepEqual(await artwork(reopened), original);
     await reopened.addInitScript(() => {
-      indexedDB.open = () => {
-        Reflect.deleteProperty(indexedDB, "open");
+      const open = Object.getOwnPropertyDescriptor(IDBFactory.prototype, "open");
+
+      if (!open) {
+        throw new Error("Missing IndexedDB open");
+      }
+
+      IDBFactory.prototype.open = () => {
+        Object.defineProperty(IDBFactory.prototype, "open", open);
         throw new DOMException("Storage blocked", "SecurityError");
       };
     });

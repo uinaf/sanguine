@@ -1,5 +1,5 @@
 export async function enableOffline() {
-  if (!import.meta.env.PROD || location.href !== `${location.origin}/`) {
+  if (!import.meta.env.PROD || location.href.split("#", 1)[0] !== `${location.origin}/`) {
     return;
   }
 
