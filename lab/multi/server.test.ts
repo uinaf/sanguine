@@ -8,6 +8,7 @@ import { parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 import { Delivery } from "./limits.ts";
+import { rehearsal } from "./server.ts";
 
 const canvas = "/sanguine/canvas/drawing";
 
@@ -39,7 +40,7 @@ async function visit(url: URL) {
   return header.split(";")[0] ?? expect.fail("No visitor cookie");
 }
 
-async function writer(url: URL, cookie: string) {
+async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => void) {
   const socket = new WebSocket(new URL(canvas, url), { origin: url.origin, headers: { cookie } });
 
   try {
@@ -79,7 +80,11 @@ async function writer(url: URL, cookie: string) {
 
     return reply.value.kind.value.you.id;
   } finally {
-    socket.close();
+    if (keep) {
+      keep(socket);
+    } else {
+      socket.close();
+    }
   }
 }
 
@@ -162,6 +167,74 @@ test("two visitors keep distinct writers through a server process restart", asyn
       expect((await readFile(path)).includes(key)).toBe(false);
     }
   }
+});
+
+test("removing one profile ends both tabs and presence, and stays in force after restart", async () => {
+  await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
+  const file = join(folder.path, "drawing.db");
+  const startRoom = (port = 0) => rehearsal(file, "<main>Ink</main>", new Map(), port);
+  await using room = await startRoom();
+  const url = new URL(room.url);
+  const cookie = await visit(url);
+  const other = await visit(url);
+  const survivor = await writer(url, other);
+  const peers = new Set<WebSocket>();
+  const keep = (peer: WebSocket) => peers.add(peer);
+  const person = await writer(url, cookie, keep);
+  expect(await writer(url, cookie, keep)).toBe(person);
+
+  const watching = new WebSocket(new URL("/presence", url), {
+    origin: url.origin,
+    headers: { cookie: other },
+  });
+
+  await once(watching, "message");
+
+  const cursor = new WebSocket(new URL("/presence", url), {
+    origin: url.origin,
+    headers: { cookie },
+  });
+
+  keep(cursor);
+  await once(cursor, "message");
+  const closed = Promise.all([...peers].map((peer) => once(peer, "close")));
+  const departure = once(watching, "message");
+  const result = await room.remove(person);
+  expect(result).toMatchObject({ tag: "stored", position: 1 });
+  await closed;
+  const [left] = await departure;
+  expect(parse(Delivery, JSON.parse(String(left)))).toMatchObject({ writer: person, sample: null });
+  expect(watching.readyState).toBe(WebSocket.OPEN);
+  watching.close();
+  await room[Symbol.asyncDispose]();
+  await using next = await startRoom(room.port);
+  expect(await next.remove(person)).toEqual(result);
+
+  if (result.tag !== "stored") {
+    expect.fail("Expected a stored removal");
+  }
+
+  const replay = (key: string) =>
+    fetch(new URL("/replay/1", url), {
+      headers: { cookie: key, "Sec-Fetch-Site": "same-origin", "X-Canvas-History": result.history },
+    });
+
+  expect((await replay(cookie)).status).toBe(403);
+  expect(await (await replay(other)).json()).toEqual({
+    position: 1,
+    history: result.history,
+    marks: [],
+  });
+
+  const response = await fetch(url, { headers: { cookie } });
+  expect(response.status).toBe(403);
+  expect(response.headers.has("set-cookie")).toBe(false);
+
+  for (const path of [canvas, "/presence"]) {
+    expect(await admission(url, path, cookie, url.origin)).toBe(403);
+  }
+
+  expect(await writer(url, other)).toBe(survivor);
 });
 
 test("only a local page with a known visitor can join the drawing or presence", async () => {

@@ -33,3 +33,13 @@ Keep this on loopback. Membership and reservations live in memory and disappear
 on restart. Neither a provider nor a fallback timer may rely on them for durable
 authorization. Before hosting, the room must reject stale generations and check
 the current run and observed revision when committing each operation.
+
+## Removing a visitor on loopback
+
+Only the process running the rehearsal can call `remove(writer)`. It stops
+issuing passes for that profile and persists the request id before asking the
+room to end access. If the answer is anything other than `stored`, the caller
+must repeat the call with the same writer, also after a restart. A blocked
+profile cannot reconnect, request replay or get a new cookie on reload.
+Clearing cookies can create a new profile. This does not qualify the room
+for public use.

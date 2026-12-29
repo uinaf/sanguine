@@ -104,6 +104,11 @@ test("accessEnded keeps its own request id between indexed edits and alone", asy
   ]);
   const reader = await archivedHistory(source, reopened, place, 8);
 
+  for (const position of [6, 7, 8]) {
+    const full = await seek(module, source, place, position, signal);
+    expect(await seek(module, reader, place, position, signal)).toEqual(full);
+  }
+
   for (const [after, expected] of [
     [5, requestId],
     [7, another],

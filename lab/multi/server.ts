@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { picklist, safeParse, string, type InferOutput } from "valibot";
@@ -6,27 +6,14 @@ import { openCore } from "@sanguine.build/core";
 import { openArtists } from "../../apps/artists/src/local.ts";
 import { openInnerTab } from "../../packages/server/src/tab.ts";
 import { type WebSocket, WebSocketServer } from "ws";
-import {
-  maxBytes,
-  maxPeers,
-  maxSeeks,
-  Packet,
-  profileSeconds,
-  type Sample,
-  sampleMs,
-  staleMs,
-  Writer,
-} from "./limits.ts";
+import { maxBytes, maxPeers, maxSeeks, Packet, type Sample, sampleMs, staleMs } from "./limits.ts";
 import { openLocalAccess } from "../../packages/server/src/access.ts";
 import { openHost } from "../../packages/server/src/host.ts";
 import { listen, turnAway } from "../../packages/server/src/listen.ts";
-import { openPasses } from "../../packages/server/src/passes.ts";
+import { openPasses, type Signer } from "../../packages/server/src/passes.ts";
+import { openProfiles } from "./access.ts";
 import { seek } from "./seek.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
-
-function digest(key: string) {
-  return createHash("sha256").update(key).digest();
-}
 
 export async function rehearsal(
   file: string,
@@ -34,8 +21,28 @@ export async function rehearsal(
   assets: ReadonlyMap<string, { contentType: string; body: string | Uint8Array }>,
   port = 0,
 ) {
-  const { passes, passFor } = openPasses(Date.now);
+  const { passes, passFor: sign } = openPasses(Date.now);
   await using parts = new AsyncDisposableStack();
+  const db = parts.use(new DatabaseSync(`${file}.profiles.sqlite`));
+
+  const passFor: Signer["passFor"] = (canvas, sender) => {
+    const issue = sign(canvas, sender);
+    const owner = sender.agent?.personId ?? sender.id;
+
+    return async (at) => {
+      if (!profiles.allows(owner)) {
+        throw new Error("Profile removed");
+      }
+
+      const pass = await issue(at);
+
+      if (!profiles.allows(owner)) {
+        throw new Error("Profile removed");
+      }
+
+      return pass;
+    };
+  };
 
   const host = parts.use(
     await openHost({ file, passes, note: console.log, report: console.error }),
@@ -61,30 +68,7 @@ export async function rehearsal(
 
   const visitors = new Map<string, Set<ReturnType<typeof artists.join>>>();
 
-  const profiles = parts.use(new DatabaseSync(`${file}.profiles.sqlite`));
-  profiles.exec(`CREATE TABLE IF NOT EXISTS visitor (
-    digest BLOB PRIMARY KEY,
-    writer TEXT NOT NULL UNIQUE
-  ) STRICT`);
-  const find = profiles.prepare("SELECT writer FROM visitor WHERE digest = ?");
-  const add = profiles.prepare("INSERT INTO visitor (digest, writer) VALUES (?, ?)");
-
-  function visitor(request: IncomingMessage) {
-    const matches = request.headers.cookie
-      ?.split(";")
-      .map((item) => item.trim())
-      .filter((item) => item.startsWith(prefix));
-
-    const key = matches?.length === 1 ? matches[0]?.slice(prefix.length) : undefined;
-
-    if (!key || !/^[a-f0-9]{64}$/u.test(key)) {
-      return;
-    }
-
-    const writer = safeParse(Writer, find.get(digest(key))?.["writer"]);
-
-    return writer.success ? writer.output : undefined;
-  }
+  const visitor = (request: IncomingMessage) => profiles.visitor(request);
 
   const server = createServer((request, response) => {
     if (request.method === "POST" && request.url === "/artists") {
@@ -125,13 +109,14 @@ export async function rehearsal(
 
     if (path === "/") {
       try {
-        if (!visitor(request)) {
-          const key = randomBytes(32).toString("hex");
-          add.run(digest(key), `Visitor-${randomUUID().slice(0, 8)}`);
-          response.setHeader(
-            "Set-Cookie",
-            `${prefix}${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${profileSeconds}`,
-          );
+        const id = profiles.identify(request);
+
+        if (!id) {
+          response.setHeader("Set-Cookie", profiles.create());
+        } else if (!profiles.allows(id)) {
+          response.writeHead(403).end();
+
+          return;
         }
       } catch {
         response.writeHead(503).end();
@@ -236,7 +221,7 @@ export async function rehearsal(
   });
 
   const peers = new WebSocketServer({ noServer: true, maxPayload: maxBytes });
-  const streams = new Map<WebSocket, { connection: string; opened: number }>();
+  const streams = new Map<WebSocket, { connection: string; opened: number; writer: string }>();
 
   server.on("upgrade", (request, socket, head) => {
     socket.on("error", () => socket.destroy());
@@ -260,7 +245,7 @@ export async function rehearsal(
       peers.handleUpgrade(request, socket, head, (client) => {
         const tab = randomUUID();
         const opened = performance.now();
-        streams.set(client, { connection: tab, opened });
+        streams.set(client, { connection: tab, opened, writer: id });
         client.send(JSON.stringify({ joined: tab }));
         let next = 0;
         let last = -1;
@@ -300,7 +285,7 @@ export async function rehearsal(
         client.on("message", (data, binary) => {
           const now = performance.now();
 
-          if (now < next) {
+          if (!streams.has(client) || now < next) {
             return;
           }
 
@@ -358,7 +343,7 @@ export async function rehearsal(
     });
   });
   const gate = await listen(server, port);
-  const prefix = `sang665_${gate.port}=`;
+  const profiles = openProfiles(db, gate.port);
   const access = openLocalAccess(gate.port);
   parts.defer(gate.close);
   parts.defer(() => {
@@ -373,6 +358,23 @@ export async function rehearsal(
   return {
     port: gate.port,
     url: `http://localhost:${gate.port}/`,
+    async remove(personId: string) {
+      const requestId = profiles.remove(personId);
+
+      for (const [socket, stream] of streams) {
+        if (stream.writer === personId) {
+          streams.delete(socket);
+          socket.terminate();
+        }
+      }
+
+      return host.rooms.endAccess(Drawing.name, {
+        personId,
+        by: "operator",
+        endsRuns: true,
+        requestId,
+      });
+    },
     [Symbol.asyncDispose]: () => running.disposeAsync(),
   };
 }
