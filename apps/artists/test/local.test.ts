@@ -1,5 +1,5 @@
 import { literal, parse, picklist, pipe, regex, strictObject, string } from "valibot";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { historyOf, openOn } from "../../../packages/client/src/inside.ts";
 import { defineCanvas, defineNode, field } from "../../../packages/core/src/define/define.ts";
@@ -219,17 +219,41 @@ test("Surprise takes only a free artist and last departure stops all active work
   expect(log.filter((line) => line.includes(" for ben, edit"))).toHaveLength(1);
 });
 
+function controlDeadline() {
+  const deadlines: Array<AbortController> = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+
+  const clock = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    if (ms !== 500) {
+      return timeout(ms);
+    }
+
+    const controller = new AbortController();
+    deadlines.push(controller);
+
+    return controller.signal;
+  });
+
+  onTestFinished(() => clock.mockRestore());
+
+  return deadlines;
+}
+
 test("a stalled artist times out, releases the reservation and cannot resume", async () => {
   const blocked = Promise.withResolvers<void>();
   const { ann, owner, marks, notes } = await studio(() => blocked.promise, 500);
+  const deadlines = controlDeadline();
   const first = ann.summon("Orbit");
   await sees(() => marks().length, 1);
+  expect(deadlines).toHaveLength(1);
+  deadlines[0]?.abort(new DOMException("Expired", "TimeoutError"));
   await first?.done;
   expect(notes).toContain("Orbit: drawing timed out");
   expect(owner.runs()[0]?.state).toMatchObject({ case: "ended", reason: "stopped" });
   blocked.resolve();
   const next = ann.summon("Orbit");
   expect(next?.artist).toBe("Orbit");
+  expect(deadlines).toHaveLength(2);
   await next?.done;
   expect(marks()).toHaveLength(37);
   expect(owner.runs()[0]?.state).toMatchObject({ case: "ended", reason: "finished" });
@@ -240,10 +264,13 @@ test("expiry stops that visitor's artist even when a second visitor stays", asyn
   const { drawing, owner, marks } = await studio(() => blocked.promise);
   expect(drawing.join("eve", () => 0).summon("Pip")).toBeUndefined();
   const visitor = drawing.join("ben", () => 500);
+  const deadlines = controlDeadline();
   const job = visitor.summon("Orbit");
   expect(job).toBeDefined();
   await sees(() => marks().length, 1);
   await visitor.leave();
+  expect(deadlines).toHaveLength(1);
+  deadlines[0]?.abort(new DOMException("Expired", "TimeoutError"));
   await job?.done;
   expect(owner.runs()[0]?.state).toMatchObject({ case: "ended", reason: "stopped" });
   expect(marks()).toHaveLength(1);
