@@ -1,10 +1,84 @@
 import { join } from "node:path";
+import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/v1";
 import { chromium } from "playwright";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
+
+test("a lost save reply is resolved by the original edit ID after a tab closes", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "shared"));
+  const file = join(dir.path, "drawing.db");
+  await using server = await rehearsal(file, html, assets);
+  await using browser = await launchBrowser();
+  const context = await browser.newContext();
+  context.setDefaultTimeout(8000);
+  const payloads: Array<Buffer> = [];
+  let drop = false;
+  const dropped: Array<number> = [];
+  await context.routeWebSocket("**/sanguine/canvas/drawing", (socket) => {
+    const room = socket.connectToServer();
+    socket.onMessage((bytes) => {
+      if (Buffer.isBuffer(bytes)) {
+        const message = decodeClientMessage(bytes);
+
+        if (!message.ok) {
+          expect.fail("Unreadable client message");
+        }
+
+        const { kind } = message.value;
+
+        if (kind.case === "edit") {
+          payloads.push(bytes);
+        }
+      }
+
+      room.send(bytes);
+    });
+    room.onMessage((bytes) => {
+      if (drop) {
+        if (Buffer.isBuffer(bytes)) {
+          const message = decodeServerMessage(bytes);
+
+          if (message.ok && message.value.kind.case === "answer") {
+            const { outcome } = message.value.kind.value;
+
+            if (outcome.case === "saved") {
+              dropped.push(outcome.value.position);
+            }
+          }
+        }
+      } else {
+        socket.send(bytes);
+      }
+    });
+  });
+  const first = await context.newPage();
+  const author = await joinRoom(first, server.url);
+  const peer = await browser.newPage();
+  await joinRoom(peer, server.url);
+  drop = true;
+  await first.mouse.move(88, 220);
+  await first.mouse.down();
+  await first.mouse.move(123, 245);
+  await first.mouse.up();
+  await expect.poll(() => picture(peer)).toMatchObject([{ writer: author }]);
+  await expect.poll(() => dropped, { timeout: 3000 }).toEqual([1]);
+  expect(payloads).toHaveLength(1);
+  expect(await first.locator("#save").textContent()).not.toBe("Saved");
+  await first.close();
+  drop = false;
+  const next = await context.newPage();
+  expect(await joinRoom(next, server.url)).toBe(author);
+  await next.getByText("Saved", { exact: true }).waitFor();
+  expect(payloads).toHaveLength(2);
+  expect(payloads[1]).toEqual(payloads[0]);
+  expect(await picture(next)).toEqual(await picture(peer));
+  expect(await picture(peer)).toHaveLength(1);
+  expect(await next.getByRole("button", { name: "Check unsaved edits" }).count()).toBe(0);
+});
 
 test.each(["tab close", "renderer crash and browser restart"] as const)(
   "offline reopening after %s keeps a shared stroke for its author to review exactly once",
