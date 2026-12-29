@@ -15,17 +15,20 @@ export function App() {
   const [isPaper, setIsPaper] = useState(false);
 
   return (
-    <Editor
-      className={isPaper ? "paper" : ""}
-      label="Planning board"
-      room={room}
-      controls={
-        <button type="button" aria-pressed={isPaper} onClick={() => setIsPaper(!isPaper)}>
-          Paper
-        </button>
-      }
-    >
-      <PlanningCard plan={plan} onChange={setPlan} />
-    </Editor>
+    <>
+      <Editor
+        className={isPaper ? "paper" : ""}
+        label="Planning board"
+        room={room}
+        controls={
+          <button type="button" aria-pressed={isPaper} onClick={() => setIsPaper(!isPaper)}>
+            Paper
+          </button>
+        }
+      >
+        <PlanningCard plan={plan} onChange={setPlan} />
+      </Editor>
+      {room !== undefined && <p className="note">Only you see the card. The drawing is shared.</p>}
+    </>
   );
 }

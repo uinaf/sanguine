@@ -25,6 +25,8 @@ export type Board = EditorView & {
   readonly focus: () => void;
 };
 
+const inks = { white: "var(--sanguine-white-ink)", red: "var(--sanguine-red-ink)" };
+
 /** The drawing of one editor. It remembers what to show while its elements are not on the page. */
 export function newBoard(): Board {
   let open: { readonly svg: SVGSVGElement; readonly drawing: ReturnType<typeof surface> } | null =
@@ -36,7 +38,7 @@ export function newBoard(): Board {
 
   return {
     begin: ({ svg, layer, ...callbacks }) => {
-      const drawing = surface(svg, { ...callbacks, select: () => {} });
+      const drawing = surface(svg, { ...callbacks, select: () => {} }, null, inks);
       const stop = follow(svg, layer);
 
       open = { svg, drawing };

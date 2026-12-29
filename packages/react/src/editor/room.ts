@@ -13,6 +13,8 @@ export type Room = {
   readonly url?: string | URL;
   /** The address for cursors and unfinished strokes. Without it, nobody sees them. */
   readonly presence?: string | URL;
+  /** The name beside the cursor of a writer. Without it, or with an empty one, there is only a cursor. */
+  readonly nameOf?: (writer: string) => string;
   /** Asks your backend for a signed pass. Give a stable function: a new one opens the room again. */
   readonly getPass?: CanvasOptions["getPass"];
 };
@@ -160,6 +162,8 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
     ...{ marks, save, presence: drawing.showPresence },
     isOpen: isLoaded && now.canEdit,
     status: unsaved ?? sayWhy(state),
-    peers: peers.map((peer) => createElement(PeerView, { key: peer.tab, peer })),
+    peers: peers.map((peer) =>
+      createElement(PeerView, { key: peer.tab, peer, name: room.nameOf?.(peer.writer) }),
+    ),
   });
 }

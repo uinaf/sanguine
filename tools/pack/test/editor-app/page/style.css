@@ -16,6 +16,24 @@ body,
   --sanguine-white-ink: #26221a;
 }
 
+.note {
+  position: fixed;
+  bottom: 84px;
+  left: 50%;
+  width: max-content;
+  max-width: 90vw;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #ffe08a;
+  color: #2b2410;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
 .card {
   display: grid;
   gap: 8px;

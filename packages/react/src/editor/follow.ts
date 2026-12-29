@@ -31,6 +31,9 @@ export function follow(svg: SVGSVGElement, layer: HTMLElement): () => void {
     const step = (grid * scale) / 2 ** Math.round(Math.log2(scale));
 
     layer.style.transform = `translate(${left}px, ${top}px) scale(${scale})`;
+    layer.style.setProperty("--sanguine-left", `${left}px`);
+    layer.style.setProperty("--sanguine-top", `${top}px`);
+    layer.style.setProperty("--sanguine-scale", String(scale));
     layer.style.visibility = "visible";
     svg.style.backgroundPosition = `${left}px ${top}px`;
     svg.style.backgroundSize = `${step}px ${step}px`;
