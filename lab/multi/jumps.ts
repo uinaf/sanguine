@@ -6,18 +6,17 @@ import {
   number,
   parseJson,
   pipe,
-  regex,
   safeInteger,
   safeParse,
   strictObject,
   string,
 } from "valibot";
-import { maxDrawings, maxDrawingsLength, Writer } from "./limits.ts";
+import { maxDrawings, maxDrawingsLength, StrokeId, Writer } from "./limits.ts";
 
 const key = "sanguine:my-drawings";
 
 const Jump = strictObject({
-  id: pipe(string(), regex(/^[a-f0-9]{32}$/u)),
+  id: StrokeId,
   writer: Writer,
   position: pipe(number(), safeInteger(), minValue(1)),
 });

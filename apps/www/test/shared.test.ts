@@ -5,6 +5,43 @@ import { rehearsal } from "../../../lab/multi/server.ts";
 import { picture } from "./website-drawing.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 
+test("reporting selected ink records one durable reference without hiding the drawing", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "site"));
+  const file = join(dir.path, "room.db");
+  await using browser = await chromium.launch();
+  await using server = await rehearsal(file, html, assets);
+  const ann = await browser.newPage();
+  const ben = await browser.newPage();
+  ben.setDefaultTimeout(4000);
+  const author = await joinRoom(ann, server.url);
+  const reporter = await joinRoom(ben, server.url);
+  const marks = await draw(ann, ben, 1);
+  await ben.locator('[data-tool="select"]').click();
+  await ben.mouse.click(157, 247);
+  await ben.locator('#paper [aria-pressed="true"]').waitFor({ state: "attached" });
+  await ben.locator("#menu").click();
+  const report = ben.getByRole("button", { name: "Report selected stroke" });
+  await report.click();
+  await ben.getByText("Stroke reported.", { exact: true }).waitFor();
+  await report.click();
+  await ben.getByText("Stroke reported.", { exact: true }).waitFor();
+  expect(await picture(ann)).toEqual(marks);
+  expect(await picture(ben)).toEqual(marks);
+  await server[Symbol.asyncDispose]();
+  await using next = await rehearsal(file, html, assets, server.port);
+  expect(next.reports()).toEqual([
+    {
+      author,
+      reporter,
+      position: 1,
+      stroke: marks[0]?.id,
+      history: expect.any(String),
+    },
+  ]);
+  expect((await fetch(new URL("/reports", next.url))).status).toBe(404);
+});
+
 test("the operator can pause all edits across restart and restore access", async () => {
   await using dir = await siteFolder();
   const { html, assets } = await site(join(dir.path, "site"));

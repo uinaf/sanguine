@@ -1,4 +1,4 @@
-import { label } from "../../apps/www/src/drawing/controls.ts";
+import { label, paper } from "../../apps/www/src/drawing/controls.ts";
 import { drawings } from "./jumps.ts";
 import type { openDrawing } from "./client.ts";
 
@@ -91,6 +91,38 @@ export function sharedMenu(
   }
 
   list.after(summon, picker, result, runs);
+  const report = action("Report selected stroke");
+  report.hidden = true;
+  runs.after(report);
+  let selected: { id: string; history: string; position: number } | undefined;
+  report.onclick = async () => {
+    const mark = selected;
+
+    if (!mark || report.disabled) {
+      return;
+    }
+
+    report.disabled = true;
+    result.textContent = "Reporting…";
+
+    try {
+      const response = await fetch(`/reports/${mark.position}`, {
+        method: "POST",
+        headers: { "X-Canvas-History": mark.history, "X-Canvas-Stroke": mark.id },
+      });
+
+      if (mark === selected) {
+        result.textContent = response.status === 204 ? "Stroke reported." : "Report unavailable.";
+      }
+    } catch {
+      if (mark === selected) {
+        result.textContent = "Report unconfirmed.";
+      }
+    } finally {
+      report.disabled = false;
+    }
+  };
+
   let previous = "";
   let current: ReadonlySet<string> = new Set();
 
@@ -142,6 +174,20 @@ export function sharedMenu(
   };
 
   options.addEventListener("beforetoggle", (event) => {
+    selected = undefined;
+    report.hidden = true;
+
+    if (event.newState === "open") {
+      const id = paper.querySelector('[data-mark][aria-pressed="true"]')?.getAttribute("data-mark");
+      const history = room.history();
+      const { status, position } = room.notice();
+
+      if (id && history && status === "Saved") {
+        selected = { id, history, position };
+        report.hidden = false;
+      }
+    }
+
     if (event.newState === "closed") {
       picker.hidden = true;
       summon.ariaExpanded = "false";

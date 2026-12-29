@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { instance, number, parse, safeParse } from "valibot";
-import { Writer, profileSeconds } from "./limits.ts";
+import { Writer, maxReports, maxReportsPerVisitor, profileSeconds } from "./limits.ts";
 
 function digest(key: string) {
   return createHash("sha256").update(key).digest();
@@ -23,6 +23,14 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     id INTEGER PRIMARY KEY CHECK(id = 1),
     paused INTEGER NOT NULL CHECK(paused IN (0,1))
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS report (
+    reporter TEXT NOT NULL REFERENCES visitor(writer),
+    history TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    stroke TEXT NOT NULL,
+    author TEXT NOT NULL,
+    UNIQUE(reporter, history, position, stroke)
+  ) STRICT;
   INSERT OR IGNORE INTO emergency VALUES(1,0)`);
 
   if (!db.prepare("SELECT 1 FROM pragma_table_info('visitor') WHERE name = 'expires'").get()) {
@@ -30,6 +38,15 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   }
 
   const find = db.prepare("SELECT writer FROM visitor WHERE digest = ?");
+
+  const fileReport = db.prepare(`INSERT INTO report (reporter, history, position, stroke, author)
+    SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM report) < ?
+    AND (SELECT count(*) FROM report WHERE reporter = ?) < ?
+    ON CONFLICT DO NOTHING`);
+
+  const recorded = db.prepare(`SELECT 1 FROM report
+    WHERE reporter = ? AND history = ? AND position = ? AND stroke = ?`);
+
   const add = db.prepare("INSERT INTO visitor (digest, writer, expires) VALUES (?, ?, ?)");
   const denied = db.prepare("SELECT request FROM removal WHERE writer = ?");
   const expires = db.prepare("SELECT expires FROM visitor WHERE writer = ?");
@@ -80,6 +97,24 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     `${prefix}${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
 
   return {
+    report(reporter: string, history: string, position: number, stroke: string, author: string) {
+      fileReport.run(
+        reporter,
+        history,
+        position,
+        stroke,
+        author,
+        maxReports,
+        reporter,
+        maxReportsPerVisitor,
+      );
+
+      return Boolean(recorded.get(reporter, history, position, stroke));
+    },
+    reports: () =>
+      db
+        .prepare("SELECT reporter, history, position, stroke, author FROM report ORDER BY rowid")
+        .all(),
     paused: () => db.prepare("SELECT paused FROM emergency WHERE id = 1").get()?.["paused"] !== 0,
     pause: (paused: boolean) => {
       db.prepare("UPDATE emergency SET paused = ? WHERE id = 1").run(Number(paused));

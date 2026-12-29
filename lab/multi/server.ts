@@ -17,6 +17,7 @@ import {
   type Sample,
   sampleMs,
   staleMs,
+  StrokeId,
   undoWaitMs,
 } from "./limits.ts";
 import { openLocalAccess } from "../../packages/server/src/access.ts";
@@ -235,13 +236,15 @@ export async function rehearsal(
       return;
     }
 
-    if (!access.isForUs(request) || request.method !== "GET") {
+    const path = request.url ?? "";
+    const reporting = request.method === "POST" && /^\/reports\/[1-9]\d{0,15}$/u.test(path);
+
+    if (!access.isForUs(request) || (request.method !== "GET" && !reporting)) {
       response.writeHead(403).end();
 
       return;
     }
 
-    const path = request.url ?? "";
     response.setHeader("Cache-Control", "no-store");
 
     if (path === "/") {
@@ -268,13 +271,15 @@ export async function rehearsal(
       return;
     }
 
-    if (/^\/replay\/(0|[1-9]\d{0,15})$/u.test(path)) {
+    if (reporting || /^\/replay\/(0|[1-9]\d{0,15})$/u.test(path)) {
       const history = safeParse(string(), request.headers["x-canvas-history"]);
+      const stroke = safeParse(StrokeId, request.headers["x-canvas-stroke"]);
 
       try {
         if (
           !history.success ||
           !visitor(request) ||
+          (reporting && (!access.isFromOurPage(request) || !stroke.success)) ||
           request.headers["sec-fetch-site"] !== "same-origin"
         ) {
           response.writeHead(403).end();
@@ -293,7 +298,7 @@ export async function rehearsal(
         return;
       }
 
-      const position = Number(path.slice("/replay/".length));
+      const position = Number(path.slice(path.lastIndexOf("/") + 1));
       const canvas = Drawing.name;
       const controller = new AbortController();
       response.once("close", () => controller.abort());
@@ -318,8 +323,26 @@ export async function rehearsal(
 
         const marks = result.objects.map(markOf).filter((mark) => mark.ink);
 
-        if ((await host.rooms.reached(canvas)).history !== expected || !visitor(request)) {
+        const reached = await host.rooms.reached(canvas);
+        const reporter = visitor(request);
+
+        if (reached.history !== expected || !reporter) {
           response.writeHead(409).end();
+
+          return;
+        }
+
+        if (reporting) {
+          const mark = stroke.success && marks.find((item) => item.id === stroke.output);
+
+          if (!mark || !visitors.has(reporter)) {
+            response.writeHead(409).end();
+
+            return;
+          }
+
+          const kept = profiles.report(reporter, expected, position, mark.id, mark.writer);
+          response.writeHead(kept ? 204 : 429).end();
 
           return;
         }
@@ -527,6 +550,7 @@ export async function rehearsal(
   return {
     port: gate.port,
     url: `http://localhost:${gate.port}/`,
+    reports: profiles.reports,
     async readOnly(paused: boolean) {
       profiles.pause(paused);
       generation++;
