@@ -10,6 +10,8 @@ const marginMs = 1000;
 const storedMs = 5000;
 const restarts = 20;
 
+const marksPastOneWindow = 3;
+
 async function openWriter() {
   const port = await freePort();
   const { said, kill, start } = await startCloudflare(port, "holding.ts");
@@ -45,6 +47,10 @@ test("after a crash an agent waits as long as a person may count on a hold, and 
   const ann = await comeToCanvas(port, "weeks");
 
   await sees(() => ann.cases().includes("welcome"), true);
+  await sees(
+    () => ann.cases().filter((kind) => kind === "mark").length >= marksPastOneWindow,
+    true,
+  );
   ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
   await sees(
     () => ann.heard.flatMap((kind) => (kind.case === "holdGranted" ? [kind.value.lifeMs] : [])),
