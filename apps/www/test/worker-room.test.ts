@@ -97,6 +97,8 @@ test("workerd closes tabs before the room can confirm removal", async () => {
   await using browser = await chromium.launch();
   const tab = await browser.newPage();
   const writer = (await joinRoom(tab, origin)) ?? expect.fail();
+  const peer = await browser.newPage();
+  await joinRoom(peer, origin);
 
   const remove = (interrupt: string) =>
     fetch(`${origin}/test/remove`, {
@@ -109,10 +111,19 @@ test("workerd closes tabs before the room can confirm removal", async () => {
   expect(await pending.json()).toEqual({ tag: "not_yet" });
   await tab.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 });
   await refused(tab.context(), origin);
+  await peer.mouse.move(130, 260);
+  await peer.mouse.down();
+  await peer.mouse.move(175, 280);
+  await peer.mouse.up();
+  await peer.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
+  expect(await picture(peer)).toHaveLength(1);
+  expect(await picture(tab)).toEqual([]);
   await room.kill();
   await room.start();
   await refused(tab.context(), origin);
-  expect(await (await remove("")).json()).toMatchObject({ tag: "stored", position: 1 });
+  const stored = await (await remove("")).json();
+  expect(stored).toMatchObject({ tag: "stored", position: 2 });
+  expect(await (await remove("")).json()).toEqual(stored);
 });
 
 test("workerd removal closes both tabs and a retry after restart finds the original entry", async () => {
