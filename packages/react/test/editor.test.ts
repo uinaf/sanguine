@@ -1,0 +1,76 @@
+import type { Mark } from "@sanguine.build/client/editor";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vite-plus/test";
+
+import { newLocalDrawing } from "../src/editor/local.ts";
+import { Editor, Place, useEditor } from "../src/editor.ts";
+
+const first: Mark = { id: "first", ink: "one", writer: "ann" };
+const Lost = () => String(useEditor());
+const inkOf = (marks: ReadonlyArray<Mark>) => marks.map(({ ink }) => ink);
+
+test("undo and redo bring back what was drawn, changed and erased", () => {
+  const drawing = newLocalDrawing([first]);
+
+  drawing.save(null, "two");
+  drawing.save("first", "changed");
+  drawing.save("first", "");
+  expect(inkOf(drawing.marks())).toEqual(["two"]);
+
+  drawing.undo();
+  expect(inkOf(drawing.marks())).toEqual(["changed", "two"]);
+  drawing.undo();
+  drawing.undo();
+  expect(drawing.marks()).toEqual([first]);
+  expect(drawing.canUndo()).toBe(false);
+
+  drawing.redo();
+  expect(inkOf(drawing.marks())).toEqual(["one", "two"]);
+  drawing.save(null, "three");
+  expect(drawing.canRedo()).toBe(false);
+});
+
+test("a change that changes nothing is no step to undo", () => {
+  const drawing = newLocalDrawing([first]);
+  let heard = 0;
+
+  const stop = drawing.subscribe(() => {
+    heard += 1;
+  });
+
+  drawing.save("first", "one");
+  drawing.save("gone", "ink");
+  drawing.save(null, "");
+  expect([heard, drawing.canUndo()]).toEqual([0, false]);
+
+  drawing.save(null, "two");
+  stop();
+  drawing.save(null, "three");
+  expect(heard).toBe(1);
+  expect(new Set(drawing.marks().map(({ id }) => id)).size).toBe(3);
+});
+
+test("a server renders the editor with the chosen tools and the content of the app", () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      Editor,
+      { tools: ["pen", "hand"], label: "Board", className: "mine" },
+      createElement(Place, { x: 30, y: -40 }, "A card"),
+    ),
+  );
+
+  expect(html).toContain('class="sanguine-editor mine"');
+  expect(html).toContain('aria-label="Board"');
+  expect(html.match(/aria-label="(?:Select|Pen|Arrow|Hand)" aria-pressed="\w+"/gu)).toEqual([
+    'aria-label="Pen" aria-pressed="true"',
+    'aria-label="Hand" aria-pressed="false"',
+  ]);
+  expect(html).toContain('style="left:30px;top:-40px">A card');
+});
+
+test("a component outside of an editor hears what it needs", () => {
+  expect(() => renderToStaticMarkup(createElement(Lost))).toThrow(
+    "This component needs an <Editor> around it.",
+  );
+});

@@ -1,0 +1,126 @@
+import type { Color, Mark, Presence, Tool } from "@sanguine.build/client/editor";
+import {
+  createElement,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffectEvent,
+  useLayoutEffect,
+  useState,
+} from "react";
+
+import { newBoard } from "./board.ts";
+import { everyTool, type History, ToolBar, ViewBar } from "./controls.ts";
+import { AroundEditor } from "./place.ts";
+
+export type Look = {
+  /** The tools in the bar, in this order. Without it, all of them. */
+  readonly tools?: ReadonlyArray<Tool>;
+  /** Without it, the first of `tools`. */
+  readonly defaultTool?: Tool;
+  /** Your own controls. They stand after the zoom. */
+  readonly controls?: ReactNode;
+  /** Your own content on the canvas. Give each part a `<Place>`. */
+  readonly children?: ReactNode;
+  /** What a screen reader calls the drawing. */
+  readonly label?: string;
+  readonly className?: string;
+  readonly style?: CSSProperties;
+};
+
+export type FrameProps = Look & {
+  readonly marks: ReadonlyArray<Mark>;
+  readonly save: (id: string | null, ink: string) => void;
+  readonly history?: History;
+  /** Hears where this person is, to show it to others. */
+  readonly presence?: (now: Presence | null) => void;
+  readonly peers?: ReactNode;
+  readonly isOpen?: boolean;
+  readonly status?: string | null;
+};
+
+const typing = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+
+export function Frame(props: FrameProps): ReactNode {
+  const { marks, history, isOpen = true, status = null, tools = everyTool } = props;
+  const [svg, setSvg] = useState<SVGSVGElement | null>(null);
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const [board] = useState(newBoard);
+  const [tool, setTool] = useState<Tool>(props.defaultTool ?? tools[0] ?? "select");
+  const [color, setColor] = useState<Color>("white");
+  const [percent, setPercent] = useState(100);
+  const save = useEffectEvent(props.save);
+  const tellPresence = useEffectEvent((now: Presence | null) => props.presence?.(now));
+
+  useLayoutEffect(() => {
+    if (svg === null || layer === null) {
+      return;
+    }
+
+    return board.begin({
+      ...{ svg, layer, zoom: setPercent },
+      save: (id, ink) => {
+        save(id, ink);
+      },
+      presence: (now) => {
+        tellPresence(now);
+      },
+    });
+  }, [board, svg, layer]);
+
+  useLayoutEffect(() => {
+    board.tool(tool);
+  }, [board, tool]);
+
+  useLayoutEffect(() => {
+    board.color(color);
+  }, [board, color]);
+
+  useLayoutEffect(() => {
+    board.render(marks);
+  }, [board, marks]);
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    const isUndoKey = event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey);
+    const isTyping = document.activeElement?.matches(typing) ?? false;
+
+    if (history !== undefined && isUndoKey && !isTyping) {
+      event.preventDefault();
+      (event.shiftKey ? history.redo : history.undo)();
+    }
+  };
+
+  const { className = "", style, label = "Drawing", controls, children } = props;
+
+  return createElement(
+    "div",
+    { className: `sanguine-editor ${className}`.trimEnd(), style, "data-tool": tool, onKeyDown },
+    createElement("svg", {
+      ...{ ref: setSvg, className: "sanguine-paper", role: "group", "aria-label": label },
+      ...{ inert: !isOpen, "aria-busy": !isOpen },
+    }),
+    createElement(
+      "div",
+      { ref: setLayer, className: "sanguine-layer" },
+      createElement(AroundEditor, { value: board }, children),
+      props.peers,
+    ),
+    createElement(ToolBar, {
+      ...{ tools, tool, color, isOff: !isOpen, onColor: setColor },
+      onTool: (next) => {
+        setTool(next);
+        board.focus();
+      },
+    }),
+    createElement(
+      ViewBar,
+      {
+        ...{ history, percent },
+        onZoom: board.zoom,
+        onFit: board.fit,
+      },
+      controls,
+    ),
+    createElement("p", { className: "sanguine-status", role: "status" }, status),
+  );
+}
