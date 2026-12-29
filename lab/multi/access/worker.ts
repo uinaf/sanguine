@@ -237,6 +237,10 @@ export class Canvas {
     return this.rooms.endAccess(Drawing.name, removal);
   }
 
+  private full() {
+    return this.connections.size + this.undoing.size >= maxPeers;
+  }
+
   private async undo(request: Request, position: number, writer: string, deadline: () => number) {
     const canvas = Drawing.name;
     const history = request.headers.get("X-Canvas-History");
@@ -254,11 +258,7 @@ export class Canvas {
       return deny();
     }
 
-    if (
-      this.undoing.has(writer) ||
-      this.undoing.size >= maxSeeks ||
-      this.connections.size + this.undoing.size >= maxPeers
-    ) {
+    if (this.undoing.has(writer) || this.undoing.size >= maxSeeks || this.full()) {
       return new Response(null, { status: 429 });
     }
 
@@ -577,6 +577,13 @@ export class Canvas {
     }
 
     if (credential.status === "absent" && (action === "open" || action === "visit")) {
+      if (this.full()) {
+        return new Response("The drawing is full. Try again when a tab closes.", {
+          status: 503,
+          headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
+        });
+      }
+
       const { hash, cookie } = cookies.issue();
       const writer = `Visitor-${randomUUID().slice(0, 8)}`;
       sql.exec(
@@ -823,6 +830,10 @@ export default {
     }
 
     const result = await identify(env, request, true);
+
+    if (result.status === 503) {
+      return result;
+    }
 
     const headers = new Headers({
       "Cache-Control": "no-store",

@@ -277,10 +277,11 @@ test("workerd limits presence separately and frees a place after an oversized sa
 
 test("workerd admits a waiting profile when one of sixteen drawing sockets closes", async () => {
   await using dir = await siteFolder();
-  const { origin } = await start(dir.path);
+  const { origin, room } = await start(dir.path);
   await using browser = await chromium.launch();
   const seated = await browser.newPage();
   const waiting = await browser.newPage();
+  expect((await waiting.request.get(origin)).status()).toBe(200);
   const writer = await joinRoom(seated, origin);
   await seated.mouse.move(120, 245);
   await seated.mouse.down();
@@ -305,6 +306,14 @@ test("workerd admits a waiting profile when one of sixteen drawing sockets close
     expect(reply.case).toBe("welcome");
   }
 
+  for (const headers of [{}, { "X-Canvas-Visit": "document" }]) {
+    const first = await fetch(origin, { headers });
+    expect(first.status).toBe(503);
+    expect(first.headers.get("set-cookie")).toBeNull();
+    expect(first.headers.get("cache-control")).toBe("no-store");
+    expect(await first.text()).toBe("The drawing is full. Try again when a tab closes.");
+  }
+
   const busy = seated.waitForResponse("**/undo/1");
   await seated.locator("#undo").click();
   expect((await busy).status()).toBe(429);
@@ -321,6 +330,9 @@ test("workerd admits a waiting profile when one of sixteen drawing sockets close
   await seated.locator("#undo").click();
   expect((await retry).status()).toBe(204);
   await expect.poll(() => picture(seated)).toEqual([]);
+  await room.kill();
+  using db = new DatabaseSync(await profileFile(room.folder), { readOnly: true });
+  expect(db.prepare("SELECT count(*) AS profiles FROM visitor").get()).toEqual({ profiles: 2 });
 });
 
 test("only the operator can pause workerd and a delayed retry cannot undo a resume", async () => {
@@ -735,13 +747,8 @@ test("workerd removal closes both tabs and a retry after restart finds the origi
   expect(await picture(peer)).toEqual(saved);
 });
 
-test("workerd upgrades an older profile and rotates it once without renewing it", async () => {
-  await using dir = await siteFolder();
-  const { room, origin } = await start(dir.path);
-  const initial = await fetch(origin);
-  const cookie = initial.headers.get("set-cookie")?.split(";")[0] ?? expect.fail();
-  await room.kill();
-  const disk = resolve(room.folder, "disk");
+async function profileFile(folder: string) {
+  const disk = resolve(folder, "disk");
 
   const files = (await readdir(disk, { recursive: true })).filter((name) =>
     name.endsWith(".sqlite"),
@@ -754,7 +761,17 @@ test("workerd upgrades an older profile and rotates it once without renewing it"
   });
 
   expect(profiles).toHaveLength(1);
-  const path = resolve(disk, profiles[0] ?? expect.fail());
+
+  return resolve(disk, profiles[0] ?? expect.fail());
+}
+
+test("workerd upgrades an older profile and rotates it once without renewing it", async () => {
+  await using dir = await siteFolder();
+  const { room, origin } = await start(dir.path);
+  const initial = await fetch(origin);
+  const cookie = initial.headers.get("set-cookie")?.split(";")[0] ?? expect.fail();
+  await room.kill();
+  const path = await profileFile(room.folder);
   const expires = Date.now() + 3_600_000;
 
   const writer = (() => {

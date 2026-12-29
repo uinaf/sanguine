@@ -29,7 +29,8 @@ gives the profile five seconds while the browser keeps its cookie. Both idle
 tabs must disconnect and the same cookie must fail after restart.
 The workerd room admits 16 live drawing connections. The test fills them
 with one Chromium page and 15 protocol clients, then checks that another
-profile sees **Room full. Retrying…** and joins after a client leaves.
+returning visitor sees **Room full. Retrying…** and joins after a client leaves.
+A first visit while full gets HTTP 503 without a cookie or a new profile row.
 Opening sockets have a separate limit. Loading the HTML reserves no place.
 
 Both hosts use the same relay for cursors and unfinished strokes. Each has
