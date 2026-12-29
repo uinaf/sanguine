@@ -1,0 +1,12 @@
+Break: A pending move brings a deleted stroke back
+Promise: same-canvas
+Rule: #672
+Test: lab/test/peer-preview.test.ts > a peer can delete a stroke under a pending move
+
+--- a/lab/multi/client.ts
++++ b/lab/multi/client.ts
+@@ -340,3 +340,3 @@
+     shownIds = preview ? new Set(shown.map((mark) => mark.id)) : stored;
+-    const edited = updates.size ? shown.map((mark) => updates.get(mark.id) ?? mark) : shown;
++    const edited = [...shown.filter((mark) => !updates.has(mark.id)), ...updates.values()];
+     marks = creates.size ? [...edited, ...creates] : edited;

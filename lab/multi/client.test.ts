@@ -1,69 +1,12 @@
-import { expect, onTestFinished, test, vi } from "vite-plus/test";
-import {
-  answer,
-  closedTabsOf,
-  entries,
-  newWires,
-  refused,
-  sentOn,
-  welcome,
-} from "../../packages/client/test/harness.ts";
+import { expect, test, vi } from "vite-plus/test";
+import { answer, entries, refused, sentOn, welcome } from "../../packages/client/test/harness.ts";
 import { bytesOf, created, entry, fieldSet, withEdit } from "../../packages/core/test/words.ts";
-import { decodeCoreInput } from "../../packages/core/gen/core.ts";
-import { drawingOn } from "./client.ts";
+import { openDrawing } from "./client-harness.ts";
 
 const ink = '{"d":"M5 5L10 10","color":"red","width":4,"x":0,"y":0}';
 
-async function open(removed = new Set<string>()) {
-  const wires = newWires();
-  const reads: Array<number> = [];
-  const loaded: Array<number> = [];
-  const closedTabs = closedTabsOf({ records: new Map(), locks: new Set() });
-
-  const opening = drawingOn(
-    {
-      ...wires.tab,
-      readerVersion: () => removed.size,
-      closedTabs,
-      async openCore() {
-        const core = await wires.tab.openCore();
-
-        return {
-          ...core,
-          step(bytes) {
-            const input = decodeCoreInput(bytes);
-
-            if (input.ok && input.value.kind.case === "read") {
-              reads.push(input.value.kind.value.page);
-            }
-
-            const output = core.step(bytes);
-
-            if (input.ok && input.value.kind.case === "load") {
-              loaded.push(input.value.kind.value.after);
-            }
-
-            return output;
-          },
-        };
-      },
-    },
-    undefined,
-    undefined,
-    removed,
-  );
-
-  const server = await wires.line(0);
-  server.tell(welcome());
-  const drawing = await opening;
-  onTestFinished(() => drawing.close());
-  await vi.waitFor(() => expect(drawing.notice().status).toBe("Connected"));
-
-  return { ...wires, server, drawing, reads, loaded };
-}
-
 test("peer strokes stay in drawing order without reading every object again", async () => {
-  const { drawing, server, reads } = await open();
+  const { drawing, server, reads } = await openDrawing();
   const ids = ["👋", "\ue000", "f".repeat(32), "a".repeat(32)];
   reads.length = 0;
 
@@ -81,7 +24,7 @@ test("peer strokes stay in drawing order without reading every object again", as
 });
 
 test("peer saves during a preview do not reread the whole drawing or confirm local ink", async () => {
-  const { drawing, server, reads } = await open();
+  const { drawing, server, reads } = await openDrawing();
   const saving = drawing.save(null, ink);
   await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
   const edit = sentOn(server)[0] ?? expect.fail();
@@ -112,7 +55,7 @@ test("peer saves during a preview do not reread the whole drawing or confirm loc
 
 test("a pending stroke survives an interrupted reread after another stroke is removed", async () => {
   const removed = new Set<string>();
-  const { drawing, server, device, clock, line, problems, loaded } = await open(removed);
+  const { drawing, server, device, clock, line, problems, loaded } = await openDrawing(removed);
   const id = "f".repeat(32);
 
   const peer = (value: string) =>
@@ -166,7 +109,7 @@ test("a pending stroke survives an interrupted reread after another stroke is re
 });
 
 test("the shared drawing refuses edits while it shows history", async () => {
-  const { drawing } = await open();
+  const { drawing } = await openDrawing();
   drawing.pauseDrawing();
   await expect(drawing.save(null, ink)).rejects.toThrow("Read-only replay");
   expect(drawing.marks()).toEqual([]);
@@ -174,7 +117,7 @@ test("the shared drawing refuses edits while it shows history", async () => {
 });
 
 test("going offline does not lift a known editing pause", async () => {
-  const { drawing, server, device } = await open();
+  const { drawing, server, device } = await openDrawing();
   server.tell({
     case: "rights",
     value: {
@@ -202,7 +145,7 @@ test("going offline does not lift a known editing pause", async () => {
 test.each(["online", "offline"])(
   "pen up stays visible %s until the matching entry",
   async (mode) => {
-    const { drawing, server, device, clock, line, problems, reads } = await open();
+    const { drawing, server, device, clock, line, problems, reads } = await openDrawing();
     reads.length = 0;
 
     if (mode === "offline") {
@@ -280,7 +223,7 @@ test.each(["online", "offline"])(
 );
 
 test("a refusal removes local ink and explains what happened", async () => {
-  const { drawing, server } = await open();
+  const { drawing, server } = await openDrawing();
   const saving = drawing.save(null, ink);
   await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
   expect(drawing.marks()).toHaveLength(1);

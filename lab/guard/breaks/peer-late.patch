@@ -1,0 +1,12 @@
+Break: A saved reply brings back a removed stroke after reconnect
+Promise: same-canvas
+Rule: #661
+Test: lab/test/peer-preview.test.ts > a move saved before removal stays hidden when its answer arrives after reconnect
+
+--- a/lab/multi/client.ts
++++ b/lab/multi/client.ts
+@@ -285,3 +285,3 @@
+         ? Array.from(visible.values())
+-            .filter((object) => !removed.has(object.id))
++            .filter((object) => !preview || !removed.has(object.id))
+             .sort(byId)

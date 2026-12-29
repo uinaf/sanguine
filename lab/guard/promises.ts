@@ -214,7 +214,7 @@ export const promises: Array<Promised> = [
     id: "same-canvas",
     group: "truth",
     promise: "Everyone sees the same canvas",
-    alsoIn: ["lab/page/page.ts"],
+    alsoIn: ["lab/multi/client.ts", "lab/page/page.ts"],
   },
   {
     id: "a-guess-stays-a-guess",

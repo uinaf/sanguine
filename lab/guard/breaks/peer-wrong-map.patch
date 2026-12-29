@@ -1,0 +1,14 @@
+Break: A refused move covers a newer peer move
+Promise: same-canvas
+Rule: #672
+Test: lab/test/peer-preview.test.ts > a peer can move a stroke under a pending move
+
+--- a/lab/multi/client.ts
++++ b/lab/multi/client.ts
+@@ -292,5 +292,5 @@
+         ? ordered
+         : (savedObjects
+-            ? Array.from(savedObjects.values()).sort(byId)
++            ? Array.from(visible.values()).sort(byId)
+             : readObjects(core, StateCopy.confirmed)
+           ).filter((object) => !removed.has(object.id));

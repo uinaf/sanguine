@@ -1,0 +1,19 @@
+Break: A refused preview restores removed ink from the confirmed drawing
+Promise: same-canvas
+Rule: #661
+Test: lab/test/peer-preview.test.ts > a refused preview never restores removed ink from the confirmed drawing
+
+--- a/lab/multi/client.ts
++++ b/lab/multi/client.ts
+@@ -291,8 +291,7 @@
+       const objects = !preview
+         ? ordered
+-        : (savedObjects
++        : savedObjects
+             ? Array.from(savedObjects.values()).sort(byId)
+-            : readObjects(core, StateCopy.confirmed)
+-          ).filter((object) => !removed.has(object.id));
++            : readObjects(core, StateCopy.confirmed).filter((object) => !removed.has(object.id));
+-
++
+       mine = new Set();

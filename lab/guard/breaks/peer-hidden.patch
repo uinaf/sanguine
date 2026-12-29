@@ -1,0 +1,13 @@
+Break: A pending move shows a removed stroke on reconnect
+Promise: same-canvas
+Rule: #661
+Test: lab/test/peer-preview.test.ts > a move saved before removal stays hidden when its answer arrives after reconnect
+
+--- a/lab/multi/client.ts
++++ b/lab/multi/client.ts
+@@ -284,5 +284,4 @@
+       preview || changed
+         ? Array.from(visible.values())
+-            .filter((object) => !removed.has(object.id))
+             .sort(byId)
+         : [];
