@@ -21,6 +21,9 @@ if (!file || !Number.isSafeInteger(initial)) {
 }
 
 using database = new DatabaseSync(file);
+
+database.exec("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
+
 const start = performance.now();
 
 const clock: Clock = {
@@ -30,7 +33,7 @@ const clock: Clock = {
 
 database.function("unixepoch", { varargs: true }, () => (clock.now() + 0.5) / 1000);
 
-const journal = openSqliteJournal(database, randomUUID);
+const journal = openSqliteJournal(database, randomUUID, { platform: "darwin" });
 
 const rooms = openRooms({
   clock,
