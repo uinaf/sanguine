@@ -162,8 +162,29 @@ async function edit(page: Page) {
   const drawn = await picture(page);
   assert.equal(drawn.length, 1);
   assert.equal(drawn[0]?.ink.color, "red");
-  const box = await ink.boundingBox();
-  assert.ok(box && Math.abs(box.x - 155) <= 1 && Math.abs(box.width - 80) <= 1, "Misplaced stroke");
+
+  const endpoints = await ink.evaluate((path: SVGPathElement) => {
+    const matrix = path.getScreenCTM();
+
+    if (!matrix) {
+      throw new Error("Stroke has no screen position");
+    }
+
+    return [0, path.getTotalLength()].map((distance) => {
+      const point = path.getPointAtLength(distance).matrixTransform(matrix);
+
+      return [Math.round(point.x), Math.round(point.y)];
+    });
+  });
+
+  assert.deepEqual(
+    endpoints,
+    [
+      [155, 240],
+      [235, 260],
+    ],
+    "Misplaced stroke",
+  );
   await page.locator("#undo").tap();
   await ink.waitFor({ state: "detached" });
   await page.locator("#redo").tap();
@@ -176,9 +197,14 @@ async function edit(page: Page) {
 
 async function retryWrite(page: Page) {
   await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put;
+    const put = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, "put");
+
+    if (!put) {
+      throw new Error("Missing IndexedDB put");
+    }
+
     IDBObjectStore.prototype.put = () => {
-      IDBObjectStore.prototype.put = put;
+      Object.defineProperty(IDBObjectStore.prototype, "put", put);
       throw new DOMException("Storage full", "QuotaExceededError");
     };
   });

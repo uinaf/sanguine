@@ -1,0 +1,17 @@
+---
+import { heart, wings } from "../art.ts";
+---
+
+<svg
+  id="example"
+  viewBox="-420 -185 840 340"
+  role="img"
+  aria-label="A red heart with forty white wing strokes"
+  fill="none"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  {[...wings, ...heart].map(({ d, color, width }) => (
+    <path d={d} stroke={color === "red" ? "#dc1f3a" : "#f8f8f8"} stroke-width={width} />
+  ))}
+</svg>

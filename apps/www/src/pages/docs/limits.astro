@@ -10,7 +10,7 @@ import { source } from "../../components/docs/packages";
     node, the server refuses the whole undo. Correct those changes by hand.
   </p>
   <p>
-    On the <a href="/">drawing canvas</a>, each feather has an
+    In the <a href="/example/">feather example</a>, each feather has an
     <a href={`${source}/apps/www/src/room/ink.ts`}>ink field</a>. It holds a path, color, line width
     and position. The agent fills 40 empty fields. Dragging a feather changes its ink field, so undo
     leaves that whole feather in place. You can inspect the
@@ -28,10 +28,14 @@ import { source } from "../../components/docs/packages";
   </p>
   <h2>What survives a restart?</h2>
   <p>
-    In the <a href="/">interactive drawing demo</a>, <strong>Restart room</strong> restarts only the
-    worker that runs the room. The tab keeps the client and journal, so the drawing survives.
-    Reloading the page starts over. Without JavaScript you see a static illustration. There is no
-    room to restart.
+    The <a href="/">private canvas</a> keeps your saved strokes in this browser on this device.
+    Clearing site data removes them. Opening the link in another browser starts a separate drawing.
+  </p>
+  <p>
+    In the <a href="/example/">interactive drawing demo</a>, <strong>Restart room</strong> restarts
+    only the worker that runs the room. The tab keeps the client and journal, so the drawing
+    survives. Reloading the page starts over. Without JavaScript you see a static illustration.
+    There is no room to restart.
   </p>
   <p>
     The starter saves to a local SQLite file. The{" "}

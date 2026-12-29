@@ -62,7 +62,11 @@ type Gesture =
   | { kind: "erase"; mark: Visible }
   | { kind: "pan"; start: Point };
 
-export function surface(svg: SVGSVGElement, callbacks: Callbacks, initial?: DOMMatrix | null) {
+export function surface(
+  svg: SVGSVGElement,
+  callbacks: Callbacks,
+  initial?: DOMMatrix | SVGSVGElement | null,
+) {
   const controller = new AbortController();
   const { signal } = controller;
   const view = viewport(svg, callbacks.zoom, initial);

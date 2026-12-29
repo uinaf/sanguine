@@ -18,32 +18,39 @@ async function visit(cleanup: AsyncDisposableStack) {
   const context = await browser.newContext();
   await context.route("https://sanguine.build/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
+
     if (path === "/") {
       await route.fulfill({
         contentType: "text/html",
         body: `<script type="importmap">{"imports":{"valibot":"/valibot"}}</script>
           <script type="module">import {openDevice} from "/room/device.ts"; window.startDevice = openDevice;</script>`,
       });
+
       return;
     }
+
     if (path === "/valibot") {
       await route.fulfill({
         contentType: "text/javascript",
         path: new URL(import.meta.resolve("valibot")).pathname,
       });
+
       return;
     }
+
     await route.fulfill({
       contentType: "text/javascript",
       body: stripTypeScriptTypes(await readFile(new URL(`../src${path}`, import.meta.url), "utf8")),
     });
   });
+
   return async () => {
     const page = await context.newPage();
     await page.goto("https://sanguine.build/");
     await page.evaluate(async () => {
       Object.assign(window, { device: await startDevice() });
     });
+
     return page;
   };
 }
@@ -52,6 +59,7 @@ test("pending strokes, edits and erasures retain identity and order across reope
   await using cleanup = new AsyncDisposableStack();
   const tab = await visit(cleanup);
   const page = await tab();
+
   const initial = await page.evaluate(
     async ([a, b]) => {
       const previews: Array<ReturnType<typeof device.marks>> = [];
@@ -60,14 +68,18 @@ test("pending strokes, edits and erasures retain identity and order across reope
       off();
       const snapshot = device.marks();
       await Promise.all(work);
+
       return { snapshot, previews };
     },
     [first, second] as const,
   );
+
   const [a, b] = initial.snapshot;
+
   if (!a || !b) {
     throw new Error("Missing pending strokes");
   }
+
   expect(a.id).not.toBe(b.id);
   expect(initial.previews).toEqual([[a], [a, b]]);
   expect(a).toEqual({ id: a.id, ink: first, writer: "You" });
@@ -82,6 +94,7 @@ test("pending strokes, edits and erasures retain identity and order across reope
         const restored = device.marks();
         await work;
         await device.undo();
+
         return { erased, restored };
       },
       { id: a.id, value: moved },
@@ -94,6 +107,7 @@ test("pending strokes, edits and erasures retain identity and order across reope
     await reopened.evaluate(async () => {
       await device.redo();
       await device.redo();
+
       return device.marks();
     }),
   ).toEqual([b]);
@@ -101,6 +115,7 @@ test("pending strokes, edits and erasures retain identity and order across reope
     await reopened.evaluate(async () => {
       await device.undo();
       await device.save(null, device.marks()[0]?.ink ?? "");
+
       return device.canRedo();
     }),
   ).toBe(false);
@@ -120,23 +135,27 @@ test("two tabs keep simultaneous additions and reject stale undo and edits even 
   const both = await right.evaluate(() => device.marks());
   expect(both.map((mark) => mark.ink).sort()).toEqual([first, second]);
   expect(await left.evaluate(() => device.marks())).toEqual(both);
-  // Drop any queued refresh from the simultaneous saves before isolating the tabs.
   await right.evaluate(async () => {
     device.close();
     Object.assign(window, { device: await startDevice() });
   });
   const id = both[0]?.id;
+
   if (!id) {
     throw new Error("Missing stroke");
   }
+
   await left.evaluate(
     ({ id, value }) => {
       BroadcastChannel.prototype.postMessage = () => {};
+
       return device.save(id, value);
     },
     { id, value: moved },
   );
   await expect(right.evaluate(() => device.undo())).rejects.toThrow("history changed");
+  await expect(right.evaluate(() => device.retry())).rejects.toThrow("history changed");
+  await right.evaluate(() => device.discard());
   await left.evaluate(() => device.undo());
   await expect(right.evaluate((target) => device.save(target, ""), id)).rejects.toThrow(
     "Stroke changed",
@@ -152,6 +171,7 @@ test("two tabs keep simultaneous additions and reject stale undo and edits even 
   await right.evaluate(() => {
     const work = device.undo();
     device.close();
+
     return work;
   });
   await left.waitForFunction((value) => device.marks()[0]?.ink === value, both[0]?.ink);
@@ -169,8 +189,10 @@ test("abort rolls back the preview; invalid stored ink survives failed reads and
         const result = put.call(this, data, key);
         this.transaction.abort();
         IDBObjectStore.prototype.put = put;
+
         return result;
       };
+
       return device.save(null, value);
     }, second),
   ).rejects.toThrow("aborted");
@@ -192,6 +214,7 @@ test("abort rolls back the preview; invalid stored ink survives failed reads and
             request.result.close();
             resolve();
           };
+
           tx.onabort = () => reject(tx.error);
         };
       }),

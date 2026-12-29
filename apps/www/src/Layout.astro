@@ -23,7 +23,12 @@ const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }
       <slot name="title" />
     </title>
   </head>
-  <body class:list={{ home: Astro.url.pathname === "/" }}>
+  <body
+    class:list={{
+      home: ["/", "/example/", "/example"].includes(Astro.url.pathname),
+      canvas: Astro.url.pathname === "/",
+    }}
+  >
     <slot name="header">
       <header>
         <a class="brand" href="/">
