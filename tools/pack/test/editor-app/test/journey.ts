@@ -1,3 +1,4 @@
+import { encodeServerMessage } from "@sanguine.build/proto/v1";
 import type { BrowserContext, Locator, Page, WebSocketRoute } from "playwright";
 import { looseObject, number, parse, parseJson, pipe, string, unknown } from "valibot";
 import { expect } from "vite-plus/test";
@@ -228,6 +229,81 @@ export async function watchDrawing(
     )
     .toContain("rgb(38, 34, 26)");
   await ben.setViewportSize(size);
+}
+
+/** Keep a drawing tool active while a new connection waits for its welcome. */
+export async function checkClosedPaper(page: Page, url: string): Promise<void> {
+  const joined = Promise.withResolvers<WebSocketRoute>();
+  const welcome = Promise.withResolvers<void>();
+  const preview = page.locator(".sanguine-paper path[pointer-events=none]");
+
+  await page.setViewportSize(size);
+  await page.goto(`${url}&other=second`);
+  await isReady(page);
+  await press(page, "Rectangle");
+  await page.routeWebSocket(/\/sanguine\/canvas\//u, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage(async (message) => {
+      joined.resolve(socket);
+      await welcome.promise;
+      socket.send(message);
+    });
+  });
+  await press(page, "Sign in");
+  const socket = await joined.promise;
+
+  const rights = (canEdit: boolean) => {
+    const message = encodeServerMessage({
+      kind: {
+        case: "rights",
+        value: {
+          ...{ canView: true, canComment: false, canSuggest: false, canEdit },
+          ...{ canApprove: false, canExport: false, canAdmin: false },
+        },
+      },
+    });
+
+    socket.send(message.ok ? Buffer.from(message.bytes) : expect.fail("invalid rights"));
+  };
+
+  const begin = async () => {
+    await page.mouse.move(200, 300);
+    await page.mouse.down();
+    await page.mouse.move(240, 340);
+  };
+
+  const paperReceivesInput = () =>
+    page.evaluate(() => Boolean(document.elementFromPoint(200, 300)?.closest(".sanguine-paper")));
+
+  try {
+    expect.soft(await paperReceivesInput(), "opening").toBe(false);
+    await begin();
+    expect.soft(await preview.count(), "opening").toBe(0);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  } finally {
+    welcome.resolve();
+  }
+
+  await isReady(page);
+  const before = await inkOn(page).count();
+
+  expect(await paperReceivesInput()).toBe(true);
+  await begin();
+  expect(await preview.count()).toBe(1);
+  rights(false);
+  await expect.poll(() => statusOn(page).textContent()).toBe("You can only look at this drawing.");
+  expect.soft(await preview.count(), "editing ended").toBe(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect.soft(await paperReceivesInput(), "view only").toBe(false);
+  await begin();
+  expect.soft(await preview.count(), "view only").toBe(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  rights(true);
+  await isReady(page);
+  expect(await inkOn(page).count()).toBe(before);
 }
 
 /** A stroke that began in one room, or with one pass, never ends in the next. */

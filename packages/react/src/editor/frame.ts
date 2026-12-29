@@ -73,8 +73,8 @@ export function Frame(props: FrameProps): ReactNode {
   }, [board, svg, layer, session]);
 
   useLayoutEffect(() => {
-    board.tool(tool);
-  }, [board, tool]);
+    board.tool(isOpen ? tool : "select");
+  }, [board, tool, isOpen]);
 
   useLayoutEffect(() => {
     board.color(color);
@@ -100,10 +100,14 @@ export function Frame(props: FrameProps): ReactNode {
     "div",
     { className: `sanguine-editor ${className}`.trimEnd(), style, "data-tool": tool, onKeyDown },
     createElement("style", { href: "sanguine-editor", precedence: "sanguine" }, styles),
-    createElement("svg", {
-      ...{ ref: setSvg, className: "sanguine-paper", role: "group", "aria-label": label },
-      ...{ inert: !isOpen, "aria-busy": !isOpen },
-    }),
+    createElement(
+      "div",
+      { inert: !isOpen },
+      createElement("svg", {
+        ...{ ref: setSvg, className: "sanguine-paper", role: "group", "aria-label": label },
+        "aria-busy": !isOpen,
+      }),
+    ),
     createElement(
       "div",
       { ref: setLayer, className: "sanguine-layer" },

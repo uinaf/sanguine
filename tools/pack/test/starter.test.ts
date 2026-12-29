@@ -19,6 +19,7 @@ import { packAll } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { cleanEnvironment, run } from "../src/run.ts";
 import {
+  checkClosedPaper,
   drawAlone,
   drawTogether,
   recover,
@@ -284,12 +285,14 @@ test("a clean React app draws locally and shares a room from the same packed edi
   const ann = await browser.newPage();
   const ben = await browser.newPage();
   const later = await browser.newPage();
+  const restricted = await browser.newPage();
   const url = `${server.url}/?room=drawing`;
 
   try {
     await drawTogether({ ann, ben, later }, url);
     await watchDrawing({ ann, ben }, url);
     await switchWhileDrawing(later, url);
+    await checkClosedPaper(restricted, url);
 
     const [one] = people;
 
@@ -309,7 +312,7 @@ test("a clean React app draws locally and shares a room from the same packed edi
       .poll(() => ben.locator(".sanguine-status").textContent())
       .toBe("No connection. 1 change is not saved yet. Kept on this device.");
   } finally {
-    await Promise.all([ann.close(), ben.close(), later.close()]);
+    await Promise.all([ann.close(), ben.close(), later.close(), restricted.close()]);
   }
 });
 
