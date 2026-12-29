@@ -92,8 +92,12 @@ export function openTurn(session: Session, room: Room, endpoint: string, send: T
       input: ToolInput,
       context: { sessionID: string; messageID: string; id: string; signal: AbortSignal },
     ) {
-      if (busy || !live(context.sessionID, context.signal)) {
+      if (!live(context.sessionID, context.signal)) {
         return "disabled";
+      }
+
+      if (busy) {
+        return "busy";
       }
 
       let call;

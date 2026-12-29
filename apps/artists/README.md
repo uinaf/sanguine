@@ -53,8 +53,11 @@ Each artist object retains one OpenCode host. Only the session of a newly grante
 the tools. The SDK's fetch handler answers a single Chat Completions URL in memory. The API key
 is a literal fixture value. Each Durable Object also makes a global `fetch` to a loopback URL.
 The test requires the local denial Worker's 403 and a message naming that exact URL.
-The test inspects every offered tool list, asks for the unavailable `execute` tool, then tries
-both a malformed and a valid path. Finish blocks the SDK's request for a closing message.
+The test reads the four tool names and coordinate limits on each provider request.
+`draw` takes four integers from −64 to 64. The two endpoints must differ. OpenCode
+rejects a short array and a coordinate of 65 before the handler runs. The handler rejects a zero-length
+line. Only the valid line reaches SQLite. The test also requests the unavailable
+`execute` tool. Finish blocks the SDK's request for a closing message.
 
 An abort before the first prompt leaves an idle session. A second test aborts after the room
 commits the feather but before the tool replies. The room saves a human stroke. On restart,

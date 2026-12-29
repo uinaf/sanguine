@@ -154,12 +154,12 @@ test("only the four canvas tools reach the fixture and only a valid path reaches
   );
 
   expect(report.offers).toEqual(
-    Array.from({ length: 7 }, () => ["draw", "finish", "inspect", "observe"]),
+    Array.from({ length: 8 }, () => ["draw", "finish", "inspect", "observe"]),
   );
   const coordinate = { type: "integer", minimum: -64, maximum: 64 };
   const points = { type: "array", items: coordinate, minItems: 4, maxItems: 4 };
   expect(report.parameters).toMatchObject(
-    Array.from({ length: 7 }, () => ({
+    Array.from({ length: 8 }, () => ({
       draw: { properties: { points } },
       inspect: { properties: { x: coordinate, y: coordinate } },
     })),
@@ -174,6 +174,7 @@ test("only the four canvas tools reach the fixture and only a valid path reaches
     expect.stringContaining("points"),
     "committed",
     "invalid path",
+    expect.stringContaining("points"),
   ]);
   expect(await (await get("read")).json()).toEqual([feather]);
 });

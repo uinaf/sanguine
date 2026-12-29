@@ -62,7 +62,7 @@ test("neither the next model request nor another tool can overtake a save", asyn
   const finish = turn.execute("finish", {}, { ...context, id: "finish" });
   expect(calls.map((call) => call.name)).toEqual(["draw"]);
   expect(await next).toBeUndefined();
-  expect(await finish).toBe("disabled");
+  expect(await finish).toBe("busy");
   expect(sent).toHaveLength(0);
   save.resolve("committed");
   expect(await pending).toBe("committed");

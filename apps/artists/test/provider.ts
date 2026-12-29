@@ -21,6 +21,7 @@ const script = [
   ["draw", { points: [1, 2, 3], color: "white" }],
   ["draw", { points: [2, 4, 6, 8], color: "red" }],
   ["draw", { points: [1, 2, 1, 2], color: "white" }],
+  ["draw", { points: [0, 0, 65, 1], color: "white" }],
   ["finish", {}],
 ] as const;
 
