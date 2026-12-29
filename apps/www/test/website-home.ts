@@ -331,6 +331,38 @@ export async function homepage(browser: Browser, url: string, revision: string, 
     assert.deepEqual(await picture(reopened), drawn, "Storage retry lost the stroke");
     assert.deepEqual(await artwork(reopened), original);
     await retryWrite(reopened);
+    if (browser.browserType().name() === "chromium") {
+      const ids = (tab: Page) =>
+        tab
+          .locator("[data-mark]")
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-mark")));
+      const committed = await ids(reopened);
+      assert.equal(committed.length, 2);
+      await reopened.waitForFunction(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        return registration?.active?.state === "activated";
+      });
+      await reopened.close();
+      await context.setOffline(true);
+      const offline = await context.newPage();
+      const response = await offline.goto(url);
+      assert.ok(response?.fromServiceWorker(), "No offline copy of the deployed homepage");
+      assert.equal(
+        await offline.locator('meta[name="revision"]').getAttribute("content"),
+        revision,
+      );
+      await ready(offline);
+      assert.deepEqual(await ids(offline), committed);
+      await offline.touchscreen.tap(100, 250);
+      await offline.locator("[data-mark]").nth(2).waitFor({ state: "attached" });
+      await offline.locator("#save").filter({ hasText: "Saved on this device" }).waitFor();
+      const edited = await ids(offline);
+      assert.equal(edited.length, 3);
+      await context.setOffline(false);
+      await open(offline, true);
+      await ready(offline);
+      assert.deepEqual(await ids(offline), edited);
+    }
     assert.deepEqual(errors, []);
     await context.tracing.stop();
   } catch (error) {
