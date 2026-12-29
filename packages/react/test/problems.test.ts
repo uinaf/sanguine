@@ -30,7 +30,20 @@ test("a custom device id leaves the default drawing address to the client", asyn
   expect(vi.mocked(openDrawing).mock.lastCall?.[0]).toMatchObject({ id: "two", url: "/rooms/two" });
 });
 
-async function newEditor() {
+test("a new pass waits for the previous opening to release the same drawing", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { render, closed, reported, status } = await newEditor(gate.promise);
+
+  await render({ id: "one", getPass: async () => "new" });
+  await render({ id: "one", getPass: async () => "latest" });
+  expect(closed).not.toHaveBeenCalled();
+  await act(async () => gate.resolve());
+  expect(reported).toEqual([]);
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(status()).toBe("Saved");
+});
+
+async function newEditor(opening = Promise.resolve()) {
   const window = new Window();
   const answers: Array<PromiseWithResolvers<void>> = [];
   const reported: Array<string> = [];
@@ -49,8 +62,17 @@ async function newEditor() {
     return answer.promise;
   };
 
+  const closed = vi.fn();
+  const active = new Set<string | undefined>();
+
   vi.mocked(Frame).mockImplementation(({ notes }) => notes);
   vi.mocked(openDrawing).mockImplementation(async (given) => {
+    if (active.has(given.id)) {
+      throw new Error("drawing already open");
+    }
+
+    active.add(given.id);
+    await opening;
     options = given;
 
     return {
@@ -59,7 +81,11 @@ async function newEditor() {
       state: () => ({
         ...{ isSaved: true, waiting: 0, keeping: 0, why: null, canEdit: true, you: "ann" },
       }),
-      ...{ showPresence: () => {}, close: () => {} },
+      showPresence: () => {},
+      close: () => {
+        active.delete(given.id);
+        closed();
+      },
     };
   });
 
@@ -82,7 +108,7 @@ async function newEditor() {
   await render({ id: "one" });
 
   return {
-    ...{ render, reported },
+    ...{ render, reported, closed },
     status: () => vi.mocked(Frame).mock.lastCall?.[0].status,
     alerts: () =>
       [...main.querySelectorAll('p[role="alert"], [role="alert"] p')].map((p) => p.textContent),

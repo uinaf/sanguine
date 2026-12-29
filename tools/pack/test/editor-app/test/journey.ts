@@ -60,6 +60,18 @@ export async function drawAlone(page: Page, url: string): Promise<void> {
   await expect.poll(() => ink.getAttribute("d")).toBe("M150 50H250V120H150Z");
 
   await press(page, "Select");
+  const notes = page.getByLabel("Notes");
+
+  await notes.fill("A long note\n".repeat(30));
+  await notes.evaluate((field) => {
+    field.scrollTop = 0;
+  });
+  await notes.hover();
+  await page.mouse.wheel(0, 80);
+  await expect
+    .poll(() => notes.evaluate((field) => field.scrollTop), { timeout: 3000 })
+    .toBeGreaterThan(0);
+  expect((await boxOf(card)).slice(0, 3)).toEqual([380, 100, 220]);
   await drag(page, [650, 380], [690, 400]);
 
   const moved = marksOn(page);
@@ -301,6 +313,9 @@ export async function checkClosedPaper(page: Page, url: string): Promise<void> {
   expect.soft(await preview.count(), "view only").toBe(0);
   await page.keyboard.press("Escape");
   await page.mouse.up();
+  await page.getByLabel("Notes").click({ timeout: 3000 });
+  await page.keyboard.type("local");
+  expect(await page.getByLabel("Notes").inputValue()).toContain("local");
   rights(true);
   await isReady(page);
   expect(await inkOn(page).count()).toBe(before);

@@ -102,6 +102,7 @@ type Props = Look & { readonly room: Room; readonly report: (problem: Error) => 
 
 export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   const session = useSession(room);
+  const [pending] = useState(() => new Map<string, Promise<OpenDrawing>>());
   const [shown, setShown] = useState<Shown>({ session, state: opening });
   const [problems, setProblems] = useState<ReadonlyArray<Problem>>([]);
   const tell = useEffectEvent(report);
@@ -148,12 +149,17 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
 
     async function open(): Promise<void> {
       const { openDrawing } = await import("@sanguine.build/client/browser");
+      const previous = pending.get(id);
+
+      if (previous !== undefined) {
+        await Promise.allSettled([previous]);
+      }
 
       if (isOver) {
         return;
       }
 
-      const opened = await openDrawing({
+      const request = openDrawing({
         ...{ id, onChange: look },
         ...(url === undefined ? null : { url }),
         report: (error) => {
@@ -162,6 +168,16 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
         ...(presence === undefined ? null : { presence }),
         ...(getPass === undefined ? null : { getPass }),
       });
+
+      pending.set(id, request);
+
+      let opened: OpenDrawing;
+
+      try {
+        opened = await request;
+      } finally {
+        pending.delete(id);
+      }
 
       if (isOver) {
         opened.close();
@@ -189,7 +205,7 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
       setShown({ session, state: opening });
       setProblems(lostOnly);
     };
-  }, [session]);
+  }, [session, pending]);
 
   const { state } = shown.session === session ? shown : { state: opening };
 

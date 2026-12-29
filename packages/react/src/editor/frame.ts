@@ -50,7 +50,8 @@ export function Frame(props: FrameProps): ReactNode {
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [board] = useState(newBoard);
-  const [tool, setTool] = useState<Tool>(props.defaultTool ?? tools[0] ?? "select");
+  const [chosen, setTool] = useState<Tool>(props.defaultTool ?? tools[0] ?? "select");
+  const tool = isOpen ? chosen : "select";
   const [color, setColor] = useState<Color>("white");
   const [percent, setPercent] = useState(100);
   const save = useEffectEvent(props.save);
@@ -73,7 +74,7 @@ export function Frame(props: FrameProps): ReactNode {
   }, [board, svg, layer, session]);
 
   useLayoutEffect(() => {
-    board.tool(isOpen ? tool : "select");
+    board.tool(tool);
   }, [board, tool, isOpen]);
 
   useLayoutEffect(() => {

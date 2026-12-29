@@ -1,4 +1,5 @@
 import type { Point } from "@sanguine.build/client/editor";
+import { instance, is } from "valibot";
 
 const grid = 24;
 
@@ -40,6 +41,16 @@ export function follow(svg: SVGSVGElement, layer: HTMLElement): () => void {
   }
 
   function wheel(event: WheelEvent): void {
+    const { target } = event;
+
+    if (
+      event.defaultPrevented ||
+      (is(instance(Element), target) &&
+        target.closest("textarea, input, select, [contenteditable]"))
+    ) {
+      return;
+    }
+
     event.preventDefault();
     svg.dispatchEvent(new WheelEvent(event.type, event));
   }
