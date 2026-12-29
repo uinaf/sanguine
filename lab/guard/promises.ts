@@ -257,6 +257,11 @@ export const promises: Array<Promised> = [
     promise: "When a pass is over, its page hears and saves nothing more, and loses no work",
   },
   {
+    id: "removed-means-out",
+    group: "access",
+    promise: "After a removal, the person receives and saves nothing",
+  },
+  {
     id: "a-stranger-opens-nothing",
     group: "access",
     promise:

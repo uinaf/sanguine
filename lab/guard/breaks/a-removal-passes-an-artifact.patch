@@ -1,0 +1,12 @@
+Break: A removal reaches the canvas before the artifact save has an answer
+Promise: removed-means-out
+Rule: S9
+Test: packages/room/test/door.test.ts > S9: a removal drains every artifact log before it reaches the canvas
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1630,3 +1630,3 @@
+-    await Promise.all([...saving]);
++    await Promise.resolve();
+     stopped.signal.throwIfAborted();
+     const expectedHead = storedUpTo();
