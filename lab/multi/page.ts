@@ -3,6 +3,7 @@ import { button, element, label, paper } from "../../apps/www/src/drawing/contro
 import { openDrawing } from "./client.ts";
 import { replay } from "./replay.ts";
 import { recoveryDialog } from "./recovery-dialog.ts";
+import { sharedMenu } from "./menu.ts";
 
 export async function startCanvas() {
   const status = label("save");
@@ -16,6 +17,7 @@ export async function startCanvas() {
   const room = await openDrawing();
   label("studio").hidden = false;
   const view = board((id, ink) => void room.save(id, ink).catch(reportError));
+  const menu = sharedMenu((id) => view.jumpTo(id));
   room.join(paper);
   const recovery = recoveryDialog(status, room);
   const player = replay(room, view, render);
@@ -26,7 +28,9 @@ export async function startCanvas() {
     }
 
     recovery.render();
+    const { author, position } = room.notice();
     view.render(room.marks());
+    menu(author, position, room.confirmedMine());
   }
 
   const unsubscribe = room.subscribe(render);

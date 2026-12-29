@@ -2,7 +2,7 @@ import type { Tab } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
 import { historyOf, openOn, reviewState } from "@sanguine.build/client/inside";
 import type { ClosedTabs } from "@sanguine.build/client/page";
-import { type Core, StateCopy } from "@sanguine.build/core";
+import { type Core, StateCopy, type WrittenObject } from "@sanguine.build/core";
 import type { Mark } from "../../apps/www/src/drawing/surface.ts";
 import { readObjects } from "../../apps/www/src/room/receipt.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
@@ -20,16 +20,14 @@ export async function openDrawing() {
   return drawingOn(tab);
 }
 
-function read(core: Core, copy: StateCopy): Array<Mark> {
-  return readObjects(core, copy).map(({ id, fields }) => {
-    const ink = fields.find((field) => field.name === "ink");
+function markOf({ id, fields }: WrittenObject): Mark {
+  const ink = fields.find((field) => field.name === "ink");
 
-    if (ink?.value.kind.case !== "text") {
-      throw new Error("Missing ink");
-    }
+  if (ink?.value.kind.case !== "text") {
+    throw new Error("Missing ink");
+  }
 
-    return { id, ink: ink.value.kind.value, writer: ink.writer.id };
-  });
+  return { id, ink: ink.value.kind.value, writer: ink.writer.id };
 }
 
 export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
@@ -66,6 +64,7 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
   let untracked: string | undefined;
   let marks: ReadonlyArray<Mark> = [];
   let confirmed: ReadonlyArray<Mark> = [];
+  let mine = new Set<string>();
   const creates = new Set<Mark>();
   const updates = new Map<string, Mark>();
   let shownIds = new Set<string>();
@@ -76,8 +75,19 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
       return;
     }
 
-    confirmed = read(core, StateCopy.confirmed);
-    const shown = read(core, StateCopy.shown);
+    const objects = readObjects(core, StateCopy.confirmed);
+    const author = canvas.you()?.id;
+    mine = new Set();
+    confirmed = objects.map((object) => {
+      const mark = markOf(object);
+
+      if (mark.ink && object.placeWriter.id === author) {
+        mine.add(mark.id);
+      }
+
+      return mark;
+    });
+    const shown = readObjects(core, StateCopy.shown).map(markOf);
     const stored = new Map(confirmed.map((mark) => [mark.id, mark]));
     reconciling = shown.length !== stored.size;
 
@@ -138,6 +148,7 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
       live.reconcile(confirmed);
     },
     marks: () => marks,
+    confirmedMine: (): ReadonlySet<string> => mine,
     notice() {
       const you = canvas.you();
       const { position } = reviewState(canvas);
