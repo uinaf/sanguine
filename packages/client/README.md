@@ -125,10 +125,25 @@ drawing.tool("pen");
 ```
 
 - **A new stroke has the id `null`.** An erased one has an empty `ink`.
-- **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view.
+- **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view. `zoom` and `fit` move the drawing under a resting pointer, so they send the new place. A change in the size of the element does not: the next move does.
 - **Limit how often you send it.** It comes with every move of the pointer.
 - **`drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
-- **Call `dispose()`** when the page takes the drawing away.
+- **Call `dispose()`** when the page takes the drawing away. `save` can call it too.
+
+What `surface(svg, callbacks, initial, colors)` gives you:
+
+| Name            | What it does                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `render(marks)` | Shows these marks, in this order. It leaves out a mark whose ink it cannot read                                      |
+| `tool`, `color` | Choose what the next press does. `tool` gives up a stroke that is under way                                          |
+| `zoom(factor)`  | Zooms around the middle, between 20% and 800%                                                                        |
+| `fit()`         | Goes back to (0, 0) at 100%, which shows 1000 x 600 units, or 860 x 700 when the element is narrower than 700 pixels |
+| `moved()`       | If the view is away from where it opened, or from the last `fit()`                                                   |
+
+- **`initial` is the view that it opens with.** Give a `DOMMatrix` from the drawing to the window, or an `<svg>` whose view it takes over and follows until the person moves. Without it, the drawing opens as after `fit()`.
+- **There are two inks, `white` and `red`.** These names are what a mark stores, and any other makes its ink unreadable. `colors` says how your theme paints them: `{ white: "var(--ink)" }`. The frame of the selection and the cross of the keyboard take the color of `white`. Without it they are `#f8f8f8` and `#dc1f3a`.
+- **`stroke(tool, start)` gives a function** from the end of a drag to the path of that shape. For the pen, call it with each point on the way. It needs no browser.
+- **`decode(ink)` reads the ink of a mark,** and gives `undefined` for ink that is empty or not valid. It works only in a page, because the browser checks the path. In Node and in a worker it throws. The entry itself loads anywhere.
 
 ## People who sign in
 

@@ -38,13 +38,7 @@ function element<K extends keyof SVGElementTagNameMap>(
   return node;
 }
 
-const colors = { white: "#f8f8f8", red: "#dc1f3a" };
-
-function paint(path: SVGPathElement, ink: Ink) {
-  path.setAttribute("d", ink.d);
-  path.setAttribute("stroke", colors[ink.color]);
-  path.setAttribute("stroke-width", String(ink.width));
-}
+const palette: Readonly<Record<Color, string>> = { white: "#f8f8f8", red: "#dc1f3a" };
 
 function translate(node: SVGGElement, { x, y }: Point) {
   node.setAttribute("transform", `translate(${x} ${y})`);
@@ -78,7 +72,16 @@ export function surface(
   svg: SVGSVGElement,
   callbacks: Callbacks,
   initial?: DOMMatrix | SVGSVGElement | null,
+  theme: Partial<Record<Color, string>> = {},
 ) {
+  const colors = { ...palette, ...theme };
+
+  function paint(path: SVGPathElement, ink: Ink) {
+    path.setAttribute("d", ink.d);
+    path.setAttribute("stroke", colors[ink.color]);
+    path.setAttribute("stroke-width", String(ink.width));
+  }
+
   const controller = new AbortController();
   const { signal } = controller;
   const view = viewport(svg, callbacks.zoom, initial);
@@ -97,14 +100,16 @@ export function surface(
   let selected: string | null = null;
   let gesture: Gesture | undefined;
   let place: Point | null = null;
+  let screen: Point | null = null;
   let pinched = false;
 
-  function tell(next: Point | null) {
+  function tell(next: Point | null, pointer: Point | null = null) {
     if (!next && !place) {
       return;
     }
 
     place = next && { x: next.x, y: next.y };
+    screen = pointer && { x: pointer.x, y: pointer.y };
 
     callbacks.presence?.(
       place && {
@@ -114,6 +119,10 @@ export function surface(
         drawing: gesture?.kind === "draw",
       },
     );
+  }
+
+  function tellAgain() {
+    tell(screen ? view.point(screen) : place, screen);
   }
 
   const layer = element("g", {
@@ -464,6 +473,10 @@ export function surface(
           const { ink } = gesture;
           cancel();
           callbacks.save(null, JSON.stringify(ink));
+
+          if (!cursor) {
+            return;
+          }
         } else {
           begin(next, { ...point });
         }
@@ -500,7 +513,7 @@ export function surface(
     } else if (pinched) {
       pinched = pointers.size > 0;
     } else if (event.isPrimary && !cursor) {
-      tell(view.point(event));
+      tell(view.point(event), event);
     }
   }
 
@@ -527,7 +540,7 @@ export function surface(
     if (event.key === "Escape") {
       leaveKeyboard();
       cancel();
-      tell(place);
+      tellAgain();
       select(null);
 
       if (target(event) !== null) {
@@ -650,15 +663,21 @@ export function surface(
             : tool === "eraser"
               ? "cell"
               : "crosshair";
-      tell(place);
+      tellAgain();
     },
     color(next: Color) {
       color = next;
-      tell(place);
+      tellAgain();
     },
-    fit: () => view.fit(),
+    fit() {
+      view.fit();
+      tellAgain();
+    },
     moved: view.moved,
-    zoom: (factor: number) => view.zoom(factor),
+    zoom(factor: number) {
+      view.zoom(factor);
+      tellAgain();
+    },
     dispose() {
       controller.abort();
       view.dispose();
