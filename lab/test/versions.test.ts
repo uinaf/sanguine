@@ -299,7 +299,25 @@ test(
       await two.page.close();
       await lab.start();
 
-      const three = await opens();
+      let hold = false;
+      const release = Promise.withResolvers<() => void>();
+
+      const three = await opens((page) =>
+        page.routeWebSocket(/\/board\/canvas$/u, (socket) => {
+          const server = socket.connectToServer();
+          socket.onMessage((data) => {
+            const message = decodeClientMessage(new Uint8Array(Buffer.from(data)));
+
+            if (hold && message.ok && message.value.kind.case === "question") {
+              release.resolve(() => server.send(data));
+
+              return;
+            }
+
+            server.send(data);
+          });
+        }),
+      );
 
       expect(await lookFor(three.status, "Needs your answer")).toBe("Needs your answer");
       await three.clicks("Try again");
@@ -310,10 +328,15 @@ test(
         ),
       ).toHaveLength(1);
       expect(await lookFor(three.status, cannot)).toBe(cannot);
+      hold = true;
       expect(await three.page.evaluate(swapKept, kept), "what the device has").toEqual(
         ofLaterVersion,
       );
       expect(await lookFor(three.status, "Needs your answer")).toBe("Needs your answer");
+      const send = await release.promise;
+      expect(await three.page.getByRole("button", { name: "Try again" }).isDisabled()).toBe(true);
+      hold = false;
+      send();
       await three.clicks("Try again");
       expect(
         await look(
