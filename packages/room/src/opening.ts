@@ -195,7 +195,13 @@ async function findStart(
     }
   }
 
-  return { core: core ?? (await openCore()), position: 0, saved: new Map(), ends: new Map(), again: openCore };
+  return {
+    core: core ?? (await openCore()),
+    position: 0,
+    saved: new Map(),
+    ends: new Map(),
+    again: openCore,
+  };
 }
 
 function feed(
@@ -260,16 +266,18 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
   const damaged = new Set<string>();
   const { signal } = new AbortController();
 
-  // A lagging replica must never let a room open without an already claimed removal.
   let minimum = from.claimedHead;
+
   const readPage = async (after: number) => {
     const over = new AbortController();
+
     const read = retryLookup(
       clock,
       over.signal,
       () => journal.read({ canvas, log: "", ...claim }, after),
       (page) => page.tag === "entries" && page.head < minimum,
     );
+
     const reading = await answered(clock, read).finally(() => {
       over.abort();
     });
@@ -283,6 +291,7 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
     }
 
     minimum = reading.head;
+
     return { head: reading.head, entries: reading.entries.map(({ entry }) => entry) };
   };
 

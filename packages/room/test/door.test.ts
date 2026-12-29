@@ -4,7 +4,16 @@ import { expect, test } from "vite-plus/test";
 import { create, edit } from "../../core/test/words.ts";
 import { claims, patience, unusedMs } from "../src/budget.ts";
 import type { Door, Sending } from "../src/rooms.ts";
-import { hears, joined, openWorld, passesMs, pauses, settle, until, type World } from "./harness.ts";
+import {
+  hears,
+  joined,
+  openWorld,
+  passesMs,
+  pauses,
+  settle,
+  until,
+  type World,
+} from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
@@ -217,29 +226,34 @@ test("a save without the name of an artifact does not go into the log of the can
   expect(stateOf(door)).toBe(isWorking);
 });
 
-
-const removal = {personId:"ann",by:"owner",requestId:new Uint8Array(16).fill(9),endsRuns:true};
+const removal = {
+  personId: "ann",
+  by: "owner",
+  requestId: new Uint8Array(16).fill(9),
+  endsRuns: true,
+};
 
 test("S9: a removal drains every artifact log before it reaches the canvas", async () => {
   const here = openWorld();
   const door = await here.rooms.door("canvas");
   const reply = Promise.withResolvers<void>();
-  here.answer(async (batch,really) => {
+  here.answer(async (batch, really) => {
     if (batch.log === "page") {
       await reply.promise;
     }
+
     return really(batch);
   });
   const saving = door.send(saveOf(1));
-  const result = here.rooms.endAccess("canvas",removal);
+  const result = here.rooms.endAccess("canvas", removal);
   expect(door.isOpen()).toBe(false);
   expect(await door.send(saveOf(2))).toBe("stepped down");
   await settle();
   expect(here.batches.map(({ log }) => log)).toEqual(["page"]);
   reply.resolve();
   expect(await saving).toBe("stored");
-  expect(await result).toEqual({tag:"stored",history:"history",position:1});
-  expect(here.batches.map(({log})=>log)).toEqual(["page",""]);
+  expect(await result).toEqual({ tag: "stored", history: "history", position: 1 });
+  expect(here.batches.map(({ log }) => log)).toEqual(["page", ""]);
   expect(await door.send(saveOf(2))).toBe("stepped down");
 });
 
@@ -249,12 +263,13 @@ test("S9: an unanswered save costs one claim lifetime and no removal succeeds", 
   const reply = Promise.withResolvers<void>();
   here.answer(async () => {
     await reply.promise;
-    return {tag:"unknown"};
+
+    return { tag: "unknown" };
   });
   const saving = door.send(saveOf(1));
-  const result = here.rooms.endAccess("canvas",removal);
-  await passesMs(here,claims.lastsMs);
-  expect(await result).toEqual({tag:"not_yet"});
+  const result = here.rooms.endAccess("canvas", removal);
+  await passesMs(here, claims.lastsMs);
+  expect(await result).toEqual({ tag: "not_yet" });
   expect(door.ended.aborted).toBe(true);
   expect(here.batches).toHaveLength(1);
   reply.resolve();

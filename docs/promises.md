@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) runs `verify:tests`, `verify:browser`, `verify:model` and `verify:programs` on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs `verify:tools` and `pnpm guard`. [The daily workflow](../.github/workflows/daily.yml) runs `verify:tools`, the longer random stories and browser runs. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 111 rules, 51 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 13 are partly built, 25 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+Of the 111 rules, 51 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 15 are partly built, 23 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -378,6 +378,15 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 - Checked by: [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts)
   - Caught this mistake: [A pass still counts after its end](../lab/guard/breaks/a-pass-never-ends.patch)
 
+#### After a removal, the person receives and saves nothing
+
+- Checked by: [S16: a snapshot keeps the latest end for each person and protects their agents](../packages/core/test/snapshots.test.ts)
+  - Caught this mistake: [A pass one position behind a removal still counts for the agent](../lab/guard/breaks/a-pass-survives-the-next-removal.patch)
+- Checked by: [S9: a removal drains every artifact log before it reaches the canvas](../packages/room/test/door.test.ts)
+  - Caught this mistake: [A removal reaches the canvas before the artifact save has an answer](../lab/guard/breaks/a-removal-passes-an-artifact.patch)
+- Checked by: [S17: an interrupted call is cleared by its exact removal after repair](../packages/room/test/read-only.test.ts)
+  - Caught this mistake: [A different removal clears a pending local shut-out](../lab/guard/breaks/another-removal-clears-the-shut-out.patch)
+
 #### Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature
 
 - Checked by: [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts)
@@ -585,15 +594,15 @@ What an app can expect of our packages, and what an operator can.
 | S6 | [who may only look sends no drag and holds nothing, also what they held before](../packages/room/test/gate.test.ts)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S7 | [an agent never has more than its person](../packages/access/test/pass.test.ts) (kept) |
 | S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept)<br>[Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts) (kept) |
-| S9 | [a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S9 | [S9: a removal drains every artifact log before it reaches the canvas](../packages/room/test/door.test.ts) (kept)<br>[a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
 | S11 | [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept)<br>[expiry while answering a saved retry frees the next edit and leaves other writers live](../packages/room/test/gate.test.ts) (kept) |
 | S12 | [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts) (kept)<br>[a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts) (kept) |
 | S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept) |
 | S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |
-| S16 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) and [#48](https://github.com/uinaf/sanguine/issues/48) |
-| S17 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S16 | [S16: a snapshot keeps the latest end for each person and protects their agents](../packages/core/test/snapshots.test.ts) (kept)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) and [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S17 | [S17: an interrupted call is cleared by its exact removal after repair](../packages/room/test/read-only.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 
 ### [6. Holds](rules.md#6-holds)
 

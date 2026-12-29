@@ -12,12 +12,22 @@ export type Ends = Map<string, number>;
 
 /** The caller owns this id and reuses it until it hears stored. */
 export type EndAccess = Pick<AccessEnded, "personId" | "endsRuns" | "by" | "requestId">;
+
 export type EndResult =
   | { readonly tag: "stored"; readonly position: number; readonly history: string }
   | { readonly tag: "not_yet" | "out_here_only" };
 
 export function checkedEnd({ personId, endsRuns, by, requestId }: EndAccess): EndAccess {
+  if (
+    !ArrayBuffer.isView(requestId) ||
+    Object.prototype.toString.call(requestId) !== "[object Uint8Array]" ||
+    ![true, false].includes(endsRuns)
+  ) {
+    throw new RangeError("an end of access needs request bytes and whether runs end");
+  }
+
   const value = { personId, endsRuns, by, requestId: new Uint8Array(requestId) };
+
   const encoded = encodeEntry({
     format,
     savedAt: 1,
@@ -25,8 +35,10 @@ export function checkedEnd({ personId, endsRuns, by, requestId }: EndAccess): En
     kind: { case: "accessEnded", value },
   });
 
-  if (!(requestId instanceof Uint8Array) || !encoded.ok || typeof endsRuns !== "boolean") {
-    throw new RangeError("an end of access needs a person, a 16-byte request id and whether runs end");
+  if (!encoded.ok) {
+    throw new RangeError(
+      "an end of access needs a person, a 16-byte request id and whether runs end",
+    );
   }
 
   return value;
@@ -56,21 +68,27 @@ export async function retryLookup<T>(
   stale: (answer: T) => boolean,
 ): Promise<T> {
   let cause: unknown;
+
   for (let attempt = 1; attempt <= accessLookup.tries; attempt += 1) {
     stopped.throwIfAborted();
+
     try {
       const answer = await work();
+
       if (!stale(answer)) {
         return answer;
       }
+
       cause = new Error("the journal answered from behind the room");
     } catch (error) {
       cause = error;
     }
+
     if (attempt < accessLookup.tries) {
       await pauseAfter(attempt, clock, stopped);
     }
   }
+
   throw new Broken("could not check the retained log", { cause });
 }
 
@@ -87,10 +105,13 @@ export function accessReader(
   async function timed<T>(work: () => Promise<T>): Promise<T> {
     const late = Promise.withResolvers<never>();
     const cancel = () => late.reject(new Error("the access lookup stopped"));
+
     const stop = later(clock, accessLookup.answerMs, () => {
       late.reject(new Error("the access lookup timed out"));
     });
+
     stopped.addEventListener("abort", cancel, { once: true });
+
     try {
       return await Promise.race([late.promise, work()]);
     } finally {
@@ -107,10 +128,12 @@ export function accessReader(
         () => timed(() => journal.find(place, edits)),
         (answer) => answer.tag === "found" && answer.head < head,
       );
+
       if (found.tag !== "found") {
         lost(found.tag);
         throw new Broken(`the access lookup lost its claim: ${found.tag}`);
       }
+
       return found;
     },
     read: async (head: number, after: number) => {
@@ -120,9 +143,11 @@ export function accessReader(
         () => timed(() => journal.read(place, after)),
         (answer) => answer.tag === "entries" && answer.head < head,
       );
+
       if (page.tag === "other_fence" || page.tag === "restored") {
         lost(page.tag);
       }
+
       return page;
     },
   };
@@ -142,31 +167,41 @@ export function requestIndex(
   async function fill(head: number): Promise<void> {
     const { start } = await reader.find(head, []);
     through = Math.max(through, start - 1);
+
     while (through < before) {
       stopped.throwIfAborted();
       const page = await reader.read(head, through);
       stopped.throwIfAborted();
+
       if (page.tag === "starts_at" && page.position > through + 1) {
         through = page.position - 1;
         continue;
       }
+
       if (page.tag !== "entries" || page.entries.length === 0) {
         throw new Broken(`cannot index earlier ends of access: ${page.tag}`);
       }
+
       for (const { position, entry } of page.entries) {
         if (through >= before) {
           break;
         }
+
         const decoded = decodeEntry(entry);
+
         if (!decoded.ok || position !== through + 1) {
           throw new Broken("cannot read an earlier end of access");
         }
+
         const { kind } = decoded.value;
+
         if (kind.case === "accessEnded") {
           requests.set(kind.value.requestId.join(), { position, request: kind.value });
         }
+
         through = position;
       }
+
       if (through < before) {
         await nextTurn();
       }
@@ -178,28 +213,35 @@ export function requestIndex(
       if (through >= before) {
         return undefined;
       }
+
       reading ??= fill(head).finally(() => {
         reading = undefined;
       });
+
       return reading;
     },
-    /** A cut can forget a request even while this room stays open. */
     retained: async (request: EndAccess, head: number) => {
       const key = request.requestId.join();
       const known = requests.get(key);
+
       if (known === undefined) {
         return undefined;
       }
+
       const { start } = await reader.find(head, []);
+
       if (known.position < start) {
         if (requests.get(key) === known) {
           requests.delete(key);
         }
+
         return undefined;
       }
+
       if (!sameEnd(known.request, request)) {
         throw new RequestConflict("another end of access already has this request id");
       }
+
       return known.position;
     },
   };
@@ -213,6 +255,7 @@ export function noteEnds(
 ): void {
   for (const [index, bytes] of entries.entries()) {
     const entry = decodeEntry(bytes);
+
     if (entry.ok && entry.value.kind.case === "accessEnded") {
       noteEnd(ends, requests, after + index + 1, entry.value.kind.value);
     }

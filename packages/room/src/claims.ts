@@ -257,7 +257,12 @@ export function keepWithTimer(host: TimerHost): Claims {
       mine.add(attempt);
 
       try {
-        const answer = await journal.claim(canvas, address, attempt, forStop ? { tag: "stop" } : why);
+        const answer = await journal.claim(
+          canvas,
+          address,
+          attempt,
+          forStop ? { tag: "stop" } : why,
+        );
 
         if (answer.tag === "held") {
           heard.resolve(answer);

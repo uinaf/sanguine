@@ -37,17 +37,22 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
       if (history !== undefined) {
         histories.set(canvas, history);
       }
+
       const known = people.get(canvas) ?? new Map<string, Array<Shut>>();
       const calls = known.get(personId) ?? [];
+
       const earlier = calls.find((call) =>
         request && call.request ? sameEnd(request, call.request) : request === call.request,
       );
+
       const until = now() + out.keptMs;
+
       if (earlier) {
         earlier.until = Math.max(earlier.until, until);
       } else {
         calls.push({ until, request });
       }
+
       people.set(canvas, known.set(personId, calls));
 
       const failures: Array<unknown> = [];
@@ -81,7 +86,9 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
       if (people.has(canvas)) {
         histories.set(canvas, history);
       }
+
       const pending: Array<EndAccess> = [];
+
       for (const calls of people.get(canvas)?.values() ?? []) {
         for (const { request } of calls) {
           if (request !== undefined) {
@@ -89,20 +96,26 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
           }
         }
       }
+
       return pending;
     },
     stored: (canvas, history, request) => {
       if (histories.get(canvas) !== history || !request.endsRuns) {
         return;
       }
+
       const known = people.get(canvas);
       const calls = known?.get(request.personId);
+
       if (calls === undefined) {
         return;
       }
+
       const left = calls.filter((call) => !call.request || !sameEnd(call.request, request));
+
       if (left.length === 0) {
         known?.delete(request.personId);
+
         if (known?.size === 0) {
           people.delete(canvas);
           histories.delete(canvas);
@@ -112,7 +125,10 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
       }
     },
     has: (canvas, personId) =>
-      people.get(canvas)?.get(personId)?.some(({ until }) => until > now()) ?? false,
+      people
+        .get(canvas)
+        ?.get(personId)
+        ?.some(({ until }) => until > now()) ?? false,
     watch: (canvas, look) => {
       const looks = watching.get(canvas) ?? new Set();
 

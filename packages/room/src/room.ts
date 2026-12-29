@@ -347,6 +347,10 @@ type Shared = {
   readonly restored: Setbacks;
 };
 
+function affected(sender: Sender, request: EndAccess): boolean {
+  return (sender.agent?.personId ?? sender.id) === request.personId;
+}
+
 function isDragPlace(bytes: Uint8Array): boolean {
   if (bytes.length > dragBytes) {
     return false;
@@ -422,7 +426,6 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
   if (opened === undefined) {
     room.stepDown();
   } else if (room.readOnly) {
-    // S17 cannot wait for a snapshot prefix after a removal arrives. Have its ids before admission.
     try {
       await room.prepareRequests();
     } catch (cause) {
@@ -521,18 +524,22 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
   const stopped = new AbortController();
   const saving = new Set<Promise<unknown>>();
   const began = kept.steady();
+
   const ending = new Set<{
     request: EndAccess;
     finish: (answer: EndResult) => void;
   }>();
+
   let generation = 0;
 
   const accessLog = accessReader(host.journal, owner, clock, stopped.signal, (reason) => {
     if (reason === "restored") {
       restored();
     }
+
     void stepDown();
   });
+
   const requests = requestIndex(
     opened.requests,
     opened.ends.size === 0 ? 0 : Math.max(0, log.openedAt - 1),
@@ -540,10 +547,13 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     () => host.nextTurn(),
     stopped.signal,
   );
+
   const looking = new Map<string, { request: EndAccess; result: Promise<EndResult> }>();
 
   const closing = (sender: Sender, signed: boolean): boolean =>
-    ending.values().some(({ request }) => (signed || request.endsRuns) && affected(sender, request));
+    ending
+      .values()
+      .some(({ request }) => (signed || request.endsRuns) && affected(sender, request));
 
   const blocked = ({ proposal, from }: Submission): boolean =>
     closing(
@@ -926,9 +936,11 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
 
     state = "stepped down";
     stopped.abort();
+
     for (const call of ending) {
       call.finish({ tag: "not_yet" });
     }
+
     quiet?.abort();
     waiting.length = 0;
     waitingByName.clear();
@@ -1469,14 +1481,18 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
 
   async function decide(group: Array<Submission>, grants: ReadonlyArray<Grant>): Promise<Decision> {
     const savedAt = nextTime();
+
     if (group.some(blocked)) {
       putBack(group);
+
       return nothing;
     }
+
     const output = askToDecide(group, grants, savedAt);
 
     if (output.case === "fault" && output.value === Fault.accessEnded) {
       void stepDown();
+
       return nothing;
     }
 
@@ -1512,9 +1528,11 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     });
 
     const batchId = newId();
+
     if (group.some(blocked)) {
       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
       putBack(group);
+
       return nothing;
     }
 
@@ -1593,11 +1611,12 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     }
 
     const batchId = newId();
+
     if (ending.size > 0 || stopped.signal.aborted) {
       return "stepped down";
     }
+
     const sent = Promise.withResolvers<Awaited<ReturnType<typeof store>>>();
-    // Reserve the place before commit, which can itself trigger a removal.
     saving.add(sent.promise);
     sent.resolve(
       store(
@@ -1624,11 +1643,11 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     return tag;
   }
 
-  /** S5: a saved answer can go out without any canvas bytes. Anything else stays open. */
   type LastAnswer = { to: Connection; message: ServerMessageKind };
 
   async function savedBeforeEnd(request: EndAccess): Promise<Array<LastAnswer>> {
     const answers: Array<LastAnswer> = [];
+
     for (const to of connections) {
       if (!affected(to.peer.sender, request) || to.state !== "live") {
         continue;
@@ -1639,35 +1658,38 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
       }
 
       const edits = [...to.unanswered.values()];
+
       for (let index = 0; index < edits.length; index += looks.asked) {
         stopped.signal.throwIfAborted();
         const group = edits.slice(index, index + looks.asked);
         const answer = await accessLog.find(storedUpTo(), group);
+
         if (answer.head !== storedUpTo()) {
           throw new Broken("the log changed before a removal");
         }
 
         for (const [at, { editNumber, random, digest, asked }] of group.entries()) {
           const saved = answer.edits[at];
+
           if (saved !== undefined && saved.digest.join() === digest.join()) {
             const outcome = { case: "saved", value: { position: saved.position } } as const;
+
             const message: ServerMessageKind = asked
               ? { case: "found", value: { editNumber, random, outcome } }
               : { case: "answer", value: { clientId: to.client, editNumber, outcome } };
+
             answers.push({ to, message });
           }
         }
       }
     }
-    return answers;
-  }
 
-  function affected(sender: Sender, request: EndAccess): boolean {
-    return (sender.agent?.personId ?? sender.id) === request.personId;
+    return answers;
   }
 
   function finalMessage(to: Connection, message: ServerMessageKind): void {
     const { pass } = to.peer;
+
     if (
       to.state === "offline" ||
       !mayShow() ||
@@ -1675,6 +1697,7 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     ) {
       return;
     }
+
     try {
       to.peer.send(encode(message));
     } catch (cause) {
@@ -1683,7 +1706,6 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     }
   }
 
-  /** Runs between groups. The preceding canvas commit, if any, has its final answer by now. */
   async function recordEnd(request: EndAccess, finish: (answer: EndResult) => void): Promise<void> {
     await Promise.all([...saving]);
     stopped.signal.throwIfAborted();
@@ -1693,6 +1715,7 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     stopped.signal.throwIfAborted();
     const savedAt = nextTime();
     const output = ask(core, { case: "endAccess", value: { ...request, savedAt } });
+
     if (
       output.case !== "toStore" ||
       output.value.expectedHead !== expectedHead ||
@@ -1705,6 +1728,7 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     const { entries } = output.value;
     const [bytes] = entries;
     const entry = bytes === undefined ? undefined : decodeEntry(bytes);
+
     if (
       !entry?.ok ||
       entry.value.format !== format ||
@@ -1729,14 +1753,17 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
       mayShow,
       hearSpace,
     );
+
     if (stopped.signal.aborted || result.tag !== "stored" || result.head !== expectedHead + 1) {
       void stepDown();
+
       return;
     }
 
     state = "serving";
     const position = result.head;
     const released = releasedFrom(ask(core, { case: "stored", value: { head: position } }));
+
     if (
       released.answers.length !== 0 ||
       released.toSend?.after !== expectedHead ||
@@ -1747,22 +1774,31 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     }
 
     noteEnd(opened.ends, opened.requests, position, request);
-    forgetWaiting(({ proposal, from }) =>
-      affected(proposal.sender, request) &&
-      (request.endsRuns || from.peer.pass !== undefined || from.lastGrant?.source === GrantSource.signed),
+    forgetWaiting(
+      ({ proposal, from }) =>
+        affected(proposal.sender, request) &&
+        (request.endsRuns ||
+          from.peer.pass !== undefined ||
+          from.lastGrant?.source === GrantSource.signed),
     );
+
     for (const { to, message } of answers) {
       finalMessage(to, message);
     }
+
     for (const connection of connections) {
       if (
         affected(connection.peer.sender, request) &&
         (request.endsRuns || connection.peer.pass !== undefined)
       ) {
-        finalMessage(connection, { case: "reconnect", value: { reason: ReconnectReason.passNeeded } });
+        finalMessage(connection, {
+          case: "reconnect",
+          value: { reason: ReconnectReason.passNeeded },
+        });
         drop(connection);
       }
     }
+
     release(released, [], []);
     questions.goOn();
     finish({ tag: "stored", position, history: claim.history });
@@ -1770,21 +1806,26 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
 
   async function recognizes(request: EndAccess): Promise<boolean> {
     const prefix = requests.prepare(storedUpTo());
+
     if (prefix !== undefined) {
       await prefix;
     }
+
     return (await requests.retained(request, storedUpTo())) !== undefined;
   }
 
-  /** Register before any await or host callback. A concurrent retry shares the whole lookup and save. */
   function endAccess(request: EndAccess, shut: () => void): Promise<EndResult> {
     const key = request.requestId.join();
     const pending = looking.get(key);
+
     if (pending !== undefined) {
       return sameEnd(pending.request, request)
         ? pending.result
-        : Promise.reject(new RequestConflict("another end of access has this request id in flight"));
+        : Promise.reject(
+            new RequestConflict("another end of access has this request id in flight"),
+          );
     }
+
     const result = Promise.withResolvers<EndResult>();
     looking.set(key, { request, result: result.promise });
     result.resolve(
@@ -1792,54 +1833,69 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
         looking.delete(key);
       }),
     );
+
     return result.promise;
   }
 
   async function prepareEnd(request: EndAccess, shut: () => void): Promise<EndResult> {
     noteUse();
     const prefix = requests.prepare(storedUpTo());
+
     if (prefix !== undefined) {
       await prefix;
     }
-    // Recheck the live index after loading the prefix. Only this call can append this id.
+
     if (stopping !== undefined || stopped.signal.aborted) {
       return { tag: "not_yet" };
     }
+
     if (opened.requests.has(request.requestId.join())) {
       const known = await requests.retained(request, storedUpTo());
+
       if (known !== undefined) {
         const held = await answerTo(() => journal.renew(owner), clock, stopped.signal);
+
         if (held === "lost") {
           void stepDown();
         }
+
         if (held !== "held" || stopped.signal.aborted) {
           return { tag: "not_yet" };
         }
+
         return { tag: "stored", history: claim.history, position: known };
       }
     }
+
     if (stopping !== undefined || stopped.signal.aborted) {
       return { tag: "not_yet" };
     }
+
     if (opened.unreadUpTo !== undefined) {
       if (request.endsRuns) {
         shut();
       }
+
       const held = await answerTo(() => journal.renew(owner), clock, stopped.signal);
+
       if (held === "lost") {
         void stepDown();
       }
+
       return { tag: held === "held" && request.endsRuns ? "out_here_only" : "not_yet" };
     }
 
     const result = Promise.withResolvers<EndResult>();
+
     const cancel = later(clock, claims.lastsMs, () => {
       void stepDown();
     });
+
     function finish(answer: EndResult): void {
       cancel();
       ending.delete(call);
       result.resolve(answer);
+
       if (!stopped.signal.aborted) {
         for (const connection of connections) {
           if (affected(connection.peer.sender, request)) {
@@ -1850,18 +1906,19 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     }
 
     const call = { request, finish };
-    // Close synchronously. No new decision or artifact may pass while an earlier save settles.
     ending.add(call);
     answerAll();
+
     return result.promise;
   }
 
-  /** S3 delays only the backend response. The room can serve as soon as the entry is stored. */
   async function waitForRemoval(answer: EndResult): Promise<EndResult> {
     if (answer.tag === "stored") {
       const left = kept.removalWaitMs?.() ?? began + claims.lastsMs + kept.marginMs - kept.steady();
+
       if (left > 0) {
         await clock.sleep(left, stopped.signal);
+
         if (
           !stopped.signal.aborted &&
           (await answerTo(() => journal.renew(owner), clock, stopped.signal)) !== "held"
@@ -1869,10 +1926,12 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
           void stepDown();
         }
       }
+
       if (stopped.signal.aborted) {
         return { tag: "not_yet" };
       }
     }
+
     return answer;
   }
 
@@ -2036,10 +2095,12 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     try {
       while (hasNews && !stopped.signal.aborted && stopping === undefined) {
         const [call] = ending;
+
         if (call !== undefined) {
           await recordEnd(call.request, call.finish);
           continue;
         }
+
         hasNews = false;
         hasNews = (await answerNext()) || hasNews;
         gaps.pass();
@@ -2399,7 +2460,10 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
   }
 
   function rememberOpen(connection: Connection, question: Question, asked: boolean): void {
-    if (connection.unanswered.size < openNumbers || connection.unanswered.has(question.editNumber)) {
+    if (
+      connection.unanswered.size < openNumbers ||
+      connection.unanswered.has(question.editNumber)
+    ) {
       connection.unanswered.set(question.editNumber, { ...question, asked });
     }
   }
@@ -2410,9 +2474,13 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
 
     if (!isWelcome(connection)) {
       if (connection.state === "hello" && closingPeer(connection.peer)) {
-        finalMessage(connection, { case: "reconnect", value: { reason: ReconnectReason.passNeeded } });
+        finalMessage(connection, {
+          case: "reconnect",
+          value: { reason: ReconnectReason.passNeeded },
+        });
         drop(connection);
       }
+
       return;
     }
 
@@ -2421,6 +2489,7 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
         connection.unanswered.delete(number);
       }
     }
+
     forgetAway(connection, oldestOpenEdit);
 
     if (
@@ -2580,13 +2649,16 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
 
       return {
         ...{ owner, ended: stopped.signal, reached, endedAt },
-        send: (save) => current() ? sendSave(save) : Promise.resolve("stepped down"),
+        send: (save) => (current() ? sendSave(save) : Promise.resolve("stepped down")),
         renew: async () => {
           noteUse();
           await confirmClaim();
         },
         isOpen: () =>
-          current() && stopping === undefined && opened.unreadUpTo === undefined && !stopped.signal.aborted,
+          current() &&
+          stopping === undefined &&
+          opened.unreadUpTo === undefined &&
+          !stopped.signal.aborted,
       };
     },
     join: (peer) => {

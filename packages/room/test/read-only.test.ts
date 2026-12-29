@@ -50,12 +50,14 @@ const stores = (here: World, entries: ReadonlyArray<Uint8Array>): Promise<void> 
   });
 
 const removeBen = async (here: World) =>
-  (await here.rooms.endAccess("canvas", {
-    personId: "ben",
-    endsRuns: true,
-    by: "owner",
-    requestId: new Uint8Array(16).fill(7),
-  })).tag;
+  (
+    await here.rooms.endAccess("canvas", {
+      personId: "ben",
+      endsRuns: true,
+      by: "owner",
+      requestId: new Uint8Array(16).fill(7),
+    })
+  ).tag;
 
 const removal = (personId: string, id = 0): Uint8Array =>
   bytesOf({
@@ -586,11 +588,11 @@ test("reopen without a repair finds again who was removed", async () => {
   await hears(await comes(here, 6, "ben"), "entry 3 is A3");
 });
 
-
 test("S17: fewer permissions leave read-only connections alone", async () => {
   const here = await broken(4, false, [], withPasses);
   const ben = await comes(here, 5, "ben");
   await hears(ben, "entry 3 is A3");
+
   const result = await here.rooms.endAccess("canvas", {
     personId: "ben",
     endsRuns: false,
@@ -618,19 +620,23 @@ test("S17: an interrupted call is cleared by its exact removal after repair", as
   here.repair();
   await here.rooms.reopen("canvas");
   await hears(await comes(here, 5, "ann"), "entry 5 is A5");
-  await expect(here.rooms.endAccess("canvas", {
-    personId: "ann",
-    by: "owner",
-    requestId: new Uint8Array(16).fill(7),
-    endsRuns: true,
-  })).rejects.toThrow("request id");
+  await expect(
+    here.rooms.endAccess("canvas", {
+      personId: "ann",
+      by: "owner",
+      requestId: new Uint8Array(16).fill(7),
+      endsRuns: true,
+    }),
+  ).rejects.toThrow("request id");
   expect(here.out.has("canvas", "ann")).toBe(false);
+
   const unrelated = await here.rooms.endAccess("canvas", {
     personId: "ben",
     by: "owner",
     requestId: new Uint8Array(16).fill(8),
     endsRuns: true,
   });
+
   expect(unrelated.tag).toBe("stored");
   isOut(await comes(here, 6, "ben"));
   expect(await removeBen(here)).toBe("stored");

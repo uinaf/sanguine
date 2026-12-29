@@ -258,15 +258,16 @@ test("an edit that was saved before a restore still gets its first answer", asyn
   await hears(last, "C3 refused runEnded");
 });
 
-
 test("S2: a retry finds only the removal retained by the restore", async () => {
   const here = openWorld();
-  const remove = (id: number) => here.rooms.endAccess("canvas", {
-    personId: "ben",
-    endsRuns: true,
-    by: "owner",
-    requestId: new Uint8Array(16).fill(id),
-  });
+
+  const remove = (id: number) =>
+    here.rooms.endAccess("canvas", {
+      personId: "ben",
+      endsRuns: true,
+      by: "owner",
+      requestId: new Uint8Array(16).fill(id),
+    });
 
   expect(await remove(1)).toEqual({ tag: "stored", history: "history", position: 1 });
   expect(await remove(2)).toEqual({ tag: "stored", history: "history", position: 2 });

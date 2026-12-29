@@ -529,13 +529,13 @@ test("a journal starts only when the largest entry fits in a row", async () => {
   ).toEqual({ tag: "stored", head: 1 });
 });
 
-
 test("O10: a removal without edit ids fences both logs and releases the stop claim", async () => {
   const database = newFile()();
   const journal = openSqliteJournal(database, () => "history");
   const { batch } = await claimed(journal);
   const take = (attempt: string) => journal.claim(batch.canvas, "second", attempt, { tag: "stop" });
   const owner = await take("removal");
+
   if (owner.tag !== "claimed") {
     throw new Error("the first removal could not take the canvas");
   }
