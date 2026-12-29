@@ -3,13 +3,13 @@ import { createServer, type IncomingMessage } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { picklist, safeParse, string } from "valibot";
 import { openCore } from "@sanguine.build/core";
-import { openCopies, openOn, reviewState } from "@sanguine.build/client/inside";
+import { applyUndo } from "./undo.ts";
 import { ReconnectReason, type Sender } from "@sanguine.build/proto/v1";
 import { encode } from "../../packages/room/src/sending.ts";
 import { openArtists } from "../../apps/artists/src/local.ts";
 import { openInnerTab } from "../../packages/server/src/tab.ts";
 import { type WebSocket, WebSocketServer } from "ws";
-import { maxBytes, maxPeers, maxSeeks, profileCheckMs, StrokeKey, undoWaitMs } from "./limits.ts";
+import { maxBytes, maxPeers, maxSeeks, profileCheckMs, StrokeKey } from "./limits.ts";
 import { openLocalAccess } from "../../packages/server/src/access.ts";
 import { openHost } from "../../packages/server/src/host.ts";
 import { listen, turnAway } from "../../packages/server/src/listen.ts";
@@ -19,7 +19,7 @@ import { publicEntry } from "./access/public-entry.ts";
 import { fileArchive } from "./archive-local.ts";
 import { rollover } from "./rollover.ts";
 import { seek } from "./seek.ts";
-import { inverse, undoGesture } from "./gesture.ts";
+import { inverse } from "./gesture.ts";
 import { markOf, undoWriter } from "./mark.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
 
@@ -189,46 +189,19 @@ export async function rehearsal(
 
           const tab = openTab(Drawing.name, { id: undoWriter, agent: { personId: writer } });
 
-          await using page = await openOn(Drawing, Drawing.name, {
-            ...tab,
-            copies: openCopies(Drawing),
-          });
-
-          const deadline = AbortSignal.timeout(
-            Math.min(undoWaitMs, Math.max(0, profiles.remaining(writer))),
+          const result = await applyUndo(
+            tab,
+            gesture,
+            () => profiles.remaining(writer),
+            denied,
+            hidden,
           );
 
-          const stop = () => {
-            void Promise.resolve(page[Symbol.asyncDispose]()).catch(console.error);
-          };
-
-          deadline.addEventListener("abort", stop, { once: true });
-
-          try {
-            await page.loaded;
-
-            if (denied()) {
-              return 403;
-            }
-
-            const answer = await undoGesture(page, gesture, async () =>
-              denied() ? "denied" : hidden() ? "hidden" : undefined,
-            );
-
-            if (answer === "hidden" || answer === "denied") {
-              return answer === "hidden" ? 410 : 403;
-            }
-
-            if (answer === "saved") {
-              response.setHeader("X-Canvas-Position", reviewState(page).position);
-
-              return 204;
-            }
-
-            return answer === "changed" ? 409 : answer === "limit" ? 422 : 503;
-          } finally {
-            deadline.removeEventListener("abort", stop);
+          if (result.position !== undefined) {
+            response.setHeader("X-Canvas-Position", result.position);
           }
+
+          return result.status;
         } finally {
           undoing.delete(writer);
         }

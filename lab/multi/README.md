@@ -96,6 +96,11 @@ server run named `Undo stroke` checks the revision when it reads the stroke.
 The core refuses the write if another writer changed the ink since that read.
 This protects even an identical rewrite. The run adds start and end entries.
 
+Node and workerd use the same inverse and save checks. In workerd the
+temporary undo client needs a drawing seat. A full room returns “Undo busy”
+and keeps the receipt. The client signs in for the visitor who requested the
+undo, with a pass that ends by the visitor’s deadline.
+
 For consecutive changes to one stroke the server checks up to 512 intervening
 log entries (up to 4 MiB). Each later change must belong to the visitor and have a matching
 undo that restored the previous ink. Another writer's change blocks undo even

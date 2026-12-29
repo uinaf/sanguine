@@ -3,10 +3,14 @@ import { profileCookie } from "./cookie.ts";
 import { publicEntry } from "./public-entry.ts";
 import module from "@sanguine.build/core/core.wasm";
 import { seek } from "../seek.ts";
-import { markOf } from "../mark.ts";
+import { markOf, undoWriter } from "../mark.ts";
+import { inverse } from "../gesture.ts";
+import { applyUndo } from "../undo.ts";
+import { openCore } from "@sanguine.build/core";
+import { openInnerTab } from "../../../packages/server/src/tab.ts";
 import { fileReport, recordedReport, reportTable } from "./reports.ts";
 import { instance, is, number, parse, safeParse, string } from "valibot";
-import { signPass } from "../../../packages/access/src/access.ts";
+import { signPass, signAgentPass } from "../../../packages/access/src/access.ts";
 import { seconds } from "../../../packages/access/src/limits.ts";
 import { readAsked } from "../../../packages/cloudflare/src/asked.ts";
 import { openObjectRooms, seat } from "../../../packages/cloudflare/src/canvas.ts";
@@ -74,6 +78,9 @@ const app = cloudflareServer<Env>({
 export class Canvas {
   readonly rooms;
   readonly history;
+  private readonly clock;
+  private readonly tell;
+  private readonly undoing = new Set<string>();
   private seeking = 0;
   protected generation = 0;
   protected paused = false;
@@ -172,6 +179,8 @@ export class Canvas {
     });
 
     this.rooms = host.rooms;
+    this.clock = host.clock;
+    this.tell = host.tell;
     this.history = host.history;
     this.abort = (reason: string) => state.abort(reason);
     this.lifetime = env.SHORT_PROFILE === "yes" ? shortProfileSeconds : profileSeconds;
@@ -221,6 +230,106 @@ export class Canvas {
 
   protected finishRemoval(removal: EndAccess) {
     return this.rooms.endAccess(Drawing.name, removal);
+  }
+
+  private async undo(request: Request, position: number, writer: string, deadline: () => number) {
+    const canvas = Drawing.name;
+    const history = request.headers.get("X-Canvas-History");
+    const issued = this.generation;
+    const remaining = () => deadline() - Date.now();
+
+    const denied = () =>
+      request.signal.aborted ||
+      this.paused ||
+      issued !== this.generation ||
+      remaining() <= 0 ||
+      ![...this.connections.values()].includes(writer);
+
+    if (!history || denied()) {
+      return deny();
+    }
+
+    if (
+      this.undoing.has(writer) ||
+      this.undoing.size >= maxSeeks ||
+      this.connections.size + this.undoing.size >= maxPeers
+    ) {
+      return new Response(null, { status: 429 });
+    }
+
+    this.undoing.add(writer);
+
+    try {
+      const gesture = await inverse(this.history, writer, history, position);
+
+      if (denied()) {
+        return deny();
+      }
+
+      if (!gesture) {
+        return new Response(null, { status: 409 });
+      }
+
+      const hidden = () => this.removedInk().has(gesture.id);
+
+      if (hidden()) {
+        return new Response(null, { status: 410 });
+      }
+
+      const getPass = async (at: Reached) => {
+        const now = Date.now();
+
+        const lastsSeconds = Math.min(
+          seconds.usual,
+          Math.floor(deadline() / 1000) - Math.floor(now / 1000),
+        );
+
+        if (denied() || lastsSeconds < 1 || at.history !== history) {
+          return "";
+        }
+
+        const { secrets } = this.passes;
+
+        const from = await signPass({
+          canvas,
+          ...at,
+          now,
+          lastsSeconds,
+          person: { id: writer, name: writer },
+          can: ["view", "edit"],
+          secrets,
+        });
+
+        const pass = await signAgentPass({
+          secrets,
+          from,
+          agent: { id: undoWriter, name: undoWriter },
+          now,
+        });
+
+        return denied() ? "" : pass;
+      };
+
+      const tab = openInnerTab({
+        clock: this.clock,
+        openCore: () => openCore(module),
+        join: (peer) => this.rooms.join(canvas, { ...peer, getPass }),
+        report: (error) => this.tell(canvas, error),
+      });
+
+      const result = await applyUndo(tab, gesture, remaining, denied, hidden);
+      const headers = new Headers({ "Cache-Control": "no-store" });
+
+      if (result.position !== undefined) {
+        headers.set("X-Canvas-Position", String(result.position));
+      }
+
+      return new Response(null, { status: result.status, headers });
+    } catch {
+      return new Response(null, { status: 503 });
+    } finally {
+      this.undoing.delete(writer);
+    }
   }
 
   private async readPosition(
@@ -567,9 +676,14 @@ export class Canvas {
 
     const row = profile();
     const writer = row && parse(Writer, row["writer"]);
+    const deadline = () => parse(number(), profile()?.["expires"] ?? 0);
+
+    if (writer && action === "undo" && request.method === "POST") {
+      return this.undo(request, Number(url.pathname.split("/")[3]), writer, deadline);
+    }
 
     if (writer && action === "presence" && request.headers.get("Upgrade") === "websocket") {
-      return this.presence(writer, () => parse(number(), profile()?.["expires"] ?? 0));
+      return this.presence(writer, deadline);
     }
 
     if (writer && action === "removed") {
@@ -640,7 +754,7 @@ export default {
       );
     }
 
-    if (/^\/reports\/[1-9]\d{0,15}$/u.test(url.pathname)) {
+    if (/^\/(reports|undo)\/[1-9]\d{0,15}$/u.test(url.pathname)) {
       if (
         request.method !== "POST" ||
         request.headers.get("Origin") !== url.origin ||
@@ -649,9 +763,13 @@ export default {
         return deny();
       }
 
+      const action = url.pathname.startsWith("/undo/") ? "undo" : "report";
+      const position = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+
       return env.CANVAS.getByName(Drawing.name).fetch(
-        new Request(`https://profiles.invalid/report/${url.port}/${url.pathname.slice(9)}`, {
+        new Request(`https://profiles.invalid/${action}/${url.port}/${position}`, {
           method: "POST",
+          signal: request.signal,
           headers: {
             cookie: request.headers.get("cookie") ?? "",
             "X-Canvas-History": request.headers.get("X-Canvas-History") ?? "",

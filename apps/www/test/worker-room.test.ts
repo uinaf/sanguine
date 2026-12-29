@@ -236,6 +236,11 @@ test("workerd admits a waiting profile when one of sixteen drawing sockets close
   const seated = await browser.newPage();
   const waiting = await browser.newPage();
   const writer = await joinRoom(seated, origin);
+  await seated.mouse.move(120, 245);
+  await seated.mouse.down();
+  await seated.mouse.move(175, 255);
+  await seated.mouse.up();
+  await seated.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
   const [cookie] = await seated.context().cookies(origin);
 
   if (!cookie) {
@@ -254,12 +259,22 @@ test("workerd admits a waiting profile when one of sixteen drawing sockets close
     expect(reply.case).toBe("welcome");
   }
 
+  const busy = seated.waitForResponse("**/undo/1");
+  await seated.locator("#undo").click();
+  expect((await busy).status()).toBe(429);
+  await seated.getByText("Undo busy. Try again.", { exact: true }).waitFor({ timeout: 8000 });
+  expect(await seated.locator("#undo").isEnabled()).toBe(true);
   await waiting.goto(origin);
   await waiting.getByText("Room full. Retrying…", { exact: true }).waitFor({ timeout: 8000 });
   close[0]?.();
   const label = waiting.locator('#save[data-writer^="Visitor-"]');
   await label.waitFor({ timeout: 8000 });
   expect(await label.getAttribute("data-writer")).not.toBe(writer);
+  await waiting.close();
+  const retry = seated.waitForResponse("**/undo/1");
+  await seated.locator("#undo").click();
+  expect((await retry).status()).toBe(204);
+  await expect.poll(() => picture(seated)).toEqual([]);
 });
 
 test("only the operator can pause workerd and a delayed retry cannot undo a resume", async () => {
@@ -328,6 +343,58 @@ test("only the operator can pause workerd and a delayed retry cannot undo a resu
     { decision: pause, action: "pause", actor: "owner", at: expect.any(Number) },
     { decision: resume, action: "resume", actor: "owner", at: expect.any(Number) },
   ]);
+});
+
+test("workerd lets each visitor undo only their own stroke", async () => {
+  await using dir = await siteFolder();
+  const { origin, room } = await start(dir.path);
+  await using browser = await chromium.launch();
+  const ann = await browser.newPage();
+  const ben = await browser.newPage();
+  const author = await joinRoom(ann, origin);
+  const peer = await joinRoom(ben, origin);
+
+  for (const [page, y] of [
+    [ann, 245],
+    [ben, 310],
+  ] as const) {
+    page.setDefaultTimeout(8000);
+    await page.mouse.move(120, y);
+    await page.mouse.down();
+    await page.mouse.move(190, y + 12);
+    await page.mouse.up();
+    await page.getByText("Saved", { exact: true }).waitFor();
+  }
+
+  await expect.poll(() => picture(ann)).toHaveLength(2);
+  const marks = await picture(ann);
+  const other = marks.find((mark) => mark.writer === peer) ?? expect.fail();
+  expect(marks.some((mark) => mark.writer === author)).toBe(true);
+  const response = ann.waitForResponse("**/undo/1");
+  await ann.locator("#undo").click();
+  const saved = await response;
+  expect(saved.status()).toBe(204);
+  const history = saved.request().headers()["x-canvas-history"] ?? expect.fail();
+  const headers = { "X-Canvas-History": history, Origin: origin, "Sec-Fetch-Site": "same-origin" };
+  expect((await ann.request.post(`${origin}/undo/1`, { headers })).status()).toBe(409);
+  expect((await ann.request.post(`${origin}/undo/2`, { headers })).status()).toBe(409);
+  expect(
+    (
+      await ben.request.post(`${origin}/undo/2`, {
+        headers: { ...headers, Origin: "https://example.org" },
+      })
+    ).status(),
+  ).toBe(403);
+
+  for (const page of [ann, ben]) {
+    await expect.poll(() => picture(page)).toEqual([other]);
+  }
+
+  await room.kill();
+  await room.start();
+  const fresh = await browser.newPage();
+  await joinRoom(fresh, origin);
+  expect(await picture(fresh)).toEqual([other]);
 });
 
 test("replay retries a busy position once and cancels when the visitor moves on", async () => {
@@ -462,6 +529,15 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   for (const tab of [ann, ben]) {
     await expect.poll(() => picture(tab)).toEqual([other]);
   }
+
+  await ann.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
+  expect(
+    (
+      await ann.request.post(`${origin}/undo/1`, {
+        headers: { "X-Canvas-History": history, Origin: origin, "Sec-Fetch-Site": "same-origin" },
+      })
+    ).status(),
+  ).toBe(410);
 
   await room.kill();
   await room.start();

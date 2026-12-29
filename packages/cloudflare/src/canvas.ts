@@ -238,6 +238,7 @@ export function openObjectRooms(
   return {
     rooms,
     tell,
+    clock,
     history: {
       read: journal.read,
       listSnapshots: journal.listSnapshots,
