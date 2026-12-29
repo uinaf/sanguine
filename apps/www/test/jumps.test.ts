@@ -1,50 +1,12 @@
-import { mkdtempDisposable, readFile, readdir } from "node:fs/promises";
-import { extname, join, resolve } from "node:path";
-import { build } from "astro";
+import { join } from "node:path";
 import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
+import { site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
 
 const key = "sanguine:my-drawings";
-
-async function site(dir: string) {
-  const root = resolve(import.meta.dirname, "..");
-  const outDir = join(dir, "site");
-  const entry = resolve(root, "../../lab/multi/page.ts");
-  await build({
-    root,
-    outDir,
-    logLevel: "error",
-    vite: { resolve: { alias: [{ find: "../canvas.ts", replacement: entry }] } },
-  });
-  const html = await readFile(join(outDir, "index.html"), "utf8");
-  const assets = new Map<string, { contentType: string; body: Uint8Array }>();
-
-  const types = new Map([
-    [".css", "text/css"],
-    [".js", "text/javascript"],
-    [".png", "image/png"],
-    [".woff2", "font/woff2"],
-    [".wasm", "application/wasm"],
-  ]);
-
-  for (const folder of ["_astro", "fonts"]) {
-    for (const name of await readdir(join(outDir, folder))) {
-      const contentType = types.get(extname(name));
-
-      if (contentType) {
-        assets.set(`/${folder}/${name}`, {
-          contentType,
-          body: await readFile(join(outDir, folder, name)),
-        });
-      }
-    }
-  }
-
-  return rehearsal(join(dir, "room.db"), html, assets);
-}
 
 const action = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true }).click();
@@ -108,11 +70,9 @@ async function center(page: Page) {
 }
 
 test("share the root and return to a confirmed drawing after another visitor moves it", async () => {
-  await using folder = await mkdtempDisposable(
-    resolve(import.meta.dirname, "../../../.sanguine/jumps-"),
-  );
-
-  await using app = await site(folder.path);
+  await using folder = await siteFolder();
+  const { html, assets } = await site(join(folder.path, "site"));
+  await using app = await rehearsal(join(folder.path, "room.db"), html, assets);
   await using browser = await launchBrowser();
   const errors: Array<string> = [];
 

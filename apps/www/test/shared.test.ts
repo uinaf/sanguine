@@ -1,10 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { chromium, type Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
 import { picture } from "./website-drawing.ts";
-import { joinRoom, site } from "./measure-site.ts";
+import { joinRoom, site, siteFolder } from "./measure-site.ts";
 
 async function draw(writer: Page, reader: Page, count: number) {
   await writer.mouse.move(115, 233);
@@ -26,8 +25,7 @@ async function draw(writer: Page, reader: Page, count: number) {
 
 test("two profiles see unfinished ink and keep both strokes and identities through restarts", async () => {
   await using cleanup = new AsyncDisposableStack();
-  const dir = await mkdtemp(resolve(import.meta.dirname, "../../../.sanguine/shared-"));
-  cleanup.defer(() => rm(dir, { recursive: true, force: true }));
+  const dir = cleanup.use(await siteFolder()).path;
   const { html, assets } = await site(join(dir, "site"));
   const file = join(dir, "room.db");
   let server = await rehearsal(file, html, assets);

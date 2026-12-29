@@ -568,6 +568,7 @@ export function surface(
     render,
     jumpTo(id: string) {
       const mark = visible.get(id);
+
       if (!mark || pointers.size) {
         return false;
       }
@@ -577,9 +578,13 @@ export function surface(
       const bounds = mark.path.getBBox();
       const { left, top, width, height } = svg.getBoundingClientRect();
       view.move(
-        { x: mark.ink.x + bounds.x + bounds.width / 2, y: mark.ink.y + bounds.y + bounds.height / 2 },
+        {
+          x: mark.ink.x + bounds.x + bounds.width / 2,
+          y: mark.ink.y + bounds.y + bounds.height / 2,
+        },
         { x: left + width / 2, y: top + height / 2 },
       );
+
       return true;
     },
     tool(next: Tool) {

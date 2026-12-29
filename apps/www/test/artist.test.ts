@@ -1,15 +1,12 @@
-import { mkdtempDisposable } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
-import { joinRoom, site } from "./measure-site.ts";
+import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
 
 test("both visitors watch an artist, only its owner can stop and undo it", async () => {
-  await using dir = await mkdtempDisposable(
-    resolve(import.meta.dirname, "../../../.sanguine/artists-"),
-  );
+  await using dir = await siteFolder();
 
   const { html, assets } = await site(join(dir.path, "shared"));
   await using server = await rehearsal(join(dir.path, "room.db"), html, assets);

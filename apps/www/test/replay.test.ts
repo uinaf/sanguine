@@ -1,15 +1,13 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
-import { joinRoom, site } from "./measure-site.ts";
+import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
 
 test("a reader can go back while another visitor keeps drawing", async () => {
   await using cleanup = new AsyncDisposableStack();
-  const dir = await mkdtemp(resolve(import.meta.dirname, "../../../.sanguine/replay-"));
-  cleanup.defer(() => rm(dir, { recursive: true, force: true }));
+  const dir = cleanup.use(await siteFolder()).path;
   const { html, assets } = await site(join(dir, "site"));
   const server = cleanup.use(await rehearsal(join(dir, "room.db"), html, assets));
   const browser = await chromium.launch();

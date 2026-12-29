@@ -1,7 +1,14 @@
-import { readFile, readdir } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readFile, readdir } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { build } from "astro";
 import type { Page } from "playwright";
+
+export async function siteFolder() {
+  const root = resolve(import.meta.dirname, "../../../.sanguine");
+  await mkdir(root, { recursive: true });
+
+  return mkdtempDisposable(join(root, "rehearsal-"));
+}
 
 export async function site(outDir: string, mode: "private" | "shared" = "shared") {
   const root = resolve(import.meta.dirname, "..");
