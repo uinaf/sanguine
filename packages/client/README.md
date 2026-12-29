@@ -11,6 +11,7 @@ Keeps an open page in step with its server. The browser can keep pending edits a
 | `/browser` | `openCanvas`, a canvas in a page. `openTab`, all that `openPage` needs of a browser. Only for pages, no other entry loads it                                                                                                                                                                                    |
 | `/canvas`  | The type `OpenCanvas`: `get`, `list`, `leftOut` and `edit`, in the words of a definition from `@sanguine.build/core/define`                                                                                                                                                                                     |
 | `/agent`   | `defineAgent`, an agent with the canvas that it works on                                                                                                                                                                                                                                                        |
+| `/editor`  | `surface`, a drawing in an SVG element: tools, selection, pan and zoom for mouse, touch and keyboard. The app keeps the marks                                                                                                                                                                                   |
 | `/inside`  | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe`, `saveState`, `unsaved`, `drop`, `sendAgain`, `you`, and `hold` for what a person has in the hand, and `runs`, `stop` and `undo` of the runs of agents. `startRun` is for whoever runs an agent. For our own hooks and server |
 
 - **An empty list says nothing before `loaded`.** Wait for it before an agent starts, or the agent takes a full canvas for an empty one. When the network never comes, close the canvas: `loaded` then rejects.
@@ -97,6 +98,37 @@ await fetch("/sanguine/agents/Planner", { method: "POST" });
 ```
 
 Let the person do that only while `plan.saveState().waiting` is 0. Otherwise the agent does not see the newest edits of this page. The request uses a path on the page's own origin: agent discovery and start assume the page and server share an origin.
+
+## A drawing
+
+`surface` takes over an `<svg>`, and replaces what is in it. It stores nothing: `save` gives you each finished change, and `render` shows the marks that you have.
+
+```ts
+import { surface, type Mark } from "@sanguine.build/client/editor";
+
+const marks = new Map<string, Mark>();
+
+const drawing = surface(svg, {
+  save(id, ink) {
+    const key = id ?? crypto.randomUUID();
+    marks.set(key, { id: key, ink, writer: "You" });
+    drawing.render([...marks.values()]);
+  },
+  select() {},
+  zoom() {},
+  presence(presence) {
+    console.log(presence?.at, presence?.drawing);
+  },
+});
+
+drawing.tool("pen");
+```
+
+- **A new stroke has the id `null`.** An erased one has an empty `ink`.
+- **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view.
+- **Limit how often you send it.** It comes with every move of the pointer.
+- **`drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
+- **Call `dispose()`** when the page takes the drawing away.
 
 ## People who sign in
 
