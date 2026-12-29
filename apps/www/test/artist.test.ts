@@ -24,7 +24,7 @@ test("both visitors watch an artist, only its owner can stop and undo it", async
   await owner.locator("#menu").click();
   await owner.getByRole("button", { name: "Summon artist" }).click();
   await owner.getByRole("button", { name: "Pip", exact: true }).click();
-  await reader.locator("[data-mark]").nth(1).waitFor({ state: "attached" });
+  await reader.locator("[data-mark]").nth(3).waitFor({ state: "attached" });
   await reader.locator("#menu").click();
   expect(await reader.getByRole("button", { name: /^Stop Pip/u }).count()).toBe(0);
   await owner.getByRole("button", { name: /^Stop Pip/u }).click();
@@ -43,9 +43,32 @@ test("both visitors watch an artist, only its owner can stop and undo it", async
   await expect.poll(async () => (await picture(owner)).length).toBe(stopped.length + 1);
   const human = (await picture(reader)).filter((mark) => !stopped.some(({ id }) => id === mark.id));
   expect(human).toHaveLength(1);
+  await reader.locator('[data-tool="select"]').click();
+
+  const wingId = await reader.locator('[data-writer="Pip"] path[data-ink]').evaluateAll((paths) =>
+    paths
+      .find((path) => path.getBoundingClientRect().width > 0)
+      ?.closest("[data-mark]")
+      ?.getAttribute("data-mark"),
+  );
+
+  const wing = stopped.find((mark) => mark.id === wingId) ?? expect.fail("No wing stroke");
+  const selected = reader.locator(`[data-mark="${wing.id}"]`);
+  await selected.press("Enter");
+  await selected.press("Shift+ArrowRight");
+  const changed = { ...wing, writer: human[0]?.writer, ink: { ...wing.ink, x: wing.ink.x + 10 } };
+  await expect
+    .poll(async () => (await picture(owner)).find((mark) => mark.id === wing.id))
+    .toEqual(changed);
+
+  const kept = [changed, ...human].sort((a, b) => a.id.localeCompare(b.id));
+
+  const remaining = async (page: typeof owner) =>
+    (await picture(page)).sort((a, b) => a.id.localeCompare(b.id));
+
   await undo.click();
-  await expect.poll(() => picture(reader)).toEqual(human);
+  await expect.poll(() => remaining(reader)).toEqual(kept);
   await joinRoom(owner, server.url);
-  await expect.poll(() => picture(owner)).toEqual(human);
+  await expect.poll(() => remaining(owner)).toEqual(kept);
   expect(errors).toEqual([]);
 });
