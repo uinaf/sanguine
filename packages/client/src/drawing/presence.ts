@@ -39,6 +39,12 @@ export function strokeOf(ink: string): string | undefined {
   return result.success ? result.output.stroke : undefined;
 }
 
+/**
+ * `none`: no connection, and no peers. `look`: sees the others and sends nothing of this person. `draw`:
+ * both.
+ */
+export type Allowed = "none" | "look" | "draw";
+
 type Options = {
   readonly url: URL;
   readonly onChange: () => void;
@@ -50,6 +56,7 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
   const closed = new AbortController();
   let peers: ReadonlyArray<Peer> = [];
   let socket: WebSocket | undefined;
+  let allowed: Allowed = "none";
   let connecting = 0;
   let joined: { readonly connection: string; readonly at: number } | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -220,6 +227,10 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
   }
 
   function show(pointer: Pointer | null): void {
+    if (allowed !== "draw") {
+      return;
+    }
+
     const isDrawing = pointer !== null && pointer.drawing && pointer.tool === "pen";
     const trail = stroke === null || latest === null ? [] : latest.trail;
 
@@ -256,12 +267,46 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
     captured = performance.now();
   }
 
-  const timer = setInterval(tick, limits.sampleMs);
+  function disconnect(): void {
+    const last = socket;
 
-  connect();
+    socket = undefined;
+    joined = undefined;
+    clearTimeout(retry);
+    last?.close();
+
+    if (seen.size > 0) {
+      seen.clear();
+      tell();
+    }
+  }
+
+  function allow(next: Allowed): void {
+    const before = allowed;
+
+    if (next === before || closed.signal.aborted) {
+      return;
+    }
+
+    allowed = next;
+
+    if (before === "draw") {
+      [latest, stroke, saving] = [null, null, null];
+      clear();
+    }
+
+    if (next === "none") {
+      disconnect();
+    } else if (before === "none") {
+      connect();
+    }
+  }
+
+  const timer = setInterval(tick, limits.sampleMs);
 
   return {
     peers: (): ReadonlyArray<Peer> => peers,
+    allow,
     show,
     tag(ink: string): string {
       const read = safeParse(Ink, ink);

@@ -7,9 +7,18 @@ export type DrawingState = {
   readonly isSaved: boolean;
   /** Edits without an answer. */
   readonly waiting: number;
+  /**
+   * Those of `waiting` that the device has not stored yet, from the call of `save` on. A reload loses
+   * them. It also loses each of `unsaved` with `isOnDevice: false`, which does not count here.
+   */
+  readonly keeping: number;
   /** Why nothing can be saved now, in the words of `SaveState`. */
   readonly why: SaveState["why"];
-  /** `false` until the server has said who this is, and for somebody who can only look. */
+  /**
+   * `false` until the server has said who this is, and for somebody who can only look or has no access
+   * any more. It stays `true` without a connection and with `no_pass`, which is no refusal: strokes wait
+   * on the device, and the server decides about them later.
+   */
   readonly canEdit: boolean;
   readonly you: string | null;
 };
@@ -55,12 +64,14 @@ function whyNot(now: PagePicture): SaveState["why"] {
  * what the server has said last. The picture itself forgets it without a connection.
  */
 export function readState(now: PagePicture, isBehind: boolean, mayOnlyLook: boolean): DrawingState {
-  const waiting = now.list.filter(({ state }) => state === "waiting").length;
+  const steps = now.list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
+  const waiting = steps.length;
   const isKnown = now.mayUndo === "yes" && !now.hasMore && !now.isClosedTabUnreadable;
 
   return {
     isSaved: isKnown && now.you !== undefined && waiting === 0 && !isBehind,
     waiting,
+    keeping: steps.filter((step) => step === "keeping").length,
     why: whyNot(now),
     canEdit: now.you !== undefined && !mayOnlyLook,
     you: now.you === undefined ? null : personOf(now.you),
@@ -70,6 +81,7 @@ export function readState(now: PagePicture, isBehind: boolean, mayOnlyLook: bool
 export const isSameState = (one: DrawingState, other: DrawingState): boolean =>
   one.isSaved === other.isSaved &&
   one.waiting === other.waiting &&
+  one.keeping === other.keeping &&
   one.why === other.why &&
   one.canEdit === other.canEdit &&
   one.you === other.you;

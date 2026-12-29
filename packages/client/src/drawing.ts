@@ -14,11 +14,17 @@ export { PresenceDelivery, PresencePacket } from "./drawing/protocol.ts";
 
 export type { DrawingState } from "./drawing/state.ts";
 
-export type DrawingOptions = {
-  /** Keeps the unsent strokes of this drawing apart from others on this origin. */
-  readonly id?: string;
-  /** The address of the canvas on its server. It can be relative to the page. */
-  readonly url?: string | URL;
+type Place =
+  | {
+      readonly id?: string;
+      readonly url?: undefined;
+    }
+  | {
+      readonly id: string;
+      readonly url: string | URL;
+    };
+
+export type DrawingOptions = Place & {
   /** The address of the WebSocket for cursors and unfinished strokes. Without it, nobody sees them. */
   readonly presence?: string | URL;
   /** As in `openCanvas`. */
@@ -41,15 +47,19 @@ function socketUrl(address: string | URL): URL {
  * Opens a shared drawing in a page. It resolves before the saved marks are there, so that a page
  * without a network can say so. Only this call needs a browser: a server can import the definition.
  */
-export async function openDrawing({
-  id = Drawing.name,
-  url = `/sanguine/canvas/${encodeURIComponent(id)}`,
-  report = reportError,
-  presence,
-  onChange,
-  getPass,
-  coreUrl,
-}: DrawingOptions): Promise<OpenDrawing> {
+export async function openDrawing(options: DrawingOptions): Promise<OpenDrawing> {
+  const { id = Drawing.name, presence, onChange, getPass, coreUrl } = options;
+
+  if (options.url !== undefined && options.id === undefined) {
+    throw new TypeError("A drawing with its own url needs its own id.");
+  }
+
+  if (id.trim() === "") {
+    throw new TypeError("The id of a drawing cannot be empty.");
+  }
+
+  const url = options.url ?? `/sanguine/canvas/${encodeURIComponent(id)}`;
+  const { report = reportError } = options;
   const { openTab } = await import("./browser/browser.ts");
 
   const tab = await openTab({
