@@ -177,6 +177,39 @@ test("two tabs keep simultaneous additions and reject stale undo and edits even 
   await left.waitForFunction((value) => device.marks()[0]?.ink === value, both[0]?.ink);
 });
 
+test("retry reopens a closed connection and keeps the original stroke once", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const page = await (await visit(cleanup))();
+  await page.evaluate((value) => device.save(null, value), first);
+
+  const result = await page.evaluate(async (value) => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      IDBDatabase.prototype.transaction = transaction;
+      this.close();
+
+      return transaction.apply(this, args);
+    };
+
+    const write = device.save(null, value);
+    const before = device.marks();
+
+    const failed = await write.then(
+      () => false,
+      () => true,
+    );
+
+    await device.retry();
+    await device.retry();
+
+    return { before, failed, after: device.marks() };
+  }, second);
+
+  expect(result.failed).toBe(true);
+  expect(result.before).toHaveLength(2);
+  expect(result.after).toEqual(result.before);
+});
+
 test("abort rolls back the preview; invalid stored ink survives failed reads and writes", async () => {
   await using cleanup = new AsyncDisposableStack();
   const page = await (await visit(cleanup))();

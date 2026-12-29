@@ -118,7 +118,7 @@ function transact(db: IDBDatabase, change?: Change) {
 }
 
 export async function openDevice() {
-  const db = await connect();
+  let db = await connect();
   const channel = new BroadcastChannel(name);
   const listeners = new Set<() => void>();
   const pending: Array<Change> = [];
@@ -245,6 +245,18 @@ export async function openDevice() {
 
   return {
     retry: async () => {
+      if (closed) {
+        throw new Error("Drawing closed");
+      }
+
+      if (!unsaved.length) {
+        return;
+      }
+
+      const next = await connect();
+      db.close();
+      db = next;
+
       while (unsaved.length) {
         await schedule(unsaved[0]);
         unsaved.shift();

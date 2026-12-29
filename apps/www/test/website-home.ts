@@ -195,7 +195,7 @@ async function edit(page: Page) {
   return drawn;
 }
 
-async function retryWrite(page: Page) {
+async function failWrite(page: Page) {
   await page.evaluate(() => {
     const put = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, "put");
 
@@ -212,6 +212,14 @@ async function retryWrite(page: Page) {
   await page.locator("#retry").waitFor();
   assert.equal(await page.locator("#save").innerText(), "Not saved");
   assert.ok(await page.locator("#loading").innerText());
+}
+
+async function retryWrite(page: Page) {
+  await failWrite(page);
+  await page.locator("#discard").tap();
+  await page.locator("#retry").waitFor({ state: "hidden" });
+  assert.equal(await page.locator("#paper g[data-mark]").count(), 1);
+  await failWrite(page);
   await page.locator("#retry").tap();
   await page.locator("#save").filter({ hasText: "Saved on this device" }).waitFor();
   assert.equal(await page.locator("#paper g[data-mark]").count(), 2);
