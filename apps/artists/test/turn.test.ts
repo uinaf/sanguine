@@ -9,9 +9,17 @@ function completion(session = "active", url = endpoint, method = "POST") {
 
 function start(options: { room?: Room; send?: Transport; expiresAt?: number } = {}) {
   const cancel = new AbortController();
-  const context = { sessionID: "active", signal: new AbortController().signal };
+
+  const context = {
+    sessionID: "active",
+    messageID: "step1",
+    id: "stroke1",
+    signal: new AbortController().signal,
+  };
+
   const calls: Array<Parameters<Room>[0]> = [];
-  const sent: Request[] = [];
+  const sent: Array<Request> = [];
+
   const turn = openTurn(
     {
       sessionID: context.sessionID,
@@ -40,6 +48,18 @@ function start(options: { room?: Room; send?: Transport; expiresAt?: number } = 
 }
 
 const line = { points: [-64, 1, 64, -2], color: "red" };
+
+test("a repeated tool call keeps its identity even when its arguments change", async () => {
+  const { turn, calls, context } = start();
+  await turn.execute("draw", line, context);
+  await turn.execute("draw", { ...line, color: "white" }, context);
+  await turn.execute("draw", line, { ...context, messageID: "step2" });
+  expect(calls).toMatchObject([
+    { messageID: "step1", callID: "stroke1" },
+    { messageID: "step1", callID: "stroke1" },
+    { messageID: "step2", callID: "stroke1" },
+  ]);
+});
 
 test("only the four tools are offered, with bounded website ink at the room boundary", async () => {
   const { turn, calls, context } = start();
@@ -104,10 +124,12 @@ test.each(["cancel", "expire", "deny"] as const)(
 
     try {
       const permission = Promise.withResolvers<string>();
+
       const { turn, calls, cancel, sent, context } = start({
         room: () => permission.promise,
         expiresAt: 101,
       });
+
       const response = turn.completion(completion());
       expect(calls.map(({ name }) => name)).toEqual(["model"]);
 
@@ -131,6 +153,7 @@ test.each(["cancel", "expire", "deny"] as const)(
 test("cancellation reaches the transport and discards its late answer", async () => {
   const answer = Promise.withResolvers<Response>();
   const started = Promise.withResolvers<AbortSignal>();
+
   const { turn, cancel } = start({
     send: (request) => {
       started.resolve(request.signal);
@@ -138,6 +161,7 @@ test("cancellation reaches the transport and discards its late answer", async ()
       return answer.promise;
     },
   });
+
   const response = turn.completion(completion());
   const signal = await started.promise;
   cancel.abort();
@@ -166,6 +190,7 @@ test("a lost room answer closes the turn without retrying the write", async () =
       throw new Error("lost answer");
     },
   });
+
   await expect(turn.execute("draw", line, context)).rejects.toThrow("lost answer");
   expect(await turn.execute("draw", line, context)).toBe("disabled");
   expect(await turn.completion(completion())).toBeUndefined();

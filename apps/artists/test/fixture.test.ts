@@ -89,6 +89,7 @@ const feather = {
   author: "pip",
   ink: JSON.stringify({ d: "M2 4L6 8", x: 0, y: 0, width: 2, color: "red" }),
 };
+
 const human = {
   author: "human",
   ink: JSON.stringify({ d: "M0 0L1 1", x: 0, y: 0, width: 2, color: "white" }),
@@ -138,6 +139,16 @@ test("only the four canvas tools reach the fixture and only a valid path reaches
   expect(await (await get("read")).json()).toEqual([feather]);
 });
 
+test("one tool operation stores one stroke and refuses a changed payload", async () => {
+  const get = await start();
+  const response = await get("repeat");
+  expect(response.status).toBe(200);
+  expect(parse(Report, await response.json()).finished).toBe(true);
+  expect(await (await get("read")).json()).toEqual([feather]);
+  const traffic = parse(array(string()), await (await get("traffic")).json());
+  expect(traffic.filter((path) => path === "/draw")).toHaveLength(3);
+});
+
 test("a lost tool reply leaves the room usable and the replay blocked", async () => {
   const get = await start();
   expect(await (await get("interrupt")).text()).toContain("lost tool reply");
@@ -151,7 +162,6 @@ test("a lost tool reply leaves the room usable and the replay blocked", async ()
     "/model",
     "/inspect",
     "/model",
-    // The malformed line is refused before it can reach the room.
     "/model",
     "/draw",
   ]);

@@ -1,15 +1,22 @@
 import {
   literal,
+  nonEmpty,
+  number,
   object,
   optional,
   parse,
   picklist,
+  pipe,
   safeParse,
   strictObject,
+  strictTuple,
   string,
 } from "valibot";
 
 import { inkOf } from "../src/ink.ts";
+
+const id = pipe(string(), nonEmpty());
+const operationKey = strictTuple([id, id, id]);
 
 const Stroke = strictObject({
   d: string(),
@@ -49,7 +56,7 @@ export class Room {
       "CREATE TABLE IF NOT EXISTS run (id TEXT PRIMARY KEY, phase TEXT, expires INTEGER)",
     );
     this.sql.exec("CREATE TABLE IF NOT EXISTS traffic (path TEXT)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS ink (author TEXT, ink TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS ink (author TEXT, ink TEXT, operation TEXT UNIQUE)");
   }
 
   async fetch(request: Request) {
@@ -61,13 +68,13 @@ export class Room {
 
     if (path === "/human") {
       const ink = inkOf({ points: [0, 0, 1, 1], color: "white" });
-      this.sql.exec("INSERT INTO ink VALUES ('human',?)", JSON.stringify(ink));
+      this.sql.exec("INSERT INTO ink (author, ink) VALUES ('human',?)", JSON.stringify(ink));
 
       return new Response("saved");
     }
 
     if (path === "/read") {
-      return Response.json([...this.sql.exec("SELECT * FROM ink ORDER BY rowid")]);
+      return Response.json([...this.sql.exec("SELECT author, ink FROM ink ORDER BY rowid")]);
     }
 
     if (path === "/traffic") {
@@ -76,8 +83,8 @@ export class Room {
       );
     }
 
-    const { grant, input } = parse(
-      object({ grant: optional(string()), input: string() }),
+    const { grant, input, operation } = parse(
+      object({ grant: optional(string()), input: string(), operation: optional(operationKey) }),
       await request.json(),
     );
 
@@ -86,7 +93,7 @@ export class Room {
     if (
       path === "/claim" &&
       !run &&
-      ["draw", "interrupt", "startup", "expired", "cancel"].includes(input)
+      ["draw", "interrupt", "startup", "expired", "cancel", "repeat"].includes(input)
     ) {
       const expiresAt = input === "expired" ? Date.now() : Date.now() + 15_000;
       this.sql.exec("INSERT INTO run VALUES (?, 'active', ?)", input, expiresAt);
@@ -98,12 +105,14 @@ export class Room {
       this.sql.exec("INSERT INTO traffic VALUES (?)", path);
     }
 
+    const expires = safeParse(number(), run?.["expires"]);
+
     if (
       !run ||
       grant !== run["id"] ||
       run["phase"] !== "active" ||
-      typeof run["expires"] !== "number" ||
-      Date.now() >= run["expires"]
+      !expires.success ||
+      Date.now() >= expires.output
     ) {
       return new Response("disabled");
     }
@@ -132,12 +141,17 @@ export class Room {
     if (path === "/draw") {
       const stroke = safeParse(Stroke, JSON.parse(input));
 
-      if (!stroke.success) {
+      if (!stroke.success || !operation) {
         return new Response("invalid path");
       }
 
       const { d, color } = stroke.output;
       const points = /^M(-?\d+) (-?\d+)L(-?\d+) (-?\d+)$/u.exec(d)?.slice(1).map(Number);
+
+      if (!points) {
+        return new Response("invalid path");
+      }
+
       let ink;
 
       try {
@@ -146,9 +160,16 @@ export class Room {
         return new Response("invalid path");
       }
 
-      this.sql.exec("INSERT INTO ink VALUES ('pip',?)", JSON.stringify(ink));
+      const key = JSON.stringify([grant, ...operation]);
+      const content = JSON.stringify(ink);
+      this.sql.exec(
+        "INSERT INTO ink VALUES ('pip',?,?) ON CONFLICT(operation) DO NOTHING",
+        content,
+        key,
+      );
+      const [saved] = this.sql.exec("SELECT ink FROM ink WHERE operation = ?", key);
 
-      return new Response("committed");
+      return new Response(saved?.["ink"] === content ? "committed" : "denied");
     }
 
     return new Response("denied");

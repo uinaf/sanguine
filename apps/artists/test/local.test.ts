@@ -10,6 +10,7 @@ const Stroke = defineNode("stroke", {
   fields: { ink: field.string() },
   size: { width: 1, height: 1 },
 });
+
 const Drawing = defineCanvas("drawing", { nodes: [Stroke] });
 
 const savedLine = strictObject({
@@ -22,6 +23,7 @@ const savedLine = strictObject({
 
 async function studio(nextStroke = async (_stopped: AbortSignal) => {}, timeoutMs?: number) {
   const { openTab, readLog } = await newAgentTabs();
+
   const visit = async (id: string) => {
     const page = await openOn(Drawing, Drawing.name, openTab(Drawing.name, { id }));
     onTestFinished(() => page[Symbol.asyncDispose]());
@@ -31,7 +33,8 @@ async function studio(nextStroke = async (_stopped: AbortSignal) => {}, timeoutM
   };
 
   const owner = await visit("ann");
-  const notes: string[] = [];
+  const notes: Array<string> = [];
+
   const drawing = openArtists({
     Drawing,
     Stroke,
@@ -42,6 +45,7 @@ async function studio(nextStroke = async (_stopped: AbortSignal) => {}, timeoutM
     nextStroke,
     ...(timeoutMs !== undefined && { timeoutMs }),
   });
+
   onTestFinished(() => drawing[Symbol.asyncDispose]());
 
   const marks = () => owner.list(Stroke, ({ ink }) => ink !== "");
@@ -56,54 +60,57 @@ test.each([
   ["Pip", 35],
   ["Moss", 39],
   ["Orbit", 36],
-] as const)("%s saves a procedural run and undo keeps the visitor's stroke", async (artist, count) => {
-  const { owner, ann, drawing, target, marks, notes, readLog } = await studio();
-  const job = ann.summon(artist);
-  expect(job?.artist).toBe(artist);
-  expect(await job?.started).toEqual(target);
-  await job?.done;
-  await sees(() => marks().length, count);
-  const inks = marks().map(({ ink }) => parse(savedLine, JSON.parse(ink)));
-  expect(new Set(inks.map(({ color }) => color))).toEqual(new Set(["white", "red"]));
-  expect(owner.runs()).toMatchObject([
-    {
-      number: 2,
-      agent: artist,
-      person: "ann",
-      changedObjects: count,
-      canUndo: true,
-      state: { case: "ended", reason: "finished" },
-    },
-  ]);
-  expect(notes.at(-1)).toContain(`${count} edits saved`);
-  const [first] = marks();
+] as const)(
+  "%s saves a procedural run and undo keeps the visitor's stroke",
+  async (artist, count) => {
+    const { owner, ann, drawing, target, marks, notes, readLog } = await studio();
+    const job = ann.summon(artist);
+    expect(job?.artist).toBe(artist);
+    expect(await job?.started).toEqual(target);
+    await job?.done;
+    await sees(() => marks().length, count);
+    const inks = marks().map(({ ink }) => parse(savedLine, JSON.parse(ink)));
+    expect(new Set(inks.map(({ color }) => color))).toEqual(new Set(["white", "red"]));
+    expect(owner.runs()).toMatchObject([
+      {
+        number: 2,
+        agent: artist,
+        person: "ann",
+        changedObjects: count,
+        canUndo: true,
+        state: { case: "ended", reason: "finished" },
+      },
+    ]);
+    expect(notes.at(-1)).toContain(`${count} edits saved`);
+    const [first] = marks();
 
-  if (!first) {
-    throw new Error("No stroke to move");
-  }
+    if (!first) {
+      throw new Error("No stroke to move");
+    }
 
-  const ink = JSON.stringify({ d: "M1 1L8 8", color: "white", width: 3, x: 5, y: 6 });
-  expect(await owner.edit(Stroke.update(first, { ink }))).toMatchObject({ status: "saved" });
-  expect(await drawing.join("ben").undo(target)).toBe(false);
-  expect(await ann.undo({ ...target, history: "old" })).toBe(false);
-  expect(await ann.undo(target)).toBe(true);
-  await sees(() => marks().length, 1);
-  expect(marks()).toMatchObject([{ id: first.id, ink }]);
-  expect(owner.runs()[0]?.state).toMatchObject({
-    case: "undone",
-    back: count - 1,
-    kept: [{ node: first.id, field: "ink", why: "changed", by: { id: "ann" } }],
-  });
+    const ink = JSON.stringify({ d: "M1 1L8 8", color: "white", width: 3, x: 5, y: 6 });
+    expect(await owner.edit(Stroke.update(first, { ink }))).toMatchObject({ status: "saved" });
+    expect(await drawing.join("ben").undo(target)).toBe(false);
+    expect(await ann.undo({ ...target, history: "old" })).toBe(false);
+    expect(await ann.undo(target)).toBe(true);
+    await sees(() => marks().length, 1);
+    expect(marks()).toMatchObject([{ id: first.id, ink }]);
+    expect(owner.runs()[0]?.state).toMatchObject({
+      case: "undone",
+      back: count - 1,
+      kept: [{ node: first.id, field: "ink", why: "changed", by: { id: "ann" } }],
+    });
 
-  expect(await readLog()).toEqual([
-    "1: ann undefined for undefined, edit",
-    `2: ${artist} 2 for ann starts "Draw a procedural sketch"`,
-    ...Array.from({ length: count }, (_, i) => `${i + 3}: ${artist} 2 for ann, edit`),
-    `${count + 3}: ${artist} 2 for ann ends 2, finished`,
-    `${count + 4}: ann undefined for undefined, edit`,
-    `${count + 5}: ann undefined for undefined, undo`,
-  ]);
-});
+    expect(await readLog()).toEqual([
+      "1: ann undefined for undefined, edit",
+      `2: ${artist} 2 for ann starts "Draw a procedural sketch"`,
+      ...Array.from({ length: count }, (_, i) => `${i + 3}: ${artist} 2 for ann, edit`),
+      `${count + 3}: ${artist} 2 for ann ends 2, finished`,
+      `${count + 4}: ann undefined for undefined, edit`,
+      `${count + 5}: ann undefined for undefined, undo`,
+    ]);
+  },
+);
 
 test("a visitor can take a new slot while the artist draws; older blanks stay empty", async () => {
   const release = Promise.withResolvers<void>();
@@ -138,6 +145,7 @@ test("a visitor can take a new slot while the artist draws; older blanks stay em
 test("only the granted page can start, and a saved Stop ends work between strokes", async () => {
   const waiting = Promise.withResolvers<AbortSignal>();
   const release = Promise.withResolvers<void>();
+
   const { ann, target, drawing, marks, readLog } = await studio(async (stopped) => {
     waiting.resolve(stopped);
     await release.promise;

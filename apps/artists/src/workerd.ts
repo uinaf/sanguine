@@ -1,9 +1,12 @@
 import { Plugin } from "@opencode/plugin";
 import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
+import { is } from "valibot";
 
+import { ToolInput } from "./ink.ts";
 import { inputs, openTurn, valid, type Grant, type Room, type Transport } from "./turn.ts";
 
 export type ArtistStorage = OpenCodeWorkerd.CreateOptions["storage"];
+
 type Options = {
   storage: ArtistStorage;
   room: Room;
@@ -13,8 +16,6 @@ type Options = {
   called?: (name: string) => void;
 };
 
-// Create once inside blockConcurrencyWhile. The SDK can resume old sessions
-// on boot; the authority to use a room or provider is never persisted here.
 export async function openWorkerdArtist(options: Options) {
   const { provider, room, storage, system } = options;
   const endpoint = `${provider.baseURL}/chat/completions`;
@@ -43,11 +44,12 @@ export async function openWorkerdArtist(options: Options) {
             async execute(input, context) {
               const turn = current;
 
-              if (!turn) {
+              if (!turn || !is(ToolInput, input)) {
                 return { content: "disabled" };
               }
 
               options.called?.(name);
+
               return { content: await turn.execute(name, input, context) };
             },
           });
@@ -98,6 +100,7 @@ export async function openWorkerdArtist(options: Options) {
 
       const denied = new Response(null, { status: 403 });
       options.blocked?.(request, denied.status);
+
       return denied;
     },
   });
@@ -116,6 +119,7 @@ export async function openWorkerdArtist(options: Options) {
           location: { directory: "/" },
           title: "Drawing",
         });
+
         await created?.(sessionID);
 
         if (!valid(grant)) {
@@ -127,10 +131,12 @@ export async function openWorkerdArtist(options: Options) {
         const timer = setTimeout(() => expired.abort(), grant.expiresAt - Date.now());
         const turn = openTurn({ ...grant, sessionID, signal }, room, endpoint, provider.send);
         current = turn;
+
         const stop = () => {
           turn.close();
           void host.sessions.interrupt({ sessionID, resume: false }).catch(() => {});
         };
+
         signal.addEventListener("abort", stop, { once: true });
 
         try {

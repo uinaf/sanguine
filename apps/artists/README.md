@@ -12,9 +12,16 @@ crash probes. `src/local.ts` runs the separate procedural rehearsal without Open
 Call `run({ grant, expiresAt, signal }, text)` with a room-issued grant and an absolute deadline
 in milliseconds. It returns true only after the room confirms `finish`. The room callback gets
 the grant, deadline, session ID and cancellation signal on each call. `model` requires `allowed`;
-`draw` carries validated `ink`. The room must check authority at commit and refuse stale work.
+Each tool call carries the OpenCode message and call IDs alongside the session ID. Use all three
+within the room grant to identify a repeated operation. `draw` builds `ink` from validated
+endpoints and a color. The room must check authority at commit and refuse stale work.
 Cancellation cannot retract an already delivered write. This adapter does not provide durable
 run fencing, receipt reconciliation or an automatic switch to procedural drawing.
+
+Only the local host can admit a verified visitor to the procedural rehearsal. Its membership
+and artist reservations disappear on restart. The visitor reserves blank nodes before the
+artist writes ink because only field changes support run undo. `done` means the worker
+exited. Check the room's run state to learn what was saved.
 
 The room and artist run in separate workerd Workers with separate SQLite Durable Objects.
 The room here is a test double: it grants one trial, validates one line format and records calls

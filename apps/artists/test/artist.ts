@@ -50,7 +50,23 @@ export class Artist {
         },
         room: async (call) => {
           const input = call.name === "draw" ? call.ink : call.name === "inspect" ? call.point : {};
-          const result = await this.ask(call.name, JSON.stringify(input), call.grant, call.signal);
+
+          const operation =
+            call.name === "model" ? undefined : [call.sessionID, call.messageID, call.callID];
+
+          const send = (body: string) =>
+            this.ask(call.name, body, call.grant, call.signal, operation);
+
+          const result = await send(JSON.stringify(input));
+
+          if (call.name === "draw" && call.grant === "repeat") {
+            const same = await send(JSON.stringify(input));
+            const changed = await send(JSON.stringify({ ...input, color: "white" }));
+
+            if (same !== "committed" || changed !== "denied") {
+              throw Error("The room did not reconcile the repeated operation");
+            }
+          }
 
           if (call.name === "draw" && result === "committed" && call.grant === "interrupt") {
             state.abort("lost tool reply");
@@ -62,11 +78,17 @@ export class Artist {
     );
   }
 
-  async ask(name: string, input: string, grant?: string, signal?: AbortSignal) {
+  async ask(
+    name: string,
+    input: string,
+    grant?: string,
+    signal?: AbortSignal,
+    operation?: Array<string>,
+  ) {
     const result = await this.room.ROOM.getByName("canvas").fetch(
       new Request(`https://room.invalid/${name}`, {
         method: "POST",
-        body: JSON.stringify({ grant, input }),
+        body: JSON.stringify({ grant, input, operation }),
         ...(signal && { signal }),
       }),
     );

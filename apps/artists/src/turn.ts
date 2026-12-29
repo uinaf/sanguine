@@ -1,6 +1,6 @@
 import { integer, maxValue, minValue, number, parse, pipe, strictObject } from "valibot";
 
-import { inkOf } from "./ink.ts";
+import { inkOf, type ToolInput } from "./ink.ts";
 
 export const inputs = {
   observe: {},
@@ -13,22 +13,25 @@ export const inputs = {
 };
 
 export type Grant = { grant: string; expiresAt: number; signal: AbortSignal };
+
 type Session = Grant & { sessionID: string };
+
 type Action =
-  | { name: "model" | "observe" | "finish" }
+  | { name: "observe" | "finish" }
   | { name: "inspect"; point: { x: number; y: number } }
   | { name: "draw"; ink: ReturnType<typeof inkOf> };
 
-// The room must check the grant again at commit. A cancelled request may
-// already have reached it, and a lost reply never authorizes another write.
-export type Room = (call: Session & Action) => Promise<string>;
+type RequestAction = { name: "model" } | (Action & { messageID: string; callID: string });
+
+export type Room = (call: Session & RequestAction) => Promise<string>;
+
 export type Transport = (request: Request) => Promise<Response>;
 
 const coordinate = pipe(number(), integer(), minValue(-64), maxValue(64));
 const point = strictObject({ x: coordinate, y: coordinate });
 const empty = strictObject({});
 
-function action(name: string, input: unknown): Action | undefined {
+function action(name: string, input: ToolInput): Action | undefined {
   switch (name) {
     case "draw":
       return { name, ink: inkOf(input) };
@@ -37,6 +40,7 @@ function action(name: string, input: unknown): Action | undefined {
     case "observe":
     case "finish":
       parse(empty, input);
+
       return { name };
     default:
       return;
@@ -45,11 +49,7 @@ function action(name: string, input: unknown): Action | undefined {
 
 export function valid({ grant, expiresAt, signal }: Grant) {
   return (
-    typeof grant === "string" &&
-    grant.length > 0 &&
-    !signal.aborted &&
-    Number.isSafeInteger(expiresAt) &&
-    Date.now() < expiresAt
+    grant.length > 0 && !signal.aborted && Number.isSafeInteger(expiresAt) && Date.now() < expiresAt
   );
 }
 
@@ -57,10 +57,11 @@ export function openTurn(session: Session, room: Room, endpoint: string, send: T
   let finished = false;
   const closed = new AbortController();
   const signal = AbortSignal.any([session.signal, closed.signal]);
+
   const live = (id: string | null, stopped: AbortSignal) =>
     id === session.sessionID && !stopped.aborted && !signal.aborted && valid(session);
 
-  async function ask(call: Action, stopped: AbortSignal) {
+  async function ask(call: RequestAction, stopped: AbortSignal) {
     try {
       const result = await room({
         ...session,
@@ -84,8 +85,8 @@ export function openTurn(session: Session, room: Room, endpoint: string, send: T
     finished: () => finished,
     async execute(
       name: string,
-      input: unknown,
-      context: { sessionID: string; signal: AbortSignal },
+      input: ToolInput,
+      context: { sessionID: string; messageID: string; id: string; signal: AbortSignal },
     ) {
       if (!live(context.sessionID, context.signal)) {
         return "disabled";
@@ -103,7 +104,10 @@ export function openTurn(session: Session, room: Room, endpoint: string, send: T
         return "disabled";
       }
 
-      const result = await ask(call, context.signal);
+      const result = await ask(
+        { ...call, messageID: context.messageID, callID: context.id },
+        context.signal,
+      );
 
       if (name === "finish" && result === "finished") {
         finished = true;
@@ -121,6 +125,7 @@ export function openTurn(session: Session, room: Room, endpoint: string, send: T
 
       if ((await ask({ name: "model" }, request.signal)) !== "allowed") {
         closed.abort();
+
         return;
       }
 
@@ -134,6 +139,7 @@ export function openTurn(session: Session, room: Room, endpoint: string, send: T
 
       if (!live(id, request.signal)) {
         await response.body?.cancel();
+
         return;
       }
 
