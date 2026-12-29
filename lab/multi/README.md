@@ -165,6 +165,10 @@ The browser test checks both open tabs and a new download after restart.
 `access/operator.ts` accepts same-origin POST requests from the configured
 Cloudflare Access owner. It permits only `reports` and `audit` by default.
 Leave `OWNER_ACTIONS` unset until the owner has verified a real sign-in.
+Disabling actions while paused leaves the room paused until actions are
+enabled again and the owner resumes it. Both handlers must use the same
+`CANVAS` namespace backed by the moderated `Canvas` class. A separate
+namespace would show an empty queue and pause a different room.
 The local test supplies its own signing key and exercises pause, restart and
 retry with actions both disabled and enabled. Neither `owner-fixture.ts`
 nor `operator-fixture.ts` belongs in a deployment.

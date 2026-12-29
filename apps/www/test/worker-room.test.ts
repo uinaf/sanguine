@@ -18,13 +18,17 @@ test.each([false, true])(
     const audience = "drawing";
     const email = "owner@example.org";
     const identity = await identityFor(issuer, audience);
+    await using dir = await siteFolder();
+    const { html, page } = await website(dir.path);
 
     const room = await startCloudflare(
       port,
       resolve(import.meta.dirname, "../../../lab/multi/access/owner-fixture.ts"),
       {
+        page,
         outbound: new Map([[`${issuer}/cdn-cgi/access/certs`, await identity.keys().text()]]),
         secrets: {
+          HTML: Buffer.from(html).toString("base64"),
           OWNER_ORIGIN: origin,
           ACCESS_ISSUER: issuer,
           ACCESS_AUDIENCE: audience,
@@ -37,7 +41,7 @@ test.each([false, true])(
     const decision = crypto.randomUUID();
     const token = await identity.sign(email);
 
-    const post = (path: string, assertion = token) =>
+    const post = (path: string, assertion = token, headers: Record<string, string> = {}) =>
       fetch(`http://localhost:${port}/${path}`, {
         method: "POST",
         headers: {
@@ -45,6 +49,7 @@ test.each([false, true])(
           "Sec-Fetch-Site": "same-origin",
           "Cf-Access-Jwt-Assertion": assertion,
           "X-Decision": decision,
+          ...headers,
         },
       });
 
@@ -56,7 +61,31 @@ test.each([false, true])(
     expect((await post("operator/reports")).status).toBe(200);
     expect((await post("operator/audit")).status).toBe(200);
     expect(await (await post("operator/audit")).json()).toEqual([]);
+    await using browser = await chromium.launch();
+    const tab = await browser.newPage();
+    tab.setDefaultTimeout(8000);
+    const visitor = await joinRoom(tab, `http://localhost:${port}`);
+    await tab.mouse.move(120, 245);
+    await tab.mouse.down();
+    await tab.mouse.move(195, 255);
+    await tab.mouse.up();
+    await tab.getByText("Saved", { exact: true }).waitFor();
+    const stroke = (await picture(tab))[0] ?? expect.fail();
+    await tab.locator('[data-tool="select"]').click();
+    await tab.mouse.click(155, 250);
+    await tab.locator("#menu").click();
+    await tab.getByRole("button", { name: "Report selected stroke" }).click();
+    await tab.getByText("Stroke reported.", { exact: true }).waitFor();
+    const queue = await (await post("operator/reports")).json();
+    const key = encodeURIComponent(stroke.id);
+    expect(queue).toMatchObject([{ reporter: visitor, author: visitor, position: 1, stroke: key }]);
+    const [report] = parse(array(object({ history: string() })), queue);
     expect((await post("operator/pause")).status).toBe(enabled ? 204 : 403);
+
+    if (enabled) {
+      await tab.getByText("View only", { exact: true }).waitFor();
+    }
+
     await room.kill();
     await room.start();
     const retry = await post("operator/pause");
@@ -69,6 +98,22 @@ test.each([false, true])(
     expect(await (await post("operator/audit")).json()).toEqual(
       enabled ? [expect.objectContaining({ decision, action: "pause", actor: "owner" })] : [],
     );
+
+    const decide = (command: string, headers: Record<string, string> = {}) =>
+      post(`operator/${command}`, token, { "X-Decision": crypto.randomUUID(), ...headers });
+
+    expect((await decide("remove-ink", { "X-Canvas-Stroke": key })).status).toBe(
+      enabled ? 204 : 403,
+    );
+    expect(
+      (await decide("resolve", { "X-Report": JSON.stringify([visitor, report?.history, 1, key]) }))
+        .status,
+    ).toBe(enabled ? 204 : 403);
+    expect((await decide("resume")).status).toBe(enabled ? 204 : 403);
+    expect(await (await post("operator/reports")).json()).toEqual(enabled ? [] : queue);
+    await tab.reload();
+    await tab.getByText("Saved", { exact: true }).waitFor();
+    expect(await picture(tab)).toEqual(enabled ? [] : [stroke]);
   },
 );
 
@@ -92,15 +137,21 @@ async function refused(profile: BrowserContext, origin: string) {
   expect(response.headers()["set-cookie"]).toBeUndefined();
 }
 
-async function start(dir: string, operator?: string, short = false) {
-  const port = await freePort();
-  const origin = `http://localhost:${port}`;
+async function website(dir: string) {
   const { html, assets } = await site(resolve(dir, "site"));
   const page = new Map<string, PageFile>();
 
   for (const [path, asset] of assets) {
     page.set(path, { type: asset.contentType, body: asset.body });
   }
+
+  return { page, html };
+}
+
+async function start(dir: string, operator?: string, short = false) {
+  const port = await freePort();
+  const origin = `http://localhost:${port}`;
+  const { page, html } = await website(dir);
 
   const room = await startCloudflare(
     port,
