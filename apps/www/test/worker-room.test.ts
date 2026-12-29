@@ -99,17 +99,30 @@ test.each([false, true])(
       enabled ? [expect.objectContaining({ decision, action: "pause", actor: "owner" })] : [],
     );
 
-    const decide = (command: string, headers: Record<string, string> = {}) =>
-      post(`operator/${command}`, token, { "X-Decision": crypto.randomUUID(), ...headers });
+    const decisions = [{ decision, action: "pause", actor: "owner", target: "" }];
+
+    const decide = (command: string, headers: Record<string, string> = {}) => {
+      const id = crypto.randomUUID();
+      decisions.push({
+        decision: id,
+        action: command,
+        actor: "owner",
+        target: headers["X-Report"] ?? headers["X-Canvas-Stroke"] ?? "",
+      });
+
+      return post(`operator/${command}`, token, { "X-Decision": id, ...headers });
+    };
 
     expect((await decide("remove-ink", { "X-Canvas-Stroke": key })).status).toBe(
       enabled ? 204 : 403,
     );
+    await expect.poll(() => picture(tab), { timeout: 8000 }).toEqual(enabled ? [] : [stroke]);
     expect(
       (await decide("resolve", { "X-Report": JSON.stringify([visitor, report?.history, 1, key]) }))
         .status,
     ).toBe(enabled ? 204 : 403);
     expect((await decide("resume")).status).toBe(enabled ? 204 : 403);
+    expect(await (await post("operator/audit")).json()).toMatchObject(enabled ? decisions : []);
     expect(await (await post("operator/reports")).json()).toEqual(enabled ? [] : queue);
     await tab.reload();
     await tab.getByText("Saved", { exact: true }).waitFor();

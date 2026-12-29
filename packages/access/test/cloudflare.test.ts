@@ -2,6 +2,37 @@ import { SignJWT } from "jose/jwt/sign";
 import { generateKeyPair, exportJWK } from "jose";
 import { expect, test, vi } from "vite-plus/test";
 import { cloudflareIdentity } from "../lab/cloudflare.ts";
+import { identityFor } from "./identity.ts";
+
+test("the owner can return after Access replaces its signing key", async () => {
+  const issuer = "https://example.cloudflareaccess.com";
+  const audience = "drawing";
+  const email = "owner@example.org";
+  const first = await identityFor(issuer, audience, "first");
+  const second = await identityFor(issuer, audience, "second");
+  let published = first;
+  const now = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.stubGlobal("fetch", async () => published.keys());
+
+  try {
+    vi.setSystemTime(now);
+    const owner = cloudflareIdentity({ issuer, audience, email });
+    const before = await first.sign(email);
+    expect(await owner(before)).toBe(true);
+    const next = await second.sign(email);
+    expect(await owner(next)).toBe(false);
+    published = second;
+    vi.setSystemTime(now + 60_000);
+    expect(await owner(next)).toBe(true);
+    expect(await owner(before)).toBe(false);
+    vi.setSystemTime(now + 301_000);
+    expect(await owner(next)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
 
 test("only the configured Cloudflare application and person authorize the owner", async () => {
   const issuer = "https://example.cloudflareaccess.com";

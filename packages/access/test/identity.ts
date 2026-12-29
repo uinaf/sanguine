@@ -1,8 +1,8 @@
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
-export async function identityFor(issuer: string, audience: string) {
+export async function identityFor(issuer: string, audience: string, kid = "fixture") {
   const { privateKey, publicKey } = await generateKeyPair("RS256");
-  const key = { ...(await exportJWK(publicKey)), kid: "fixture" };
+  const key = { ...(await exportJWK(publicKey)), kid };
 
   return {
     keys: () => Response.json({ keys: [key] }),
