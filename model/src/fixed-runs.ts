@@ -21,6 +21,7 @@ import {
   set,
   shortNames,
   Story,
+  stored,
   textOf,
   together,
   tooLarge,
@@ -729,6 +730,9 @@ const damagedEntries: ReadonlyArray<Op> = (() => {
   return [...ops, ask, reloaded];
 })();
 
+export const accessCase =
+  "pass: an earlier pass blocks even a saved answer after replay and reopening";
+
 export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "pass: the first answer survives a change of rights": told(({ edit, start, undo, end }) => {
     const view = {
@@ -761,6 +765,38 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       ),
       reloaded,
       decide({ ...saved, can: view }, { ...undo(ben, 2), can: editor }),
+    ];
+  }),
+  [accessCase]: told(({ edit, start }) => {
+    const can = {
+      canView: true,
+      canEdit: true,
+      canAdmin: false,
+      canApprove: false,
+      canExport: false,
+      canComment: false,
+      canSuggest: false,
+    };
+
+    const saved = edit(ann, make("card"));
+    const stale = { ...saved, can, passPosition: 0 };
+    const agent = edit(bot(2), set("card", "x"));
+
+    return [
+      each(saved, start(bot(2))),
+      { tag: "endAccess", personId: "ann", endsRuns: false },
+      stored,
+      decide(edit(ben, make("other")), stale),
+      reloaded,
+      decide(stale),
+      each({ ...agent, can, passPosition: 3 }),
+      { tag: "endAccess", personId: "ann", endsRuns: true },
+      stored,
+      { tag: "check", by: "itself", wrong: { tag: "nothing" } },
+      { tag: "open", misfit: "none", after: 0, landed: false },
+      decide({ ...agent, can, passPosition: 3 }),
+      decide({ ...saved, can, passPosition: 5 }),
+      decide(edit(bot(2), set("card", "x"))),
     ];
   }),
   "run: one click puts it back, and a second one hears it": mainStory,

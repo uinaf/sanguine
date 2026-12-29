@@ -321,7 +321,7 @@ const misfits = {
     parts.flatMap((one) => encoded({ ...messageOf(one), more: true }) ?? []),
   nothing_at_the_end: (parts) => {
     const last = messageOf(parts.at(-1) ?? new Uint8Array());
-    const none = { writers: [], objects: [], deletedIds: [], clients: [], runs: [] };
+    const none = { writers: [], objects: [], deletedIds: [], clients: [], ends: [], runs: [] };
     const more = encoded({ ...last, more: true });
     const empty = encoded({ ...last, ...none, number: last.number + 1 });
 

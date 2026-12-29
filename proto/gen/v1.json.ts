@@ -494,7 +494,14 @@ export interface SnapshotRunJson {
   readonly unknown?: string;
 }
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** The latest entry that ended passes for this person (S16). Only the log keeps its request id. */
+export interface SnapshotEndJson {
+  readonly personId: string;
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export interface SnapshotPartJson {
   /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
   readonly format: number;
@@ -510,6 +517,7 @@ export interface SnapshotPartJson {
   readonly deletedIds: readonly string[];
   readonly clients: readonly SnapshotClientJson[];
   readonly runs: readonly SnapshotRunJson[];
+  readonly ends: readonly SnapshotEndJson[];
   readonly unknown?: string;
 }
 
@@ -1597,10 +1605,22 @@ const readSnapshotRun = (r: JsonReader, json: Json): v1.SnapshotRun => {
   };
 };
 
+const readSnapshotEnd = (r: JsonReader, json: Json): v1.SnapshotEnd => {
+  const from = r.fields(json);
+
+  r.only(from, "personId", "position", "unknown");
+
+  return {
+    personId: r.inside(from, "personId", (r, json) => r.text(json, 1, 64)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
 const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
   const from = r.fields(json);
 
-  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "unknown");
+  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "ends", "unknown");
 
   return r.fits({
     format: r.inside(from, "format", (r, json) => r.whole(json, 1, 4294967295)),
@@ -1612,6 +1632,7 @@ const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
     deletedIds: r.inside(from, "deletedIds", (r, json) => r.list(json, 1000000, (r, json) => r.text(json, 1, 64))),
     clients: r.inside(from, "clients", (r, json) => r.list(json, 1000000, readSnapshotClient)),
     runs: r.inside(from, "runs", (r, json) => r.list(json, 1000000, readSnapshotRun)),
+    ends: r.inside(from, "ends", (r, json) => r.list(json, 1000000, readSnapshotEnd)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeSnapshotPart);
 };
@@ -2607,6 +2628,12 @@ const writeSnapshotRun = (value: v1.SnapshotRun): SnapshotRunJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
+const writeSnapshotEnd = (value: v1.SnapshotEnd): SnapshotEndJson => ({
+  personId: value.personId,
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
 const writeSnapshotPart = (value: v1.SnapshotPart): SnapshotPartJson => ({
   format: value.format,
   position: value.position,
@@ -2617,6 +2644,7 @@ const writeSnapshotPart = (value: v1.SnapshotPart): SnapshotPartJson => ({
   deletedIds: value.deletedIds,
   clients: value.clients.map(writeSnapshotClient),
   runs: value.runs.map(writeSnapshotRun),
+  ends: value.ends.map(writeSnapshotEnd),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

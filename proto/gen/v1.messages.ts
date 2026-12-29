@@ -648,7 +648,14 @@ export interface SnapshotRun {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** The latest entry that ended passes for this person (S16). Only the log keeps its request id. */
+export interface SnapshotEnd {
+  readonly personId: string;
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export interface SnapshotPart {
   /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
   readonly format: number;
@@ -664,6 +671,7 @@ export interface SnapshotPart {
   readonly deletedIds: readonly string[];
   readonly clients: readonly SnapshotClient[];
   readonly runs: readonly SnapshotRun[];
+  readonly ends: readonly SnapshotEnd[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -3842,6 +3850,46 @@ export const writeSnapshotRun = (writer: Writer, value: SnapshotRun): void => {
   }
 };
 
+export const readSnapshotEnd = (reader: Reader, end: number): SnapshotEnd => {
+  let personId: string = "";
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        personId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        position = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { personId, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSnapshotEnd = (writer: Writer, value: SnapshotEnd): void => {
+  writer.unknown(value.unknown, 6, "SnapshotEnd.unknown");
+  {
+    writer.unsigned(16, value.position, 1, 9007199254740991, "SnapshotEnd.position");
+  }
+  {
+    writer.text(10, value.personId, 1, 64, "SnapshotEnd.personId");
+  }
+};
+
 export const readSnapshotPart = (reader: Reader, end: number): SnapshotPart => {
   let format: number = 0;
   let position: number = 0;
@@ -3852,6 +3900,7 @@ export const readSnapshotPart = (reader: Reader, end: number): SnapshotPart => {
   const deletedIds: string[] = [];
   const clients: SnapshotClient[] = [];
   const runs: SnapshotRun[] = [];
+  const ends: SnapshotEnd[] = [];
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -3896,19 +3945,34 @@ export const readSnapshotPart = (reader: Reader, end: number): SnapshotPart => {
         reader.room(runs.length, 1000000, start);
         runs.push(readSnapshotRun(reader, reader.message(end, 9007199254740991)));
         break;
+      case 82:
+        reader.room(ends.length, 1000000, start);
+        ends.push(readSnapshotEnd(reader, reader.message(end, 9007199254740991)));
+        break;
       default:
-        reader.skip(key, 1022, start, end);
+        reader.skip(key, 2046, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { format, position, number, more, writers, objects, deletedIds, clients, runs, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { format, position, number, more, writers, objects, deletedIds, clients, runs, ends, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeSnapshotPart = (writer: Writer, value: SnapshotPart): void => {
-  writer.unknown(value.unknown, 1022, "SnapshotPart.unknown");
+  writer.unknown(value.unknown, 2046, "SnapshotPart.unknown");
+  writer.count(value.ends.length, 1000000, "SnapshotPart.ends");
+
+  for (let index = value.ends.length - 1; index >= 0; index -= 1) {
+    const item = value.ends[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeSnapshotEnd(writer, item);
+      writer.message(82, before);
+    }
+  }
   writer.count(value.runs.length, 1000000, "SnapshotPart.runs");
 
   for (let index = value.runs.length - 1; index >= 0; index -= 1) {
@@ -5853,13 +5917,17 @@ export const hasUnknownKindSnapshotRun = (value: SnapshotRun): boolean =>
   !isKnownRunStage(value.stage) ||
   value.earlier.some(hasUnknownKindEarlierField);
 
+export const hasUnknownSnapshotEnd = (value: SnapshotEnd): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
 export const hasUnknownSnapshotPart = (value: SnapshotPart): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.writers.some(hasUnknownAuthor) ||
   value.objects.some(hasUnknownSnapshotObject) ||
   value.clients.some(hasUnknownSnapshotClient) ||
-  value.runs.some(hasUnknownSnapshotRun);
+  value.runs.some(hasUnknownSnapshotRun) ||
+  value.ends.some(hasUnknownSnapshotEnd);
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindSnapshotPart = (value: SnapshotPart): boolean =>
@@ -6098,7 +6166,8 @@ export const itemsInSnapshotPart = (value: SnapshotPart): number =>
   total(value.objects, itemsInSnapshotObject) +
   value.deletedIds.length +
   total(value.clients, itemsInSnapshotClient) +
-  total(value.runs, itemsInSnapshotRun);
+  total(value.runs, itemsInSnapshotRun) +
+  value.ends.length;
 
 export const itemsInDragPreview = (value: DragPreview): number =>
   value.fields.length;

@@ -994,6 +994,7 @@ const partOf = (number: number, rest: Partial<SnapshotPart>): SnapshotPart => ({
   objects: [],
   deletedIds: [],
   clients: [],
+  ends: [],
   runs: [],
   ...rest,
 });

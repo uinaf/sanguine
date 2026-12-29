@@ -64,6 +64,7 @@ import type {
   SnapshotClientJson,
   EarlierFieldJson,
   SnapshotRunJson,
+  SnapshotEndJson,
   SnapshotPartJson,
   SavedJson,
   ForgottenJson,
@@ -151,6 +152,7 @@ export type {
   SnapshotClientJson,
   EarlierFieldJson,
   SnapshotRunJson,
+  SnapshotEndJson,
   SnapshotPartJson,
   SavedJson,
   ForgottenJson,
@@ -665,10 +667,19 @@ export const SnapshotRun: Schema.Codec<v1.SnapshotRun, SnapshotRunJson> = messag
   earlier: list(EarlierField, 1000000),
 });
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** The latest entry that ended passes for this person (S16). Only the log keeps its request id. */
+export type SnapshotEnd = v1.SnapshotEnd;
+
+/** The latest entry that ended passes for this person (S16). Only the log keeps its request id. */
+export const SnapshotEnd: Schema.Codec<v1.SnapshotEnd, SnapshotEndJson> = message("SnapshotEnd", {
+  personId: text(1, 64),
+  position: whole(1, 9007199254740991),
+});
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export type SnapshotPart = v1.SnapshotPart;
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = message("SnapshotPart", {
   format: whole(1, 4294967295),
   position: whole(0, 9007199254740991),
@@ -679,6 +690,7 @@ export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = mes
   deletedIds: list(text(1, 64), 1000000),
   clients: list(SnapshotClient, 1000000),
   runs: list(SnapshotRun, 1000000),
+  ends: list(SnapshotEnd, 1000000),
 }).check(fits(v1.encodeSnapshotPart));
 
 export type Saved = v1.Saved;

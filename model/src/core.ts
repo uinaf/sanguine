@@ -151,11 +151,16 @@ export const send = (core: Core, input: Uint8Array): Reply => {
       const { answers, toSend } = output.value;
       const entries = toSend?.entries ?? [];
 
-      if (answers.length === 0) {
-        throw new RuleBroken("output.answers: at least one when released", 1, 0);
-      }
-
       const sent = toSend && readEntries(toSend.after, entries);
+      const end = sent?.entries.length === 1 && sent.entries[0]?.kind.case === "accessEnded";
+
+      if ((answers.length === 0) !== end) {
+        throw new RuleBroken(
+          "output.answers: empty only for an end of access",
+          end,
+          answers.length === 0,
+        );
+      }
 
       return { output: { ...quiet, answers, toSend: sent ?? null }, entries };
     }

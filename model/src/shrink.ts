@@ -169,6 +169,8 @@ const simplerGroups = ({ savedAt, heldIds = [], ...op }: Group): ReadonlyArray<O
 
 const simplerOps = (op: Op): ReadonlyArray<Op> => {
   switch (op.tag) {
+    case "endAccess":
+      return [];
     case "decide":
       return [
         ...simplerGroups(op),

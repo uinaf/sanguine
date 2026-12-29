@@ -427,6 +427,13 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"earlier","wire":2,"many":true,"message":"EarlierField"}],
     ]),
   }],
+  ["SnapshotEnd", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"personId","wire":2}],
+      [2, {"name":"position","wire":0}],
+    ]),
+  }],
   ["SnapshotPart", {
     kinds: [],
     fields: new Map([
@@ -439,6 +446,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [7, {"name":"deletedIds","wire":2,"many":true}],
       [8, {"name":"clients","wire":2,"many":true,"message":"SnapshotClient"}],
       [9, {"name":"runs","wire":2,"many":true,"message":"SnapshotRun"}],
+      [10, {"name":"ends","wire":2,"many":true,"message":"SnapshotEnd"}],
     ]),
   }],
   ["Saved", {

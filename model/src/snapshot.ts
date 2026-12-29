@@ -19,6 +19,7 @@ interface Placed {
 
 /** What a snapshot holds, one after the other, in the order of section 8a of SPEC.md. */
 export type Item =
+  | { readonly tag: "end"; readonly personId: string; readonly position: number }
   | {
       readonly tag: "object";
       readonly id: string;
@@ -92,7 +93,7 @@ const itemsOfRun = ({ author, state, beyondFields, wrote }: Run): ReadonlyArray<
 };
 
 /** A refusal and the answer `undone` are not in it, because no entry has them. */
-export const itemsIn = ({ document, clients, runs }: Copy): ReadonlyArray<Item> => [
+export const itemsIn = ({ document, clients, ends, runs }: Copy): ReadonlyArray<Item> => [
   ...inOrder(document.objects).map(
     ([id, { type, goneAt, fields, placeAt, pointAt, ...tree }]): Item => ({
       tag: "object",
@@ -122,6 +123,7 @@ export const itemsIn = ({ document, clients, runs }: Copy): ReadonlyArray<Item> 
 
     return saved.length === 0 ? [] : [{ tag: "client", clientId, floor }, ...saved];
   }),
+  ...inOrder(ends).map(([personId, position]): Item => ({ tag: "end", personId, position })),
   ...[...runs].toSorted(([a], [b]) => a - b).flatMap(([, run]) => itemsOfRun(run)),
 ];
 
@@ -180,6 +182,7 @@ const packPart = (
   const objects: Array<SnapshotPart["objects"][number]> = [];
   const deletedIds: Array<string> = [];
   const clients: Array<SnapshotPart["clients"][number]> = [];
+  const ends: Array<SnapshotPart["ends"][number]> = [];
   const runs: Array<SnapshotPart["runs"][number]> = [];
   let saved: Array<SnapshotPart["clients"][number]["saved"][number]> = [];
   let earlier: Array<SnapshotPart["runs"][number]["earlier"][number]> = [];
@@ -216,6 +219,9 @@ const packPart = (
         break;
       }
 
+      case "end":
+        ends.push({ personId: item.personId, position: item.position });
+        break;
       case "run": {
         const { author, stage, undoneAt, beyondFields } = item;
         earlier = [];
@@ -242,6 +248,7 @@ const packPart = (
     objects,
     deletedIds,
     clients,
+    ends,
     runs,
   };
 };
@@ -292,8 +299,10 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
     return null;
   }
 
-  const { position, number, more, writers, objects, deletedIds, clients, runs } = decoded.value;
-  const isEmpty = [objects, deletedIds, clients, runs].every(({ length }) => length === 0);
+  const { position, number, more, writers, objects, deletedIds, clients, ends, runs } =
+    decoded.value;
+
+  const isEmpty = [objects, deletedIds, clients, ends, runs].every(({ length }) => length === 0);
 
   if (isEmpty && (more || number !== 0)) {
     return null;
@@ -338,6 +347,10 @@ export const readPart = (bytes: Uint8Array): ReadPart | null => {
     );
   }
 
+  for (const { personId, position: at } of ends) {
+    items.push({ tag: "end", personId, position: at });
+  }
+
   for (const { author: at, stage, undoneAt, beyondFields, earlier } of runs) {
     const author = named(at);
 
@@ -374,7 +387,7 @@ const added = (head: Item | undefined, { items }: ReadPart): ReadonlyArray<Item>
 
 const headOf = (items: ReadonlyArray<Item>): Head | undefined => items.findLast(isHead);
 
-const ranks = { object: 0, deleted: 1, client: 2, saved: 2, run: 3, earlier: 3 } as const;
+const ranks = { object: 0, deleted: 1, client: 2, saved: 2, end: 3, run: 4, earlier: 4 } as const;
 
 const padded = (number: number): string => String(number).padStart(16, "0");
 
@@ -387,6 +400,8 @@ const keyOf = (item: Item): ReadonlyArray<string> => {
       return [item.clientId, ""];
     case "saved":
       return [item.clientId, padded(item.number)];
+    case "end":
+      return [item.personId];
     case "run":
       return [padded(runOf(item.author)), "", ""];
     case "earlier":
@@ -454,6 +469,8 @@ const areRight = (
         return true;
       case "saved":
         return head?.tag === "client" && item.number >= head.floor && isPlace(item.position);
+      case "end":
+        return isPlace(item.position);
       case "run":
         return isRightRun(item, last);
       case "earlier":
@@ -486,6 +503,7 @@ const copyOf = (items: ReadonlyArray<Item>, head: number): Copy => {
   const objects = new Map<string, HeldObject>();
   const deleted = new Set<string>();
   const clients = new Map<string, Client>();
+  const ends = new Map<string, number>();
   const runs = new Map<number, Run>();
   let settled = new Map<number, Settled>();
   let wrote = new Map<string, Map<string, Earlier>>();
@@ -520,6 +538,9 @@ const copyOf = (items: ReadonlyArray<Item>, head: number): Copy => {
         break;
       }
 
+      case "end":
+        ends.set(item.personId, item.position);
+        break;
       case "run": {
         const { author, beyondFields } = item;
         wrote = new Map();
@@ -534,7 +555,7 @@ const copyOf = (items: ReadonlyArray<Item>, head: number): Copy => {
     }
   }
 
-  return { head, document: { objects, deleted }, clients, runs, turns: 0 };
+  return { head, document: { objects, deleted }, clients, ends, runs, turns: 0 };
 };
 
 /** The parts that a core has got so far. */
