@@ -229,7 +229,7 @@ export function openReader(
       }
 
       for (const [kind, make] of notes) {
-        if (has(leastMessageBytes)) {
+        if (isOpen && has(leastMessageBytes)) {
           notes.delete(kind);
           post(encode(make()));
         }

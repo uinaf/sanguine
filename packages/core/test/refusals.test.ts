@@ -1,4 +1,4 @@
-import type { Proposal } from "../gen/core.ts";
+import { GrantSource, type Proposal } from "../gen/core.ts";
 import type { Change } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -181,13 +181,15 @@ test("a smaller pass keeps the first answer and refuses only new edits", async (
     savedAt: 1000,
   };
 
-  expect(brief(core, { case: "decide", value: { ...group, access: { grants: [{ can }] } } })).toBe(
+  const signed = { can, source: GrantSource.signed, passPosition: 0 };
+  const trusted = { source: GrantSource.trusted, passPosition: 0 };
+  expect(brief(core, { case: "decide", value: { ...group, access: { grants: [signed] } } })).toBe(
     "fault unreadable",
   );
   expect(
     tell(core, {
       case: "decide",
-      value: { ...group, access: { grants: [{ can }, { can }, { can }, {}] } },
+      value: { ...group, access: { grants: [signed, signed, { ...trusted, can }, trusted] } },
     }),
   ).toEqual({
     answers: [

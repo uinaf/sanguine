@@ -19,6 +19,7 @@ import {
   encodeCoreOutput,
   encodeEntry,
   Fault,
+  GrantSource,
   format,
   lastNumber,
   maxSize,
@@ -244,6 +245,15 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
 
       if (access && access.grants.length !== sent.length) {
         return fault(Fault.unreadable);
+      }
+
+      for (const grant of access?.grants ?? []) {
+        const signed = grant.source === GrantSource.signed && grant.can !== undefined;
+        const trusted = grant.source === GrantSource.trusted && grant.passPosition === 0;
+
+        if (!signed && !trusted) {
+          return fault(Fault.unreadable);
+        }
       }
 
       const proposals = access

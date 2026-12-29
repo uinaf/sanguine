@@ -1,8 +1,9 @@
-import { ReconnectReason } from "@sanguine.build/proto/v1";
+import { ReconnectReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { strangeNames } from "../../access/test/names.ts";
+import { GrantSource, type Grant } from "../../core/gen/core.ts";
 import { asks, create, edit, endRun, set, startRun, undoRun } from "../../core/test/words.ts";
 import {
   claims,
@@ -10,11 +11,14 @@ import {
   dragsMs,
   holdMs,
   joinAnswerMs,
+  leastMessageBytes,
+  usualWindows,
   strangers,
   unusedMs,
   usualMemory,
 } from "../src/budget.ts";
 import { endAccess, newOut } from "../src/out.ts";
+import type { Cost } from "../src/debts.ts";
 import { openRooms, type Passes, type Reached } from "../src/rooms.ts";
 import {
   pageOf,
@@ -25,6 +29,7 @@ import {
   openWorld,
   passesMs,
   settle,
+  trappingCore,
   type World,
 } from "./harness.ts";
 
@@ -276,6 +281,228 @@ test.each(["view", "view suggest"])(
   },
 );
 
+test("decisions carry the signed position and rights together, even after leaving", async () => {
+  const grants: Array<Grant> = [];
+
+  const here = openWorld({
+    passes: usual,
+    openCore: () =>
+      trappingCore((input) => {
+        if (input.case === "decide" && input.value.access) {
+          grants.push(...input.value.access.grants);
+        }
+
+        return false;
+      }),
+  });
+
+  here.clients.set("A", "ann");
+  const ann = await enters(here);
+  ann.edit(edit("A1/x", "ann", [create("first")]));
+  await hears(ann, "A1 saved");
+  expect(grants).toMatchObject([
+    { source: GrantSource.signed, passPosition: 0, can: { canEdit: true } },
+  ]);
+  const stored = Promise.withResolvers<undefined>();
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(edit("A2/x", "ann", [create("second")]));
+  await becomes(() => here.batches.length, 2);
+  ann.edit(edit("A3/x", "ann", [create("third")]));
+  ann.say({
+    case: "newPass",
+    value: { pass: passOf(here, { position: 1, scope: "view suggest" }) },
+  });
+  await hears(ann, "rights canView canSuggest");
+  ann.leaves();
+  stored.resolve(undefined);
+  await becomes(() => grants.length, 3);
+  expect(grants[2]).toMatchObject({
+    source: GrantSource.signed,
+    passPosition: 1,
+    can: { canEdit: false, canSuggest: true },
+  });
+  expect(here.batches).toHaveLength(2);
+});
+
+test("expiry while answering a saved retry frees the next edit and leaves other writers live", async () => {
+  const debts = await import("../src/debts.ts");
+  const costs: Array<ReturnType<typeof vi.fn<Cost>>> = [];
+  const { newDebts } = debts;
+
+  const accounts = vi.spyOn(debts, "newDebts").mockImplementation((...args) => {
+    const book = newDebts(...args);
+
+    return {
+      open: (...given) => {
+        const debtor = book.open(...given);
+
+        if (given[0].id !== "ann") {
+          return debtor;
+        }
+
+        return {
+          ...debtor,
+          charge: (bytes) => {
+            const cost = vi.fn(debtor.charge(bytes));
+            costs.push(cost);
+
+            return cost;
+          },
+        };
+      },
+    };
+  });
+
+  const readersOpened = vi.spyOn(await import("../src/window.ts"), "openReader");
+  const groups = vi.spyOn(await import("../src/groups.ts"), "takeGroup");
+  onTestFinished(() => {
+    accounts.mockRestore();
+    readersOpened.mockRestore();
+    groups.mockRestore();
+  });
+  const decisions: Array<Array<string>> = [];
+
+  const here = openWorld({
+    passes: { ...usual, watches: false },
+    openCore: () =>
+      trappingCore((input) => {
+        if (input.case === "decide") {
+          decisions.push(input.value.proposals.map(({ edit }) => `${edit.clientId}${edit.number}`));
+        }
+
+        return false;
+      }),
+  });
+
+  here.clients.set("A", "ann");
+  const expires = here.clock.now() + 4000;
+  const ann = await enters(here, { exp: expires / 1000 });
+  const ben = await joined(here, "B", { author: "ben" });
+  const shares = accounts.mock.calls[0]?.[1];
+  const opened = readersOpened.mock.results[0];
+
+  if (opened?.type !== "return") {
+    throw new Error("missing reader");
+  }
+
+  const reader = opened.value;
+  const free = shares?.left("A");
+  const answer = reader.answer;
+  const forgotten = vi.spyOn(reader, "expectNoAnswer");
+  vi.spyOn(reader, "answer").mockImplementation((value) => {
+    if (value.editNumber === 1 && ann.heard.includes("A1 saved")) {
+      here.clock.jump(expires);
+    }
+
+    answer(value);
+  });
+  const stored = Promise.withResolvers<undefined>();
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  const saved = edit("A1/x", "ann", [create("card")]);
+  const next = edit("A2/x", "ann", [create("other")]);
+  ann.edit(saved);
+  await becomes(() => here.batches.length, 1);
+  ann.edit(saved);
+  ann.edit(next);
+  ben.edit(edit("B1/x", "ben", [create("third")]));
+  await settle();
+  expect(shares?.left("A")).not.toEqual(free);
+  stored.resolve(undefined);
+  await becomes(ann.connection, "closed");
+  await settle();
+  expect(ann.reason()).toBe(ReconnectReason.passNeeded);
+  expect(ben.connection()).toBe("open");
+  await hears(ben, "B1 saved");
+  expect(decisions).toEqual([["A1"], ["B1"]]);
+  expect(
+    groups.mock.results.flatMap((result) =>
+      result.type === "return"
+        ? [result.value.map(({ proposal: { edit } }) => `${edit.clientId}${edit.number}`)]
+        : [],
+    ),
+  ).toContainEqual(["A1", "A2", "B1"]);
+  expect(ann.heard.some((line) => line.startsWith("A2 "))).toBe(false);
+  expect(forgotten).toHaveBeenCalledTimes(1);
+  expect(costs.at(-1)?.mock.calls).toEqual([[0]]);
+  expect(shares?.left("A")).toEqual(free);
+  const back = await enters(here);
+  back.edit(next);
+  await hears(back, "A2 saved");
+  await hears(ben, "entry 3 is A2");
+});
+
+test.each(["pong", "refusal", "passWanted"])(
+  "a failed queued %s closes only its reader before the next rights note",
+  async (first) => {
+    const readers = vi.spyOn(await import("../src/window.ts"), "openReader");
+    onTestFinished(() => {
+      readers.mockRestore();
+    });
+    const { here } = world({ watches: false });
+    const ann = await enters(here);
+    const ben = await joined(here, "B", { author: "ben" });
+    const opened = readers.mock.results[0];
+
+    if (opened?.type !== "return") {
+      throw new Error("missing reader");
+    }
+
+    const notes = vi.spyOn(opened.value, "note");
+    ann.isDeaf(true);
+    const places = usualWindows.bytes / leastMessageBytes;
+
+    for (let i = 0; i < places && ann.heard.length + ann.marks.length < places; i += 1) {
+      ann.say({ case: "ping", value: {} });
+    }
+
+    await settle();
+    const before = ann.heard.length;
+    expect(before + ann.marks.length).toBe(places);
+
+    if (first === "pong") {
+      ann.say({ case: "ping", value: {} });
+    } else if (first === "passWanted") {
+      opened.value.note("passWanted", () => ({ case: "passWanted", value: {} }));
+    }
+
+    ann.say({ case: "newPass", value: { pass: passOf(here, { scope: "view" }) } });
+    await becomes(() => notes.mock.calls.at(-1)?.[0], "rights");
+
+    if (first === "refusal") {
+      opened.value.answerAfter(0, {
+        clientId: "A",
+        editNumber: 1,
+        outcome: { case: "refused", value: { reason: RefusalReason.objectExists } },
+      });
+    }
+
+    expect(ann.heard).toHaveLength(before);
+    const [bytes] = ann.marks;
+
+    if (!bytes) {
+      throw new Error("missing mark");
+    }
+
+    ann.breaks();
+    expect(() => ann.say({ case: "mark", value: { bytes } })).not.toThrow();
+    await becomes(ann.connection, "closed");
+    expect(here.problems.map(({ error }) => error.message)).toEqual([
+      "a connection did not take a message",
+    ]);
+    expect(ben.connection()).toBe("open");
+    ben.edit(edit("B1/x", "ben", [create("card")]));
+    await hears(ben, "B1 saved");
+  },
+);
+
 test("a smaller pass applies to waiting edits and preserves a saved retry", async () => {
   const { here } = world();
   const ann = await enters(here);
@@ -371,7 +598,20 @@ test("a trusted agent needing approval cannot stop another person's run", async 
 test.each([true, false])(
   "a trusted agent without a pass respects requireAgentApproval=%s",
   async (requireAgentApproval) => {
-    const here = openWorld({ requireAgentApproval });
+    const grants: Array<Grant | undefined> = [];
+
+    const here = openWorld({
+      requireAgentApproval,
+      openCore: () =>
+        trappingCore((input) => {
+          if (input.case === "decide") {
+            grants.push(input.value.access?.grants[0]);
+          }
+
+          return false;
+        }),
+    });
+
     const ann = await joined(here, "A");
     const bot = await joined(here, "B", { author: "bot for ann" });
 
@@ -379,6 +619,18 @@ test.each([true, false])(
     await hears(ann, "A1 saved");
     bot.edit(asks("B1/x", "bot for ann", startRun("Plan")));
     await hears(bot, "B1 saved");
+    expect(grants[0]).toBeUndefined();
+
+    if (requireAgentApproval) {
+      expect(grants[1]).toMatchObject({
+        source: GrantSource.trusted,
+        passPosition: 0,
+        can: { canView: true, canSuggest: true, canEdit: false },
+      });
+    } else {
+      expect(grants[1]).toBeUndefined();
+    }
+
     bot.say(dragOf(1));
     await passesMs(here, dragsMs);
     bot.edit(edit("B2/x", "bot 2/ann", [set("card", "week", 1)]));

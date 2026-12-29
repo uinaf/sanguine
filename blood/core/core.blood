@@ -118,7 +118,17 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
 
 priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
-    if asked.access is .Some(access) && access.grants.len() != asked.proposals.len() { fail Failed { fault: .Unreadable } }
+    if asked.access is .Some(access) {
+        if access.grants.len() != asked.proposals.len() { fail Failed { fault: .Unreadable } }
+        for grant in access.grants {
+            let valid = match grant.source {
+                .Signed => grant.can is .Some(_)
+                .Trusted => grant.pass_position == 0
+                _ => false
+            }
+            if !valid { fail Failed { fault: .Unreadable } }
+        }
+    }
     let layer = core.state.Layer.new(c.confirmed.head)
     layer.document.cover = core.tree.Cover.new(asked.held_ids)
     let answers: Vec<schema.v1.Answer> = []
