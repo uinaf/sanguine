@@ -160,6 +160,9 @@ This is a local limit, not a measured public capacity.
 
 The profile expires after 30 idle days. A top-level visit to the drawing
 with a valid cookie renews the cookie and SQLite deadline on both hosts.
+The shared offline worker marks forwarded document requests with
+`X-Canvas-Visit: document` because `fetch` can lose the destination.
+The marker alone grants no access.
 Background fetches, socket reconnects and presence do not renew it.
 Expiry leaves the shared history intact. Unsent edits stay on the device.
 They must not move to a different writer without review.

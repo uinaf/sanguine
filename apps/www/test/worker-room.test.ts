@@ -220,6 +220,8 @@ test("two profiles keep their writers and their strokes through a workerd restar
   }
 
   expect((await profile.request.get(url)).headers()["set-cookie"]).toBeUndefined();
+  const forwarded = await profile.request.get(url, { headers: { "X-Canvas-Visit": "document" } });
+  expect(forwarded.headers()["set-cookie"]?.includes("Max-Age=2592000")).toBe(true);
   const renewed = await ann.reload();
   const header = await renewed?.headerValue("set-cookie");
   expect(header?.includes("Max-Age=2592000")).toBe(true);

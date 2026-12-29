@@ -331,7 +331,10 @@ export async function rehearsal(
             );
 
           return;
-        } else if (request.headers["sec-fetch-dest"] === "document") {
+        } else if (
+          request.headers["sec-fetch-dest"] === "document" ||
+          request.headers["x-canvas-visit"] === "document"
+        ) {
           const cookie = profiles.renew(request);
 
           if (!cookie) {

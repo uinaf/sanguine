@@ -22,7 +22,8 @@ const identify = (env: Env, request: Request, create: boolean) => {
   const { port } = new URL(request.url);
 
   const action = create
-    ? request.headers.get("Sec-Fetch-Dest") === "document"
+    ? request.headers.get("Sec-Fetch-Dest") === "document" ||
+      request.headers.get("X-Canvas-Visit") === "document"
       ? "visit"
       : "open"
     : "check";
@@ -119,7 +120,7 @@ export class Canvas {
           secrets: this.passes.secrets,
         });
 
-        return deadline() === end && Date.now() < end ? pass : "";
+        return deadline() >= end && Date.now() < end ? pass : "";
       };
 
       return seat(

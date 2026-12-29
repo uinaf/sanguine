@@ -76,6 +76,13 @@ self.addEventListener("message", (event) => {
 
 async function navigate(event) {
   try {
+    if (shared) {
+      const headers = new Headers(event.request.headers);
+      headers.set("X-Canvas-Visit", "document");
+
+      return await fetch(event.request, { cache: "no-store", headers });
+    }
+
     return await fetch(event.request, { cache: "no-store" });
   } catch (error) {
     if (!event.resultingClientId) {

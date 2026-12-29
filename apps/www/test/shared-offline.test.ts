@@ -8,6 +8,33 @@ import { launchBrowser } from "../../../tools/launch.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
 
+test("a reload through the shared service worker renews the visitor's idle deadline", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "shared"), "offline");
+  let now = 1000;
+  await using room = await rehearsal(join(dir.path, "room.db"), html, assets, 0, () => now);
+  await using browser = await launchBrowser();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  const writer = await joinRoom(page, room.url);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  now += 29 * 86_400_000;
+  const reload = await page.reload();
+  expect(reload?.fromServiceWorker()).toBe(true);
+  const status = page.locator('#save[data-writer^="Visitor-"]');
+  await status.waitFor();
+  expect(await status.getAttribute("data-writer")).toBe(writer);
+  now += 2 * 86_400_000;
+  expect((await page.request.get(room.url)).status()).toBe(200);
+  expect(await joinRoom(page, room.url)).toBe(writer);
+});
+
 test("an expired visitor's offline stroke stays on the device when a new profile joins", async () => {
   await using dir = await siteFolder();
   const { html, assets } = await site(join(dir.path, "shared"));
