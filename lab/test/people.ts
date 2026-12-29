@@ -58,6 +58,7 @@ export type Person = {
   /** Puts this text in place of the one before. */
   writes: (text: string) => Promise<void>;
   clicks: (button: string) => Promise<void>;
+  enabled: (button: string) => Promise<boolean>;
   /** Gives one answer to every question of the page, and says what the questions were. */
   answersAll: (button: string) => Promise<Array<string>>;
   /** From then on, the script runs before each page of this tab. */
@@ -756,6 +757,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
         await page.keyboard.insertText(text);
         await page.keyboard.press("Tab");
       },
+      enabled: (button) => page.getByRole("button", { name: button, exact: true }).isEnabled(),
       clicks: async (button) => {
         answer(who, (await page.locator("#question-text").textContent()) ?? "", button);
         await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
