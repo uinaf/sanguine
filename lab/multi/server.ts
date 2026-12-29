@@ -3,7 +3,16 @@ import { createServer, type IncomingMessage } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { safeParse, type InferOutput } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
-import { maxBytes, maxPeers, Packet, type Sample, sampleMs, staleMs, Writer } from "./limits.ts";
+import {
+  maxBytes,
+  maxPeers,
+  Packet,
+  profileSeconds,
+  type Sample,
+  sampleMs,
+  staleMs,
+  Writer,
+} from "./limits.ts";
 import { openLocalAccess } from "../../packages/server/src/access.ts";
 import { openHost } from "../../packages/server/src/host.ts";
 import { listen, turnAway } from "../../packages/server/src/listen.ts";
@@ -67,7 +76,10 @@ export async function rehearsal(
         if (!visitor(request)) {
           const key = randomBytes(32).toString("hex");
           add.run(digest(key), `Visitor-${randomUUID().slice(0, 8)}`);
-          response.setHeader("Set-Cookie", `${prefix}${key}; Path=/; HttpOnly; SameSite=Strict`);
+          response.setHeader(
+            "Set-Cookie",
+            `${prefix}${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${profileSeconds}`,
+          );
         }
       } catch {
         response.writeHead(503).end();

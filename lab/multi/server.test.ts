@@ -34,6 +34,7 @@ async function visit(url: URL) {
   expect(await response.text()).toBe("<main>Ink</main>");
   const header = response.headers.get("set-cookie") ?? "";
   expect(header.includes("HttpOnly; SameSite=Strict")).toBe(true);
+  expect(header).toMatch(/; Max-Age=[1-9]\d*(?:;|$)/u);
 
   return header.split(";")[0] ?? expect.fail("No visitor cookie");
 }

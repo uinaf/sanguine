@@ -22,6 +22,7 @@ export const retryMs = 500;
 export const maxPoints = 128;
 export const maxBytes = 8192;
 export const maxPeers = 16;
+export const profileSeconds = 30 * 24 * 60 * 60;
 const coordinate = pipe(number(), minValue(-1e6), maxValue(1e6));
 const point = tuple([coordinate, coordinate]);
 
