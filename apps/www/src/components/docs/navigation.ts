@@ -6,6 +6,7 @@ export const quickstart = [
   ["undo", "Undo the planner’s edits", "Undo an agent’s changes"],
   ["task", "Define a task"],
   ["effect-server", "Try the Effect server"],
+  ["artist", "Draw with OpenCode", "feather artist selective undo"],
   ["packages", "Packages"],
 ] as const;
 
@@ -29,6 +30,7 @@ export const groups = [
       ["/docs/core/", "Define a canvas"],
       ["/docs/#share", "Share edits"],
       ["/docs/#undo", "Undo the planner’s edits"],
+      ["/docs/#artist", "Draw with OpenCode"],
       ["/docs/limits/#restart", "Save and reconnect"],
     ],
   ],

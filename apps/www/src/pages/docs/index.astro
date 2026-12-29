@@ -58,6 +58,12 @@ pnpm starter`}</code>
     <a href="/docs/limits/">which runs you can undo</a>.
   </p>
   <p id="examples">
+    In the <a href="/example/">feather example</a>, choose <strong>Draw with agent</strong>. After
+    the scripted agent finishes, choose <strong>Select</strong> and drag one feather. Choose{" "}
+    <strong>Restart room</strong>, then <strong>Undo agent</strong>. Your feather stays because
+    moving it rewrote its ink field. The other 39 disappear.
+  </p>
+  <p>
     To try a decision without installing anything,{" "}
     <a href="/review/">review an agent’s incident update</a>.
   </p>
@@ -96,6 +102,40 @@ pnpm starter`}</code>
     <code>plan.initialize</code>. Creating the change alone saves nothing.
   </p>
   <pre id="card"><code>{'const card = Task.create({ title: "Talk to five customers", week: 1 });'}</code></pre>
+  <h2 id="artist">Draw with OpenCode</h2>
+  <p>
+    Run a two-stroke version of the feather exercise. OpenCode runs in a local Durable Object. A{" "}
+    <a href={`${source}/apps/artists/test/provider.ts`}>scripted provider</a> supplies the tool
+    calls, so you need no API key. From the repository root after setup, run:
+  </p>
+  <div class="terminal">
+    <div>
+      Terminal
+      <button hidden aria-live="polite">
+        Copy
+      </button>
+    </div>
+    <code>{`pnpm exec vp run @sanguine.build/blood#build
+pnpm exec vp test apps/artists/test/fixture.test.ts -t "OpenCode waits"`}</code>
+  </div>
+  <p>
+    Start with the <a href={`${source}/apps/artists/test/trial.ts`}>SQLite room</a>. Ann creates two
+    empty strokes before Pip starts a run for her. This matters because undo can restore fields only
+    on existing strokes.
+  </p>
+  <p>
+    In the <a href={`${source}/apps/artists/test/artist.ts`}>Worker</a>, pass a room callback to{" "}
+    <code>openWorkerdArtist</code>. Give the artist four tools: <code>observe</code>,{" "}
+    <code>inspect</code>, <code>draw</code> and <code>finish</code>. For each draw, the room checks
+    the grant, session and expected line, updates one blank stroke and waits for a saved edit before
+    answering <code>committed</code>.
+  </p>
+  <p>
+    Follow the <a href={`${source}/apps/artists/test/fixture.test.ts`}>test</a> through{" "}
+    <code>moveAndUndo()</code>. Ann moves the red line ten units right and calls{" "}
+    <code>owner.undo(run.number)</code>. Only the moved red line remains. This example keeps
+    operation IDs in memory for one turn. It cannot recover an interrupted session.
+  </p>
   <h2 id="packages">Packages</h2>
   <ul>
     {packages.map(([name, heading]) => (

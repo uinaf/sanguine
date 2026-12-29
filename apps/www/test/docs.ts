@@ -161,6 +161,7 @@ try {
       for (const [index, expected] of [
         "git clone https://github.com/uinaf/sanguine\ncd sanguine\npnpm run setup\npnpm starter",
         "cd examples/starter\nnode effect/server.ts",
+        'pnpm exec vp run @sanguine.build/blood#build\npnpm exec vp test apps/artists/test/fixture.test.ts -t "OpenCode waits"',
       ].entries()) {
         const button = guide.locator(".terminal button").nth(index);
         await button.click();
@@ -225,6 +226,12 @@ try {
       1,
       "Straight apostrophe",
     );
+    await input.fill("OpenCode feather");
+    assert.equal(
+      await guide.getByRole("dialog").getByRole("link").getAttribute("href"),
+      "/docs/#artist",
+    );
+    assert.equal(await guide.locator("#examples a").first().getAttribute("href"), "/example/");
     await input.fill("zzzzz");
     await guide.getByText("No results").waitFor();
     const start = performance.now();
