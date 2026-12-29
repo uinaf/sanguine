@@ -1,20 +1,9 @@
 import { heart, wings } from "./art.ts";
-import { surface, type Tool } from "./drawing/surface.ts";
+import { surface } from "./drawing/surface.ts";
 import { openDrawing } from "./room/ink.ts";
 
-function element<T extends Element>(selector: string) {
-  const node = document.querySelector<T>(selector);
+import { button, label, paper, element, bindTools } from "./drawing/controls.ts";
 
-  if (!node) {
-    throw new Error(`Missing ${selector}`);
-  }
-
-  return node;
-}
-
-const button = (id: string) => element<HTMLButtonElement>(`#${id}`);
-const label = (id: string) => element<HTMLElement>(`#${id}`);
-const paper = element<SVGSVGElement>("#paper");
 const cursor = label("cursor");
 const hint = label("hint");
 const action = button("action");
@@ -170,49 +159,7 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
     }
   }
 
-  const tools = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-tool]"));
-  const names: Array<Tool> = ["select", "pen", "arrow", "box", "ellipse", "eraser", "hand"];
-  paper.onpointerdown = () => paper.classList.remove("keyboard");
-  paper.onkeydown = () => paper.classList.add("keyboard");
-
-  for (const control of tools) {
-    const tool = names.find((name) => name === control.dataset["tool"]);
-
-    if (!tool) {
-      throw new Error("Unknown drawing tool");
-    }
-
-    if (control.ariaPressed === "true") {
-      view.tool(tool);
-    }
-
-    control.onclick = (event) => {
-      view.tool(tool);
-
-      for (const other of tools) {
-        other.setAttribute("aria-pressed", String(other === control));
-      }
-
-      paper.classList.toggle("keyboard", event.detail === 0);
-      paper.focus();
-    };
-  }
-
-  for (const color of ["red", "white"] as const) {
-    if (button(color).ariaPressed === "true") {
-      view.color(color);
-    }
-
-    button(color).onclick = () => {
-      view.color(color);
-      button("red").setAttribute("aria-pressed", String(color === "red"));
-      button("white").setAttribute("aria-pressed", String(color === "white"));
-      button("swatch").ariaLabel = `Ink color: ${color}`;
-      label("colors").hidePopover();
-      button("swatch").focus();
-    };
-  }
-
+  bindTools(view);
   button("in").onclick = () => view.zoom(zoomStep());
   button("out").onclick = () => view.zoom(1 / zoomStep());
   button("fit").onclick = () => view.fit();

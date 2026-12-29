@@ -45,7 +45,25 @@ The status stays “Investigating”. Show the next on-call edit. Expect “Erro
 Keep the screenshots in `.sanguine/evidence/review/`. Only same-origin GET requests are allowed.
 The [shared example](../../../examples/review/README.md) runs separately on loopback. Never deploy that server.
 
-## Evidence
+## Homepage and example
+
+The [homepage check](../../../apps/www/test/website-home.ts) opens `/` with and without
+JavaScript. It compares all 60 original paths, taps the labels and controls, erases over
+the artwork, draws, undoes and redoes. It compares live rotation with a fresh landscape
+page and checks the saved stroke after reload and tab reopen. A separate browser context
+must stay empty. Block opening IndexedDB and fail a write, then retry both. The screenshots
+and any failure trace use the `-home` prefix after the engine name. This covers local
+storage in one profile.
+
+The [offline check](../../../apps/www/test/offline.ts) launches Chromium seven times with the
+same profile. Save online, close the browser and open offline. Draw again. Check both strokes
+online. Undo, reject a mixed update and a blocked cache, then redo offline. Delete the cache
+and reopen online. Check both strokes and cache recovery. Upgrade with two tabs open, reopen
+offline and retire the worker. Check the drawing and an unrelated cache survive retirement.
+This covers a clean browser exit.
+Process death and shared hosting need separate evidence.
+
+## Scripted example at `/example/`
 
 The [keyboard journey](../../../apps/www/test/website-play.ts) draws a stroke and moves five
 feathers offline at 390 and 1280 px. Fit the drawing and zoom in with the keyboard.
@@ -88,7 +106,7 @@ The driver closes browsers and the local server. Keep the printed directory unde
 `.sanguine/evidence/website/`. It contains screenshots, receipts, browser versions,
 response body bytes, time to the enabled Draw with agent button and failure traces.
 
-## Compare the local homepage
+## Compare the local scripted example
 
 After the builds above, run `node apps/www/test/website.ts --compare` on an idle machine.
 The [baseline](../../../apps/www/test/website-baseline.json) records one local run at the
@@ -133,8 +151,8 @@ On an unexpected failure, compare the same case on the base branch and keep both
 
 Driver `synced-at`: `27f277181bbc03ea539a23c4b5778903f9bd3efd` for the [static reference](../../../apps/www/test/website.ts).
 
-`synced-at`: `00d9dfc58358b5cb2e82f50a95343927f06131b1` for the [homepage](../../../apps/www/src/pages/index.astro),
-[controls](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
+`synced-at`: `d7310ba2a19a5f93f790599030e30e68260a05d3` for the [homepage](../../../apps/www/src/pages/index.astro),
+[private drawing](../../../apps/www/src/canvas.ts), [example](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 
 The [process-kill test](../../../examples/main-demo/test/kill.test.ts) checks a separate server.

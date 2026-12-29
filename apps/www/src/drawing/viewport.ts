@@ -3,12 +3,17 @@ import type { Point } from "./ink.ts";
 export function viewport(
   svg: SVGSVGElement,
   report: (percent: number) => void,
-  initial?: DOMMatrix | null,
+  initial?: DOMMatrix | SVGSVGElement | null,
 ) {
+  const reference = initial && "getScreenCTM" in initial ? initial : null;
+  let matrix = initial && "a" in initial ? initial : null;
   let center = { x: 0, y: 0 };
   let zoom = 1;
   let scale = 1;
   let resting = { ...center, zoom };
+
+  const moved = () =>
+    Math.hypot(center.x - resting.x, center.y - resting.y, zoom - resting.zoom) > 1e-9;
 
   function resize() {
     const { width, height, left, top } = svg.getBoundingClientRect();
@@ -17,18 +22,25 @@ export function viewport(
       return;
     }
 
-    const fit =
-      width < 700 ? Math.min(width / 860, height / 700) : Math.min(width / 1000, height / 600);
+    const frame = reference?.getScreenCTM();
 
-    if (initial) {
-      zoom = initial.a / fit;
+    const fit =
+      frame?.a ??
+      (width < 700 ? Math.min(width / 860, height / 700) : Math.min(width / 1000, height / 600));
+
+    if (frame && !moved()) {
+      matrix = frame;
+    }
+
+    if (matrix) {
+      zoom = matrix.a / fit;
       center = {
-        x: (left + width / 2 - initial.e) / initial.a,
-        y: (top + height / 2 - initial.f) / initial.a,
+        x: (left + width / 2 - matrix.e) / matrix.a,
+        y: (top + height / 2 - matrix.f) / matrix.a,
       };
       resting = { ...center, zoom };
       report(Math.round(zoom * 100));
-      initial = null;
+      matrix = null;
     }
 
     scale = zoom * fit;
@@ -73,7 +85,7 @@ export function viewport(
   return {
     point,
     move,
-    moved: () => Math.hypot(center.x - resting.x, center.y - resting.y, zoom - resting.zoom) > 1e-9,
+    moved,
     center: () => ({ ...center }),
     scale: () => scale,
     zoom(factor: number) {
@@ -81,7 +93,7 @@ export function viewport(
       move(center, { x: left + width / 2, y: top + height / 2 }, factor);
     },
     fit() {
-      initial = null;
+      matrix = null;
       center = { x: 0, y: 0 };
       zoom = 1;
       resting = { ...center, zoom };

@@ -21,6 +21,7 @@ import {
   stationary,
 } from "./website-frames.ts";
 import { compareStartup } from "./website-compare.ts";
+import { homepage } from "./website-home.ts";
 
 const {
   values: { url, revision, red, compare },
@@ -103,7 +104,8 @@ const server =
   url === undefined ? await preview({ root, server: { host: "127.0.0.1", port: 0 } }) : undefined;
 
 try {
-  const target = new URL(url ?? `http://127.0.0.1:${server?.port}/`);
+  const home = new URL(url ?? `http://127.0.0.1:${server?.port}/`);
+  const target = new URL("/example/", home);
 
   const environment = server
     ? "local"
@@ -115,6 +117,7 @@ try {
     const browser = await launch(engine);
 
     try {
+      await homepage(browser, home.href, expected, `${evidence}/${engine}-home`);
       let example: Picture = [];
 
       const cases = [

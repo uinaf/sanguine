@@ -1,4 +1,12 @@
-# Restarting the room
+# Private drawings
+
+The homepage stores strokes and undo history in IndexedDB in this browser. Tabs share one drawing. A save finishes when the transaction commits. Clearing site data removes the drawing. The homepage never sends these strokes to a room.
+
+The service worker caches only the homepage and its static assets. A browser with a complete cached copy can reopen offline. A new build replaces it after every file matches its digest and tabs using the old worker close. The example and review pages require a connection.
+
+When the homepage joins the shared room, use `offline({ retire: true })` in the Astro config and remove the `enableOffline()` call. Keep serving `/offline.js` so returning browsers can retire the private cache. Leave the device database intact.
+
+## Restarting the room in `/example/`
 
 Each visit opens a private canvas. The page keeps the client queue and a SQLite database in memory. Setup, the visitor and the scripted planner use separate clients. All send messages to the same dedicated worker. No collaboration server receives them.
 
