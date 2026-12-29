@@ -34,6 +34,7 @@ import {
 import { pageBytes, protocol } from "@sanguine.build/proto/protocol";
 
 import {
+  accessLookup,
   claims,
   looks,
   dragBytes,
@@ -181,7 +182,7 @@ export interface Room {
   readonly readOnly: boolean;
   readonly recognizes: (request: EndAccess) => Promise<boolean>;
   readonly waitForRemoval: (answer: EndResult) => Promise<EndResult>;
-  readonly endAccess: (request: EndAccess, shut: () => void) => Promise<EndResult>;
+  readonly endAccess: (request: EndAccess, shut: (checking: boolean) => void) => Promise<EndResult>;
   /** Somebody used the room without a connection, so its time without use starts again. */
   readonly isUsed: () => void;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
@@ -425,13 +426,6 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
 
   if (opened === undefined) {
     room.stepDown();
-  } else if (room.readOnly) {
-    try {
-      await room.prepareRequests();
-    } catch (cause) {
-      room.stepDown();
-      throw cause;
-    }
   }
 
   return room;
@@ -446,7 +440,7 @@ type Start = {
   restored: () => void;
 } & Omit<Shared, "restored">;
 
-function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | undefined } {
+function runRoom(start: Start): Room {
   const { canvas, claim, kept, opened, host, traps, place, restored } = start;
 
   const needsApproval = (peer: Peer): boolean =>
@@ -527,6 +521,7 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
 
   const ending = new Set<{
     request: EndAccess;
+    startWait: () => void;
     finish: (answer: EndResult) => void;
   }>();
 
@@ -1662,7 +1657,7 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
       for (let index = 0; index < edits.length; index += looks.asked) {
         stopped.signal.throwIfAborted();
         const group = edits.slice(index, index + looks.asked);
-        const answer = await accessLog.find(storedUpTo(), group);
+        const answer = await accessLog.find(storedUpTo(), group, accessLookup.answerMs);
 
         if (answer.head !== storedUpTo()) {
           throw new Broken("the log changed before a removal");
@@ -1814,7 +1809,7 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     return (await requests.retained(request, storedUpTo())) !== undefined;
   }
 
-  function endAccess(request: EndAccess, shut: () => void): Promise<EndResult> {
+  function endAccess(request: EndAccess, shut: (checking: boolean) => void): Promise<EndResult> {
     const key = request.requestId.join();
     const pending = looking.get(key);
 
@@ -1837,12 +1832,32 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     return result.promise;
   }
 
-  async function prepareEnd(request: EndAccess, shut: () => void): Promise<EndResult> {
+  async function prepareEnd(
+    request: EndAccess,
+    shut: (checking: boolean) => void,
+  ): Promise<EndResult> {
     noteUse();
-    const prefix = requests.prepare(storedUpTo());
+    const local = opened.unreadUpTo !== undefined && request.endsRuns;
+    const indexed = opened.requests.has(request.requestId.join());
 
-    if (prefix !== undefined) {
-      await prefix;
+    if (!indexed) {
+      if (local) {
+        shut(requests.needsPrefix());
+      }
+
+      const prefix = requests.prepare(storedUpTo());
+
+      if (prefix !== undefined) {
+        try {
+          await prefix;
+        } catch (cause) {
+          if (!local || stopped.signal.aborted) {
+            throw cause;
+          }
+
+          report(new Broken("could not check a local removal", { cause }));
+        }
+      }
     }
 
     if (stopping !== undefined || stopped.signal.aborted) {
@@ -1872,8 +1887,8 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     }
 
     if (opened.unreadUpTo !== undefined) {
-      if (request.endsRuns) {
-        shut();
+      if (local && indexed) {
+        shut(false);
       }
 
       const held = await answerTo(() => journal.renew(owner), clock, stopped.signal);
@@ -1887,13 +1902,23 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
 
     const result = Promise.withResolvers<EndResult>();
 
-    const cancel = later(clock, claims.lastsMs, () => {
-      void stepDown();
-    });
+    let cancel: (() => void) | undefined;
+
+    function startWait(): void {
+      cancel = later(clock, claims.lastsMs, () => {
+        void stepDown();
+      });
+    }
 
     function finish(answer: EndResult): void {
-      cancel();
+      cancel?.();
       ending.delete(call);
+
+      if (!stopped.signal.aborted) {
+        const [next] = ending;
+        next?.startWait();
+      }
+
       result.resolve(answer);
 
       if (!stopped.signal.aborted) {
@@ -1905,8 +1930,13 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
       }
     }
 
-    const call = { request, finish };
+    const call = { request, finish, startWait };
     ending.add(call);
+
+    if (ending.size === 1) {
+      startWait();
+    }
+
     answerAll();
 
     return result.promise;
@@ -2637,7 +2667,6 @@ function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | 
     state: () => state,
     ...{ ended, reached, endedAt, recognizes, endAccess, waitForRemoval },
     readOnly: opened.unreadUpTo !== undefined,
-    prepareRequests: () => requests.prepare(storedUpTo()),
     isUsed: noteUse,
     stepDown: () => {
       void stepDown();

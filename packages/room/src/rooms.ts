@@ -129,7 +129,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
 
   if (host.passes?.reach === "network") {
     throw new Error(
-      "Until the core checks pass positions (#47), a server with passes may only listen on this computer.",
+      "Until durable removal is qualified for network use (#48), a server with passes may only listen on this computer.",
     );
   }
 
@@ -256,12 +256,23 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
       return { tag: "not_yet" };
     }
 
-    const answer = await room.endAccess(request, () => {
-      out.shut(canvas, request.personId, request, room.reached().history);
-    });
+    const { history } = room.reached();
+    let answer: EndResult;
+
+    try {
+      answer = await room.endAccess(request, (checking) => {
+        out.shut(canvas, request.personId, request, history, checking);
+      });
+    } catch (cause) {
+      if (Error.isError(cause) && cause.name === "RequestConflict" && !room.door.ended.aborted) {
+        out.resolved(canvas, history, request, "conflict");
+      }
+
+      throw cause;
+    }
 
     if (answer.tag === "stored" && !room.door.ended.aborted) {
-      out.stored(canvas, answer.history, request);
+      out.resolved(canvas, answer.history, request, "stored");
     }
 
     return answer;
@@ -276,11 +287,15 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
         .recognizes(request)
         .then((known) => {
           if (known && !room.door.ended.aborted) {
-            out.stored(canvas, history, request);
+            out.resolved(canvas, history, request, "stored");
           }
         })
         .catch((cause: unknown) => {
           if (!room.door.ended.aborted) {
+            if (Error.isError(cause) && cause.name === "RequestConflict") {
+              out.resolved(canvas, history, request, "conflict");
+            }
+
             host.report({
               canvas,
               error: new Error("could not confirm a local removal", { cause }),
@@ -300,12 +315,26 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
     const known = opening.get(canvas);
 
     if (known !== undefined) {
-      return known;
+      if (first === undefined) {
+        return known;
+      }
+
+      return known.catch((cause: unknown) => {
+        if (isShut(canvas)) {
+          throw cause;
+        }
+
+        return opening.get(canvas) ?? roomOf(canvas, first);
+      });
     }
 
     const remembered = traps.get(canvas) ?? newTraps(sleep);
 
     const forget = () => {
+      if (opening.get(canvas) !== next) {
+        return;
+      }
+
       opening.delete(canvas);
       open.delete(canvas);
       endReading(canvas);

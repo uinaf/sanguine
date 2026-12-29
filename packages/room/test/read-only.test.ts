@@ -25,6 +25,7 @@ import {
   named,
   newTab,
   passesMs,
+  passesUntil,
   settle,
   type Tab,
   type World,
@@ -76,6 +77,7 @@ async function broken(
   more: ReadonlyArray<number> = [],
   changed: Partial<Host> = {},
   rest: ReadonlyArray<Uint8Array> = [],
+  beforeSnapshot?: (world: World) => Promise<void>,
 ) {
   let isPlanted = false;
 
@@ -129,6 +131,7 @@ async function broken(
   await hears(ann, "A1 saved");
 
   if (hasSnapshot) {
+    await beforeSnapshot?.(here);
     await fills(here, [1, 2]);
     await eventually("a checked snapshot", () => isChecked(here));
     await settle();
@@ -641,4 +644,55 @@ test("S17: an interrupted call is cleared by its exact removal after repair", as
   isOut(await comes(here, 6, "ben"));
   expect(await removeBen(here)).toBe("stored");
   await hears(await comes(here, 7, "ben"), "entry 5 is A5");
+});
+
+test("S17: a failed request index leaves the snapshot readable and the removal retryable", async () => {
+  const here = await broken(4, true, [], withPasses, [removal("bo")]);
+  here.finds(async () => {
+    throw new Error("history unavailable");
+  });
+  let done = false;
+
+  const opening = here.rooms
+    .reached("canvas")
+    .catch(String)
+    .finally(() => {
+      done = true;
+    });
+
+  await passesUntil(here, () => done);
+  expect(await opening).toEqual({ history: "history", position: 8 });
+  const ann = await comes(here, 8, "ann");
+  const ben = await comes(here, 8, "ben");
+  await hears(ben, "entry 5 is A3");
+  const call = removeBen(here);
+  expect(ben.connection()).toBe("closed");
+  await passesMs(here, 3000);
+  expect(await call).toBe("out_here_only");
+  expect(ann.connection()).toBe("open");
+  isOut(await comes(here, 8, "ben"));
+  here.finds((find) => find());
+  expect(await removeBen(here)).toBe("out_here_only");
+  here.repair();
+  await here.rooms.reopen("canvas");
+  expect(await removeBen(here)).toBe("stored");
+  expect(here.out.has("canvas", "ben")).toBe(false);
+});
+
+test("S17: a conflicting id before the snapshot cannot leave a local shut-out", async () => {
+  const here = await broken(4, true, [], withPasses, [], async (world) => {
+    const stored = await world.rooms.endAccess("canvas", {
+      personId: "bo",
+      by: "owner",
+      endsRuns: true,
+      requestId: new Uint8Array(16).fill(7),
+    });
+
+    expect(stored.tag).toBe("stored");
+  });
+
+  await here.rooms.reached("canvas");
+  await expect(removeBen(here)).rejects.toThrow("request id");
+  expect(here.out.has("canvas", "ben")).toBe(false);
+  await hears(await comes(here, 8, "ben"), "entry 6 is A3");
 });

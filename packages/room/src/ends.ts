@@ -1,7 +1,7 @@
 import type { EditId, Journal, Owner } from "@sanguine.build/journal";
 import { type AccessEnded, decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
 
-import { accessLookup } from "./budget.ts";
+import { accessLookup, openingAnswerMs } from "./budget.ts";
 import { type Clock, later } from "./clock.ts";
 import { pauseAfter } from "./commit.ts";
 import { explainFormat, format } from "./format.ts";
@@ -102,11 +102,11 @@ export function accessReader(
 ) {
   const place = { ...owner, log: "" };
 
-  async function timed<T>(work: () => Promise<T>): Promise<T> {
+  async function timed<T>(ms: number, work: () => Promise<T>): Promise<T> {
     const late = Promise.withResolvers<never>();
     const cancel = () => late.reject(new Error("the access lookup stopped"));
 
-    const stop = later(clock, accessLookup.answerMs, () => {
+    const stop = later(clock, ms, () => {
       late.reject(new Error("the access lookup timed out"));
     });
 
@@ -121,11 +121,11 @@ export function accessReader(
   }
 
   return {
-    find: async (head: number, edits: ReadonlyArray<EditId>) => {
+    find: async (head: number, edits: ReadonlyArray<EditId>, ms = openingAnswerMs) => {
       const found = await retryLookup(
         clock,
         stopped,
-        () => timed(() => journal.find(place, edits)),
+        () => timed(ms, () => journal.find(place, edits)),
         (answer) => answer.tag === "found" && answer.head < head,
       );
 
@@ -140,7 +140,7 @@ export function accessReader(
       const page = await retryLookup(
         clock,
         stopped,
-        () => timed(() => journal.read(place, after)),
+        () => timed(openingAnswerMs, () => journal.read(place, after)),
         (answer) => answer.tag === "entries" && answer.head < head,
       );
 
@@ -209,6 +209,7 @@ export function requestIndex(
   }
 
   return {
+    needsPrefix: () => through < before,
     prepare: (head: number) => {
       if (through >= before) {
         return undefined;

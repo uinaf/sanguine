@@ -14,7 +14,7 @@ In a cluster, the host routes the call to the current owner first. A healthy own
 
 Only `stored` confirms the change. Retry `not_yet` and `out_here_only` with the same request after recovery. `out_here_only` means that this server has shut the person out of a read-only canvas. A restart can forget that local decision. Reuse of an id with a different person, actor or operation rejects that call. Once the log drops the entry, repeating the request ends access again ([S16 and S17](../../docs/rules.md)).
 
-The room indexes request ids while replaying and storing entries. A snapshot keeps the pass boundary alone. The first lookup fills any missing prefix from the retained log, outside the save deadline. A read-only room fills that prefix before admitting visitors so a new local shut-out can take effect immediately. Only the matching request in the current history clears that shut-out early.
+The room indexes request ids while replaying and storing entries. A snapshot keeps the pass boundary alone. The first lookup fills any missing prefix from the retained log, outside the save deadline. A read-only room admits visitors without waiting for the index. A new removal shuts the person out locally before looking through older entries. If the lookup fails, the room stays readable and the next call resumes the lookup. Only the matching request in the current history clears that shut-out early.
 
 Artifact sends carry no identity. While a removal waits, every artifact door pauses. After a new entry, obtain a new door and check the caller's pass again.
 

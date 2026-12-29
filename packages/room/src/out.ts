@@ -15,17 +15,29 @@ export type Out = {
    * Counts from the last call, and never ends earlier than it did before. Every connection with a pass at
    * this canvas is asked at once.
    */
-  readonly shut: (canvas: string, personId: string, request?: EndAccess, history?: string) => void;
+  readonly shut: (
+    canvas: string,
+    personId: string,
+    request?: EndAccess,
+    history?: string,
+    checking?: boolean,
+  ) => void;
   /** Only the current history can prove that a pending request is in its retained log. */
   readonly opened: (canvas: string, history: string) => ReadonlyArray<EndAccess>;
-  readonly stored: (canvas: string, history: string, request: EndAccess) => void;
+  /** A retained entry proves this exact call was stored or its id belonged to another call. */
+  readonly resolved: (
+    canvas: string,
+    history: string,
+    request: EndAccess,
+    result: "stored" | "conflict",
+  ) => void;
   readonly check: (canvas: string, request: EndAccess) => void;
   readonly has: (canvas: string, personId: string) => boolean;
   /** Calls `look` after each change. Gives what ends that. */
   readonly watch: (canvas: string, look: () => void) => () => void;
 };
 
-type Shut = { until: number; request: EndAccess | undefined };
+type Shut = { until: number; request: EndAccess | undefined; checkingIn: string | undefined };
 
 export function newOut({ now }: Pick<Clock, "now">): Out {
   const people = new Map<string, Map<string, Array<Shut>>>();
@@ -33,7 +45,7 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
   const watching = new Map<string, Set<() => void>>();
 
   return {
-    shut: (canvas, personId, request, history) => {
+    shut: (canvas, personId, request, history, checking) => {
       if (history !== undefined) {
         histories.set(canvas, history);
       }
@@ -50,7 +62,7 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
       if (earlier) {
         earlier.until = Math.max(earlier.until, until);
       } else {
-        calls.push({ until, request });
+        calls.push({ until, request, checkingIn: checking ? history : undefined });
       }
 
       people.set(canvas, known.set(personId, calls));
@@ -99,7 +111,7 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
 
       return pending;
     },
-    stored: (canvas, history, request) => {
+    resolved: (canvas, history, request, result) => {
       if (histories.get(canvas) !== history || !request.endsRuns) {
         return;
       }
@@ -107,7 +119,13 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
       const known = people.get(canvas);
       const calls = known?.get(request.personId);
 
-      if (calls === undefined) {
+      if (
+        calls === undefined ||
+        (result === "conflict" &&
+          !calls.some(
+            (call) => call.checkingIn === history && call.request && sameEnd(call.request, request),
+          ))
+      ) {
         return;
       }
 

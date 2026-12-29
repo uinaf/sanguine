@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
-import { accessLookup, claims, clockMarginMs } from "../src/budget.ts";
+import { accessLookup, claims, clockMarginMs, openingAnswerMs } from "../src/budget.ts";
 import { openRooms } from "../src/rooms.ts";
 import {
   becomes,
@@ -126,6 +126,8 @@ test("J12: failed and stale finds retry without closing the door, a timeout ends
     done = true;
   });
 
+  await passesMs(here, openingAnswerMs - 1);
+  expect(sent).toBe(1);
   await passesUntil(here, () => done);
   expect(await failed).toEqual({ tag: "not_yet" });
   expect(sent).toBe(accessLookup.tries);
@@ -201,7 +203,7 @@ test("S17: a restore and a different removal cannot clear a pending request", as
   await here.rooms.reopen("canvas");
   restore(here, 0);
   await here.rooms.reached("canvas");
-  here.out.stored("canvas", "history", removal(1));
+  here.out.resolved("canvas", "history", removal(1), "stored");
   expect(here.out.has("canvas", "ben")).toBe(true);
   await passesMs(here, claims.lastsMs + clockMarginMs);
   expect(await here.rooms.endAccess("canvas", removal(2))).toEqual({
@@ -253,4 +255,119 @@ test("J12: a stale opening page cannot hide a removal below the claimed head", a
   const opening = here.rooms.door("canvas");
   await passesUntil(here, () => attempts === 3);
   expect((await opening).endedAt("ben")).toBe(1);
+});
+
+test("S2: a failed visitor opening leaves the same call free to take over", async () => {
+  const here = openWorld();
+  await joined(here, "A");
+  const second = openRooms(here.host("second"));
+  onTestFinished(() => second.stop());
+  let attempts = 0;
+  here.beforeClaim(async () => {
+    attempts += 1;
+  });
+  const visitor = second.reached("canvas").catch(String);
+  await becomes(() => attempts, 1);
+  let done = false;
+
+  const result = second.endAccess("canvas", removal(1), "owner_unreachable").finally(() => {
+    done = true;
+  });
+
+  await passesUntil(here, () => done);
+  expect(await visitor).toContain("another server has the canvas");
+  expect(await result).toEqual(stored(1));
+  const claimsBefore = attempts;
+  expect((await second.door("canvas")).endedAt("ben")).toBe(1);
+  expect(attempts).toBe(claimsBefore);
+  expect(here.batches).toHaveLength(1);
+});
+
+test("S9: each queued removal has a full claim lifetime for its own save", async () => {
+  const here = openWorld();
+  const door = await here.rooms.door("canvas");
+  here.answer(async (batch, save) => {
+    await here.clock.sleep(3000, door.ended);
+
+    return save(batch);
+  });
+  const first = here.rooms.endAccess("canvas", removal(1));
+  const second = here.rooms.endAccess("canvas", { ...removal(2), personId: "ann" });
+  await becomes(() => here.batches.length, 1);
+  await passesMs(here, 6000);
+  expect(await first).toEqual(stored(1));
+  expect(await second).toEqual(stored(2));
+  expect(door.ended.aborted).toBe(false);
+});
+
+test("J12: two-second history pages and retention checks stay outside S9", async () => {
+  const here = openWith();
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual(stored(1));
+  await fills(here, [1, 2]);
+  await becomes(() => isChecked(here), true);
+  await settle();
+  await here.rooms.reopen("canvas");
+  const door = await here.rooms.door("canvas");
+  let pages = 0;
+  here.reads(async (place, after, read) => {
+    pages += 1;
+    await here.clock.sleep(2000, door.ended);
+
+    return read(place, after);
+  });
+  const fresh = here.rooms.endAccess("canvas", removal(2));
+  await passesMs(here, 5000);
+  expect(await fresh).toEqual(stored(4));
+  expect(pages).toBe(1);
+  here.finds(async (find) => {
+    await here.clock.sleep(2000, door.ended);
+
+    return find();
+  });
+  const retry = here.rooms.endAccess("canvas", removal(1));
+  await passesMs(here, 5000);
+  expect(await retry).toEqual(stored(1));
+  expect(here.batches).toHaveLength(4);
+});
+
+test("S9: an unanswered edit lookup retries inside the removal deadline", async () => {
+  const here = openWorld();
+  const ben = await joined(here, "B", { author: "ben" });
+  const reply = Promise.withResolvers<void>();
+  here.answer(async (batch, save) => {
+    const result = await save(batch);
+    await reply.promise;
+
+    return result;
+  });
+  ben.edit(edit("B1/x", "ben", [create("before")]));
+  await becomes(() => here.batches.length, 1);
+  let tries = 0;
+  const missing = Promise.withResolvers<never>();
+  here.finds((find) => {
+    tries += 1;
+
+    return tries === 1 ? missing.promise : find();
+  });
+  const call = here.rooms.endAccess("canvas", removal(1));
+  reply.resolve();
+  await becomes(() => tries, 1);
+  await passesMs(here, accessLookup.answerMs + 1000);
+  expect(tries).toBe(2);
+  expect(await call).toEqual(stored(2));
+  expect(ben.savedAt).toEqual(["B1 at 1"]);
+});
+
+test("S17: an id conflict in another history cannot cancel an earlier shut-out", async () => {
+  const here = openWorld();
+  const other = { ...removal(1), personId: "ann" };
+  expect(await here.rooms.endAccess("canvas", other)).toEqual(stored(1));
+  await here.rooms.reopen("canvas");
+  here.out.shut("canvas", "ben", removal(1), "history", true);
+  restore(here, 1);
+  await here.rooms.reached("canvas");
+  await settle();
+  expect(here.out.has("canvas", "ben")).toBe(true);
+  await expect(here.rooms.endAccess("canvas", removal(1))).rejects.toThrow("request id");
+  expect(here.out.has("canvas", "ben")).toBe(true);
 });

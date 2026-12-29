@@ -18,7 +18,7 @@ type Loading = Omit<Filled, "core"> & { core: Core | undefined; goal: number };
 /** How far a core has read one history, and the runs in it. */
 export type Place = Readonly<Omit<Filled, "core">>;
 
-/** What a page can read. No core takes an entry that ends an access yet (#48). */
+/** What a page can replay, including changes of rights and removals. */
 export type KnownKind = Exclude<Entry["kind"], { case: "unknown" }>;
 
 /**

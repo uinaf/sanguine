@@ -9,7 +9,7 @@ import { newFolder, open, start } from "./harness.ts";
 
 const ears = { report: () => {}, note: () => {} };
 const short = "s".repeat(31);
-const isGated = "Until the core checks pass positions (#47)";
+const isGated = "Until durable removal is qualified for network use (#48)";
 
 function watchExit() {
   const exit = vi.spyOn(process, "exit").mockImplementation(() => {
@@ -66,7 +66,7 @@ test.each([
   expect(exit).not.toHaveBeenCalled();
 });
 
-test("while the core checks no pass positions it throws, and leaves the storage to the next server", async () => {
+test("while network use awaits qualification it throws, and leaves the storage to the next server", async () => {
   const file = join(newFolder(), "canvas.db");
   const exit = watchExit();
 
@@ -79,7 +79,7 @@ test("while the core checks no pass positions it throws, and leaves the storage 
 
 test.each([
   ["a short secret", short, "has 31 bytes and needs at least 32"],
-  ["a good secret, while the core checks no pass positions", secret, isGated],
+  ["a good secret, while network use awaits qualification", secret, isGated],
 ])("a program that says it and ends with 1: %s", async (_, given, sentence) => {
   const folder = newFolder();
   const running = start("team-host.ts", folder, [join(folder, "canvas.db"), given]);
