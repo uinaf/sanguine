@@ -30,6 +30,28 @@ beforeAll(async () => {
 
 afterAll(() => close());
 
+function listenToChangedAlerts() {
+  new MutationObserver((changes) => {
+    const alerts = new Set<Element>();
+
+    for (const { target } of changes) {
+      const parent = target.parentElement;
+      const alert = parent?.closest('[role="alert"]');
+
+      if (alert && !parent?.closest('[aria-atomic="false"], [aria-live="off"]')) {
+        alerts.add(alert);
+      }
+    }
+
+    for (const alert of alerts) {
+      const heard = document.importNode(alert, true);
+
+      heard.querySelectorAll('[aria-live="off"]').forEach((quiet) => quiet.remove());
+      sayAloud(heard.textContent ?? "").catch(reportError);
+    }
+  }).observe(document, { subtree: true, characterData: true });
+}
+
 async function open({ name }: State) {
   const page = await (browser ?? expect.fail("no browser runs")).newPage({
     viewport: { width: 1000, height: 700 },
@@ -50,6 +72,7 @@ async function open({ name }: State) {
 
   await page.exposeFunction("sayAloud", (words: string) => heard.push(words));
   await page.addInitScript(listenToThePage);
+  await page.addInitScript(listenToChangedAlerts);
   await page.goto(`${url}/?state=${name}`);
 
   return { page, heard };
