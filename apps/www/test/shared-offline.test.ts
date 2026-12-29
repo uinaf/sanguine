@@ -4,9 +4,69 @@ import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/
 import { chromium } from "playwright";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
+import { fillDevice } from "../../../lab/test/people.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
+
+test.each(["fails later", "throws at once"] as const)(
+  "a full device keeps the earlier offline stroke when the next write %s",
+  async (how) => {
+    await using dir = await siteFolder();
+    const { html, assets } = await site(join(dir.path, "shared"));
+    const file = join(dir.path, "drawing.db");
+    await using original = await rehearsal(file, html, assets);
+    await using browser = await chromium.launch();
+    await using context = await browser.newContext();
+    context.setDefaultTimeout(8000);
+    const tab = await context.newPage();
+    const session = await context.newCDPSession(tab);
+    const origin = new URL(original.url).origin;
+    await session.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 1024 * 1024 });
+    const author = await joinRoom(tab, original.url);
+    await original[Symbol.asyncDispose]();
+    await tab.getByText("Offline", { exact: true }).waitFor();
+
+    const draw = async (y: number) => {
+      await tab.mouse.move(115, y);
+      await tab.mouse.down();
+      await tab.mouse.move(199, y + 20, { steps: 10 });
+      await tab.mouse.up();
+    };
+
+    await draw(230);
+    await tab.locator('#save[title="Changes waiting on this device."]').waitFor();
+    const [kept] = await picture(tab);
+    expect(kept).toBeDefined();
+    await tab.evaluate(fillDevice, { how, isLimited: true });
+    await draw(310);
+    await tab.getByRole("button", { name: "Check unsaved edits" }).click();
+    const dialog = tab.getByRole("dialog", { name: "Unsaved edits" });
+    await dialog
+      .getByText("Only this page has the edit. Closing it loses the change.", { exact: true })
+      .waitFor();
+    expect(await dialog.getByText("Send this edit").count()).toBe(0);
+    expect(await dialog.locator("svg").count()).toBe(1);
+    expect(await picture(tab)).toEqual([kept]);
+    await tab.evaluate(() => window.dispatchEvent(new Event("the device is free")));
+    await session.send("Storage.overrideQuotaForOrigin", { origin });
+    await tab.close();
+    await using live = await rehearsal(file, html, assets, original.port);
+    const next = await context.newPage();
+    await next.goto(live.url);
+    await next.getByRole("button", { name: "Check unsaved edits" }).click();
+    await next.getByText("Add stroke · Never sent", { exact: true }).waitFor();
+    next.once("dialog", (prompt) => prompt.accept());
+    await next.getByText("Send this edit", { exact: true }).click();
+    await next
+      .locator("#save")
+      .filter({ hasText: /^Saved$/u })
+      .waitFor();
+    const peer = await browser.newPage();
+    await joinRoom(peer, live.url);
+    await expect.poll(() => picture(peer)).toMatchObject([{ writer: author, ink: kept?.ink }]);
+  },
+);
 
 test("a reload through the shared service worker renews the visitor's idle deadline", async () => {
   vi.stubEnv("NODE_ENV", "production");

@@ -70,6 +70,12 @@ The test also crashes a Chromium renderer and reopens its profile. A separate
 case drops the save reply after another visitor sees the line. The next tab
 resends the identical open edit, and both visitors see one line.
 
+Two Chromium cases fill storage after the first offline stroke. One adds
+an oversized write to the second transaction under a 1 MiB quota. The other
+throws `QuotaExceededError` during the write. The dialog warns that closing
+the page loses the second stroke. After reopening, the visitor can still
+send the first stroke. These tests leave the browser profile intact.
+
 ## Personal undo
 
 The Undo button and Ctrl or Command + Z use the last 100 confirmed gestures
