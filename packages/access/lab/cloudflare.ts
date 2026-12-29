@@ -1,12 +1,16 @@
 import { createRemoteJWKSet } from "jose/jwks/remote";
 import { jwtVerify } from "jose/jwt/verify";
-import { JWTExpired, JWTClaimValidationFailed, JOSEError } from "jose/errors";
+import { JWTExpired, JWTClaimValidationFailed, JOSEError, JWKSTimeout } from "jose/errors";
 import { limits, seconds } from "../src/limits.ts";
 import { pipe, string, nonEmpty, safeParse, is, instance } from "valibot";
 
 type Identity = { issuer: string; audience: string; email: string };
 
 function refusal(error: JOSEError) {
+  if (error.code === JOSEError.code || error.code === JWKSTimeout.code) {
+    return "verification unavailable";
+  }
+
   if (is(instance(JWTExpired), error)) {
     return "expired";
   }

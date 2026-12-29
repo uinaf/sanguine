@@ -105,11 +105,19 @@ test("only the configured Cloudflare application and person authorize the owner"
     expect(fetchKeys).toHaveBeenCalledTimes(1);
     expect(fetchKeys).toHaveBeenCalledWith(`${issuer}/cdn-cgi/access/certs`, expect.anything());
     fetchKeys.mockRejectedValueOnce(new Error("Key service unavailable"));
+    fetchKeys.mockRejectedValueOnce(new DOMException("Key service timed out", "TimeoutError"));
+    fetchKeys.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fetchKeys.mockResolvedValueOnce(new Response("not JSON"));
     refused.mockClear();
     const fresh = cloudflareIdentity({ issuer, audience, email }, refused);
-    expect(await fresh(await token({}))).toBe(false);
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      expect(await fresh(await token({}))).toBe(false);
+      expect(refused.mock.calls[attempt]).toEqual(["verification unavailable"]);
+    }
+
     expect(await fresh(await token({}))).toBe(true);
-    expect(refused.mock.calls).toEqual([["verification unavailable"]]);
+    expect(refused).toHaveBeenCalledTimes(4);
   } finally {
     vi.unstubAllGlobals();
   }
