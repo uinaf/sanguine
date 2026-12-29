@@ -7,6 +7,8 @@ import { instance, parse } from "valibot";
 
 import { newNow } from "../clock.ts";
 import type { Clock, GetPass, Listener, Socket, Tab } from "../client.ts";
+import { Drawing } from "../drawing/model.ts";
+import { drawingOn, type OpenDrawing } from "../drawing/open.ts";
 import { type LiveCanvas, openOn } from "../inside.ts";
 import type { ClosedTabs } from "../page.ts";
 import { openPasses } from "../passes.ts";
@@ -186,4 +188,40 @@ export async function openCanvas<C extends AnyCanvas>(
   }: CanvasOptions = {},
 ): Promise<LiveCanvas<C>> {
   return openOn(canvas, id, await openTab({ ...{ id, url, report }, ...others }));
+}
+
+type Place =
+  | { readonly id?: string; readonly url?: undefined }
+  | { readonly id: string; readonly url: string | URL };
+
+export type DrawingOptions = Place &
+  Omit<CanvasOptions, "id" | "url"> & {
+    /** The address of the WebSocket for cursors and unfinished strokes. Without it, nobody sees them. */
+    readonly presence?: string | URL;
+    /** Hears each change of what the drawing answers. Not before `openDrawing` has resolved. */
+    readonly onChange: () => void;
+  };
+
+/** Opens a shared drawing before the saved marks arrive, so a page can show when it is offline. */
+export async function openDrawing(options: DrawingOptions): Promise<OpenDrawing> {
+  if (options.url !== undefined && options.id === undefined) {
+    throw new TypeError("A drawing with its own url needs its own id.");
+  }
+
+  const { id = Drawing.name, presence, onChange, report, url, ...others } = options;
+
+  if (id.trim() === "") {
+    throw new TypeError("The id of a drawing cannot be empty.");
+  }
+
+  const address = presence === undefined ? undefined : socketUrl(presence);
+
+  const tab = await openTab({
+    ...others,
+    id,
+    report: report ?? reportError,
+    url: url ?? `/sanguine/canvas/${encodeURIComponent(Drawing.name)}`,
+  });
+
+  return drawingOn(tab, { onChange, presence: address });
 }

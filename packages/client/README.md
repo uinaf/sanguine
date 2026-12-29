@@ -17,6 +17,74 @@ Keeps an open page in step with its server. The browser can keep pending edits a
 - **An empty list says nothing before `loaded`.** Wait for it before an agent starts, or the agent takes a full canvas for an empty one. When the network never comes, close the canvas: `loaded` then rejects.
 - **After that, look at `leftOut()` too.** It counts the saved nodes that do not fit the definition. `list` and `get` do not show them.
 
+## Share a drawing
+
+`@sanguine.build/client/drawing` exports `Drawing` for the server. In the page, use `openDrawing` from `@sanguine.build/client/browser`.
+The server hosts `Drawing` at `/sanguine/canvas/drawing` by default. Give each room its own `id`
+so the browser can keep its pending work apart. The `id` does not change the server address.
+With a `url`, the `id` is required and cannot be
+empty: two rooms with one `id` would share their unsent strokes. Pass `getPass` when the server
+requires a pass.
+
+```ts
+import { openDrawing } from "@sanguine.build/client/browser";
+import { surface } from "@sanguine.build/client/editor";
+
+let loaded = false;
+const room = await openDrawing({ onChange: render });
+const view = surface(svg, {
+  save: (id, ink) => void room.save(id, ink).catch(reportError),
+  presence: room.showPresence,
+  select() {},
+  zoom() {},
+});
+
+function render() {
+  view.render(room.marks());
+  container.inert = !loaded || !room.state().canEdit;
+}
+
+render();
+await room.loaded;
+loaded = true;
+render();
+```
+
+Keep the drawing disabled until it loads. Only `state().isSaved` means the drawing includes
+the confirmed edits. A refused change stays in `unsaved()` for the person to review.
+Call `sendAgain(id)` or `drop(id)` only when they choose. When leaving, call `view.dispose()`
+and `room.close()`.
+
+**After a reload,** `unsaved()` gets what a closed page left once the server has said who this is.
+Show `message` and `next`, and offer `sendAgain` only while `canSendAgain` is true:
+
+- `never_sent`: the page first asks the server about the old edit. `canSendAgain` is false until the
+  server has said that it is not there.
+- A refused stroke keeps its reason, and is not on the drawing.
+- `unknown`: nobody can tell if it was saved. Sending it again can draw it twice.
+
+None of these goes out by itself. A stroke that was already sent and has no answer yet is different:
+the page repeats that same edit, and the server saves it once.
+
+**Before a reload,** check that the device has everything: `state().keeping` is 0 and each entry of
+`unsaved()` has `isOnDevice: true`. `keeping` counts the strokes of `waiting` that the device has not
+stored yet. While `why` is `offline`, show "Saving to device…" when it is above 0, and "On device"
+when it is 0 and `waiting` is not.
+
+**When access ends,** `state().canEdit` is false for `no_access` and `view_only`, and `save` and
+`sendAgain` reject. It stays true for `offline` and `no_pass`, because neither is a refusal. New
+strokes then wait on the device, and the server decides about them later.
+
+For live cursors, pass a `presence` WebSocket address and draw `room.peers()` over the marks.
+The relay must identify each writer with the same ID as the room. Call `room.save` inside the
+surface callback so the saved mark can take the place of the unfinished line.
+
+**The relay must check access itself.** The page sends nothing while it may not edit or has no
+connection to the room, and it closes the presence connection for `no_access` and `no_pass`. That
+protects nobody from a changed page. So check who connects, take the writer from that check and never
+from a message, pass on samples only from people who may edit, and close the connection when their
+access ends. `getPass` is not used for this connection.
+
 ## A page without React
 
 **Browser types:** Use TypeScript 5.7 or later. Setting `target` to `ES2020` alone leaves out `AsyncDisposable`. Include `ESNext.Disposable` in `lib` alongside `DOM` and `ES2020` or later, even with `ES2025`:
