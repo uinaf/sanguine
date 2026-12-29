@@ -148,10 +148,12 @@ test("a rotation can reach a second tab after its first denial, but removal ends
   expect((await stale).status()).toBe(403);
   await second.getByText("Connected", { exact: true }).waitFor();
   await first.getByText("Connected", { exact: true }).waitFor();
+  let x = 110;
   await expect
     .poll(
       async () => {
-        await first.mouse.move(110, 230);
+        x = x === 110 ? 111 : 110;
+        await first.mouse.move(x, 230);
 
         return second.locator(`[data-peer="${writer}"]`).count();
       },

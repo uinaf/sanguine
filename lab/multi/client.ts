@@ -13,6 +13,21 @@ import { joining, saveNotice } from "./save.ts";
 import { maxGestures, statusWaitMs, StrokeId } from "./limits.ts";
 import { array, parse } from "valibot";
 
+function byId({ id: a }: WrittenObject, { id: b }: WrittenObject) {
+  const length = Math.min(a.length, b.length);
+
+  for (let i = 0; i < length; i++) {
+    const left = a.codePointAt(i) ?? 0;
+    const right = b.codePointAt(i) ?? 0;
+
+    if (left !== right) {
+      return left - right;
+    }
+  }
+
+  return a.length - b.length;
+}
+
 export async function openDrawing(waiting?: (message: string) => void, denied?: AbortController) {
   const tab = await openTab({
     url: `/sanguine/canvas/${Drawing.name}`,
@@ -242,7 +257,7 @@ export async function drawingOn(
 
     const ordered = Array.from(visible.values())
       .filter((object) => !removed.has(object.id))
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      .sort(byId);
 
     const objects = preview
       ? readObjects(core, StateCopy.confirmed).filter((object) => !removed.has(object.id))
@@ -421,6 +436,7 @@ export async function drawingOn(
       tracked.record,
       () => (closed || replaying || tab.closedTabs.areHidden?.() ? undefined : checked),
       () => confirmed,
+      removed,
     ),
     join(paper: SVGSVGElement) {
       replaying = false;
@@ -466,6 +482,10 @@ export async function drawingOn(
 
       if (closed) {
         throw new Error("Drawing closed");
+      }
+
+      if (id !== null && removed.has(id)) {
+        throw new Error("Stroke unavailable");
       }
 
       const ink = id === null && live ? live.tag(value) : value;

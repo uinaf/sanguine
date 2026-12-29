@@ -114,7 +114,12 @@ export function recoveryDialog(status: HTMLElement, room: Awaited<ReturnType<typ
       preview(detail, `Now, by ${current.writer}`, current.ink);
     }
 
-    preview(detail, "Your edit", row.ink);
+    if (row.hidden) {
+      describe(detail, "This stroke was removed. You can discard the local edit.");
+    } else {
+      preview(detail, "Your edit", row.ink);
+    }
+
     describe(detail, edit.message);
 
     if (!edit.isOnDevice) {
@@ -123,7 +128,7 @@ export function recoveryDialog(status: HTMLElement, room: Awaited<ReturnType<typ
 
     if (edit.code === "unknown") {
       describe(detail, "It may already be saved. Sending it again could duplicate it.");
-    } else if (edit.code === "never_sent") {
+    } else if (edit.code === "never_sent" && !row.hidden) {
       describe(
         detail,
         row.canSend || !edit.canSendAgain

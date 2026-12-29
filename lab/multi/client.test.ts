@@ -64,7 +64,7 @@ async function open(removed = new Set<string>()) {
 
 test("peer strokes stay in drawing order without reading every object again", async () => {
   const { drawing, server, reads } = await open();
-  const ids = ["f".repeat(32), "a".repeat(32)];
+  const ids = ["👋", "\ue000", "f".repeat(32), "a".repeat(32)];
   reads.length = 0;
 
   for (const [i, id] of ids.entries()) {

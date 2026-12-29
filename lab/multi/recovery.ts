@@ -39,6 +39,7 @@ export function recovery(
   record: () => Kept | undefined,
   checked: () => string | undefined,
   confirmed: () => ReadonlyArray<Mark>,
+  removed: ReadonlySet<string>,
 ) {
   const busy = new Set<string>();
 
@@ -52,8 +53,9 @@ export function recovery(
     const item = kept?.unseen.find(({ edit: stored }) => keyOf(stored) === edit.id);
     const changes = edit.work.kind === "changes" ? edit.work.changes : [];
     const change = changes.length === 1 ? changes[0] : undefined;
-    const current = confirmed().find((mark) => mark.id === change?.node);
-    const ink = change?.fields["ink"];
+    const hidden = changes.some((item) => removed.has(item.node));
+    const current = hidden ? undefined : confirmed().find((mark) => mark.id === change?.node);
+    const ink = hidden ? undefined : change?.fields["ink"];
     const stroke = change?.type === "stroke" && is(string(), ink);
 
     const action =
@@ -109,6 +111,7 @@ export function recovery(
     return {
       edit,
       action,
+      hidden,
       current,
       ink: is(string(), ink) ? ink : undefined,
       available,

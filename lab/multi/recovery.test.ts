@@ -35,7 +35,15 @@ async function reopen(count = 1, owner = "ann", history = "history") {
   store.records.set("closed", old.device.kept ?? expect.fail("No device record"));
 
   const wires = newWires(newDevice(undefined, store));
-  const next = drawingOn({ ...wires.tab, closedTabs: closedTabsOf(store) });
+  const removed = new Set<string>();
+
+  const next = drawingOn(
+    { ...wires.tab, closedTabs: closedTabsOf(store) },
+    undefined,
+    undefined,
+    removed,
+  );
+
   const room = await wires.line(0);
   room.tell(welcome(0, "A", history, owner));
   const drawing = await next;
@@ -48,8 +56,27 @@ async function reopen(count = 1, owner = "ann", history = "history") {
     });
   }
 
-  return { drawing, room, store };
+  return { drawing, room, store, removed };
 }
+
+test("a removal withdraws a pending recovery choice and its ink preview", async () => {
+  const { drawing, room, removed } = await reopen();
+  tellFound(room, notInLog);
+  await vi.waitFor(() => expect(drawing.review()[0]?.canSend).toBe(true));
+  const choice = drawing.review()[0] ?? expect.fail();
+  const work = choice.edit.work;
+
+  if (work.kind !== "changes") {
+    expect.fail();
+  }
+
+  removed.add(work.changes[0]?.node ?? expect.fail());
+  expect(drawing.review()[0]).toMatchObject({ canSend: false, ink: undefined });
+  await expect(choice.decide("send", () => true)).rejects.toThrow("unavailable");
+  expect(sentOn(room)).toEqual([]);
+  await choice.decide("discard", () => true);
+  expect(drawing.review()).toEqual([]);
+});
 
 test("two identical strokes need separate decisions; a refusal is never retried", async () => {
   const { drawing, room } = await reopen(2);
