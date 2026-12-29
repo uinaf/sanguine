@@ -35,6 +35,7 @@ export const Sample = nullable(
 );
 
 const connection = pipe(string(), uuid());
+export const Writer = pipe(string(), regex(/^Visitor-[a-f0-9]{8}$/u));
 
 export const Packet = object({ connection, elapsed: pipe(number(), minValue(0)), sample: Sample });
 
@@ -43,7 +44,7 @@ export const Delivery = union([
   object({
     ...Packet.entries,
     tab: connection,
-    writer: pipe(string(), regex(/^Visitor-[a-f0-9]{8}$/u)),
+    writer: Writer,
     sequence: pipe(number(), integer(), minValue(1)),
   }),
 ]);
