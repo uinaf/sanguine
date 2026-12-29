@@ -83,6 +83,13 @@ test.each([
     expect((await ownerPage.goto(landing))?.status()).toBe(403);
     await ownerPage.setExtraHTTPHeaders({ "Cf-Access-Jwt-Assertion": token });
 
+    for (const path of ["reports", "audit"]) {
+      const returned = await ownerPage.goto(`${landing}/${path}`);
+      expect(returned?.status()).toBe(200);
+      expect(ownerPage.url()).toBe(landing);
+      expect(returned?.request().redirectedFrom()?.method()).toBe("GET");
+    }
+
     async function readOwner(path: "reports" | "audit") {
       const label = path === "reports" ? "Open reports" : "View audit log";
       expect((await ownerPage.goto(landing))?.status()).toBe(200);

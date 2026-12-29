@@ -8,7 +8,10 @@ export function ownerService(
   config: { origin: string; issuer: string; audience: string; email: string },
   rooms: ObjectNamespace,
 ) {
-  const verify = cloudflareIdentity(config);
+  const verify = cloudflareIdentity(config, (reason) =>
+    console.warn("Operator sign-in refused:", reason),
+  );
+
   const { origin } = config;
 
   if (new URL(origin).origin !== origin || !origin.startsWith("https://")) {
@@ -20,9 +23,13 @@ export function ownerService(
     const command = url.pathname.slice("/operator/".length);
     const landing = request.method === "GET" && ["/operator", "/operator/"].includes(url.pathname);
 
+    const returning =
+      request.method === "GET" && ["/operator/reports", "/operator/audit"].includes(url.pathname);
+
     if (
       url.origin !== origin ||
       (!landing &&
+        !returning &&
         (url.pathname !== `/operator/${command}` ||
           !commands.has(command) ||
           request.method !== "POST" ||
@@ -31,6 +38,13 @@ export function ownerService(
       !(await verify(request.headers.get("Cf-Access-Jwt-Assertion")))
     ) {
       return new Response(null, { status: 403 });
+    }
+
+    if (returning) {
+      return new Response(null, {
+        status: 303,
+        headers: { Location: "/operator", "Cache-Control": "no-store" },
+      });
     }
 
     if (landing) {

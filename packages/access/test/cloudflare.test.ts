@@ -44,7 +44,8 @@ test("only the configured Cloudflare application and person authorize the owner"
   vi.stubGlobal("fetch", fetchKeys);
 
   try {
-    const owner = cloudflareIdentity({ issuer, audience, email });
+    const refused = vi.fn();
+    const owner = cloudflareIdentity({ issuer, audience, email }, refused);
     const now = Math.floor(Date.now() / 1000);
 
     const token = ({
@@ -74,6 +75,7 @@ test("only the configured Cloudflare application and person authorize the owner"
 
     expect(await owner(null)).toBe(false);
     expect(await owner(await token({}))).toBe(true);
+    expect(refused.mock.calls).toEqual([["missing assertion"]]);
 
     for (const changes of [
       { email: "other@example.org" },
@@ -89,12 +91,25 @@ test("only the configured Cloudflare application and person authorize the owner"
       expect(await owner(await token(changes)), JSON.stringify(changes)).toBe(false);
     }
 
+    expect(refused.mock.calls.slice(1)).toEqual([
+      ["wrong identity"],
+      ["wrong identity"],
+      ["wrong audience"],
+      ["wrong identity"],
+      ["wrong issuer"],
+      ["expired"],
+      ["invalid claims"],
+      ["invalid time"],
+      ["expired"],
+    ]);
     expect(fetchKeys).toHaveBeenCalledTimes(1);
     expect(fetchKeys).toHaveBeenCalledWith(`${issuer}/cdn-cgi/access/certs`, expect.anything());
     fetchKeys.mockRejectedValueOnce(new Error("Key service unavailable"));
-    const fresh = cloudflareIdentity({ issuer, audience, email });
+    refused.mockClear();
+    const fresh = cloudflareIdentity({ issuer, audience, email }, refused);
     expect(await fresh(await token({}))).toBe(false);
     expect(await fresh(await token({}))).toBe(true);
+    expect(refused.mock.calls).toEqual([["verification unavailable"]]);
   } finally {
     vi.unstubAllGlobals();
   }

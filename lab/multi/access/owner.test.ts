@@ -9,8 +9,10 @@ test("the owner service forwards only approved same-origin commands without brow
   const email = "owner@example.org";
   const identity = await identityFor(issuer, audience);
   const other = await identityFor(issuer, audience);
+  const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.stubGlobal("fetch", async () => identity.keys());
   onTestFinished(() => {
+    warnings.mockRestore();
     vi.unstubAllGlobals();
   });
   const requests: Array<Request> = [];
@@ -62,6 +64,7 @@ test("the owner service forwards only approved same-origin commands without brow
     );
 
   expect((await open()).status).toBe(403);
+  expect((await decide("operator/reports", "same-origin", "GET")).status).toBe(403);
   assertion = await identity.sign(email);
   expect((await open("https://other.example.org")).status).toBe(403);
   const page = await open();
@@ -74,6 +77,15 @@ test("the owner service forwards only approved same-origin commands without brow
   expect(html).not.toContain(email);
   expect(html).not.toContain(assertion);
   expect(html).not.toContain("/operator/pause");
+
+  for (const path of ["operator/reports", "operator/audit"]) {
+    const returned = await decide(path, "cross-site", "GET");
+    expect(returned.status).toBe(303);
+    expect(returned.headers.get("Location")).toBe("/operator");
+    expect(returned.headers.get("Cache-Control")).toBe("no-store");
+    expect(await returned.text()).toBe("");
+  }
+
   expect((await decide("operator/pause", "cross-site")).status).toBe(403);
   expect((await decide("operator/pause", "same-origin", "GET")).status).toBe(403);
   expect((await decide("operator/remove")).status).toBe(403);
@@ -83,4 +95,10 @@ test("the owner service forwards only approved same-origin commands without brow
   const [request] = requests;
   expect(request?.url).toBe("https://profiles.invalid/pause");
   expect([...(request?.headers ?? [])]).toEqual([["x-decision", "id"]]);
+  expect(warnings.mock.calls).toEqual([
+    ["Operator sign-in refused:", "invalid assertion or signing key"],
+    ["Operator sign-in refused:", "wrong identity"],
+    ["Operator sign-in refused:", "wrong identity"],
+    ["Operator sign-in refused:", "wrong identity"],
+  ]);
 });
