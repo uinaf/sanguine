@@ -2,7 +2,9 @@ import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { chromium, type Browser, type Page } from "playwright";
+import { sampleMs, staleMs } from "../../../lab/multi/limits.ts";
 import { timeline } from "../../../lab/multi/measure.ts";
 import { rehearsal } from "../../../lab/multi/server.ts";
 import { joinRoom, site } from "./measure-site.ts";
@@ -15,9 +17,9 @@ const moves = [
   [640, 230],
 ] as const;
 
-async function watch(page: Page, writer: boolean) {
+async function watch(page: Page, writer: boolean, author: string) {
   await page.evaluate(
-    ({ writer, tip }) => {
+    ({ writer, tip, author }) => {
       const paper = document.querySelector<SVGSVGElement>("#paper");
       const matrix = paper?.getScreenCTM();
 
@@ -60,11 +62,13 @@ async function watch(page: Page, writer: boolean) {
           }
         }
 
-        const committed = paper.querySelector("g[data-mark] path[data-ink]");
+        const committed = paper.querySelector(
+          `g[data-mark][data-writer="${CSS.escape(author)}"] path[data-ink]`,
+        );
 
         if (
           writer
-            ? document.querySelector("#save")?.textContent === "Saved"
+            ? committed && document.querySelector("#save")?.textContent === "Saved"
             : committed?.checkVisibility(visible)
         ) {
           performance.mark(writer ? "ink:saved" : "ink:committed");
@@ -74,7 +78,7 @@ async function watch(page: Page, writer: boolean) {
 
       observer.observe(document.body, { attributes: true, childList: true, subtree: true });
     },
-    { writer, tip: moves[3] },
+    { writer, tip: moves[3], author },
   );
 }
 
@@ -88,7 +92,23 @@ async function allowPaint(page: Page, name: string) {
   );
 }
 
-async function observe(browser: Browser, url: string, delayMs: number) {
+async function showCursor(from: Page, to: Page, id: string, x: number, y: number) {
+  const cursor = to.locator(`[data-peer="${id}"]`);
+  const deadline = performance.now() + staleMs;
+
+  do {
+    await from.mouse.move(x, y);
+    await wait(sampleMs);
+
+    if (await cursor.isVisible()) {
+      return;
+    }
+  } while (performance.now() < deadline);
+
+  throw new Error("The other visitor did not receive the cursor");
+}
+
+async function observe(browser: Browser, url: string, delayMs: number, active: boolean) {
   await using cleanup = new AsyncDisposableStack();
   const errors: Array<string> = [];
 
@@ -116,12 +136,33 @@ async function observe(browser: Browser, url: string, delayMs: number) {
   const peer = await joinRoom(reader, url);
   const author = await joinRoom(writer, url);
   assert.ok(author && peer && author !== peer);
-  await reader.mouse.move(520, 190);
-  await writer.locator(`[data-peer="${peer}"]`).waitFor();
-  await writer.mouse.move(512, 166);
-  await reader.locator(`[data-peer="${author}"]`).waitFor();
-  await watch(writer, true);
-  await watch(reader, false);
+
+  await showCursor(reader, writer, peer, 520, 190);
+  await showCursor(writer, reader, author, 512, 166);
+  const artists = active ? ["Pip", "Moss", "Orbit"] : [];
+
+  const paths = (name: string) =>
+    reader.locator(`g[data-mark][data-writer="${name}"] path[data-ink]`);
+
+  for (const name of artists) {
+    const status = await reader.evaluate(
+      async (name) =>
+        (await fetch("/artists", { method: "POST", headers: { "X-Artist": name } })).status,
+      name,
+    );
+
+    assert.equal(status, 202);
+  }
+
+  await Promise.all(
+    artists.map((name) => paths(name).first().waitFor({ state: "attached", timeout: 5000 })),
+  );
+
+  const human = async (page: Page) =>
+    (await picture(page)).filter((mark) => !artists.includes(mark.writer));
+
+  await watch(writer, true, author);
+  await watch(reader, false, author);
   const session = await browser.newBrowserCDPSession();
   cleanup.defer(() => session.detach());
   const trace = timeline();
@@ -134,17 +175,23 @@ async function observe(browser: Browser, url: string, delayMs: number) {
   }
 
   await Promise.all([allowPaint(writer, "local"), allowPaint(reader, "remote")]);
-  assert.deepEqual(await picture(reader), []);
+  assert.deepEqual(await human(reader), []);
   await writer.mouse.up();
   await Promise.all([allowPaint(writer, "saved"), allowPaint(reader, "committed")]);
   const done = Promise.withResolvers<void>();
   session.once("Tracing.tracingComplete", () => done.resolve());
   await session.send("Tracing.end");
   await done.promise;
-  const marks = await picture(writer);
+  const marks = await human(writer);
   assert.equal(marks.length, 1);
   assert.equal(marks[0]?.writer, author);
-  assert.deepEqual(await picture(reader), marks);
+  assert.deepEqual(await human(reader), marks);
+  await Promise.all(
+    artists.map(async (name) => {
+      const count = await paths(name).count();
+      await paths(name).nth(count).waitFor({ state: "attached", timeout: 5000 });
+    }),
+  );
   assert.deepEqual(errors, []);
 
   return trace.report();
@@ -165,11 +212,11 @@ const browser = await chromium.launch();
 
 cleanup.defer(() => browser.close());
 
-async function run(delayMs: number) {
-  await using server = await rehearsal(join(dir, `${delayMs}.db`), html, assets);
-  const times = await observe(browser, server.url, delayMs);
+async function run(delayMs: number, active = false) {
+  await using server = await rehearsal(join(dir, `${delayMs}-${active}.db`), html, assets);
+  const times = await observe(browser, server.url, delayMs, active);
   process.stdout.write(
-    `${JSON.stringify({ revision, chromium: browser.version(), delayMs, ...times })}\n`,
+    `${JSON.stringify({ revision, chromium: browser.version(), delayMs, proceduralArtists: active ? 3 : 0, ...times })}\n`,
   );
 
   return times;
@@ -185,3 +232,5 @@ assert.ok(
       delayMs / 2,
   "Unfinished ink did not register the presence delay",
 );
+
+await run(0, true);
