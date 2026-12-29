@@ -22,6 +22,10 @@ The object signs a view and edit pass for the current history and position.
 Each pass ends by the profile deadline. With `SHORT_PROFILE=yes` the server
 gives the profile five seconds while the browser keeps its cookie. Both idle
 tabs must disconnect and the same cookie must fail after restart.
+The workerd room admits 16 live drawing connections. The test fills them
+with one Chromium page and 15 protocol clients, then checks that another
+profile sees **Room full. Retrying…** and joins after a client leaves.
+Opening sockets have a separate limit. Loading the HTML reserves no place.
 
 Only `operator-fixture.ts` exposes a local removal command to the test,
 with a random key for that run. SQLite records the request ID and stops

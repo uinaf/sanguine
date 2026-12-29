@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { chromium, type BrowserContext } from "playwright";
-import { admission } from "../../../lab/multi/admission.ts";
+import { admission, joinReply } from "../../../lab/multi/admission.ts";
 import { expect, test } from "vite-plus/test";
 import { startCloudflare, type PageFile } from "../../../packages/cloudflare/test/harness.ts";
 import { freePort } from "../../../packages/server/test/harness.ts";
@@ -13,6 +13,7 @@ async function refused(profile: BrowserContext, origin: string) {
   if (!cookie) {
     expect.fail("Expected the original cookie");
   }
+
   expect(
     await admission(
       new URL(origin),
@@ -55,6 +56,39 @@ async function start(dir: string, operator?: string, short = false) {
 
   return { room, origin, port };
 }
+
+test("workerd admits a waiting profile when one of sixteen drawing sockets closes", async () => {
+  await using dir = await siteFolder();
+  const { origin } = await start(dir.path);
+  await using browser = await chromium.launch();
+  const seated = await browser.newPage();
+  const waiting = await browser.newPage();
+  const writer = await joinRoom(seated, origin);
+  const [cookie] = await seated.context().cookies(origin);
+
+  if (!cookie) {
+    expect.fail("Missing profile");
+  }
+
+  using seats = new DisposableStack();
+  const close: Array<() => void> = [];
+
+  for (let i = 0; i < 15; i++) {
+    const reply = await joinReply(new URL(origin), `${cookie.name}=${cookie.value}`, (socket) => {
+      seats.defer(() => socket.close());
+      close.push(() => socket.close());
+    });
+
+    expect(reply.case).toBe("welcome");
+  }
+
+  await waiting.goto(origin);
+  await waiting.getByText("Room full. Retrying…", { exact: true }).waitFor({ timeout: 8000 });
+  close[0]?.();
+  const label = waiting.locator('#save[data-writer^="Visitor-"]');
+  await label.waitFor({ timeout: 8000 });
+  expect(await label.getAttribute("data-writer")).not.toBe(writer);
+});
 
 test("workerd removal closes both tabs and a retry after restart finds the original entry", async () => {
   await using dir = await siteFolder();

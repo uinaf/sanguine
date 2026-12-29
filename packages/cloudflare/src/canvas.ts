@@ -148,8 +148,15 @@ export type CanvasClass = new (
 export function openObjectRooms(
   state: ObjectState,
   env: { readonly CHECKER: ObjectNamespace },
-  objectBytes?: number,
-  passes?: Passes,
+  {
+    objectBytes,
+    passes,
+    connections,
+  }: {
+    readonly objectBytes?: number | undefined;
+    readonly passes?: Passes;
+    readonly connections?: number;
+  },
 ) {
   const { storage } = state;
 
@@ -188,7 +195,11 @@ export function openObjectRooms(
     passes,
     claims: keepWithObject({ journal, storage, now: Date.now, newId }),
     journal,
-    ...{ windows, memory, longestLog, note },
+    ...{ windows, longestLog, note },
+    memory:
+      connections === undefined
+        ? memory
+        : { ...memory, connections: Math.min(connections, memory.connections) },
     grantsHolds: true,
     keepsUnused: true,
     clients: openObjectClients(storage, objectBytes),
@@ -225,7 +236,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
     readonly #end: ObjectState["abort"];
 
     constructor(state: ObjectState, env: { readonly CHECKER: ObjectNamespace }) {
-      const { rooms, tell } = openObjectRooms(state, env, objectBytes);
+      const { rooms, tell } = openObjectRooms(state, env, { objectBytes });
       this.#rooms = rooms;
       this.#end = (reason) => {
         state.abort(reason);

@@ -4,11 +4,7 @@ import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  decodeServerMessage,
-  encodeClientMessage,
-  ReconnectReason,
-} from "@sanguine.build/proto/v1";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
@@ -16,7 +12,7 @@ import { freePort } from "../../packages/server/test/harness.ts";
 import { Delivery, profileSeconds } from "./limits.ts";
 import { rehearsal } from "./server.ts";
 import { profileCookie } from "./access/cookie.ts";
-import { admission } from "./admission.ts";
+import { admission, joinReply } from "./admission.ts";
 
 const canvas = "/sanguine/canvas/drawing";
 
@@ -59,54 +55,6 @@ async function refusedRotation(url: URL, cookie: string) {
   const result = await rotate(url, cookie);
   expect(result.status).toBe(403);
   expect(result.headers.has("set-cookie")).toBe(false);
-}
-
-async function joinReply(url: URL, cookie: string, keep?: (socket: WebSocket) => void) {
-  const socket = new WebSocket(new URL(canvas, url), { origin: url.origin, headers: { cookie } });
-
-  try {
-    const first = once(socket, "message");
-
-    const hello = encodeClientMessage({
-      kind: {
-        case: "hello",
-        value: {
-          protocol: 6,
-          clientId: "",
-          historyId: "",
-          position: 0,
-          pass: "",
-          page: crypto.getRandomValues(new Uint8Array(16)),
-        },
-      },
-      oldestOpenEdit: 1,
-    });
-
-    if (!hello.ok) {
-      expect.fail("Cannot encode hello");
-    }
-
-    socket.once("open", () => socket.send(hello.bytes));
-    const [bytes] = await first;
-
-    if (!Buffer.isBuffer(bytes)) {
-      expect.fail("Missing welcome");
-    }
-
-    const reply = decodeServerMessage(bytes);
-
-    if (!reply.ok) {
-      expect.fail("Missing room reply");
-    }
-
-    return reply.value.kind;
-  } finally {
-    if (keep) {
-      keep(socket);
-    } else {
-      socket.close();
-    }
-  }
 }
 
 async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => void) {

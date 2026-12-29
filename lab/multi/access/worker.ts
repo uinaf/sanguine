@@ -9,7 +9,7 @@ import { openPasses } from "../../../packages/server/src/passes.ts";
 import { type Bindings, cloudflareServer } from "../../../packages/cloudflare/src/server.ts";
 import type { ObjectState } from "../../../packages/cloudflare/src/platform.ts";
 import { Drawing } from "../../page/stroke.ts";
-import { profileSeconds, shortProfileSeconds, Writer } from "../limits.ts";
+import { maxPeers, profileSeconds, shortProfileSeconds, Writer } from "../limits.ts";
 import type { Reached } from "@sanguine.build/room";
 
 export { Checker } from "../../../packages/cloudflare/src/checker.ts";
@@ -44,7 +44,7 @@ export class Canvas {
   readonly lifetime;
   readonly storage;
   constructor(state: ObjectState, env: Env) {
-    this.rooms = openObjectRooms(state, env, undefined, this.passes).rooms;
+    this.rooms = openObjectRooms(state, env, { passes: this.passes, connections: maxPeers }).rooms;
     this.abort = (reason: string) => state.abort(reason);
     this.lifetime = env.SHORT_PROFILE === "yes" ? shortProfileSeconds : profileSeconds;
     this.storage = state.storage;
