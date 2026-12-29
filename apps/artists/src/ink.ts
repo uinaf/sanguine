@@ -16,12 +16,19 @@ import {
   type InferOutput,
 } from "valibot";
 
+import { coordinateSchema } from "./limits.ts";
+
 export const slots = 40;
 export const ToolInput = record(string(), union([string(), number(), array(number())]));
 
 export type ToolInput = InferOutput<typeof ToolInput>;
 
-const coordinate = pipe(number(), integer(), minValue(-64), maxValue(64));
+export const coordinate = pipe(
+  number(),
+  integer(),
+  minValue(coordinateSchema.minimum),
+  maxValue(coordinateSchema.maximum),
+);
 
 const line = strictObject({
   points: pipe(

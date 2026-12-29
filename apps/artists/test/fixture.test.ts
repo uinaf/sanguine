@@ -2,7 +2,7 @@ import { builtinModules } from "node:module";
 import { gzipSync } from "node:zlib";
 
 import { build } from "esbuild";
-import { array, boolean, number, object, parse, string } from "valibot";
+import { array, boolean, number, object, parse, string, unknown } from "valibot";
 import { beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
 import { startWorkerd } from "../../../tools/workerd.ts";
@@ -104,13 +104,14 @@ const human = {
 
 const Report = object({
   offers: array(array(string())),
+  parameters: array(unknown()),
   results: array(string()),
   calls: array(string()),
   blocked: number(),
   finished: boolean(),
 });
 
-const idle = { offers: [], calls: [], results: [], blocked: 0, finished: false };
+const idle = { offers: [], parameters: [], calls: [], results: [], blocked: 0, finished: false };
 
 test("OpenCode waits for Sanguine saves and undo leaves a changed feather", async () => {
   const room = await openTrial();
@@ -153,7 +154,15 @@ test("only the four canvas tools reach the fixture and only a valid path reaches
   );
 
   expect(report.offers).toEqual(
-    Array.from({ length: 6 }, () => ["draw", "finish", "inspect", "observe"]),
+    Array.from({ length: 7 }, () => ["draw", "finish", "inspect", "observe"]),
+  );
+  const coordinate = { type: "integer", minimum: -64, maximum: 64 };
+  const points = { type: "array", items: coordinate, minItems: 4, maxItems: 4 };
+  expect(report.parameters).toMatchObject(
+    Array.from({ length: 7 }, () => ({
+      draw: { properties: { points } },
+      inspect: { properties: { x: coordinate, y: coordinate } },
+    })),
   );
   expect(report.calls).toEqual(["observe", "inspect", "draw", "draw", "finish"]);
   expect(report.blocked).toBe(1);
@@ -162,8 +171,9 @@ test("only the four canvas tools reach the fixture and only a valid path reaches
     expect.stringContaining(String.raw`No tool named \"execute\"`),
     "empty",
     "clear",
-    "invalid path",
+    expect.stringContaining("points"),
     "committed",
+    "invalid path",
   ]);
   expect(await (await get("read")).json()).toEqual([feather]);
 });

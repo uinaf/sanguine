@@ -168,6 +168,7 @@ export class Artist {
       replay,
       calls: this.calls,
       offers: this.fixture.offers,
+      parameters: this.fixture.parameters,
       results: this.fixture.results,
       blocked: this.blocked,
       finished: this.finished,

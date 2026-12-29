@@ -1,23 +1,13 @@
-import {
-  integer,
-  is,
-  maxValue,
-  minValue,
-  nonEmpty,
-  number,
-  parse,
-  pipe,
-  strictObject,
-  string,
-} from "valibot";
+import { is, nonEmpty, parse, pipe, strictObject, string } from "valibot";
 
-import { inkOf, type ToolInput } from "./ink.ts";
+import { coordinate, inkOf, type ToolInput } from "./ink.ts";
+import { coordinateSchema } from "./limits.ts";
 
 export const inputs = {
   observe: {},
-  inspect: { x: { type: "integer" }, y: { type: "integer" } },
+  inspect: { x: coordinateSchema, y: coordinateSchema },
   draw: {
-    points: { type: "array", items: { type: "integer" } },
+    points: { type: "array", items: coordinateSchema, minItems: 4, maxItems: 4 },
     color: { type: "string", enum: ["white", "red"] },
   },
   finish: {},
@@ -38,7 +28,6 @@ export type Room = (call: Session & RequestAction) => Promise<string>;
 
 export type Transport = (request: Request) => Promise<Response>;
 
-const coordinate = pipe(number(), integer(), minValue(-64), maxValue(64));
 const point = strictObject({ x: coordinate, y: coordinate });
 const empty = strictObject({});
 

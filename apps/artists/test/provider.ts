@@ -4,7 +4,7 @@ export const endpoint = "https://fixture.invalid/v1/chat/completions";
 
 const Chat = object({
   model: string(),
-  tools: array(object({ function: object({ name: string() }) })),
+  tools: array(object({ function: object({ name: string(), parameters: unknown() }) })),
   messages: array(object({ role: string(), content: unknown(), tool_call_id: optional(string()) })),
 });
 
@@ -20,17 +20,24 @@ const script = [
   ["inspect", { x: 4, y: 5 }],
   ["draw", { points: [1, 2, 3], color: "white" }],
   ["draw", { points: [2, 4, 6, 8], color: "red" }],
+  ["draw", { points: [1, 2, 1, 2], color: "white" }],
   ["finish", {}],
 ] as const;
 
 export class Fixture {
   twoLines = false;
   readonly offers: Array<Array<string>> = [];
+  readonly parameters: Array<{ draw: unknown; inspect: unknown }> = [];
   readonly results: Array<string> = [];
 
   async respond(request: Request): Promise<Response> {
     const body = parse(Chat, await request.json());
     const names = body.tools.map((t) => t.function.name).sort();
+
+    const parameters = (name: string) =>
+      body.tools.find((tool) => tool.function.name === name)?.function.parameters;
+
+    this.parameters.push({ draw: parameters("draw"), inspect: parameters("inspect") });
     const turn = this.offers.length;
     this.offers.push(names);
 
