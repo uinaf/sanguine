@@ -1,4 +1,8 @@
 const findings = {
+  "retry before lookup": [
+    "every-edit-ends",
+    "a closed tab's unsent edit waits for an absence on this connection (E12)",
+  ],
   "stored twice": ["no-edit-twice", "every edit is stored at most once"],
   "one id for two entries": ["no-edit-twice", "no two entries have the same edit id (E3)"],
   "stored without its id": [

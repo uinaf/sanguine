@@ -568,11 +568,11 @@ const rowOf = (position: number, act: Act) => ({
   ...{ position, digest: digestOf(changesOf(act, 1, position), position) },
 });
 
-const notInLog = (editNumber: number, random = editNumber): ServerMessageKind => ({
+const notInLog = (editNumber: number, random = editNumber, upTo = 1): ServerMessageKind => ({
   case: "found",
   value: {
     ...{ editNumber, random: nameOf(random).random },
-    outcome: { case: "notInLog", value: { upTo: 1 } },
+    outcome: { case: "notInLog", value: { upTo } },
   },
 });
 
@@ -919,6 +919,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.keeps([], []);
     settle(true);
     now.draws({});
+  },
+  "retry before lookup": (now) => {
+    leaveEdit(now);
+    now.judge.asksAgain(1, keyFor(1));
   },
   "sent without the person": (now) => {
     now.asks(1, "create");
@@ -1519,6 +1523,35 @@ test.each([
   expect(whats(now)).toEqual(["shows a wrong canvas"]);
 });
 
+function leaveEdit(now: Court) {
+  now.asks(1, "create");
+  const old = new Map([["own", now.recordOf({})]]);
+  now.judge.closes(1);
+  now.judge.opens(1);
+  now.judge.finds(1, "new", old);
+  now.ends(1, { state: "left", isFromBefore: false });
+}
+
+test.each(["missing", "previous connection", "wrong edit", "current connection"])(
+  "a retry of a closed tab needs an absence on this connection: %s",
+  (reply) => {
+    const now = court();
+    leaveEdit(now);
+
+    if (reply !== "missing") {
+      now.hears(notInLog(1, reply === "wrong edit" ? 2 : 1, 0));
+    }
+
+    if (reply === "previous connection") {
+      now.greets({ clientId: "", historyId: "" }, 1);
+      now.welcomes(0);
+    }
+
+    now.judge.asksAgain(1, keyFor(1));
+    expect(whats(now)).toEqual(reply === "current connection" ? [] : ["retry before lookup"]);
+  },
+);
+
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();
   const { judge } = now;
@@ -1553,6 +1586,7 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   judge.finds(1, "new", old);
   keepsUnseen([left]);
   now.draws({ connection: "hello", objects: new Map(), list: [item] });
+  now.hears(notInLog(1, 1, 0));
 
   const settle = judge.drops(1, keyFor(1));
 

@@ -54,6 +54,7 @@ const choices: Cases<string> = {
   ),
   ...allOf(["person sent again: unknown", "person dropped: unknown"], nobodyCanTell),
   "the same edit sent again": "often",
+  "retry waits for the original edit lookup": "rare",
   ...allOften([
     "person saw: saved",
     "person sent again after someone else changed the card",

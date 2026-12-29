@@ -207,6 +207,7 @@ function withConnection(said: string, picture: PagePicture, isLoading: boolean):
 function run({ client, isSilent }: Opened): () => void {
   let drag: Place | undefined;
   let askedKey: string | undefined;
+  let retry: HTMLButtonElement | undefined;
   let wasLive = false;
 
   const shownPlace = ({ list, objects }: PagePicture): Place | undefined =>
@@ -229,7 +230,7 @@ function run({ client, isSilent }: Opened): () => void {
     }
   }
 
-  function newButton(text: string, answer: () => Promise<void>): HTMLElement {
+  function newButton(text: string, answer: () => Promise<void>): HTMLButtonElement {
     const button = document.createElement("button");
 
     button.type = "button";
@@ -244,7 +245,7 @@ function run({ client, isSilent }: Opened): () => void {
     return button;
   }
 
-  function answersTo({ key, work }: Item): Array<HTMLElement> {
+  function answersTo({ key, work }: Item): Array<HTMLButtonElement> {
     const target = placeIn(changesOf(work));
 
     return [
@@ -304,7 +305,13 @@ function run({ client, isSilent }: Opened): () => void {
 
     if (asked?.key !== askedKey) {
       askedKey = asked?.key;
-      answers.replaceChildren(...(asked === undefined ? [] : answersTo(asked)));
+      const choices = asked === undefined ? [] : answersTo(asked);
+      retry = choices[0];
+      answers.replaceChildren(...choices);
+    }
+
+    if (retry) {
+      retry.disabled = asked?.isChecking === true;
     }
   }
 

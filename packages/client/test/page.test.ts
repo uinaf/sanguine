@@ -14,6 +14,7 @@ import {
   newDevice,
   newPage,
   newTab,
+  notInLog,
   pauseOf,
   refused,
   sees,
@@ -105,7 +106,11 @@ test("moves that closed tabs never sent wait for the person, from all tabs at on
   expect(recordsIn(store)).toEqual({ own: "A/1 left,B/1 left,C/1 unknown,C/2 left" });
   expect(page.shows()).toEqual({ card: { x: 0 } });
 
-  await page.client.add(work([set("card", "x", 2)]), keyFor("B/1"));
+  const retry = () => page.client.add(work([set("card", "x", 2)]), keyFor("B/1"));
+  await expect(retry()).rejects.toThrow("not been confirmed absent");
+  tellFound(page.server, notInLog, notInLog, notInLog);
+  await settle();
+  await retry();
   await page.client.seen(keyFor("A/1"));
   expect(listOf(page)).toEqual(["C/1 unknown", "C/2 left", "N/1 waiting"]);
   expect(recordsIn(store)).toEqual({ own: "N/1 sent,C/1 unknown,C/2 left" });
@@ -576,6 +581,30 @@ test("a saved move of a closed tab leaves the device once it has room", async ()
   await settle();
   expect(recordsIn(store)).toEqual({ own: "" });
   expect(listOf(page)).toEqual(["A/1 saved"]);
+});
+
+test("E12: a closed tab can arrive after the page read its saved entry", async () => {
+  const store = storeOf({});
+  const page = await newPage(store);
+  const server = await page.line(0);
+  greet(server, "N", savedMove);
+  await sees(() => page.shows(), { card: { x: 1 } });
+  store.records.set("old", recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "open" }] }));
+
+  for (const _ of [1, 2]) {
+    page.clock.pass(lookMs);
+    await settle();
+  }
+
+  const id = keyFor("A/1");
+  const retry = () => page.client.add(work([set("card", "x", 1)]), id);
+  expect(page.client.picture().list).toMatchObject([{ key: id, isChecking: true }]);
+  await expect(retry()).rejects.toThrow("not been confirmed absent");
+  tellFound(server, { case: "saved", value: { position: 2 } });
+  await sees(() => listOf(page), ["A/1 saved"]);
+  await page.client.seen(id);
+  await expect(retry()).rejects.toThrow("no such edit");
+  expect(wordsOf(server)).toEqual(["hello", "question"]);
 });
 
 test("a page asks about what a closed tab calls refused, and does not read the log again", async () => {

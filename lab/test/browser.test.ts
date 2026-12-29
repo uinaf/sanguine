@@ -444,6 +444,8 @@ test(
         ...{ card: "100 80", status: "Needs your answer. No connection" },
         question: "A closed tab has a move to 90 80 that was not saved. The card is at 100 80",
       });
+      expect(await bob.enabled("Move it to 90 80")).toBe(false);
+      expect(await bob.enabled("Drop it")).toBe(true);
       await bob.closes();
       await lab.start();
 

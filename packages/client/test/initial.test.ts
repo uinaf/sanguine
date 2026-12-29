@@ -481,3 +481,52 @@ test("a later edit waits behind an initialize whose digest waits and stays its o
     initialNode("history", 0),
   );
 });
+
+test.each(["history", "restored"])(
+  "E12: failed persistence of recovered setup in %s keeps the original until a new lookup",
+  async (history) => {
+    const old = await livePlan(task("one"));
+    old.server.cut();
+    await sees(() => old.canvas.saveState().why, "offline");
+    void old.canvas.initialize(Task.create({ title: "First" }));
+    await sees(() => old.device.kept?.edits.length, 1);
+    const original = structuredClone(old.device.kept?.edits[0]?.edit ?? expect.fail());
+
+    const device = newDevice({
+      person: "ann",
+      clientId: "B",
+      historyId: history,
+      nextNumber: 1,
+      edits: [],
+      unseen: [{ edit: original, historyId: history, how: { state: "left" } }],
+    });
+
+    const plan = await openPlan(device);
+    const server = await plan.line(0);
+    server.tell(welcome(0, "B", history));
+    await plan.canvas.loaded;
+    await sees(() => server.said.filter(({ kind }) => kind.case === "question").length, 1);
+    tellFound(server, notInLog);
+    await sees(() => plan.canvas.unsaved()[0]?.canSendAgain, true);
+    const id = plan.canvas.unsaved()[0]?.id ?? expect.fail();
+    device.isFull = true;
+    await expect(plan.canvas.sendAgain(id)).resolves.toMatchObject({ status: "refused", id });
+    expect(device.kept?.unseen).toEqual([
+      { edit: original, historyId: history, how: { state: "left" } },
+    ]);
+    expect(plan.canvas.unsaved()).toMatchObject([{ id, isOnDevice: true, canSendAgain: false }]);
+    expect(sentTo(server)).toEqual([]);
+
+    const questions = server.said.flatMap(({ kind }) =>
+      kind.case === "question" ? [kind.value] : [],
+    );
+
+    expect(questions).toHaveLength(2);
+    expect(questions[1]).toEqual(questions[0]);
+    device.isFull = false;
+    const { editNumber, random } = questions[1] ?? expect.fail();
+    server.tell({ case: "found", value: { editNumber, random, outcome: notInLog } });
+    await sees(() => plan.canvas.unsaved()[0]?.canSendAgain, true);
+    expect(sentTo(server)).toEqual([]);
+  },
+);

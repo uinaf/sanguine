@@ -32,6 +32,7 @@ const isStop = ({ request }: Asked): boolean =>
 type Trapped = { clientId: string; number: number; line: string; at: number };
 
 type Speaker = {
+  readonly absent: Set<string>;
   readonly reached: Set<number>;
   clientId: string;
   history: string;
@@ -45,6 +46,7 @@ type Speaker = {
 };
 
 export type Talks = {
+  readonly mayRetry: (tab: number, key: string) => boolean;
   readonly opens: (tab: number) => void;
   /** A message leaves a page. */
   readonly sends: (mail: Omit<Mail, "server">) => void;
@@ -63,6 +65,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     const key = `${tab} ${client}`;
 
     const speaker = speakers.get(key) ?? {
+      absent: new Set<string>(),
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
       ...{ isLost: false, unfinished: undefined, complaint: undefined, trapped: new Map() },
       hasSpoken: false,
@@ -136,6 +139,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
+    speaker.absent.clear();
     Object.assign(speaker, {
       ...{ clientId, position, sent: [], hasSpoken: true },
       ...{ isLost: false, unfinished: undefined, complaint: undefined },
@@ -292,8 +296,16 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     }
   }
 
-  function hearsFound({ tab }: From, { random, outcome }: Found): void {
-    const edit = devices.of(tab).mine.get(hex(random));
+  function hearsFound(from: From, { random, outcome, editNumber }: Found): void {
+    const key = hex(random);
+    const edit = devices.of(from.tab).mine.get(key);
+    const { absent } = speakerOf(from);
+
+    if (edit?.number === editNumber && outcome.case === "notInLog") {
+      absent.add(key);
+    } else {
+      absent.delete(key);
+    }
 
     if (edit !== undefined) {
       edit.isKnownSaved ||= outcome.case === "saved";
@@ -303,6 +315,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
   }
 
   return {
+    mayRetry: (tab, key) => speakerOf({ tab, client: 1 }).absent.has(key),
     opens: (tab) => {
       for (const key of speakers.keys()) {
         if (key.startsWith(`${tab} `)) {
