@@ -21,6 +21,15 @@ function reference(value: string) {
 }
 
 export class Canvas extends DrawingObject {
+  private settled = Promise.resolve();
+
+  private acknowledged() {
+    return new Response(null, {
+      status: 204,
+      headers: { "X-Canvas-State": this.paused ? "paused" : "drawing" },
+    });
+  }
+
   protected override async finishRemoval(removal: EndAccess): Promise<EndResult> {
     if ((await this.storage.get("interrupt")) === "once") {
       await this.storage.put("interrupt", "done");
@@ -59,99 +68,13 @@ export class Canvas extends DrawingObject {
       new URL(request.url).origin === "https://profiles.invalid" &&
       ["pause", "resume", "remove-ink", "resolve"].includes(action)
     ) {
-      const target =
-        action === "resolve"
-          ? (request.headers.get("X-Report") ?? "")
-          : action === "remove-ink"
-            ? (request.headers.get("X-Canvas-Stroke") ?? "")
-            : "";
-
-      const decision = safeParse(pipe(string(), uuid()), request.headers.get("X-Decision"));
-
-      if (!decision.success || (action === "remove-ink" && !safeParse(StrokeId, target).success)) {
-        return new Response(null, { status: 400 });
-      }
-
-      const { sql } = this.storage;
-
-      const [previous] = sql.exec(
-        "SELECT action,target FROM moderation WHERE decision=?",
-        decision.output,
+      const answer = this.settled.then(() => this.decide(action, request));
+      this.settled = answer.then(
+        () => {},
+        () => this.abort("Could not finish a moderation decision"),
       );
 
-      if (previous) {
-        await this.storage.sync();
-
-        return new Response(null, {
-          status: previous["action"] === action && previous["target"] === target ? 204 : 409,
-        });
-      }
-
-      if (action === "remove-ink") {
-        const [reported] = sql.exec("SELECT 1 FROM report WHERE stroke=? LIMIT 1", target);
-
-        if (!reported) {
-          return new Response(null, { status: 409 });
-        }
-      }
-
-      const report = action === "resolve" ? reference(target) : undefined;
-
-      if (action === "resolve" && !report) {
-        return new Response(null, { status: 400 });
-      }
-
-      const applied = this.storage.transactionSync(() => {
-        if (report) {
-          const [closed] = sql.exec(
-            "UPDATE report SET resolved=1 WHERE reporter=? AND history=? AND position=? AND stroke=? AND resolved=0 RETURNING stroke",
-            ...report,
-          );
-
-          if (!closed) {
-            return false;
-          }
-        }
-
-        sql.exec(
-          "INSERT INTO moderation VALUES (?,?,'owner',?,?)",
-          decision.output,
-          action,
-          target,
-          Date.now(),
-        );
-
-        if (action === "remove-ink") {
-          sql.exec("INSERT OR IGNORE INTO removed_ink VALUES (?)", target);
-        }
-
-        return true;
-      });
-
-      if (!applied) {
-        return new Response(null, { status: 409 });
-      }
-
-      if (report) {
-        await this.storage.sync();
-
-        return new Response(null, { status: 204 });
-      }
-
-      if (action !== "remove-ink") {
-        this.paused = action === "pause";
-      }
-
-      this.generation++;
-
-      for (const disconnect of this.connections.keys()) {
-        disconnect();
-      }
-
-      await this.rooms.reopen(Drawing.name);
-      await this.storage.sync();
-
-      return new Response(null, { status: 204 });
+      return answer;
     }
 
     if (
@@ -162,6 +85,102 @@ export class Canvas extends DrawingObject {
     }
 
     return super.fetch(request);
+  }
+
+  private async decide(action: string, request: Request) {
+    const target =
+      action === "resolve"
+        ? (request.headers.get("X-Report") ?? "")
+        : action === "remove-ink"
+          ? (request.headers.get("X-Canvas-Stroke") ?? "")
+          : "";
+
+    const decision = safeParse(pipe(string(), uuid()), request.headers.get("X-Decision"));
+
+    if (!decision.success || (action === "remove-ink" && !safeParse(StrokeId, target).success)) {
+      return new Response(null, { status: 400 });
+    }
+
+    const { sql } = this.storage;
+
+    const [previous] = sql.exec(
+      "SELECT action,target FROM moderation WHERE decision=?",
+      decision.output,
+    );
+
+    if (previous) {
+      await this.storage.sync();
+
+      return previous["action"] === action && previous["target"] === target
+        ? this.acknowledged()
+        : new Response(null, { status: 409 });
+    }
+
+    if (action === "remove-ink") {
+      const [reported] = sql.exec("SELECT 1 FROM report WHERE stroke=? LIMIT 1", target);
+
+      if (!reported) {
+        return new Response(null, { status: 409 });
+      }
+    }
+
+    const report = action === "resolve" ? reference(target) : undefined;
+
+    if (action === "resolve" && !report) {
+      return new Response(null, { status: 400 });
+    }
+
+    const applied = this.storage.transactionSync(() => {
+      if (report) {
+        const [closed] = sql.exec(
+          "UPDATE report SET resolved=1 WHERE reporter=? AND history=? AND position=? AND stroke=? AND resolved=0 RETURNING stroke",
+          ...report,
+        );
+
+        if (!closed) {
+          return false;
+        }
+      }
+
+      sql.exec(
+        "INSERT INTO moderation VALUES (?,?,'owner',?,?)",
+        decision.output,
+        action,
+        target,
+        Date.now(),
+      );
+
+      if (action === "remove-ink") {
+        sql.exec("INSERT OR IGNORE INTO removed_ink VALUES (?)", target);
+      }
+
+      return true;
+    });
+
+    if (!applied) {
+      return new Response(null, { status: 409 });
+    }
+
+    if (report) {
+      await this.storage.sync();
+
+      return this.acknowledged();
+    }
+
+    if (action !== "remove-ink") {
+      this.paused = action === "pause";
+    }
+
+    this.generation++;
+
+    for (const disconnect of this.connections.keys()) {
+      disconnect();
+    }
+
+    await this.rooms.reopen(Drawing.name);
+    await this.storage.sync();
+
+    return this.acknowledged();
   }
 }
 

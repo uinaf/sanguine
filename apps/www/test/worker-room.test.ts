@@ -110,7 +110,12 @@ test("only the operator can pause workerd and a delayed retry cannot undo a resu
     });
 
   expect((await decide("unknown", "pause", pause)).status).toBe(403);
-  expect((await decide(key, "pause", pause)).status).toBe(204);
+  const pending = await Promise.all([decide(key, "pause", pause), decide(key, "pause", pause)]);
+
+  for (const response of pending) {
+    expect(response.status).toBe(204);
+    expect(response.headers.get("X-Canvas-State")).toBe("paused");
+  }
 
   for (const page of [ann, ben]) {
     await page.getByText("View only", { exact: true }).waitFor({ timeout: 8000 });
@@ -123,7 +128,9 @@ test("only the operator can pause workerd and a delayed retry cannot undo a resu
   await ann.getByText("View only", { exact: true }).waitFor({ timeout: 8000 });
   expect((await decide(key, "resume", pause)).status).toBe(409);
   expect((await decide(key, "resume", resume)).status).toBe(204);
-  expect((await decide(key, "pause", pause)).status).toBe(204);
+  const late = await decide(key, "pause", pause);
+  expect(late.status).toBe(204);
+  expect(late.headers.get("X-Canvas-State")).toBe("drawing");
   await ann.getByText("Connected", { exact: true }).waitFor({ timeout: 8000 });
   await ann.mouse.move(123, 243);
   await ann.mouse.down();

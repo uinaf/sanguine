@@ -43,8 +43,9 @@ public operator service, presence or artist here. Do not deploy it.
 The same fixture records pause, resume, ink removal and report resolution
 decisions in SQLite. Resolving a report closes only the matching reporter,
 history, position and stroke. It leaves the drawing alone.
-Each decision has a unique ID. Repeating it returns the original acknowledgment
-without applying an old pause again. A new action needs a new ID. The test
+Each decision has a unique ID. A retry waits until the earlier decision
+finishes and returns the current canvas state in `X-Canvas-State` without
+applying an old pause again. A new action needs a new ID. The test
 key stands in for the owner. The audit log records that role, the action,
 the target and the time. Restarting restores the last pause or resume.
 
@@ -151,7 +152,7 @@ The workerd fixture verifies a report against the drawing at that position.
 Only the test operator can list reports or remove reported ink. The fixture
 stores reports and exclusions in the same SQLite object as the drawing.
 The browser test checks both open tabs and a new download after restart.
-Public use still needs owner authentication, an audit log, bounded delivery
+Public use still needs owner authentication, independently stored audit records, bounded delivery
 of exclusions, offline retry checks and hosted recovery tests.
 
 ## Artists
