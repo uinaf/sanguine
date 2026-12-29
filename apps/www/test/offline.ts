@@ -1,20 +1,24 @@
-// Run after astro build: node test/offline.ts
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
+import { number, object, parse } from "valibot";
 import { checkBrowser } from "../../../tools/browser.ts";
 import { CouldNotRun, exit } from "../../../tools/exit.ts";
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const dist = new URL("../dist/", import.meta.url);
 const evidence = new URL("../../../.sanguine/", import.meta.url);
+
 await mkdir(evidence, { recursive: true });
+
 const profile = await mkdtemp(fileURLToPath(new URL("offline-", evidence)));
+
 const types = new Map([
   [".js", "text/javascript"],
   [".html", "text/html"],
@@ -22,43 +26,57 @@ const types = new Map([
   [".png", "image/png"],
   [".woff2", "font/woff2"],
 ]);
+
 const previousCache = "sanguine-private-home:previous";
 let deployment: "previous" | "mixed" | "blocked" | "current" | "retired" = "previous";
 let disconnected = false;
 let visits = 0;
 const anonymous = new Set<string>();
-const server = createServer(async (request, response) => {
+
+const server = createServer((request, response) => {
   if (disconnected) {
     response.destroy();
+
     return;
   }
+
   const url = request.url ?? "";
+
   if (url !== "/" && !/^\/(?:offline\.js|(?:_astro|fonts)\/[\w.-]+)$/u.test(url)) {
     response.writeHead(404).end();
+
     return;
   }
+
   const file = url === "/" ? "index.html" : url.slice(1);
+
   if (file === "index.html" && request.headers.cookie) {
     visits++;
   }
-  const bytes = await readFile(new URL(file, dist));
+
+  const bytes = readFileSync(new URL(file, dist));
+
   if (!request.headers.cookie && !request.headers.authorization) {
     anonymous.add(url);
   }
+
   response.setHeader("Content-Type", types.get(extname(file)) ?? "application/octet-stream");
   response.setHeader("Cache-Control", "no-cache");
+
   if (file === "offline.js" && deployment === "retired") {
-    response.end(await readFile(new URL("../src/offline/retire.js", import.meta.url)));
+    response.end(readFileSync(new URL("../src/offline/retire.js", import.meta.url)));
   } else if (file === "offline.js" && deployment === "previous") {
-    // Same page and assets, distinct worker version. The update is the actual build.
     response.end(
-      bytes.toString().replace(/^const version = "[^"]+";/u, 'const version = "previous";'),
+      bytes
+        .toString()
+        .replace(/^self\.sanguineVersion = "[^"]+";/u, 'self.sanguineVersion = "previous";'),
     );
   } else if (file === "offline.js" && deployment !== "current") {
     const extra =
       deployment === "mixed"
         ? "\n// next build"
         : '\nCacheStorage.prototype.open = async () => { throw new DOMException("Blocked", "SecurityError") };';
+
     response.end(Buffer.concat([bytes, Buffer.from(extra)]));
   } else if (deployment === "mixed" && file.endsWith(".woff2")) {
     response.end("wrong build");
@@ -68,22 +86,28 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(0, "127.0.0.1");
+
 await once(server, "listening");
-const address = server.address();
-assert.ok(address && typeof address !== "string");
+
+const address = parse(object({ port: number() }), server.address());
+
 const home = `http://127.0.0.1:${address.port}/`;
 
 async function visit(offline: boolean, check: (page: Page) => Promise<void>) {
   disconnected = offline;
+
   const context = await chromium
     .launchPersistentContext(profile, { offline })
     .catch(async (cause: unknown) => {
       const finding = await checkBrowser(fileURLToPath(new URL("../../../", import.meta.url)));
+
       if (finding.tag === "right") {
         throw cause;
       }
+
       throw new CouldNotRun(`${finding.name}: ${finding.problem}. ${finding.fix}`, { cause });
     });
+
   try {
     context.setDefaultTimeout(8000);
     await context.addCookies([{ url: home, name: "test", value: "personal" }]);
@@ -112,12 +136,14 @@ async function draw(page: Page, count: number) {
   await page.locator("#save").filter({ hasText: "Saved on this device" }).waitFor();
   const marks = await strokes(page);
   assert.equal(marks.length, count);
+
   return marks;
 }
 
 function update(page: Page) {
   return page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
+
     const finished = new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("Update did not finish")), 8000);
       registration.addEventListener(
@@ -134,7 +160,9 @@ function update(page: Page) {
         { once: true },
       );
     });
+
     await registration.update();
+
     return finished;
   });
 }
@@ -146,14 +174,19 @@ try {
     await page.waitForFunction(
       async () => (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
     );
+
     const keys = await page.evaluate(async () => {
       const [key] = await caches.keys();
+
       if (!key) {
         throw new Error("No offline cache");
       }
+
       return (await (await caches.open(key)).keys()).map((request) => request.url);
     });
+
     assert.ok(keys.includes(home));
+
     for (const key of keys) {
       const url = new URL(key);
       assert.equal(url.origin, new URL(home).origin);
@@ -165,6 +198,7 @@ try {
   await visit(true, async (page) => {
     assert.equal(await page.locator("[data-mark]").getAttribute("data-mark"), ids[0]);
     ids = await draw(page, 2);
+
     for (const path of ["/", "/review/", "/?room=shared", "/api/data"]) {
       assert.equal(
         await page.evaluate(
@@ -178,6 +212,7 @@ try {
         false,
       );
     }
+
     const other = await page.context().newPage();
     await assert.rejects(other.goto(`${home}?room=shared`));
     await assert.rejects(other.goto(`${home}review/`));
@@ -186,10 +221,12 @@ try {
     assert.deepEqual(await strokes(page), ids);
     await page.locator("#undo").click();
     await page.locator("#redo:enabled").waitFor();
+
     for (const fault of ["mixed", "blocked"] as const) {
       deployment = fault;
       assert.equal(await update(page), "redundant", `Installed despite ${fault} cache`);
     }
+
     deployment = "previous";
   });
   await visit(true, async (page) => {
@@ -248,9 +285,10 @@ try {
     `Chromium reopened ${revision} offline across updates and retained the drawing after retirement\n`,
   );
 } catch (error) {
-  if (!(error instanceof CouldNotRun)) {
+  if (!Error.isError(error) || error.name !== CouldNotRun.name) {
     throw error;
   }
+
   process.stderr.write(`${error.message}\n`);
   process.exitCode = exit.couldNotRun;
 } finally {

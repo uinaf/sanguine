@@ -225,6 +225,11 @@ async function retryWrite(page: Page) {
   assert.equal(await page.locator("#paper g[data-mark]").count(), 2);
 }
 
+const ids = (tab: Page) =>
+  tab
+    .locator("[data-mark]")
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-mark")));
+
 export async function homepage(browser: Browser, url: string, revision: string, prefix: string) {
   const context = await browser.newContext({ viewport: portrait, hasTouch: true });
   context.setDefaultTimeout(15_000);
@@ -331,15 +336,13 @@ export async function homepage(browser: Browser, url: string, revision: string, 
     assert.deepEqual(await picture(reopened), drawn, "Storage retry lost the stroke");
     assert.deepEqual(await artwork(reopened), original);
     await retryWrite(reopened);
+
     if (browser.browserType().name() === "chromium") {
-      const ids = (tab: Page) =>
-        tab
-          .locator("[data-mark]")
-          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-mark")));
       const committed = await ids(reopened);
       assert.equal(committed.length, 2);
       await reopened.waitForFunction(async () => {
         const registration = await navigator.serviceWorker.getRegistration();
+
         return registration?.active?.state === "activated";
       });
       await reopened.close();
@@ -363,6 +366,7 @@ export async function homepage(browser: Browser, url: string, revision: string, 
       await ready(offline);
       assert.deepEqual(await ids(offline), edited);
     }
+
     assert.deepEqual(errors, []);
     await context.tracing.stop();
   } catch (error) {

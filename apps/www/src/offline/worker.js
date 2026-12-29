@@ -1,14 +1,12 @@
-/* global manifest, version */
 const prefix = "sanguine-private-home:";
-const name = prefix + version;
+const name = prefix + self.sanguineVersion;
 const home = `${self.location.origin}/`;
 const offlinePages = new Set();
+
 const assets = new Map(
-  Object.entries(manifest).map(([path, digest]) => [new URL(path, home).href, digest]),
+  Object.entries(self.sanguineManifest).map(([path, digest]) => [new URL(path, home).href, digest]),
 );
 
-// Cache.addAll is atomic. A redirect, a partial deploy or even one mismatched
-// byte rejects installation while the previous worker keeps its own cache.
 async function populate() {
   const cache = await caches.open(name);
   await cache.addAll(
@@ -30,7 +28,6 @@ self.addEventListener("install", (event) => {
   event.waitUntil(populate());
 });
 
-// Let existing documents finish on their original worker.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
@@ -45,10 +42,13 @@ self.addEventListener("activate", (event) => {
 
 async function verified(url) {
   const response = await caches.match(url, { cacheName: name });
+
   if (!response || response.status !== 200 || response.url !== url) {
     return Response.error();
   }
+
   const digest = await crypto.subtle.digest("SHA-256", await response.clone().arrayBuffer());
+
   return btoa(String.fromCharCode(...new Uint8Array(digest))) === assets.get(url)
     ? response
     : Response.error();
@@ -56,10 +56,10 @@ async function verified(url) {
 
 async function complete() {
   const responses = await Promise.all(Array.from(assets.keys(), verified));
+
   return responses.every((response) => response.ok) ? responses[0] : undefined;
 }
 
-// A browser can evict the cache without forgetting the worker registration.
 self.addEventListener("message", (event) => {
   if (event.source?.url === home && event.data === "check-private-cache") {
     event.waitUntil(
@@ -77,33 +77,38 @@ async function navigate(event) {
     if (!event.resultingClientId) {
       throw error;
     }
+
     const page = await complete();
+
     if (!page) {
       throw error;
     }
+
     offlinePages.add(event.resultingClientId);
+
     return page;
   }
 }
 
-// Lazy fonts and images may arrive after the browser has stopped and restarted
-// this worker. Only fall back for the exact homepage, never a shared stylesheet's
-// other consumers. Script and style requests still belong to one navigation.
 async function lazyAsset(event) {
   const { request } = event;
+
   try {
     return await fetch(request);
   } catch (error) {
     const client = await self.clients.get(event.clientId);
+
     if (client?.url !== home || client.frameType !== "top-level") {
       throw error;
     }
+
     return verified(request.url);
   }
 }
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
+
   if (
     request.method !== "GET" ||
     request.headers.has("authorization") ||
@@ -111,10 +116,12 @@ self.addEventListener("fetch", (event) => {
   ) {
     return;
   }
+
   if (request.url === home && request.mode === "navigate" && request.destination === "document") {
     event.respondWith(navigate(event));
   } else if (event.clientId && request.url !== home && assets.has(request.url)) {
     const { destination, referrer, url } = request;
+
     if (
       offlinePages.has(event.clientId) &&
       ["script", "style", "image", "font"].includes(destination)

@@ -1,4 +1,3 @@
-// At shared cutover keep serving this worker at the original /offline.js URL.
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
