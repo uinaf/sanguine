@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { array, object, parse, string } from "valibot";
 import { chromium, type BrowserContext } from "playwright";
 import { admission, joinReply } from "../../../lab/multi/admission.ts";
 import { expect, test } from "vite-plus/test";
@@ -213,6 +214,24 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   expect(Buffer.concat(frames).includes(stroke.ink.d)).toBe(false);
   expect((await remove(key, stroke.id)).status).toBe(204);
 
+  const resolution = crypto.randomUUID();
+  const [reported] = parse(array(object({ history: string() })), queue);
+  const reference = JSON.stringify([reporter, reported?.history, 2, stroke.id]);
+
+  const closeReport = (operator: string, target: string) =>
+    fetch(`${origin}/test/resolve`, {
+      method: "POST",
+      headers: { "X-Test-Operator": operator, "X-Report": target, "X-Decision": resolution },
+    });
+
+  expect((await closeReport("unknown", reference)).status).toBe(403);
+  expect((await closeReport(key, reference.replace(stroke.id, other.id))).status).toBe(409);
+  expect((await closeReport(key, reference)).status).toBe(204);
+  await room.kill();
+  await room.start();
+  expect((await closeReport(key, reference)).status).toBe(204);
+  expect(await (await reports(key)).json()).toEqual([]);
+
   const audit = await fetch(`${origin}/test/audit`, {
     method: "POST",
     headers: { "X-Test-Operator": key },
@@ -220,6 +239,7 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
 
   expect(await audit.json()).toMatchObject([
     { decision, action: "remove-ink", actor: "owner", target: stroke.id },
+    { decision: resolution, action: "resolve", actor: "owner", target: reference },
   ]);
 });
 

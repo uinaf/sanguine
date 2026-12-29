@@ -40,7 +40,9 @@ the first attempt after the profile block, then kills workerd. A repeat after
 restart must finish the removal exactly once. There is no
 public operator service, presence or artist here. Do not deploy it.
 
-The same fixture records pause, resume and ink removal decisions in SQLite.
+The same fixture records pause, resume, ink removal and report resolution
+decisions in SQLite. Resolving a report closes only the matching reporter,
+history, position and stroke. It leaves the drawing alone.
 Each decision has a unique ID. Repeating it returns the original acknowledgment
 without applying an old pause again. A new action needs a new ID. The test
 key stands in for the owner. The audit log records that role, the action,
