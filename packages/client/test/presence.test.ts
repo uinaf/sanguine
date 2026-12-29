@@ -53,6 +53,8 @@ function open(drawn = new Set<string>()) {
     vi.unstubAllGlobals();
   });
 
+  live.allow("draw");
+
   const socket = () => sockets.at(-1) ?? expect.fail("no socket");
 
   socket().tell({ joined: connection });
@@ -230,4 +232,37 @@ test("a refused stroke clears its preview, also when the pointer has moved on", 
   live.answered(saved, false);
   sent();
   expect(sent().slice(-2)).toMatchObject([null, { at: [5, 5] }]);
+});
+
+test("somebody who may only look sees the others, and takes the own preview back", () => {
+  const { live, move, sent, hear, sockets } = draw();
+
+  move(1, true);
+  sent();
+  live.allow("look");
+  expect(sent().at(-1)).toBeNull();
+
+  const count = sent().length;
+
+  move(2, true);
+  expect(live.tag(ink)).toBe(ink);
+  expect(sent()).toHaveLength(count);
+  hear(1, hover);
+  expect(live.peers()).toHaveLength(1);
+  expect(sockets).toHaveLength(1);
+});
+
+test("without access there is no connection and nobody to see, until it is back", () => {
+  const { live, hear, sockets } = open();
+
+  hear(1, pen);
+  live.allow("none");
+  expect(live.peers()).toEqual([]);
+  vi.advanceTimersByTime(limits.longestRetryMs * 2);
+  expect(sockets).toHaveLength(1);
+  sockets[0]?.tell({ joined: connection });
+  hear(2, pen);
+  expect(live.peers()).toEqual([]);
+  live.allow("look");
+  expect(sockets).toHaveLength(2);
 });

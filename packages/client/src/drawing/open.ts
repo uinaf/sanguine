@@ -6,7 +6,7 @@ import { newEdits, type Unsaved } from "../edits.ts";
 import type { Mark, Presence } from "../editor/surface.ts";
 import { type ClosedTabs, openPage } from "../page.ts";
 import { Drawing, Stroke } from "./model.ts";
-import { openPresence, type Peer, strokeOf } from "./presence.ts";
+import { type Allowed, openPresence, type Peer, strokeOf } from "./presence.ts";
 import { type DrawingState, isSameState, readState } from "./state.ts";
 
 export type OpenDrawing = {
@@ -20,15 +20,22 @@ export type OpenDrawing = {
    */
   readonly save: (id: string | null, ink: string) => Promise<void>;
   readonly state: () => DrawingState;
-  /** What was not saved and needs a person. */
+  /**
+   * What was not saved and needs a person, also from a page that was closed. Nothing of it goes out by
+   * itself.
+   */
   readonly unsaved: () => ReadonlyArray<Unsaved>;
   readonly drop: (id: string) => Promise<void>;
+  /**
+   * Rejects while `canSendAgain` is false or the person may not edit, and then the work stays on the
+   * list. After the code `unknown`, it can save a stroke twice.
+   */
   readonly sendAgain: (id: string) => Promise<void>;
   /** Others with an open page. Always empty without `presence`. */
   readonly peers: () => ReadonlyArray<Peer>;
   /**
    * Shows this person to others. Give it to `surface` as `presence`, and call `save` inside its `save`.
-   * Without `presence` it does nothing.
+   * Without `presence` it does nothing, and also while the server does not let this person edit.
    */
   readonly showPresence: (now: Presence | null) => void;
   readonly close: () => void;
@@ -139,6 +146,28 @@ export async function drawingOn(
     }
   }
 
+  function presenceNow(): Allowed {
+    const { access, isWelcome, you } = page.picture();
+
+    if (you === undefined || access === "no_access" || access === "no_pass") {
+      return "none";
+    }
+
+    return isWelcome && !mayOnlyLook ? "draw" : "look";
+  }
+
+  function requireRight(): void {
+    const { you, access } = page.picture();
+
+    if (you !== undefined && mayOnlyLook) {
+      throw new Error(
+        access === "no_access"
+          ? "You have no access to this drawing any more."
+          : "You can only look at this drawing.",
+      );
+    }
+  }
+
   const isBehind = (): boolean =>
     creates.size + updates.size > 0 ||
     edits.unsaved().length > 0 ||
@@ -168,6 +197,7 @@ export async function drawingOn(
     }
 
     noteRights();
+    live?.allow(presenceNow());
 
     if (page.picture().connection === "live") {
       loaded.resolve();
@@ -210,11 +240,9 @@ export async function drawingOn(
       throw new Error("The drawing is closed.");
     }
 
-    const now = readNow();
+    requireRight();
 
-    if (now.you !== null && !now.canEdit) {
-      throw new Error("You can only look at this drawing.");
-    }
+    const { you } = readNow();
 
     const object = id === null ? undefined : page.picture().objects.get(id);
     const before = object && read(object)?.node;
@@ -224,7 +252,7 @@ export async function drawingOn(
     }
 
     const ink = id === null ? (live?.tag(value) ?? value) : value;
-    const mark = { id: id ?? `local:${crypto.randomUUID()}`, ink, writer: now.you ?? "" };
+    const mark = { id: id ?? `local:${crypto.randomUUID()}`, ink, writer: you ?? "" };
 
     if (id === null) {
       creates.add(mark);
@@ -262,6 +290,7 @@ export async function drawingOn(
         onChange: tell,
         isDrawn: (writer, stroke) => drawn.has(`${writer}:${stroke}`),
       });
+      live.allow(presenceNow());
     } catch (error) {
       close();
       throw error;
@@ -285,6 +314,7 @@ export async function drawingOn(
     },
     ...{ unsaved: edits.unsaved, drop: edits.drop },
     sendAgain: async (id) => {
+      requireRight();
       requireSaved(await edits.sendAgain(id));
     },
     peers: () => live?.peers() ?? nobody,
