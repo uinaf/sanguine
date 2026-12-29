@@ -8,7 +8,7 @@ import { undoWriter } from "./mark.ts";
 
 type History = Pick<Journal, "read">;
 
-async function unwound(
+export async function unwound(
   journal: History,
   {
     id,
@@ -18,8 +18,12 @@ async function unwound(
   }: { id: string; history: string; position: number; writer: string },
   revision: number,
 ) {
-  if (revision <= position || revision - position > maxUndoEntries) {
+  if (revision <= position) {
     return false;
+  }
+
+  if (revision - position > maxUndoEntries) {
+    return "limit";
   }
 
   const prior: Array<string> = [];
@@ -42,7 +46,7 @@ async function unwound(
       bytes += row.entry.byteLength;
 
       if (bytes > maxUndoBytes) {
-        return false;
+        return "limit";
       }
 
       const entry = decodeEntry(row.entry);
@@ -165,11 +169,16 @@ export async function undoGesture(
   const { id, ink, history, writer, position } = gesture;
   const revision = reviewState(page).target?.(id)?.revision;
 
-  if (
-    revision === undefined ||
-    (revision !== position && !(await unwound(gesture.journal, gesture, revision)))
-  ) {
+  if (revision === undefined) {
     return "changed";
+  }
+
+  if (revision !== position) {
+    const check = await unwound(gesture.journal, gesture, revision);
+
+    if (check !== true) {
+      return check === "limit" ? "limit" : "changed";
+    }
   }
 
   const current = () =>

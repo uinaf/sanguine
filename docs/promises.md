@@ -253,6 +253,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 #### Undo lists later work and says when a hold kept a field from going back
 
+- Checked by: [an inverse must restore the exact ink replaced by the move](../lab/multi/gesture.test.ts)
+  - Caught this mistake: [A visitor can undo an older move even when the inverse restored different ink](../lab/guard/breaks/undo-accepts-the-wrong-ink.patch)
 - Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)
   - Caught this mistake: [The client reports a held field as a later edit](../lab/guard/breaks/undo-forgets-why-a-field-stayed.patch)
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)

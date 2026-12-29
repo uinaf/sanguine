@@ -178,6 +178,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "undo-keeps-later-work",
+    alsoIn: ["lab/multi/gesture.ts"],
     group: "agents",
     promise: "Undo lists later work and says when a hold kept a field from going back",
   },

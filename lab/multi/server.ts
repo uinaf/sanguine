@@ -160,7 +160,7 @@ export async function rehearsal(
               return 204;
             }
 
-            return answer === "changed" ? 409 : 503;
+            return answer === "changed" ? 409 : answer === "limit" ? 422 : 503;
           } finally {
             deadline.removeEventListener("abort", stop);
           }

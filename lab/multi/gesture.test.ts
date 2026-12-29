@@ -9,7 +9,59 @@ import { openHost } from "../../packages/server/src/host.ts";
 import { openPasses } from "../../packages/server/src/passes.ts";
 import { openInnerTab } from "../../packages/server/src/tab.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
-import { inverse, undoGesture } from "./gesture.ts";
+import { bytesOf, entry, fieldSet } from "../../packages/core/test/words.ts";
+import { inverse, undoGesture, unwound } from "./gesture.ts";
+
+function historyCheck(others: Array<Uint8Array>, gap = false, restored = "red") {
+  const move = bytesOf(entry("A2/x", "Ann", [fieldSet("one", "ink", "left", "red", "Ann")]));
+
+  const back = bytesOf(
+    entry("U1/y", "Undo 2/Ann", [fieldSet("one", "ink", restored, "left", "Ann")]),
+  );
+
+  const entries = [move, ...others, back].map((row, i) => ({ position: i + 2, entry: row }));
+  const head = entries.length + 1;
+
+  if (gap) {
+    entries.splice(1, 1);
+  }
+
+  return {
+    bytes: move.length + back.length + others.reduce((n, item) => n + item.length, 0),
+    check: () =>
+      unwound(
+        { read: async () => ({ tag: "entries", head, entries }) },
+        { id: "one", position: 1, writer: "Ann", history: "drawing" },
+        head,
+      ),
+  };
+}
+
+const other = (size: number) =>
+  bytesOf(entry("B1/z", "Ben", [fieldSet("two", "ink", "x".repeat(size), "", "Ben")]));
+
+test("an inverse must restore the exact ink replaced by the move", async () => {
+  await expect(historyCheck([], false, "white").check()).resolves.toBe(false);
+  await expect(historyCheck([], false, "red").check()).resolves.toBe(true);
+});
+
+test("undo checks at most 512 intervening entries and refuses a gap", async () => {
+  const row = other(1);
+  await expect(historyCheck(Array.from({ length: 510 }, () => row)).check()).resolves.toBe(true);
+  await expect(historyCheck(Array.from({ length: 511 }, () => row)).check()).resolves.toBe("limit");
+  await expect(historyCheck([row], true).check()).rejects.toThrow("Unreadable undo history");
+});
+
+test("undo accepts exactly four MiB of intervening entries", async () => {
+  const limit = 4 * 1024 * 1024;
+  const row = other(32_000);
+  const rows = Array.from({ length: 130 }, () => row);
+  const fill = limit - historyCheck(rows).bytes - (row.length - 32_000);
+  const exact = historyCheck([...rows, other(fill)]);
+  expect(exact.bytes).toBe(limit);
+  await expect(exact.check()).resolves.toBe(true);
+  await expect(historyCheck([...rows, other(fill + 1)]).check()).resolves.toBe("limit");
+});
 
 async function drawing() {
   const stack = new AsyncDisposableStack();
@@ -113,6 +165,29 @@ test("undo can step back through two moves and the original creation only once",
   await expect.poll(() => stroke().ink).toBe("");
   expect(await undoGesture(undo, first)).toBe("changed");
 });
+
+test.each(["Ann", "Ben"])(
+  "%s can still write between the second undo's read and save",
+  async (id) => {
+    const { ann, visit, undo, stroke, read } = await drawing();
+    const other = await visit({ id });
+    expect(await ann.edit(Stroke.update(stroke(), { ink: "left" }))).toMatchObject({
+      status: "saved",
+    });
+    await expect.poll(() => undo.list(Stroke)[0]?.ink).toBe("left");
+    expect(await undoGesture(undo, (await read(2)) ?? expect.fail())).toBe("saved");
+    await expect.poll(() => other.list(Stroke)[0]?.ink).toBe("red");
+
+    const result = await undoGesture(undo, (await read(1)) ?? expect.fail(), async () => {
+      expect(await other.edit(Stroke.update(stroke(), { ink: "red" }))).toMatchObject({
+        status: "saved",
+      });
+    });
+
+    expect(result).toBe("changed");
+    expect(stroke().ink).toBe("red");
+  },
+);
 
 test("undoing a move cannot cross a peer's identical rewrite", async () => {
   const { ann, ben, read, undo, stroke } = await drawing();

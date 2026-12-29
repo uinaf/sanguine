@@ -208,11 +208,15 @@ export async function drawingOn(
           catchingUp = { history: gesture.history, position };
         }
 
-        if (response.status === 204 || response.status === 409) {
+        if (response.status === 204 || response.status === 409 || response.status === 422) {
           const index = gestures.indexOf(gesture);
 
           if (index >= 0) {
             gestures.splice(index, 1);
+          }
+
+          if (response.status === 422) {
+            return "Too much history to check. Undo skipped.";
           }
 
           return response.status === 409 ? "Stroke changed. Undo skipped." : undefined;
