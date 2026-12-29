@@ -8,6 +8,50 @@ import { archiveStopped } from "../../../lab/multi/rollover.ts";
 import { picture } from "./website-drawing.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 
+test("a seated visitor reloads and a waiting visitor joins when a seat opens", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "site"));
+  await using room = await rehearsal(join(dir.path, "room.db"), html, assets);
+  await using browser = await chromium.launch();
+  const ann = await browser.newPage();
+  const ben = await browser.newPage();
+  const waiting = await browser.newPage();
+
+  for (const page of [ann, ben, waiting]) {
+    page.setDefaultTimeout(8000);
+  }
+
+  const author = await joinRoom(ann, room.url);
+  await joinRoom(ben, room.url);
+  const marks = await draw(ann, ben, 1);
+  expect((await waiting.request.get(room.url)).status()).toBe(200);
+
+  const seats = await ben.evaluateHandle(async () =>
+    Promise.all(
+      Array.from(
+        { length: 14 },
+        () =>
+          new Promise<WebSocket>((resolve, reject) => {
+            const socket = new WebSocket("/sanguine/canvas/drawing");
+            socket.onopen = () => resolve(socket);
+            socket.onerror = () => reject(new Error("Seat unavailable"));
+          }),
+      ),
+    ),
+  );
+
+  expect((await browser.newPage().then((page) => page.goto(room.url)))?.status()).toBe(503);
+  expect(await joinRoom(ann, room.url)).toBe(author);
+  await expect.poll(() => picture(ann)).toEqual(marks);
+  expect((await waiting.goto(room.url))?.status()).toBe(200);
+  await waiting.getByText("Room full. Retrying…", { exact: true }).waitFor();
+  expect(await picture(waiting)).toEqual([]);
+  await seats.evaluate((sockets) => sockets[0]?.close());
+  await waiting.getByText("Saved", { exact: true }).waitFor();
+  expect(await picture(waiting)).toEqual(marks);
+  await seats.evaluate((sockets) => sockets.forEach((socket) => socket.close()));
+});
+
 test("reporting selected ink records one durable reference without hiding the drawing", async () => {
   await using dir = await siteFolder();
   const { html, assets } = await site(join(dir.path, "site"));

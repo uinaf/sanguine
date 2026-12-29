@@ -9,10 +9,10 @@ import { readObjects } from "../../apps/www/src/room/receipt.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
 import { presence } from "./presence.ts";
 import { recovery, trackedDevice } from "./recovery.ts";
-import { saveNotice } from "./save.ts";
+import { joining, saveNotice } from "./save.ts";
 import { maxGestures } from "./limits.ts";
 
-export async function openDrawing(waiting?: (offline: boolean) => void) {
+export async function openDrawing(waiting?: (message: string) => void) {
   const tab = await openTab({
     url: `/sanguine/canvas/${Drawing.name}`,
     id: Drawing.name,
@@ -24,7 +24,7 @@ export async function openDrawing(waiting?: (offline: boolean) => void) {
 
 export async function drawingOn(
   tab: Tab & { closedTabs: ClosedTabs },
-  waiting?: (offline: boolean) => void,
+  waiting?: (message: string) => void,
 ) {
   let core: Core | undefined;
   let checked: string | undefined;
@@ -49,7 +49,7 @@ export async function drawingOn(
     },
   });
 
-  const progress = () => waiting?.(canvas.saveState().why === "offline");
+  const progress = () => waiting?.(joining(canvas.saveState().why));
   const stop = canvas.subscribe(progress);
   progress();
   await canvas.loaded.finally(stop);

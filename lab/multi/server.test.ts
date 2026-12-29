@@ -4,7 +4,11 @@ import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/v1";
+import {
+  decodeServerMessage,
+  encodeClientMessage,
+  ReconnectReason,
+} from "@sanguine.build/proto/v1";
 import { parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
@@ -56,11 +60,11 @@ async function refusedRotation(url: URL, cookie: string) {
   expect(result.headers.has("set-cookie")).toBe(false);
 }
 
-async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => void) {
+async function joinReply(url: URL, cookie: string, keep?: (socket: WebSocket) => void) {
   const socket = new WebSocket(new URL(canvas, url), { origin: url.origin, headers: { cookie } });
 
   try {
-    await once(socket, "open");
+    const first = once(socket, "message");
 
     const hello = encodeClientMessage({
       kind: {
@@ -81,8 +85,8 @@ async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => vo
       expect.fail("Cannot encode hello");
     }
 
-    socket.send(hello.bytes);
-    const [bytes] = await once(socket, "message");
+    socket.once("open", () => socket.send(hello.bytes));
+    const [bytes] = await first;
 
     if (!Buffer.isBuffer(bytes)) {
       expect.fail("Missing welcome");
@@ -90,11 +94,11 @@ async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => vo
 
     const reply = decodeServerMessage(bytes);
 
-    if (!reply.ok || reply.value.kind.case !== "welcome") {
-      expect.fail("The room did not welcome the visitor");
+    if (!reply.ok) {
+      expect.fail("Missing room reply");
     }
 
-    return reply.value.kind.value.you.id;
+    return reply.value.kind;
   } finally {
     if (keep) {
       keep(socket);
@@ -104,13 +108,17 @@ async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => vo
   }
 }
 
-async function admission(
-  url: URL,
-  path: string,
-  cookie: string,
-  origin?: string,
-  keep?: (tab: WebSocket) => void,
-) {
+async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => void) {
+  const reply = await joinReply(url, cookie, keep);
+
+  if (reply.case !== "welcome") {
+    expect.fail("The room did not welcome the visitor");
+  }
+
+  return reply.value.you.id;
+}
+
+async function admission(url: URL, path: string, cookie: string, origin?: string) {
   const socket = new WebSocket(new URL(path, url), {
     headers: { cookie, ...(origin && { origin }) },
   });
@@ -121,12 +129,7 @@ async function admission(
     reply.resolve(response.statusCode ?? 0);
   });
   socket.once("open", () => {
-    if (keep) {
-      keep(socket);
-    } else {
-      socket.close();
-    }
-
+    socket.close();
     reply.resolve(101);
   });
   socket.once("error", reply.reject);
@@ -435,17 +438,20 @@ test("two tabs race for the last drawing seat and a departure frees it", async (
       await writer(url, cookie, (tab) => tabs.push(tab));
     }
 
-    const race = [cookie, other].map((key) =>
-      admission(url, canvas, key, url.origin, (tab) => tabs.push(tab)),
-    );
+    const race = [cookie, other].map((key) => joinReply(url, key, (tab) => tabs.push(tab)));
 
-    expect((await Promise.all(race)).sort((a, b) => a - b)).toEqual([101, 503]);
+    const refused = { case: "reconnect", value: { reason: ReconnectReason.full } };
+    const replies = await Promise.all(race);
+    expect(replies).toHaveLength(2);
+    expect(replies).toContainEqual(refused);
+    expect(replies.filter((reply) => reply.case === "welcome")).toHaveLength(1);
     const full = await fetch(url);
     expect(full.status).toBe(503);
     expect(full.headers.has("set-cookie")).toBe(false);
     expect(full.headers.get("cache-control")).toBe("no-store");
     expect(await full.text()).toContain("full");
-    expect(await admission(url, canvas, other, url.origin)).toBe(503);
+    expect((await fetch(url, { headers: { cookie } })).status).toBe(200);
+    expect(await joinReply(url, other)).toEqual(refused);
     const first = tabs[0] ?? expect.fail();
     const closed = once(first, "close");
     first.close();

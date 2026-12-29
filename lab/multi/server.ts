@@ -4,7 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { picklist, safeParse, string, type InferOutput } from "valibot";
 import { openCore } from "@sanguine.build/core";
 import { openCopies, openOn, reviewState } from "@sanguine.build/client/inside";
-import type { Sender } from "@sanguine.build/proto/v1";
+import { ReconnectReason, type Sender } from "@sanguine.build/proto/v1";
+import { encode } from "../../packages/room/src/sending.ts";
 import { openArtists } from "../../apps/artists/src/local.ts";
 import { openInnerTab } from "../../packages/server/src/tab.ts";
 import { type WebSocket, WebSocketServer } from "ws";
@@ -311,7 +312,7 @@ export async function rehearsal(
     response.setHeader("Cache-Control", "no-store");
 
     if (path === "/") {
-      if (full()) {
+      if (full() && !profiles.hasCookie(request)) {
         response
           .writeHead(503, { "Content-Type": "text/plain; charset=utf-8" })
           .end("The drawing is full. Try again when a tab closes.");
@@ -454,6 +455,14 @@ export async function rehearsal(
   });
 
   const peers = new WebSocketServer({ noServer: true, maxPayload: maxBytes });
+
+  const waiting = new WebSocketServer({
+    noServer: true,
+    clientTracking: false,
+    maxPayload: maxBytes,
+  });
+
+  const retry = encode({ case: "reconnect", value: { reason: ReconnectReason.full } });
   const streams = new Map<WebSocket, { connection: string; opened: number; writer: string }>();
 
   server.on("upgrade", (request, socket, head) => {
@@ -597,10 +606,10 @@ export async function rehearsal(
     }
 
     if (full()) {
-      socket.end(
-        "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
-        () => socket.destroy(),
-      );
+      waiting.handleUpgrade(request, socket, head, (client) => {
+        client.on("error", () => client.terminate());
+        client.send(retry, () => client.terminate());
+      });
 
       return;
     }
@@ -635,6 +644,7 @@ export async function rehearsal(
     }
 
     peers.close();
+    waiting.close();
   });
   const running = parts.move();
 

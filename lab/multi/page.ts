@@ -8,8 +8,8 @@ import { sharedMenu } from "./menu.ts";
 export async function startCanvas() {
   const status = label("save");
 
-  const room = await openDrawing((offline) => {
-    status.textContent = offline ? "Offline" : "Connecting…";
+  const room = await openDrawing((message) => {
+    status.textContent = message;
   });
 
   label("studio").hidden = false;

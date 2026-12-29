@@ -133,9 +133,10 @@ device for review. Lifting the pause does not retry refused edits. Presence
 connections stay open, but the server drops cursor and pen previews.
 
 The Node rehearsal admits 16 drawing tabs and 16 separate presence connections.
-Tabs sharing one profile each count. When drawing seats run out, new page loads
-get a 503 before a profile is created. The WebSocket upgrade checks again, so
-two pages cannot both claim the last seat. A page load does not reserve a seat.
+Tabs sharing one profile each count. When drawing seats run out, first visits
+get a 503 before a profile is created. A known visitor can reload. The WebSocket
+checks again and tells a waiting tab to retry without joining the drawing.
+A page load does not reserve a seat.
 This is a local limit, not a measured public capacity.
 
 The rehearsal gives a profile 30 days. SQLite keeps the deadline across restarts.

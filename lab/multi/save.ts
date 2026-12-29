@@ -35,6 +35,10 @@ type Reading = {
   confirmed: boolean;
 };
 
+export function joining(why: SaveState["why"]) {
+  return why === "offline" || why === "too_many_people" ? reasons[why] : "Connecting…";
+}
+
 export function saveNotice(reading: Reading) {
   const { you, tabs, history, state, unresolved, untracked, pending, confirmed } = reading;
   const problems: Array<string> = [];
