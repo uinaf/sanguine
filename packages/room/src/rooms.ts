@@ -8,10 +8,11 @@ import {
   type WhyEnded,
 } from "@sanguine.build/access/inside";
 import { helloBytes, silenceMs, strangers } from "./budget.ts";
+import { checkedEnd, type EndAccess, type EndResult } from "./ends.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { openGate, type PeerPass, type Reached } from "./gate.ts";
-import { type Newest, newOut, OnlyReadable, type Out } from "./out.ts";
+import { newOut, OnlyReadable, type Out } from "./out.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -49,6 +50,7 @@ export type {
 
 export { type LongestLog, type Memory, smallHost, type Windows } from "./budget.ts";
 
+export type { EndAccess, EndResult } from "./ends.ts";
 export type { Passes, Reached } from "./gate.ts";
 
 export {
@@ -72,6 +74,8 @@ export type Stranger = Pick<Peer, "send" | "close"> & {
 export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {
+  /** Trusted backend only. Retry with the same request id until stored. */
+  readonly endAccess: (canvas: string, request: EndAccess) => Promise<EndResult>;
   /** One message may arrive while the room opens, and it waits for it. A second one ends the seat. */
   readonly join: (canvas: string, visitor: Peer | Stranger) => Seat;
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
@@ -103,9 +107,7 @@ function helloIn(message: Uint8Array): Hello | undefined {
 }
 
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
-export function openRooms(host: Host): Rooms;
-export function openRooms(host: Host, out: Out): Rooms & Newest;
-export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Newest {
+export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const ending = new Map<string, Promise<void>>();
@@ -232,21 +234,39 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
     return over;
   }
 
-  async function nextRoomOf(canvas: string, over: Promise<void>): Promise<Room> {
+  type First = { request: EndAccess; result?: EndResult };
+
+  async function nextRoomOf(canvas: string, over: Promise<void>, first?: First): Promise<Room> {
     await over;
 
     if (closed.signal.aborted) {
       throw new Error("the server is closed");
     }
 
-    return roomOf(canvas);
+    return roomOf(canvas, first);
   }
 
-  function roomOf(canvas: string): Promise<Room> {
+  async function endIn(canvas: string, room: Room, request: EndAccess): Promise<EndResult> {
+    const local = room.readOnly && request.endsRuns ? out.shut(canvas, request.personId) : undefined;
+    if (room.door.ended.aborted) {
+      return { tag: "not_yet" };
+    }
+    const answer = await room.endAccess(request);
+    if (answer.tag === "out_here_only") {
+      local?.at(room.reached().position);
+    }
+    if (answer.tag === "stored" && request.endsRuns) {
+      local?.at(answer.position - 1);
+      out.opened(canvas, room.removedAt);
+    }
+    return answer;
+  }
+
+  function roomOf(canvas: string, first?: First): Promise<Room> {
     const over = ending.get(canvas);
 
     if (over !== undefined) {
-      return nextRoomOf(canvas, over);
+      return nextRoomOf(canvas, over, first);
     }
 
     const known = opening.get(canvas);
@@ -281,9 +301,23 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
       },
     };
 
-    const next = openRoom(canvas, host, shared, closed.signal).then((room) => {
+    const start = openRoom(canvas, host, shared, closed.signal, first !== undefined);
+    const next = start.then(async (room) => {
+      out.opened(canvas, room.removedAt);
+      if (first !== undefined) {
+        // O10: nobody may borrow the claim before its first batch, in any log.
+        const before = room.reached().position;
+        try {
+          first.result = await endIn(canvas, room, first.request);
+        } catch (cause) {
+          room.stepDown();
+          throw cause;
+        }
+        if (room.reached().position === before && !room.door.ended.aborted) {
+          await room.stop();
+        }
+      }
       open.set(canvas, room);
-      out.opened(canvas, room.endedAt);
       void room.ended.then(forget);
 
       if (closed.signal.aborted) {
@@ -322,6 +356,24 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
   }
 
   return {
+    endAccess: async (canvas, given) => {
+      const request = checkedEnd(given);
+      if (isShut(canvas)) {
+        return { tag: "not_yet" };
+      }
+      try {
+        const active = open.get(canvas);
+        if (active !== undefined) {
+          return await endIn(canvas, active, request);
+        }
+        const first: First = { request };
+        const room = await roomOf(canvas, first);
+        return first.result ?? (await endIn(canvas, room, request));
+      } catch (cause) {
+        host.report({ canvas, error: new Error("could not end access", { cause }) });
+        return { tag: "not_yet" };
+      }
+    },
     door: async (canvas) => {
       const { door } = await openRoomOf(canvas);
 
@@ -332,7 +384,6 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
       return door;
     },
     reached: async (canvas) => (await openRoomOf(canvas)).reached(),
-    newest: async (canvas) => (await openRoomOf(canvas)).newest(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     reopen: async (canvas) => {
       const room = await opening.get(canvas)?.catch(() => undefined);

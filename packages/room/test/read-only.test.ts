@@ -17,7 +17,6 @@ import {
 import { settledIn } from "@sanguine.build/core";
 import { unusedMs } from "../src/budget.ts";
 import { format } from "../src/format.ts";
-import { endAccess } from "../src/out.ts";
 import type { Host } from "../src/rooms.ts";
 import {
   eventually,
@@ -49,6 +48,14 @@ const stores = (here: World, entries: ReadonlyArray<Uint8Array>): Promise<void> 
       });
     }
   });
+
+const removeBen = async (here: World) =>
+  (await here.rooms.endAccess("canvas", {
+    personId: "ben",
+    endsRuns: true,
+    by: "owner",
+    requestId: new Uint8Array(16).fill(7),
+  })).tag;
 
 const removal = (personId: string): Uint8Array =>
   bytesOf({
@@ -423,7 +430,7 @@ test("on a canvas that can only be read, a removal shuts out here and does not s
   const batches = here.batches.length;
 
   await hears(ben, "entry 3 is A3");
-  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  expect(await removeBen(here)).toBe("out_here_only");
   expect([ann.connection(), ben.connection()]).toEqual(["open", "closed"]);
 
   const again = await comes(here, position, "ben");
@@ -524,7 +531,7 @@ async function ends(here: World): Promise<void> {
 test("a removal that another server stored after the call lets the person in with a new pass", async () => {
   const here = await broken(4, false, [], withPasses);
 
-  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  expect(await removeBen(here)).toBe("out_here_only");
   isOut(await comes(here, 5, "ben"));
   await stores(here, [removal("ben")]);
   await ends(here);
@@ -538,18 +545,18 @@ test("a removal that another server stored before the call does not end the call
 
   await hears(await comes(here, 5, "ann"), "entry 3 is A3");
   await stores(here, [removal("ben")]);
-  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("not_yet");
+  expect(await removeBen(here)).toBe("not_yet");
   await ends(here);
   await hears(await comes(here, 6, "ann"), "entry 3 is A3");
   isOut(await comes(here, 6, "ben"));
-  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  expect(await removeBen(here)).toBe("out_here_only");
   isOut(await comes(here, 6, "ben"));
 });
 
 test("an older removal does not end a newer call", async () => {
   const here = await broken(4, false, [], withPasses, [removal("ben")]);
 
-  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  expect(await removeBen(here)).toBe("out_here_only");
   await stores(here, [another("Z1/x")]);
   await ends(here);
   await hears(await comes(here, 5, "ann"), "entry 3 is A3");
@@ -559,7 +566,7 @@ test("an older removal does not end a newer call", async () => {
 test("reopen lets nobody in who was shut out, neither before the repair nor after it", async () => {
   const here = await broken(4, false, [], withPasses);
 
-  expect(await endAccess(here.rooms, here.out, "canvas", "ben")).toBe("out_here_only");
+  expect(await removeBen(here)).toBe("out_here_only");
   await here.rooms.reopen("canvas");
   await hears(await comes(here, 5, "ann"), "entry 3 is A3");
   isOut(await comes(here, 5, "ben"));
@@ -577,4 +584,21 @@ test("reopen without a repair finds again who was removed", async () => {
   await here.rooms.reopen("canvas");
   isOut(await comes(here, 5, "ben"));
   await hears(await comes(here, 6, "ben"), "entry 3 is A3");
+});
+
+
+test("S17: fewer permissions leave read-only connections alone", async () => {
+  const here = await broken(4, false, [], withPasses);
+  const ben = await comes(here, 5, "ben");
+  await hears(ben, "entry 3 is A3");
+  const result = await here.rooms.endAccess("canvas", {
+    personId: "ben",
+    endsRuns: false,
+    by: "owner",
+    requestId: new Uint8Array(16).fill(8),
+  });
+
+  expect(result).toEqual({ tag: "not_yet" });
+  expect(ben.connection()).toBe("open");
+  expect(here.out.has("canvas", "ben")).toBe(false);
 });

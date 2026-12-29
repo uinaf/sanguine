@@ -48,7 +48,7 @@ export interface HeldPass {
   readonly enter: (canvas: OpenCanvas) => boolean;
   /**
    * Ask it before every message in both directions. It is the same as `may("read")`, but it only compares
-   * the time with the next moment at which something is due. So call `look` when `endedAt` changes.
+   * the current end position and the next timer. Call `look` to close a quiet connection at once.
    */
   readonly isGood: (now: number) => boolean;
   /** Ask it for every operation. */
@@ -233,7 +233,7 @@ export function holdPass(options: HoldOptions): HeldPass {
       return state.tag === "held";
     },
     isGood: (now) => {
-      if (now < quietUntil) {
+      if (now < quietUntil && state.tag === "held" && state.pass.position >= endedAt(state.pass)) {
         return true;
       }
 

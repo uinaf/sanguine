@@ -707,3 +707,25 @@ test("a room that forgot most of its log while it opened still knows that a snap
   await hears(again, "A1 saved");
   await eventually("a checked snapshot", () => isChecked(here));
 });
+
+
+test("S16: a cut keeps the pass boundary but forgets the request id", async () => {
+  const here = openWith();
+  const remove = () => here.rooms.endAccess("canvas", {
+    personId: "ben",
+    endsRuns: true,
+    by: "owner",
+    requestId: new Uint8Array(16).fill(4),
+  });
+
+  expect(await remove()).toEqual({ tag: "stored", history: "history", position: 1 });
+  await fills(here, [1, 2]);
+  await eventually("a checked snapshot", () => isChecked(here));
+  await settle();
+  await here.rooms.reopen("canvas");
+  here.database.exec("DELETE FROM entry WHERE position = 1");
+  const door = await here.rooms.door("canvas");
+  expect(door.endedAt("ben")).toBe(1);
+  expect(await remove()).toEqual({ tag: "stored", history: "history", position: 4 });
+  expect(door.endedAt("ben")).toBe(4);
+});

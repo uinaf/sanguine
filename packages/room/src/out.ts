@@ -1,6 +1,5 @@
 import { out } from "./budget.ts";
 import type { Clock } from "./clock.ts";
-import type { Rooms } from "./rooms.ts";
 
 type Shut = {
   readonly at: (position: number) => void;
@@ -94,32 +93,4 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
 
 export class OnlyReadable extends Error {
   override readonly name = "OnlyReadable";
-}
-
-/**
- * `out_here_only`: the canvas can only be read, so this server shuts the person out for `out.keptMs`.
- * `not_yet`: nothing is stored. Neither is a success, and the call must be made again.
- */
-export type Removal = "out_here_only" | "not_yet";
-
-/** The newest position, asked for and proven after the call. It fails when the canvas is not ours. */
-export type Newest = { readonly newest: (canvas: string) => Promise<number> };
-
-/** Nothing stores a removal yet (#48), so the package does not export this. */
-export async function endAccess(
-  rooms: Pick<Rooms, "door"> & Newest,
-  { shut }: Out,
-  canvas: string,
-  personId: string,
-): Promise<Removal> {
-  const { at } = shut(canvas, personId);
-
-  try {
-    at(await rooms.newest(canvas));
-    await rooms.door(canvas);
-
-    return "not_yet";
-  } catch (error) {
-    return Error.isError(error) && error.name === "OnlyReadable" ? "out_here_only" : "not_yet";
-  }
 }

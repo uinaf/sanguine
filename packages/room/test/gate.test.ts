@@ -3,8 +3,8 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
 import { strangeNames } from "../../access/test/names.ts";
-import { GrantSource, type Grant } from "../../core/gen/core.ts";
-import { asks, create, edit, endRun, set, startRun, undoRun } from "../../core/test/words.ts";
+import { decodeCoreInput, encodeCoreInput, GrantSource, type Grant } from "../../core/gen/core.ts";
+import { asks, create, edit, endRun, newCore, set, startRun, undoRun } from "../../core/test/words.ts";
 import {
   claims,
   clockMarginMs,
@@ -17,7 +17,7 @@ import {
   unusedMs,
   usualMemory,
 } from "../src/budget.ts";
-import { endAccess, newOut } from "../src/out.ts";
+import { newOut } from "../src/out.ts";
 import type { Cost } from "../src/debts.ts";
 import { openRooms, type Passes, type Reached } from "../src/rooms.ts";
 import {
@@ -1219,8 +1219,15 @@ test("until the core checks pass positions, a server with passes opens to no net
   );
 });
 
+const removal = {
+  personId: "ben",
+  by: "owner",
+  endsRuns: true,
+  requestId: new Uint8Array(16).fill(7),
+};
+
 const removes = (here: World, person = "ben", canvas = "canvas") =>
-  endAccess(here.rooms, here.out, canvas, person);
+  here.rooms.endAccess(canvas, { ...removal, personId: person });
 
 const ben = { sub: "ben", name: "Ben" };
 const bot = { ...ben, act: { sub: "planner", name: "Planner" } };
@@ -1232,17 +1239,17 @@ test("whoever is removed is out at once with their agents, also when they are qu
   const other = await enters(here, { sub: "bo", act: { sub: "ben", name: "Ben" } }, "D");
 
   const removed = removes(here);
+  expect(await removed).toEqual({ tag: "stored", history: "history", position: 1 });
 
   expect(tabs.map((tab) => tab.connection())).toEqual(["closed", "closed"]);
   expect(tabs.map((tab) => tab.reason())).toEqual([
     ReconnectReason.passNeeded,
     ReconnectReason.passNeeded,
   ]);
-  expect(await removed, "nothing is stored").toBe("not_yet");
 
   ann.edit(edit("A1/x", "ann", [create("card")]));
   await hears(ann, "A1 saved");
-  await hears(other, "entry 1 is A1");
+  await hears(other, "entry 2 is A1");
   expect(tabs.flatMap(({ heard }) => heard).filter((line) => line.includes("A1"))).toEqual([]);
 });
 
@@ -1261,12 +1268,11 @@ test("whoever is removed while their page still joins does not get in", async ()
   await becomes(() => claims, 1);
 
   const comes = visits(here, passOf(here, ben), "C");
-  const removed = removes(here);
+  here.out.shut("canvas", "ben");
 
   expect(waits.connection()).toBe("closed");
   await becomes(comes.connection, "closed");
   claimed.resolve(undefined);
-  await removed;
   await settle();
   expect([waits.heard, comes.heard]).toEqual([[passNeeded], [passNeeded]]);
 });
@@ -1275,7 +1281,7 @@ test("a room that opens again and a new pass let nobody in who was removed, and 
   const { here, cost } = world();
   const ann = await enters(here);
 
-  await removes(here);
+  here.out.shut("canvas", "ben");
   await here.another();
   ann.edit(edit("A1/x", "ann", [create("card")]));
   await becomes(ann.connection, "closed");
@@ -1402,8 +1408,8 @@ test("a removal is for one canvas", async () => {
   const { here } = world();
   const tab = await enters(here, ben, "B");
 
-  expect(await removes(here, "ben", "other")).toBe("not_yet");
-  expect(here.out.has("other", "ben")).toBe(true);
+  expect(await removes(here, "ben", "other")).toEqual({tag:"stored",history:"history",position:1});
+  expect((await here.rooms.door("other")).endedAt("ben")).toBe(1);
   tab.edit(edit("B1/x", "ben", [create("card")]));
   await hears(tab, "B1 saved");
 });
@@ -1418,11 +1424,167 @@ test("the call does not throw when the canvas does not open", async () => {
   let removed: unknown;
 
   void removes(here).then((result) => {
-    removed = result;
+    removed = result.tag;
   });
   await becomes(() => {
     here.clock.pass(1000);
 
     return removed;
   }, "not_yet");
+});
+
+
+test("S9: a removal waits for the sent edit and saves no waiting edit", async () => {
+  const { here } = world({ watches: false });
+  const tab = await enters(here, ben, "B");
+  const agent = await enters(here, bot, "C");
+  const reply = Promise.withResolvers<void>();
+
+  here.answer(async (batch, really) => {
+    const result = await really(batch);
+    if (batch.expectedHead === 0) {
+      await reply.promise;
+    }
+    return result;
+  });
+
+  tab.edit(edit("B1/x", "ben", [create("first")]));
+  await becomes(() => here.batches.length, 1);
+  tab.edit(edit("B2/y", "ben", [create("waiting")]));
+  const removed = removes(here);
+  agent.edit(asks("C1/z", "planner for ben", startRun()));
+  await settle();
+  expect(here.batches).toHaveLength(1);
+  expect(tab.connection()).toBe("open");
+  expect(tab.savedAt).toEqual([]);
+  reply.resolve();
+  expect(await removed).toEqual({ tag: "stored", history: "history", position: 2 });
+  expect(tab.savedAt).toEqual(["B1 at 1"]);
+  expect(tab.heard.slice(-2)).toEqual(["B1 saved", "reconnect"]);
+  expect(tab.heard.some((line) => line.includes("B2") || line.startsWith("entry"))).toBe(false);
+  expect([tab.connection(),agent.connection()]).toEqual(["closed","closed"]);
+  expect(here.batches).toHaveLength(2);
+});
+
+test("S16: a sleeping tab and its agent cannot return with old passes after restart", async () => {
+  const { here } = world({ watches: false });
+  const tab = await enters(here, ben, "B");
+  const agent = await enters(here, bot, "C");
+  const saved = { tag: "stored", history: "history", position: 1 };
+  expect(await removes(here)).toEqual(saved);
+  expect([tab.connection(), agent.connection()]).toEqual(["closed", "closed"]);
+  await here.rooms.reopen("canvas");
+  await becomes(visits(here, passOf(here, ben), "B").connection, "closed");
+  await becomes(visits(here, passOf(here, bot), "C").connection, "closed");
+  const fresh = await enters(here, { ...ben, position: 1 }, "B");
+  expect(await removes(here)).toEqual(saved);
+  expect(fresh.connection()).toBe("open");
+  fresh.edit(edit("B1/x", "ben", [create("card")]));
+  await hears(fresh,"B1 saved");
+  expect(fresh.savedAt).toEqual(["B1 at 2"]);
+});
+
+test("S3: a removal on another server waits for the old owner to go quiet", async () => {
+  const { here } = world({ watches: false });
+  const old = await enters(here, ben, "B");
+  const second = openRooms(here.host("second"));
+  onTestFinished(() => second.stop());
+  let returned = false;
+  const result = second.endAccess("canvas",removal).then((answer) => {
+    returned = true;
+    return answer;
+  });
+  await becomes(() => here.batches.length, 1);
+  await settle();
+  await passesMs(here, claims.lastsMs + clockMarginMs - 1);
+  expect(returned).toBe(false);
+  await passesMs(here,1);
+  expect(await result).toEqual({tag:"stored", history:"history", position:1});
+  await becomes(old.connection,"closed");
+  const again = visits({...here, rooms:second},passOf(here,ben),"B");
+  await becomes(again.connection,"closed");
+  expect(again.reason()).toBe(ReconnectReason.passNeeded);
+});
+
+
+test("S9: a removal between decision and send drops the unsent group", async () => {
+  let beforeSend: (() => void) | undefined;
+  let ids = 0;
+  const here = openWorld({
+    passes: usual,
+    clients: { knows: async () => true, remember: async () => {} },
+    newId: () => {
+      beforeSend?.();
+      return `batch-${++ids}`;
+    },
+  });
+  const tab = await enters(here, ben, "B");
+  const answer = Promise.withResolvers<Awaited<ReturnType<typeof removes>>>();
+  beforeSend = () => {
+    beforeSend = undefined;
+    answer.resolve(removes(here));
+  };
+  tab.edit(edit("B1/x", "ben", [create("never sent")]));
+  expect(await answer.promise).toEqual({ tag: "stored", history: "history", position: 1 });
+  expect(here.batches.map(({ edits }) => edits)).toEqual([[]]);
+  expect(tab.heard.some((line) => line.includes("B1"))).toBe(false);
+  expect(tab.connection()).toBe("closed");
+});
+
+test("S3: a retry after takeover waits even when the entry is already there", async () => {
+  const { here } = world();
+  const stored = await removes(here);
+  expect(stored.tag).toBe("stored");
+  const second = openRooms(here.host("second"));
+  onTestFinished(() => second.stop());
+  let returned = false;
+  const retry = second.endAccess("canvas", removal).then((result) => {
+    returned = true;
+    return result;
+  });
+  await becomes(() => here.questions(), 1);
+  await passesMs(here, claims.lastsMs + clockMarginMs - 1);
+  expect(returned).toBe(false);
+  await passesMs(here, 1);
+  expect(await retry).toEqual(stored);
+  expect(here.batches).toHaveLength(1);
+});
+
+
+test("S16: a stale grant at the core steps down without refusing the edit", async () => {
+  const here = openWorld({
+    passes: usual,
+    clients: { knows: async () => true, remember: async () => {} },
+    openCore: async () => {
+      const core = await newCore();
+      return {
+        ...core,
+        step: (bytes) => {
+          const input = decodeCoreInput(bytes);
+          if (!input.ok || input.value.kind.case !== "decide") {
+            return core.step(bytes);
+          }
+          const { value } = input.value.kind;
+          const grants = value.access?.grants.map((grant) => ({ ...grant, passPosition: 0 }));
+          if (!grants) {
+            throw new Error("the signed group had no grants");
+          }
+          const stale = encodeCoreInput({
+            kind: { case: "decide", value: { ...value, access: { grants } } },
+          });
+          if (!stale.ok) {
+            throw new Error(stale.refusal.field);
+          }
+          return core.step(stale.bytes);
+        },
+      };
+    },
+  });
+  expect((await removes(here)).tag).toBe("stored");
+  const tab = await enters(here, { ...ben, position: 1 }, "B");
+  tab.edit(edit("B1/x", "ben", [create("card")]));
+  await becomes(tab.connection, "closed");
+  expect(tab.reason()).toBe(ReconnectReason.steppedDown);
+  expect(tab.heard.some((line) => line.includes("B1"))).toBe(false);
+  expect(here.batches).toHaveLength(1);
 });
