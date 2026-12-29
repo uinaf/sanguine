@@ -3,6 +3,8 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium, type Page } from "playwright";
+import { parse, pipe, parseJson, string } from "valibot";
+import { Delivery, Packet } from "../../../lab/multi/limits.ts";
 import { rehearsal } from "../../../lab/multi/server.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture, type Picture } from "./website-drawing.ts";
@@ -21,9 +23,30 @@ const file = join(folder.path, "room.db");
 await using room = await rehearsal(file, html, assets);
 await using browser = await chromium.launch();
 const errors: Array<string> = [];
+const outgoing = pipe(string(), parseJson(), Packet);
+const incoming = pipe(string(), parseJson(), Delivery);
 
 async function visit(index: number) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+  const presence = { sent: 0, received: new Map<string, number>() };
+  page.on("websocket", (socket) => {
+    if (new URL(socket.url()).pathname !== "/presence") {
+      return;
+    }
+
+    socket.on("framesent", ({ payload }) => {
+      if (parse(outgoing, payload).sample) {
+        presence.sent++;
+      }
+    });
+    socket.on("framereceived", ({ payload }) => {
+      const event = parse(incoming, payload);
+
+      if ("sample" in event && event.sample) {
+        presence.received.set(event.writer, (presence.received.get(event.writer) ?? 0) + 1);
+      }
+    });
+  });
   page.on("pageerror", (error) => errors.push(error.message));
   const writer = await joinRoom(page, room.url);
   assert.ok(writer);
@@ -42,7 +65,7 @@ async function visit(index: number) {
     return [view.a, view.d, view.e, view.f] as const;
   });
 
-  return { writer, page, matrix, color };
+  return { writer, page, matrix, color, presence };
 }
 
 const clients = await Promise.all(Array.from({ length: visitors }, (_, i) => visit(i)));
@@ -51,6 +74,17 @@ assert.equal(new Set(clients.map((c) => c.writer)).size, visitors);
 
 const start = performance.now();
 let peak = process.memoryUsage().rss;
+const run = { revision, dirty, chromium: browser.version(), visitors, seconds };
+const progress = clients.map(() => ({ completed: 0, missed: 0, maxLagMs: 0 }));
+
+function samples() {
+  return clients.map(({ writer, presence }, i) => ({
+    writer,
+    ...progress[i],
+    sent: presence.sent,
+    received: Object.fromEntries(presence.received),
+  }));
+}
 
 async function play(
   { writer, page, matrix, color }: Awaited<ReturnType<typeof visit>>,
@@ -85,6 +119,7 @@ async function play(
     }
 
     await page.mouse.up();
+    progress[index] = { completed: second + 1, missed, maxLagMs: latest };
     peak = Math.max(peak, process.memoryUsage().rss);
 
     if (performance.now() > due + 2000) {
@@ -95,7 +130,14 @@ async function play(
   return { writer, intent, missed, latest, sx, sy, tx, ty, color };
 }
 
-const traces = await Promise.all(clients.map(play));
+const traces = await Promise.all(clients.map(play)).catch((cause: unknown) => {
+  process.stderr.write(
+    JSON.stringify({ ...run, samples: samples(), sampledNodeRssBytes: peak }) + "\n",
+  );
+  throw cause;
+});
+
+const finished = performance.now();
 const count = seconds * visitors;
 
 async function confirmed(page: Page) {
@@ -107,7 +149,7 @@ async function confirmed(page: Page) {
   );
   await page.getByText("Saved", { exact: true }).waitFor();
 
-  return (await picture(page)).sort((a, b) => a.id.localeCompare(b.id));
+  return picture(page);
 }
 
 function check(marks: Picture) {
@@ -146,12 +188,18 @@ const [first, ...rest] = clients;
 assert.ok(first);
 
 const saved = await confirmed(first.page);
+const ids = saved.map((mark) => mark.id);
+
+assert.deepEqual(ids, ids.toSorted(), "Wrong stacking order");
 
 check(saved);
 
 for (const client of rest) {
   assert.deepEqual(await confirmed(client.page), saved);
 }
+
+const checkedAfterMs = performance.now() - finished;
+const delivery = samples();
 
 for (const { page } of clients) {
   await page.close();
@@ -174,11 +222,9 @@ const missed = traces.reduce((sum, t) => sum + t.missed, 0);
 
 process.stdout.write(
   JSON.stringify({
-    revision,
-    chromium: browser.version(),
-    dirty,
-    visitors,
-    seconds,
+    ...run,
+    samples: delivery,
+    checkedAfterMs,
     count,
     missed,
     maxLagMs: Math.max(...traces.map((t) => t.latest)),
@@ -187,3 +233,15 @@ process.stdout.write(
 );
 
 assert.equal(missed, 0, "Missed pointer slots");
+
+for (const sample of delivery) {
+  assert.ok(sample.sent > 0, "No cursor samples sent");
+  assert.deepEqual(
+    Object.keys(sample.received).sort(),
+    clients
+      .map((c) => c.writer)
+      .filter((writer) => writer !== sample.writer)
+      .sort(),
+    "Missing peer samples",
+  );
+}
