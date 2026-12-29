@@ -53,12 +53,17 @@ test("only the configured Cloudflare application and person authorize the owner"
       { exp: now - 1 },
       { exp: null },
       { iat: now + 300 },
+      { iat: now - 3601 },
     ]) {
       expect(await owner(await token(changes)), JSON.stringify(changes)).toBe(false);
     }
 
     expect(fetchKeys).toHaveBeenCalledTimes(1);
     expect(fetchKeys).toHaveBeenCalledWith(`${issuer}/cdn-cgi/access/certs`, expect.anything());
+    fetchKeys.mockRejectedValueOnce(new Error("Key service unavailable"));
+    const fresh = cloudflareIdentity({ issuer, audience, email });
+    expect(await fresh(await token({}))).toBe(false);
+    expect(await fresh(await token({}))).toBe(true);
   } finally {
     vi.unstubAllGlobals();
   }

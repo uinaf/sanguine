@@ -124,6 +124,8 @@ test("a rotation can reach a second tab after its first denial, but removal ends
   const second = await profile.newPage();
   const writer = (await joinRoom(first, room.url)) ?? expect.fail();
   expect(await joinRoom(second, room.url)).toBe(writer);
+  await first.getByText("Connected", { exact: true }).waitFor();
+  await second.getByText("Connected", { exact: true }).waitFor();
   await second.route(
     "**/profile/status",
     async (route) => {

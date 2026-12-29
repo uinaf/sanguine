@@ -1,20 +1,26 @@
-import { expect, test, vi } from "vite-plus/test";
+import { expect, test, vi, onTestFinished } from "vite-plus/test";
 import { ownerService } from "./owner.ts";
-
-const verify = vi.hoisted(() => vi.fn());
-
-vi.mock("../../../packages/access/src/cloudflare.ts", () => ({ cloudflareIdentity: () => verify }));
+import { identityFor } from "../../../packages/access/test/identity.ts";
 
 test("the owner service forwards only approved same-origin commands without browser credentials", async () => {
   const origin = "https://example.org";
+  const issuer = "https://example.cloudflareaccess.com";
+  const audience = "application";
+  const email = "owner@example.org";
+  const identity = await identityFor(issuer, audience);
+  const other = await identityFor(issuer, audience);
+  vi.stubGlobal("fetch", async () => identity.keys());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const requests: Array<Request> = [];
 
   const serve = ownerService(
     {
       origin,
-      issuer: "https://example.cloudflareaccess.com",
-      audience: "application",
-      email: "owner@example.org",
+      issuer,
+      audience,
+      email,
     },
     {
       getByName: () => ({
@@ -27,6 +33,8 @@ test("the owner service forwards only approved same-origin commands without brow
     },
   );
 
+  let assertion = await other.sign(email);
+
   const decide = (path: string, site = "same-origin", method = "POST") =>
     serve(
       new Request(`${origin}/${path}`, {
@@ -34,7 +42,7 @@ test("the owner service forwards only approved same-origin commands without brow
         headers: {
           Origin: origin,
           "Sec-Fetch-Site": site,
-          "Cf-Access-Jwt-Assertion": "fixture",
+          "Cf-Access-Jwt-Assertion": assertion,
           "X-Decision": "id",
           "X-Interrupt": "once",
           Cookie: "private",
@@ -42,10 +50,10 @@ test("the owner service forwards only approved same-origin commands without brow
       }),
     );
 
-  verify.mockReturnValue(false);
   expect((await decide("operator/pause")).status).toBe(403);
-  expect(verify).toHaveBeenCalledWith("fixture");
-  verify.mockReturnValue(true);
+  assertion = await identity.sign("another@example.org");
+  expect((await decide("operator/pause")).status).toBe(403);
+  assertion = await identity.sign(email);
   expect((await decide("operator/pause", "cross-site")).status).toBe(403);
   expect((await decide("operator/pause", "same-origin", "GET")).status).toBe(403);
   expect((await decide("operator/remove")).status).toBe(403);
