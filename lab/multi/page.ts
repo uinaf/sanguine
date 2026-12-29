@@ -2,6 +2,7 @@ import { board } from "../../apps/www/src/drawing/board.ts";
 import { button, element, label, paper } from "../../apps/www/src/drawing/controls.ts";
 import { openDrawing } from "./client.ts";
 import { replay } from "./replay.ts";
+import { recoveryDialog } from "./recovery-dialog.ts";
 
 export async function startCanvas() {
   const status = label("save");
@@ -16,6 +17,7 @@ export async function startCanvas() {
   label("studio").hidden = false;
   const view = board((id, ink) => void room.save(id, ink).catch(reportError));
   room.join(paper);
+  const recovery = recoveryDialog(status, room);
   const player = replay(room, view, render);
 
   function render() {
@@ -23,10 +25,7 @@ export async function startCanvas() {
       return;
     }
 
-    const { author, problem, status: text } = room.notice();
-    status.textContent = text;
-    status.dataset["writer"] = author;
-    status.title = problem;
+    recovery.render();
     view.render(room.marks());
   }
 
@@ -39,6 +38,7 @@ export async function startCanvas() {
     () => {
       unsubscribe();
       player.close();
+      recovery.dispose();
       view.dispose();
       room.close();
     },
