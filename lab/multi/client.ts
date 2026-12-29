@@ -223,6 +223,18 @@ export async function drawingOn(
   let untracked: string | undefined;
   let marks: ReadonlyArray<Mark> = [];
   let confirmed: ReadonlyArray<Mark> = [];
+
+  let savedAt:
+    | {
+        core: Core;
+        position: number;
+        history: string;
+        exclusions: number;
+        author: string | undefined;
+      }
+    | undefined;
+
+  let stored = new Map<string, Mark>();
   let mine = new Set<string>();
   const creates = new Set<Mark>();
   const updates = new Map<string, Mark>();
@@ -255,29 +267,46 @@ export async function drawingOn(
       catchingUp = undefined;
     }
 
-    const ordered = Array.from(visible.values())
-      .filter((object) => !removed.has(object.id))
-      .sort(byId);
-
-    const objects = preview
-      ? readObjects(core, StateCopy.confirmed).filter((object) => !removed.has(object.id))
-      : ordered;
-
     const author = canvas.you()?.id;
-    mine = new Set();
-    confirmed = objects.map((object) => {
-      const mark = markOf(object);
+    const { position } = reviewState(canvas);
+    const history = historyOf(canvas).shown;
 
-      if (mark.ink && object.placeWriter.id === author) {
-        mine.add(mark.id);
-      }
+    const changed =
+      savedAt?.core !== core ||
+      savedAt.position !== position ||
+      savedAt.history !== history ||
+      savedAt.exclusions !== removed.size ||
+      savedAt.author !== author;
 
-      return mark;
-    });
+    const ordered =
+      preview || changed
+        ? Array.from(visible.values())
+            .filter((object) => !removed.has(object.id))
+            .sort(byId)
+        : [];
+
+    if (changed) {
+      const objects = preview
+        ? readObjects(core, StateCopy.confirmed).filter((object) => !removed.has(object.id))
+        : ordered;
+
+      mine = new Set();
+      stored = new Map();
+      confirmed = objects.map((object) => {
+        const mark = markOf(object);
+        stored.set(mark.id, mark);
+
+        if (mark.ink && object.placeWriter.id === author) {
+          mine.add(mark.id);
+        }
+
+        return mark;
+      });
+      savedAt = { core, position, history, exclusions: removed.size, author };
+    }
 
     const shown = preview ? ordered.map(markOf) : confirmed;
 
-    const stored = new Map(confirmed.map((mark) => [mark.id, mark]));
     reconciling = shown.length !== stored.size;
 
     for (const mark of shown) {

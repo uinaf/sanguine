@@ -168,7 +168,8 @@ test("going offline does not lift a known editing pause", async () => {
 test.each(["online", "offline"])(
   "pen up stays visible %s until the matching entry",
   async (mode) => {
-    const { drawing, server, device, clock, line, problems } = await open();
+    const { drawing, server, device, clock, line, problems, reads } = await open();
+    reads.length = 0;
 
     if (mode === "offline") {
       server.cut();
@@ -202,6 +203,7 @@ test.each(["online", "offline"])(
     const mark = { id: create.value.objectId, ink, writer: "ann" };
     expect(drawing.marks()).toEqual([mark]);
     expect(drawing.notice().status).toBe("Saving…");
+    expect(reads).toEqual([]);
 
     const stored = entry("A1/x", "ann", [
       () => ({ kind: { case: "created", value: create.value } }),
