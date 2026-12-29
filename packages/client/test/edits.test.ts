@@ -743,6 +743,35 @@ test("E12: reconnect forgets an earlier absence and cannotTell never sends", asy
   expect(sentTo(next)).toEqual([]);
 });
 
+test("E12: a closed-tab edit cannot be sent again while its dismissal is being kept", async () => {
+  const { canvas, device, server, id } = await recovered();
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+  const written = Promise.withResolvers<void>();
+  onTestFinished(() => written.resolve());
+  device.slow = written.promise;
+  const before = device.asked;
+  const dropping = canvas.drop(id);
+  await sees(() => device.asked, before + 1);
+  expect(canvas.unsaved()).toMatchObject([{ id, canSendAgain: false }]);
+  expect(await canvas.sendAgain(id)).toMatchObject({ status: "undecided", id });
+  written.resolve();
+  await dropping;
+  expect(canvas.unsaved()).toEqual([]);
+  expect(sentTo(server)).toEqual([]);
+});
+
+test("E12: a failed dismissal leaves the checked edit available on this connection", async () => {
+  const { canvas, device, server, id } = await recovered();
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+  device.isFull = true;
+  await expect(canvas.drop(id)).rejects.toThrow("the device did not take the change of the list");
+  expect(canvas.unsaved()).toMatchObject([{ id, canSendAgain: true }]);
+  expect(device.kept?.unseen).toHaveLength(1);
+  expect(sentTo(server)).toEqual([]);
+});
+
 test("E12: failed retry persistence needs a fresh answer for the original edit", async () => {
   const { canvas, device, server, id, original } = await recovered();
   tellFound(server, notInLog);
