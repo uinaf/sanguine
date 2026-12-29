@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { profileCookie } from "./cookie.ts";
-import { number, parse } from "valibot";
+import { instance, number, parse, safeParse } from "valibot";
 import { signPass } from "../../../packages/access/src/access.ts";
 import { seconds } from "../../../packages/access/src/limits.ts";
 import { readAsked } from "../../../packages/cloudflare/src/asked.ts";
@@ -51,6 +51,9 @@ export class Canvas {
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS visitor (
       digest BLOB PRIMARY KEY, writer TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
     ) STRICT`);
+    this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS removal (
+      writer TEXT PRIMARY KEY REFERENCES visitor(writer), request BLOB UNIQUE NOT NULL
+    ) STRICT`);
   }
 
   async fetch(request: Request) {
@@ -70,7 +73,10 @@ export class Canvas {
       const id = parse(Writer, asked.person);
 
       const deadline = () => {
-        const [row] = this.storage.sql.exec("SELECT expires FROM visitor WHERE writer = ?", id);
+        const [row] = this.storage.sql.exec(
+          "SELECT expires FROM visitor WHERE writer = ? AND writer NOT IN (SELECT writer FROM removal)",
+          id,
+        );
 
         return row ? parse(number(), row["expires"]) : 0;
       };
@@ -120,6 +126,40 @@ export class Canvas {
 
     const { sql } = this.storage;
 
+    if (request.method === "POST" && url.pathname === "/remove") {
+      const result = safeParse(Writer, request.headers.get("X-Writer"));
+
+      if (!result.success) {
+        return deny();
+      }
+
+      const personId = result.output;
+      sql.exec(
+        `INSERT INTO removal (writer,request)
+        SELECT writer,? FROM visitor WHERE writer=?
+        ON CONFLICT(writer) DO NOTHING`,
+        crypto.getRandomValues(new Uint8Array(16)),
+        personId,
+      );
+      const [row] = sql.exec("SELECT request FROM removal WHERE writer=?", personId);
+
+      if (!row) {
+        return deny();
+      }
+
+      const requestId = new Uint8Array(parse(instance(ArrayBuffer), row["request"]));
+      await this.storage.sync();
+
+      const answer = await this.rooms.endAccess(Drawing.name, {
+        personId,
+        by: "operator",
+        endsRuns: true,
+        requestId,
+      });
+
+      return Response.json(answer, { status: answer.tag === "stored" ? 200 : 503 });
+    }
+
     if (credential.status === "absent" && action === "open") {
       const { hash, cookie } = cookies.issue();
       const writer = `Visitor-${randomUUID().slice(0, 8)}`;
@@ -143,7 +183,7 @@ export class Canvas {
     }
 
     const [row] = sql.exec(
-      "SELECT writer FROM visitor WHERE digest = ? AND expires > ?",
+      "SELECT writer FROM visitor WHERE digest = ? AND expires > ? AND writer NOT IN (SELECT writer FROM removal)",
       credential.hash,
       Date.now(),
     );

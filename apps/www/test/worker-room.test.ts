@@ -1,16 +1,35 @@
 import { resolve } from "node:path";
-import { chromium } from "playwright";
+import { chromium, type BrowserContext } from "playwright";
+import { admission } from "../../../lab/multi/admission.ts";
 import { expect, test } from "vite-plus/test";
 import { startCloudflare, type PageFile } from "../../../packages/cloudflare/test/harness.ts";
 import { freePort } from "../../../packages/server/test/harness.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
 
-test("workerd expires two idle drawing sockets and refuses the old profile after restart", async () => {
+async function refused(profile: BrowserContext, origin: string) {
+  const [cookie] = await profile.cookies(origin);
+
+  if (!cookie) {
+    expect.fail("Expected the original cookie");
+  }
+  expect(
+    await admission(
+      new URL(origin),
+      "/sanguine/canvas/drawing",
+      `${cookie.name}=${cookie.value}`,
+      origin,
+    ),
+  ).toBe(403);
+  const response = await profile.request.get(origin);
+  expect(response.status()).toBe(403);
+  expect(response.headers()["set-cookie"]).toBeUndefined();
+}
+
+async function start(dir: string, operator?: string, short = false) {
   const port = await freePort();
   const origin = `http://localhost:${port}`;
-  await using dir = await siteFolder();
-  const { html, assets } = await site(resolve(dir.path, "site"));
+  const { html, assets } = await site(resolve(dir, "site"));
   const page = new Map<string, PageFile>();
 
   for (const [path, asset] of assets) {
@@ -19,10 +38,72 @@ test("workerd expires two idle drawing sockets and refuses the old profile after
 
   const room = await startCloudflare(
     port,
-    resolve(import.meta.dirname, "../../../lab/multi/access/worker.ts"),
-    { page, secrets: { HTML: Buffer.from(html).toString("base64"), SHORT_PROFILE: "yes" } },
+    resolve(
+      import.meta.dirname,
+      "../../../lab/multi/access",
+      operator ? "operator-fixture.ts" : "worker.ts",
+    ),
+    {
+      page,
+      secrets: {
+        HTML: Buffer.from(html).toString("base64"),
+        ...(short && { SHORT_PROFILE: "yes" }),
+        ...(operator && { TEST_OPERATOR: operator }),
+      },
+    },
   );
 
+  return { room, origin, port };
+}
+
+test("workerd removal closes both tabs and a retry after restart finds the original entry", async () => {
+  await using dir = await siteFolder();
+  const key = crypto.randomUUID();
+  const { room, origin } = await start(dir.path, key);
+  await using browser = await chromium.launch();
+  await using profile = await browser.newContext();
+  const first = await profile.newPage();
+  const second = await profile.newPage();
+  const peer = await browser.newPage();
+  const writer = (await joinRoom(first, origin)) ?? expect.fail();
+  expect(await joinRoom(second, origin)).toBe(writer);
+  const other = await joinRoom(peer, origin);
+
+  const remove = (operator: string) =>
+    fetch(`${origin}/test/remove`, {
+      method: "POST",
+      headers: { "X-Test-Operator": operator, "X-Writer": writer },
+    });
+
+  expect((await remove("unknown")).status).toBe(403);
+  const answer = await remove(key);
+  expect(answer.status).toBe(200);
+  const stored = await answer.json();
+  expect(stored).toMatchObject({ tag: "stored", position: 1 });
+  await Promise.all(
+    [first, second].map((tab) =>
+      tab.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 }),
+    ),
+  );
+  await refused(profile, origin);
+  await peer.mouse.move(120, 245);
+  await peer.mouse.down();
+  await peer.mouse.move(185, 255);
+  await peer.mouse.up();
+  await peer.getByText("Saved", { exact: true }).waitFor();
+  const saved = await picture(peer);
+  expect(saved).toHaveLength(1);
+  await room.kill();
+  await room.start();
+  await refused(profile, origin);
+  expect(await (await remove(key)).json()).toEqual(stored);
+  expect(await joinRoom(peer, origin)).toBe(other);
+  expect(await picture(peer)).toEqual(saved);
+});
+
+test("workerd expires two idle drawing sockets and refuses the old profile after restart", async () => {
+  await using dir = await siteFolder();
+  const { room, origin } = await start(dir.path, undefined, true);
   await using browser = await chromium.launch();
   await using profile = await browser.newContext();
   const first = await profile.newPage();
@@ -34,30 +115,16 @@ test("workerd expires two idle drawing sockets and refuses the old profile after
       tab.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 }),
     ),
   );
-  expect((await profile.request.get(origin)).status()).toBe(403);
+  await refused(profile, origin);
   await room.kill();
   await room.start();
-  expect((await profile.request.get(origin)).status()).toBe(403);
+  await refused(profile, origin);
   expect((await fetch(origin)).status).toBe(200);
 });
 
 test("two profiles keep their writers and their strokes through a workerd restart", async () => {
   await using dir = await siteFolder();
-  const { html, assets } = await site(resolve(dir.path, "site"));
-  const page = new Map<string, PageFile>();
-
-  for (const [path, asset] of assets) {
-    page.set(path, { type: asset.contentType, body: asset.body });
-  }
-
-  const port = await freePort();
-  const url = `http://localhost:${port}/`;
-
-  const room = await startCloudflare(
-    port,
-    resolve(import.meta.dirname, "../../../lab/multi/access/worker.ts"),
-    { page, secrets: { HTML: Buffer.from(html).toString("base64") } },
-  );
+  const { room, origin: url, port } = await start(dir.path);
 
   for (const stale of ["invalid", "0".repeat(64)]) {
     const response = await fetch(url, { headers: { cookie: `sang665_${port}=${stale}` } });

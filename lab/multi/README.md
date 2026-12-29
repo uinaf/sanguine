@@ -21,8 +21,13 @@ profile opens the same drawing. The Worker accepts only HTTP on localhost.
 The object signs a view and edit pass for the current history and position.
 Each pass ends by the profile deadline. With `SHORT_PROFILE=yes` the server
 gives the profile five seconds while the browser keeps its cookie. Both idle
-tabs must disconnect and the same cookie must fail after restart. The fixture
-lacks removal, presence, artists and moderation. Do not deploy it.
+tabs must disconnect and the same cookie must fail after restart.
+
+Only `operator-fixture.ts` exposes a local removal command to the test,
+with a random key for that run. SQLite records the request ID and stops
+issuing passes before the room ends access. Retry until the room answers
+`stored`. A repeat after restart must find the same entry. There is no
+public operator service, presence, artist or moderation here. Do not deploy it.
 
 `apps/www/test/cutover.test.ts` switches the same origin from the private build
 to the rehearsal. A returning browser fetches the shared page online, drops
