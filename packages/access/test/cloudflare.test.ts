@@ -1,7 +1,7 @@
 import { SignJWT } from "jose/jwt/sign";
 import { generateKeyPair, exportJWK } from "jose";
 import { expect, test, vi } from "vite-plus/test";
-import { cloudflareIdentity } from "../src/cloudflare.ts";
+import { cloudflareIdentity } from "../lab/cloudflare.ts";
 
 test("only the configured Cloudflare application and person authorize the owner", async () => {
   const issuer = "https://example.cloudflareaccess.com";

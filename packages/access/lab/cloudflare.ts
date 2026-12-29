@@ -1,6 +1,6 @@
 import { createRemoteJWKSet } from "jose/jwks/remote";
 import { jwtVerify } from "jose/jwt/verify";
-import { limits, seconds } from "./limits.ts";
+import { limits, seconds } from "../src/limits.ts";
 import { pipe, string, nonEmpty, safeParse } from "valibot";
 
 type Identity = { issuer: string; audience: string; email: string };

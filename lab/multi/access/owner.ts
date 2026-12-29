@@ -1,4 +1,4 @@
-import { cloudflareIdentity } from "../../../packages/access/src/cloudflare.ts";
+import { cloudflareIdentity } from "../../../packages/access/lab/cloudflare.ts";
 import type { ObjectNamespace } from "../../../packages/cloudflare/src/platform.ts";
 import { Drawing } from "../../page/stroke.ts";
 
