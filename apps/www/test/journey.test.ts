@@ -84,7 +84,13 @@ test("one phone goes offline while a peer draws, then undoes Pip and replays wit
     (await picture(peer)).filter((mark) => mark.writer === ben && mark.id !== feather.id);
 
   await expect.poll(other).toHaveLength(1);
+  await peer
+    .locator("#save")
+    .filter({ hasText: /^Saved$/u })
+    .waitFor();
+  await expect.poll(async () => (await other())[0]?.id).toMatch(/^[0-9a-f]{32}$/u);
   const [live] = await other();
+  const beforeRecovery = await picture(peer);
   const back = await phone.newPage();
   expect((await back.goto(room.url))?.fromServiceWorker()).toBe(true);
   await back.getByText("Offline", { exact: true }).waitFor();
@@ -99,6 +105,8 @@ test("one phone goes offline while a peer draws, then undoes Pip and replays wit
     .toHaveLength(2);
   await back.reload();
   await back.getByText("Saved", { exact: true }).waitFor();
+  const beforeUndo = await picture(back);
+  expect(beforeUndo).toHaveLength(beforeRecovery.length + 1);
   await back.locator("#menu").click();
   await back.getByRole("button", { name: /^Undo Pip/u }).click();
   await expect.poll(() => picture(peer)).toHaveLength(4);
@@ -118,6 +126,16 @@ test("one phone goes offline while a peer draws, then undoes Pip and replays wit
   await fresh.locator("#menu").click();
   await fresh.getByRole("button", { name: "Replay", exact: true }).click();
   const slider = fresh.getByRole("slider", { name: "Replay position" });
+  const head = Number(await slider.getAttribute("max"));
+  await fresh.getByText(`Replay · ${head}`, { exact: true }).waitFor();
+  expect(await picture(fresh)).toEqual(kept);
+
+  for (const [index, expected] of [beforeUndo, beforeRecovery].entries()) {
+    await slider.press("ArrowLeft");
+    await fresh.getByText(`Replay · ${head - index - 1}`, { exact: true }).waitFor();
+    expect(await picture(fresh)).toEqual(expected);
+  }
+
   await slider.press("Home");
   await fresh.getByText("Replay · 0", { exact: true }).waitFor();
   await line(peer, 410);

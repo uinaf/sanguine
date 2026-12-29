@@ -76,12 +76,18 @@ a segment during a read also pauses the room. Restore the files and verify
 again. If the files are lost, pause and stop the rehearsal, move any remaining
 `.archive` directory aside and call `await archiveStopped(file, { rebuild: true })`.
 This requires the complete journal with the original history ID. After an
-interruption, retry with `archiveStopped(file)`. The rehearsal does no pruning,
-background rollover or R2 upload.
+interruption, retry with `archiveStopped(file)`. If the rebuild stopped before
+recording its new target and a segment is still missing, move the new directory
+aside and rebuild again. A restored journal with a different history ID stays
+view-only. It needs review of the archive and moderation records before use.
+The rehearsal does no pruning, background rollover or R2 upload.
 
 Select a saved stroke and choose **Report selected stroke** in the menu.
 In view-only mode, choose **Select a stroke to report** first. Selecting
 ink this way leaves drawing, moving and erasing disabled.
+Reports require a verified archive and a view that matches saved ink. If the
+archive is unavailable the server refuses reports. The menu hides the action
+while local changes differ from the saved drawing.
 The server reads that position to find the writer. SQLite stores a reference
 to the stroke and the reporter. A repeated report at the same position takes
 one slot. The queue holds eight open reports per visitor and 256 in total.
