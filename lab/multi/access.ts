@@ -1,12 +1,22 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
-import { instance, number, parse, safeParse } from "valibot";
+import { instance, number, parse, safeParse, string } from "valibot";
 import { Writer, maxReports, maxReportsPerVisitor, profileSeconds } from "./limits.ts";
 
 import { profileCookie } from "./access/cookie.ts";
 
+export function removedInk(db: DatabaseSync) {
+  db.exec(`CREATE TABLE IF NOT EXISTS removed_ink (
+    stroke TEXT PRIMARY KEY, history TEXT NOT NULL
+  ) STRICT`);
+  const removed = db.prepare("SELECT stroke FROM removed_ink");
+
+  return () => new Set(removed.all().map((row) => parse(string(), row["stroke"])));
+}
+
 export function openProfiles(db: DatabaseSync, port: number, now: () => number) {
+  removedInk(db);
   const cookies = profileCookie(port);
   db.exec(`CREATE TABLE IF NOT EXISTS visitor (
     digest BLOB PRIMARY KEY,
@@ -98,6 +108,17 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   }
 
   return {
+    removeInk(history: string, stroke: string) {
+      const reported = db.prepare("SELECT 1 FROM report WHERE history = ? AND stroke = ?");
+
+      if (!reported.get(history, stroke)) {
+        return false;
+      }
+
+      db.prepare("INSERT OR IGNORE INTO removed_ink VALUES (?, ?)").run(stroke, history);
+
+      return true;
+    },
     hideFromReplay(history: string, stroke: string) {
       const reported = db.prepare("SELECT 1 FROM report WHERE history = ? AND stroke = ?");
 
@@ -112,7 +133,9 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     hiddenInReplay(history: string) {
       return new Set(
         db
-          .prepare("SELECT stroke FROM hidden_replay WHERE history = ?")
+          .prepare(
+            "SELECT stroke FROM hidden_replay WHERE history = ? UNION SELECT stroke FROM removed_ink",
+          )
           .all(history)
           .map((row) => row["stroke"]),
       );

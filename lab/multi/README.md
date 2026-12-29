@@ -121,7 +121,20 @@ replays. The personal undo endpoint checks the exclusion before opening a run an
 before sending an edit that restores ink. This leaves the live drawing and
 the raw journal intact. An edit already sent can still land after the operator
 gets confirmation. Direct room edits and run undo bypass this endpoint. Public use
-still needs removal from live sync, including snapshots and offline recovery.
+must use the stronger removal below.
+
+`removeInk(history, stroke)` on the Node rehearsal requires a report too.
+It records the stroke ID across restores, then reopens the room. The server
+keeps the original journal, snapshots and archives for restricted recovery.
+Readers get empty ink for the stroke before the server groups entries or
+splits a large one. This includes replaced values, deleted objects and run
+undo. Replay and personal undo use the same exclusions. On reconnect the
+page asks for removed IDs to clear ink it already received. Offline copies
+cannot be recalled.
+
+The workerd fixture has no operator action for ink yet. Its exclusion list
+is empty. Public use still needs operator authentication, bounded delivery
+of exclusions, offline retry checks and hosted recovery tests.
 
 ## Artists
 

@@ -10,7 +10,8 @@ import { Drawing, Stroke } from "../page/stroke.ts";
 import { presence } from "./presence.ts";
 import { recovery, trackedDevice } from "./recovery.ts";
 import { joining, saveNotice } from "./save.ts";
-import { maxGestures, statusWaitMs } from "./limits.ts";
+import { maxGestures, statusWaitMs, StrokeId } from "./limits.ts";
+import { array, parse } from "valibot";
 
 export async function openDrawing(waiting?: (message: string) => void, denied?: AbortController) {
   const tab = await openTab({
@@ -25,6 +26,7 @@ export async function openDrawing(waiting?: (message: string) => void, denied?: 
 
   let pending: AbortController | undefined;
   let refused = false;
+  const removed = new Set<string>();
 
   function cancel() {
     refused = false;
@@ -72,21 +74,52 @@ export async function openDrawing(waiting?: (message: string) => void, denied?: 
     {
       ...tab,
       connect(listener) {
-        return tab.connect({
+        const stopped = new AbortController();
+
+        const socket = tab.connect({
           ...listener,
           opened() {
             cancel();
-            listener.opened();
+
+            void reconcile().catch(() => socket.close());
           },
           closed() {
+            stopped.abort();
             listener.closed();
             void check();
           },
         });
+
+        async function reconcile() {
+          const response = await fetch("/profile/removed", {
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(statusWaitMs)]),
+          });
+
+          if (!response.ok) {
+            socket.close();
+
+            return;
+          }
+
+          const ids = parse(array(StrokeId), await response.json());
+
+          if (!stopped.signal.aborted) {
+            for (const id of ids) {
+              removed.add(id);
+            }
+
+            listener.opened();
+          }
+        }
+
+        return socket;
       },
     },
     waiting,
     denied.signal,
+    removed,
   );
 }
 
@@ -94,6 +127,7 @@ export async function drawingOn(
   tab: Tab & { closedTabs: ClosedTabs },
   waiting?: (message: string) => void,
   denied?: AbortSignal,
+  removed: ReadonlySet<string> = new Set(),
 ) {
   let core: Core | undefined;
   let checked: string | undefined;
@@ -206,16 +240,22 @@ export async function drawingOn(
     const objects = readObjects(core, StateCopy.confirmed);
     const author = canvas.you()?.id;
     mine = new Set();
-    confirmed = objects.map((object) => {
-      const mark = markOf(object);
+    confirmed = objects
+      .filter((object) => !removed.has(object.id))
+      .map((object) => {
+        const mark = markOf(object);
 
-      if (mark.ink && object.placeWriter.id === author) {
-        mine.add(mark.id);
-      }
+        if (mark.ink && object.placeWriter.id === author) {
+          mine.add(mark.id);
+        }
 
-      return mark;
-    });
-    const shown = readObjects(core, StateCopy.shown).map(markOf);
+        return mark;
+      });
+
+    const shown = readObjects(core, StateCopy.shown)
+      .filter((object) => !removed.has(object.id))
+      .map(markOf);
+
     const stored = new Map(confirmed.map((mark) => [mark.id, mark]));
     reconciling = shown.length !== stored.size;
 

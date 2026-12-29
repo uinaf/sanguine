@@ -2,11 +2,76 @@ import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { chromium, type Page } from "playwright";
+import { instance, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
 import { archiveStopped } from "../../../lab/multi/rollover.ts";
 import { picture } from "./website-drawing.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
+
+test("removed ink stays out of a fresh join and the original journal survives restart", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "site"));
+  const file = join(dir.path, "drawing.db");
+  await using room = await rehearsal(file, html, assets);
+  await using browser = await chromium.launch();
+  const ann = await browser.newPage();
+  const ben = await browser.newPage();
+  ben.setDefaultTimeout(8000);
+  await joinRoom(ann, room.url);
+  await joinRoom(ben, room.url);
+  const [stroke] = await draw(ann, ben, 1);
+
+  if (!stroke?.ink.d) {
+    expect.fail();
+  }
+
+  await ben.locator('[data-tool="select"]').click();
+  await ben.mouse.click(157, 247);
+  await ben.locator("#menu").click();
+  await ben.getByRole("button", { name: "Report selected stroke" }).click();
+  await ben.getByText("Stroke reported.", { exact: true }).waitFor();
+  const history = String(room.reports()[0]?.["history"]);
+  expect(await room.removeInk("other", stroke.id)).toBe(false);
+  expect(await room.removeInk(history, stroke.id)).toBe(true);
+  const fresh = await browser.newPage();
+  const received: Array<Buffer> = [];
+  fresh.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => received.push(Buffer.from(payload))),
+  );
+  await joinRoom(fresh, room.url);
+  await fresh.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
+  expect(await picture(fresh)).toEqual([]);
+  await expect.poll(() => picture(ann)).toEqual([]);
+  await expect.poll(() => picture(ben)).toEqual([]);
+  await fresh.mouse.move(95, 300);
+  await fresh.mouse.down();
+  await fresh.mouse.move(125, 310);
+  await fresh.mouse.up();
+  await expect.poll(async () => (await picture(ben)).length).toBe(1);
+  const remaining = await picture(ben);
+  expect(remaining[0]?.id).not.toBe(stroke.id);
+  await expect.poll(() => picture(ann)).toEqual(remaining);
+  await room[Symbol.asyncDispose]();
+  await using next = await rehearsal(file, html, assets, room.port);
+  await joinRoom(fresh, next.url);
+  expect(await picture(fresh)).toEqual(remaining);
+  await fresh.locator("#menu").click();
+  await fresh.getByRole("button", { name: "Replay", exact: true }).click();
+  await fresh.getByText("Replay · 2", { exact: true }).waitFor({ timeout: 8000 });
+  expect(await picture(fresh)).toEqual(remaining);
+  await fresh.getByRole("slider", { name: "Replay position" }).press("ArrowLeft");
+  await fresh.getByText("Replay · 1", { exact: true }).waitFor({ timeout: 8000 });
+  expect(await picture(fresh)).toEqual([]);
+  expect(next.reports()).toHaveLength(1);
+  expect(Buffer.concat(received).includes(stroke.id)).toBe(true);
+  expect(Buffer.concat(received).includes(stroke.ink.d)).toBe(false);
+  await next[Symbol.asyncDispose]();
+  using db = new DatabaseSync(file, { readOnly: true });
+  const raw = db.prepare("SELECT entry FROM entry WHERE position=1 AND log=''").get()?.["entry"];
+
+  expect(Buffer.from(parse(instance(Uint8Array), raw)).includes(stroke.ink.d)).toBe(true);
+});
 
 test("a rotation can reach a second tab after its first denial, but removal ends both tabs", async () => {
   await using dir = await siteFolder();

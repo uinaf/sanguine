@@ -268,8 +268,15 @@ export default {
       return new Response(null, { status: 403 });
     }
 
-    if (url.pathname === "/profile/status" && request.method === "GET") {
+    if (
+      (url.pathname === "/profile/status" || url.pathname === "/profile/removed") &&
+      request.method === "GET"
+    ) {
       const result = await identify(env, request, false);
+
+      if (result.ok && url.pathname === "/profile/removed") {
+        return Response.json([], { headers: { "Cache-Control": "no-store" } });
+      }
 
       return new Response(null, {
         status: result.ok ? 204 : result.status === 403 ? 403 : 503,

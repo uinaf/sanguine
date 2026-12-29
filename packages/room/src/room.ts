@@ -114,6 +114,11 @@ export interface Clients {
 export type Problem = { canvas: string; error: Error };
 
 export type Host = {
+  /** One immutable view per room, before batching and splitting entries. Reopen to change it.
+   * Preserve positions, writers and edit identities. Never modify journal bytes in place. */
+  readonly forReaders?:
+    | ((canvas: string, history: string) => ((entry: Uint8Array) => Uint8Array) | undefined)
+    | undefined;
   readonly journal: Journal;
   /** How this server gets a canvas and keeps it, such as `keepWithTimer`. */
   readonly claims: Claims;
@@ -1106,11 +1111,30 @@ function runRoom(start: Start): Room {
     return undefined;
   }
 
+  const project = host.forReaders?.(canvas, claim.history);
+
   const pieces = sharePieces(
     log,
     older,
     () => connections.values().some(({ reader }) => reader?.isBehind() === true),
     memory.keptPieceBytes,
+    project &&
+      ((raw) => {
+        try {
+          const entry = project(new Uint8Array(raw));
+
+          if (!entry.length || entry.length > raw.length) {
+            throw new Broken("a reader entry must be nonempty and no larger than its source");
+          }
+
+          return entry;
+        } catch (cause) {
+          report(new Broken("cannot prepare an entry for readers", { cause }));
+          void stepDown();
+
+          return undefined;
+        }
+      }),
   );
 
   function tell(

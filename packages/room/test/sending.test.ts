@@ -1,6 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 
 import { expect, test } from "vite-plus/test";
+import { decodeServerMessage } from "@sanguine.build/proto/v1";
 
 import { pieceBytes, usualMemory } from "../src/budget.ts";
 import { newLog } from "../src/log.ts";
@@ -17,6 +18,56 @@ function logOf(entries: ReadonlyArray<Uint8Array>) {
 
   return log;
 }
+
+test("filter before splitting an older entry and batching the live tail", () => {
+  const older = new Uint8Array(pieceBytes + 20).fill(81);
+  const log = newLog(1);
+  log.push([new Uint8Array([82, 82])]);
+
+  const pieces = sharePieces(
+    log,
+    { ...noOlder, at: (position) => (position === 1 ? older : undefined) },
+    () => true,
+    keptPieceBytes,
+    (raw) => new Uint8Array(raw.length - 1).fill(42),
+  );
+
+  const frames = [];
+
+  for (let place = start; !pieces.isEnd(place);) {
+    const piece = pieces.at(place) ?? expect.fail();
+    const decoded = decodeServerMessage(piece.bytes);
+
+    if (!decoded.ok) {
+      expect.fail();
+    }
+
+    const { kind } = decoded.value;
+
+    if (kind.case === "part") {
+      expect(kind.value.bytes.every((byte) => byte === 42)).toBe(true);
+      frames.push([
+        kind.value.position,
+        kind.value.offset,
+        kind.value.size,
+        kind.value.bytes.length,
+      ]);
+    } else if (kind.case === "entries") {
+      expect(kind.value.entries).toEqual([new Uint8Array([42])]);
+      frames.push([kind.value.after]);
+    } else {
+      expect.fail();
+    }
+
+    place = piece.next;
+  }
+
+  expect(frames).toEqual([
+    [1, 0, pieceBytes + 19, pieceBytes],
+    [1, pieceBytes, pieceBytes + 19, 19],
+    [1],
+  ]);
+});
 
 test("a piece is encoded once while somebody is behind, and forgotten after that", async () => {
   let isBehind = true;

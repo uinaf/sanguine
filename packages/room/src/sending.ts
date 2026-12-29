@@ -83,13 +83,17 @@ export function sharePieces(
   older: Older,
   isBehind: () => boolean,
   keptPieceBytes: number,
+  forReaders?: (entry: Uint8Array) => Uint8Array | undefined,
 ): Pieces {
   const known = new Map<string, Piece>();
   let kept = 0;
   let isTidying = false;
 
-  const at = (position: number): Uint8Array | undefined =>
-    position > log.base() ? log.at(position) : older.at(position);
+  const at = (position: number): Uint8Array | undefined => {
+    const raw = position > log.base() ? log.at(position) : older.at(position);
+
+    return raw && forReaders ? forReaders(raw) : raw;
+  };
 
   const nameOf = ({ position, offset }: Place): string =>
     position < log.base() || (log.at(position + 1)?.length ?? 0) > pieceBytes

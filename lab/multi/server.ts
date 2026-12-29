@@ -25,7 +25,8 @@ import { openLocalAccess } from "../../packages/server/src/access.ts";
 import { openHost } from "../../packages/server/src/host.ts";
 import { listen, turnAway } from "../../packages/server/src/listen.ts";
 import { openPasses, type Signer } from "../../packages/server/src/passes.ts";
-import { openProfiles } from "./access.ts";
+import { openProfiles, removedInk } from "./access.ts";
+import { publicEntry } from "./access/public-entry.ts";
 import { fileArchive } from "./archive-local.ts";
 import { rollover } from "./rollover.ts";
 import { seek } from "./seek.ts";
@@ -48,6 +49,7 @@ export async function rehearsal(
 
   await using parts = new AsyncDisposableStack();
   const db = parts.use(new DatabaseSync(`${file}.profiles.sqlite`));
+  const exclusions = removedInk(db);
 
   const passFor: Signer["passFor"] = (canvas, sender) => {
     const issue = sign(canvas, sender);
@@ -70,7 +72,17 @@ export async function rehearsal(
   };
 
   const host = parts.use(
-    await openHost({ file, passes, note: console.log, report: console.error }),
+    await openHost({
+      file,
+      passes,
+      note: console.log,
+      report: console.error,
+      forReaders() {
+        const hidden = exclusions();
+
+        return hidden.size ? (raw) => publicEntry(raw, hidden) : undefined;
+      },
+    }),
   );
 
   const archive = rollover(db, host.history, fileArchive(`${file}.archive`));
@@ -311,12 +323,15 @@ export async function rehearsal(
 
     response.setHeader("Cache-Control", "no-store");
 
-    if (path === "/profile/status") {
+    if (path === "/profile/status" || path === "/profile/removed") {
       try {
-        if (visitor(request)) {
-          response.writeHead(204).end();
-        } else {
+        if (!visitor(request)) {
           response.writeHead(403, { "X-Canvas-Profile": "denied" }).end();
+        } else if (path === "/profile/removed") {
+          const removed = JSON.stringify([...exclusions()]);
+          response.writeHead(200, { "Content-Type": "application/json" }).end(removed);
+        } else {
+          response.writeHead(204).end();
         }
       } catch {
         response.writeHead(503).end();
@@ -686,6 +701,16 @@ export async function rehearsal(
     url: `http://localhost:${gate.port}/`,
     reports: profiles.reports,
     resolveReport: profiles.resolveReport,
+    async removeInk(history: string, stroke: string) {
+      if (!profiles.removeInk(history, stroke)) {
+        return false;
+      }
+
+      generation++;
+      await host.rooms.reopen(Drawing.name);
+
+      return true;
+    },
     async hideFromReplay(history: string, stroke: string) {
       if (!profiles.hideFromReplay(history, stroke)) {
         return false;

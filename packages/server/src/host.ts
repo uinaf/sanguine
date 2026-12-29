@@ -14,6 +14,7 @@ import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import {
   type Clock,
+  type Host as RoomHost,
   keepWithTimer,
   openRooms,
   type Passes,
@@ -39,6 +40,7 @@ export type Ears = {
 
 export type HostOptions = Place &
   Ears & {
+    readonly forReaders?: RoomHost["forReaders"];
     readonly passes: Passes;
     readonly requireAgentApproval?: boolean;
   };
@@ -182,6 +184,7 @@ export async function openHost(options: HostOptions): Promise<Host> {
   });
 
   const rooms = openRooms({
+    forReaders: options.forReaders,
     ...{ claims, passes: options.passes },
     requireAgentApproval: options.requireAgentApproval ?? false,
     grantsHolds: true,
