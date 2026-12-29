@@ -26,6 +26,14 @@ async function open() {
   return { ...wires, server, drawing };
 }
 
+test("the shared drawing refuses edits while it shows history", async () => {
+  const { drawing } = await open();
+  drawing.pauseDrawing();
+  await expect(drawing.save(null, ink)).rejects.toThrow("Read-only replay");
+  expect(drawing.marks()).toEqual([]);
+  expect(drawing.notice().status).toBe("Connected");
+});
+
 test.each(["online", "offline"])(
   "pen up stays visible %s until the matching entry",
   async (mode) => {

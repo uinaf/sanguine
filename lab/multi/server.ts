@@ -1,11 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { safeParse, type InferOutput } from "valibot";
+import { safeParse, string, type InferOutput } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
 import {
   maxBytes,
   maxPeers,
+  maxSeeks,
   Packet,
   profileSeconds,
   type Sample,
@@ -17,6 +18,8 @@ import { openLocalAccess } from "../../packages/server/src/access.ts";
 import { openHost } from "../../packages/server/src/host.ts";
 import { listen, turnAway } from "../../packages/server/src/listen.ts";
 import { openPasses } from "../../packages/server/src/passes.ts";
+import { openStorage } from "../../packages/server/src/storage.ts";
+import { seek } from "./seek.ts";
 import { Drawing } from "../page/stroke.ts";
 
 function digest(key: string) {
@@ -32,9 +35,14 @@ export async function rehearsal(
   const { passes, passFor } = openPasses(Date.now);
   await using parts = new AsyncDisposableStack();
 
+  const store = parts.use(await openStorage({ file }, console.error));
+  const storage = { name: "rehearsal", open: async () => store };
+
   const host = parts.use(
-    await openHost({ file, passes, note: console.log, report: console.error }),
+    await openHost({ storage, passes, note: console.log, report: console.error }),
   );
+
+  let seeking = 0;
 
   const profiles = parts.use(new DatabaseSync(`${file}.profiles.sqlite`));
   profiles.exec(`CREATE TABLE IF NOT EXISTS visitor (
@@ -88,6 +96,86 @@ export async function rehearsal(
       }
 
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(html);
+
+      return;
+    }
+
+    if (/^\/replay\/(0|[1-9]\d{0,15})$/u.test(path)) {
+      const history = safeParse(string(), request.headers["x-canvas-history"]);
+
+      try {
+        if (
+          !history.success ||
+          !visitor(request) ||
+          request.headers["sec-fetch-site"] !== "same-origin"
+        ) {
+          response.writeHead(403).end();
+
+          return;
+        }
+      } catch {
+        response.writeHead(503).end();
+
+        return;
+      }
+
+      if (seeking >= maxSeeks) {
+        response.writeHead(429).end();
+
+        return;
+      }
+
+      const position = Number(path.slice("/replay/".length));
+      const canvas = Drawing.name;
+      const controller = new AbortController();
+      response.once("close", () => controller.abort());
+      seeking++;
+
+      async function replay(expected: string) {
+        const now = await host.rooms.reached(canvas);
+
+        if (now.history !== expected || now.position < position) {
+          response.writeHead(409).end();
+
+          return;
+        }
+
+        const result = await seek(
+          host.module,
+          store.journal,
+          { canvas, history: expected },
+          position,
+          controller.signal,
+        );
+
+        const marks = result.objects.flatMap(({ id, fields }) => {
+          const ink = fields.find((field) => field.name === "ink");
+
+          return ink?.value.kind.case === "text" && ink.value.kind.value
+            ? [{ id, writer: ink.writer.id, ink: ink.value.kind.value }]
+            : [];
+        });
+
+        if ((await host.rooms.reached(canvas)).history !== expected || !visitor(request)) {
+          response.writeHead(409).end();
+
+          return;
+        }
+
+        response
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ history: expected, position, marks }));
+      }
+
+      void replay(history.output)
+        .catch(() => {
+          if (!response.destroyed) {
+            response.writeHead(503).end();
+          }
+        })
+        .finally(() => {
+          seeking--;
+        });
 
       return;
     }

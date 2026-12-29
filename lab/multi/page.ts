@@ -1,6 +1,7 @@
 import { board } from "../../apps/www/src/drawing/board.ts";
 import { button, element, label, paper } from "../../apps/www/src/drawing/controls.ts";
 import { openDrawing } from "./client.ts";
+import { replay } from "./replay.ts";
 
 export async function startCanvas() {
   const status = label("save");
@@ -15,8 +16,13 @@ export async function startCanvas() {
   label("studio").hidden = false;
   const view = board((id, ink) => void room.save(id, ink).catch(reportError));
   room.join(paper);
+  const player = replay(room, view, render);
 
   function render() {
+    if (player.active()) {
+      return;
+    }
+
     const { author, problem, status: text } = room.notice();
     status.textContent = text;
     status.dataset["writer"] = author;
@@ -32,6 +38,7 @@ export async function startCanvas() {
     "pagehide",
     () => {
       unsubscribe();
+      player.close();
       view.dispose();
       room.close();
     },

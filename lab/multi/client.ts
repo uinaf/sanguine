@@ -57,6 +57,7 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
 
   let live: ReturnType<typeof presence> | undefined;
   let closed = false;
+  let replaying = false;
   const listeners = new Set<() => void>();
   let pending = 0;
   let untracked: string | undefined;
@@ -111,7 +112,18 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
   refresh();
 
   return {
+    history() {
+      const { now, shown } = historyOf(canvas);
+
+      return now === shown && canvas.you() && !canvas.saveState().why ? shown : undefined;
+    },
+    pauseDrawing() {
+      replaying = true;
+      live?.leave();
+      live = undefined;
+    },
     join(paper: SVGSVGElement) {
+      replaying = false;
       live?.leave();
       live = presence(paper);
       live.reconcile(confirmed);
@@ -145,6 +157,10 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
       };
     },
     async save(id: string | null, value: string) {
+      if (replaying) {
+        throw new Error("Read-only replay");
+      }
+
       if (closed) {
         throw new Error("Drawing closed");
       }

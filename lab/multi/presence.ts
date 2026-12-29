@@ -272,6 +272,11 @@ export function presence(
   return {
     leave() {
       controller.abort();
+
+      for (const tab of peers.keys()) {
+        remove(tab);
+      }
+
       clearTimeout(timer);
       clearTimeout(retry);
       socket.close();
