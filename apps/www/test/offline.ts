@@ -244,7 +244,8 @@ try {
     await second.getByRole("button", { name: "Return to drawing" }).click();
     assert.deepEqual(await strokes(second), ids.slice(0, 1));
     await second.locator("#redo").click();
-    await second.locator("#redo:disabled").waitFor();
+    await second.locator("#undo:enabled").waitFor();
+    assert.equal(await second.locator("#redo").isDisabled(), true);
     assert.deepEqual(await strokes(second), ids);
   });
   await visit(false, async (page) => {
