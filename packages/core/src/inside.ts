@@ -5,6 +5,8 @@ export { formatIn } from "./format.ts";
 
 export { version } from "./version.ts";
 
+export { type Grant, GrantSource } from "../gen/core.ts";
+
 /** The same as `ask`, for a core that is not in this thread. */
 export const askAway = async (
   core: { readonly version: string; readonly step: (input: Uint8Array) => Promise<Uint8Array> },
