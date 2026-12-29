@@ -7,6 +7,28 @@ export { Checker } from "./worker.ts";
 
 export class Canvas extends Moderated {
   private hold?: ReturnType<typeof Promise.withResolvers<void>>;
+  private reads?: ReturnType<typeof Promise.withResolvers<void>>;
+  private waiting = 0;
+
+  constructor(...args: ConstructorParameters<typeof Moderated>) {
+    super(...args);
+    const read = this.history.read;
+    this.history.read = async (...params) => {
+      const result = await read(...params);
+
+      if (this.reads) {
+        this.waiting++;
+
+        try {
+          await this.reads.promise;
+        } finally {
+          this.waiting--;
+        }
+      }
+
+      return result;
+    };
+  }
 
   protected override async saveRotation() {
     await super.saveRotation();
@@ -25,6 +47,23 @@ export class Canvas extends Moderated {
   }
 
   override async fetch(request: Request) {
+    if (request.url === "https://profiles.invalid/hold-reads") {
+      this.reads ??= Promise.withResolvers<void>();
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (request.url === "https://profiles.invalid/waiting-reads") {
+      return Response.json(this.waiting);
+    }
+
+    if (request.url === "https://profiles.invalid/release-reads") {
+      this.reads?.resolve();
+      delete this.reads;
+
+      return new Response(null, { status: 204 });
+    }
+
     if (request.url === "https://profiles.invalid/hold-rotation") {
       this.hold = Promise.withResolvers<void>();
 
@@ -58,6 +97,9 @@ export default {
     if (
       ![
         "/test/remove",
+        "/test/hold-reads",
+        "/test/waiting-reads",
+        "/test/release-reads",
         "/test/hold-rotation",
         "/test/release-rotation",
         "/test/remove-ink",

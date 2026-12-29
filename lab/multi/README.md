@@ -31,6 +31,8 @@ The workerd room admits 16 live drawing connections. The test fills them
 with one Chromium page and 15 protocol clients, then checks that another
 returning visitor sees **Room full. Retrying…** and joins after a client leaves.
 A first visit while full gets HTTP 503 without a cookie or a new profile row.
+Reload to try again. Workerd counts a pending undo toward the 16 places
+from the start of its history read. Node counts only visitor tabs here.
 Opening sockets have a separate limit. Loading the HTML reserves no place.
 
 Both hosts use the same relay for cursors and unfinished strokes. Each has

@@ -277,7 +277,8 @@ test("workerd limits presence separately and frees a place after an oversized sa
 
 test("workerd admits a waiting profile when one of sixteen drawing sockets closes", async () => {
   await using dir = await siteFolder();
-  const { origin, room } = await start(dir.path);
+  const key = crypto.randomUUID();
+  const { origin, room } = await start(dir.path, key);
   await using browser = await chromium.launch();
   const seated = await browser.newPage();
   const waiting = await browser.newPage();
@@ -326,13 +327,104 @@ test("workerd admits a waiting profile when one of sixteen drawing sockets close
   await label.waitFor({ timeout: 8000 });
   expect(await label.getAttribute("data-writer")).not.toBe(writer);
   await waiting.close();
+  const held = await holdReads(origin, key);
   const retry = seated.waitForResponse("**/undo/1");
   await seated.locator("#undo").click();
+
+  try {
+    await expect.poll(held.waiting).toBe(1);
+    expect((await fetch(origin)).status).toBe(503);
+  } finally {
+    await held.release();
+  }
+
   expect((await retry).status()).toBe(204);
   await expect.poll(() => picture(seated)).toEqual([]);
   await room.kill();
   using db = new DatabaseSync(await profileFile(room.folder), { readOnly: true });
   expect(db.prepare("SELECT count(*) AS profiles FROM visitor").get()).toEqual({ profiles: 2 });
+});
+
+async function holdReads(origin: string, key: string) {
+  const control = (action: string) =>
+    fetch(`${origin}/test/${action}-reads`, {
+      method: "POST",
+      headers: { "X-Test-Operator": key },
+    });
+
+  expect((await control("hold")).status).toBe(204);
+
+  return {
+    waiting: async () => Number(await (await control("waiting")).text()),
+    release: async () => {
+      expect((await control("release")).status).toBe(204);
+    },
+  };
+}
+
+test("workerd rechecks the profile after delayed undo and replay reads", async () => {
+  await using dir = await siteFolder();
+  const key = crypto.randomUUID();
+  const { origin, room } = await start(dir.path, key);
+  await using browser = await chromium.launch();
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const writer = await joinRoom(page, origin);
+  await page.mouse.move(120, 245);
+  await page.mouse.down();
+  await page.mouse.move(190, 260);
+  await page.mouse.up();
+  await page.getByText("Saved", { exact: true }).waitFor();
+  const original = await picture(page);
+  expect(original).toHaveLength(1);
+
+  const { waiting, release } = await holdReads(origin, key);
+  const pending = page.waitForRequest("**/undo/1");
+  const response = page.waitForResponse("**/undo/1");
+  await page.locator("#undo").click();
+  const history = (await pending).headers()["x-canvas-history"] ?? expect.fail();
+  const headers = { "X-Canvas-History": history, Origin: origin, "Sec-Fetch-Site": "same-origin" };
+  const replay = () => page.request.get(`${origin}/replay/1`, { headers, timeout: 10_000 });
+  const first = replay();
+  const second = replay();
+
+  try {
+    await expect.poll(waiting).toBe(3);
+    expect((await replay()).status()).toBe(429);
+
+    const report = await page.request.post(`${origin}/reports/1`, {
+      headers: { ...headers, "X-Canvas-Stroke": original[0]?.id ?? expect.fail() },
+    });
+
+    expect(report.status()).toBe(429);
+    expect((await page.request.post(`${origin}/undo/1`, { headers })).status()).toBe(429);
+
+    const rotated = await page.request.post(`${origin}/profile/rotate`, {
+      headers: { ...headers, "X-Canvas-Profile": "rotate" },
+    });
+
+    expect(rotated.status()).toBe(204);
+    const returning = await page.context().newPage();
+    expect(await joinRoom(returning, origin)).toBe(writer);
+    await expect.poll(() => picture(returning)).toEqual(original);
+  } finally {
+    await release();
+  }
+
+  expect((await response).status()).toBe(403);
+
+  for (const reply of await Promise.all([first, second])) {
+    expect(reply.status()).toBe(409);
+    expect(await reply.text()).toBe("");
+  }
+
+  expect(await waiting()).toBe(0);
+  expect(await (await replay()).json()).toMatchObject({ position: 1, marks: [{ writer }] });
+  await room.kill();
+  await room.start();
+  await page.reload();
+  await expect.poll(() => picture(page)).toEqual(original);
 });
 
 test("only the operator can pause workerd and a delayed retry cannot undo a resume", async () => {
@@ -593,7 +685,22 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   await watching.getByRole("slider", { name: "Replay position" }).press("ArrowLeft");
   await watching.getByText("Replay · 1", { exact: true }).waitFor();
   expect(await picture(watching)).toEqual([stroke]);
-  expect((await remove(key, strokeKey)).status).toBe(204);
+  const held = await holdReads(origin, key);
+  const delayed = replay(2);
+
+  try {
+    await expect.poll(held.waiting).toBe(1);
+    expect((await remove(key, strokeKey)).status).toBe(204);
+  } finally {
+    await held.release();
+  }
+
+  const filtered = await delayed;
+  expect(filtered.status()).toBe(200);
+  expect(await filtered.json()).toMatchObject({
+    position: 2,
+    marks: [{ id: other.id, writer: reporter }],
+  });
   await expect.poll(() => picture(watching)).toEqual([]);
   await watching.getByRole("button", { name: "Return to live" }).click();
   await expect.poll(() => picture(watching)).toEqual([other]);
