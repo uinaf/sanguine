@@ -1,5 +1,5 @@
-import { bindTools, button, element, label, paper } from "./drawing/controls.ts";
-import { surface } from "./drawing/surface.ts";
+import { button, element, label } from "./drawing/controls.ts";
+import { board } from "./drawing/board.ts";
 import { openDevice } from "./room/device.ts";
 
 const notice = element<HTMLElement>(".notice");
@@ -16,7 +16,6 @@ function problem(message: string, retry: () => void) {
 function mount(room: Awaited<ReturnType<typeof openDevice>>) {
   const undo = button("undo");
   const redo = button("redo");
-  const example = element<SVGSVGElement>("#example");
   let pending = 0;
   let failed = false;
   const discard = button("discard");
@@ -77,36 +76,7 @@ function mount(room: Awaited<ReturnType<typeof openDevice>>) {
     }
   }
 
-  const view = surface(
-    paper,
-    {
-      save: (id, ink) => void change(() => room.save(id, ink)),
-      select: () => {},
-      zoom: (percent) => {
-        button("fit").textContent = `${percent}%`;
-      },
-    },
-    example,
-  );
-
-  const origin = document.createElementNS("http://www.w3.org/2000/svg", "g");
-  origin.id = "origin";
-  origin.setAttribute("pointer-events", "none");
-  origin.setAttribute("fill", "none");
-  origin.setAttribute("stroke-linecap", "round");
-  origin.setAttribute("stroke-linejoin", "round");
-  origin.append(...example.children);
-  paper.prepend(origin);
-  example.setAttribute("aria-hidden", "true");
-  label("fallback").after(example);
-  bindTools(view);
-  button("in").onclick = () => view.zoom(1.2);
-  button("out").onclick = () => view.zoom(1 / 1.2);
-  button("fit").onclick = () => {
-    view.fit();
-    options.hidePopover();
-  };
-
+  const view = board((id, ink) => void change(() => room.save(id, ink)));
   undo.onclick = () => void change(() => room.undo());
   redo.onclick = () => void change(() => room.redo());
   window.addEventListener("keydown", (event) => {
