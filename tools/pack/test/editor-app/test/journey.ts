@@ -120,6 +120,23 @@ export async function drawAlone(page: Page, url: string): Promise<void> {
   await card.locator("output").hover();
   await page.mouse.wheel(0, -80);
   await expect.poll(async () => (await boxOf(card))[2], { timeout: 3000 }).toBeGreaterThan(220);
+
+  const rich = card.locator("output");
+
+  await rich.evaluate((node) => {
+    node.setAttribute("contenteditable", "true");
+    node.style.cssText = "height: 40px; overflow: auto";
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+
+    icon.setAttribute("height", "200");
+    icon.setAttribute("width", "100%");
+    node.replaceChildren(icon);
+  });
+  await rich.hover();
+  await page.mouse.wheel(0, 60);
+  await expect
+    .poll(() => rich.evaluate((node) => node.scrollTop), { timeout: 3000 })
+    .toBeGreaterThan(0);
   expect(problems).toEqual([]);
 
   await page.setViewportSize({ width: 390, height: 844 });

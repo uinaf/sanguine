@@ -41,12 +41,12 @@ export function follow(svg: SVGSVGElement, layer: HTMLElement): () => void {
   }
 
   function wheel(event: WheelEvent): void {
-    const { target } = event;
+    const field = event.composedPath().find((node) => is(instance(HTMLElement), node));
 
     if (
       event.defaultPrevented ||
-      (is(instance(HTMLElement), target) && target.isContentEditable) ||
-      (is(instance(Element), target) && target.closest("textarea, input, select"))
+      field?.isContentEditable ||
+      field?.closest("textarea, input, select")
     ) {
       return;
     }
