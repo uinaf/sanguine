@@ -1,6 +1,40 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vite-plus/test";
-import { openProfiles } from "./access.ts";
+import { openProfiles, removedInk } from "./access.ts";
+import { safeParse } from "valibot";
+import { StrokeId, StrokeKey } from "./limits.ts";
+
+test("every protocol stroke ID remains distinct when reported, removed and reopened", () => {
+  using db = new DatabaseSync(":memory:");
+  const profiles = openProfiles(db, 1234, Date.now);
+  profiles.create();
+  const reporter = String(db.prepare("SELECT writer FROM visitor").get()?.["writer"]);
+  const ids = ["x", "x\0tail", "x%00tail", "👋".repeat(16), " %/ü\n"];
+
+  for (const id of ids) {
+    expect(profiles.report(reporter, "first", 1, id, "Ann")).toBe(true);
+    expect(profiles.removeInk("first", id)).toBe(true);
+  }
+
+  const reopened = openProfiles(db, 1234, Date.now);
+  expect(reopened.reports().map((row) => row["stroke"])).toEqual(ids);
+  expect(removedInk(db)()).toEqual(new Set(ids));
+  expect(reopened.hiddenInReplay("first")).toEqual(new Set(ids));
+
+  for (const id of ids) {
+    expect(safeParse(StrokeId, id).success).toBe(true);
+    expect(safeParse(StrokeKey, encodeURIComponent(id)).success).toBe(true);
+    expect(reopened.resolveReport(reporter, "first", 1, id)).toBe(true);
+  }
+
+  for (const invalid of ["", "👋".repeat(16) + "a", "\ud800"]) {
+    expect(safeParse(StrokeId, invalid).success).toBe(false);
+  }
+
+  for (const invalid of ["%78", "%ff", "%", "x ".repeat(4), "a".repeat(65)]) {
+    expect(safeParse(StrokeKey, invalid).success).toBe(false);
+  }
+});
 
 test("reports from before review stay open until resolved and remain closed on reopen", () => {
   using db = new DatabaseSync(":memory:");

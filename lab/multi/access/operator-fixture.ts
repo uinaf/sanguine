@@ -2,7 +2,7 @@ import worker, { Canvas as DrawingObject } from "./worker.ts";
 import type { EndAccess, EndResult } from "@sanguine.build/room";
 import { Drawing } from "../../page/stroke.ts";
 import { safeParse, pipe, string, uuid, tuple, number, safeInteger } from "valibot";
-import { StrokeId, Writer } from "../limits.ts";
+import { StrokeKey, Writer } from "../limits.ts";
 import { pendingReports } from "./reports.ts";
 
 export { Checker } from "./worker.ts";
@@ -10,7 +10,7 @@ export { Checker } from "./worker.ts";
 function reference(value: string) {
   try {
     const result = safeParse(
-      tuple([Writer, string(), pipe(number(), safeInteger()), StrokeId]),
+      tuple([Writer, string(), pipe(number(), safeInteger()), StrokeKey]),
       JSON.parse(value),
     );
 
@@ -97,7 +97,7 @@ export class Canvas extends DrawingObject {
 
     const decision = safeParse(pipe(string(), uuid()), request.headers.get("X-Decision"));
 
-    if (!decision.success || (action === "remove-ink" && !safeParse(StrokeId, target).success)) {
+    if (!decision.success || (action === "remove-ink" && !safeParse(StrokeKey, target).success)) {
       return new Response(null, { status: 400 });
     }
 

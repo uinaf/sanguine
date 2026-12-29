@@ -176,6 +176,8 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   }
 
   const decision = crypto.randomUUID();
+  const strokeKey = encodeURIComponent(stroke.id);
+  const otherKey = encodeURIComponent(other.id);
 
   const remove = (operator: string, id: string) =>
     fetch(`${origin}/test/remove-ink`, {
@@ -183,9 +185,10 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
       headers: { "X-Test-Operator": operator, "X-Canvas-Stroke": id, "X-Decision": decision },
     });
 
-  expect((await remove("unknown", stroke.id)).status).toBe(403);
-  expect((await remove(key, "bad")).status).toBe(400);
-  expect((await remove(key, stroke.id)).status).toBe(409);
+  expect((await remove("unknown", strokeKey)).status).toBe(403);
+  expect((await remove(key, "bad")).status).toBe(409);
+  expect((await remove(key, "%FF")).status).toBe(400);
+  expect((await remove(key, strokeKey)).status).toBe(409);
 
   const reports = (operator: string) =>
     fetch(`${origin}/test/reports`, { method: "POST", headers: { "X-Test-Operator": operator } });
@@ -198,10 +201,10 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   await ben.getByText("Stroke reported.", { exact: true }).waitFor({ timeout: 8000 });
   const queue = await (await reports(key)).json();
   expect(queue).toMatchObject([
-    { reporter, author, stroke: stroke.id, reportedAt: expect.any(Number), position: 2 },
+    { reporter, author, stroke: strokeKey, reportedAt: expect.any(Number), position: 2 },
   ]);
-  expect((await remove(key, other.id)).status).toBe(409);
-  expect((await remove(key, stroke.id)).status).toBe(204);
+  expect((await remove(key, otherKey)).status).toBe(409);
+  expect((await remove(key, strokeKey)).status).toBe(204);
 
   for (const tab of [ann, ben]) {
     await expect.poll(() => picture(tab)).toEqual([other]);
@@ -219,11 +222,11 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   await expect.poll(() => picture(fresh)).toEqual([other]);
   expect(Buffer.concat(frames).includes(stroke.id)).toBe(true);
   expect(Buffer.concat(frames).includes(stroke.ink.d)).toBe(false);
-  expect((await remove(key, stroke.id)).status).toBe(204);
+  expect((await remove(key, strokeKey)).status).toBe(204);
 
   const resolution = crypto.randomUUID();
   const [reported] = parse(array(object({ history: string() })), queue);
-  const reference = JSON.stringify([reporter, reported?.history, 2, stroke.id]);
+  const reference = JSON.stringify([reporter, reported?.history, 2, strokeKey]);
 
   const closeReport = (operator: string, target: string) =>
     fetch(`${origin}/test/resolve`, {
@@ -232,7 +235,7 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
     });
 
   expect((await closeReport("unknown", reference)).status).toBe(403);
-  expect((await closeReport(key, reference.replace(stroke.id, other.id))).status).toBe(409);
+  expect((await closeReport(key, reference.replace(strokeKey, otherKey))).status).toBe(409);
   expect((await closeReport(key, reference)).status).toBe(204);
   await room.kill();
   await room.start();
@@ -245,7 +248,7 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   });
 
   expect(await audit.json()).toMatchObject([
-    { decision, action: "remove-ink", actor: "owner", target: stroke.id },
+    { decision, action: "remove-ink", actor: "owner", target: strokeKey },
     { decision: resolution, action: "resolve", actor: "owner", target: reference },
   ]);
 });

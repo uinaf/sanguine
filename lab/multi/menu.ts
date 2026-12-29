@@ -117,7 +117,10 @@ export function sharedMenu(
     try {
       const response = await fetch(`/reports/${mark.position}`, {
         method: "POST",
-        headers: { "X-Canvas-History": mark.history, "X-Canvas-Stroke": mark.id },
+        headers: {
+          "X-Canvas-History": mark.history,
+          "X-Canvas-Stroke": encodeURIComponent(mark.id),
+        },
       });
 
       if (mark === selected) {

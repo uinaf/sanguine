@@ -1,5 +1,6 @@
 import {
   array,
+  check,
   integer,
   maxLength,
   maxValue,
@@ -10,6 +11,7 @@ import {
   picklist,
   pipe,
   regex,
+  safeParse,
   string,
   tuple,
   union,
@@ -29,7 +31,30 @@ export const maxUndoEntries = 512;
 export const maxUndoBytes = 4 * 1024 * 1024;
 export const maxReports = 256;
 export const maxReportsPerVisitor = 8;
-export const StrokeId = pipe(string(), regex(/^[a-f0-9]{32}$/u));
+export const LocalStrokeId = pipe(string(), regex(/^[a-f0-9]{32}$/u));
+
+const utf8 = new TextEncoder();
+
+export const StrokeId = pipe(
+  string(),
+  maxLength(64),
+  check((id) => id.length > 0 && id.isWellFormed() && utf8.encode(id).length <= 64),
+);
+
+export const StrokeKey = pipe(
+  string(),
+  maxLength(64 * 3),
+  check((key) => {
+    try {
+      const id = decodeURIComponent(key);
+
+      return encodeURIComponent(id) === key && safeParse(StrokeId, id).success;
+    } catch {
+      return false;
+    }
+  }),
+);
+
 export const maxDrawings = 20;
 export const maxDrawingsLength = 4096;
 export const profileSeconds = 30 * 24 * 60 * 60;

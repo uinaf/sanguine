@@ -18,7 +18,7 @@ import {
   type Sample,
   sampleMs,
   staleMs,
-  StrokeId,
+  StrokeKey,
   undoWaitMs,
 } from "./limits.ts";
 import { openLocalAccess } from "../../packages/server/src/access.ts";
@@ -387,7 +387,7 @@ export async function rehearsal(
 
     if (reporting || /^\/replay\/(0|[1-9]\d{0,15})$/u.test(path)) {
       const history = safeParse(string(), request.headers["x-canvas-history"]);
-      const stroke = safeParse(StrokeId, request.headers["x-canvas-stroke"]);
+      const stroke = safeParse(StrokeKey, request.headers["x-canvas-stroke"]);
 
       try {
         if (
@@ -451,7 +451,8 @@ export async function rehearsal(
         }
 
         if (reporting) {
-          const mark = stroke.success && marks.find((item) => item.id === stroke.output);
+          const id = stroke.success ? decodeURIComponent(stroke.output) : undefined;
+          const mark = marks.find((item) => item.id === id);
 
           if (!mark || !visitors.has(reporter)) {
             response.writeHead(409).end();

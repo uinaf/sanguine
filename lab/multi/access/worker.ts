@@ -21,7 +21,7 @@ import {
   maxSeeks,
   profileSeconds,
   shortProfileSeconds,
-  StrokeId,
+  StrokeKey,
   Writer,
 } from "../limits.ts";
 import type { EndAccess, Reached } from "@sanguine.build/room";
@@ -113,7 +113,7 @@ export class Canvas {
   private removedInk() {
     return new Set(
       Array.from(this.storage.sql.exec("SELECT stroke FROM removed_ink"), (row) =>
-        parse(StrokeId, row["stroke"]),
+        decodeURIComponent(parse(StrokeKey, row["stroke"])),
       ),
     );
   }
@@ -124,7 +124,7 @@ export class Canvas {
 
   private async report(request: Request, position: number, visitor: () => string | undefined) {
     const history = request.headers.get("X-Canvas-History");
-    const stroke = safeParse(StrokeId, request.headers.get("X-Canvas-Stroke"));
+    const stroke = safeParse(StrokeKey, request.headers.get("X-Canvas-Stroke"));
     const reporter = visitor();
 
     if (
@@ -159,7 +159,8 @@ export class Canvas {
         request.signal,
       );
 
-      const object = result.objects.find((item) => item.id === stroke.output);
+      const id = decodeURIComponent(stroke.output);
+      const object = result.objects.find((item) => item.id === id);
       const mark = object && markOf(object);
       const current = await this.rooms.reached(canvas);
 
@@ -178,14 +179,14 @@ export class Canvas {
         reporter,
         history,
         position,
-        mark.id,
+        stroke.output,
         mark.writer,
         Date.now(),
         maxReports,
         reporter,
         maxReportsPerVisitor,
       );
-      const [saved] = sql.exec(recordedReport, reporter, history, position, mark.id);
+      const [saved] = sql.exec(recordedReport, reporter, history, position, stroke.output);
       await this.storage.sync();
 
       return new Response(null, { status: saved ? 204 : 429 });

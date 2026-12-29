@@ -11,12 +11,12 @@ import {
   strictObject,
   string,
 } from "valibot";
-import { maxDrawings, maxDrawingsLength, StrokeId, Writer } from "./limits.ts";
+import { maxDrawings, maxDrawingsLength, LocalStrokeId, Writer } from "./limits.ts";
 
 const key = "sanguine:my-drawings";
 
 const Jump = strictObject({
-  id: StrokeId,
+  id: LocalStrokeId,
   writer: Writer,
   position: pipe(number(), safeInteger(), minValue(1)),
 });

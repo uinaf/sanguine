@@ -122,6 +122,10 @@ the first report time in milliseconds since the Unix epoch, even after a
 retry. Reports filed before timestamps were recorded have an unknown time.
 
 Select a saved stroke and choose **Report selected stroke** in the menu.
+Reports accept all object IDs of 1 to 64 UTF-8 bytes. `X-Canvas-Stroke`
+uses `encodeURIComponent(id)` so whitespace and non-ASCII IDs survive HTTP.
+The workerd queue and its operator commands use this same spelling. The
+Node process methods and the removed list returned to tabs use the original ID.
 In view-only mode, choose **Select a stroke to report** first. Selecting
 ink this way leaves drawing, moving and erasing disabled.
 Reports require a verified archive and a view that matches saved ink. If the
