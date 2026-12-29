@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { ReconnectReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
@@ -1749,6 +1751,54 @@ test.each([false, true])(
     expect(here.batches).toHaveLength(3);
   },
 );
+
+test("S4: a suspended owner wakes after removal in another process", async () => {
+  const { here } = world({ watches: false });
+  const tab = await enters(here, ben, "B");
+  const agent = await enters(here, bot, "C");
+  const ann = await enters(here);
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  onTestFinished(() => release.resolve());
+  here.answer(async (batch, really) => {
+    const saved = await really(batch);
+    held.resolve();
+    await release.promise;
+
+    return saved;
+  });
+  ann.edit(edit("A1/x", "ann", [create("before removal")]));
+  await held.promise;
+  const before = [...tab.heard];
+  const prior = [...agent.heard];
+  const start = performance.now();
+
+  const answer = execFileSync(
+    process.execPath,
+    [
+      join(import.meta.dirname, "takeover.ts"),
+      here.database.location() ?? expect.fail("missing journal"),
+      String(here.clock.now()),
+    ],
+    { encoding: "utf8", timeout: 20_000 },
+  );
+
+  here.clock.jump(here.clock.now() + Math.floor(performance.now() - start));
+  expect(answer).toBe("history:2");
+  release.resolve();
+  tab.edit(edit("B1/y", "ben", [create("too late")]));
+  await becomes(tab.connection, "closed");
+  await becomes(agent.connection, "closed");
+  expect(tab.heard.slice(before.length)).toEqual(["reconnect"]);
+  expect(agent.heard.slice(prior.length)).toEqual(["reconnect"]);
+  expect(here.database.prepare("SELECT position FROM entry ORDER BY position").all()).toEqual([
+    { position: 1 },
+    { position: 2 },
+  ]);
+  const stale = visits(here, passOf(here, ben), "B");
+  await becomes(stale.connection, "closed");
+  expect(stale.reason()).toBe(ReconnectReason.passNeeded);
+}, 30_000);
 
 test("S9: a removal between decision and send drops the unsent group", async () => {
   let beforeSend: (() => void) | undefined;

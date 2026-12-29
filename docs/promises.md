@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) splits `pnpm verify` across jobs on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs the deliberate breaks, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 111 rules, 52 have a kept break and no listed gap, 25 were tested once by hand with no listed gap, 16 are partly built, 16 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+Of the 111 rules, 52 have a kept break and no listed gap, 25 were tested once by hand with no listed gap, 17 are partly built, 15 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -897,6 +897,8 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
   - Caught this mistake: [A removal closes the connection before sending the first saved answer](../lab/guard/breaks/a-removal-loses-a-saved-answer.patch)
 - Checked by: [S9: a removal drains every artifact log before it reaches the canvas](../packages/room/test/door.test.ts)
   - Caught this mistake: [A removal reaches the canvas before the artifact save has an answer](../lab/guard/breaks/a-removal-passes-an-artifact.patch)
+- Checked by: [S4: a suspended owner wakes after removal in another process](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [A suspended owner sends an entry after another process removes the visitor](../lab/guard/breaks/a-suspended-owner-sends-after-removal.patch)
 - Checked by: [a bystander follows a change of rights and removal live and from the first entry](../packages/client/test/runs.test.ts)
   - Caught this mistake: [A bystander sees every open run stop when one person leaves](../lab/guard/breaks/a-tab-stops-every-run.patch)
 - Checked by: [S3: a removal on another server waits for the old owner to go quiet](../packages/room/test/gate.test.ts)
@@ -1247,7 +1249,7 @@ What an app can expect of our packages, and what an operator can.
 | S1 | [a stop is done by its own entry, also when the end and the undo come together](../packages/client/test/runs.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S2 | [S2: a failed visitor opening leaves the same call free to take over](../packages/room/test/end-access.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) and [#76](https://github.com/uinaf/sanguine/issues/76) |
 | S3 | [S3: a removal on another server waits for the old owner to go quiet](../packages/room/test/gate.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
-| S4 | Not built: [#48](https://github.com/uinaf/sanguine/issues/48) |
+| S4 | [S4: a suspended owner wakes after removal in another process](../packages/room/test/gate.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S5 | [S9: a removal waits for the sent edit and saves no waiting edit](../packages/room/test/gate.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S6 | [who may only look sends no drag and holds nothing, also what they held before](../packages/room/test/gate.test.ts)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S7 | [an agent never has more than its person](../packages/access/test/pass.test.ts) (kept) |
