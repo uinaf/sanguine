@@ -385,6 +385,19 @@
     "useUnsaved": "value",
     "useYou": "value"
   },
+  "@sanguine.build/react/editor": {
+    "Color": "type",
+    "Editor": "value",
+    "EditorProps": "type",
+    "EditorView": "type",
+    "Mark": "type",
+    "Place": "value",
+    "PlaceProps": "type",
+    "Point": "type",
+    "Room": "type",
+    "Tool": "type",
+    "useEditor": "value"
+  },
   "@sanguine.build/room": {
     "CheckSnapshot": "type",
     "Claims": "type",

@@ -10,6 +10,8 @@ const own = "@sanguine.build/";
 
 const forApps = new Set([
   "client/editor",
+  "client/drawing",
+  "react/editor",
   ...["core/define", "core/core.wasm", "client/agent", "client/browser", "client/canvas", "react"],
   ...["effect", "effect/browser", "effect/server", "effect/cloudflare", "access", "room/review"],
   ...[
@@ -23,7 +25,7 @@ const forApps = new Set([
 ]);
 
 const scripts = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
-const apps: Array<string> = [];
+const apps: Array<string> = ["tools/pack/test/editor-app"];
 
 for await (const file of glob("examples/*/package.json", { cwd: root })) {
   apps.push(dirname(file));
@@ -95,13 +97,14 @@ test("the homepage editor uses only application entries, including its local imp
   expect(problems).toEqual([]);
 });
 
-test("the demo, starter, review and page editor are among the apps", () => {
+test("the demo, starter, review, page editor and planning board are among the apps", () => {
   expect(apps).toEqual(
     expect.arrayContaining([
       "examples/main-demo",
       "examples/starter",
       "examples/review",
       "examples/page",
+      "tools/pack/test/editor-app",
     ]),
   );
 });
