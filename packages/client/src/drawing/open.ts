@@ -16,7 +16,8 @@ export type OpenDrawing = {
   readonly marks: () => ReadonlyArray<Mark>;
   /**
    * Shows the ink at once: a new mark without an id, and an erased one with empty ink. Resolves when
-   * the server has saved it, which can take hours without a network. Rejects when it was not saved.
+   * the server has saved it, which can take hours without a network. Rejects when it was not saved. A
+   * mark can change before the device has it. That change waits, and rejects when the mark is not kept.
    */
   readonly save: (id: string | null, ink: string) => Promise<void>;
   readonly state: () => DrawingState;
@@ -55,6 +56,11 @@ type Read = {
 
 type Answer = { readonly status: string; readonly message?: string; readonly next?: string };
 
+type Create = {
+  readonly mark: Mark;
+  readonly next: Array<{ readonly start: () => void; readonly stop: () => void }>;
+};
+
 const byId = ({ id: one }: Mark, { id: other }: Mark): number =>
   one === other ? 0 : one < other ? -1 : 1;
 
@@ -71,7 +77,7 @@ export async function drawingOn(
 ): Promise<OpenDrawing> {
   const known = new WeakMap<WrittenObject, Read>();
   const loaded = Promise.withResolvers<void>();
-  const creates = new Set<Mark>();
+  const creates = new Map<string, Create>();
   const nobody: ReadonlyArray<Peer> = [];
   const updates = new Map<string, Mark>();
   let isOpen = false;
@@ -79,7 +85,6 @@ export async function drawingOn(
   let live: ReturnType<typeof openPresence> | undefined;
   let isClosed = false;
   let marks: ReadonlyArray<Mark> = [];
-  let shownIds: ReadonlySet<string> = new Set();
   let drawn: ReadonlySet<string> = new Set();
 
   loaded.promise.catch(() => {});
@@ -108,33 +113,60 @@ export async function drawingOn(
 
   const page = await openPage(tab, hear);
 
-  function forgetShown(all: ReadonlyArray<Mark>): void {
-    for (const mark of all) {
-      if (!shownIds.has(mark.id)) {
-        const same = [...creates].find(
-          ({ ink, writer }) => ink === mark.ink && writer === mark.writer,
-        );
+  function startNext(id: string): void {
+    const next = creates.get(id)?.next ?? [];
 
-        if (same !== undefined) {
-          creates.delete(same);
-        }
+    creates.delete(id);
+
+    for (const { start } of next) {
+      start();
+    }
+  }
+
+  function giveUp(id: string): void {
+    const next = creates.get(id)?.next ?? [];
+
+    creates.delete(id);
+
+    for (const { stop } of next) {
+      stop();
+    }
+  }
+
+  function idOfNew(known: ReadonlySet<string>): string | undefined {
+    for (const { key, work } of page.picture().list) {
+      const kind = work.kind === "changes" ? work.changes[0]?.kind : undefined;
+
+      if (!known.has(key) && kind?.case === "create") {
+        return kind.value.objectId;
       }
     }
+
+    return undefined;
   }
 
   function look(): void {
     const all = [...page.picture().objects.values()].flatMap((object) => read(object) ?? []);
     const saved = all.map(({ mark }) => mark).toSorted(byId);
 
-    forgetShown(saved);
-    shownIds = new Set(saved.map(({ id }) => id));
+    for (const { id } of saved) {
+      startNext(id);
+    }
+
     drawn = new Set(
       all.flatMap(({ mark, stroke }) => (stroke === undefined ? [] : `${mark.writer}:${stroke}`)),
     );
-    marks = [...saved.map((mark) => updates.get(mark.id) ?? mark), ...creates];
+    marks = [...saved, ...[...creates.values()].map(({ mark }) => mark)].map(
+      (mark) => updates.get(mark.id) ?? mark,
+    );
   }
 
-  const readNow = (): DrawingState => readState(page.picture(), isBehind(), mayOnlyLook);
+  function readNow(): DrawingState {
+    const now = readState(page.picture(), isBehind(), mayOnlyLook);
+    const later = [...creates.values()].reduce((sum, { next }) => sum + next.length, 0);
+
+    return { ...now, waiting: now.waiting + later, keeping: now.keeping + later };
+  }
 
   function noteRights(): void {
     const { access, connection } = page.picture();
@@ -235,50 +267,86 @@ export async function drawingOn(
     });
   }
 
-  async function save(id: string | null, value: string): Promise<void> {
+  function create(ink: string, writer: string) {
+    const known = new Set(page.picture().list.map(({ key }) => key));
+    const saving = edits.edit(Stroke.create({ ink }));
+    const id = idOfNew(known);
+
+    if (id !== undefined) {
+      creates.set(id, { mark: { id, ink, writer }, next: [] });
+    }
+
+    return { id, saving };
+  }
+
+  function change(id: string, ink: string): Promise<Answer> {
+    const object = page.picture().objects.get(id);
+    const before = object && read(object)?.node;
+
+    if (before === undefined) {
+      throw new Error("This stroke is no longer on the drawing.");
+    }
+
+    return edits.edit(Stroke.update(before, { ink }));
+  }
+
+  function changeLater(id: string, ink: string, { next }: Create): Promise<Answer> {
+    return new Promise((resolve, reject) => {
+      next.push({
+        start: () => {
+          resolve(change(id, ink));
+        },
+        stop: () => {
+          reject(new Error("The stroke was not saved, so this change of it was not saved either."));
+        },
+      });
+    });
+  }
+
+  function update(id: string, ink: string, writer: string) {
+    const created = creates.get(id);
+    const saving = created === undefined ? change(id, ink) : changeLater(id, ink, created);
+    const mark = { id, ink, writer };
+
+    updates.set(id, mark);
+
+    return { id, mark, saving };
+  }
+
+  async function save(given: string | null, value: string): Promise<void> {
     if (isClosed) {
       throw new Error("The drawing is closed.");
     }
 
     requireRight();
 
-    const { you } = readNow();
+    const writer = readNow().you ?? "";
+    const ink = given === null ? (live?.tag(value) ?? value) : value;
 
-    const object = id === null ? undefined : page.picture().objects.get(id);
-    const before = object && read(object)?.node;
-
-    if (id !== null && before === undefined) {
-      throw new Error("This stroke is no longer on the drawing.");
-    }
-
-    const ink = id === null ? (live?.tag(value) ?? value) : value;
-    const mark = { id: id ?? `local:${crypto.randomUUID()}`, ink, writer: you ?? "" };
-
-    if (id === null) {
-      creates.add(mark);
-    } else {
-      updates.set(id, mark);
-    }
+    const { id, mark, saving } =
+      given === null ? { ...create(ink, writer), mark: undefined } : update(given, ink, writer);
 
     look();
+    tell();
 
     try {
-      const saving = edits.edit(before ? Stroke.update(before, { ink }) : Stroke.create({ ink }));
-
-      tell();
       requireSaved(await saving);
       live?.answered(ink, true);
     } catch (error) {
       live?.answered(ink, false);
       throw error;
     } finally {
-      creates.delete(mark);
-
-      if (updates.get(mark.id) === mark) {
+      if (mark !== undefined && updates.get(mark.id) === mark) {
         updates.delete(mark.id);
       }
 
       look();
+
+      if (mark === undefined && id !== undefined && creates.has(id)) {
+        giveUp(id);
+        look();
+      }
+
       tell();
     }
   }

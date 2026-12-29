@@ -96,6 +96,124 @@ test("a stroke shows at once and counts as saved only with its answer and its en
   expect(problems).toEqual([]);
 });
 
+test("an erased stroke stays erased between its answer and its entry", async () => {
+  const { drawing, server, seen } = await openShared();
+
+  server.tell(entries(0, peerStroke(1, "a")));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(1));
+  seen.length = 0;
+
+  const erasing = drawing.save("a", "");
+
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+
+  const { digest } = sentOn(server)[0] ?? expect.fail("no edit");
+
+  server.tell(answer(1, { case: "saved", value: { position: 2 } }));
+  await erasing;
+  await settled();
+  expect(drawing.state()).toMatchObject({ isSaved: false, waiting: 0 });
+  expect(drawing.marks()).toEqual([{ id: "a", ink: "", writer: "ann" }]);
+
+  const stored = entry("A1/x", "ann", [fieldSet("a", "ink", "", ink, "bob")]);
+
+  server.tell(entries(1, bytesOf(withEdit(stored, { digest }))));
+  await vi.waitFor(() => expect(drawing.state().isSaved).toBe(true));
+  expect(drawing.marks()).toEqual([{ id: "a", ink: "", writer: "ann" }]);
+  expect(new Set(seen.map((each) => each.join()))).toEqual(new Set([""]));
+});
+
+const movedInk = ink.replace('"x":0', '"x":9');
+
+async function openSlow() {
+  const shared = await openShared();
+  const written = Promise.withResolvers<void>();
+
+  onTestFinished(() => written.resolve());
+  shared.device.slow = written.promise;
+
+  return { ...shared, written };
+}
+
+const inkOf = ({ changes }: ReturnType<typeof sentOn>[number]) =>
+  changes.map(({ kind }) =>
+    kind.case === "setField" ? [kind.value.objectId, kind.value.field.value.kind] : kind.case,
+  );
+
+test("a new stroke can be moved and erased before the device has it", async () => {
+  const { drawing, server, device, seen, written } = await openSlow();
+  const first = drawing.save(null, ink);
+  const second = drawing.save(null, ink);
+  const [kept, { id } = expect.fail("no second stroke")] = drawing.marks();
+
+  seen.length = 0;
+
+  const moving = drawing.save(id, movedInk);
+
+  expect(drawing.marks()).toEqual([kept, { id, ink: movedInk, writer: "ann" }]);
+
+  const erasing = drawing.save(id, "");
+
+  expect(drawing.marks()).toEqual([kept, { id, ink: "", writer: "ann" }]);
+  expect(drawing.state()).toMatchObject({ isSaved: false, waiting: 4, keeping: 4 });
+  await settled();
+  expect(sentOn(server)).toEqual([]);
+  written.resolve();
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(4));
+  expect(sentOn(server).slice(2).map(inkOf)).toEqual([
+    [[id, { case: "text", value: movedInk }]],
+    [[id, { case: "text", value: "" }]],
+  ]);
+  expect(device.kept?.edits).toHaveLength(4);
+  expect(drawing.state()).toMatchObject({ waiting: 4, keeping: 0 });
+
+  for (const number of [1, 2, 3, 4]) {
+    server.tell(answer(number, { case: "saved", value: { position: number } }));
+  }
+
+  await Promise.all([first, second, moving, erasing]);
+  expect(drawing.marks()).toHaveLength(2);
+  expect(drawing.marks()).toContainEqual(kept);
+  expect(drawing.marks()).toContainEqual({ id, ink: "", writer: "ann" });
+  expect(seen.slice(1).every((each) => each.toSorted().join() === ["", ink].join())).toBe(true);
+});
+
+test("a change of a stroke that the device did not take is not sent", async () => {
+  const { drawing, server, device, written } = await openSlow();
+  const saving = drawing.save(null, ink);
+  const [{ id } = expect.fail("no stroke")] = drawing.marks();
+  const erasing = drawing.save(id, "");
+
+  saving.catch(() => {});
+  erasing.catch(() => {});
+  await settled();
+  written.reject(new Error("the device is full"));
+  await expect(erasing).rejects.toThrow("The stroke was not saved");
+  await expect(saving).rejects.toThrow();
+  device.slow = undefined;
+  await settled();
+  expect(sentOn(server)).toEqual([]);
+  expect(drawing.marks()).toEqual([]);
+  expect(drawing.state()).toMatchObject({ isSaved: false, waiting: 0, keeping: 0 });
+  expect(drawing.unsaved()).toMatchObject([{ isOnDevice: false }]);
+  await expect(drawing.save(id, "")).rejects.toThrow("no longer on the drawing");
+});
+
+test("closing ends a change of a stroke that the device does not have yet", async () => {
+  const { drawing, server, written } = await openSlow();
+  const saving = drawing.save(null, ink);
+  const [{ id } = expect.fail("no stroke")] = drawing.marks();
+  const erasing = drawing.save(id, "");
+
+  saving.catch(() => {});
+  erasing.catch(() => {});
+  drawing.close();
+  written.resolve();
+  await expect(saving).rejects.toThrow("closed before the server answered");
+  await expect(erasing).rejects.toThrow("closed");
+  expect(sentOn(server)).toEqual([]);
+});
+
 test("an offline stroke stays on the drawing and goes out once after the reconnect", async () => {
   const { drawing, server, clock, line, device } = await openShared();
 
