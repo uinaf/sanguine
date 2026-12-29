@@ -13,6 +13,7 @@ const outlines = new Map<string, typeof quickstart | typeof limits>([
   ["/docs/", quickstart],
   ["/docs/limits/", limits],
 ]);
+const group = groups.find(([, links]) => links.some(([path]) => path === Astro.url.pathname));
 ---
 
 <Layout>
@@ -45,7 +46,7 @@ const outlines = new Map<string, typeof quickstart | typeof limits>([
           <path d="M12 12l4 4" />
         </svg>
         <span>Search docs</span>
-        <kbd>⌘ K</kbd>
+        <kbd>Ctrl K</kbd>
       </button>
       <a href="/">Canvas ↗</a>
       <a href={source.replace("/blob/", "/tree/")}>GitHub ↗</a>
@@ -83,7 +84,7 @@ const outlines = new Map<string, typeof quickstart | typeof limits>([
       <div class="trail">
         {Astro.url.pathname === "/docs/"
           ? "Start here / Quickstart"
-          : `Reference / ${Astro.props.title}`}
+          : `${group?.[0] ?? "Reference"} / ${Astro.props.title}`}
       </div>
       {outlines.has(Astro.url.pathname) && (
         <details class="outline" open>

@@ -93,6 +93,9 @@ try {
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.locator("h1").isVisible(), path);
+      if (path === "/docs/core/" && width < 1000) {
+        assert.match(await page.locator(".trail").innerText(), /^Guides \/ Define a canvas/u);
+      }
       assert.ok(
         await page.evaluate(() => document.body.scrollWidth <= innerWidth),
         `${path} at ${width}`,
@@ -118,6 +121,8 @@ try {
     assert.ok(response);
     const trigger = guide.getByRole("button", { name: "Search docs" });
     await trigger.waitFor();
+    const apple = await guide.evaluate(() => /Mac|iPhone|iPad/u.test(navigator.platform));
+    assert.equal(await trigger.locator("kbd").textContent(), apple ? "⌘ K" : "Ctrl K");
     assert.equal(await guide.locator('body > header, body > [role="banner"]').count(), 1);
     assert.equal(
       await guide
@@ -159,8 +164,19 @@ try {
         await button.click();
         await button.filter({ hasText: "Copied" }).waitFor();
         assert.equal(await guide.evaluate(() => navigator.clipboard.readText()), expected);
+        await button.blur();
+        assert.equal(await button.textContent(), "Copy");
       }
     }
+
+    await guide.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+    const fallback = guide.locator(".terminal button").first();
+    await fallback.click();
+    assert.equal(await fallback.textContent(), "Copy manually");
+    assert.equal(
+      await guide.evaluate(() => window.getSelection()?.toString()),
+      await guide.locator(".terminal code").first().textContent(),
+    );
 
     const docsLink = guide.locator('.docs a[href="/docs/"]').filter({ hasText: /^Docs$/u });
     await docsLink.focus();
@@ -201,6 +217,12 @@ try {
       `Search overlaps Docs at ${width}px`,
     );
     await trigger.click();
+    await input.fill("planner's");
+    assert.equal(
+      await guide.getByRole("dialog").getByRole("link").count(),
+      1,
+      "Straight apostrophe",
+    );
     await input.fill("zzzzz");
     await guide.getByText("No results").waitFor();
     const start = performance.now();

@@ -57,12 +57,14 @@ const input = required<HTMLInputElement>(".docs dialog input");
 const links = [...dialog.querySelectorAll("a")];
 const status = required('.docs dialog [role="status"]');
 
+const normalize = (text: string) => text.toLowerCase().replaceAll("’", "'");
+
 function filter() {
-  const words = input.value.trim().toLowerCase().split(/\s+/u);
+  const words = normalize(input.value.trim()).split(/\s+/u);
   let count = 0;
 
   for (const link of links) {
-    const text = `${link.textContent} ${link.dataset["keywords"] ?? ""}`.toLowerCase();
+    const text = normalize(`${link.textContent} ${link.dataset["keywords"] ?? ""}`);
     link.hidden = !words.every((word) => text.includes(word));
 
     if (!link.hidden) {
@@ -78,6 +80,10 @@ function search() {
   filter();
   dialog.showModal();
   input.focus();
+}
+
+if (/Mac|iPhone|iPad/u.test(navigator.platform)) {
+  required("#search-docs kbd").textContent = "⌘ K";
 }
 
 trigger.hidden = false;
@@ -125,7 +131,13 @@ for (const button of docs.querySelectorAll<HTMLButtonElement>(".terminal button"
   }
 
   button.hidden = false;
+  const reset = () => {
+    button.textContent = "Copy";
+  };
+  button.addEventListener("blur", reset);
+  button.addEventListener("pointerleave", reset);
   button.addEventListener("click", () => {
+    reset();
     const manual = () => {
       window.getSelection()?.selectAllChildren(code);
       button.textContent = "Copy manually";
