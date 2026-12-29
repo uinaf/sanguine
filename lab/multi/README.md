@@ -1,6 +1,6 @@
 # Draw together on loopback
 
-Run `pnpm exec vp test lab/multi apps/www/test/shared.test.ts apps/www/test/artist.test.ts`
+Run `pnpm exec vp test lab/multi lab/test/gesture.test.ts apps/www/test/shared.test.ts apps/www/test/artist.test.ts`
 after building the pinned core. The browser tests start the same Astro drawing tools
 with a separate entry point. Two browser profiles connect to a local SQLite room.
 The normal website build still opens the private drawing.
@@ -63,9 +63,10 @@ one slot. The rehearsal accepts eight reports per visitor and 256 in total.
 Only the rehearsal process can read `reports()` and call
 `hideFromReplay(history, stroke)` for a reported stroke. This hides all
 versions of that stroke from replay and reconnects everyone to clear open
-replays. Personal undo checks the exclusion before opening a run and again
+replays. The personal undo endpoint checks the exclusion before opening a run and again
 before sending an edit that restores ink. This leaves the live drawing and
-the raw journal intact. An edit already sent can still land. Public use
+the raw journal intact. An edit already sent can still land after the operator
+gets confirmation. Direct room edits and run undo bypass this endpoint. Public use
 still needs removal from live sync, including snapshots and offline recovery.
 
 ## Artists

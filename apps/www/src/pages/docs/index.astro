@@ -125,10 +125,11 @@ pnpm exec vp test apps/artists/test/fixture.test.ts -t "OpenCode waits"`}</code>
   </p>
   <p>
     In the <a href={`${source}/apps/artists/test/artist.ts`}>Worker</a>, pass a room callback to{" "}
-    <code>openWorkerdArtist</code>. Give the artist four tools: <code>observe</code>,{" "}
-    <code>inspect</code>, <code>draw</code> and <code>finish</code>. For each draw, the room checks
-    the grant, session and expected line, updates one blank stroke and waits for a saved edit before
-    answering <code>committed</code>.
+    <code>openWorkerdArtist</code>. The adapter registers four tools: <code>observe</code>,{" "}
+    <code>inspect</code>, <code>draw</code> and <code>finish</code>. Handle all four in the
+    callback. This room declines inspection because the exercise starts empty. For each draw, the
+    room checks the grant, session and expected line, updates one blank stroke and waits for a saved
+    edit before answering <code>committed</code>.
   </p>
   <p>
     Follow the <a href={`${source}/apps/artists/test/fixture.test.ts`}>test</a> through{" "}

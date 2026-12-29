@@ -251,10 +251,13 @@ An agent works only when somebody asks it. It never takes a card out of your han
 - Checked by: [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts)
   - Caught this mistake: [An agent works on after a person stopped its run](../lab/guard/breaks/a-stop-does-not-reach-the-agent.patch)
 
+#### Personal undo steps past a later move only when undo restored its previous ink
+
+- Checked by: [an inverse must restore the exact ink replaced by the move](../lab/test/gesture.test.ts)
+  - Caught this mistake: [A visitor can undo an older move even when the inverse restored different ink](../lab/guard/breaks/undo-accepts-the-wrong-ink.patch)
+
 #### Undo lists later work and says when a hold kept a field from going back
 
-- Checked by: [an inverse must restore the exact ink replaced by the move](../lab/multi/gesture.test.ts)
-  - Caught this mistake: [A visitor can undo an older move even when the inverse restored different ink](../lab/guard/breaks/undo-accepts-the-wrong-ink.patch)
 - Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)
   - Caught this mistake: [The client reports a held field as a later edit](../lab/guard/breaks/undo-forgets-why-a-field-stayed.patch)
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)

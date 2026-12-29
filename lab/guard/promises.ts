@@ -177,8 +177,13 @@ export const promises: Array<Promised> = [
     promise: "After Stop or undo, the agent stops its work",
   },
   {
-    id: "undo-keeps-later-work",
+    id: "personal-undo-keeps-later-work",
+    group: "agents",
+    promise: "Personal undo steps past a later move only when undo restored its previous ink",
     alsoIn: ["lab/multi/gesture.ts"],
+  },
+  {
+    id: "undo-keeps-later-work",
     group: "agents",
     promise: "Undo lists later work and says when a hold kept a field from going back",
   },

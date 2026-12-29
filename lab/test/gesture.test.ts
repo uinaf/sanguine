@@ -10,7 +10,7 @@ import { openPasses } from "../../packages/server/src/passes.ts";
 import { openInnerTab } from "../../packages/server/src/tab.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
 import { bytesOf, entry, fieldSet } from "../../packages/core/test/words.ts";
-import { inverse, undoGesture, unwound } from "./gesture.ts";
+import { inverse, undoGesture, unwound } from "../multi/gesture.ts";
 
 function historyCheck(others: Array<Uint8Array>, gap = false, restored = "red") {
   const move = bytesOf(entry("A2/x", "Ann", [fieldSet("one", "ink", "left", "red", "Ann")]));

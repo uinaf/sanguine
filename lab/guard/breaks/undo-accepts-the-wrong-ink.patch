@@ -1,7 +1,7 @@
 Break: A visitor can undo an older move even when the inverse restored different ink
-Promise: undo-keeps-later-work
+Promise: personal-undo-keeps-later-work
 Rule: #663
-Test: lab/multi/gesture.test.ts > an inverse must restore the exact ink replaced by the move
+Test: lab/test/gesture.test.ts > an inverse must restore the exact ink replaced by the move
 
 --- a/lab/multi/gesture.ts
 +++ b/lab/multi/gesture.ts
