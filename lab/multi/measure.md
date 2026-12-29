@@ -84,7 +84,7 @@ checking the drawings. They exclude native memory and do not force garbage
 collection. `restartMs` measures opening the room again. `freshJoinMs` starts
 at navigation in a new context and includes reading the confirmed drawing.
 
-To check those failures, disable broadcasting in `server.ts` and expect
+To check those failures, disable broadcasting in `relay.ts` and expect
 `Missing peer samples`. Restore it, reverse the stroke order in `client.ts`
 and expect `Wrong stacking order`. Restore the order before measuring.
 This exercise does not measure server queues or establish hosted capacity.

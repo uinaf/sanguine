@@ -56,6 +56,7 @@ test.each(["fails later", "throws at once"] as const)(
     await next.goto(live.url);
     await next.getByRole("button", { name: "Check unsaved edits" }).click();
     await next.getByText("Add stroke · Never sent", { exact: true }).waitFor();
+    await next.getByText(/^1 of 1 · /u).waitFor();
     next.once("dialog", (prompt) => prompt.accept());
     await next.getByText("Send this edit", { exact: true }).click();
     await next

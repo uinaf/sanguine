@@ -223,17 +223,26 @@ export class Canvas {
     return this.rooms.endAccess(Drawing.name, removal);
   }
 
-  private async report(request: Request, position: number, visitor: () => string | undefined) {
+  private async readPosition(
+    request: Request,
+    position: number,
+    visitor: () => string | undefined,
+  ) {
     const history = request.headers.get("X-Canvas-History");
-    const stroke = safeParse(StrokeKey, request.headers.get("X-Canvas-Stroke"));
+
+    const stroke =
+      request.method === "POST"
+        ? safeParse(StrokeKey, request.headers.get("X-Canvas-Stroke"))
+        : undefined;
+
     const reporter = visitor();
 
     if (
       !history ||
-      !stroke.success ||
+      (stroke && !stroke.success) ||
       !reporter ||
       !Number.isSafeInteger(position) ||
-      position < 1
+      position < (stroke ? 1 : 0)
     ) {
       return deny();
     }
@@ -260,17 +269,31 @@ export class Canvas {
         request.signal,
       );
 
+      const current = await this.rooms.reached(canvas);
+
+      if (current.history !== history || visitor() !== reporter) {
+        return new Response(null, { status: 409 });
+      }
+
+      if (!stroke) {
+        const removed = this.removedInk();
+
+        const marks = result.objects
+          .filter((item) => !removed.has(item.id))
+          .map(markOf)
+          .filter((mark) => mark.ink);
+
+        return Response.json(
+          { history, position, marks },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
       const id = decodeURIComponent(stroke.output);
       const object = result.objects.find((item) => item.id === id);
       const mark = object && markOf(object);
-      const current = await this.rooms.reached(canvas);
 
-      if (
-        !mark?.ink ||
-        current.history !== history ||
-        visitor() !== reporter ||
-        ![...this.connections.values()].includes(reporter)
-      ) {
+      if (!mark?.ink || ![...this.connections.values()].includes(reporter)) {
         return new Response(null, { status: 409 });
       }
 
@@ -535,8 +558,11 @@ export class Canvas {
       return row ? parse(Writer, row["writer"]) : undefined;
     };
 
-    if (action === "report" && request.method === "POST") {
-      return this.report(request, Number(url.pathname.split("/")[3]), visitor);
+    if (
+      (action === "report" && request.method === "POST") ||
+      (action === "replay" && request.method === "GET")
+    ) {
+      return this.readPosition(request, Number(url.pathname.split("/")[3]), visitor);
     }
 
     const row = profile();
@@ -594,6 +620,22 @@ export default {
         new Request(`https://profiles.invalid/rotate/${url.port}`, {
           method: "POST",
           headers: { cookie: request.headers.get("cookie") ?? "" },
+        }),
+      );
+    }
+
+    if (/^\/replay\/(0|[1-9]\d{0,15})$/u.test(url.pathname)) {
+      if (request.method !== "GET" || request.headers.get("Sec-Fetch-Site") !== "same-origin") {
+        return deny();
+      }
+
+      return env.CANVAS.getByName(Drawing.name).fetch(
+        new Request(`https://profiles.invalid/replay/${url.port}/${url.pathname.slice(8)}`, {
+          signal: request.signal,
+          headers: {
+            cookie: request.headers.get("cookie") ?? "",
+            "X-Canvas-History": request.headers.get("X-Canvas-History") ?? "",
+          },
         }),
       );
     }

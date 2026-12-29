@@ -351,7 +351,30 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
     { reporter, author, stroke: strokeKey, reportedAt: expect.any(Number), position: 2 },
   ]);
   expect((await remove(key, otherKey)).status).toBe(409);
+  const [reported] = parse(array(object({ history: string() })), queue);
+  const history = reported?.history ?? expect.fail();
+
+  const replay = (position: number, expected = history) =>
+    ben.request.get(`${origin}/replay/${position}`, {
+      headers: { "Sec-Fetch-Site": "same-origin", "X-Canvas-History": expected },
+    });
+
+  expect((await replay(1, "wrong")).status()).toBe(409);
+  expect((await replay(3)).status()).toBe(409);
+  expect(await (await replay(0)).json()).toEqual({ history, position: 0, marks: [] });
+  const watching = await browser.newPage();
+  watching.setDefaultTimeout(8000);
+  await joinRoom(watching, origin);
+  await watching.locator("#menu").click();
+  await watching.getByRole("button", { name: "Replay", exact: true }).click();
+  await watching.getByText("Replay · 2", { exact: true }).waitFor();
+  await watching.getByRole("slider", { name: "Replay position" }).press("ArrowLeft");
+  await watching.getByText("Replay · 1", { exact: true }).waitFor();
+  expect(await picture(watching)).toEqual([stroke]);
   expect((await remove(key, strokeKey)).status).toBe(204);
+  await expect.poll(() => picture(watching)).toEqual([]);
+  await watching.getByRole("button", { name: "Return to live" }).click();
+  await expect.poll(() => picture(watching)).toEqual([other]);
 
   for (const tab of [ann, ben]) {
     await expect.poll(() => picture(tab)).toEqual([other]);
@@ -360,6 +383,16 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   await room.kill();
   await room.start();
   expect(await (await reports(key)).json()).toEqual(queue);
+  const past = await replay(1);
+  expect(past.headers()["cache-control"]).toBe("no-store");
+  expect(await past.json()).toEqual({ history, position: 1, marks: [] });
+  const later = await replay(2);
+  expect(await later.json()).toMatchObject({
+    history,
+    position: 2,
+    marks: [{ id: other.id, writer: reporter }],
+  });
+  expect(await later.text()).not.toContain(stroke.id);
   const fresh = await browser.newPage();
   const frames: Array<Buffer> = [];
   fresh.on("websocket", (socket) =>
@@ -372,7 +405,6 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   expect((await remove(key, strokeKey)).status).toBe(204);
 
   const resolution = crypto.randomUUID();
-  const [reported] = parse(array(object({ history: string() })), queue);
   const reference = JSON.stringify([reporter, reported?.history, 2, strokeKey]);
 
   const closeReport = (operator: string, target: string) =>

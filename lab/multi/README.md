@@ -103,6 +103,13 @@ if the ink looks the same. The rehearsal has no redo or persistent undo list.
 
 ## Replaying older ink
 
+In workerd, reports and replay share the two slots for reading history.
+`GET /replay/<position>` checks the visitor and history again after reading
+SQLite. It excludes removed strokes even at earlier positions and tells the
+browser not to cache the response. The workerd test removes a stroke while
+another visitor is watching its creation, then checks both positions again
+after restarting the object.
+
 `archive.test.ts` compares a full replay with the room opening from a snapshot
 verified by the checker. It writes one stroke 10 or 100 times over 90 simulated
 days. The room reads the snapshot's last entry and two newer entries in either
