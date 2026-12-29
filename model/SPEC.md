@@ -124,11 +124,12 @@ A new core has empty copies and no open group.
 
 ## 3. Inputs and outputs
 
-There are eleven inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
+There are twelve inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
 
 | Input           | Carries                                                                                                |
 | --------------- | ------------------------------------------------------------------------------------------------------ |
 | `load`          | The position before the first entry, and entries in order. Their positions follow from it without gaps |
+| `end_access`    | The person, whether to end runs, the request id, who asked and the time                                |
 | `decide`        | A group of edits in order, and one time                                                                |
 | `stored`        | The head that the group reaches                                                                        |
 | `dropped`       | The head that the group reaches, and what to tell the clients: `forget` or `too_large`                 |
@@ -169,6 +170,12 @@ The output is empty. Loading no entries is allowed. The decided and the confirme
 
 A `load` without a fault always ends the preview, also with no entries: the shown copy becomes equal to the confirmed one.
 
+### `end_access`: end earlier passes (S16)
+
+The host checks for the request id in the retained log first. An open group gives `batch_open`. At the last possible head the fault is `wrong_position`. Otherwise this opens a group with one **access ended** entry and no edits. Its list of decided edits is empty. `stored` releases the entry with no answers. Either `dropped` gives no output and leaves access unchanged.
+
+The entry has no writers or edit number. It carries the person id, whether to end runs, the request id, who requested it and the time. Both decision and replay advance the head and record this position as the latest end for that person. If asked, end every open run of that person's agents. No other run changes. Only the log retains the request id.
+
 ### `decide`
 
 **Before it is sent:**
@@ -182,7 +189,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 - The server that owns the canvas sets the time: its clock, or the time of the last entry if that is later. So the host never gives an older time than before. It keeps the last time also over a snapshot and a cut of the log.
 - There is one time for a group. When the host sends the same batch to the journal again, it keeps the same bytes, so also the time.
 
-1. If a group is open, the fault is `batch_open` (J1). Unknown fields and unknown source numbers already failed as `unreadable` before `opening` and `batch_open`. Now check the grant count, then every grant before looking up any edit. `SIGNED` needs `can`. `TRUSTED` needs position zero and still enforces any supplied rights. A wrong count, an unspecified source (including a legacy empty grant), or an invalid combination gives `unreadable` for the whole group. Older cores reject the new source field, even at position zero. Upgrade host and core together. The `access_ended` fault is reserved for the S16 position check once the core knows the ends of access (#48).
+1. If a group is open, the fault is `batch_open` (J1). Unknown fields and unknown source numbers already failed as `unreadable` before `opening` and `batch_open`. Now check the grant count, then every grant before looking up any edit. `SIGNED` needs `can`. `TRUSTED` needs position zero and still enforces any supplied rights. A wrong count, an unspecified source (including a legacy empty grant), or an invalid combination gives `unreadable` for the whole group. Older cores reject the new source field, even at position zero. Upgrade host and core together. Then check every signed grant, even beyond the work limit. If its position is below the latest end of access for its person (the responsible person for an agent), the whole group gets `access_ended` before any lookup (S16). Equality counts.
 2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit that the group **takes** gives exactly one answer. The group ends early when its **work** would get too large (below).
 3. If there is at least one entry, the group is now open. The output has only the part **to store**. Each entry has the time of this `decide`. Beside the entries, every edit that the group took is named in its order, with its client id, its number and the position of the entry that it made. The position is 0 when it made none: it was refused, or it was decided before, also earlier in the same group. So the host sees before it stores anything that no edit is missing. This is no answer. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
 4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has all answers, one for each edit that the group took. No group is open.
@@ -296,11 +303,12 @@ Page 0 of `read` or of `changes`, or part 0 of `compare_part`, always starts a n
 For every input, the core looks for faults in this order and gives the first one:
 
 1. `unreadable`: the bytes are not an input of the schema. This includes an entry of zero bytes or with more bytes than the schema allows for one entry, an unknown part outside an edit and an entry, and an unknown kind of input, copy or answer for `dropped`.
-2. `opening`. This includes a well-formed `end_access` while loading a snapshot. Outside opening the current core still reports `unreadable` for that reserved input ([#48](https://github.com/uinaf/sanguine/issues/48)).
+2. `opening`. This includes a well-formed `end_access` while loading a snapshot.
 3. `batch_open` or `no_batch`.
 4. `wrong_position` or `wrong_head`.
-5. `bad_entry` or `bad_part`. The core looks into an entry or a part only here. So one that has an allowed length and cannot be read has this fault.
-6. `read_interrupted`. Only `read`, `changes`, `snapshot` and `compare_part` give it, and `unreadable` comes before it: a page that does not follow and has an unknown field is `unreadable`.
+5. `access_ended` for a stale signed grant in a valid group.
+6. `bad_entry` or `bad_part`. The core looks into an entry or a part only here. So one that has an allowed length and cannot be read has this fault.
+7. `read_interrupted`. Only `read`, `changes`, `snapshot` and `compare_part` give it, and `unreadable` comes before it: a page that does not follow and has an unknown field is `unreadable`.
 
 A step with a fault changes no copy and leaves the group and the preview as they are. It lists no ids, forgets none, and leaves the number for `changes` as it is, also when some of its entries were good. It still ends a reading. Section 8a says what a fault does to a snapshot. Its output has the fault and nothing else. A fault is never an answer to a client.
 
@@ -475,7 +483,7 @@ An entry stores results, never commands. It has:
 - the format, which is 5 for everything on this page
 - the list of writers
 - the time
-- one kind. This page knows four: a saved **edit**, **run started**, **run ended** and **undo**. Each has the client id, the number and the digest of its edit, and the **oldest open number:** the floor of this client from this entry on (E4)
+- one kind. Besides **access ended** (section 3), four kinds come from edits: a saved **edit**, **run started**, **run ended** and **undo**. Each has the client id, the number and the digest of its edit, and the **oldest open number:** the floor of this client from this entry on (E4)
 
 | Entry       | Carries besides                                                                                                                                           |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -484,7 +492,7 @@ An entry stores results, never commands. It has:
 | Run ended   | The run and the reason                                                                                                                                    |
 | Undo        | The run, and one line for each object of step 3, in that order. A line has the object id, the fields that went **back** and the fields that were **kept** |
 
-**The first writer of every entry is its author,** also when nothing else in it names it. In an edit, after it come the replaced writers and the writers in deleted objects, in the order of the changes. Within one change, first come those of the fields, then that of the place, then that of the point. So a drag and then a new order of one object name the writer of the point first. The writers of the fields in a deleted object come in byte order of the names. The order in which the fields were created or set never counts.
+**The first writer of every entry made by an edit is its author,** also when nothing else in it names it. In an edit, after it come the replaced writers and the writers in deleted objects, in the order of the changes. Within one change, first come those of the fields, then that of the place, then that of the point. So a drag and then a new order of one object name the writer of the point first. The writers of the fields in a deleted object come in byte order of the names. The order in which the fields were created or set never counts.
 
 The list of an undo has exactly the author and the writers that a line names, in the order of the lines, and in one line first those of back, then those of kept. The replaced values do not name the target run, so for them it is not on the list.
 
@@ -515,14 +523,14 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 - Its bytes are an entry of the schema, and its format is 5. A new meaning gets a new format. The core never reads an older one.
 - It is of a kind on this page, and no change or value in it is of an unknown kind, and no reason is unknown. A saved edit has at least one change.
 - Its list of writers is the right one: each number is on the list or a correct 0, each author is there once, all are used, and the order is that of the first use.
-- Its number is not settled in any way. Its oldest open number is not below the client's floor, and not above its own number. So its own number is not below the floor either.
+- For an entry made by an edit, its number is not settled in any way. Its oldest open number is not below the client's floor, and not above its own number. So its own number is not below the floor either.
 - The entry is not above the entry limit.
 - Each stored change, in order, would be allowed by section 5, with the parent that the copy holds at that moment as `from`. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
 - Each replaced value, place, order key and point with its writer, and each deleted object with its place, its point and their writers, is equal to what the copy holds at that moment. Writers are equal when the authors are, whatever their numbers.
 - The fields of a deleted object are in byte order of the name.
 - The ancestors of a deleted object are all its ancestors in the copy at that moment, and no other: the parent first, then up to the top, each with the point that it has there. An object at the top has none.
 - **Run started:** its author is an agent, and the run of this author is the position of this entry.
-- **The other three kinds:** when the author is an agent, an open run has exactly this author.
+- **Edit, run ended or undo:** when the author is an agent, an open run has exactly this author.
 - **Run ended:** its target run is open, and the reason is known.
 - **Undo:** the log has a start of its target run, and the run is not undone. No object is above the object limit after it. And its lines are right:
   - The object ids are in byte order, and none is there twice. Each line has at least one field that went back or one that was kept.
@@ -537,7 +545,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 
 An entry with an older time than the one before it still fits.
 
-**To apply an entry:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor what the agent had seen. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
+**To apply an entry made by an edit:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor what the agent had seen. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
 
 At least one change, and the author as the writer of all changes, are rules for a saved edit. Each later kind has rules of its own.
 
@@ -646,14 +654,14 @@ A view of the shown copy has the objects and nothing else, in the same order. It
 
 **What `changes` lists.** An input lists the ids of the objects that it may have changed in the shown copy:
 
-| Input without a fault | Lists                                                                                                                                        |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `load`                | The object of each stored change in its entries, each object of an undo with a field that went back, and the ids of the preview that it ends |
-| `preview`             | The ids of the preview before it, and its own                                                                                                |
-| `decide`              | The ids of the preview that it ends. Not those of its group, because nobody may see them yet                                                 |
-| `stored`              | The same for the entries of the group                                                                                                        |
-| `dropped`             | Nothing: the confirmed objects are as before                                                                                                 |
-| `read`, `changes`     | Nothing, on no page                                                                                                                          |
+| Input without a fault  | Lists                                                                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `load`                 | The object of each stored change in its entries, each object of an undo with a field that went back, and the ids of the preview that it ends |
+| `preview`              | The ids of the preview before it, and its own                                                                                                |
+| `decide`, `end_access` | The ids of the preview that it ends. Not those of its group, because nobody may see them yet                                                 |
+| `stored`               | The same for the entries of the group                                                                                                        |
+| `dropped`              | Nothing: the confirmed objects are as before                                                                                                 |
+| `read`, `changes`      | Nothing, on no page                                                                                                                          |
 
 - **The object of a change** is the one that it creates or deletes, or whose place, order key, point or field it writes. No other id in a change counts: no parent, old or new, and nothing inside a moved object. After a moved group, the host itself works out the screen places of what is inside, and the children of both parents. A line of an undo with only kept fields lists nothing.
 - **The ids of a preview** are the objects of all changes in the edits that it applied. An edit that is refused adds none, also not for its first changes. An edit that the confirmed copy already knows adds none.
@@ -683,6 +691,7 @@ A snapshot is the confirmed copy at one position, in parts that a journal can st
 - all objects in byte order of the id: id, type, gone position, place, point, and all fields in byte order of the name. The place, the point and each field have a writer and a position
 - all deleted ids in byte order (P9)
 - each client with at least one saved number, in byte order of the client id: the floor, and the saved numbers from low to high, each with its digest and its position
+- the latest end of access per person, in byte order of the person id: id and position only
 - each run, in the order of the numbers: author and state. If the run is not undone, also whether it did something that step 2 of an undo refuses. If it is not undone and did not, also each field that it wrote, in byte order of the object id and then of the name, with its earlier value and that writer. A field that was not there before has neither
 
 It never holds a refusal or the answer `undone`, because no entry has them. So a client whose edits were all refused is not in it.
@@ -696,7 +705,7 @@ It never holds a refusal or the answer `undone`, because no entry has them. So a
 - Each part names the format, which is 1 for everything on this page, the position of the snapshot, its own number from 0 on, and whether **more** follow. It has a list of writers of its own, as a page of a view has, in this order of use: for each object its fields, its place and its point, then for each run its author and the writers of its earlier values.
 - The schema limits a part to 256 KiB. Any object fits into one part, and is never cut.
 - A client can be cut only between two saved numbers, because each piece needs one. A run can be cut before any earlier value, also before the first one, and then its first piece has none. What was cut comes again as the first of its kind in the next part, with the same floor, or the same author, state and mark, and with what follows.
-- Every part has at least one object, deleted id, client or run, except the only part of a snapshot without any. A client has at least one saved number in each part. A run that comes again has at least one earlier value there.
+- Every part has at least one object, deleted id, client, end of access or run, except the only part of a snapshot without any. A client has at least one saved number in each part. A run that comes again has at least one earlier value there.
 - Where the core cuts is free. The **joined parts** are what the parts hold together, with authors in place of numbers and with each cut client and run in one piece. Two snapshots are equal when their joined parts are.
 
 ### `snapshot`: give one part

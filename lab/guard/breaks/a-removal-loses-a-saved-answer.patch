@@ -1,0 +1,12 @@
+Break: A removal closes the connection before sending the first saved answer
+Promise: removed-means-out
+Rule: S5
+Test: packages/room/test/gate.test.ts > S9: a removal waits for the sent edit and saves no waiting edit
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1780,3 +1780,3 @@
+-    for (const { to, message } of answers) {
++    for (const { to, message } of answers.slice(1)) {
+       finalMessage(to, message);
+     }

@@ -1,0 +1,12 @@
+Break: A removal spends its save deadline waiting for the previous removal
+Promise: removed-means-out
+Rule: S9
+Test: packages/room/test/end-access.test.ts > S9: each queued removal has a full claim lifetime for its own save
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1936,3 +1936,3 @@
+-    if (ending.size === 1) {
++    if (ending.size >= 1) {
+       startWait();
+     }

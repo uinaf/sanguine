@@ -5,11 +5,12 @@ Test: packages/room/test/unused.test.ts > a canvas with an edit that is not stor
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1908,8 +1908,6 @@
+@@ -2650,9 +2650,7 @@
        : whenUnused({
            ...{ clock, stopped: stopped.signal, end: start.unused },
            isBusy: () =>
 -            isDeciding ||
+             looking.size > 0 ||
 -            waiting.length + saving.size > 0 ||
              keeper?.isAtWork() === true ||
              start.isAwaited(),

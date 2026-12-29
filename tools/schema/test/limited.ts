@@ -50,6 +50,7 @@ const noItems = {
   objects: [],
   deletedIds: [],
   clients: [],
+  ends: [],
   runs: [],
 };
 

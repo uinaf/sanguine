@@ -6,6 +6,20 @@ Holds the open canvases of one server. It decides edits in groups, stores them, 
 
 `openRooms` starts the rooms. The host brings the journal, the clock, the connections and `nextTurn`. That lets it read its other connections before the room goes on with a busy one. It also brings `newMark`, eight random bytes from a secure source. The room gives them to a page and gets them back, so it knows what arrived ([W5](../../docs/rules.md)). At most 32 KiB are on their way to a page that has not confirmed them, and 1 MiB while it opens the canvas. Answers to its edits come on top, at most 64. 16 pages have the larger one at once. A host with less memory gives smaller numbers in `windows` and `memory`. `smallHost` has both for one canvas in 128 MB, and `coreBytes` for `openCore`. A page that is silent for 10 seconds has to connect again. It needs Node 24.15 or newer, but not 25.0 to 25.7.
 
+## End access
+
+Only the trusted backend calls `rooms.endAccess(canvas, { personId, endsRuns, by, requestId })`. Stop signing for the person before removal (`endsRuns: true`). For fewer permissions use `false` and sign the replacement at the returned history and position. Use 16 random bytes for each request and keep them for every retry.
+
+In a cluster, the host routes the call to the current owner first. A healthy owner settles work in its room. Only if delivery fails may the host call `rooms.endAccess(canvas, request, "owner_unreachable")` on a fallback server to take the claim. A reply of `not_yet` or `out_here_only` means the owner was reachable. The fallback serves visitors after the removal commits while the caller waits for the old claim to expire (S3).
+
+Only `stored` confirms the change. Retry `not_yet` and `out_here_only` with the same request after recovery. `out_here_only` means that this server has shut the person out of a read-only canvas. A restart can forget that local decision. Reuse of an id with a different person, actor or operation rejects that call. Once the log drops the entry, repeating the request ends access again ([S16 and S17](../../docs/rules.md)).
+
+The room indexes request ids while replaying and storing entries. A snapshot keeps the pass boundary alone. The first lookup fills any missing prefix from the retained log, outside the save deadline. A read-only room admits visitors without waiting for the index. A new removal shuts the person out locally before looking through older entries. If the lookup fails, the room stays readable and the next call resumes the lookup. Only the matching request in the current history clears that shut-out early.
+
+Retrying an old removal on a read-only canvas can temporarily shut out a person who has since regained access. If the lookup fails, the shut-out lasts until a matching retry succeeds or the local decision expires.
+
+Artifact sends carry no identity. While a removal waits, every artifact door pauses. After a new entry, obtain a new door and check the caller's pass again.
+
 ## Review a change
 
 Set `requireAgentApproval: true` on `openRooms` to refuse direct agent changes. Set it on `openReview` too so `canEdit()` reports that policy to agents.

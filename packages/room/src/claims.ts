@@ -19,6 +19,8 @@ export interface Kept {
    * hold (H5). 0 when they need not. The host knows it, because only the host can tell what a start is.
    */
   readonly agentsWaitMs: () => number;
+  /** S3. Hosts without a timer claim wait after every start. */
+  readonly removalWaitMs?: () => number;
   /**
    * Whether the next owner will know of a hold that begins now and lasts so long (H5). The room asks
    * before each grant and each renewal. After a promise with `true` it asks again.
@@ -45,6 +47,7 @@ export interface Claims {
   readonly open: (
     canvas: string,
     stopped: AbortSignal,
+    forStop?: boolean,
   ) => Promise<{ readonly claim: Claim; readonly kept: Kept }>;
   /**
    * The end of a planned stop, after the rooms. It gives back what no room gave back: a canvas whose
@@ -195,6 +198,7 @@ export function keepWithTimer(host: TimerHost): Claims {
       ...{ lost: lost.signal, steady },
       leftMs: () => (lost.signal.aborted ? 0 : times.lastsMs - since(last)),
       agentsWaitMs,
+      removalWaitMs: agentsWaitMs,
       mayHold: () => true,
       marginMs: clockMarginMs,
       mayShow: () => {
@@ -232,7 +236,11 @@ export function keepWithTimer(host: TimerHost): Claims {
     };
   }
 
-  async function open(canvas: string, stopped: AbortSignal): Promise<{ claim: Claim; kept: Kept }> {
+  async function open(
+    canvas: string,
+    stopped: AbortSignal,
+    forStop = false,
+  ): Promise<{ claim: Claim; kept: Kept }> {
     const began = now();
     const before = left.get(canvas)?.owner;
     const mine = new Set<string>();
@@ -249,7 +257,12 @@ export function keepWithTimer(host: TimerHost): Claims {
       mine.add(attempt);
 
       try {
-        const answer = await journal.claim(canvas, address, attempt, why);
+        const answer = await journal.claim(
+          canvas,
+          address,
+          attempt,
+          forStop ? { tag: "stop" } : why,
+        );
 
         if (answer.tag === "held") {
           heard.resolve(answer);

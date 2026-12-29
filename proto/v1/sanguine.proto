@@ -485,8 +485,14 @@ message SnapshotRun {
   repeated EarlierField earlier = 5 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
+// The latest entry that ended passes for this person (S16). Only the log keeps its request id.
+message SnapshotEnd {
+  string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 position = 2 [(sanguine.limits.field) = {min: 1}];
+}
+
 // One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first,
-// then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is
+// then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is
 // never cut. A client or a run that does not fit comes again as the first of its kind in the next part,
 // with what follows.
 //
@@ -509,6 +515,7 @@ message SnapshotPart {
   repeated string deleted_ids = 7 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 1000000}];
   repeated SnapshotClient clients = 8 [(sanguine.limits.field) = {max_count: 1000000}];
   repeated SnapshotRun runs = 9 [(sanguine.limits.field) = {max_count: 1000000}];
+  repeated SnapshotEnd ends = 10 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
 // ---- Answers ----

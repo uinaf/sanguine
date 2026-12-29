@@ -920,8 +920,17 @@ pub struct SnapshotRun {
     pub unknown: Vec<u8> = []
 }
 
+/// The latest entry that ended passes for this person (S16). Only the log keeps its request id.
+@derive(Eq, Show)
+pub struct SnapshotEnd {
+    pub person_id: str
+    pub position: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
 /// One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first,
-/// then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is
+/// then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is
 /// never cut. A client or a run that does not fit comes again as the first of its kind in the next part,
 /// with what follows.
 /// 
@@ -944,6 +953,7 @@ pub struct SnapshotPart {
     pub deleted_ids: Vec<str>
     pub clients: Vec<SnapshotClient>
     pub runs: Vec<SnapshotRun>
+    pub ends: Vec<SnapshotEnd>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -4022,6 +4032,41 @@ priv fn write_snapshot_run(m: SnapshotRun, mut w: schema.wire.Writer) fails { sc
     w.unsigned(8, m.author.to_u64(), 1, 4294967295, "SnapshotRun.author")?
 }
 
+priv fn read_snapshot_end(data: [u8], mut r: schema.wire.Reader, end: u64) -> SnapshotEnd fails { schema.wire.ReadRefused } {
+    let person_id_: str = ""
+    let position_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                person_id_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                position_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    SnapshotEnd { person_id: move person_id_, position: move position_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_snapshot_end(m: SnapshotEnd, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "SnapshotEnd.unknown")?
+    w.unsigned(16, m.position, 1, 9007199254740991, "SnapshotEnd.position")?
+    w.text(10, m.person_id, 1, 64, "SnapshotEnd.person_id")?
+}
+
 priv fn read_snapshot_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> SnapshotPart fails { schema.wire.ReadRefused } {
     let format_: u32 = 0
     let position_: u64 = 0
@@ -4032,6 +4077,7 @@ priv fn read_snapshot_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> S
     let deleted_ids_: Vec<str> = []
     let clients_: Vec<SnapshotClient> = []
     let runs_: Vec<SnapshotRun> = []
+    let ends_: Vec<SnapshotEnd> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -4088,17 +4134,30 @@ priv fn read_snapshot_part(data: [u8], mut r: schema.wire.Reader, end: u64) -> S
                 let value = read_snapshot_run(data, mut r, stop)?
                 runs_.push(move value)
             }
+            82 => {
+                r.room(ends_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_snapshot_end(data, mut r, stop)?
+                ends_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 1022, start, end)?
+                newer = newer + r.skip(data, key, 2046, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    SnapshotPart { format: move format_, position: move position_, number: move number_, more: move more_, writers: move writers_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, runs: move runs_, unknown: r.unknown(data, from, end, 1022, newer) }
+    SnapshotPart { format: move format_, position: move position_, number: move number_, more: move more_, writers: move writers_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, runs: move runs_, ends: move ends_, unknown: r.unknown(data, from, end, 2046, newer) }
 }
 
 priv fn write_snapshot_part(m: SnapshotPart, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 1022, "SnapshotPart.unknown")?
+    w.unknown(m.unknown, 2046, "SnapshotPart.unknown")?
+    let count_ends = m.ends.len()
+    w.count(count_ends, 1000000, "SnapshotPart.ends")?
+    for index in 0..count_ends {
+        let before = w.used()
+        write_snapshot_end(m.ends[count_ends - 1 - index], mut w)?
+        w.message(82, before)?
+    }
     let count_runs = m.runs.len()
     w.count(count_runs, 1000000, "SnapshotPart.runs")?
     for index in 0..count_runs {
@@ -6279,6 +6338,12 @@ pub fn SnapshotRun.has_unknown_kind(m: SnapshotRun) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn SnapshotEnd.has_unknown(m: SnapshotEnd) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn SnapshotPart.has_unknown(m: SnapshotPart) -> bool {
     if m.unknown.len() > 0 { return true }
     for item in m.writers {
@@ -6291,6 +6356,9 @@ pub fn SnapshotPart.has_unknown(m: SnapshotPart) -> bool {
         if item.has_unknown() { return true }
     }
     for item in m.runs {
+        if item.has_unknown() { return true }
+    }
+    for item in m.ends {
         if item.has_unknown() { return true }
     }
     false

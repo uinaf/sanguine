@@ -16,7 +16,8 @@ pub struct BadPart {}
 
 const DELETED: u32 = 1
 const CLIENTS: u32 = 2
-const RUNS: u32 = 3
+const ENDS: u32 = 3
+const RUNS: u32 = 4
 
 pub fn Opening.new(position: u64) -> Opening {
     Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, earlier: .None }
@@ -168,6 +169,12 @@ pub fn Opening.add(mut o: Opening, part: schema.v1.SnapshotPart) fails { BadPart
     for object in part.objects { o.object(object, authors)? }
     for id in part.deleted_ids { o.deleted(id)? }
     for index in 0..part.clients.len() { o.client(part.clients[index], index == 0)? }
+    for end in part.ends {
+        o.enter(ENDS)?
+        o.follow(end.person_id)?
+        fits(o.is_place(end.position))?
+        o.state.ends.insert(end.person_id.clone(), end.position)
+    }
     for index in 0..part.runs.len() { o.run(part.runs[index], authors, index == 0)? }
     o.next += 1
 }

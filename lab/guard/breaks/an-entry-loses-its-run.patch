@@ -12,5 +12,5 @@ Test: examples/main-demo/test/demo.test.ts > Promise on SQLite: the main demo ge
 -      const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
 +      const proposal = { sender: { id: connection.peer.sender.id }, oldestOpenEdit, edit: kind.value };
  
-       drags.passedBy(kind.value);
- 
+       const { number, digest, madeAt, madeIn, random } = kind.value;
+       rememberOpen(connection, { editNumber: number, digest, madeAt, madeIn, random }, false);

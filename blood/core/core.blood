@@ -1,4 +1,4 @@
-/// The eleven inputs of `model/SPEC.md`, section 3.
+/// The inputs of `model/SPEC.md`, section 3.
 namespace core
 
 /// The meaning of an entry. No older one is read.
@@ -129,6 +129,21 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
             if !valid { fail Failed { fault: .Unreadable } }
         }
     }
+    // S16 covers even the tail that the work limit might leave for the next group.
+    if asked.access is .Some(access) {
+        for index in 0..access.grants.len() {
+            let grant = access.grants[index]
+            if grant.source != .Signed { continue }
+            let sender = asked.proposals[index].sender
+            let person = match sender.agent {
+                .Some(agent) => agent.person_id.clone()
+                .None => sender.id.clone()
+            }
+            if c.confirmed.ends.get_view(person) is .Some(position) {
+                if grant.pass_position < position.to_owned() { fail Failed { fault: .AccessEnded } }
+            }
+        }
+    }
     let layer = core.state.Layer.new(c.confirmed.head)
     layer.document.cover = core.tree.Cover.new(asked.held_ids)
     let answers: Vec<schema.v1.Answer> = []
@@ -163,6 +178,24 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     c.layer = move layer
     c.group = .Some(Group { proposals: move proposals, access: move asked.access, answers: move answers, entries: move entries })
     .ToStore(schema.v1.Batch { expected_head, entries: move to_store, decided: move names })
+}
+
+/// S16. A request id belongs only to the log. No client number or answer belongs to this group.
+priv fn Core.end_access(mut c: Core, move asked: schema.v1.EndAccess) -> schema.v1.CoreOutputKind fails { Failed } {
+    c.no_group()?
+    let expected_head = c.confirmed.head
+    if expected_head == schema.wire.MAX_NUMBER { fail Failed { fault: .WrongPosition } }
+    let schema.v1.EndAccess { person_id, ends_runs, request_id, by, saved_at, .. } = move asked
+    let end = schema.v1.AccessEnded { person_id: move person_id, ends_runs, request_id: move request_id, by: move by }
+    let layer = core.state.Layer.new(expected_head)
+    core.runs.end_access(c.confirmed, mut layer, end)
+    let entry = schema.v1.Entry { format: FORMAT, writers: [], saved_at, kind: .AccessEnded(move end) }
+    let entries: Vec<Vec<u8>> = [encoded(entry, mut c.space)]
+    c.listed.add(c.layer.document)
+    c.listed.keep_limit()
+    c.layer = move layer
+    c.group = .Some(Group { proposals: [], access: .None, answers: [], entries: entries.clone() })
+    .ToStore(schema.v1.Batch { expected_head, entries: move entries, decided: [] })
 }
 
 priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { Failed } {
@@ -338,7 +371,7 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
         }
         .LoadPart(asked) => c.load_part(asked.part)?
         .ComparePart(asked) => c.compare_part(move going, asked.part)?
-        .EndAccess(_) => fail Failed { fault: .Unreadable }
+        .EndAccess(asked) => c.end_access(move asked)?
         .Unknown => fail Failed { fault: .Unreadable }
     }
 }

@@ -9,7 +9,7 @@ import {
 import { create, decide, edit, newCore, preview, stored } from "../../packages/core/test/words.ts";
 import { checkGroup, emptyAccess, followAccess } from "../protocol/removal/access.ts";
 import { encodeInput, send, type Core } from "../src/core.ts";
-import { Coverage } from "../src/coverage.ts";
+import { generate } from "../src/generate.ts";
 import { Fault, type CoreInputKind } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
 
@@ -27,6 +27,23 @@ const signed = { source: GrantSource.signed, passPosition: 0, can };
 const trusted = { source: GrantSource.trusted, passPosition: 0 };
 const first = edit("A1/x", "ann", [create("card")]);
 const second = edit("B1/y", "ben", [create("other")]);
+
+test("generated decisions include signed passes at zero and later alongside trusted senders", () => {
+  const decisions = [1000, 1001, 1002].flatMap((seed) =>
+    generate(seed, 60).flatMap((op) => (op.tag === "decide" ? [op.proposals] : [])),
+  );
+
+  const positions = decisions.flat().map(({ passPosition }) => passPosition);
+  expect(positions).toContain(0);
+  expect(positions.some((position) => position !== undefined && position > 0)).toBe(true);
+  expect(
+    decisions.some(
+      (group) =>
+        group.some((p) => p.passPosition === undefined) &&
+        group.some((p) => p.passPosition !== undefined && p.can !== undefined),
+    ),
+  ).toBe(true);
+});
 
 const group = (...grants: ReadonlyArray<Grant>): CoreInputKind => ({
   case: "decide",
@@ -75,17 +92,6 @@ test("the decision wire keeps a signed zero distinct from a trusted grant with t
   });
 });
 
-test("until #48, coverage requires zero accessEnded faults", () => {
-  const coverage = new Coverage();
-  const name = "fault accessEnded";
-  expect(coverage.counts.get(name)).toBe(0);
-  expect(coverage.missing()).not.toContain(name);
-  expect(coverage.unexpected()).toEqual([]);
-
-  coverage.add({ counts: new Map([[name, 1]]), inputs: 1, edits: 0, changes: 0 });
-  expect(coverage.unexpected()).toEqual([name]);
-});
-
 test("a preview carries only the proposal, even for a signed sender", () => {
   const withGrant = { ...first, ...signed, passPosition: 42 };
   expect(encodeInput(preview(withGrant))).toEqual(encodeInput(preview(first)));
@@ -95,7 +101,7 @@ for (const [name, open] of [
   ["core", newCore],
   ["model", openModel],
 ] as const) {
-  test(`${name} refuses endAccess until #48`, async () => {
+  test(`${name} checks the last grant before releasing any saved answer`, async () => {
     const core: Core = await open();
 
     const bytes = encodeInput({
@@ -109,7 +115,42 @@ for (const [name, open] of [
       },
     });
 
-    expect(send(core, bytes).output.fault).toBe(Fault.unreadable);
+    const ask = (kind: CoreInputKind) => send(core, encodeInput(kind)).output;
+    expect(ask(decide(second)).toStore?.entries).toHaveLength(1);
+    expect(send(core, bytes).output.fault).toBe(Fault.batchOpen);
+    expect(ask(stored(1)).fault).toBeNull();
+    const end = send(core, bytes).output.toStore;
+    expect(end).toMatchObject({
+      after: 1,
+      decided: [],
+      entries: [
+        {
+          format: 5,
+          writers: [],
+          savedAt: 1000,
+          kind: {
+            case: "accessEnded",
+            value: { personId: "ben", endsRuns: false, by: "admin", requestId: new Uint8Array(16) },
+          },
+        },
+      ],
+    });
+    expect(ask(stored(2))).toMatchObject({
+      answers: [],
+      toSend: { after: 1, entries: end?.entries },
+    });
+    expect(ask(group(signed, signed))).toMatchObject({
+      fault: Fault.accessEnded,
+      answers: [],
+      toStore: null,
+      toSend: null,
+    });
+    expect(ask(group(signed, { ...signed, passPosition: 1 })).fault).toBe(Fault.accessEnded);
+    expect(
+      ask(group(signed, { ...signed, passPosition: 2 })).toStore?.decided.map(
+        ({ position }) => position,
+      ),
+    ).toEqual([3, 0]);
   });
 
   test(`${name} checks all grant sources before lookup, after the open group`, async () => {

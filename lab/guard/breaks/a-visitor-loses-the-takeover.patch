@@ -1,0 +1,12 @@
+Break: The fallback gives up when a visitor fails to open the room
+Promise: removed-means-out
+Rule: S2
+Test: packages/room/test/end-access.test.ts > S2: a failed visitor opening leaves the same call free to take over
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -322,3 +322,3 @@
+       return known.catch((cause: unknown) => {
+-        if (isShut(canvas)) {
++        if (isShut(canvas) || first !== undefined) {
+           throw cause;

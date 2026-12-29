@@ -86,6 +86,58 @@ const runOf = ({ client }: Pick<Awaited<ReturnType<typeof liveWithRun>>, "client
 
 const stateOf = (tab: Parameters<typeof runOf>[0]) => runOf(tab)?.state.case;
 
+const change = (endsRuns: boolean): Entry => ({
+  format: 5,
+  savedAt: 1000,
+  writers: [],
+  kind: {
+    case: "accessEnded",
+    value: {
+      personId: "ann",
+      by: "owner",
+      endsRuns,
+      requestId: new Uint8Array(16).fill(endsRuns ? 1 : 2),
+    },
+  },
+});
+
+test("a bystander follows a change of rights and removal live and from the first entry", async () => {
+  const first = [...log, started("Q1/q", "artist 5/ben")];
+  const all = [...first, change(false), change(true), bens];
+
+  for (const live of [true, false]) {
+    const tab = await newTab(newDevice());
+    const server = await tab.line(0);
+    const initial = live ? first : all;
+    server.tell(welcome(initial.length, "C", "history", "cam"));
+    server.tell(entries(0, ...initial.map(bytesOf)));
+    await sees(() => tab.client.picture().connection, "live");
+
+    if (live) {
+      server.tell(entries(5, bytesOf(change(false))));
+      await sees(() => tab.client.confirmed().position, 6);
+      expect(stateOf(tab)).toBe("open");
+      await tab.client.add(stop);
+      server.tell(entries(6, bytesOf(change(true))));
+      await sees(() => tab.client.confirmed().position, 7);
+      expect(runOf(tab)?.state).toMatchObject({
+        case: "ended",
+        reason: "stopped",
+        by: { id: "owner" },
+        position: 7,
+      });
+      expect(runOf(tab)?.stoppedAt).toBeUndefined();
+      expect(tab.client.picture().list).toMatchObject([{ state: "saved", position: 7 }]);
+      server.tell(entries(7, bytesOf(bens)));
+    }
+
+    await sees(() => tab.client.confirmed().position, 8);
+    expect(stateOf(tab)).toBe("undone");
+    expect(tab.client.picture().runs.find((run) => run.number === 5)?.state.case).toBe("open");
+    await tab.client.close();
+  }
+});
+
 const keptOf = (tab: Parameters<typeof runOf>[0]) => {
   const state = runOf(tab)?.state;
 
