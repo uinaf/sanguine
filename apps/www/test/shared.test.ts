@@ -21,6 +21,13 @@ test("personal undo leaves a peer's stroke and skips ink the peer erased", async
 
   const [first] = await draw(ann, ben, 1);
   expect(await ben.locator("#undo").isDisabled()).toBe(true);
+  expect(await ann.evaluate(async () => (await fetch("/undo/1", { method: "POST" })).status)).toBe(
+    403,
+  );
+  await ann.route("**/undo/1", (route) => route.fulfill({ status: 429 }), { times: 1 });
+  await ann.locator("#undo").click();
+  await ann.getByText("Undo busy. Try again.", { exact: true }).waitFor();
+  expect(await picture(ben)).toEqual([first]);
   await ben.mouse.move(120, 290);
   await ben.mouse.down();
   await ben.mouse.move(190, 305);
@@ -38,6 +45,7 @@ test("personal undo leaves a peer's stroke and skips ink the peer erased", async
   expect(await picture(ben)).toEqual([]);
   await ann.locator("#undo").click();
   await expect.poll(async () => (await picture(ben))[0]?.ink).toEqual(second.ink);
+  expect((await picture(ben))[0]?.writer).toBe(first?.writer);
   await ben.reload();
   await expect.poll(async () => (await picture(ben)).map((item) => item.id)).toEqual([second.id]);
 });

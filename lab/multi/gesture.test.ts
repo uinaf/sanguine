@@ -57,7 +57,7 @@ async function drawing() {
 
   const stroke = () => ben.list(Stroke)[0] ?? expect.fail("Missing stroke");
 
-  return { ann, ben, undo, read, stroke };
+  return { ann, ben, undo, read, stroke, visit };
 }
 
 test("only the author can undo a creation, and only once", async () => {
@@ -70,10 +70,25 @@ test("only the author can undo a creation, and only once", async () => {
   expect(await read(3, "Undo")).toBeUndefined();
 });
 
-test("undo of an erase restores the ink in the log", async () => {
+test("an identical write from the author's other tab during undo still wins", async () => {
+  const { read, undo, stroke, visit } = await drawing();
+  const other = await visit({ id: "Ann" });
+  const gesture = (await read(1)) ?? expect.fail();
+
+  const result = await undoGesture(undo, gesture, async () => {
+    expect(await other.edit(Stroke.update(stroke(), { ink: "red" }))).toMatchObject({
+      status: "saved",
+    });
+  });
+
+  expect(result).toBe("changed");
+  expect(stroke().ink).toBe("red");
+});
+
+test.each(["", "moved"])("undo restores the prior ink after changing it to %j", async (ink) => {
   const { ann, read, undo, stroke } = await drawing();
-  expect(await ann.edit(Stroke.update(stroke(), { ink: "" }))).toMatchObject({ status: "saved" });
-  await expect.poll(() => undo.list(Stroke)[0]?.ink).toBe("");
+  expect(await ann.edit(Stroke.update(stroke(), { ink }))).toMatchObject({ status: "saved" });
+  await expect.poll(() => undo.list(Stroke)[0]?.ink).toBe(ink);
   expect(await undoGesture(undo, (await read(2)) ?? expect.fail())).toBe("saved");
   await expect.poll(() => stroke().ink).toBe("red");
 });

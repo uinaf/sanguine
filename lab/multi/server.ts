@@ -26,6 +26,7 @@ import { openPasses, type Signer } from "../../packages/server/src/passes.ts";
 import { openProfiles } from "./access.ts";
 import { seek } from "./seek.ts";
 import { inverse, undoGesture } from "./gesture.ts";
+import { markOf, undoWriter } from "./mark.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
 
 export async function rehearsal(
@@ -119,7 +120,7 @@ export async function rehearsal(
             return 409;
           }
 
-          const tab = openTab(Drawing.name, { id: "Undo", agent: { personId: writer } });
+          const tab = openTab(Drawing.name, { id: undoWriter, agent: { personId: writer } });
 
           await using page = await openOn(Drawing, Drawing.name, {
             ...tab,
@@ -303,13 +304,7 @@ export async function rehearsal(
           controller.signal,
         );
 
-        const marks = result.objects.flatMap(({ id, fields }) => {
-          const ink = fields.find((field) => field.name === "ink");
-
-          return ink?.value.kind.case === "text" && ink.value.kind.value
-            ? [{ id, writer: ink.writer.id, ink: ink.value.kind.value }]
-            : [];
-        });
+        const marks = result.objects.map(markOf).filter((mark) => mark.ink);
 
         if ((await host.rooms.reached(canvas)).history !== expected || !visitor(request)) {
           response.writeHead(409).end();

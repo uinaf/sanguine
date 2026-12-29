@@ -2,7 +2,8 @@ import type { Tab } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
 import { editWithReceipt, historyOf, openOn, reviewState } from "@sanguine.build/client/inside";
 import type { ClosedTabs } from "@sanguine.build/client/page";
-import { type Core, StateCopy, type WrittenObject } from "@sanguine.build/core";
+import { type Core, StateCopy } from "@sanguine.build/core";
+import { markOf } from "./mark.ts";
 import type { Mark } from "../../apps/www/src/drawing/surface.ts";
 import { readObjects } from "../../apps/www/src/room/receipt.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
@@ -19,16 +20,6 @@ export async function openDrawing(waiting?: (offline: boolean) => void) {
   });
 
   return drawingOn(tab, waiting);
-}
-
-function markOf({ id, fields }: WrittenObject): Mark {
-  const ink = fields.find((field) => field.name === "ink");
-
-  if (ink?.value.kind.case !== "text") {
-    throw new Error("Missing ink");
-  }
-
-  return { id, ink: ink.value.kind.value, writer: ink.writer.id };
 }
 
 export async function drawingOn(
@@ -183,6 +174,14 @@ export async function drawingOn(
           method: "POST",
           headers: { "X-Canvas-History": gesture.history },
         });
+
+        if (response.status === 429) {
+          return "Undo busy. Try again.";
+        }
+
+        if (response.status === 403) {
+          return "No access to undo.";
+        }
 
         if (response.status === 204) {
           const position = Number(response.headers.get("X-Canvas-Position"));
