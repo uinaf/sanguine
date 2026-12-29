@@ -1,4 +1,15 @@
-import { integer, maxValue, minValue, number, parse, pipe, strictObject } from "valibot";
+import {
+  integer,
+  is,
+  maxValue,
+  minValue,
+  nonEmpty,
+  number,
+  parse,
+  pipe,
+  strictObject,
+  string,
+} from "valibot";
 
 import { inkOf, type ToolInput } from "./ink.ts";
 
@@ -49,7 +60,10 @@ function action(name: string, input: ToolInput): Action | undefined {
 
 export function valid({ grant, expiresAt, signal }: Grant) {
   return (
-    grant.length > 0 && !signal.aborted && Number.isSafeInteger(expiresAt) && Date.now() < expiresAt
+    is(pipe(string(), nonEmpty()), grant) &&
+    !signal.aborted &&
+    Number.isSafeInteger(expiresAt) &&
+    Date.now() < expiresAt
   );
 }
 
