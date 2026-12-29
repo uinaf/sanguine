@@ -53,8 +53,15 @@ the artwork, draws, undoes and redoes. It compares live rotation with a fresh la
 page and checks the saved stroke after reload and tab reopen. A separate browser context
 must stay empty. Block opening IndexedDB and fail a write, then retry both. The screenshots
 and any failure trace use the `-home` prefix after the engine name. This covers local
-storage in one profile. Offline reopen, browser process death and shared hosting need
-separate evidence.
+storage in one profile.
+
+The [offline check](../../../apps/www/test/offline.ts) launches Chromium seven times with the
+same profile. Save online, close the browser and open offline. Draw again. Check both strokes
+online. Undo, reject a mixed update and a blocked cache, then redo offline. Delete the cache
+and reopen online. Check both strokes and cache recovery. Upgrade with two tabs open, reopen
+offline and retire the worker. Check the drawing and an unrelated cache survive retirement.
+This covers a clean browser exit.
+Process death and shared hosting need separate evidence.
 
 ## Scripted example at `/example/`
 

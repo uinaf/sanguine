@@ -12,10 +12,9 @@ import {
   strictObject,
   string,
 } from "valibot";
-import { Writer } from "./limits.ts";
+import { maxDrawings, maxDrawingsLength, Writer } from "./limits.ts";
 
 const key = "sanguine:my-drawings";
-const limit = 20;
 
 const Jump = strictObject({
   id: pipe(string(), regex(/^[a-f0-9]{32}$/u)),
@@ -23,7 +22,13 @@ const Jump = strictObject({
   position: pipe(number(), safeInteger(), minValue(1)),
 });
 
-const List = pipe(string(), maxLength(4096), parseJson(), array(Jump), maxLength(limit));
+const List = pipe(
+  string(),
+  maxLength(maxDrawingsLength),
+  parseJson(),
+  array(Jump),
+  maxLength(maxDrawings),
+);
 
 type Jump = InferOutput<typeof Jump>;
 
@@ -76,7 +81,7 @@ export function drawings() {
       recent = [
         ...Array.from(added, (id) => ({ id, writer, position })),
         ...recent.filter((jump) => jump.writer === writer && !added.has(jump.id)),
-      ].slice(0, limit);
+      ].slice(0, maxDrawings);
 
       if (!temporary) {
         try {

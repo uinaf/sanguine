@@ -1,5 +1,6 @@
 import { button, element, label } from "./drawing/controls.ts";
 import { board } from "./drawing/board.ts";
+import { enableOffline } from "./offline/register.ts";
 import { openDevice } from "./room/device.ts";
 
 const notice = element<HTMLElement>(".notice");
@@ -127,6 +128,7 @@ export async function startCanvas() {
 
     label("fallback").hidden = true;
     label("controls").inert = false;
+    void enableOffline();
   } catch (error) {
     label("studio").hidden = true;
     status.textContent = "Unavailable";
