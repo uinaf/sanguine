@@ -116,6 +116,19 @@
     "HeldNode": "type",
     "OpenCanvas": "type"
   },
+  "@sanguine.build/client/editor": {
+    "Callbacks": "type",
+    "Color": "type",
+    "DrawingTool": "type",
+    "Ink": "type",
+    "Mark": "type",
+    "Point": "type",
+    "Presence": "type",
+    "Tool": "type",
+    "decode": "value",
+    "stroke": "value",
+    "surface": "value"
+  },
   "@sanguine.build/client/inside": {
     "Copies": "type",
     "Hold": "type",

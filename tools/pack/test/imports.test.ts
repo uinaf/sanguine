@@ -9,6 +9,7 @@ import { importsIn } from "../src/imports.ts";
 const own = "@sanguine.build/";
 
 const forApps = new Set([
+  "client/editor",
   ...["core/define", "core/core.wasm", "client/agent", "client/browser", "client/canvas", "react"],
   ...["effect", "effect/browser", "effect/server", "effect/cloudflare", "access", "room/review"],
   ...[
@@ -70,6 +71,29 @@ const problemsIn = (app: string, file: string, source: string): Array<string> =>
     ),
   ];
 };
+
+test("the homepage editor uses only application entries, including its local imports", async () => {
+  const app = "apps/www/src";
+  const files = new Set([`${app}/canvas.ts`]);
+  const problems: Array<string> = [];
+
+  for (const file of files) {
+    const source = await readFile(join(root, file), "utf8");
+    problems.push(...problemsIn(app, file, source));
+
+    for (const from of importsIn(file, source)) {
+      if (
+        from?.startsWith(".") &&
+        scripts.has(extname(from)) &&
+        !problemOf(app, file, from).length
+      ) {
+        files.add(join(dirname(file), from));
+      }
+    }
+  }
+
+  expect(problems).toEqual([]);
+});
 
 test("the demo, starter, review and page editor are among the apps", () => {
   expect(apps).toEqual(

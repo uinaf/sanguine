@@ -362,7 +362,6 @@ export const promises: Array<Promised> = [
     id: "website-pen",
     group: "truth",
     promise: "The pen keeps the bends between the ends of a stroke",
-    alsoIn: ["apps/www/src/drawing/ink.ts"],
   },
   {
     id: "website-startup",

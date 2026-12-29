@@ -38,7 +38,12 @@ export type Ink = InferOutput<typeof Ink>;
 
 export type Color = Ink["color"];
 
+/** Only for pages. It throws where there is no `CSS`, as in Node and in a worker. */
 export function decode(value: string): Ink | undefined {
+  if (typeof CSS === "undefined") {
+    throw new Error("decode works only in a browser page, because CSS.supports checks the path");
+  }
+
   if (!value) {
     return;
   }

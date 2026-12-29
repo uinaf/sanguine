@@ -11,6 +11,7 @@ Keeps an open page in step with its server. The browser can keep pending edits a
 | `/browser` | `openCanvas`, a canvas in a page. `openTab`, all that `openPage` needs of a browser. Only for pages, no other entry loads it                                                                                                                                                                                    |
 | `/canvas`  | The type `OpenCanvas`: `get`, `list`, `leftOut` and `edit`, in the words of a definition from `@sanguine.build/core/define`                                                                                                                                                                                     |
 | `/agent`   | `defineAgent`, an agent with the canvas that it works on                                                                                                                                                                                                                                                        |
+| `/editor`  | `surface`, a drawing in an SVG element: tools, selection, pan and zoom for mouse, touch and keyboard. The app keeps the marks                                                                                                                                                                                   |
 | `/inside`  | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe`, `saveState`, `unsaved`, `drop`, `sendAgain`, `you`, and `hold` for what a person has in the hand, and `runs`, `stop` and `undo` of the runs of agents. `startRun` is for whoever runs an agent. For our own hooks and server |
 
 - **An empty list says nothing before `loaded`.** Wait for it before an agent starts, or the agent takes a full canvas for an empty one. When the network never comes, close the canvas: `loaded` then rejects.
@@ -97,6 +98,52 @@ await fetch("/sanguine/agents/Planner", { method: "POST" });
 ```
 
 Let the person do that only while `plan.saveState().waiting` is 0. Otherwise the agent does not see the newest edits of this page. The request uses a path on the page's own origin: agent discovery and start assume the page and server share an origin.
+
+## A drawing
+
+`surface` takes over an `<svg>`, and replaces what is in it. It stores nothing: `save` gives you each finished change, and `render` shows the marks that you have.
+
+```ts
+import { surface, type Mark } from "@sanguine.build/client/editor";
+
+const marks = new Map<string, Mark>();
+
+const drawing = surface(svg, {
+  save(id, ink) {
+    const key = id ?? crypto.randomUUID();
+    marks.set(key, { id: key, ink, writer: "You" });
+    drawing.render([...marks.values()]);
+  },
+  select() {},
+  zoom() {},
+  presence(presence) {
+    console.log(presence?.at, presence?.drawing);
+  },
+});
+
+drawing.tool("pen");
+```
+
+- **A new stroke has the id `null`.** An erased one has an empty `ink`.
+- **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view. `zoom` and `fit` move the drawing under a resting pointer, so they send the new place. A change in the size of the element does not: the next move does.
+- **Limit how often you send it.** It comes with every move of the pointer.
+- **`drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
+- **Call `dispose()`** when the page takes the drawing away. `save` can call it too.
+
+What `surface(svg, callbacks, initial, colors)` gives you:
+
+| Name            | What it does                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `render(marks)` | Shows these marks, in this order. It leaves out a mark whose ink it cannot read                                      |
+| `tool`, `color` | Choose what the next press does. `tool` gives up a stroke that is under way                                          |
+| `zoom(factor)`  | Zooms around the middle, between 20% and 800%                                                                        |
+| `fit()`         | Goes back to (0, 0) at 100%, which shows 1000 x 600 units, or 860 x 700 when the element is narrower than 700 pixels |
+| `moved()`       | If the view is away from where it opened, or from the last `fit()`                                                   |
+
+- **`initial` is the view that it opens with.** Give a `DOMMatrix` from the drawing to the window, or an `<svg>` whose view it takes over and follows until the person moves. Without it, the drawing opens as after `fit()`.
+- **There are two inks, `white` and `red`.** These names are what a mark stores, and any other makes its ink unreadable. `colors` says how your theme paints them: `{ white: "var(--ink)" }`. The frame of the selection and the cross of the keyboard take the color of `white`. Without it they are `#f8f8f8` and `#dc1f3a`.
+- **`stroke(tool, start)` gives a function** from the end of a drag to the path of that shape. For the pen, call it with each point on the way. It needs no browser.
+- **`decode(ink)` reads the ink of a mark,** and gives `undefined` for ink that is empty or not valid. It works only in a page, because the browser checks the path. In Node and in a worker it throws. The entry itself loads anywhere.
 
 ## People who sign in
 

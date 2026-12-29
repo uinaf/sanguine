@@ -12,8 +12,7 @@ import {
   type InferOutput,
 } from "valibot";
 
-import { decode } from "../drawing/ink.ts";
-import type { Mark } from "./ink.ts";
+import { decode, type Mark } from "@sanguine.build/client/editor";
 
 const name = "sanguine-personal";
 const key = pipe(string(), uuid());

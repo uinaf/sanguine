@@ -1,4 +1,4 @@
-import type { surface, Tool } from "./surface.ts";
+import type { surface, Tool } from "@sanguine.build/client/editor";
 
 export function element<T extends Element>(selector: string) {
   const node = document.querySelector<T>(selector);

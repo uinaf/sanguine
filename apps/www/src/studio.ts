@@ -1,5 +1,5 @@
 import { heart, wings } from "./art.ts";
-import { surface } from "./drawing/surface.ts";
+import { surface } from "@sanguine.build/client/editor";
 import { openDrawing } from "./room/ink.ts";
 
 import { button, label, paper, element, bindTools } from "./drawing/controls.ts";
