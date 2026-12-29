@@ -73,6 +73,17 @@ unfinished strokes. The browser can combine several movements into a single
 message. The run fails if a visitor hears nothing from any one of the others.
 Stopping a run for lag writes partial counts and the revision to stderr.
 
+`edits` counts binary drawing traffic in bytes and matches each outgoing edit
+to its saved reply by client ID and edit number. `maxWaiting` counts distinct
+edits awaiting replies. `maxReplyMs` uses the times Playwright reports the
+frames to the driver. To check the count, omit the first saved reply from
+`edits.saved` and expect `Missing save replies`.
+
+The heap samples measure JavaScript in each tab after joining and after
+checking the drawings. They exclude native memory and do not force garbage
+collection. `restartMs` measures opening the room again. `freshJoinMs` starts
+at navigation in a new context and includes reading the confirmed drawing.
+
 To check those failures, disable broadcasting in `server.ts` and expect
 `Missing peer samples`. Restore it, reverse the stroke order in `client.ts`
 and expect `Wrong stacking order`. Restore the order before measuring.

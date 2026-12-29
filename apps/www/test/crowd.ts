@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium, type Page } from "playwright";
+import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/v1";
 import { parse, pipe, parseJson, string } from "valibot";
 import { Delivery, Packet } from "../../../lab/multi/limits.ts";
 import { rehearsal } from "../../../lab/multi/server.ts";
@@ -29,8 +30,52 @@ const incoming = pipe(string(), parseJson(), Delivery);
 async function visit(index: number) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
   const presence = { sent: 0, received: new Map<string, number>() };
+  const waiting = new Map<string, number>();
+  const edits = { sent: 0, saved: 0, maxWaiting: 0, maxReplyMs: 0, sentBytes: 0, receivedBytes: 0 };
   page.on("websocket", (socket) => {
-    if (new URL(socket.url()).pathname !== "/presence") {
+    const path = new URL(socket.url()).pathname;
+
+    if (path === "/sanguine/canvas/drawing") {
+      socket.on("framesent", ({ payload }) => {
+        if (!Buffer.isBuffer(payload)) {
+          return;
+        }
+
+        edits.sentBytes += payload.length;
+        const message = decodeClientMessage(payload);
+        assert.ok(message.ok);
+
+        if (message.value.kind.case === "edit") {
+          const { clientId, number } = message.value.kind.value;
+          edits.sent++;
+          waiting.set(`${clientId}:${number}`, performance.now());
+          edits.maxWaiting = Math.max(edits.maxWaiting, waiting.size);
+        }
+      });
+      socket.on("framereceived", ({ payload }) => {
+        if (!Buffer.isBuffer(payload)) {
+          return;
+        }
+
+        edits.receivedBytes += payload.length;
+        const message = decodeServerMessage(payload);
+        assert.ok(message.ok);
+
+        if (message.value.kind.case === "answer") {
+          const { clientId, editNumber, outcome } = message.value.kind.value;
+          const key = `${clientId}:${editNumber}`;
+          const sent = waiting.get(key);
+
+          if (sent !== undefined && outcome.case === "saved") {
+            waiting.delete(key);
+            edits.saved++;
+            edits.maxReplyMs = Math.max(edits.maxReplyMs, performance.now() - sent);
+          }
+        }
+      });
+    }
+
+    if (path !== "/presence") {
       return;
     }
 
@@ -65,7 +110,20 @@ async function visit(index: number) {
     return [view.a, view.d, view.e, view.f] as const;
   });
 
-  return { writer, page, matrix, color, presence };
+  const session = await page.context().newCDPSession(page);
+  const heap = async () => (await session.send("Runtime.getHeapUsage")).usedSize;
+
+  return {
+    writer,
+    page,
+    matrix,
+    color,
+    presence,
+    edits,
+    waiting,
+    heap,
+    initialHeapBytes: await heap(),
+  };
 }
 
 const clients = await Promise.all(Array.from({ length: visitors }, (_, i) => visit(i)));
@@ -78,8 +136,10 @@ const run = { revision, dirty, chromium: browser.version(), visitors, seconds };
 const progress = clients.map(() => ({ completed: 0, missed: 0, maxLagMs: 0 }));
 
 function samples() {
-  return clients.map(({ writer, presence }, i) => ({
+  return clients.map(({ writer, presence, edits, waiting, initialHeapBytes }, i) => ({
     writer,
+    initialHeapBytes,
+    edits: { ...edits, waiting: waiting.size },
     ...progress[i],
     sent: presence.sent,
     received: Object.fromEntries(presence.received),
@@ -199,7 +259,15 @@ for (const client of rest) {
 }
 
 const checkedAfterMs = performance.now() - finished;
-const delivery = samples();
+
+const delivery = await Promise.all(
+  samples().map(async (sample, i) => {
+    const client = clients[i];
+    assert.ok(client);
+
+    return { ...sample, finalHeapBytes: await client.heap() };
+  }),
+);
 
 for (const { page } of clients) {
   await page.close();
@@ -207,14 +275,21 @@ for (const { page } of clients) {
 
 await room[Symbol.asyncDispose]();
 
+const restarting = performance.now();
 await using next = await rehearsal(file, html, assets, room.port);
+const restartMs = performance.now() - restarting;
 const fresh = await browser.newPage();
 
 fresh.on("pageerror", (error) => errors.push(error.message));
 
+const joining = performance.now();
+
 await joinRoom(fresh, next.url);
 
-assert.deepEqual(await confirmed(fresh), saved);
+const loaded = await confirmed(fresh);
+const freshJoinMs = performance.now() - joining;
+
+assert.deepEqual(loaded, saved);
 
 assert.deepEqual(errors, []);
 
@@ -225,6 +300,8 @@ process.stdout.write(
     ...run,
     samples: delivery,
     checkedAfterMs,
+    restartMs,
+    freshJoinMs,
     count,
     missed,
     maxLagMs: Math.max(...traces.map((t) => t.latest)),
@@ -235,6 +312,9 @@ process.stdout.write(
 assert.equal(missed, 0, "Missed pointer slots");
 
 for (const sample of delivery) {
+  assert.equal(sample.edits.sent, seconds, "Wrong edit count");
+  assert.equal(sample.edits.saved, seconds, "Missing save replies");
+  assert.equal(sample.edits.waiting, 0, "Unanswered edits");
   assert.ok(sample.sent > 0, "No cursor samples sent");
   assert.deepEqual(
     Object.keys(sample.received).sort(),
