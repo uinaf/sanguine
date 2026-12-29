@@ -1,54 +1,10 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { extname, join, resolve } from "node:path";
-import { build } from "astro";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { chromium, type Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
 import { picture } from "./website-drawing.ts";
-
-async function site(outDir: string) {
-  const root = resolve(import.meta.dirname, "..");
-  const entry = resolve(root, "../../lab/multi/page.ts");
-  await build({
-    root,
-    outDir,
-    logLevel: "error",
-    vite: { resolve: { alias: [{ find: "../canvas.ts", replacement: entry }] } },
-  });
-  const html = await readFile(join(outDir, "index.html"), "utf8");
-  const assets = new Map<string, { contentType: string; body: Uint8Array }>();
-
-  const types = new Map([
-    [".css", "text/css"],
-    [".js", "text/javascript"],
-    [".png", "image/png"],
-    [".woff2", "font/woff2"],
-    [".wasm", "application/wasm"],
-  ]);
-
-  for (const folder of ["_astro", "fonts"]) {
-    for (const name of await readdir(join(outDir, folder))) {
-      const contentType = types.get(extname(name));
-
-      if (contentType) {
-        assets.set(`/${folder}/${name}`, {
-          contentType,
-          body: await readFile(join(outDir, folder, name)),
-        });
-      }
-    }
-  }
-
-  return { html, assets };
-}
-
-async function joinRoom(page: Page, url: string) {
-  await page.goto(url);
-  const label = page.locator('#save[data-writer^="Visitor-"]');
-  await label.waitFor();
-
-  return label.getAttribute("data-writer");
-}
+import { joinRoom, site } from "./measure-site.ts";
 
 async function draw(writer: Page, reader: Page, count: number) {
   await writer.mouse.move(115, 233);

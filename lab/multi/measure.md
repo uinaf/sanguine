@@ -1,0 +1,39 @@
+# Observe one shared pen stroke
+
+After setup, build the pinned core and install Playwright Chromium as in
+[website verification](../../.agents/skills/verify-website/SKILL.md). Run
+`node apps/www/test/measure.ts` from the repository root. Keep both JSON lines
+with the revision and browser version. Run again for another pair of samples.
+
+Each sample starts a fresh loopback rehearsal, SQLite file and two independent
+Chromium contexts. Both pages use the [shared test build](../../apps/www/test/measure-site.ts)
+at 1280 × 844. After the two cursors appear, Playwright draws the five mouse
+positions from the website trace with Pen. The driver holds the button down
+until both pages show the last point. It checks that the reader still has no
+committed stroke, releases the button, then compares the saved marks and author.
+
+Chromium timestamps the following events on one trace clock:
+
+- `local` and `remoteUnfinished` start at the writer's final `pointermove`
+  capture listener. `domMs` ends when a mutation observer finds the matching
+  endpoint on the local preview or the peer's unfinished polyline.
+- `commitAckMs` runs from `pointerup` capture to the writer showing **Saved**.
+  It includes client work and the round trip. The server's SQLite commit time
+  alone cannot be inferred from this interval.
+- `remoteCommitted` starts at the same `pointerup`. Its `domMs` ends at the
+  reader's first visible committed stroke.
+- `nextPaintEndMs` uses each row's start and the end of the first Chromium
+  `Paint` event starting after that DOM observation on the same renderer thread.
+  Other content can paint too. Animation callbacks only give Chromium time to
+  paint. Neither signal establishes which pixels reached a display.
+
+The second sample holds outgoing presence messages for 500 ms. The room socket
+continues normally. Both unfinished remote intervals must increase by more than
+half the injected delay. This checks sensitivity to the delay; it sets no
+latency goal. To test the check, change the timer in `routeWebSocket` to zero
+while keeping the declared delay. Expect `Unfinished ink did not register the
+presence delay`. Restore the timer and rerun.
+
+Tracing, SVG measurement, Playwright routing and the presence sampling interval
+affect these observations. This short headless run cannot establish throughput,
+latency percentiles, physical input latency, missed refreshes or 120 Hz delivery.
