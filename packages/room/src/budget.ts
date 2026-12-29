@@ -363,3 +363,6 @@ export const snapshots = {
   ...{ takeMs: 60_000, checkMs: 600_000 },
   ...{ pauseMs: 60_000, longestPauseMs: 3_600_000 },
 };
+
+/** J12. Each page gets its own tries, including stale replies from a replica. */
+export const accessLookup = { tries: 3, answerMs: 1000 };

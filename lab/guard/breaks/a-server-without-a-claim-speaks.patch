@@ -10,7 +10,7 @@ index 7994269a..1d3edb83 100644
 @@ -2050,5 +2050,5 @@
      connection.reader = openReader(after, {
        ...{ pieces, clock, newMark: host.newMark, windows, borrow },
--      mayShow: () => !closing(connection.peer.sender) && mayShow(),
-+      mayShow: () => !closing(connection.peer.sender),
+-      mayShow: () => !closingPeer(connection.peer) && mayShow(),
++      mayShow: () => !closingPeer(connection.peer),
        answered: (number) => {
          connection.unanswered.delete(number);

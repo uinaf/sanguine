@@ -15,7 +15,7 @@ import {
   set,
 } from "../../core/test/words.ts";
 import { settledIn } from "@sanguine.build/core";
-import { unusedMs } from "../src/budget.ts";
+import { patience, unusedMs } from "../src/budget.ts";
 import { format } from "../src/format.ts";
 import type { Host } from "../src/rooms.ts";
 import {
@@ -57,12 +57,12 @@ const removeBen = async (here: World) =>
     requestId: new Uint8Array(16).fill(7),
   })).tag;
 
-const removal = (personId: string): Uint8Array =>
+const removal = (personId: string, id = 0): Uint8Array =>
   bytesOf({
     ...{ format, writers: [], savedAt: 1 },
     kind: {
       case: "accessEnded",
-      value: { personId, endsRuns: true, requestId: new Uint8Array(16), by: "" },
+      value: { personId, endsRuns: true, requestId: new Uint8Array(16).fill(id), by: "owner" },
     },
   });
 
@@ -533,7 +533,7 @@ test("a removal that another server stored after the call lets the person in wit
 
   expect(await removeBen(here)).toBe("out_here_only");
   isOut(await comes(here, 5, "ben"));
-  await stores(here, [removal("ben")]);
+  await stores(here, [removal("ben", 7)]);
   await ends(here);
   await hears(await comes(here, 5, "ann"), "entry 3 is A3");
   isOut(await comes(here, 5, "ben"));
@@ -601,4 +601,38 @@ test("S17: fewer permissions leave read-only connections alone", async () => {
   expect(result).toEqual({ tag: "not_yet" });
   expect(ben.connection()).toBe("open");
   expect(here.out.has("canvas", "ben")).toBe(false);
+});
+
+test("S17: an interrupted call is cleared by its exact removal after repair", async () => {
+  const here = await broken(4, false, [], withPasses);
+  const ben = await comes(here, 5, "ben");
+  await hears(ben, "entry 3 is A3");
+  const lost = Promise.withResolvers<never>();
+  here.confirm(() => lost.promise);
+  const interrupted = removeBen(here);
+  expect(ben.connection()).toBe("closed");
+  await passesMs(here, patience.answerMs);
+  expect(await interrupted).toBe("not_yet");
+  expect(here.out.has("canvas", "ben")).toBe(true);
+  here.confirm((really) => really());
+  here.repair();
+  await here.rooms.reopen("canvas");
+  await hears(await comes(here, 5, "ann"), "entry 5 is A5");
+  await expect(here.rooms.endAccess("canvas", {
+    personId: "ann",
+    by: "owner",
+    requestId: new Uint8Array(16).fill(7),
+    endsRuns: true,
+  })).rejects.toThrow("request id");
+  expect(here.out.has("canvas", "ann")).toBe(false);
+  const unrelated = await here.rooms.endAccess("canvas", {
+    personId: "ben",
+    by: "owner",
+    requestId: new Uint8Array(16).fill(8),
+    endsRuns: true,
+  });
+  expect(unrelated.tag).toBe("stored");
+  isOut(await comes(here, 6, "ben"));
+  expect(await removeBen(here)).toBe("stored");
+  await hears(await comes(here, 7, "ben"), "entry 5 is A5");
 });

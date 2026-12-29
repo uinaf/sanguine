@@ -8,7 +8,7 @@ import {
   type WhyEnded,
 } from "@sanguine.build/access/inside";
 import { helloBytes, silenceMs, strangers } from "./budget.ts";
-import { checkedEnd, type EndAccess, type EndResult } from "./ends.ts";
+import { checkedEnd, type EndAccess, type EndResult, RequestConflict } from "./ends.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { openGate, type PeerPass, type Reached } from "./gate.ts";
@@ -74,8 +74,12 @@ export type Stranger = Pick<Peer, "send" | "close"> & {
 export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {
-  /** Trusted backend only. Retry with the same request id until stored. */
-  readonly endAccess: (canvas: string, request: EndAccess) => Promise<EndResult>;
+  /** Route to the owner first. Only a failed delivery authorizes a stop claim (S2, O9). */
+  readonly endAccess: (
+    canvas: string,
+    request: EndAccess,
+    takeover?: "owner_unreachable",
+  ) => Promise<EndResult>;
   /** One message may arrive while the room opens, and it waits for it. A second one ends the seat. */
   readonly join: (canvas: string, visitor: Peer | Stranger) => Seat;
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
@@ -234,7 +238,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
     return over;
   }
 
-  type First = { request: EndAccess; result?: EndResult };
+  type First = { request: EndAccess; result?: EndResult; conflict?: RequestConflict };
 
   async function nextRoomOf(canvas: string, over: Promise<void>, first?: First): Promise<Room> {
     await over;
@@ -247,19 +251,35 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
   }
 
   async function endIn(canvas: string, room: Room, request: EndAccess): Promise<EndResult> {
-    const local = room.readOnly && request.endsRuns ? out.shut(canvas, request.personId) : undefined;
     if (room.door.ended.aborted) {
       return { tag: "not_yet" };
     }
-    const answer = await room.endAccess(request);
-    if (answer.tag === "out_here_only") {
-      local?.at(room.reached().position);
-    }
-    if (answer.tag === "stored" && request.endsRuns) {
-      local?.at(answer.position - 1);
-      out.opened(canvas, room.removedAt);
+    const answer = await room.endAccess(request, () => {
+      out.shut(canvas, request.personId, request, room.reached().history);
+    });
+    if (answer.tag === "stored" && !room.door.ended.aborted) {
+      out.stored(canvas, answer.history, request);
     }
     return answer;
+  }
+
+  function reconcile(canvas: string, room: Room): void {
+    const { history } = room.reached();
+    const pending = out.opened(canvas, history);
+    for (const request of pending) {
+      void room
+        .recognizes(request)
+        .then((known) => {
+          if (known && !room.door.ended.aborted) {
+            out.stored(canvas, history, request);
+          }
+        })
+        .catch((cause: unknown) => {
+          if (!room.door.ended.aborted) {
+            host.report({ canvas, error: new Error("could not confirm a local removal", { cause }) });
+          }
+        });
+    }
   }
 
   function roomOf(canvas: string, first?: First): Promise<Room> {
@@ -302,19 +322,32 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
     };
 
     const start = openRoom(canvas, host, shared, closed.signal, first !== undefined);
-    const next = start.then(async (room) => {
-      out.opened(canvas, room.removedAt);
+    const next = start.then(async (opened) => {
+      let room = opened;
+      reconcile(canvas, room);
       if (first !== undefined) {
         // O10: nobody may borrow the claim before its first batch, in any log.
         const before = room.reached().position;
         try {
           first.result = await endIn(canvas, room, first.request);
         } catch (cause) {
-          room.stepDown();
-          throw cause;
+          if (!(cause instanceof RequestConflict)) {
+            await room.stop();
+            throw cause;
+          }
+          first.conflict = cause;
+          first.result = { tag: "not_yet" };
         }
         if (room.reached().position === before && !room.door.ended.aborted) {
+          // A retained retry has no first batch. Release O10 before ordinary visitors can write.
           await room.stop();
+          if (!closed.signal.aborted) {
+            room = await openRoom(canvas, host, shared, closed.signal);
+            reconcile(canvas, room);
+            if (first.result?.tag === "stored" && room.reached().history !== first.result.history) {
+              first.result = { tag: "not_yet" };
+            }
+          }
         }
       }
       open.set(canvas, room);
@@ -356,29 +389,36 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
   }
 
   return {
-    endAccess: async (canvas, given) => {
+    endAccess: async (canvas, given, takeover) => {
       const request = checkedEnd(given);
+      out.check(canvas, request);
       if (isShut(canvas)) {
         return { tag: "not_yet" };
       }
       try {
-        const active = open.get(canvas);
-        if (active !== undefined) {
-          return await endIn(canvas, active, request);
+        const first: First | undefined = takeover === "owner_unreachable" ? { request } : undefined;
+        const room = open.get(canvas) ?? (await roomOf(canvas, first));
+        if (first?.conflict !== undefined) {
+          throw first.conflict;
         }
-        const first: First = { request };
-        const room = await roomOf(canvas, first);
-        return first.result ?? (await endIn(canvas, room, request));
+        const answer = first?.result ?? (await endIn(canvas, room, request));
+        return await room.waitForRemoval(answer);
       } catch (cause) {
+        if (cause instanceof RequestConflict) {
+          throw cause;
+        }
         host.report({ canvas, error: new Error("could not end access", { cause }) });
         return { tag: "not_yet" };
       }
     },
     door: async (canvas) => {
-      const { door } = await openRoomOf(canvas);
+      const { door, readOnly } = await openRoomOf(canvas);
 
-      if (!door.isOpen()) {
+      if (readOnly) {
         throw new OnlyReadable(`the canvas "${canvas}" can only be read (R4)`);
+      }
+      if (!door.isOpen()) {
+        throw new Error(`artifact saves for "${canvas}" are paused during an access change`);
       }
 
       return door;

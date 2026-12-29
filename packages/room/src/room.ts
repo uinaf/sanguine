@@ -51,7 +51,15 @@ import {
   type Windows,
   joinAnswerMs,
 } from "./budget.ts";
-import { type EndAccess, type EndResult, findEnd, noteEnd, sameEnd } from "./ends.ts";
+import {
+  accessReader,
+  type EndAccess,
+  type EndResult,
+  noteEnd,
+  RequestConflict,
+  requestIndex,
+  sameEnd,
+} from "./ends.ts";
 import { format } from "./format.ts";
 import { type Clock, deadline, later, withOwnSignals } from "./clock.ts";
 import type { Claims, Kept } from "./claims.ts";
@@ -171,8 +179,9 @@ export interface Room {
   /** The position of the last entry that ended the passes of a person, or 0. */
   readonly endedAt: (personId: string) => number;
   readonly readOnly: boolean;
-  readonly removedAt: (personId: string) => number;
-  readonly endAccess: (request: EndAccess) => Promise<EndResult>;
+  readonly recognizes: (request: EndAccess) => Promise<boolean>;
+  readonly waitForRemoval: (answer: EndResult) => Promise<EndResult>;
+  readonly endAccess: (request: EndAccess, shut: () => void) => Promise<EndResult>;
   /** Somebody used the room without a connection, so its time without use starts again. */
   readonly isUsed: () => void;
   /** Ends the room. Nobody hears "refused", because the last batch may still be stored. */
@@ -389,6 +398,7 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
     restored,
     ...{ canvas, core, openCore: host.openCore, clock: host.clock },
     claim: { history: claim.history, fence: claim.fence },
+    claimedHead: claim.head,
     ...{ journal: host.journal, snapshots: host.snapshots },
     keptLogBytes: memoryOf(host.memory).keptLogBytes,
     report: (error) => {
@@ -405,12 +415,20 @@ async function openWith(opening: Opening & { core: Core }): Promise<Room> {
       damaged: new Set(),
       unreadUpTo: undefined,
       ends: new Map(),
-      removals: new Map(),
+      requests: new Map(),
     },
   });
 
   if (opened === undefined) {
     room.stepDown();
+  } else if (room.readOnly) {
+    // S17 cannot wait for a snapshot prefix after a removal arrives. Have its ids before admission.
+    try {
+      await room.prepareRequests();
+    } catch (cause) {
+      room.stepDown();
+      throw cause;
+    }
   }
 
   return room;
@@ -425,7 +443,7 @@ type Start = {
   restored: () => void;
 } & Omit<Shared, "restored">;
 
-function runRoom(start: Start): Room {
+function runRoom(start: Start): Room & { prepareRequests: () => Promise<void> | undefined } {
   const { canvas, claim, kept, opened, host, traps, place, restored } = start;
 
   const needsApproval = (peer: Peer): boolean =>
@@ -509,8 +527,31 @@ function runRoom(start: Start): Room {
   }>();
   let generation = 0;
 
-  const closing = (sender: Sender): boolean =>
-    opened.unreadUpTo === undefined && ending.values().some(({ request }) => affected(sender, request));
+  const accessLog = accessReader(host.journal, owner, clock, stopped.signal, (reason) => {
+    if (reason === "restored") {
+      restored();
+    }
+    void stepDown();
+  });
+  const requests = requestIndex(
+    opened.requests,
+    opened.ends.size === 0 ? 0 : Math.max(0, log.openedAt - 1),
+    accessLog,
+    () => host.nextTurn(),
+    stopped.signal,
+  );
+  const looking = new Map<string, { request: EndAccess; result: Promise<EndResult> }>();
+
+  const closing = (sender: Sender, signed: boolean): boolean =>
+    ending.values().some(({ request }) => (signed || request.endsRuns) && affected(sender, request));
+
+  const blocked = ({ proposal, from }: Submission): boolean =>
+    closing(
+      proposal.sender,
+      from.peer.pass !== undefined || from.lastGrant?.source === GrantSource.signed,
+    );
+
+  const closingPeer = ({ sender, pass }: Peer): boolean => closing(sender, pass !== undefined);
 
   const journal: Pick<Journal, "commit" | "renew"> = {
     renew: host.journal.renew,
@@ -682,7 +723,7 @@ function runRoom(start: Start): Room {
   }
 
   function isReady(submission: Submission): boolean {
-    if (submission.isAway || closing(submission.proposal.sender)) {
+    if (submission.isAway || blocked(submission)) {
       return false;
     }
 
@@ -807,8 +848,8 @@ function runRoom(start: Start): Room {
     sendBytes(connection, encode(kind));
   }
 
-  const isWelcome = ({ peer: { pass, sender } }: Connection, now = clock.now()): boolean =>
-    !closing(sender) && (pass === undefined || pass.isGood(now));
+  const isWelcome = ({ peer }: Connection, now = clock.now()): boolean =>
+    !closingPeer(peer) && (peer.pass === undefined || peer.pass.isGood(now));
 
   function forgetAndGoOn(isIts: (submission: Submission) => boolean): void {
     if (waiting.some(isIts)) {
@@ -854,7 +895,6 @@ function runRoom(start: Start): Room {
   const storedUpTo = (): number => Math.max(log.head(), opened.unreadUpTo ?? 0);
 
   const endedAt = (personId: string): number => opened.ends.get(personId) ?? 0;
-  const removedAt = (personId: string): number => opened.removals.get(personId) ?? 0;
 
   const reached = (): Reached => ({ history: claim.history, position: storedUpTo() });
 
@@ -1429,7 +1469,7 @@ function runRoom(start: Start): Room {
 
   async function decide(group: Array<Submission>, grants: ReadonlyArray<Grant>): Promise<Decision> {
     const savedAt = nextTime();
-    if (group.some(({ proposal }) => closing(proposal.sender))) {
+    if (group.some(blocked)) {
       putBack(group);
       return nothing;
     }
@@ -1472,7 +1512,7 @@ function runRoom(start: Start): Room {
     });
 
     const batchId = newId();
-    if (group.some(({ proposal }) => closing(proposal.sender))) {
+    if (group.some(blocked)) {
       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
       putBack(group);
       return nothing;
@@ -1602,8 +1642,8 @@ function runRoom(start: Start): Room {
       for (let index = 0; index < edits.length; index += looks.asked) {
         stopped.signal.throwIfAborted();
         const group = edits.slice(index, index + looks.asked);
-        const answer = await host.journal.find({ ...owner, log: "" }, group);
-        if (answer.tag !== "found" || answer.head !== storedUpTo()) {
+        const answer = await accessLog.find(storedUpTo(), group);
+        if (answer.head !== storedUpTo()) {
           throw new Broken("the log changed before a removal");
         }
 
@@ -1648,24 +1688,6 @@ function runRoom(start: Start): Room {
     await Promise.all([...saving]);
     stopped.signal.throwIfAborted();
     const expectedHead = storedUpTo();
-    const known = await findEnd(host.journal, owner, expectedHead, request, stopped.signal);
-    stopped.signal.throwIfAborted();
-    if (known !== undefined) {
-      await confirmClaim();
-      if (!stopped.signal.aborted) {
-        finish({ tag: "stored", history: claim.history, position: known });
-      }
-      return;
-    }
-
-    if (opened.unreadUpTo !== undefined) {
-      await confirmClaim();
-      if (!stopped.signal.aborted) {
-        finish({ tag: request.endsRuns ? "out_here_only" : "not_yet" });
-      }
-      return;
-    }
-
     generation += 1;
     const answers = await savedBeforeEnd(request);
     stopped.signal.throwIfAborted();
@@ -1724,7 +1746,7 @@ function runRoom(start: Start): Room {
       throw new Broken("the core did not release the stored end of access");
     }
 
-    noteEnd(opened.ends, opened.removals, position, request);
+    noteEnd(opened.ends, opened.requests, position, request);
     forgetWaiting(({ proposal, from }) =>
       affected(proposal.sender, request) &&
       (request.endsRuns || from.peer.pass !== undefined || from.lastGrant?.source === GrantSource.signed),
@@ -1746,11 +1768,70 @@ function runRoom(start: Start): Room {
     finish({ tag: "stored", position, history: claim.history });
   }
 
-  async function endAccess(request: EndAccess): Promise<EndResult> {
+  async function recognizes(request: EndAccess): Promise<boolean> {
+    const prefix = requests.prepare(storedUpTo());
+    if (prefix !== undefined) {
+      await prefix;
+    }
+    return (await requests.retained(request, storedUpTo())) !== undefined;
+  }
+
+  /** Register before any await or host callback. A concurrent retry shares the whole lookup and save. */
+  function endAccess(request: EndAccess, shut: () => void): Promise<EndResult> {
+    const key = request.requestId.join();
+    const pending = looking.get(key);
+    if (pending !== undefined) {
+      return sameEnd(pending.request, request)
+        ? pending.result
+        : Promise.reject(new RequestConflict("another end of access has this request id in flight"));
+    }
+    const result = Promise.withResolvers<EndResult>();
+    looking.set(key, { request, result: result.promise });
+    result.resolve(
+      prepareEnd(request, shut).finally(() => {
+        looking.delete(key);
+      }),
+    );
+    return result.promise;
+  }
+
+  async function prepareEnd(request: EndAccess, shut: () => void): Promise<EndResult> {
+    noteUse();
+    const prefix = requests.prepare(storedUpTo());
+    if (prefix !== undefined) {
+      await prefix;
+    }
+    // Recheck the live index after loading the prefix. Only this call can append this id.
     if (stopping !== undefined || stopped.signal.aborted) {
       return { tag: "not_yet" };
     }
-    noteUse();
+    if (opened.requests.has(request.requestId.join())) {
+      const known = await requests.retained(request, storedUpTo());
+      if (known !== undefined) {
+        const held = await answerTo(() => journal.renew(owner), clock, stopped.signal);
+        if (held === "lost") {
+          void stepDown();
+        }
+        if (held !== "held" || stopped.signal.aborted) {
+          return { tag: "not_yet" };
+        }
+        return { tag: "stored", history: claim.history, position: known };
+      }
+    }
+    if (stopping !== undefined || stopped.signal.aborted) {
+      return { tag: "not_yet" };
+    }
+    if (opened.unreadUpTo !== undefined) {
+      if (request.endsRuns) {
+        shut();
+      }
+      const held = await answerTo(() => journal.renew(owner), clock, stopped.signal);
+      if (held === "lost") {
+        void stepDown();
+      }
+      return { tag: held === "held" && request.endsRuns ? "out_here_only" : "not_yet" };
+    }
+
     const result = Promise.withResolvers<EndResult>();
     const cancel = later(clock, claims.lastsMs, () => {
       void stepDown();
@@ -1772,7 +1853,11 @@ function runRoom(start: Start): Room {
     // Close synchronously. No new decision or artifact may pass while an earlier save settles.
     ending.add(call);
     answerAll();
-    const answer = await result.promise;
+    return result.promise;
+  }
+
+  /** S3 delays only the backend response. The room can serve as soon as the entry is stored. */
+  async function waitForRemoval(answer: EndResult): Promise<EndResult> {
     if (answer.tag === "stored") {
       const left = kept.removalWaitMs?.() ?? began + claims.lastsMs + kept.marginMs - kept.steady();
       if (left > 0) {
@@ -2085,7 +2170,7 @@ function runRoom(start: Start): Room {
     forgetAway(connection, oldestOpenEdit);
     connection.reader = openReader(after, {
       ...{ pieces, clock, newMark: host.newMark, windows, borrow },
-      mayShow: () => !closing(connection.peer.sender) && mayShow(),
+      mayShow: () => !closingPeer(connection.peer) && mayShow(),
       answered: (number) => {
         connection.unanswered.delete(number);
       },
@@ -2324,13 +2409,18 @@ function runRoom(start: Start): Room {
     const { pass } = connection.peer;
 
     if (!isWelcome(connection)) {
-      if (connection.state === "hello" && closing(connection.peer.sender)) {
+      if (connection.state === "hello" && closingPeer(connection.peer)) {
         finalMessage(connection, { case: "reconnect", value: { reason: ReconnectReason.passNeeded } });
         drop(connection);
       }
       return;
     }
 
+    for (const number of connection.unanswered.keys()) {
+      if (number < oldestOpenEdit) {
+        connection.unanswered.delete(number);
+      }
+    }
     forgetAway(connection, oldestOpenEdit);
 
     if (
@@ -2462,6 +2552,7 @@ function runRoom(start: Start): Room {
           ...{ clock, stopped: stopped.signal, end: start.unused },
           isBusy: () =>
             isDeciding ||
+            looking.size > 0 ||
             waiting.length + saving.size > 0 ||
             keeper?.isAtWork() === true ||
             start.isAwaited(),
@@ -2475,8 +2566,9 @@ function runRoom(start: Start): Room {
 
   return {
     state: () => state,
-    ...{ ended, reached, endedAt, removedAt, endAccess },
+    ...{ ended, reached, endedAt, recognizes, endAccess, waitForRemoval },
     readOnly: opened.unreadUpTo !== undefined,
+    prepareRequests: () => requests.prepare(storedUpTo()),
     isUsed: noteUse,
     stepDown: () => {
       void stepDown();

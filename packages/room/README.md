@@ -10,7 +10,11 @@ Holds the open canvases of one server. It decides edits in groups, stores them, 
 
 Only the trusted backend calls `rooms.endAccess(canvas, { personId, endsRuns, by, requestId })`. Stop signing for the person before removal (`endsRuns: true`). For fewer permissions use `false` and sign the replacement at the returned history and position. Use 16 random bytes for each request and keep them for every retry.
 
-Only `stored` confirms the change. Retry `not_yet` and `out_here_only` with the same request after recovery. `out_here_only` means that this server has shut the person out of a read-only canvas. A restart can forget that local decision. Once the log drops the entry, repeating the request ends access again ([S16 and S17](../../docs/rules.md)).
+In a cluster, the host routes the call to the current owner first. A healthy owner settles work in its room. Only if delivery fails may the host call `rooms.endAccess(canvas, request, "owner_unreachable")` on a fallback server to take the claim. A reply of `not_yet` or `out_here_only` means the owner was reachable. The fallback serves visitors after the removal commits while the caller waits for the old claim to expire (S3).
+
+Only `stored` confirms the change. Retry `not_yet` and `out_here_only` with the same request after recovery. `out_here_only` means that this server has shut the person out of a read-only canvas. A restart can forget that local decision. Reuse of an id with a different person, actor or operation rejects that call. Once the log drops the entry, repeating the request ends access again ([S16 and S17](../../docs/rules.md)).
+
+The room indexes request ids while replaying and storing entries. A snapshot keeps the pass boundary alone. The first lookup fills any missing prefix from the retained log, outside the save deadline. A read-only room fills that prefix before admitting visitors so a new local shut-out can take effect immediately. Only the matching request in the current history clears that shut-out early.
 
 Artifact sends carry no identity. While a removal waits, every artifact door pauses. After a new entry, obtain a new door and check the caller's pass again.
 

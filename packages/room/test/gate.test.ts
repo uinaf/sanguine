@@ -1490,7 +1490,7 @@ test("S3: a removal on another server waits for the old owner to go quiet", asyn
   const second = openRooms(here.host("second"));
   onTestFinished(() => second.stop());
   let returned = false;
-  const result = second.endAccess("canvas",removal).then((answer) => {
+  const result = second.endAccess("canvas", removal, "owner_unreachable").then((answer) => {
     returned = true;
     return answer;
   });
@@ -1538,11 +1538,12 @@ test("S3: a retry after takeover waits even when the entry is already there", as
   const second = openRooms(here.host("second"));
   onTestFinished(() => second.stop());
   let returned = false;
-  const retry = second.endAccess("canvas", removal).then((result) => {
+  const retry = second.endAccess("canvas", removal, "owner_unreachable").then((result) => {
     returned = true;
     return result;
   });
   await becomes(() => here.questions(), 1);
+  await becomes(() => second.state("canvas"), "serving");
   await passesMs(here, claims.lastsMs + clockMarginMs - 1);
   expect(returned).toBe(false);
   await passesMs(here, 1);
@@ -1587,4 +1588,48 @@ test("S16: a stale grant at the core steps down without refusing the edit", asyn
   expect(tab.reason()).toBe(ReconnectReason.steppedDown);
   expect(tab.heard.some((line) => line.includes("B1"))).toBe(false);
   expect(here.batches).toHaveLength(1);
+});
+
+test("S5: a newer floor retires the earlier unanswered edit before removal", async () => {
+  const { here } = world();
+  const tab = await enters(here, ben, "B");
+  const reply = Promise.withResolvers<void>();
+  here.answer(async (batch, really) => {
+    const saved = await really(batch);
+    await reply.promise;
+    return saved;
+  });
+  tab.edit(edit("B1/x", "ben", [create("one")]));
+  await becomes(() => here.batches.length, 1);
+  tab.say({ case: "ping", value: {} }, 2);
+  await hears(tab, "pong");
+  const result = removes(here);
+  reply.resolve();
+  expect(await result).toEqual({ tag: "stored", history: "history", position: 2 });
+  expect(tab.savedAt).toEqual([]);
+  expect(tab.reason()).toBe(ReconnectReason.passNeeded);
+});
+
+test("S16: a fresh pass keeps messages sent during a retry of an earlier removal", async () => {
+  const { here } = world();
+  const saved = await removes(here);
+  const benAgain = await enters(here, { ...ben, position: 1 }, "B");
+  const release = Promise.withResolvers<void>();
+  let waiting = false;
+  here.finds(async (really) => {
+    if (!waiting) {
+      waiting = true;
+      await release.promise;
+    }
+    return really();
+  });
+  const retry = removes(here);
+  await becomes(() => waiting, true);
+  benAgain.say({ case: "ping", value: {} });
+  benAgain.edit(edit("B1/x", "ben", [create("new")]));
+  await hears(benAgain, "pong");
+  await hears(benAgain, "B1 saved");
+  release.resolve();
+  expect(await retry).toEqual(saved);
+  expect(benAgain.connection()).toBe("open");
 });
