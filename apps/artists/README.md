@@ -45,7 +45,7 @@ workerd's memory warning for the artist and checks a human save in the room.
 
 ## Build
 
-The tests use `valibot` and `vite-plus` from the workspace root. Workspace installs, including
+The Worker uses the workspace version of `valibot`. Tests use `vite-plus` from the workspace root. Workspace installs, including
 the website workflow, also pull in OpenCode and its platform packages. The shared lockfile
 resolves Astro's `unstorage` with the optional `aws4fetch@1.0.20` peer brought in by OpenCode.
 Adding `esbuild@0.28.2` for this trial also satisfies the optional `esbuild` peer of

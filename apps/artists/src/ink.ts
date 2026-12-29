@@ -16,8 +16,6 @@ import {
   type InferOutput,
 } from "valibot";
 
-import type { Ink } from "../../www/src/drawing/ink.ts";
-
 export const slots = 40;
 export const ToolInput = record(string(), union([string(), number(), array(number())]));
 
@@ -33,7 +31,7 @@ const line = strictObject({
   color: picklist(["white", "red"]),
 });
 
-export function inkOf(input: ToolInput): Ink {
+export function inkOf(input: ToolInput) {
   const {
     points: [x, y, u, v],
     color,

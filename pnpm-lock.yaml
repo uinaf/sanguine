@@ -293,6 +293,9 @@ importers:
       '@opencode/sdk':
         specifier: 2.6.7
         version: 2.6.7(@ai-sdk/provider-utils@5.0.99(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/pg@8.23.1)(@types/sql.js@1.4.9)(graphql@16.15.0)(pg@8.23.1)(redis@6.4.0)(sql.js@1.14.1)(valibot@1.6.0(typescript@7.1.2))(ws@8.23.4)
+      valibot:
+        specifier: 'catalog:'
+        version: 1.6.0(typescript@7.1.2)
     devDependencies:
       esbuild:
         specifier: 0.28.2
