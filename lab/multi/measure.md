@@ -48,3 +48,22 @@ interval can change the observed delay by nearly 100 ms.
 Tracing, SVG measurement, Playwright routing and the presence sampling interval
 affect these observations. This short headless run cannot establish throughput,
 latency percentiles, physical input latency, missed refreshes or 120 Hz delivery.
+
+## Draw together for ten minutes
+
+Run `node apps/www/test/crowd.ts --smoke` for two visitors over three seconds.
+Omit `--smoke` for ten visitors over ten minutes. Each Chromium context draws
+one stroke per second with ten mouse positions. The schedule starts together
+and never shifts to accommodate slow input. A move issued a full slot late
+counts as missed and fails the run. Falling a second behind at pen up stops it.
+
+The driver checks each author's color, width, placement and pen path against
+the scheduled points. It compares all visible marks and IDs across visitors
+and again in a fresh browser context after restarting the server. To check the
+driver, add one pixel to the x coordinate only at tick 5 of `page.mouse.move`.
+Expect `Wrong x at 4.5` at the midpoint. Restore the input and rerun.
+
+`maxLagMs` measures lateness before issuing a mouse move. `sampledNodeRssBytes`
+includes the driver, site build and local server, sampled at the start and
+after pen up. It excludes Chromium. This exercise does not count delivered
+presence messages, measure server queues or establish hosted capacity.
