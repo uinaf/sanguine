@@ -40,6 +40,12 @@ the first attempt after the profile block, then kills workerd. A repeat after
 restart must finish the removal exactly once. There is no
 public operator service, presence or artist here. Do not deploy it.
 
+The same fixture records pause, resume and ink removal decisions in SQLite.
+Each decision has a unique ID. Repeating it returns the original acknowledgment
+without applying an old pause again. A new action needs a new ID. The test
+key stands in for the owner. The audit log records that role, the action,
+the target and the time. Restarting restores the last pause or resume.
+
 `apps/www/test/cutover.test.ts` switches the same origin from the private build
 to the rehearsal. A returning browser fetches the shared page online, drops
 the private page cache and keeps its IndexedDB drawing. The test switches back

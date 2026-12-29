@@ -62,6 +62,8 @@ export class Canvas {
   readonly rooms;
   readonly history;
   private seeking = 0;
+  protected generation = 0;
+  protected paused = false;
   readonly passes = openPasses(Date.now).passes;
   readonly abort;
   readonly lifetime;
@@ -93,6 +95,16 @@ export class Canvas {
       writer TEXT PRIMARY KEY REFERENCES visitor(writer), request BLOB UNIQUE NOT NULL
     ) STRICT`);
     this.storage.sql.exec(reportTable);
+    this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS moderation (
+      decision TEXT PRIMARY KEY, action TEXT NOT NULL, actor TEXT NOT NULL,
+      target TEXT NOT NULL, at INTEGER NOT NULL
+    ) STRICT`);
+
+    const [last] = this.storage.sql.exec(
+      "SELECT action FROM moderation WHERE action IN ('pause','resume') ORDER BY rowid DESC LIMIT 1",
+    );
+
+    this.paused = last?.["action"] === "pause";
     this.storage.sql.exec(
       "CREATE INDEX IF NOT EXISTS pending_reports ON report(resolved, reporter)",
     );
@@ -199,6 +211,7 @@ export class Canvas {
       }
 
       const id = parse(Writer, asked.person);
+      const issued = this.generation;
 
       const deadline = () => {
         const [row] = this.storage.sql.exec(
@@ -232,11 +245,11 @@ export class Canvas {
           now,
           lastsSeconds,
           person: { id, name: id },
-          can: ["view", "edit"],
+          can: this.paused ? ["view"] : ["view", "edit"],
           secrets: this.passes.secrets,
         });
 
-        return deadline() >= end && Date.now() < end ? pass : "";
+        return issued === this.generation && deadline() >= end && Date.now() < end ? pass : "";
       };
 
       return seat(

@@ -1,7 +1,7 @@
 import worker, { Canvas as DrawingObject } from "./worker.ts";
 import type { EndAccess, EndResult } from "@sanguine.build/room";
 import { Drawing } from "../../page/stroke.ts";
-import { safeParse } from "valibot";
+import { safeParse, pipe, string, uuid } from "valibot";
 import { StrokeId } from "../limits.ts";
 import { pendingReports } from "./reports.ts";
 
@@ -20,29 +20,81 @@ export class Canvas extends DrawingObject {
   }
 
   override async fetch(request: Request) {
+    if (request.method === "POST" && request.url === "https://profiles.invalid/audit") {
+      return Response.json(
+        [
+          ...this.storage.sql.exec(
+            "SELECT decision,action,actor,target,at FROM moderation ORDER BY rowid",
+          ),
+        ],
+        {
+          headers: { "Cache-Control": "no-store" },
+        },
+      );
+    }
+
     if (request.method === "POST" && request.url === "https://profiles.invalid/reports") {
       return Response.json([...this.storage.sql.exec(pendingReports)], {
         headers: { "Cache-Control": "no-store" },
       });
     }
 
-    if (request.method === "POST" && request.url === "https://profiles.invalid/remove-ink") {
-      const stroke = safeParse(StrokeId, request.headers.get("X-Canvas-Stroke"));
+    const action = new URL(request.url).pathname.slice(1);
 
-      if (!stroke.success) {
+    if (
+      request.method === "POST" &&
+      new URL(request.url).origin === "https://profiles.invalid" &&
+      ["pause", "resume", "remove-ink"].includes(action)
+    ) {
+      const target = action === "remove-ink" ? (request.headers.get("X-Canvas-Stroke") ?? "") : "";
+      const decision = safeParse(pipe(string(), uuid()), request.headers.get("X-Decision"));
+
+      if (!decision.success || (action === "remove-ink" && !safeParse(StrokeId, target).success)) {
         return new Response(null, { status: 400 });
       }
 
-      const [reported] = this.storage.sql.exec(
-        "SELECT 1 FROM report WHERE stroke=? LIMIT 1",
-        stroke.output,
+      const { sql } = this.storage;
+
+      const [previous] = sql.exec(
+        "SELECT action,target FROM moderation WHERE decision=?",
+        decision.output,
       );
 
-      if (!reported) {
-        return new Response(null, { status: 409 });
+      if (previous) {
+        await this.storage.sync();
+
+        return new Response(null, {
+          status: previous["action"] === action && previous["target"] === target ? 204 : 409,
+        });
       }
 
-      this.storage.sql.exec("INSERT OR IGNORE INTO removed_ink VALUES (?)", stroke.output);
+      if (action === "remove-ink") {
+        const [reported] = sql.exec("SELECT 1 FROM report WHERE stroke=? LIMIT 1", target);
+
+        if (!reported) {
+          return new Response(null, { status: 409 });
+        }
+      }
+
+      this.storage.transactionSync(() => {
+        sql.exec(
+          "INSERT INTO moderation VALUES (?,?,'owner',?,?)",
+          decision.output,
+          action,
+          target,
+          Date.now(),
+        );
+
+        if (action === "remove-ink") {
+          sql.exec("INSERT OR IGNORE INTO removed_ink VALUES (?)", target);
+        }
+      });
+
+      if (action !== "remove-ink") {
+        this.paused = action === "pause";
+      }
+
+      this.generation++;
 
       for (const disconnect of this.connections.keys()) {
         disconnect();
@@ -71,7 +123,16 @@ export default {
   async fetch(request: Request, env: Fixture) {
     const url = new URL(request.url);
 
-    if (!["/test/remove", "/test/remove-ink", "/test/reports"].includes(url.pathname)) {
+    if (
+      ![
+        "/test/remove",
+        "/test/remove-ink",
+        "/test/reports",
+        "/test/pause",
+        "/test/resume",
+        "/test/audit",
+      ].includes(url.pathname)
+    ) {
       return worker.fetch(request, env);
     }
 
@@ -90,6 +151,7 @@ export default {
         headers: {
           "X-Writer": request.headers.get("X-Writer") ?? "",
           "X-Canvas-Stroke": request.headers.get("X-Canvas-Stroke") ?? "",
+          "X-Decision": request.headers.get("X-Decision") ?? "",
           "X-Interrupt": request.headers.get("X-Interrupt") ?? "",
         },
       }),

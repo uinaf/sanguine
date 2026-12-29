@@ -90,6 +90,53 @@ test("workerd admits a waiting profile when one of sixteen drawing sockets close
   expect(await label.getAttribute("data-writer")).not.toBe(writer);
 });
 
+test("only the operator can pause workerd and a delayed retry cannot undo a resume", async () => {
+  await using dir = await siteFolder();
+  const key = crypto.randomUUID();
+  const { room, origin } = await start(dir.path, key);
+  await using browser = await chromium.launch();
+  const ann = await browser.newPage();
+  const ben = await browser.newPage();
+  const writer = await joinRoom(ann, origin);
+  await joinRoom(ben, origin);
+  const pause = crypto.randomUUID();
+  const resume = crypto.randomUUID();
+
+  const decide = (operator: string, action: string, id: string) =>
+    fetch(`${origin}/test/${action}`, {
+      method: "POST",
+      headers: { "X-Test-Operator": operator, "X-Decision": id },
+    });
+
+  expect((await decide("unknown", "pause", pause)).status).toBe(403);
+  expect((await decide(key, "pause", pause)).status).toBe(204);
+
+  for (const page of [ann, ben]) {
+    await page.getByText("View only", { exact: true }).waitFor({ timeout: 8000 });
+    expect(await page.locator("#studio[inert]").count()).toBe(1);
+  }
+
+  await room.kill();
+  await room.start();
+  expect(await joinRoom(ann, origin)).toBe(writer);
+  await ann.getByText("View only", { exact: true }).waitFor({ timeout: 8000 });
+  expect((await decide(key, "resume", pause)).status).toBe(409);
+  expect((await decide(key, "resume", resume)).status).toBe(204);
+  expect((await decide(key, "pause", pause)).status).toBe(204);
+  await ann.getByText("Connected", { exact: true }).waitFor({ timeout: 8000 });
+  await ann.mouse.move(123, 243);
+  await ann.mouse.down();
+  await ann.mouse.move(160, 250);
+  await ann.mouse.up();
+  await ann.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
+  await expect.poll(() => picture(ben)).toEqual(await picture(ann));
+  expect((await decide("unknown", "audit", "")).status).toBe(403);
+  expect(await (await decide(key, "audit", "")).json()).toMatchObject([
+    { decision: pause, action: "pause", actor: "owner", at: expect.any(Number) },
+    { decision: resume, action: "resume", actor: "owner", at: expect.any(Number) },
+  ]);
+});
+
 test("workerd keeps removed ink out of existing tabs and new downloads across restart", async () => {
   await using dir = await siteFolder();
   const key = crypto.randomUUID();
@@ -120,10 +167,12 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
     expect.fail();
   }
 
+  const decision = crypto.randomUUID();
+
   const remove = (operator: string, id: string) =>
     fetch(`${origin}/test/remove-ink`, {
       method: "POST",
-      headers: { "X-Test-Operator": operator, "X-Canvas-Stroke": id },
+      headers: { "X-Test-Operator": operator, "X-Canvas-Stroke": id, "X-Decision": decision },
     });
 
   expect((await remove("unknown", stroke.id)).status).toBe(403);
@@ -163,6 +212,15 @@ test("workerd keeps removed ink out of existing tabs and new downloads across re
   expect(Buffer.concat(frames).includes(stroke.id)).toBe(true);
   expect(Buffer.concat(frames).includes(stroke.ink.d)).toBe(false);
   expect((await remove(key, stroke.id)).status).toBe(204);
+
+  const audit = await fetch(`${origin}/test/audit`, {
+    method: "POST",
+    headers: { "X-Test-Operator": key },
+  });
+
+  expect(await audit.json()).toMatchObject([
+    { decision, action: "remove-ink", actor: "owner", target: stroke.id },
+  ]);
 });
 
 test("workerd closes tabs before the room can confirm removal", async () => {
