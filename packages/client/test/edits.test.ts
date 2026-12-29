@@ -1,8 +1,17 @@
 import type { Change } from "@sanguine.build/core/define";
+import { CoreTrapped } from "@sanguine.build/core";
 import { type Edit, LaterReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { bytesOf, created, entry, fieldSet, set, withEdit } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  created,
+  entry,
+  fieldSet,
+  newCore,
+  set,
+  withEdit,
+} from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { keptEachTime } from "../../room/test/kept.ts";
 import { patience, unsaved as limits } from "../src/budget.ts";
@@ -762,6 +771,70 @@ test("E12: a disconnect ahead of a queued retry requires a fresh absence", async
   });
   expect(await again).toMatchObject({ status: "saved" });
 });
+
+test.each(["immediate", "queued"])(
+  "E12: a core trap previewing a closed-tab retry (%s) keeps the original until a fresh lookup",
+  async (order) => {
+    const { device, id, original } = await recovered();
+    const queued = order === "queued";
+    const copy = newDevice(structuredClone(device.kept));
+    let trap = false;
+
+    const wires = newWires(copy, async () => {
+      const core = await newCore();
+
+      return {
+        ...core,
+        step: (input) => {
+          if (trap && (!queued || copy.kept?.edits[0]?.state === "sent")) {
+            trap = false;
+            throw new CoreTrapped("planted");
+          }
+
+          return core.step(input);
+        },
+      };
+    });
+
+    const canvas = await openOn(Plan, "plan-1", wires.tab);
+    onTestFinished(() => canvas[Symbol.asyncDispose]());
+    const server = await wires.line(0);
+    greet(server, "B");
+    await canvas.loaded;
+    await sees(() => wordsOf(server), ["hello", "question"]);
+    tellFound(server, notInLog);
+    await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+    const written = Promise.withResolvers<void>();
+    onTestFinished(() => written.resolve());
+
+    if (queued) {
+      wires.device.slow = written.promise;
+      const before = wires.device.asked;
+      void canvas.edit(Note.create({ text: "other" }));
+      await sees(() => wires.device.asked, before + 1);
+    }
+
+    trap = true;
+    const retry = canvas.sendAgain(id);
+    written.resolve();
+    await expect(retry).resolves.toMatchObject({ status: "undecided", id });
+    expect(wires.problems).toEqual(["the tab starts again from the first entry: planted"]);
+    expect(wires.device.kept?.unseen[0]?.edit).toEqual(original);
+    expect(wires.device.kept?.edits).toHaveLength(queued ? 1 : 0);
+    expect(canvas.unsaved()).toMatchObject([{ id, isOnDevice: true, canSendAgain: false }]);
+    expect(sentTo(server)).toHaveLength(queued ? 1 : 0);
+    expect(sentTo(server).map(({ digest }) => digest)).not.toContainEqual(original.digest);
+    wires.clock.pass(patience.longestPauseMs);
+    const next = await wires.line(1);
+    greet(next, "B");
+    await sees(() => wordsOf(next).includes("question"), true);
+    expect(await canvas.sendAgain(id)).toMatchObject({ status: "undecided", id });
+    tellFound(next, notInLog);
+    await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+    expect(sentTo(next)).toHaveLength(queued ? 1 : 0);
+    expect(sentTo(next).map(({ digest }) => digest)).not.toContainEqual(original.digest);
+  },
+);
 
 test("E12: a disconnect while signing a retry leaves the original on the device", async () => {
   const { device, id, original } = await recovered();
