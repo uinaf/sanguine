@@ -34,7 +34,7 @@ async function visit(url: URL) {
   const response = await fetch(url);
   expect(await response.text()).toBe("<main>Ink</main>");
   const header = response.headers.get("set-cookie") ?? "";
-  expect(header.includes("HttpOnly; SameSite=Strict")).toBe(true);
+  expect(header.includes("HttpOnly; SameSite=Lax")).toBe(true);
   expect(header).toMatch(/; Max-Age=[1-9]\d*(?:;|$)/u);
 
   return header.split(";")[0] ?? expect.fail("No visitor cookie");
@@ -234,6 +234,9 @@ test("rotation replaces the credential and keeps the writer and original expiry"
   expect(header).toContain(`Max-Age=${profileSeconds - 5}`);
   const replacement = header.split(";")[0] ?? expect.fail();
   expect(replacement).not.toBe(cookie);
+  const late = await fetch(url, { headers: { cookie } });
+  expect(late.headers.has("set-cookie")).toBe(false);
+  expect(late.status).toBe(403);
   expect(await admission(url, canvas, cookie, url.origin)).toBe(403);
   expect((await rotate(url.origin)).status).toBe(403);
   expect(await writer(url, replacement)).toBe(person);

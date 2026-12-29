@@ -48,6 +48,16 @@ test("two profiles see unfinished ink and keep both strokes and identities throu
   const a = await joinRoom(left, server.url);
   const b = await joinRoom(right, server.url);
   expect(a).not.toBe(b);
+  const referral = new URL("/referral", server.url);
+  referral.hostname = "127.0.0.1";
+  await left.route(referral.href, (route) =>
+    route.fulfill({ contentType: "text/html", body: `<a href="${server.url}">Drawing</a>` }),
+  );
+  await left.goto(referral.href);
+  await left.getByRole("link", { name: "Drawing" }).click();
+  const returned = left.locator('#save[data-writer^="Visitor-"]');
+  await returned.waitFor();
+  expect(await returned.getAttribute("data-writer")).toBe(a);
   const [first] = await draw(left, right, 1);
   expect(first?.writer).toBe(a);
   const both = await draw(right, left, 2);

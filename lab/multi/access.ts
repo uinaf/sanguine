@@ -36,13 +36,18 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   const end = db.prepare(`INSERT INTO removal (writer, request)
     SELECT writer, ? FROM visitor WHERE writer = ? ON CONFLICT(writer) DO NOTHING`);
 
-  function credential(request: IncomingMessage) {
-    const matches = request.headers.cookie
-      ?.split(";")
-      .map((item) => item.trim())
-      .filter((item) => item.startsWith(prefix));
+  function credentials(request: IncomingMessage) {
+    return (
+      request.headers.cookie
+        ?.split(";")
+        .map((item) => item.trim())
+        .filter((item) => item.startsWith(prefix)) ?? []
+    );
+  }
 
-    const key = matches?.length === 1 ? matches[0]?.slice(prefix.length) : undefined;
+  function credential(request: IncomingMessage) {
+    const matches = credentials(request);
+    const key = matches.length === 1 ? matches[0]?.slice(prefix.length) : undefined;
 
     if (!key || !/^[a-f0-9]{64}$/u.test(key)) {
       return;
@@ -67,10 +72,10 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   }
 
   const cookie = (key: string, seconds: number) =>
-    `${prefix}${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}`;
+    `${prefix}${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
 
   return {
-    identify,
+    hasCookie: (request: IncomingMessage) => credentials(request).length > 0,
     allows,
     remaining,
     visitor(request: IncomingMessage) {

@@ -144,7 +144,7 @@ export function openArtists(options: Options) {
     await Promise.all(work.map(({ done }) => done));
   }
 
-  function join(writer: string) {
+  function join(writer: string, remainingMs: () => number = () => timeout) {
     if (closed || !writer) {
       throw new Error("Cannot join the drawing");
     }
@@ -194,8 +194,14 @@ export function openArtists(options: Options) {
           return;
         }
 
+        const duration = Math.min(timeout, remainingMs());
+
+        if (!Number.isSafeInteger(duration) || duration < 1) {
+          return;
+        }
+
         const cancel = new AbortController();
-        const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(timeout)]);
+        const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(duration)]);
         const started = Promise.withResolvers<Target | undefined>();
 
         const done = draw(writer, artist, signal, started.resolve)

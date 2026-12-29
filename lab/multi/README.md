@@ -50,6 +50,10 @@ Rows from before the rehearsal recorded deadlines count as expired. The browser
 can rotate the cookie with a same-origin `POST /profile/rotate` and the header
 `X-Canvas-Profile: rotate`. This closes the profile's current connections and
 keeps the writer and original deadline. The public lifetime is still undecided.
+If the rotation response is lost, the old cookie no longer works. An expired
+or unrecognized cookie gets a 403. Reload after another tab finishes rotating.
+If the browser never received the replacement or still has a legacy cookie,
+clearing that cookie starts a new profile and loses access to the previous one.
 
 Only the process running the rehearsal can call `remove(writer)`. It stops
 issuing passes for that profile and persists the request id before asking the

@@ -148,12 +148,14 @@ export async function rehearsal(
 
     if (path === "/") {
       try {
-        const id = profiles.identify(request);
-
-        if (!id) {
+        if (!profiles.hasCookie(request)) {
           response.setHeader("Set-Cookie", profiles.create());
-        } else if (!profiles.allows(id)) {
-          response.writeHead(403).end();
+        } else if (!visitor(request)) {
+          response
+            .writeHead(403, { "Content-Type": "text/plain; charset=utf-8" })
+            .end(
+              "This profile cannot open the drawing. If you just rotated your cookie, reload this tab.",
+            );
 
           return;
         }
@@ -404,7 +406,7 @@ export async function rehearsal(
 
     host.letIn(Drawing.name, request, socket, head, passFor(Drawing.name, { id }));
     const members = visitors.get(id) ?? new Set<ReturnType<typeof artists.join>>();
-    const member = artists.join(id);
+    const member = artists.join(id, () => profiles.remaining(id));
     members.add(member);
     visitors.set(id, members);
     socket.once("close", () => {

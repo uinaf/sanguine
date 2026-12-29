@@ -234,3 +234,18 @@ test("a stalled artist times out, releases the reservation and cannot resume", a
   expect(marks()).toHaveLength(37);
   expect(owner.runs()[0]?.state).toMatchObject({ case: "ended", reason: "finished" });
 });
+
+test("expiry stops that visitor's artist even when a second visitor stays", async () => {
+  const blocked = Promise.withResolvers<void>();
+  const { drawing, owner, marks } = await studio(() => blocked.promise);
+  expect(drawing.join("eve", () => 0).summon("Pip")).toBeUndefined();
+  const visitor = drawing.join("ben", () => 500);
+  const job = visitor.summon("Orbit");
+  expect(job).toBeDefined();
+  await sees(() => marks().length, 1);
+  await visitor.leave();
+  await job?.done;
+  expect(owner.runs()[0]?.state).toMatchObject({ case: "ended", reason: "stopped" });
+  expect(marks()).toHaveLength(1);
+  blocked.resolve();
+});
