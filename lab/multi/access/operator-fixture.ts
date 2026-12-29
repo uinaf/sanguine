@@ -6,6 +6,13 @@ import { Drawing } from "../../page/stroke.ts";
 export { Checker } from "./worker.ts";
 
 export class Canvas extends Moderated {
+  private hold?: ReturnType<typeof Promise.withResolvers<void>>;
+
+  protected override async saveRotation() {
+    await super.saveRotation();
+    await this.hold?.promise;
+  }
+
   protected override async finishRemoval(removal: EndAccess): Promise<EndResult> {
     if ((await this.storage.get("interrupt")) === "once") {
       await this.storage.put("interrupt", "done");
@@ -18,6 +25,19 @@ export class Canvas extends Moderated {
   }
 
   override async fetch(request: Request) {
+    if (request.url === "https://profiles.invalid/hold-rotation") {
+      this.hold = Promise.withResolvers<void>();
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (request.url === "https://profiles.invalid/release-rotation") {
+      this.hold?.resolve();
+      delete this.hold;
+
+      return new Response(null, { status: 204 });
+    }
+
     if (
       request.url === "https://profiles.invalid/remove" &&
       request.headers.get("X-Interrupt") === "once"
@@ -38,6 +58,8 @@ export default {
     if (
       ![
         "/test/remove",
+        "/test/hold-rotation",
+        "/test/release-rotation",
         "/test/remove-ink",
         "/test/reports",
         "/test/resolve",

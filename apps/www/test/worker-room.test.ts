@@ -759,6 +759,45 @@ test("workerd upgrades an older profile and rotates it once without renewing it"
   ]);
 });
 
+test("workerd keeps a tab reconnecting while rotation is being saved", async () => {
+  await using dir = await siteFolder();
+  const operator = crypto.randomUUID();
+  const { origin } = await start(dir.path, operator);
+  await using browser = await chromium.launch();
+  const tab = await browser.newPage();
+  tab.setDefaultTimeout(8000);
+  const writer = await joinRoom(tab, origin);
+  await tab.getByText("Connected", { exact: true }).waitFor();
+
+  const control = (action: string) =>
+    fetch(`${origin}/test/${action}-rotation`, {
+      method: "POST",
+      headers: { "X-Test-Operator": operator },
+    });
+
+  expect((await control("hold")).status).toBe(204);
+  const statuses: Array<number> = [];
+  tab.on("response", (response) => {
+    if (response.url() === `${origin}/profile/status`) {
+      statuses.push(response.status());
+    }
+  });
+
+  const rotated = tab.request.post(`${origin}/profile/rotate`, {
+    headers: { "X-Canvas-Profile": "rotate", Origin: origin, "Sec-Fetch-Site": "same-origin" },
+  });
+
+  try {
+    await expect.poll(() => statuses.slice(0, 2), { timeout: 8000 }).toEqual([503, 503]);
+  } finally {
+    await control("release");
+    expect((await rotated).status()).toBe(204);
+  }
+
+  await tab.getByText("Connected", { exact: true }).waitFor();
+  expect(await tab.locator("#save").getAttribute("data-writer")).toBe(writer);
+});
+
 test("workerd rotation reconnects both tabs as the same writer through restart", async () => {
   await using dir = await siteFolder();
   const { room, origin } = await start(dir.path);

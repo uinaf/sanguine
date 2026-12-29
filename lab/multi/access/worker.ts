@@ -81,6 +81,7 @@ export class Canvas {
   private readonly clock;
   private readonly tell;
   private readonly undoing = new Set<string>();
+  private readonly rotating = new Set<string>();
   private seeking = 0;
   protected generation = 0;
   protected paused = false;
@@ -91,6 +92,10 @@ export class Canvas {
   readonly connections = new Map<() => void, string>();
   private readonly relay = presenceRelay<ServerSocket>(() => this.paused);
   private readonly cursors = new Map<() => void, string>();
+
+  protected async saveRotation() {
+    await this.storage.sync();
+  }
 
   protected closeCursors(id?: string) {
     for (const [close, writer] of this.cursors) {
@@ -593,6 +598,10 @@ export class Canvas {
       return deny();
     }
 
+    if (action === "check" && this.rotating.has(credential.hash.toString("hex"))) {
+      return new Response(null, { status: 503 });
+    }
+
     if (action === "rotate" && request.method === "POST") {
       const now = Date.now();
 
@@ -620,7 +629,14 @@ export class Canvas {
         }
       }
 
-      await this.storage.sync();
+      const previous = credential.hash.toString("hex");
+      this.rotating.add(previous);
+
+      try {
+        await this.saveRotation();
+      } finally {
+        this.rotating.delete(previous);
+      }
 
       return new Response(null, {
         status: 204,

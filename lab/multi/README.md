@@ -253,6 +253,8 @@ Rows from before the rehearsal recorded deadlines count as expired. The browser
 can rotate the cookie with a same-origin `POST /profile/rotate` and the header
 `X-Canvas-Profile: rotate`. This closes the profile's current connections and
 keeps the writer and current deadline.
+While workerd saves the replacement, status checks for the old cookie
+return 503 so open tabs keep retrying. The old cookie cannot join the room.
 If the rotation response is lost, the old cookie no longer works. An expired
 or unrecognized cookie gets a 403. Reload after another tab finishes rotating.
 If the browser never received the replacement or still has a legacy cookie,
