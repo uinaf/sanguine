@@ -2,7 +2,13 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import { expect, test } from "vite-plus/test";
 import { launchBrowser } from "../../../tools/launch.ts";
-import { stroke, type Mark, type Presence, type surface } from "@sanguine.build/client/editor";
+import {
+  decode,
+  stroke,
+  type Mark,
+  type Presence,
+  type surface,
+} from "@sanguine.build/client/editor";
 
 const entry = import.meta.resolve("@sanguine.build/client/editor");
 
@@ -13,6 +19,7 @@ declare global {
     marks: Array<Mark>;
     edits: Array<[string | null, string]>;
     told: Array<Presence | null | "save">;
+    afterSave: (() => void) | undefined;
   }
 }
 
@@ -77,6 +84,7 @@ async function openSurface(
           }
 
           window.drawing.render(window.marks);
+          window.afterSave?.();
         },
         select(id) {
           svg.dataset["selected"] = id ?? "";
@@ -518,6 +526,103 @@ test("presence tells of a stroke from the keyboard, and of no pinch", async () =
       await touch("touchEnd", []);
       expect((await told()).filter((each) => each !== null)).toEqual([]);
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("decode says that it needs a browser instead of calling good ink bad", () => {
+  const ink = JSON.stringify({ d: "M0 0L5 5", x: 0, y: 0, width: 4, color: "red" });
+
+  expect(() => decode(ink)).toThrow("decode works only in a browser page");
+});
+
+for (const [name, end] of [
+  ["dispose()", () => window.drawing.dispose()],
+  ['tool("select")', () => window.drawing.tool("select")],
+] as const) {
+  test(`${name} inside the save of a keyboard stroke leaves no cursor behind`, async () => {
+    const browser = await launchBrowser();
+
+    try {
+      const page = await openSurface(browser);
+      const crosshair = page.locator('svg > g > g[aria-hidden="true"]');
+      await page.locator("svg").focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("ArrowRight");
+      expect(await crosshair.count()).toBe(1);
+      await page.evaluate((source) => {
+        const script = document.createElement("script");
+        script.textContent = `window.afterSave = ${source}`;
+        document.head.append(script);
+        window.told = [];
+      }, String(end));
+      await page.keyboard.press("Enter");
+      expect(await page.evaluate(() => window.edits.length)).toBe(1);
+      expect.soft(await crosshair.count()).toBe(0);
+      expect.soft(await page.evaluate(() => window.told)).toEqual(["save", null]);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+test("presence stays under a pointer that rests while the view zooms and fits", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    const told = () => page.evaluate(() => window.told.splice(0));
+    const pen = { tool: "pen", color: "white", drawing: false };
+    await page.mouse.move(700, 400);
+    expect(await told()).toEqual([{ ...pen, at: { x: 200, y: 100 } }]);
+    await page.evaluate(() => window.drawing.zoom(2));
+    expect.soft(await told()).toEqual([{ ...pen, at: { x: 100, y: 50 } }]);
+    await page.evaluate(() => window.drawing.fit());
+    expect.soft(await told()).toEqual([{ ...pen, at: { x: 200, y: 100 } }]);
+
+    await page.mouse.move(500, 10);
+    await page.locator("button").hover();
+    await page.locator("svg").focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await told();
+    await page.evaluate(() => window.drawing.zoom(2));
+    expect.soft(await told()).toEqual([{ ...pen, at: { x: 40, y: 0 } }]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an app can paint the two inks in the colors of its theme", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const painted = () =>
+      page
+        .locator("[data-ink]")
+        .evaluateAll((paths) => paths.map((path) => getComputedStyle(path).stroke));
+
+    await page.evaluate(() => {
+      const ink = { d: "M0 0L50 50", x: 0, y: 0, width: 4 };
+      const svg = document.querySelector("svg")!;
+      const callbacks = { save() {}, select() {}, zoom() {} };
+
+      const marks = (["white", "red"] as const).map((color) => ({
+        id: color,
+        writer: "You",
+        ink: JSON.stringify({ ...ink, color }),
+      }));
+
+      window.drawing.dispose();
+      document.body.style.setProperty("--ink", "#102030");
+      window.drawing = window.surface(svg, callbacks, null, { white: "var(--ink)" });
+      window.drawing.render(marks);
+    });
+    expect(await painted()).toEqual(["rgb(16, 32, 48)", "rgb(220, 31, 58)"]);
+    await page.evaluate(() => document.body.style.setProperty("--ink", "#405060"));
+    expect(await painted()).toEqual(["rgb(64, 80, 96)", "rgb(220, 31, 58)"]);
   } finally {
     await browser.close();
   }

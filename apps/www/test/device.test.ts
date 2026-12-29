@@ -22,7 +22,7 @@ async function visit(cleanup: AsyncDisposableStack) {
     if (path === "/") {
       await route.fulfill({
         contentType: "text/html",
-        body: `<script type="importmap">{"imports":{"valibot":"/valibot"}}</script>
+        body: `<script type="importmap">{"imports":{"valibot":"/valibot","@sanguine.build/client/editor":"/editor.ts"}}</script>
           <script type="module">import {openDevice} from "/room/device.ts"; window.startDevice = openDevice;</script>`,
       });
 
@@ -38,9 +38,13 @@ async function visit(cleanup: AsyncDisposableStack) {
       return;
     }
 
+    const file = path.startsWith("/editor")
+      ? new URL(`.${path}`, import.meta.resolve("@sanguine.build/client/editor"))
+      : new URL(`../src${path}`, import.meta.url);
+
     await route.fulfill({
       contentType: "text/javascript",
-      body: stripTypeScriptTypes(await readFile(new URL(`../src${path}`, import.meta.url), "utf8")),
+      body: stripTypeScriptTypes(await readFile(file, "utf8")),
     });
   });
 

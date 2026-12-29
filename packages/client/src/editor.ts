@@ -8,5 +8,3 @@ export {
   type Presence,
   type Tool,
 } from "./editor/surface.ts";
-
-export { viewport } from "./editor/viewport.ts";
