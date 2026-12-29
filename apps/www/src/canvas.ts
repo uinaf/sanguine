@@ -1,7 +1,6 @@
 import { bindTools, button, element, label, paper } from "./drawing/controls.ts";
 import { surface, type Callbacks } from "@sanguine.build/client/editor";
 import { enableOffline } from "./offline/register.ts";
-import { shared } from "./mode.ts";
 import { openDevice } from "./room/device.ts";
 
 const notice = element<HTMLElement>(".notice:has(#loading)");
@@ -146,6 +145,9 @@ function board(callbacks: Pick<Callbacks, "save" | "presence">) {
   return view;
 }
 
+// Keep the flag inline so the private build drops the entire remote import before caching.
+declare const __RESTRICTED_CANVAS__: boolean;
+
 export async function startCanvas() {
   button("about").onclick = () => {
     options.hidePopover();
@@ -156,7 +158,7 @@ export async function startCanvas() {
   status.textContent = "Opening…";
 
   try {
-    if (shared) {
+    if (__RESTRICTED_CANVAS__) {
       const { join } = await import("./drawing/shared.ts");
       await join(board);
     } else {
