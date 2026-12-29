@@ -31,6 +31,11 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     author TEXT NOT NULL,
     UNIQUE(reporter, history, position, stroke)
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS hidden_replay (
+    history TEXT NOT NULL,
+    stroke TEXT NOT NULL,
+    PRIMARY KEY(history, stroke)
+  ) STRICT;
   INSERT OR IGNORE INTO emergency VALUES(1,0)`);
 
   if (!db.prepare("SELECT 1 FROM pragma_table_info('visitor') WHERE name = 'expires'").get()) {
@@ -100,6 +105,25 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     `${prefix}${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
 
   return {
+    hideFromReplay(history: string, stroke: string) {
+      const reported = db.prepare("SELECT 1 FROM report WHERE history = ? AND stroke = ?");
+
+      if (!reported.get(history, stroke)) {
+        return false;
+      }
+
+      db.prepare("INSERT OR IGNORE INTO hidden_replay VALUES (?, ?)").run(history, stroke);
+
+      return true;
+    },
+    hiddenInReplay(history: string) {
+      return new Set(
+        db
+          .prepare("SELECT stroke FROM hidden_replay WHERE history = ?")
+          .all(history)
+          .map((row) => row["stroke"]),
+      );
+    },
     report(reporter: string, history: string, position: number, stroke: string, author: string) {
       fileReport.run(
         reporter,

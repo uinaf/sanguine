@@ -28,6 +28,19 @@ test("reporting selected ink records one durable reference without hiding the dr
   await ben.getByText("Stroke reported.", { exact: true }).waitFor();
   expect(await picture(ann)).toEqual(marks);
   expect(await picture(ben)).toEqual(marks);
+  const stroke = marks[0]?.id ?? expect.fail();
+  const history = String(server.reports()[0]?.["history"]);
+  await ben.getByRole("button", { name: "Replay", exact: true }).click();
+  await ben.getByText("Replay · 1", { exact: true }).waitFor();
+  expect(await picture(ben)).toEqual(marks);
+  expect(await server.hideFromReplay("another-history", stroke)).toBe(false);
+  expect(await server.hideFromReplay(history, stroke)).toBe(true);
+  await ben.getByText("Replay unavailable", { exact: true }).waitFor();
+  expect(await picture(ben)).toEqual([]);
+  await ben.getByRole("button", { name: "Return to live" }).click();
+  await expect.poll(() => picture(ben)).toEqual(marks);
+  await ann.getByText("Saved", { exact: true }).waitFor();
+  const both = await draw(ann, ben, 2);
   await server[Symbol.asyncDispose]();
   await using next = await rehearsal(file, html, assets, server.port);
   expect(next.reports()).toEqual([
@@ -39,6 +52,14 @@ test("reporting selected ink records one durable reference without hiding the dr
       history: expect.any(String),
     },
   ]);
+  await joinRoom(ben, next.url);
+  await ben.locator("#menu").click();
+  await ben.getByRole("button", { name: "Replay", exact: true }).click();
+  await ben.getByText("Replay · 2", { exact: true }).waitFor();
+  expect(await picture(ben)).toEqual(both.filter((mark) => mark.id !== stroke));
+  await ben.getByRole("slider", { name: "Replay position" }).press("ArrowLeft");
+  await ben.getByText("Replay · 1", { exact: true }).waitFor();
+  expect(await picture(ben)).toEqual([]);
   expect((await fetch(new URL("/reports", next.url))).status).toBe(404);
 });
 

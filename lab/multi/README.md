@@ -45,6 +45,17 @@ case. A separate replay reads older positions from immutable files and the
 tail from SQLite. Opening that archive reader still checks every segment.
 The rehearsal keeps the entire SQLite log.
 
+Select a saved stroke and choose **Report selected stroke** in the menu.
+The server reads that position to find the writer. SQLite stores a reference
+to the stroke and the reporter. A repeated report at the same position takes
+one slot. The rehearsal accepts eight reports per visitor and 256 in total.
+
+Only the rehearsal process can read `reports()` and call
+`hideFromReplay(history, stroke)` for a reported stroke. This hides all
+versions of that stroke from replay and reconnects everyone to clear open
+replays. It leaves the live drawing and the raw journal intact. Public use
+still needs removal from live sync, including snapshots and offline recovery.
+
 ## Artists
 
 Each server owns one coordinator. Only the host may join a verified visitor.

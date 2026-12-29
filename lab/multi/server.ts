@@ -347,9 +347,11 @@ export async function rehearsal(
           return;
         }
 
+        const hidden = profiles.hiddenInReplay(expected);
+        const visible = marks.filter(({ id }) => !hidden.has(id));
         response
           .writeHead(200, { "Content-Type": "application/json" })
-          .end(JSON.stringify({ history: expected, position, marks }));
+          .end(JSON.stringify({ history: expected, position, marks: visible }));
       }
 
       void replay(history.output)
@@ -551,6 +553,15 @@ export async function rehearsal(
     port: gate.port,
     url: `http://localhost:${gate.port}/`,
     reports: profiles.reports,
+    async hideFromReplay(history: string, stroke: string) {
+      if (!profiles.hideFromReplay(history, stroke)) {
+        return false;
+      }
+
+      await host.rooms.reopen(Drawing.name);
+
+      return true;
+    },
     async readOnly(paused: boolean) {
       profiles.pause(paused);
       generation++;
