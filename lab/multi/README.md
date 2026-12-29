@@ -17,6 +17,15 @@ and close the tab. A fresh tab can reopen the shell offline. Drawing stays
 disabled until the room identifies the visitor. The visitor then reviews the
 unsent line and can choose to send it once the room has checked its original id.
 
+## Replaying older ink
+
+`archive.test.ts` compares a full replay with the room opening from a snapshot
+verified by the checker. It writes one stroke 10 or 100 times over 90 simulated
+days. The room reads the snapshot's last entry and two newer entries in either
+case. A separate replay reads older positions from immutable files and the
+tail from SQLite. Opening that archive reader still checks every segment.
+The rehearsal keeps the entire SQLite log.
+
 ## Artists
 
 Each server owns one coordinator. Only the host may join a verified visitor.

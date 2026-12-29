@@ -3,22 +3,29 @@ import { mkdtempDisposable } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ask, openCore } from "@sanguine.build/core";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ask, openCore, StateCopy } from "@sanguine.build/core";
 import type { Place } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import { decodeEntry } from "@sanguine.build/proto/v1";
+import { packPart } from "@sanguine.build/proto/v1/pack";
 import { expect, test } from "vite-plus/test";
+import { readObjects } from "../../apps/www/src/room/receipt.ts";
+import { checkSnapshot } from "../../packages/checker/src/check.ts";
+import { openThread } from "../../packages/checker/src/thread.ts";
 import {
   bytesOf,
   create,
   created,
-  decide,
+  decideAt,
   edit,
   entry,
   set,
   stored,
 } from "../../packages/core/test/words.ts";
 import { settings } from "../../packages/journal/test/sqlite-file.ts";
+import { usualMemory } from "../../packages/room/src/budget.ts";
+import { openCanvas } from "../../packages/room/src/opening.ts";
 import { takes } from "../../packages/testing/src/takes.ts";
 import { readBuilt } from "../../tools/built.ts";
 import { fileArchive, sqliteIdentities } from "./archive-local.ts";
@@ -128,7 +135,7 @@ test("accessEnded keeps its own request id between indexed edits and alone", asy
   }
 });
 
-async function drawing(db: DatabaseSync) {
+async function drawing(db: DatabaseSync, count = 5, checkpoint = 0) {
   db.exec(settings);
   const source = openSqliteJournal(db, randomUUID);
   const canvas = "drawing";
@@ -138,17 +145,18 @@ async function drawing(db: DatabaseSync) {
   const writer = await openCore(module);
   const operations = [];
 
-  for (const position of [1, 2, 3, 4, 5]) {
+  for (let position = 1; position <= count; position++) {
     const change =
       position === 1
         ? create("line", { ink: "first" }, "stroke")
         : set("line", "ink", `ink ${position}`);
 
-    const proposal = edit(`A${position}/${position}`, "ann", [change]);
+    const proposal = edit(`A${position}/${position % 10}`, "ann", [change]);
     const random = new Uint8Array(16).fill(position);
     const madeAt = position - 1;
     const named = { ...proposal.edit, madeIn: history, madeAt, random };
-    const decided = ask(writer, decide({ ...proposal, edit: named }));
+    const savedAt = checkpoint ? 1000 + Math.floor((90 * 86_400_000 * madeAt) / (count - 1)) : 1000;
+    const decided = ask(writer, decideAt(savedAt, { ...proposal, edit: named }));
 
     if (decided.case !== "toStore") {
       throw new Error(decided.case);
@@ -160,10 +168,143 @@ async function drawing(db: DatabaseSync) {
     expect(await source.commit(batch)).toEqual({ tag: "stored", head: position });
     expect(ask(writer, stored(position)).case).toBe("released");
     operations.push({ ...id, entry: entries[0] });
+
+    if (position === checkpoint) {
+      const name = `at-${position}`;
+      await source.beginSnapshot(place, name, position);
+
+      for (let number = 0; ; number++) {
+        const part = ask(writer, { case: "snapshot", value: { part: number } });
+
+        if (part.case !== "part") {
+          throw new Error(part.case);
+        }
+
+        await source.writePart({ canvas, name, number, bytes: await packPart(part.value.part) });
+
+        if (!part.value.more) {
+          expect(await source.publishSnapshot(place, name, number + 1)).toEqual({ tag: "done" });
+          break;
+        }
+      }
+
+      const checked = await checkSnapshot({
+        journal: source,
+        place,
+        name,
+        stopped: signal,
+        openCore: () => openThread(module),
+        sleep: async () => {},
+      });
+
+      expect(checked.outcome).toEqual({ tag: "good" });
+      expect(await source.storeVerdict(place, name, true)).toEqual({ tag: "done" });
+    }
   }
 
   return { place, log, source, operations, identities: sqliteIdentities(db) };
 }
+
+test.each([10, 100])(
+  "90 days and %i edits: a checked snapshot leaves two live entries",
+  async (count) => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "archive-"));
+    using db = new DatabaseSync(join(dir.path, "drawing.db"));
+    const checkpoint = count - 2;
+    const { source, identities, place, operations } = await drawing(db, count, checkpoint);
+
+    for (const [index, savedAt] of [
+      [0, 1000],
+      [count - 1, 7_776_001_000],
+    ] as const) {
+      expect(decodeEntry(operations[index]?.entry ?? expect.fail())).toMatchObject({
+        ok: true,
+        value: { savedAt },
+      });
+    }
+
+    const files = fileArchive(dir.path);
+    let after = 0;
+
+    while (after < checkpoint) {
+      after = await writeSegment(
+        source,
+        identities,
+        files,
+        place,
+        after,
+        Math.min(checkpoint, after + 8),
+      );
+    }
+
+    const full = {
+      ...source,
+      listSnapshots: async () => ({
+        tag: "snapshots" as const,
+        snapshots: [],
+        head: count,
+        start: 1,
+      }),
+    };
+
+    const reads: Array<number> = [];
+
+    const tail = {
+      ...source,
+      read: async (from: Place, position: number) => {
+        reads.push(position);
+
+        return source.read(from, position);
+      },
+    };
+
+    const opened = await openCanvas({
+      canvas: place.canvas,
+      claim: { history: place.history, fence: place.fence },
+      claimedHead: count,
+      core: await openCore(module),
+      openCore: () => openCore(module),
+      journal: tail,
+      snapshots: { journal: source, check: async () => expect.fail("Unexpected new snapshot") },
+      clock: {
+        now: Date.now,
+        sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
+      },
+      keptLogBytes: usualMemory.keptLogBytes,
+      report: (error) => {
+        throw error;
+      },
+      restored: () => expect.fail("Unexpected restore"),
+    });
+
+    if (!opened) {
+      expect.fail("The room did not open");
+    }
+
+    expect(opened.log.head()).toBe(count);
+    expect(opened.unreadUpTo).toBeUndefined();
+    expect(reads).toEqual([checkpoint - 1]);
+    reads.length = 0;
+    const live = await seek(module, tail, place, count, signal);
+    expect(reads).toEqual([checkpoint]);
+    expect(live.checkpoint).toBe(checkpoint);
+    expect(live.objects).toHaveLength(1);
+    expect(readObjects(opened.core, StateCopy.confirmed)).toEqual(
+      (await seek(module, full, place, count, signal)).objects,
+    );
+    expect(live.objects[0]?.fields[0]?.value.kind).toEqual({ case: "text", value: `ink ${count}` });
+    const archived = await archivedHistory(tail, fileArchive(dir.path), place, checkpoint);
+
+    for (const position of [1, checkpoint - 1, checkpoint, count]) {
+      const expected = await seek(module, full, place, position, signal);
+      expect((await seek(module, archived, place, position, signal)).objects).toEqual(
+        expected.objects,
+      );
+    }
+
+    expect(reads).toEqual([checkpoint, checkpoint]);
+  },
+);
 
 test("interrupted rollover keeps the published prefix and the full SQLite replay", async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "archive-"));
