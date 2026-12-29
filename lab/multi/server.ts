@@ -477,7 +477,7 @@ export async function rehearsal(
         client.on("message", (data, binary) => {
           const now = performance.now();
 
-          if (!streams.has(client) || now < next) {
+          if (profiles.paused() || !streams.has(client) || now < next) {
             return;
           }
 

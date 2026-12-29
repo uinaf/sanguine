@@ -105,7 +105,12 @@ export async function drawingOn(
 
     if (why === "view_only" || why === "no_access") {
       viewOnly = true;
-    } else if (!why) {
+    } else if (
+      !why ||
+      why === "device_full" ||
+      why === "device_blocked" ||
+      why === "too_many_unsaved"
+    ) {
       viewOnly = false;
     }
 

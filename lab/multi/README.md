@@ -69,6 +69,9 @@ SQLite, stops the artists and reopens the room. Visitors reconnect with view
 permission alone. `readOnly(false)` lets them reconnect with view and edit
 permission. The pause applies across restarts. A visitor who was already
 offline can still make local edits until the page learns about the pause.
+The server refuses edits that reach it during the pause. They stay on the
+device for review. Lifting the pause does not retry refused edits. Presence
+connections stay open, but the server drops cursor and pen previews.
 
 The rehearsal gives a profile 30 days. SQLite keeps the deadline across restarts.
 Rows from before the rehearsal recorded deadlines count as expired. The browser

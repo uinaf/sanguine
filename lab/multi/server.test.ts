@@ -132,6 +132,60 @@ async function departure(url: URL, observer: string, visitor: string) {
   }
 }
 
+test("an editing pause blocks unfinished ink even on an existing presence socket", async () => {
+  await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
+
+  await using room = await rehearsal(
+    join(folder.path, "drawing.db"),
+    "<main>Ink</main>",
+    new Map(),
+  );
+
+  const url = new URL(room.url);
+
+  const connect = async () =>
+    new WebSocket(new URL("/presence", url), {
+      origin: url.origin,
+      headers: { cookie: await visit(url) },
+    });
+
+  const peer = await connect();
+
+  try {
+    await once(peer, "message");
+    const sender = await connect();
+    const [hello] = await once(sender, "message");
+    const joined = parse(Delivery, JSON.parse(String(hello)));
+
+    if (!("joined" in joined)) {
+      return expect.fail("Expected a presence connection");
+    }
+
+    await room.readOnly(true);
+    const first = once(peer, "message");
+    sender.send(
+      JSON.stringify({
+        connection: joined.joined,
+        elapsed: 0,
+        sample: {
+          at: [5, 5],
+          color: "red",
+          stroke: crypto.randomUUID(),
+          trail: [
+            [4, 4],
+            [5, 5],
+          ],
+        },
+      }),
+    );
+    sender.close();
+    const [message] = await first;
+    expect(parse(Delivery, JSON.parse(String(message)))).toMatchObject({ sample: null });
+  } finally {
+    peer.close();
+  }
+});
+
 test("two visitors keep distinct writers through a server process restart", async () => {
   await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
   const file = join(folder.path, "drawing.db");

@@ -39,6 +39,9 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
 
   const find = db.prepare("SELECT writer FROM visitor WHERE digest = ?");
 
+  let editingPaused =
+    db.prepare("SELECT paused FROM emergency WHERE id = 1").get()?.["paused"] !== 0;
+
   const fileReport = db.prepare(`INSERT INTO report (reporter, history, position, stroke, author)
     SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM report) < ?
     AND (SELECT count(*) FROM report WHERE reporter = ?) < ?
@@ -115,9 +118,10 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
       db
         .prepare("SELECT reporter, history, position, stroke, author FROM report ORDER BY rowid")
         .all(),
-    paused: () => db.prepare("SELECT paused FROM emergency WHERE id = 1").get()?.["paused"] !== 0,
+    paused: () => editingPaused,
     pause: (paused: boolean) => {
       db.prepare("UPDATE emergency SET paused = ? WHERE id = 1").run(Number(paused));
+      editingPaused = paused;
     },
     hasCookie: (request: IncomingMessage) => credentials(request).length > 0,
     allows,
