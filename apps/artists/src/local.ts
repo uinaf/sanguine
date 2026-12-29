@@ -9,17 +9,20 @@ import { checkMs, controlMs, drawingMs, strokeMs } from "./limits.ts";
 import { sketch, type Artist } from "./sketch.ts";
 
 type StrokeType = NodeType<"stroke", { ink: string }>;
+
 type Options = {
   Drawing: CanvasDefinition<"drawing", StrokeType>;
   Stroke: StrokeType;
   openTab: Parameters<typeof openRuns>[0]["openTab"];
   note: (line: string) => void;
+  placement?: (artist: Artist) => { x: number; y: number };
   nextStroke?: (stopped: AbortSignal) => Promise<void>;
   timeoutMs?: number;
 };
 
 export type Target = { history: string; number: number };
-const artists: readonly Artist[] = ["Pip", "Moss", "Orbit"];
+
+const artists: ReadonlyArray<Artist> = ["Pip", "Moss", "Orbit"];
 const task = "Draw a procedural sketch";
 
 function until<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
@@ -36,9 +39,6 @@ function until<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
   });
 }
 
-// One coordinator per local server. Only the host may join a verified visitor.
-// Neither membership nor reservations survive restart. No provider or fallback
-// may use them in place of durable authorization and a run fence.
 export function openArtists(options: Options) {
   const { Drawing, Stroke, openTab, note } = options;
   const active = new Map<Artist, { cancel: AbortController; done: Promise<void> }>();
@@ -63,9 +63,8 @@ export function openArtists(options: Options) {
     signal.throwIfAborted();
     const history = historyOf(page).shown;
     const inks = sketch(artist, randomInt(2 ** 32));
+    const placement = options.placement?.(artist);
 
-    // Runs that create nodes cannot be undone. Reserve only fresh nodes in
-    // one visitor edit, then let this run update their individual ink fields.
     const blanks = await until(signal, page.edit(inks.map(() => Stroke.create({ ink: "" }))));
 
     if (blanks.status !== "saved") {
@@ -73,6 +72,7 @@ export function openArtists(options: Options) {
     }
 
     signal.throwIfAborted();
+
     const agent = defineAgent(Drawing, {
       name: artist,
       task,
@@ -111,7 +111,9 @@ export function openArtists(options: Options) {
             continue;
           }
 
-          const answer = await canvas.edit(Stroke.update(stroke, { ink: JSON.stringify(ink) }));
+          const answer = await canvas.edit(
+            Stroke.update(stroke, { ink: JSON.stringify({ ...ink, ...placement }) }),
+          );
 
           if (answer.status === "saved") {
             saved++;
@@ -195,6 +197,7 @@ export function openArtists(options: Options) {
         const cancel = new AbortController();
         const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(timeout)]);
         const started = Promise.withResolvers<Target | undefined>();
+
         const done = draw(writer, artist, signal, started.resolve)
           .catch((error: unknown) => {
             if (!cancel.signal.aborted) {
@@ -205,9 +208,9 @@ export function openArtists(options: Options) {
             started.resolve(undefined);
             active.delete(artist);
           });
+
         active.set(artist, { cancel, done });
 
-        // `done` means the worker exited. The room's run state says what was saved.
         return { artist, started: started.promise, done };
       },
       stop: (target: Target) => control("stop", target),

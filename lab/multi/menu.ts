@@ -1,5 +1,6 @@
 import { label } from "../../apps/www/src/drawing/controls.ts";
 import { drawings } from "./jumps.ts";
+import type { openDrawing } from "./client.ts";
 
 function action(text: string) {
   const button = document.createElement("button");
@@ -9,7 +10,10 @@ function action(text: string) {
   return button;
 }
 
-export function sharedMenu(jumpTo: (id: string) => boolean) {
+export function sharedMenu(
+  jumpTo: (id: string) => boolean,
+  room: Awaited<ReturnType<typeof openDrawing>>,
+) {
   const options = label("options");
   const share = action("Share");
   const feedback = document.createElement("div");
@@ -43,6 +47,51 @@ export function sharedMenu(jumpTo: (id: string) => boolean) {
   mine.ariaExpanded = "false";
   mine.setAttribute("aria-controls", list.id);
   label("zoom").after(share, feedback, link, mine, list);
+  const summon = action("Summon artist");
+  const picker = document.createElement("div");
+  const runs = document.createElement("div");
+  const result = document.createElement("div");
+  result.setAttribute("role", "status");
+  picker.hidden = true;
+  picker.textContent = "Procedural sketches";
+  summon.ariaExpanded = "false";
+  summon.onclick = () => {
+    picker.hidden = !picker.hidden;
+    summon.ariaExpanded = String(!picker.hidden);
+  };
+
+  let asking = false;
+
+  for (const name of ["Pip", "Moss", "Orbit", "Surprise"]) {
+    const choice = action(name === "Surprise" ? "Surprise me" : name);
+    choice.onclick = async () => {
+      if (asking || !room.history()) {
+        return;
+      }
+
+      asking = true;
+      result.textContent = "Asking…";
+
+      try {
+        const response = await fetch("/artists", { method: "POST", headers: { "X-Artist": name } });
+        result.textContent =
+          response.status === 409
+            ? "Artist busy"
+            : response.ok
+              ? "Request accepted"
+              : "Artist unavailable";
+      } catch {
+        result.textContent = "No reply. Check the drawing.";
+      } finally {
+        asking = false;
+      }
+    };
+
+    picker.append(choice);
+  }
+
+  list.after(summon, picker, result, runs);
+  let previous = "";
   let current: ReadonlySet<string> = new Set();
 
   function show() {
@@ -94,6 +143,9 @@ export function sharedMenu(jumpTo: (id: string) => boolean) {
 
   options.addEventListener("beforetoggle", (event) => {
     if (event.newState === "closed") {
+      picker.hidden = true;
+      summon.ariaExpanded = "false";
+      result.textContent = "";
       list.hidden = true;
       mine.ariaExpanded = "false";
       feedback.textContent = "";
@@ -103,6 +155,34 @@ export function sharedMenu(jumpTo: (id: string) => boolean) {
 
   return (author: string, position: number, confirmed: ReadonlySet<string>) => {
     current = confirmed;
+    const history = room.history();
+    summon.disabled = !history;
+    const controls = room.artists();
+    const next = JSON.stringify([author, history, controls.map(({ label }) => label)]);
+
+    if (next !== previous) {
+      previous = next;
+      runs.replaceChildren(
+        ...controls.map((item) => {
+          const control = action(item.label);
+          control.disabled = !history;
+          control.onclick = async () => {
+            control.disabled = true;
+
+            try {
+              await item.apply();
+              result.textContent = "Saved";
+            } catch (cause) {
+              result.textContent = Error.isError(cause) ? cause.message : "Action unavailable";
+            } finally {
+              control.disabled = false;
+            }
+          };
+
+          return control;
+        }),
+      );
+    }
 
     if (recent.update(author, position, confirmed) && !list.hidden) {
       show();

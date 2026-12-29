@@ -2,24 +2,26 @@ import type { Color, Ink } from "../../www/src/drawing/ink.ts";
 import { inkOf, slots } from "./ink.ts";
 
 export type Artist = "Pip" | "Moss" | "Orbit";
+
 type Point = [number, number];
 
-// A seed replays the same drawing. Vary geometry, not just the accent color.
-export function sketch(artist: Artist, seed: number): Ink[] {
-  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffff_ffff) {
+export function sketch(artist: Artist, seed: number): Array<Ink> {
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xff_ff_ff_ff) {
     throw new Error("Expected a 32-bit unsigned drawing seed");
   }
 
   let state = seed;
+
   const random = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
+    state = (state + 0x6d_2b_79_f5) >>> 0;
     let n = Math.imul(state ^ (state >>> 15), state | 1);
     n ^= n + Math.imul(n ^ (n >>> 7), n | 61);
 
     return ((n ^ (n >>> 14)) >>> 0) / 2 ** 32;
   };
 
-  const strokes: Ink[] = [];
+  const strokes: Array<Ink> = [];
+
   function line([x, y]: Point, [u, v]: Point, color: Color = "white") {
     if (strokes.length >= slots) {
       throw new Error("Drawing exceeds its stroke slots");

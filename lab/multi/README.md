@@ -1,0 +1,28 @@
+# Draw together on loopback
+
+Run `pnpm exec vp test lab/multi apps/www/test/shared.test.ts apps/www/test/artist.test.ts`
+after building the pinned core. The browser tests start the same Astro drawing tools
+with a separate entry point. Two browser profiles connect to a local SQLite room.
+The normal website build still opens the private drawing.
+
+`apps/www/test/cutover.test.ts` switches the same origin from the private build
+to the rehearsal. A returning browser fetches the shared page online, drops
+the private page cache and keeps its IndexedDB drawing. The test switches back
+to check that the original drawing is still there.
+
+## Artists
+
+Each server owns one coordinator. Only the host may join a verified visitor.
+The host gets the writer from the same cookie as the room connection. A visitor
+chooses a name or asks for a free artist. The artist draws a procedural sketch
+from a random seed. No model or provider runs in this exercise.
+
+Runs that create nodes cannot be undone. The visitor reserves fresh blank nodes
+in one edit. The artist then fills their ink fields. Stop keeps the saved lines.
+Undo clears the fields the artist still owns, leaving later changes in place.
+Blank nodes remain in history.
+
+Keep this on loopback. Membership and reservations live in memory and disappear
+on restart. Neither a provider nor a fallback timer may rely on them for durable
+authorization. Before hosting, the room must reject stale generations and check
+the current run and observed revision when committing each operation.

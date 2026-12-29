@@ -125,6 +125,36 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
   refresh();
 
   return {
+    artists() {
+      const writer = canvas.you()?.id;
+
+      return canvas
+        .runs()
+        .filter(
+          (run) =>
+            run.person === writer &&
+            run.name === "Draw a procedural sketch" &&
+            (run.canStop || run.canUndo),
+        )
+        .map((run) => {
+          const control = run.canStop ? canvas.stop : canvas.undo;
+
+          return {
+            label: `${run.canStop ? "Stop" : "Undo"} ${run.agent} #${run.number}`,
+            async apply() {
+              if (closed || replaying || canvas.you()?.id !== writer) {
+                throw new Error("Drawing unavailable");
+              }
+
+              const answer = await control(run.number);
+
+              if (answer.status !== "saved") {
+                throw new Error(answer.message);
+              }
+            },
+          };
+        });
+    },
     history() {
       const { now, shown } = historyOf(canvas);
 

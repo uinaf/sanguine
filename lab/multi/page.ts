@@ -17,7 +17,7 @@ export async function startCanvas() {
   const room = await openDrawing();
   label("studio").hidden = false;
   const view = board((id, ink) => void room.save(id, ink).catch(reportError));
-  const menu = sharedMenu((id) => view.jumpTo(id));
+  const menu = sharedMenu((id) => view.jumpTo(id), room);
   room.join(paper);
   const recovery = recoveryDialog(status, room);
   const player = replay(room, view, render);

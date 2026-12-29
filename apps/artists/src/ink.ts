@@ -15,6 +15,7 @@ import type { Ink } from "../../www/src/drawing/ink.ts";
 
 export const slots = 40;
 const coordinate = pipe(number(), integer(), minValue(-64), maxValue(64));
+
 const line = strictObject({
   points: pipe(
     strictTuple([coordinate, coordinate, coordinate, coordinate]),
@@ -23,8 +24,9 @@ const line = strictObject({
   color: picklist(["white", "red"]),
 });
 
-// Construct the path from validated endpoints. The artist cannot supply SVG or a translation.
-export function inkOf(input: unknown): Ink {
+type SketchLine = { points: Array<number>; color?: string };
+
+export function inkOf(input: SketchLine): Ink {
   const {
     points: [x, y, u, v],
     color,

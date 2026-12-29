@@ -1,7 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { safeParse, string, type InferOutput } from "valibot";
+import { picklist, safeParse, string, type InferOutput } from "valibot";
+import { openCore } from "@sanguine.build/core";
+import { openArtists } from "../../apps/artists/src/local.ts";
+import { openInnerTab } from "../../packages/server/src/tab.ts";
 import { type WebSocket, WebSocketServer } from "ws";
 import {
   maxBytes,
@@ -20,7 +23,7 @@ import { listen, turnAway } from "../../packages/server/src/listen.ts";
 import { openPasses } from "../../packages/server/src/passes.ts";
 import { openStorage } from "../../packages/server/src/storage.ts";
 import { seek } from "./seek.ts";
-import { Drawing } from "../page/stroke.ts";
+import { Drawing, Stroke } from "../page/stroke.ts";
 
 function digest(key: string) {
   return createHash("sha256").update(key).digest();
@@ -43,6 +46,24 @@ export async function rehearsal(
   );
 
   let seeking = 0;
+
+  const artists = parts.use(
+    openArtists({
+      Drawing,
+      Stroke,
+      note: console.log,
+      placement: (artist) => ({ x: { Pip: -220, Moss: 0, Orbit: 220 }[artist], y: -195 }),
+      openTab: (canvas, sender) =>
+        openInnerTab({
+          clock: host.clock,
+          openCore: () => openCore(host.module),
+          join: (peer) => host.rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
+          report: (error) => host.report({ canvas, error }),
+        }),
+    }),
+  );
+
+  const visitors = new Map<string, Set<ReturnType<typeof artists.join>>>();
 
   const profiles = parts.use(new DatabaseSync(`${file}.profiles.sqlite`));
   profiles.exec(`CREATE TABLE IF NOT EXISTS visitor (
@@ -70,6 +91,33 @@ export async function rehearsal(
   }
 
   const server = createServer((request, response) => {
+    if (request.method === "POST" && request.url === "/artists") {
+      response.setHeader("Cache-Control", "no-store");
+
+      const choice = safeParse(
+        picklist(["Pip", "Moss", "Orbit", "Surprise"]),
+        request.headers["x-artist"],
+      );
+
+      try {
+        const id = access.isFromOurPage(request) && visitor(request);
+        const member = id && visitors.get(id)?.values().next().value;
+
+        if (!member || !choice.success || request.headers["sec-fetch-site"] !== "same-origin") {
+          response.writeHead(403).end();
+
+          return;
+        }
+
+        const job = member.summon(choice.output);
+        response.writeHead(job ? 202 : 409).end();
+      } catch {
+        response.writeHead(503).end();
+      }
+
+      return;
+    }
+
     if (!access.isForUs(request) || request.method !== "GET") {
       response.writeHead(403).end();
 
@@ -299,6 +347,19 @@ export async function rehearsal(
     }
 
     host.letIn(Drawing.name, request, socket, head, passFor(Drawing.name, { id }));
+    const members = visitors.get(id) ?? new Set<ReturnType<typeof artists.join>>();
+    const member = artists.join(id);
+    members.add(member);
+    visitors.set(id, members);
+    socket.once("close", () => {
+      members.delete(member);
+
+      if (!members.size) {
+        visitors.delete(id);
+      }
+
+      void member.leave().catch(console.error);
+    });
   });
   const gate = await listen(server, port);
   const prefix = `sang665_${gate.port}=`;

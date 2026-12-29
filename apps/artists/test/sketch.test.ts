@@ -12,7 +12,7 @@ test("only bounded, visible two-point lines can become website ink", () => {
     [1, 0, 65, 2],
     [1, 0.5, 1, 2],
     [1, 0, 1, Infinity],
-    [1, NaN, 1, 2],
+    [1, Number.NaN, 1, 2],
     [1, 0, 1, 0],
     [1, 2, 3],
     [1, 2, 3, 4, 5],
@@ -48,7 +48,7 @@ test("each artist varies the geometry and replays it from the seed", () => {
 
   expect(seen.size).toBe(192);
 
-  for (const seed of [-1, 0.1, NaN, 2 ** 32]) {
+  for (const seed of [-1, 0.1, Number.NaN, 2 ** 32]) {
     expect(() => sketch("Pip", seed)).toThrow();
   }
 });
