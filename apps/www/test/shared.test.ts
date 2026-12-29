@@ -5,6 +5,49 @@ import { rehearsal } from "../../../lab/multi/server.ts";
 import { picture } from "./website-drawing.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 
+test("the operator can pause all edits across restart and restore access", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "site"));
+  const file = join(dir.path, "room.db");
+  await using browser = await chromium.launch();
+  const left = await browser.newPage();
+  const right = await browser.newPage();
+  left.setDefaultTimeout(8000);
+  right.setDefaultTimeout(8000);
+  await using server = await rehearsal(file, html, assets);
+  const author = await joinRoom(left, server.url);
+  await joinRoom(right, server.url);
+  const marks = await draw(left, right, 1);
+  await server.readOnly(true);
+
+  for (const page of [left, right]) {
+    await page.getByText("View only", { exact: true }).waitFor();
+    expect(await page.locator("#studio").evaluate((node) => node.hasAttribute("inert"))).toBe(true);
+    expect(await page.locator("#undo").isDisabled()).toBe(true);
+    expect(await picture(page)).toEqual(marks);
+    expect(
+      await page.evaluate(
+        async () =>
+          (await fetch("/artists", { method: "POST", headers: { "X-Artist": "Pip" } })).status,
+      ),
+    ).toBe(403);
+  }
+
+  await server[Symbol.asyncDispose]();
+  await using next = await rehearsal(file, html, assets, server.port);
+  expect(await joinRoom(left, next.url)).toBe(author);
+  await left.getByText("View only", { exact: true }).waitFor();
+  await right.reload();
+  await right.getByText("View only", { exact: true }).waitFor();
+  await next.readOnly(false);
+
+  for (const page of [left, right]) {
+    await page.getByText("Saved", { exact: true }).waitFor();
+  }
+
+  await draw(right, left, 2);
+});
+
 test("personal undo leaves a peer's stroke and skips ink the peer erased", async () => {
   await using dir = await siteFolder();
   const { html, assets } = await site(join(dir.path, "site"));

@@ -236,6 +236,7 @@ export function openArtists(options: Options) {
 
   return {
     join,
+    stopAll: shutdown,
     [Symbol.asyncDispose]() {
       closed = true;
 

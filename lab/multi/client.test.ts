@@ -34,6 +34,29 @@ test("the shared drawing refuses edits while it shows history", async () => {
   expect(drawing.notice().status).toBe("Connected");
 });
 
+test("going offline does not lift a known editing pause", async () => {
+  const { drawing, server, device } = await open();
+  server.tell({
+    case: "rights",
+    value: {
+      canView: true,
+      canComment: false,
+      canSuggest: false,
+      canEdit: false,
+      canApprove: false,
+      canExport: false,
+      canAdmin: false,
+    },
+  });
+  await vi.waitFor(() => expect(drawing.viewOnly()).toBe(true));
+  server.cut();
+  await vi.waitFor(() => expect(drawing.notice().status).toBe("Offline"));
+  expect(drawing.viewOnly()).toBe(true);
+  await expect(drawing.save(null, ink)).rejects.toThrow("View only");
+  expect(device.kept?.edits ?? []).toEqual([]);
+  expect(drawing.marks()).toEqual([]);
+});
+
 test.each(["online", "offline"])(
   "pen up stays visible %s until the matching entry",
   async (mode) => {

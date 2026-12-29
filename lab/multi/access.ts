@@ -18,7 +18,12 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   CREATE TABLE IF NOT EXISTS removal (
     writer TEXT PRIMARY KEY REFERENCES visitor(writer),
     request BLOB NOT NULL UNIQUE
-  ) STRICT`);
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS emergency (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    paused INTEGER NOT NULL CHECK(paused IN (0,1))
+  ) STRICT;
+  INSERT OR IGNORE INTO emergency VALUES(1,0)`);
 
   if (!db.prepare("SELECT 1 FROM pragma_table_info('visitor') WHERE name = 'expires'").get()) {
     db.exec("ALTER TABLE visitor ADD COLUMN expires INTEGER NOT NULL DEFAULT 0");
@@ -75,6 +80,10 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     `${prefix}${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
 
   return {
+    paused: () => db.prepare("SELECT paused FROM emergency WHERE id = 1").get()?.["paused"] !== 0,
+    pause: (paused: boolean) => {
+      db.prepare("UPDATE emergency SET paused = ? WHERE id = 1").run(Number(paused));
+    },
     hasCookie: (request: IncomingMessage) => credentials(request).length > 0,
     allows,
     remaining,

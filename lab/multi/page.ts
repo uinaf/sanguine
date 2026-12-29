@@ -50,6 +50,8 @@ export async function startCanvas() {
     }
 
     recovery.render();
+    label("studio").inert = room.viewOnly();
+    label("controls").inert = room.viewOnly();
     undo.disabled = !room.canUndo();
     const { author, position } = room.notice();
     view.render(room.marks());
@@ -59,7 +61,6 @@ export async function startCanvas() {
   const unsubscribe = room.subscribe(render);
   render();
   label("fallback").hidden = true;
-  label("controls").inert = false;
   window.addEventListener(
     "pagehide",
     () => {

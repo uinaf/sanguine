@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto";
 
-import { permissions, type Secrets, signAgentPass, signPass } from "@sanguine.build/access";
+import {
+  type Permission,
+  permissions,
+  type Secrets,
+  signAgentPass,
+  signPass,
+} from "@sanguine.build/access";
 import type { Sender } from "@sanguine.build/proto/v1";
 import type { Passes, Reached, Stranger } from "@sanguine.build/room";
 
@@ -13,7 +19,10 @@ export type Signer = {
  * The secret lives as long as this process and is never written down. No page has a pass, so after a
  * restart there is no old one: each connection gets its own from the server that it reaches.
  */
-export function openPasses(now: () => number): Signer {
+export function openPasses(
+  now: () => number,
+  allowed: () => ReadonlyArray<Permission> = () => permissions,
+): Signer {
   const secrets: Secrets = [randomBytes(32).toString("base64")];
 
   return {
@@ -23,7 +32,7 @@ export function openPasses(now: () => number): Signer {
 
       return async (at: Reached) => {
         const signed = await signPass({
-          ...{ secrets, canvas, ...at, can: permissions, now: now() },
+          ...{ secrets, canvas, ...at, can: allowed(), now: now() },
           person: { id: personId, name: personId },
         });
 

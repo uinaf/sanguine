@@ -57,6 +57,7 @@ export async function drawingOn(
   let live: ReturnType<typeof presence> | undefined;
   let closed = false;
   let replaying = false;
+  let viewOnly = false;
   const listeners = new Set<() => void>();
   let pending = 0;
   const gestures: Array<{ writer: string; history: string; position: number }> = [];
@@ -98,6 +99,14 @@ export async function drawingOn(
   function refresh() {
     if (closed || !core) {
       return;
+    }
+
+    const { why } = canvas.saveState();
+
+    if (why === "view_only" || why === "no_access") {
+      viewOnly = true;
+    } else if (!why) {
+      viewOnly = false;
     }
 
     if (
@@ -158,6 +167,7 @@ export async function drawingOn(
   refresh();
 
   return {
+    viewOnly: () => viewOnly,
     canUndo: () => Boolean(latest()),
     async undo() {
       const gesture = latest();
@@ -295,8 +305,8 @@ export async function drawingOn(
       };
     },
     async save(id: string | null, value: string) {
-      if (replaying) {
-        throw new Error("Read-only replay");
+      if (replaying || viewOnly) {
+        throw new Error(replaying ? "Read-only replay" : "View only");
       }
 
       if (closed) {

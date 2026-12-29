@@ -99,7 +99,6 @@ export function replay(
     bar.hidden = true;
     room.join(paper);
     renderLive();
-    label("studio").inert = false;
     label("controls").hidden = false;
     button("menu").disabled = false;
     button("menu").focus();

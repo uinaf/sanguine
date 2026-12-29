@@ -36,7 +36,12 @@ export async function rehearsal(
   port = 0,
   profileNow: () => number = Date.now,
 ) {
-  const { passes, passFor: sign } = openPasses(Date.now);
+  let generation = 0;
+
+  const { passes, passFor: sign } = openPasses(Date.now, () =>
+    profiles.paused() ? ["view"] : ["view", "edit"],
+  );
+
   await using parts = new AsyncDisposableStack();
   const db = parts.use(new DatabaseSync(`${file}.profiles.sqlite`));
 
@@ -49,10 +54,11 @@ export async function rehearsal(
         throw new Error("Profile removed");
       }
 
+      const issued = generation;
       const pass = await issue(at);
 
-      if (!profiles.allows(owner)) {
-        throw new Error("Profile removed");
+      if (issued !== generation || !profiles.allows(owner)) {
+        throw new Error("Access changed");
       }
 
       return pass;
@@ -100,6 +106,7 @@ export async function rehearsal(
 
         if (
           !writer ||
+          profiles.paused() ||
           !visitors.has(writer) ||
           request.headers["sec-fetch-site"] !== "same-origin" ||
           !history.success
@@ -208,7 +215,12 @@ export async function rehearsal(
         const id = access.isFromOurPage(request) && visitor(request);
         const member = id && visitors.get(id)?.values().next().value;
 
-        if (!member || !choice.success || request.headers["sec-fetch-site"] !== "same-origin") {
+        if (
+          !member ||
+          profiles.paused() ||
+          !choice.success ||
+          request.headers["sec-fetch-site"] !== "same-origin"
+        ) {
           response.writeHead(403).end();
 
           return;
@@ -515,6 +527,11 @@ export async function rehearsal(
   return {
     port: gate.port,
     url: `http://localhost:${gate.port}/`,
+    async readOnly(paused: boolean) {
+      profiles.pause(paused);
+      generation++;
+      await Promise.all([host.rooms.reopen(Drawing.name), artists.stopAll()]);
+    },
     async remove(personId: string) {
       const requestId = profiles.remove(personId);
 
