@@ -269,6 +269,7 @@ test("expiry stops that visitor's artist even when a second visitor stays", asyn
   expect(job).toBeDefined();
   await sees(() => marks().length, 1);
   await visitor.leave();
+  expect(owner.runs()[0]?.state.case).toBe("open");
   expect(deadlines).toHaveLength(1);
   deadlines[0]?.abort(new DOMException("Expired", "TimeoutError"));
   await job?.done;

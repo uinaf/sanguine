@@ -57,14 +57,13 @@ export async function openTrial() {
   const run = await startRun(artist, { name: "Draw a feather", plannedObjects: 2 });
   const trial = crypto.randomUUID();
   const grant = crypto.randomUUID();
-  const expiresAt = Date.now() + 15_000;
+  let expiresAt: number | undefined;
 
   const lines = [
     inkOf({ points: [2, 4, 6, 8], color: "red" }),
     inkOf({ points: [6, 8, 9, 6], color: "white" }),
   ];
 
-  let claimed = false;
   let finished = false;
   let session: string | undefined;
   const stored = new Map<string, string>();
@@ -73,17 +72,17 @@ export async function openTrial() {
   async function answer(path: string, body: string) {
     const call = parse(Call, JSON.parse(body));
 
-    if (finished || run.stopped.aborted || Date.now() >= expiresAt) {
+    if (finished || run.stopped.aborted) {
       return "disabled";
     }
 
-    if (path === "/claim" && call.input === "draw" && !claimed) {
-      claimed = true;
+    if (path === "/claim" && call.input === "draw" && expiresAt === undefined) {
+      expiresAt = Date.now() + 15_000;
 
       return JSON.stringify({ grant, expiresAt });
     }
 
-    if (!claimed || call.grant !== grant) {
+    if (expiresAt === undefined || Date.now() >= expiresAt || call.grant !== grant) {
       return "disabled";
     }
 
@@ -180,6 +179,7 @@ export async function openTrial() {
     port: address.port,
     trial,
     marks,
+    waitForLines: () => sees(() => marks().length, lines.length),
     async moveAndUndo() {
       const first = owner.get(Stroke, nodes[0].id);
 

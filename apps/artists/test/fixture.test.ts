@@ -119,6 +119,7 @@ test("OpenCode waits for Sanguine saves and undo leaves a changed feather", asyn
   expect(room.failures).toEqual([]);
   expect(report.finished).toBe(true);
   expect(report.results).toEqual(["empty", "committed", "committed"]);
+  await room.waitForLines();
   expect(
     room
       .marks()

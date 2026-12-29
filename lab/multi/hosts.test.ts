@@ -114,5 +114,4 @@ test.each(["Node SQLite", "workerd SQLite"])(
         .sort(),
     ).toEqual(["", white]);
   },
-  30_000,
 );
