@@ -207,4 +207,18 @@ export async function watchDrawing(
   await ann.mouse.up();
   await expect.poll(() => inkOn(ben).count()).toBe(before + 1);
   await expect.poll(() => trail.count()).toBe(0);
+
+  await ben.setViewportSize({ width: 390, height: 844 });
+  await ann.mouse.move(500, 300);
+  const cursor = ben.locator(".sanguine-cursor");
+  await expect.poll(() => boxOf(cursor)).toEqual([189, 416, 12, 12]);
+  await press(ben, "Zoom in");
+  await expect.poll(() => boxOf(cursor)).toEqual([189, 416, 12, 12]);
+  await press(ben, "Paper");
+  await expect
+    .poll(() =>
+      inkOn(ben).evaluateAll((paths) => paths.map((path) => getComputedStyle(path).stroke)),
+    )
+    .toContain("rgb(38, 34, 26)");
+  await ben.setViewportSize(size);
 }

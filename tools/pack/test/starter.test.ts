@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { Browser, BrowserContext, Locator, Page } from "playwright";
 import { object, parse, record, string } from "valibot";
+import { build, preview } from "vite";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
 import { browserName } from "../../browser.ts";
@@ -17,6 +18,7 @@ import { installedTool, tools } from "../../toolchain.ts";
 import { packAll } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { cleanEnvironment, run } from "../src/run.ts";
+import { drawAlone, drawTogether, watchDrawing } from "./editor-app/test/journey.ts";
 
 const starter = join(root, "examples/starter");
 const node = installedTool(root, tools.oldNode);
@@ -238,6 +240,63 @@ async function openTab(url: string, person: number): Promise<Page> {
 
   return page;
 }
+
+test("a clean React app draws locally and shares a room from the same packed editor", async () => {
+  const source = join(root, "tools/pack/test/editor-app");
+  const app = join(folder, "planning-app");
+
+  for (const file of await starterFiles(source)) {
+    if (!file.startsWith("test/")) {
+      await cp(join(source, file), join(app, file));
+    }
+  }
+
+  await install(app);
+  const checked = await run(join(node, "bin/node"), [npm, "run", "check"], app, settings());
+  expect(checked, checked.output).toMatchObject({ code: 0 });
+  await build({ root: app, logLevel: "error" });
+
+  const site = await preview({
+    root: app,
+    preview: { port: 0, host: "127.0.0.1" },
+    logLevel: "error",
+  });
+
+  const local = await browser.newPage();
+  const asked: Array<string> = [];
+  local.on("request", (request) => asked.push(new URL(request.url()).pathname));
+
+  try {
+    await drawAlone(local, site.resolvedUrls?.local[0] ?? "");
+    expect(asked.filter((path) => path.includes("wasm") || path.includes("sanguine/"))).toEqual([]);
+  } finally {
+    await local.close();
+    await site.close();
+  }
+
+  const server = await start(app);
+  const ann = await browser.newPage();
+  const ben = await browser.newPage();
+  const later = await browser.newPage();
+  const url = `${server.url}/?room=drawing`;
+
+  try {
+    await drawTogether({ ann, ben, later }, url);
+    await watchDrawing({ ann, ben }, url);
+    await server.kill();
+    await expect.poll(() => ben.locator(".sanguine-status").textContent()).toBe("No connection.");
+    await ben.getByRole("button", { name: "Rectangle" }).click();
+    await ben.mouse.move(700, 480);
+    await ben.mouse.down();
+    await ben.mouse.move(760, 520);
+    await ben.mouse.up();
+    await expect
+      .poll(() => ben.locator(".sanguine-status").textContent())
+      .toBe("No connection. Your changes are not saved yet.");
+  } finally {
+    await Promise.all([ann.close(), ben.close(), later.close()]);
+  }
+});
 
 const cardsOf = (page: Page): Promise<Array<string>> =>
   page

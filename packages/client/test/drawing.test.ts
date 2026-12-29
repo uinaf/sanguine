@@ -56,6 +56,14 @@ async function sentCreate(line: Line) {
   return { id: value.objectId, bytes: bytesOf(withEdit(stored, { digest: edit.digest })) };
 }
 
+test("a room without presence keeps the same empty snapshot for subscribers", async () => {
+  const { drawing } = await openShared();
+  const peers = drawing.peers();
+
+  expect(peers).toEqual([]);
+  expect(drawing.peers()).toBe(peers);
+});
+
 test("a stroke shows at once and counts as saved only with its answer and its entry", async () => {
   const { drawing, server, seen, problems } = await openShared();
 

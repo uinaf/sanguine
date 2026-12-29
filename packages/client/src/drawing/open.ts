@@ -65,6 +65,7 @@ export async function drawingOn(
   const known = new WeakMap<WrittenObject, Read>();
   const loaded = Promise.withResolvers<void>();
   const creates = new Set<Mark>();
+  const nobody: ReadonlyArray<Peer> = [];
   const updates = new Map<string, Mark>();
   let isOpen = false;
   let mayOnlyLook = false;
@@ -286,7 +287,7 @@ export async function drawingOn(
     sendAgain: async (id) => {
       requireSaved(await edits.sendAgain(id));
     },
-    peers: () => live?.peers() ?? [],
+    peers: () => live?.peers() ?? nobody,
     showPresence: (now) => {
       live?.show(now);
     },
