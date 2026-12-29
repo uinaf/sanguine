@@ -3,12 +3,15 @@ import { once } from "node:events";
 import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/v1";
 import { parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
+import { freePort } from "../../packages/server/test/harness.ts";
 import { Delivery, profileSeconds } from "./limits.ts";
 import { rehearsal } from "./server.ts";
+import { profileCookie } from "./access/cookie.ts";
 
 const canvas = "/sanguine/canvas/drawing";
 
@@ -38,6 +41,19 @@ async function visit(url: URL) {
   expect(header).toMatch(/; Max-Age=[1-9]\d*(?:;|$)/u);
 
   return header.split(";")[0] ?? expect.fail("No visitor cookie");
+}
+
+function rotate(url: URL, cookie: string, origin = url.origin) {
+  return fetch(new URL("/profile/rotate", url), {
+    method: "POST",
+    headers: { cookie, origin, "Sec-Fetch-Site": "same-origin", "X-Canvas-Profile": "rotate" },
+  });
+}
+
+async function refusedRotation(url: URL, cookie: string) {
+  const result = await rotate(url, cookie);
+  expect(result.status).toBe(403);
+  expect(result.headers.has("set-cookie")).toBe(false);
 }
 
 async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => void) {
@@ -223,6 +239,25 @@ test("two visitors keep distinct writers through a server process restart", asyn
   }
 });
 
+test("a legacy profile without a deadline cannot acquire another lifetime on upgrade", async () => {
+  await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
+  const file = join(folder.path, "drawing.db");
+  const port = await freePort();
+  const { hash, cookie } = profileCookie(port).issue();
+  {
+    using old = new DatabaseSync(`${file}.profiles.sqlite`);
+    old.exec("CREATE TABLE visitor (digest BLOB PRIMARY KEY, writer TEXT NOT NULL UNIQUE) STRICT");
+    old.prepare("INSERT INTO visitor VALUES (?, ?)").run(hash, "Visitor-12345678");
+  }
+
+  await using room = await rehearsal(file, "<main>Ink</main>", new Map(), port);
+  const url = new URL(room.url);
+  const key = cookie.split(";")[0] ?? expect.fail();
+  await refusedRotation(url, key);
+  expect(await admission(url, canvas, key, url.origin)).toBe(403);
+  expect(await writer(url, await visit(url))).not.toBe("Visitor-12345678");
+});
+
 test("profile expiry survives restart and ends connected drawing and presence tabs", async () => {
   await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
   const file = join(folder.path, "drawing.db");
@@ -248,6 +283,7 @@ test("profile expiry survives restart and ends connected drawing and presence ta
   peers.add(cursor);
   const closed = Promise.all([...peers].map((peer) => once(peer, "close")));
   now += 1000;
+  await refusedRotation(url, cookie);
   expect(await admission(url, canvas, cookie, url.origin)).toBe(403);
   expect(await admission(url, "/presence", cookie, url.origin)).toBe(403);
   await closed;
@@ -271,17 +307,19 @@ test("rotation replaces the credential and keeps the writer and original expiry"
   const peers = new Set<WebSocket>();
   const person = await writer(url, cookie, (socket) => peers.add(socket));
   expect(await writer(url, cookie, (socket) => peers.add(socket))).toBe(person);
+
+  const cursor = new WebSocket(new URL("/presence", url), {
+    origin: url.origin,
+    headers: { cookie },
+  });
+
+  await once(cursor, "message");
+  peers.add(cursor);
   const closed = Promise.all([...peers].map((socket) => once(socket, "close")));
   now += 5000;
 
-  const rotate = (origin: string) =>
-    fetch(new URL("/profile/rotate", url), {
-      method: "POST",
-      headers: { cookie, origin, "Sec-Fetch-Site": "same-origin", "X-Canvas-Profile": "rotate" },
-    });
-
-  expect((await rotate("https://example.org")).status).toBe(403);
-  const response = await rotate(url.origin);
+  expect((await rotate(url, cookie, "https://example.org")).status).toBe(403);
+  const response = await rotate(url, cookie);
   expect(response.status).toBe(204);
   await closed;
   const header = response.headers.get("set-cookie") ?? "";
@@ -292,8 +330,10 @@ test("rotation replaces the credential and keeps the writer and original expiry"
   expect(late.headers.has("set-cookie")).toBe(false);
   expect(late.status).toBe(403);
   expect(await admission(url, canvas, cookie, url.origin)).toBe(403);
-  expect((await rotate(url.origin)).status).toBe(403);
+  await refusedRotation(url, cookie);
   expect(await writer(url, replacement)).toBe(person);
+  now += profileSeconds * 1000 - 5000;
+  await refusedRotation(url, replacement);
 });
 
 test("removing one profile ends both tabs and presence, and stays in force after restart", async () => {
@@ -336,6 +376,7 @@ test("removing one profile ends both tabs and presence, and stays in force after
   await room[Symbol.asyncDispose]();
   await using next = await startRoom(room.port);
   expect(await next.remove(person)).toEqual(result);
+  await refusedRotation(url, cookie);
 
   if (result.tag !== "stored") {
     expect.fail("Expected a stored removal");
