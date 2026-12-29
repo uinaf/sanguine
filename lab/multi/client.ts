@@ -10,14 +10,14 @@ import { presence } from "./presence.ts";
 import { recovery, trackedDevice } from "./recovery.ts";
 import { saveNotice } from "./save.ts";
 
-export async function openDrawing() {
+export async function openDrawing(waiting?: (offline: boolean) => void) {
   const tab = await openTab({
     url: `/sanguine/canvas/${Drawing.name}`,
     id: Drawing.name,
     report: reportError,
   });
 
-  return drawingOn(tab);
+  return drawingOn(tab, waiting);
 }
 
 function markOf({ id, fields }: WrittenObject): Mark {
@@ -30,7 +30,10 @@ function markOf({ id, fields }: WrittenObject): Mark {
   return { id, ink: ink.value.kind.value, writer: ink.writer.id };
 }
 
-export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
+export async function drawingOn(
+  tab: Tab & { closedTabs: ClosedTabs },
+  waiting?: (offline: boolean) => void,
+) {
   let core: Core | undefined;
   let checked: string | undefined;
   const tracked = trackedDevice(tab.device);
@@ -54,7 +57,10 @@ export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
     },
   });
 
-  await canvas.loaded;
+  const progress = () => waiting?.(canvas.saveState().why === "offline");
+  const stop = canvas.subscribe(progress);
+  progress();
+  await canvas.loaded.finally(stop);
 
   let live: ReturnType<typeof presence> | undefined;
   let closed = false;

@@ -3,11 +3,11 @@ import { copyFile, readFile, writeFile } from "node:fs/promises";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("base64");
 
-export function offline({ retire = false } = {}) {
+export function offline({ retire = false, shared = false } = {}) {
   const imports = new Map();
 
   return {
-    name: "private-canvas",
+    name: "offline-canvas",
     hooks: {
       "astro:config:setup"({ updateConfig }) {
         if (retire) {
@@ -23,7 +23,14 @@ export function offline({ retire = false } = {}) {
                   for (const item of Object.values(bundle)) {
                     if (item.type === "chunk" && item.fileName.startsWith("_astro/")) {
                       imports.set(item.fileName, {
-                        imports: item.imports,
+                        imports: [
+                          ...item.imports,
+                          ...(shared
+                            ? [...item.viteMetadata.importedAssets].filter((file) =>
+                                file.endsWith(".wasm"),
+                              )
+                            : []),
+                        ],
                         dynamic: item.dynamicImports,
                       });
                     }
@@ -60,10 +67,14 @@ export function offline({ retire = false } = {}) {
           files.add(match[1]);
         }
 
-        const manifest = { "/": hash(html) };
+        const manifest = { [shared ? "/offline-shell.html" : "/"]: hash(html) };
+
+        if (shared) {
+          await writeFile(new URL("offline-shell.html", dir), html);
+        }
 
         for (const file of files) {
-          if (!/^(?:_astro\/[\w.-]+\.(?:js|css|png)|fonts\/[\w.-]+\.woff2)$/u.test(file)) {
+          if (!/^(?:_astro\/[\w.-]+\.(?:js|css|png|wasm)|fonts\/[\w.-]+\.woff2)$/u.test(file)) {
             throw new Error(`Unexpected canvas asset: ${file}`);
           }
 
@@ -92,6 +103,11 @@ export function offline({ retire = false } = {}) {
         }
 
         const worker = await readFile(new URL("./worker.js", import.meta.url), "utf8");
+
+        if (shared && !Object.keys(manifest).some((url) => url.endsWith(".wasm"))) {
+          throw new Error("Missing drawing core in the offline shell");
+        }
+
         const body = `self.sanguineManifest = ${JSON.stringify(manifest)};\n${worker}`;
         await writeFile(target, `self.sanguineVersion = "${hash(body)}";\n${body}`);
       },

@@ -10,6 +10,13 @@ to the rehearsal. A returning browser fetches the shared page online, drops
 the private page cache and keeps its IndexedDB drawing. The test switches back
 to check that the original drawing is still there.
 
+`apps/www/test/shared-offline.test.ts` builds a second shared version for the
+next visit. The worker caches a static shell and the core, without fetching a
+visitor cookie or keeping room data. After losing the connection, draw a line
+and close the tab. A fresh tab can reopen the shell offline. Drawing stays
+disabled until the room identifies the visitor. The visitor then reviews the
+unsent line and can choose to send it once the room has checked its original id.
+
 ## Artists
 
 Each server owns one coordinator. Only the host may join a verified visitor.

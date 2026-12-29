@@ -1,4 +1,5 @@
-const prefix = "sanguine-private-home:";
+const shared = Object.hasOwn(self.sanguineManifest, "/offline-shell.html");
+const prefix = shared ? "sanguine-shared-home:" : "sanguine-private-home:";
 const name = prefix + self.sanguineVersion;
 const home = `${self.location.origin}/`;
 const offlinePages = new Set();
@@ -32,7 +33,10 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       for (const key of await caches.keys()) {
-        if (key.startsWith(prefix) && key !== name) {
+        if (
+          (key.startsWith(prefix) && key !== name) ||
+          (shared && key.startsWith("sanguine-private-home:"))
+        ) {
           await caches.delete(key);
         }
       }
@@ -124,7 +128,8 @@ self.addEventListener("fetch", (event) => {
 
     if (
       offlinePages.has(event.clientId) &&
-      ["script", "style", "image", "font"].includes(destination)
+      (["script", "style", "image", "font"].includes(destination) ||
+        (shared && destination === "" && url.endsWith(".wasm")))
     ) {
       event.respondWith(verified(url));
     } else if (

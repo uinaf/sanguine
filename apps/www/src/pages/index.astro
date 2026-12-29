@@ -4,34 +4,39 @@ import Artwork from "../components/Artwork.astro";
 import Tools from "../components/Tools.astro";
 import icon from "../../../../assets/icon.png";
 import "../canvas.css";
+
+const shared = import.meta.env.REHEARSE_SHARED === true;
+const title = shared ? "Shared rehearsal" : "Wing study";
 ---
 
 <Layout>
-  <Fragment slot="title">Sanguine · Wing study</Fragment>
+  <Fragment slot="title">Sanguine · {title}</Fragment>
   <header slot="header">
     <a class="brand" href="/">
       <img src={icon.src} width="40" height="40" alt="" />
       sanguine
     </a>
     <div class="sheet">
-      <span>Wing study</span>
+      <span>{title}</span>
       <span class="storage">
-        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-          <rect x="5" y="10" width="14" height="11" rx="3"></rect>
-          <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
-        </svg>
+        {!shared && (
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <rect x="5" y="10" width="14" height="11" rx="3"></rect>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+          </svg>
+        )}
         <span id="save" role="status">
-          Private · This device
+          {shared ? "Connecting…" : "Private · This device"}
         </span>
       </span>
     </div>
     <div class="actions">
-      <button id="undo" title="Undo" aria-label="Undo" disabled>
+      <button id="undo" title="Undo" aria-label="Undo" hidden={shared} disabled>
         <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
           <path d="m9 4-6 6 6 6M4 10h10a6 6 0 0 1 6 6v3"></path>
         </svg>
       </button>
-      <button id="redo" title="Redo" aria-label="Redo" disabled>
+      <button id="redo" title="Redo" aria-label="Redo" hidden={shared} disabled>
         <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
           <path d="m15 4 6 6-6 6m5-6H10a6 6 0 0 0-6 6v3"></path>
         </svg>
@@ -54,7 +59,7 @@ import "../canvas.css";
           +
         </button>
       </div>
-      <button id="about" aria-haspopup="dialog">
+      <button id="about" aria-haspopup="dialog" hidden={shared}>
         How to draw
       </button>
       <a href="/example/">
@@ -71,8 +76,12 @@ import "../canvas.css";
   <article id="fallback">
     <Artwork />
     <div class="explanation">
-      <h1>Wing study</h1>
-      <p>Draw around the heart and wings. Your strokes stay private to this browser.</p>
+      <h1>{title}</h1>
+      <p>
+        {shared
+          ? "Drawings are shared on this local server."
+          : "Draw around the heart and wings. Your strokes stay private to this browser."}
+      </p>
       <noscript>Enable JavaScript to draw.</noscript>
       <a href="/example/">Try the scripted agent example</a>
     </div>
@@ -113,10 +122,12 @@ import "../canvas.css";
         erase. Use ⌘Z or Ctrl+Z to undo.
       </p>
     </details>
-    <p>
-      Your drawing stays in this browser. Once the page is cached, you can reopen it offline.
-      Clearing site data removes the drawing. Your browser can also clear it.
-    </p>
+    {!shared && (
+      <p>
+        Your drawing stays in this browser. Once the page is cached, you can reopen it offline.
+        Clearing site data removes the drawing. Your browser can also clear it.
+      </p>
+    )}
   </dialog>
 </Layout>
 <script>

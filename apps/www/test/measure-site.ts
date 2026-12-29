@@ -10,20 +10,32 @@ export async function siteFolder() {
   return mkdtempDisposable(join(root, "rehearsal-"));
 }
 
-export async function site(outDir: string, mode: "private" | "shared" = "shared") {
+export async function site(outDir: string, mode: "private" | "shared" | "offline" = "shared") {
   const root = resolve(import.meta.dirname, "..");
-  const entry = resolve(root, "../../lab/multi/page.ts");
+  const entry = resolve(root, "../../lab/multi", mode === "offline" ? "offline.ts" : "page.ts");
   await build({
     root,
     outDir,
     logLevel: "error",
-    ...(mode === "shared" && {
-      configFile: "test/rehearsal.config.mjs",
-      vite: { resolve: { alias: [{ find: "../canvas.ts", replacement: entry }] } },
+    ...(mode !== "private" && {
+      configFile:
+        mode === "offline" ? "test/shared-offline.config.mjs" : "test/rehearsal.config.mjs",
+      vite: {
+        define: { "import.meta.env.REHEARSE_SHARED": "true" },
+        resolve: { alias: [{ find: "../canvas.ts", replacement: entry }] },
+      },
     }),
   });
   const html = await readFile(join(outDir, "index.html"), "utf8");
   const assets = new Map<string, { contentType: string; body: Uint8Array }>();
+
+  if (mode === "offline") {
+    assets.set("/offline-shell.html", {
+      contentType: "text/html; charset=utf-8",
+      body: await readFile(join(outDir, "offline-shell.html")),
+    });
+  }
+
   assets.set("/offline.js", {
     contentType: "text/javascript",
     body: await readFile(join(outDir, "offline.js")),
