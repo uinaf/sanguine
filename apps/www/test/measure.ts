@@ -199,6 +199,7 @@ async function observe(browser: Browser, url: string, delayMs: number, active: b
 
 const root = resolve(import.meta.dirname, "../../..");
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+const dirty = execFileSync("git", ["status", "--porcelain"], { cwd: root }).length > 0;
 await using cleanup = new AsyncDisposableStack();
 
 await mkdir(join(root, ".sanguine"), { recursive: true });
@@ -216,10 +217,16 @@ async function run(delayMs: number, active = false) {
   await using server = await rehearsal(join(dir, `${delayMs}-${active}.db`), html, assets);
   const times = await observe(browser, server.url, delayMs, active);
   process.stdout.write(
-    `${JSON.stringify({ revision, chromium: browser.version(), delayMs, proceduralArtists: active ? 3 : 0, ...times })}\n`,
+    `${JSON.stringify({ revision, dirty, chromium: browser.version(), delayMs, proceduralArtists: active ? 3 : 0, ...times })}\n`,
   );
 
   return times;
+}
+
+const artistsFirst = process.argv.includes("--artists-first");
+
+if (artistsFirst) {
+  await run(0, true);
 }
 
 const baseline = await run(0);
@@ -233,4 +240,6 @@ assert.ok(
   "Unfinished ink did not register the presence delay",
 );
 
-await run(0, true);
+if (!artistsFirst) {
+  await run(0, true);
+}
