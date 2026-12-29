@@ -7,6 +7,6 @@ Test: packages/room/test/gate.test.ts > S4: a suspended owner wakes after remova
 +++ b/packages/room/src/claims.ts
 @@ -209,3 +209,3 @@
 -        if (isLive()) {
-+        if (true) {
++        if (!lost.signal.aborted) {
            return true;
          }
