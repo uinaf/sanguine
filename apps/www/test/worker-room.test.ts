@@ -390,6 +390,20 @@ test("workerd lets each visitor undo only their own stroke", async () => {
     await expect.poll(() => picture(page)).toEqual([other]);
   }
 
+  await ben.locator('[data-tool="select"]').click();
+  const selected = ben.locator(`[data-mark="${other.id}"]`);
+  await selected.press("Enter");
+  await selected.press("Shift+ArrowRight");
+  await expect.poll(async () => (await picture(ann))[0]?.ink.x).toBe(other.ink.x + 10);
+  await ben.getByText("Saved", { exact: true }).waitFor();
+  const moved = await picture(ann);
+  await selected.press("Delete");
+  await expect.poll(() => picture(ann)).toEqual([]);
+  await ben.locator("#undo").click();
+  await expect.poll(() => picture(ann)).toEqual(moved);
+  await ben.locator("#undo").click();
+  await expect.poll(() => picture(ann)).toEqual([other]);
+
   await room.kill();
   await room.start();
   const fresh = await browser.newPage();

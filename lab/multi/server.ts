@@ -181,7 +181,9 @@ export async function rehearsal(
           }
 
           const hidden = () =>
-            gesture.ink !== "" && profiles.hiddenInReplay(gesture.history).has(gesture.id);
+            gesture.ink === ""
+              ? exclusions().has(gesture.id)
+              : profiles.hiddenInReplay(gesture.history).has(gesture.id);
 
           if (hidden()) {
             return 410;

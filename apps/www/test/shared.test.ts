@@ -127,6 +127,19 @@ test("removed ink stays out of a fresh join and the original journal survives re
   await expect.poll(() => picture(ann)).toEqual(kept);
   await expect.poll(() => picture(ben)).toEqual(kept);
   await expect.poll(() => positions).toEqual([0, 0]);
+  await ann.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
+  expect(
+    await ann.evaluate(
+      async (history) =>
+        (
+          await fetch("/undo/1", {
+            method: "POST",
+            headers: { "X-Canvas-History": history },
+          })
+        ).status,
+      history,
+    ),
+  ).toBe(410);
   await fresh.mouse.move(95, 300);
   await fresh.mouse.down();
   await fresh.mouse.move(125, 310);
