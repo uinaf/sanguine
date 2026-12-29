@@ -8,7 +8,9 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./src/react.ts"
+    ".": "./src/react.ts",
+    "./editor": "./src/editor.ts",
+    "./editor.css": "./src/editor.css"
   },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",
