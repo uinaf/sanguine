@@ -29,19 +29,24 @@ export type ReviewCall = (
   action?: Action,
 ) => Promise<RecordOfReview>;
 
-function newBook(canvas: AnyCanvas, door: Door, requireAgentApproval: boolean) {
+function newBook(canvas: AnyCanvas, { owner, endedAt }: Door, requireAgentApproval: boolean) {
   let lookup: Target | undefined;
   let count = 0;
 
   const book = openReview({
     canvas,
-    history: door.owner.history,
+    history: owner.history,
     requireAgentApproval,
-    moment: (person) => ({ now: Date.now(), position: door.endedAt(person) }),
+    moment: (person) => ({ now: Date.now(), position: endedAt(person) }),
     target: (id) => lookup?.(id),
   });
 
-  return <T>(pass: Pass, live: Live, act: (review: Review<AnyCanvas>, target: Target) => T): T => {
+  return <T>(
+    door: Door,
+    pass: Pass,
+    live: Live,
+    act: (review: Review<AnyCanvas>, target: Target) => T,
+  ): T => {
     const { position, target } = reviewState(live);
     const { now, shown } = historyOf(live);
 
@@ -91,7 +96,7 @@ export function openReviews(
   people: ReadonlyArray<{ readonly name: string }>,
   open: (canvas: AnyCanvas, sender: Sender) => Promise<Live>,
 ) {
-  const books = new WeakMap<Door, ReturnType<typeof newBook>>();
+  const books = new WeakMap<AbortSignal, ReturnType<typeof newBook>>();
 
   async function visit(canvas: AnyCanvas, sender: Sender, live: Live) {
     const door = await rooms.door(canvas.name);
@@ -107,11 +112,11 @@ export function openReviews(
       throw new Error("not_allowed");
     }
 
-    const book = books.get(door) ?? newBook(canvas, door, required);
-    books.set(door, book);
+    const book = books.get(door.ended) ?? newBook(canvas, door, required);
+    books.set(door.ended, book);
 
     const consult = <T>(act: (review: Review<AnyCanvas>, target: Target) => T) =>
-      book(result.pass, live, act);
+      book(door, result.pass, live, act);
 
     return { consult, room: door.ended };
   }

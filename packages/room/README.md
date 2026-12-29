@@ -16,6 +16,8 @@ Only `stored` confirms the change. Retry `not_yet` and `out_here_only` with the 
 
 The room indexes request ids while replaying and storing entries. A snapshot keeps the pass boundary alone. The first lookup fills any missing prefix from the retained log, outside the save deadline. A read-only room admits visitors without waiting for the index. A new removal shuts the person out locally before looking through older entries. If the lookup fails, the room stays readable and the next call resumes the lookup. Only the matching request in the current history clears that shut-out early.
 
+Retrying an old removal on a read-only canvas can temporarily shut out a person who has since regained access. If the lookup fails, the shut-out lasts until a matching retry succeeds or the local decision expires.
+
 Artifact sends carry no identity. While a removal waits, every artifact door pauses. After a new entry, obtain a new door and check the caller's pass again.
 
 ## Review a change

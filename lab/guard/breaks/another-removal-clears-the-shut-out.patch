@@ -5,12 +5,8 @@ Test: packages/room/test/read-only.test.ts > S17: an interrupted call is cleared
 
 --- a/packages/room/src/out.ts
 +++ b/packages/room/src/out.ts
-@@ -111,7 +111,7 @@
-         return;
-       }
-
+@@ -114,3 +114,2 @@
 -      const left = calls.filter((call) => !call.request || !sameEnd(call.request, request));
+-
 +      const left = calls.filter((call) => !call.request);
-
        if (left.length === 0) {
-         known?.delete(request.personId);
