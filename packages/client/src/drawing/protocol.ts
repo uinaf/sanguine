@@ -1,0 +1,60 @@
+import {
+  array,
+  type InferOutput,
+  integer,
+  maxLength,
+  maxValue,
+  minValue,
+  nullable,
+  number,
+  object,
+  picklist,
+  pipe,
+  string,
+  tuple,
+  union,
+  uuid,
+} from "valibot";
+
+import { presence } from "./limits.ts";
+
+const id = pipe(string(), uuid());
+
+const coordinate = pipe(
+  number(),
+  minValue(-presence.maxCoordinate),
+  maxValue(presence.maxCoordinate),
+);
+
+const point = tuple([coordinate, coordinate]);
+
+/** `null`: the pointer left, or its stroke was cancelled or refused. */
+export const Sample = nullable(
+  object({
+    at: point,
+    stroke: nullable(id),
+    color: picklist(["white", "red"]),
+    trail: pipe(array(point), maxLength(presence.maxPoints)),
+  }),
+);
+
+export type Sample = InferOutput<typeof Sample>;
+
+const elapsed = pipe(number(), minValue(0));
+
+/** What a page sends. `connection` is the id from `joined`, and `elapsed` counts from then on. */
+export const PresencePacket = object({ connection: id, elapsed, sample: Sample });
+
+/**
+ * What a page gets: first `joined`, then the samples of others. `connection` and `elapsed` are those of
+ * the page that gets it. `sequence` grows with each sample of one `tab`.
+ */
+export const PresenceDelivery = union([
+  object({ joined: id }),
+  object({
+    ...PresencePacket.entries,
+    tab: id,
+    writer: pipe(string(), maxLength(presence.maxWriter)),
+    sequence: pipe(number(), integer(), minValue(1)),
+  }),
+]);

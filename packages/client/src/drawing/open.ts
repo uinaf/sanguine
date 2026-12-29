@@ -1,0 +1,295 @@
+import type { WrittenObject } from "@sanguine.build/core";
+import { type NodeOf, readNode } from "@sanguine.build/core/define";
+
+import type { Difference, Tab } from "../client.ts";
+import { newEdits, type Unsaved } from "../edits.ts";
+import type { Mark, Presence } from "../editor/surface.ts";
+import { type ClosedTabs, openPage } from "../page.ts";
+import { Drawing, Stroke } from "./model.ts";
+import { openPresence, type Peer, strokeOf } from "./presence.ts";
+import { type DrawingState, isSameState, readState } from "./state.ts";
+
+export type OpenDrawing = {
+  /** Resolves once everything that was saved is there. Closing before that rejects it. */
+  readonly loaded: Promise<void>;
+  /** Saved and own unsaved marks, in the same order for everybody. An erased one has no ink. */
+  readonly marks: () => ReadonlyArray<Mark>;
+  /**
+   * Shows the ink at once: a new mark without an id, and an erased one with empty ink. Resolves when
+   * the server has saved it, which can take hours without a network. Rejects when it was not saved.
+   */
+  readonly save: (id: string | null, ink: string) => Promise<void>;
+  readonly state: () => DrawingState;
+  /** What was not saved and needs a person. */
+  readonly unsaved: () => ReadonlyArray<Unsaved>;
+  readonly drop: (id: string) => Promise<void>;
+  readonly sendAgain: (id: string) => Promise<void>;
+  /** Others with an open page. Always empty without `presence`. */
+  readonly peers: () => ReadonlyArray<Peer>;
+  /**
+   * Shows this person to others. Give it to `surface` as `presence`, and call `save` inside its `save`.
+   * Without `presence` it does nothing.
+   */
+  readonly showPresence: (now: Presence | null) => void;
+  readonly close: () => void;
+};
+
+export type On = {
+  /** `marks`, `state`, `unsaved` and `peers` keep their value until it changes. */
+  readonly onChange: () => void;
+  readonly presence?: URL | undefined;
+};
+
+type Read = {
+  readonly node: NodeOf<typeof Stroke>;
+  readonly mark: Mark;
+  readonly stroke: string | undefined;
+};
+
+type Answer = { readonly status: string; readonly message?: string; readonly next?: string };
+
+const byId = ({ id: one }: Mark, { id: other }: Mark): number =>
+  one === other ? 0 : one < other ? -1 : 1;
+
+function requireSaved({ status, message, next }: Answer): void {
+  if (status !== "saved") {
+    throw new Error(`${message ?? "The stroke was not saved."} ${next ?? ""}`.trim());
+  }
+}
+
+/** The drawing on a tab that somebody else has made. */
+export async function drawingOn(
+  tab: Tab & { readonly closedTabs: ClosedTabs },
+  { onChange, presence }: On,
+): Promise<OpenDrawing> {
+  const known = new WeakMap<WrittenObject, Read>();
+  const loaded = Promise.withResolvers<void>();
+  const creates = new Set<Mark>();
+  const updates = new Map<string, Mark>();
+  let isOpen = false;
+  let mayOnlyLook = false;
+  let live: ReturnType<typeof openPresence> | undefined;
+  let isClosed = false;
+  let marks: ReadonlyArray<Mark> = [];
+  let shownIds: ReadonlySet<string> = new Set();
+  let drawn: ReadonlySet<string> = new Set();
+
+  loaded.promise.catch(() => {});
+
+  function read(object: WrittenObject): Read | undefined {
+    const before = known.get(object);
+
+    if (before !== undefined) {
+      return before;
+    }
+
+    const node = readNode(Drawing, object);
+    const writer = object.fields.find(({ name }) => name === "ink")?.writer.id;
+
+    if (node === undefined || writer === undefined) {
+      return undefined;
+    }
+
+    const { id, ink } = node;
+    const now = { node, mark: { id, ink, writer }, stroke: strokeOf(ink) };
+
+    known.set(object, now);
+
+    return now;
+  }
+
+  const page = await openPage(tab, hear);
+
+  function forgetShown(all: ReadonlyArray<Mark>): void {
+    for (const mark of all) {
+      if (!shownIds.has(mark.id)) {
+        const same = [...creates].find(
+          ({ ink, writer }) => ink === mark.ink && writer === mark.writer,
+        );
+
+        if (same !== undefined) {
+          creates.delete(same);
+        }
+      }
+    }
+  }
+
+  function look(): void {
+    const all = [...page.picture().objects.values()].flatMap((object) => read(object) ?? []);
+    const saved = all.map(({ mark }) => mark).toSorted(byId);
+
+    forgetShown(saved);
+    shownIds = new Set(saved.map(({ id }) => id));
+    drawn = new Set(
+      all.flatMap(({ mark, stroke }) => (stroke === undefined ? [] : `${mark.writer}:${stroke}`)),
+    );
+    marks = [...saved.map((mark) => updates.get(mark.id) ?? mark), ...creates];
+  }
+
+  const readNow = (): DrawingState => readState(page.picture(), isBehind(), mayOnlyLook);
+
+  function noteRights(): void {
+    const { access, connection } = page.picture();
+
+    if (access === "view_only" || access === "no_access") {
+      mayOnlyLook = true;
+    } else if (connection === "live") {
+      mayOnlyLook = false;
+    }
+  }
+
+  const isBehind = (): boolean =>
+    creates.size + updates.size > 0 ||
+    edits.unsaved().length > 0 ||
+    page.confirmed().historyId !== page.history() ||
+    page.picture().list.some((item) => item.state === "saved" && item.position === undefined);
+
+  function tell(): void {
+    if (isClosed) {
+      return;
+    }
+
+    try {
+      onChange();
+    } catch (cause) {
+      tab.report(new Error("a listener of the drawing failed", { cause }));
+    }
+  }
+
+  function hear({ changed, appeared, went }: Difference): void {
+    if (!isOpen || isClosed) {
+      return;
+    }
+
+    if (changed.size + appeared.size + went.size > 0) {
+      look();
+      live?.reconcile();
+    }
+
+    noteRights();
+
+    if (page.picture().connection === "live") {
+      loaded.resolve();
+    }
+
+    edits.look();
+    tell();
+  }
+
+  const edits = newEdits({
+    ...{ canvas: Drawing, client: page, report: tab.report },
+    find: (id) => page.picture().objects.get(id),
+    announce: () => {
+      queueMicrotask(tell);
+    },
+  });
+
+  isOpen = true;
+  look();
+  noteRights();
+
+  let state = readNow();
+
+  function close(): void {
+    if (isClosed) {
+      return;
+    }
+
+    isClosed = true;
+    live?.close();
+    edits.close();
+    loaded.reject(new Error("the drawing was closed before it had loaded"));
+    page.close().catch((cause: unknown) => {
+      tab.report(new Error("the drawing did not close", { cause }));
+    });
+  }
+
+  async function save(id: string | null, value: string): Promise<void> {
+    if (isClosed) {
+      throw new Error("The drawing is closed.");
+    }
+
+    const now = readNow();
+
+    if (now.you !== null && !now.canEdit) {
+      throw new Error("You can only look at this drawing.");
+    }
+
+    const object = id === null ? undefined : page.picture().objects.get(id);
+    const before = object && read(object)?.node;
+
+    if (id !== null && before === undefined) {
+      throw new Error("This stroke is no longer on the drawing.");
+    }
+
+    const ink = id === null ? (live?.tag(value) ?? value) : value;
+    const mark = { id: id ?? `local:${crypto.randomUUID()}`, ink, writer: now.you ?? "" };
+
+    if (id === null) {
+      creates.add(mark);
+    } else {
+      updates.set(id, mark);
+    }
+
+    look();
+
+    try {
+      const saving = edits.edit(before ? Stroke.update(before, { ink }) : Stroke.create({ ink }));
+
+      tell();
+      requireSaved(await saving);
+      live?.answered(ink, true);
+    } catch (error) {
+      live?.answered(ink, false);
+      throw error;
+    } finally {
+      creates.delete(mark);
+
+      if (updates.get(mark.id) === mark) {
+        updates.delete(mark.id);
+      }
+
+      look();
+      tell();
+    }
+  }
+
+  if (presence !== undefined) {
+    try {
+      live = openPresence({
+        url: presence,
+        onChange: tell,
+        isDrawn: (writer, stroke) => drawn.has(`${writer}:${stroke}`),
+      });
+    } catch (error) {
+      close();
+      throw error;
+    }
+  }
+
+  if (page.picture().connection === "live") {
+    loaded.resolve();
+  }
+
+  return {
+    loaded: loaded.promise,
+    marks: () => marks,
+    save,
+    state: () => {
+      const now = readNow();
+
+      state = isSameState(now, state) ? state : now;
+
+      return state;
+    },
+    ...{ unsaved: edits.unsaved, drop: edits.drop },
+    sendAgain: async (id) => {
+      requireSaved(await edits.sendAgain(id));
+    },
+    peers: () => live?.peers() ?? [],
+    showPresence: (now) => {
+      live?.show(now);
+    },
+    close,
+  };
+}
