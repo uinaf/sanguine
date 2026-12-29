@@ -53,9 +53,8 @@ export interface HeldPass {
   readonly isGood: (now: number) => boolean;
   /** Ask it for every operation. */
   readonly may: (operation: Operation) => "yes" | "not_allowed" | "pass_needed";
-  readonly permissions: () => Pass["can"];
-  /** When the pass that counts now ends, or 0 without one. */
-  readonly endsAt: () => number;
+  /** Snapshot of the same accepted pass, including a position of zero. */
+  readonly current: () => Pick<Pass, "can" | "position" | "endsAt"> | undefined;
   /** Checks everything again. Call it after an entry that ends passes, for each connection. */
   readonly look: () => void;
   /** The connection is gone. */
@@ -247,8 +246,15 @@ export function holdPass(options: HoldOptions): HeldPass {
 
       return state.tag === "held" ? answer(state.pass, operation) : "pass_needed";
     },
-    permissions: () => (state.tag === "held" ? state.pass.can : new Set()),
-    endsAt: () => (state.tag === "held" ? state.pass.endsAt : 0),
+    current: () => {
+      if (state.tag !== "held") {
+        return undefined;
+      }
+
+      const { can, position, endsAt } = state.pass;
+
+      return { can, position, endsAt };
+    },
     look,
     leave: stop,
   };

@@ -30,6 +30,18 @@ export const maxItems = {
   coreInput: 100000,
 } as const;
 
+export const GrantSource = {
+  unspecified: 0,
+  signed: 1,
+  trusted: 2,
+} as const;
+
+/** Also holds numbers that a newer peer sends. */
+export type GrantSource = number;
+
+export const isKnownGrantSource = (value: number): value is (typeof GrantSource)[keyof typeof GrantSource] =>
+  Number.isInteger(value) && value >= 0 && value < 3;
+
 export const DropReason = {
   unspecified: 0,
   forget: 1,
@@ -72,13 +84,15 @@ export const Fault = {
   badPart: 8,
   /** The core has got a part of a snapshot, and not yet all of them. */
   opening: 9,
+  /** An earlier pass stops the whole group before lookup (S16). */
+  accessEnded: 10,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type Fault = number;
 
 export const isKnownFault = (value: number): value is (typeof Fault)[keyof typeof Fault] =>
-  Number.isInteger(value) && value >= 0 && value < 10;
+  Number.isInteger(value) && value >= 0 && value < 11;
 
 /** An edit with what the host knows about its sender. */
 export interface Proposal {
@@ -91,6 +105,10 @@ export interface Proposal {
 export interface Grant {
   /** Absent only when the host vouches for this sender. */
   readonly can?: v1.Rights | undefined;
+  /** The head when the pass was signed, including zero. Always zero for TRUSTED. */
+  readonly passPosition: number;
+  /** SIGNED requires rights. TRUSTED still enforces any rights the host gives. */
+  readonly source: GrantSource;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -105,12 +123,12 @@ export interface Decide {
   readonly savedAt: number;
   /** Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The core takes them as they are. */
   readonly heldIds: readonly string[];
-  /** One grant per proposal, in order. A trusted host may omit the whole list. */
+  /** One marked grant per proposal, in order. Omit only if all are trusted and unrestricted. */
   readonly access?: Grants | undefined;
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Ends every pass of a person that was signed before. It makes one entry, alone in its group. The core does not take it yet and answers UNREADABLE (#48). */
+/** Ends every pass of a person that was signed before. It makes one entry, alone in its group. A well-formed input gets OPENING during snapshot loading and UNREADABLE otherwise (#48). */
 export interface EndAccess {
   readonly personId: string;
   readonly endsRuns: boolean;
@@ -383,6 +401,8 @@ export const writeProposal = (writer: Writer, value: Proposal): void => {
 
 export const readGrant = (reader: Reader, end: number): Grant => {
   let can: v1.Rights | undefined = undefined;
+  let passPosition: number = 0;
+  let source: GrantSource = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -395,17 +415,31 @@ export const readGrant = (reader: Reader, end: number): Grant => {
         seen = reader.once(seen, 2, 2, start);
         can = v1.readRights(reader, reader.message(end, 9007199254740991));
         break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        passPosition = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        source = reader.unsigned(end, 0, 2147483647);
+        break;
       default:
-        reader.skip(key, 2, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  return { can, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { can, passPosition, source, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeGrant = (writer: Writer, value: Grant): void => {
-  writer.unknown(value.unknown, 2, "Grant.unknown");
+  writer.unknown(value.unknown, 14, "Grant.unknown");
+  if (value.source !== 0) {
+    writer.unsigned(24, value.source, 0, 2147483647, "Grant.source");
+  }
+  if (value.passPosition !== 0) {
+    writer.unsigned(16, value.passPosition, 0, 9007199254740991, "Grant.passPosition");
+  }
   if (value.can !== undefined) {
     const before = writer.used;
     v1.writeRights(writer, value.can);
@@ -1861,16 +1895,26 @@ export const hasUnknownProposal = (value: Proposal): boolean =>
 
 export const hasUnknownGrant = (value: Grant): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  (value.can !== undefined && v1.hasUnknownRights(value.can));
+  (value.can !== undefined && v1.hasUnknownRights(value.can)) ||
+  !isKnownGrantSource(value.source);
+
+export const hasUnknownKindGrant = (value: Grant): boolean =>
+  !isKnownGrantSource(value.source);
 
 export const hasUnknownGrants = (value: Grants): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.grants.some(hasUnknownGrant);
 
+export const hasUnknownKindGrants = (value: Grants): boolean =>
+  value.grants.some(hasUnknownKindGrant);
+
 export const hasUnknownDecide = (value: Decide): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.proposals.some(hasUnknownProposal) ||
   (value.access !== undefined && hasUnknownGrants(value.access));
+
+export const hasUnknownKindDecide = (value: Decide): boolean =>
+  (value.access !== undefined && hasUnknownKindGrants(value.access));
 
 export const hasUnknownEndAccess = (value: EndAccess): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
@@ -1931,6 +1975,7 @@ export const hasUnknownCoreInput = (value: CoreInput): boolean =>
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindCoreInput = (value: CoreInput): boolean =>
   value.kind.case === "unknown" ||
+  (value.kind.case === "decide" && hasUnknownKindDecide(value.kind.value)) ||
   (value.kind.case === "dropped" && hasUnknownKindDropped(value.kind.value)) ||
   (value.kind.case === "read" && hasUnknownKindRead(value.kind.value));
 

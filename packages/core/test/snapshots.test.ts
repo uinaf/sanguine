@@ -205,6 +205,21 @@ test("a core opens from parts, and refuses everything else until the last one", 
 
   expect(brief(core, loadPart(byHand[0]))).toBe("nothing");
 
+  const proposed = edit("A1/x", "ann", []);
+
+  const grant = (source: number): CoreInputKind => ({
+    case: "decide",
+    value: {
+      proposals: [proposed],
+      heldIds: [],
+      savedAt: 1000,
+      access: { grants: [{ source, passPosition: 0 }] },
+    },
+  });
+
+  expect(brief(core, grant(3))).toBe("fault unreadable");
+  expect(brief(core, grant(0))).toBe("fault opening");
+
   const endAccess = {
     case: "endAccess",
     value: {

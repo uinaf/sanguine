@@ -157,6 +157,14 @@ const main = async (): Promise<number> => {
   print(`${passed.fixed} of ${allFixed} fixed cases passed.`);
   print(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);
 
+  const unexpected = coverage.unexpected();
+
+  if (unexpected.length > 0) {
+    print(`\nCases marked unreachable occurred: ${unexpected.join(", ")}`);
+
+    return 1;
+  }
+
   const missing = coverage.missing();
 
   if (missing.length === 0 || partial) {

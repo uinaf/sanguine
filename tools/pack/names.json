@@ -206,6 +206,8 @@
     "writeChanges": "value"
   },
   "@sanguine.build/core/inside": {
+    "Grant": "type",
+    "GrantSource": "value",
     "askAway": "value",
     "describeFields": "value",
     "formatIn": "value",

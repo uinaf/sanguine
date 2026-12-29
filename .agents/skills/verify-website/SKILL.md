@@ -55,8 +55,6 @@ At both widths, tap Pen and the canvas with touch emulation. Check that the red 
 lands at the tap and that the canvas has no pointer focus outline. Tap Hand, tap the
 canvas and send a horizontal wheel event. Starting the agent must preserve the opening
 view (99% at 390 px, 84% at 1280 px). A real pan must still trigger Fit.
-The [surface test](../../../apps/www/test/surface.test.ts) also reverses a pan and a zoom
-and checks the view after resizing. Run `pnpm exec vp test apps/www/test/surface.test.ts`.
 Choose white ink from the toolbar swatch for the keyboard and mouse traces.
 Keyboard activation must leave a visible focus outline on the canvas.
 At 1280 px the mouse draws while the agent works. The [cursor check](../../../apps/www/test/website-agent.ts)
@@ -66,6 +64,13 @@ Both journeys restart the room and undo the agent. The [drawing check](../../../
 compares visible paths with the static picture, then checks each saved stroke and its writer
 against the download from the reopened journal. Expect 20 unchanged heart strokes, five moved
 feathers, 35 empty slots, one undo and one freehand stroke.
+
+Run `pnpm exec vp test apps/www/test/surface.test.ts`. The [surface tests](../../../apps/www/test/surface.test.ts)
+reverse a pan and a zoom and check the view after resizing. In the static artwork fixture,
+selecting or erasing the heart and wings must produce no edit. Draw and erase at negative
+coordinates after panning and zooming. In the private exercise, a feather must still move.
+With 100, 1,000 and 10,000 strokes, erasing the first must remove one group without
+rewriting later paths or losing keyboard focus. These counts do not measure frame rate.
 
 Local Chromium opens the palette at 568×320, 667×375, 844×501 and 1024×600.
 The disclosure, hint, action, toolbar and palette must clear the heart and wings.
@@ -98,7 +103,9 @@ without red controls and format it with `pnpm exec vp fmt apps/www/test/website-
   Only `--compare` and `--red delay` flag increases over 500 ms in either time.
   This leaves room for scheduling and locator polling. Repeat an unexpected slowdown.
 - `first`, `ready` and the delayed cases (`held`, `unavailable`, `retry`) give the bounds
-  of the skull, heart, wings and drawing tools. Check against the page without JavaScript.
+  of the skull, heart, wings and drawing tools. For the reference without JavaScript,
+  wait for the load event and check that the stylesheet positioned the drawing.
+  Keep recording the first animation frame on the interactive page.
   A missing element or movement over half a CSS pixel fails the run. Check again after
   Inter and OpenMono load. The white wings preview the agent's work; the room starts
   with only the 20 heart strokes.
@@ -124,7 +131,9 @@ On an unexpected failure, compare the same case on the base branch and keep both
 
 ## Scope
 
-`synced-at`: `6c2990281f973534ac83400435f72417e910dda2` for the [homepage](../../../apps/www/src/pages/index.astro),
+Driver `synced-at`: `27f277181bbc03ea539a23c4b5778903f9bd3efd` for the [static reference](../../../apps/www/test/website.ts).
+
+`synced-at`: `00d9dfc58358b5cb2e82f50a95343927f06131b1` for the [homepage](../../../apps/www/src/pages/index.astro),
 [controls](../../../apps/www/src/studio.ts), [surface](../../../apps/www/src/drawing/surface.ts)
 and [drawing room](../../../apps/www/src/room/ink.ts).
 

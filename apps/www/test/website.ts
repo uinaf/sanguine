@@ -254,6 +254,12 @@ try {
               await loseWorker(page, prefix);
             }
           } else if (noScript) {
+            await page.waitForLoadState("load");
+            assert.notEqual(
+              await page.locator("#example").evaluate((node) => getComputedStyle(node).position),
+              "static",
+              "Fallback drawing stylesheet did not apply",
+            );
             example = await fallback(page);
             staticFrames.set(width, await delayed(page));
           } else {
