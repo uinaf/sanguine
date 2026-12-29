@@ -17,6 +17,7 @@ const ink = '{"d":"M5 5L10 10","color":"red","width":4,"x":0,"y":0}';
 async function open(removed = new Set<string>()) {
   const wires = newWires();
   const reads: Array<number> = [];
+  const loaded: Array<number> = [];
   const closedTabs = closedTabsOf({ records: new Map(), locks: new Set() });
 
   const opening = drawingOn(
@@ -36,7 +37,13 @@ async function open(removed = new Set<string>()) {
               reads.push(input.value.kind.value.page);
             }
 
-            return core.step(bytes);
+            const output = core.step(bytes);
+
+            if (input.ok && input.value.kind.case === "load") {
+              loaded.push(input.value.kind.value.after);
+            }
+
+            return output;
           },
         };
       },
@@ -52,7 +59,7 @@ async function open(removed = new Set<string>()) {
   onTestFinished(() => drawing.close());
   await vi.waitFor(() => expect(drawing.notice().status).toBe("Connected"));
 
-  return { ...wires, server, drawing, reads };
+  return { ...wires, server, drawing, reads, loaded };
 }
 
 test("peer strokes stay in drawing order without reading every object again", async () => {
@@ -71,32 +78,43 @@ test("peer strokes stay in drawing order without reading every object again", as
 
 test("a pending stroke survives an interrupted reread after another stroke is removed", async () => {
   const removed = new Set<string>();
-  const { drawing, server, device, clock, line, problems } = await open(removed);
+  const { drawing, server, device, clock, line, problems, loaded } = await open(removed);
   const id = "f".repeat(32);
 
   const peer = (value: string) =>
     bytesOf(entry("B1/x", "bob", [created(id, { ink: value }, "stroke")]));
 
-  server.tell(entries(0, peer(ink)));
-  await vi.waitFor(() => expect(drawing.notice().position).toBe(1));
+  const replacement = (before: string, after: string) =>
+    bytesOf(entry("B2/x", "bob", [fieldSet(id, "ink", after, before, "bob")]));
+
+  server.tell(entries(0, peer(ink), replacement(ink, ink.replace("10 10", "11 11"))));
+  await vi.waitFor(() => expect(drawing.notice().position).toBe(2));
+  loaded.length = 0;
   server.cut();
   const own = ink.replace("red", "white");
   const saving = drawing.save(null, own);
   await vi.waitFor(() => expect(device.kept?.edits).toHaveLength(1));
+  const original = device.kept?.edits[0]?.edit ?? expect.fail();
   removed.add(id);
   clock.pass(10_000);
   const interrupted = await line(2);
   expect(interrupted.said[0]?.kind).toMatchObject({ case: "hello", value: { position: 0 } });
   expect(drawing.marks().map((mark) => mark.ink)).toEqual([own]);
-  interrupted.tell(welcome(1));
+  interrupted.tell(welcome(2));
+  interrupted.tell(entries(0, peer("")));
+  await vi.waitFor(() => expect(loaded).toEqual([0]));
+  expect(sentOn(interrupted)).toEqual([original]);
+  expect(drawing.marks().map((mark) => mark.ink)).toEqual([own]);
   interrupted.cut();
   await vi.waitFor(() => expect(drawing.notice().status).toBe("Offline"));
   clock.pass(10_000);
   const again = await line(3);
-  again.tell(welcome(1));
-  again.tell(entries(0, peer("")));
+  expect(again.said[0]?.kind).toMatchObject({ case: "hello", value: { position: 1 } });
+  again.tell(welcome(2));
+  again.tell(entries(1, replacement("", "")));
   await vi.waitFor(() => expect(sentOn(again)).toHaveLength(1));
   const edit = sentOn(again)[0] ?? expect.fail();
+  expect(edit).toEqual(original);
   const create = edit.changes[0]?.kind;
 
   if (create?.case !== "create") {
@@ -104,7 +122,7 @@ test("a pending stroke survives an interrupted reread after another stroke is re
   }
 
   const stored = entry("A1/x", "ann", [() => ({ kind: { case: "created", value: create.value } })]);
-  again.tell(entries(1, bytesOf(withEdit(stored, { digest: edit.digest }))));
+  again.tell(entries(2, bytesOf(withEdit(stored, { digest: edit.digest }))));
   await saving;
   await vi.waitFor(() => expect(drawing.notice().status).toBe("Saved"));
   expect(drawing.marks()).toEqual([{ id: create.value.objectId, writer: "ann", ink: own }]);

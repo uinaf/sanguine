@@ -72,6 +72,7 @@ export function presence(
   let stroke: string | null = null;
   let released: string | null = null;
   const confirmed = new Set<string>();
+  let tags = new Map<string, { ink: string; stroke: string | undefined }>();
 
   function sample(event: PointerEvent) {
     const matrix = paper.getScreenCTM();
@@ -291,16 +292,26 @@ export function presence(
         hide();
       }
     },
-    reconcile(marks: ReadonlyArray<{ writer: string; ink: string }>) {
+    reconcile(marks: ReadonlyArray<{ id: string; writer: string; ink: string }>) {
       confirmed.clear();
+      const current = new Map<string, { ink: string; stroke: string | undefined }>();
 
-      for (const mark of marks) {
-        const result = safeParse(stored, mark.ink);
+      for (const { id, writer, ink } of marks) {
+        let tag = tags.get(id);
 
-        if (result.success) {
-          confirmed.add(`${mark.writer}:${result.output.stroke}`);
+        if (tag?.ink !== ink) {
+          const result = safeParse(stored, ink);
+          tag = { ink, stroke: result.success ? result.output.stroke : undefined };
+        }
+
+        current.set(id, tag);
+
+        if (tag.stroke) {
+          confirmed.add(`${writer}:${tag.stroke}`);
         }
       }
+
+      tags = current;
 
       for (const remote of peers.values()) {
         if (confirmed.has(remote.key)) {
