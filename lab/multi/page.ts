@@ -57,7 +57,13 @@ export async function startCanvas() {
 
   room.join(paper);
   const recovery = recoveryDialog(status, room);
-  const player = replay(room, view, render);
+  let rendered: ReturnType<typeof room.marks> | undefined;
+
+  const player = replay(room, view, () => {
+    rendered = undefined;
+    render();
+  });
+
   const undo = button("undo");
   undo.hidden = false;
   undo.onclick = async () => {
@@ -96,7 +102,13 @@ export async function startCanvas() {
     label("controls").inert = room.viewOnly();
     undo.disabled = !room.canUndo();
     const { author, position } = room.notice();
-    view.render(room.marks());
+    const marks = room.marks();
+
+    if (marks !== rendered) {
+      view.render(marks);
+      rendered = marks;
+    }
+
     menu(author, position, room.confirmedMine());
   }
 

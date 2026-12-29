@@ -74,6 +74,10 @@ test("peer strokes stay in drawing order without reading every object again", as
 
   expect(drawing.marks().map((mark) => mark.id)).toEqual(ids.toReversed());
   expect(reads).toEqual([]);
+  const saved = drawing.marks();
+  server.cut();
+  await vi.waitFor(() => expect(drawing.notice().status).toBe("Offline"));
+  expect(drawing.marks()).toBe(saved);
 });
 
 test("a pending stroke survives an interrupted reread after another stroke is removed", async () => {

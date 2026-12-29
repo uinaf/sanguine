@@ -238,7 +238,7 @@ export async function drawingOn(
   let mine = new Set<string>();
   const creates = new Set<Mark>();
   const updates = new Map<string, Mark>();
-  let shownIds = new Set<string>();
+  let shownIds: ReadonlySet<string> | ReadonlyMap<string, Mark> = stored;
   let reconciling = false;
 
   function refresh() {
@@ -303,20 +303,26 @@ export async function drawingOn(
         return mark;
       });
       savedAt = { core, position, history, exclusions: removed.size, author };
+      live?.reconcile(confirmed);
     }
 
     const shown = preview ? ordered.map(markOf) : confirmed;
 
-    reconciling = shown.length !== stored.size;
+    reconciling =
+      preview &&
+      (shown.length !== stored.size ||
+        shown.some((mark) => {
+          const saved = stored.get(mark.id);
 
-    for (const mark of shown) {
-      const saved = stored.get(mark.id);
+          return saved?.ink !== mark.ink || saved.writer !== mark.writer;
+        }));
 
-      if (saved?.ink !== mark.ink || saved.writer !== mark.writer) {
-        reconciling = true;
-      }
+    if (creates.size) {
+      for (const mark of shown) {
+        if (shownIds.has(mark.id)) {
+          continue;
+        }
 
-      if (!shownIds.has(mark.id)) {
         for (const preview of creates) {
           if (preview.ink === mark.ink && preview.writer === mark.writer) {
             creates.delete(preview);
@@ -326,9 +332,9 @@ export async function drawingOn(
       }
     }
 
-    shownIds = new Set(shown.map((mark) => mark.id));
-    marks = [...shown.map((mark) => updates.get(mark.id) ?? mark), ...creates];
-    live?.reconcile(confirmed);
+    shownIds = preview ? new Set(shown.map((mark) => mark.id)) : stored;
+    const edited = updates.size ? shown.map((mark) => updates.get(mark.id) ?? mark) : shown;
+    marks = creates.size ? [...edited, ...creates] : edited;
 
     for (const notify of listeners) {
       try {
@@ -535,7 +541,9 @@ export async function drawingOn(
 
       try {
         refresh();
-        const previous = canvas.list(Stroke).find((item) => item.id === id);
+
+        const previous =
+          id === null ? undefined : canvas.list(Stroke).find((item) => item.id === id);
 
         if (id !== null && !previous) {
           throw new Error("Stroke unavailable");
