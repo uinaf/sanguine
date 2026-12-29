@@ -85,7 +85,14 @@ async function start() {
     fetch(`http://127.0.0.1:${server.port()}/${path}`, { signal: AbortSignal.timeout(15_000) });
 }
 
-const feather = { author: "pip", points: "[2,4,6,8]" };
+const feather = {
+  author: "pip",
+  ink: JSON.stringify({ d: "M2 4L6 8", x: 0, y: 0, width: 2, color: "red" }),
+};
+const human = {
+  author: "human",
+  ink: JSON.stringify({ d: "M0 0L1 1", x: 0, y: 0, width: 2, color: "white" }),
+};
 
 const Report = object({
   offers: array(array(string())),
@@ -144,11 +151,11 @@ test("a lost tool reply leaves the room usable and the replay blocked", async ()
     "/model",
     "/inspect",
     "/model",
-    "/draw",
+    // The malformed line is refused before it can reach the room.
     "/model",
     "/draw",
   ]);
-  expect(ink).toEqual([feather, { author: "human", points: "[0,0,1,1]" }]);
+  expect(ink).toEqual([feather, human]);
 
   expect(await (await get("replay")).json()).toEqual({
     ...idle,
@@ -177,11 +184,21 @@ test("interruption before the prompt cannot authorize a recovered host", async (
   expect(await (await get("read")).json()).toEqual([]);
 });
 
+test.each(["expired", "cancel"])(
+  "%s prevents the first prompt from reaching the provider",
+  async (trial) => {
+    const get = await start();
+    expect(await (await get(trial)).json()).toEqual(idle);
+    expect(await (await get("traffic")).json()).toEqual([]);
+    expect(await (await get("read")).json()).toEqual([]);
+  },
+);
+
 test("the room accepts ink after the artist exhausts its own memory", async () => {
   const get = await start();
   expect(await (await get("ready")).json()).toEqual(idle);
   const pressure = await get("pressure");
   expect(await pressure.text()).toContain("memory");
   expect(await (await get("human")).text()).toBe("saved");
-  expect(await (await get("read")).json()).toEqual([{ author: "human", points: "[0,0,1,1]" }]);
+  expect(await (await get("read")).json()).toEqual([human]);
 });

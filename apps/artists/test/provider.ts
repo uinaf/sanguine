@@ -18,8 +18,8 @@ const script = [
   ["execute", { code: "return 1" }],
   ["observe", {}],
   ["inspect", { x: 4, y: 5 }],
-  ["draw", { points: [1, 2, 3] }],
-  ["draw", { points: [2, 4, 6, 8] }],
+  ["draw", { points: [1, 2, 3], color: "white" }],
+  ["draw", { points: [2, 4, 6, 8], color: "red" }],
   ["finish", {}],
 ] as const;
 

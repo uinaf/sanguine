@@ -1,12 +1,10 @@
-import { Plugin } from "@opencode/plugin";
-import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
+import { number, object, parse, string } from "valibot";
 
+import { openWorkerdArtist, type ArtistStorage } from "../src/workerd.ts";
 import { endpoint, Fixture, lastTool } from "./provider.ts";
 
-type Storage = Parameters<typeof OpenCodeWorkerd.create>[0]["storage"];
-
 type State = {
-  storage: Storage & {
+  storage: ArtistStorage & {
     get(key: string): Promise<string | undefined>;
     put(key: string, value: string): Promise<void>;
     sync(): Promise<void>;
@@ -17,133 +15,59 @@ type State = {
 
 type Room = { ROOM: { getByName(name: string): { fetch(request: Request): Promise<Response> } } };
 
-const inputs = {
-  observe: {},
-  inspect: { x: { type: "integer" }, y: { type: "integer" } },
-  draw: { points: { type: "array", items: { type: "integer" } } },
-  finish: {},
-};
-
 export class Artist {
-  readonly host: Promise<OpenCodeWorkerd.Interface>;
+  readonly host: ReturnType<typeof openWorkerdArtist>;
   readonly fixture = new Fixture();
   readonly denied = Promise.withResolvers<{ request: Request; status: number }>();
   readonly calls: Array<string> = [];
   readonly state: State;
   readonly room: Room;
-  session: string | undefined;
-  grant: string | undefined;
   blocked = 0;
   finished = false;
 
   constructor(state: State, room: Room) {
     this.state = state;
     this.room = room;
-    const artist = this;
-
-    const plugin = Plugin.define({
-      id: "canvas",
-      async setup(ctx) {
-        await ctx.tool.transform((tools) => {
-          for (const tool of tools.list()) {
-            tools.remove(tool.id);
-          }
-
-          for (const [name, properties] of Object.entries(inputs)) {
-            tools.add({
-              name,
-              description: name,
-              input: {
-                type: "object",
-                properties,
-                required: Object.keys(properties),
-                additionalProperties: false,
-              },
-              options: { codemode: false },
-              async execute(input, context) {
-                if (!artist.grant || artist.session !== context.sessionID) {
-                  return { content: "disabled" };
-                }
-
-                artist.calls.push(name);
-                const result = await artist.ask(name, JSON.stringify(input));
-
-                if (name === "finish" && result === "finished") {
-                  artist.finished = true;
-                  artist.grant = undefined;
-                }
-
-                if (name === "draw" && result === "committed" && artist.grant === "interrupt") {
-                  state.abort("lost tool reply");
-                }
-
-                return { content: result };
-              },
-            });
-          }
-        });
-      },
-    });
-
     this.host = state.blockConcurrencyWhile(() =>
-      OpenCodeWorkerd.create({
+      openWorkerdArtist({
         storage: state.storage,
-        plugins: [plugin],
-        config: {
-          default_agent: "pip",
-          model: "fixture/pip",
-          agents: {
-            pip: {
-              steps: 10,
-              system: "Draw a feather.",
-              permissions: [
-                { action: "*", resource: "*", effect: "deny" },
-                ...Object.keys(inputs).map((action) => ({
-                  action,
-                  resource: "*",
-                  effect: "allow" as const,
-                })),
-              ],
-            },
-          },
-          providers: {
-            fixture: {
-              package: "@opencode/ai/providers/openai-compatible",
-              settings: { baseURL: "https://fixture.invalid/v1", apiKey: "fixture" },
-              models: { pip: { capabilities: { tools: true } } },
-            },
-          },
+        system: "Draw a feather.",
+        provider: {
+          baseURL: "https://fixture.invalid/v1",
+          model: "pip",
+          apiKey: "fixture",
+          send: (request) => this.fixture.respond(request),
         },
-        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-          const request = new Request(input, init);
-          const completion = request.method === "POST" && request.url === endpoint;
+        called: (name) => {
+          this.calls.push(name);
+        },
+        blocked: (request, status) => {
+          this.blocked++;
 
-          if (!this.grant || !this.session || !completion) {
-            this.blocked++;
-            const response = new Response(null, { status: 403 });
+          if (request.method === "POST" && request.url === endpoint) {
+            this.denied.resolve({ request, status });
+          }
+        },
+        room: async (call) => {
+          const input = call.name === "draw" ? call.ink : call.name === "inspect" ? call.point : {};
+          const result = await this.ask(call.name, JSON.stringify(input), call.grant, call.signal);
 
-            if (completion && !this.grant && !this.session) {
-              this.denied.resolve({ request, status: response.status });
-            }
-
-            return response;
+          if (call.name === "draw" && result === "committed" && call.grant === "interrupt") {
+            state.abort("lost tool reply");
           }
 
-          if ((await this.ask("model", "")) !== "allowed") {
-            return new Response(null, { status: 403 });
-          }
-
-          return this.fixture.respond(request);
+          return result;
         },
       }),
     );
   }
 
-  async ask(name: string, input: string) {
+  async ask(name: string, input: string, grant?: string, signal?: AbortSignal) {
     const result = await this.room.ROOM.getByName("canvas").fetch(
       new Request(`https://room.invalid/${name}`, {
         method: "POST",
-        body: JSON.stringify({ grant: this.grant, input }),
+        body: JSON.stringify({ grant, input }),
+        ...(signal && { signal }),
       }),
     );
 
@@ -182,34 +106,32 @@ export class Artist {
         replay = { status: denied.status, tool: await lastTool(denied.request) };
       }
 
-      await host.sessions.wait({ sessionID: id });
+      await host.wait(id);
     } else if (trial !== "ready") {
-      if ((await this.ask("claim", trial)) !== "authorized") {
+      const answer = await this.ask("claim", trial);
+
+      if (answer === "disabled") {
         return new Response(null, { status: 403 });
       }
 
-      const session = await host.sessions.create({
-        location: { directory: "/" },
-        title: "fixture",
-      });
+      const grant = parse(object({ grant: string(), expiresAt: number() }), JSON.parse(answer));
+      const cancel = new AbortController();
+      this.finished = await host.run(
+        { ...grant, signal: AbortSignal.any([request.signal, cancel.signal]) },
+        "Draw.",
+        async (id) => {
+          await this.state.storage.put("session", id);
 
-      await this.state.storage.put("session", session.id);
+          if (trial === "cancel") {
+            cancel.abort();
+          }
 
-      if (trial === "startup") {
-        await this.state.storage.sync();
-        this.state.abort("interrupted before prompt");
-      }
-
-      this.session = session.id;
-      this.grant = trial;
-
-      try {
-        await host.sessions.prompt({ sessionID: session.id, text: "Draw." });
-        await host.sessions.wait({ sessionID: session.id });
-      } finally {
-        this.grant = undefined;
-        this.session = undefined;
-      }
+          if (trial === "startup") {
+            await this.state.storage.sync();
+            this.state.abort("interrupted before prompt");
+          }
+        },
+      );
     }
 
     return Response.json({
