@@ -104,7 +104,13 @@ async function writer(url: URL, cookie: string, keep?: (socket: WebSocket) => vo
   }
 }
 
-async function admission(url: URL, path: string, cookie: string, origin?: string) {
+async function admission(
+  url: URL,
+  path: string,
+  cookie: string,
+  origin?: string,
+  keep?: (tab: WebSocket) => void,
+) {
   const socket = new WebSocket(new URL(path, url), {
     headers: { cookie, ...(origin && { origin }) },
   });
@@ -115,7 +121,12 @@ async function admission(url: URL, path: string, cookie: string, origin?: string
     reply.resolve(response.statusCode ?? 0);
   });
   socket.once("open", () => {
-    socket.close();
+    if (keep) {
+      keep(socket);
+    } else {
+      socket.close();
+    }
+
     reply.resolve(101);
   });
   socket.once("error", reply.reject);
@@ -403,6 +414,53 @@ test("removing one profile ends both tabs and presence, and stays in force after
   }
 
   expect(await writer(url, other)).toBe(survivor);
+});
+
+test("two tabs race for the last drawing seat and a departure frees it", async () => {
+  await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
+
+  await using room = await rehearsal(
+    join(folder.path, "drawing.db"),
+    "<main>Ink</main>",
+    new Map(),
+  );
+
+  const url = new URL(room.url);
+  const cookie = await visit(url);
+  const other = await visit(url);
+  const tabs: Array<WebSocket> = [];
+
+  try {
+    for (let index = 0; index < 15; index++) {
+      await writer(url, cookie, (tab) => tabs.push(tab));
+    }
+
+    const race = [cookie, other].map((key) =>
+      admission(url, canvas, key, url.origin, (tab) => tabs.push(tab)),
+    );
+
+    expect((await Promise.all(race)).sort((a, b) => a - b)).toEqual([101, 503]);
+    const full = await fetch(url);
+    expect(full.status).toBe(503);
+    expect(full.headers.has("set-cookie")).toBe(false);
+    expect(full.headers.get("cache-control")).toBe("no-store");
+    expect(await full.text()).toContain("full");
+    expect(await admission(url, canvas, other, url.origin)).toBe(503);
+    const first = tabs[0] ?? expect.fail();
+    const closed = once(first, "close");
+    first.close();
+    await closed;
+    await expect
+      .poll(async () => (await fetch(url, { headers: { cookie: other } })).status)
+      .toBe(200);
+    expect(await writer(url, other)).toMatch(/^Visitor-/u);
+  } finally {
+    for (const tab of tabs) {
+      if (tab.readyState === WebSocket.OPEN) {
+        tab.close();
+      }
+    }
+  }
 });
 
 test("only a local page with a known visitor can join the drawing or presence", async () => {

@@ -116,6 +116,17 @@ export async function rehearsal(
   );
 
   const visitors = new Map<string, Set<ReturnType<typeof artists.join>>>();
+
+  const full = () => {
+    let tabs = 0;
+
+    for (const members of visitors.values()) {
+      tabs += members.size;
+    }
+
+    return tabs >= maxPeers;
+  };
+
   const connections = new Map<string, Set<() => void>>();
 
   const visitor = (request: IncomingMessage) => profiles.visitor(request);
@@ -300,6 +311,14 @@ export async function rehearsal(
     response.setHeader("Cache-Control", "no-store");
 
     if (path === "/") {
+      if (full()) {
+        response
+          .writeHead(503, { "Content-Type": "text/plain; charset=utf-8" })
+          .end("The drawing is full. Try again when a tab closes.");
+
+        return;
+      }
+
       try {
         if (!profiles.hasCookie(request)) {
           response.setHeader("Set-Cookie", profiles.create());
@@ -573,6 +592,15 @@ export async function rehearsal(
 
     if (request.url !== `/sanguine/canvas/${Drawing.name}`) {
       turnAway(socket, "403 Forbidden");
+
+      return;
+    }
+
+    if (full()) {
+      socket.end(
+        "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+        () => socket.destroy(),
+      );
 
       return;
     }
