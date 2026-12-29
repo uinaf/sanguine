@@ -45,8 +45,31 @@ test("removed ink stays out of a fresh join and the original journal survives re
   await ben.getByRole("button", { name: "Report selected stroke" }).click();
   await ben.getByText("Stroke reported.", { exact: true }).waitFor();
   const history = String(room.reports()[0]?.["history"]);
+  await ann.mouse.move(110, 350);
+  await ann.mouse.down();
+  await ann.mouse.move(175, 360);
+  await ann.mouse.up();
+  await expect.poll(async () => (await picture(ben)).length).toBe(2);
+  const kept = (await picture(ben)).filter((mark) => mark.id !== stroke.id);
+  const release = Promise.withResolvers<void>();
+  let reconnects = 0;
+  await ann.route("**/profile/removed", async (route) => {
+    if (++reconnects === 2) {
+      await release.promise;
+    }
+
+    await route.continue();
+  });
   expect(await room.removeInk("other", stroke.id)).toBe(false);
   expect(await room.removeInk(history, stroke.id)).toBe(true);
+
+  try {
+    await expect.poll(() => reconnects, { timeout: 4000 }).toBe(2);
+    expect(await picture(ann)).toEqual(kept);
+  } finally {
+    release.resolve();
+  }
+
   const fresh = await browser.newPage();
   const received: Array<Buffer> = [];
   fresh.on("websocket", (socket) =>
@@ -54,15 +77,15 @@ test("removed ink stays out of a fresh join and the original journal survives re
   );
   await joinRoom(fresh, room.url);
   await fresh.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
-  expect(await picture(fresh)).toEqual([]);
-  await expect.poll(() => picture(ann)).toEqual([]);
-  await expect.poll(() => picture(ben)).toEqual([]);
-  expect(positions).toEqual([0, 0]);
+  expect(await picture(fresh)).toEqual(kept);
+  await expect.poll(() => picture(ann)).toEqual(kept);
+  await expect.poll(() => picture(ben)).toEqual(kept);
+  await expect.poll(() => positions).toEqual([0, 0]);
   await fresh.mouse.move(95, 300);
   await fresh.mouse.down();
   await fresh.mouse.move(125, 310);
   await fresh.mouse.up();
-  await expect.poll(async () => (await picture(ben)).length).toBe(1);
+  await expect.poll(async () => (await picture(ben)).length).toBe(2);
   const remaining = await picture(ben);
   expect(remaining[0]?.id).not.toBe(stroke.id);
   await expect.poll(() => picture(ann)).toEqual(remaining);
@@ -72,8 +95,11 @@ test("removed ink stays out of a fresh join and the original journal survives re
   expect(await picture(fresh)).toEqual(remaining);
   await fresh.locator("#menu").click();
   await fresh.getByRole("button", { name: "Replay", exact: true }).click();
-  await fresh.getByText("Replay · 2", { exact: true }).waitFor({ timeout: 8000 });
+  await fresh.getByText("Replay · 3", { exact: true }).waitFor({ timeout: 8000 });
   expect(await picture(fresh)).toEqual(remaining);
+  await fresh.getByRole("slider", { name: "Replay position" }).press("ArrowLeft");
+  await fresh.getByText("Replay · 2", { exact: true }).waitFor({ timeout: 8000 });
+  expect(await picture(fresh)).toEqual(kept);
   await fresh.getByRole("slider", { name: "Replay position" }).press("ArrowLeft");
   await fresh.getByText("Replay · 1", { exact: true }).waitFor({ timeout: 8000 });
   expect(await picture(fresh)).toEqual([]);

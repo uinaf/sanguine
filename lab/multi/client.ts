@@ -146,10 +146,8 @@ export async function drawingOn(
         return waiting;
       },
     },
-    async openCore() {
-      core = await tab.openCore();
-
-      return core;
+    onShownCore(shown) {
+      core = shown;
     },
   });
 

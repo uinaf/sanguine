@@ -173,12 +173,16 @@ export function previewIn(core: Core, by: Sender, edits: ReadonlyArray<Edit>): v
   }
 }
 
-export function newCopy({ core: first, openCore, historyId: its, failed }: CopyOptions): Copy {
+export function newCopy(
+  { core: first, openCore, historyId: its, failed }: CopyOptions,
+  onShown?: (core: Core) => void,
+): Copy {
   const objects = newObjects();
   let confirmed: Confirmed = { historyId: "", position: 0 };
   let shown: Filled = { core: first, position: 0, runs: newRuns(), historyId: its };
   let next: Loading | undefined;
   let failures = 0;
+  onShown?.(first);
 
   const newest = (): Filled | Loading => next ?? shown;
 
@@ -240,6 +244,7 @@ export function newCopy({ core: first, openCore, historyId: its, failed }: CopyO
       if (next?.core !== undefined && next.position >= next.goal) {
         shown = { ...next, core: next.core };
         next = undefined;
+        onShown?.(shown.core);
       }
     },
     refresh() {

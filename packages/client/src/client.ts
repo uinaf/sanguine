@@ -159,6 +159,8 @@ export type Tab = {
   readonly connect: (listener: Listener) => Socket;
   /** A change before hello means earlier entries now look different to this reader. */
   readonly readerVersion?: () => number;
+  /** For a tab with its own copy, which of the cores it opened is on screen. */
+  readonly onShownCore?: (core: Core) => void;
   readonly digest: (content: Uint8Array) => Promise<Uint8Array>;
   /** From 0 up to 1. */
   readonly random: () => number;
@@ -628,7 +630,7 @@ export async function openClient(
 
     requireSameVersion(core);
 
-    return newCopy({ ...forCopy, core });
+    return newCopy({ ...forCopy, core }, tab.onShownCore);
   }
 
   const copy = await (tab.joinCopy === undefined ? openFirst() : tab.joinCopy(forCopy));
