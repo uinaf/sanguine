@@ -229,6 +229,13 @@ export const servers = {
   slow: { script: slow },
   empty: { script: serves([]) },
   cards: { script: serves(cards) },
+  checking: {
+    script: (message, line, connection) => {
+      if (message.case !== "question") {
+        serves(cards)(message, line, connection);
+      }
+    },
+  },
   firstCard: { script: serves(cards.slice(0, 1)) },
   stopsAfterEdit: {
     agent: { isWorking: false },

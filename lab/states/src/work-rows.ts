@@ -249,7 +249,13 @@ export const unsaved: Record<Code | Others, Row> = {
   }),
 };
 
-export const closedTabs: Record<"undo" | "stop" | "others", Row> = {
+export const closedTabs: Record<"checking" | "undo" | "stop" | "others", Row> = {
+  checking: refused({
+    server: servers.checking,
+    setup: { closedTab: "change" },
+    words: "Checking whether this edit was saved. Wait for the server to check the original edit.",
+    proof: onlyClient,
+  }),
   undo: again(
     refused({
       ...withRun,
