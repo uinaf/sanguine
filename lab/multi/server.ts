@@ -617,18 +617,24 @@ export async function rehearsal(
     queues() {
       let drawingBytes = 0;
       let presenceBytes = 0;
+      let largestDrawingBytes = 0;
+      let largestPresenceBytes = 0;
 
       for (const socket of drawingSockets) {
         drawingBytes += socket.writableLength;
+        largestDrawingBytes = Math.max(largestDrawingBytes, socket.writableLength);
       }
 
       for (const client of peers.clients) {
         presenceBytes += client.bufferedAmount;
+        largestPresenceBytes = Math.max(largestPresenceBytes, client.bufferedAmount);
       }
 
       return {
         drawingBytes,
         presenceBytes,
+        largestDrawingBytes,
+        largestPresenceBytes,
         drawingSockets: drawingSockets.size,
         presenceSockets: peers.clients.size,
       };

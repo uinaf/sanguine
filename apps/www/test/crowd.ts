@@ -24,6 +24,8 @@ const file = join(folder.path, "room.db");
 await using room = await rehearsal(file, html, assets);
 await using browser = await chromium.launch();
 const errors: Array<string> = [];
+const closed = { drawing: 0, presence: 0 };
+let measuring = false;
 const outgoing = pipe(string(), parseJson(), Packet);
 const incoming = pipe(string(), parseJson(), Delivery);
 
@@ -34,6 +36,13 @@ async function visit(index: number) {
   const edits = { sent: 0, saved: 0, maxWaiting: 0, maxReplyMs: 0, sentBytes: 0, receivedBytes: 0 };
   page.on("websocket", (socket) => {
     const path = new URL(socket.url()).pathname;
+    socket.on("close", () => {
+      if (measuring && path === "/sanguine/canvas/drawing") {
+        closed.drawing++;
+      } else if (measuring && path === "/presence") {
+        closed.presence++;
+      }
+    });
 
     if (path === "/sanguine/canvas/drawing") {
       socket.on("framesent", ({ payload }) => {
@@ -130,16 +139,20 @@ const clients = await Promise.all(Array.from({ length: visitors }, (_, i) => vis
 
 assert.equal(new Set(clients.map((c) => c.writer)).size, visitors);
 
+measuring = true;
+
 const start = performance.now();
 let peak = process.memoryUsage().rss;
-const run = { revision, dirty, chromium: browser.version(), visitors, seconds };
+const run = { revision, dirty, chromium: browser.version(), visitors, seconds, closed };
 const progress = clients.map(() => ({ completed: 0, missed: 0, maxLagMs: 0 }));
-const queues = { drawingBytes: 0, presenceBytes: 0, drawingSockets: 0, presenceSockets: 0 };
+const queues = room.queues();
 
 function sampleQueues() {
   const current = room.queues();
   queues.drawingBytes = Math.max(queues.drawingBytes, current.drawingBytes);
   queues.presenceBytes = Math.max(queues.presenceBytes, current.presenceBytes);
+  queues.largestDrawingBytes = Math.max(queues.largestDrawingBytes, current.largestDrawingBytes);
+  queues.largestPresenceBytes = Math.max(queues.largestPresenceBytes, current.largestPresenceBytes);
   queues.drawingSockets = Math.max(queues.drawingSockets, current.drawingSockets);
   queues.presenceSockets = Math.max(queues.presenceSockets, current.presenceSockets);
 }
@@ -284,6 +297,8 @@ const delivery = await Promise.all(
   }),
 );
 
+measuring = false;
+
 for (const { page } of clients) {
   await page.close();
 }
@@ -330,6 +345,8 @@ assert.equal(missed, 0, "Missed pointer slots");
 assert.equal(queues.drawingSockets, visitors, "Missing drawing sockets");
 
 assert.equal(queues.presenceSockets, visitors, "Missing presence sockets");
+
+assert.deepEqual(closed, { drawing: 0, presence: 0 }, "Socket closed during load");
 
 for (const sample of delivery) {
   assert.equal(sample.edits.sent, seconds, "Wrong edit count");
