@@ -45,8 +45,8 @@ export function follow(svg: SVGSVGElement, layer: HTMLElement): () => void {
 
     if (
       event.defaultPrevented ||
-      (is(instance(Element), target) &&
-        target.closest("textarea, input, select, [contenteditable]"))
+      (is(instance(HTMLElement), target) && target.isContentEditable) ||
+      (is(instance(Element), target) && target.closest("textarea, input, select"))
     ) {
       return;
     }

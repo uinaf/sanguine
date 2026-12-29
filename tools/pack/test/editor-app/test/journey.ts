@@ -115,6 +115,11 @@ export async function drawAlone(page: Page, url: string): Promise<void> {
   await press(page, "Eraser");
   await page.mouse.click(690, 400);
   await expect.poll(() => ink.count()).toBe(0);
+  await press(page, "Select");
+  await card.evaluate((node) => node.setAttribute("contenteditable", "false"));
+  await card.locator("output").hover();
+  await page.mouse.wheel(0, -80);
+  await expect.poll(async () => (await boxOf(card))[2], { timeout: 3000 }).toBeGreaterThan(220);
   expect(problems).toEqual([]);
 
   await page.setViewportSize({ width: 390, height: 844 });
