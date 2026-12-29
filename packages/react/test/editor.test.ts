@@ -1,10 +1,11 @@
-import type { Peer } from "@sanguine.build/client/drawing";
+import type { DrawingState, Peer } from "@sanguine.build/client/drawing";
 import type { Mark } from "@sanguine.build/client/editor";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
 
 import { newLocalDrawing } from "../src/editor/local.ts";
+import { describeState } from "../src/editor/words.ts";
 import { PeerView } from "../src/editor/peer.ts";
 import { Editor, Place, useEditor } from "../src/editor.ts";
 
@@ -89,4 +90,20 @@ test("the cursor of a peer has a name only when the app gives one", () => {
   expect(shown()).toContain("sanguine-cursor");
   expect(shown()).not.toContain("w-17");
   expect(shown("")).not.toContain("sanguine-name");
+});
+
+test("it says that all is saved only when it is", () => {
+  const now: DrawingState = { isSaved: true, waiting: 0, why: null, canEdit: true, you: "ann" };
+
+  const say = (other: Partial<DrawingState>, isLoaded = true) =>
+    describeState({ now: { ...now, ...other }, isLoaded, unsaved: [] });
+
+  expect(say({})).toBe("Saved");
+  expect(say({ isSaved: false })).toBe("Checking what is saved");
+  expect(say({ isSaved: false, waiting: 2 })).toBe("2 changes are not saved yet.");
+  expect(say({ isSaved: false, waiting: 1, why: "storage_full" })).toBe(
+    "The server has no space left. 1 change is not saved yet.",
+  );
+  expect(say({ why: "view_only" })).toBe("You can only look at this drawing.");
+  expect(say({}, false)).toBe("The drawing is not open yet.");
 });

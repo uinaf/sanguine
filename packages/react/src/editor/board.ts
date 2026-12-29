@@ -45,6 +45,7 @@ export function newBoard(): Board {
       drawing.tool(tool);
       drawing.color(color);
       drawing.render(marks);
+      drawing.fit();
 
       return () => {
         open = null;

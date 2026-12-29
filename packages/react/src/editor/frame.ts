@@ -29,6 +29,8 @@ export type Look = {
 };
 
 export type FrameProps = Look & {
+  /** With another number, a stroke that is under way is given up and the view starts again. */
+  readonly session?: number;
   readonly marks: ReadonlyArray<Mark>;
   readonly save: (id: string | null, ink: string) => void;
   readonly history?: History;
@@ -37,12 +39,13 @@ export type FrameProps = Look & {
   readonly peers?: ReactNode;
   readonly isOpen?: boolean;
   readonly status?: string | null;
+  readonly notes?: ReactNode;
 };
 
 const typing = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 
 export function Frame(props: FrameProps): ReactNode {
-  const { marks, history, isOpen = true, status = null, tools = everyTool } = props;
+  const { marks, history, isOpen = true, status = null, tools = everyTool, session = 0 } = props;
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [board] = useState(newBoard);
@@ -66,7 +69,7 @@ export function Frame(props: FrameProps): ReactNode {
         tellPresence(now);
       },
     });
-  }, [board, svg, layer]);
+  }, [board, svg, layer, session]);
 
   useLayoutEffect(() => {
     board.tool(tool);
@@ -121,6 +124,11 @@ export function Frame(props: FrameProps): ReactNode {
       },
       controls,
     ),
-    createElement("p", { className: "sanguine-status", role: "status" }, status),
+    createElement(
+      "div",
+      { className: "sanguine-notes" },
+      createElement("p", { className: "sanguine-status", role: "status" }, status),
+      props.notes,
+    ),
   );
 }

@@ -218,23 +218,62 @@
   outline-offset: 2px;
 }
 
-.sanguine-status {
+.sanguine-notes {
   position: absolute;
   z-index: 1;
-  top: 84px;
-  left: 50%;
+  top: 24px;
+  left: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  overflow: auto;
+  max-width: min(360px, calc(100% - 420px));
+  max-height: calc(100% - 48px);
+  pointer-events: none;
+}
+
+.sanguine-status,
+.sanguine-problem,
+.sanguine-unsaved > * {
   box-sizing: border-box;
-  max-width: calc(100% - 32px);
   margin: 0;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border: 1px solid var(--sanguine-line);
   border-radius: 13px;
   background: var(--sanguine-panel);
-  transform: translateX(-50%);
+  font-size: 13px;
 }
 
 .sanguine-status:empty {
   display: none;
+}
+
+.sanguine-unsaved {
+  display: grid;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.sanguine-unsaved p {
+  margin: 0;
+}
+
+.sanguine-unsaved button {
+  min-height: 36px;
+  margin: 8px 8px 0 0;
+  padding: 0 12px;
+  border: 1px solid var(--sanguine-line);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sanguine-unsaved button:focus-visible {
+  outline: 2px solid var(--sanguine-text);
+  outline-offset: 1px;
 }
 
 @container (max-width: 700px) or (max-height: 480px) {
@@ -257,5 +296,12 @@
   .sanguine-view {
     top: 12px;
     right: 12px;
+  }
+
+  .sanguine-notes {
+    top: 76px;
+    left: 12px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100% - 164px);
   }
 }
