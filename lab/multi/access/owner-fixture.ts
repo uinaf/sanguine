@@ -1,7 +1,7 @@
 import operator from "./operator.ts";
-import visitors from "./worker.ts";
+import visitors from "./visitors.ts";
 
-export { Canvas, Checker } from "./operator.ts";
+export { Canvas, Checker } from "./visitors.ts";
 
 export default {
   fetch(

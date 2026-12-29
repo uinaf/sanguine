@@ -1,10 +1,6 @@
 import { ownerService } from "./owner.ts";
 import type { ObjectNamespace } from "../../../packages/cloudflare/src/platform.ts";
 
-export { Canvas } from "./moderated.ts";
-
-export { Checker } from "./worker.ts";
-
 type Environment = {
   CANVAS: ObjectNamespace;
   OWNER_ORIGIN: string;

@@ -195,8 +195,12 @@ Disabling actions while paused leaves the room paused until actions are
 enabled again and the owner resumes it. Both handlers must use the same
 `CANVAS` namespace backed by the moderated `Canvas` class. A separate
 namespace would show an empty queue and pause a different room.
-The local test supplies its own signing key and exercises pause, restart and
-retry with actions both disabled and enabled. Neither `owner-fixture.ts`
+The local test runs both handlers together and again as separate Workers.
+In the split test `access/visitors.ts` owns `Canvas` and `Checker`. Only
+`access/operator.ts` gets the owner configuration. It reaches the visitor
+Worker’s `Canvas` through a cross-script binding. The test supplies its own
+signing key and exercises pause, restart and retry with actions both disabled
+and enabled. Neither `owner-fixture.ts`
 nor `operator-fixture.ts` belongs in a deployment.
 
 Public use still needs a hosted login check, independently stored audit records, bounded delivery

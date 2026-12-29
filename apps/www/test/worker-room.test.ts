@@ -11,9 +11,14 @@ import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
 import { identityFor } from "../../../packages/access/test/identity.ts";
 
-test.each([false, true])(
-  "signed owner commands in workerd with actions enabled: %s",
-  async (enabled) => {
+test.each([
+  { split: false, enabled: false },
+  { split: false, enabled: true },
+  { split: true, enabled: false },
+  { split: true, enabled: true },
+])(
+  "signed owner commands in workerd with separate Worker: $split, actions enabled: $enabled",
+  async ({ split, enabled }) => {
     const port = await freePort();
     const issuer = "https://example.cloudflareaccess.com";
     const origin = "https://example.org";
@@ -22,20 +27,28 @@ test.each([false, true])(
     const identity = await identityFor(issuer, audience);
     await using dir = await siteFolder();
     const { html, page } = await website(dir.path);
+    const access = resolve(import.meta.dirname, "../../../lab/multi/access");
+
+    const owner = {
+      OWNER_ORIGIN: origin,
+      ACCESS_ISSUER: issuer,
+      ACCESS_AUDIENCE: audience,
+      OWNER_EMAIL: email,
+      ...(enabled && { OWNER_ACTIONS: "enabled" }),
+    };
 
     const room = await startCloudflare(
       port,
-      resolve(import.meta.dirname, "../../../lab/multi/access/owner-fixture.ts"),
+      resolve(access, split ? "visitors.ts" : "owner-fixture.ts"),
       {
         page,
+        ...(split && {
+          operator: { file: resolve(access, "operator.ts"), origin, secrets: owner },
+        }),
         outbound: new Map([[`${issuer}/cdn-cgi/access/certs`, await identity.keys().text()]]),
         secrets: {
           HTML: Buffer.from(html).toString("base64"),
-          OWNER_ORIGIN: origin,
-          ACCESS_ISSUER: issuer,
-          ACCESS_AUDIENCE: audience,
-          OWNER_EMAIL: email,
-          ...(enabled && { OWNER_ACTIONS: "enabled" }),
+          ...(!split && owner),
         },
       },
     );

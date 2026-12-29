@@ -22,6 +22,11 @@ const Built = array(object({ output: array(object({ code: string() })) }));
 export type PageFile = { readonly type: string; readonly body: Uint8Array };
 
 type Options = {
+  readonly operator?: {
+    file: string;
+    origin: string;
+    secrets: Readonly<Record<string, string>>;
+  };
   readonly outbound?: ReadonlyMap<string, string>;
   readonly checkerWorker?: string;
   readonly flags?: ReadonlyArray<string>;
@@ -33,13 +38,14 @@ type Options = {
 
 const configFor = (
   port: number,
-  { flags = [], memoryMb, secrets = {}, page, checkerWorker, outbound }: Options,
+  { flags = [], memoryMb, secrets = {}, page, checkerWorker, outbound, operator }: Options,
 ) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     ${outbound ? '(name = "outbound", worker = (compatibilityDate = "2026-12-01", modules = [(name = "outbound.js", esModule = embed "outbound.js")])),' : ""}
     (name = "main", worker = .main),${page === undefined ? "" : '\n    (name = "front", worker = .front),'}
     ${checkerWorker ? '(name = "checks", worker = .checks),' : ""}
+    ${operator ? '(name = "operator", worker = .operator),' : ""}
     (name = "disk", disk = (path = "disk", writable = true)),
   ],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "${page === undefined ? "main" : "front"}")],
@@ -91,12 +97,27 @@ ${
     : `const front :Workerd.Worker = (
   modules = [(name = "front.js", esModule = embed "front.js")],
   compatibilityDate = "2026-12-01",
-  bindings = [(name = "MAIN", service = "main")],
+  bindings = [(name = "MAIN", service = "main")${operator ? ', (name = "OPERATOR", service = "operator")' : ""}],
 );
 `
+}
+${
+  operator
+    ? `const operator :Workerd.Worker = (
+  ${outbound ? 'globalOutbound = "outbound",' : ""}
+  compatibilityDate = "2026-12-01",
+  modules = [(name = "operator.js", esModule = embed "operator.js")],
+  bindings = [
+    (name = "CANVAS", durableObjectNamespace = (className = "Canvas", serviceName = "main")),
+    ${Object.entries(operator.secrets)
+      .map(([name, text]) => `(name = "${name}", text = ${JSON.stringify(text)}),`)
+      .join("\n")}
+  ],
+);`
+    : ""
 }`;
 
-const frontFor = (page: ReadonlyMap<string, PageFile>): string => {
+const frontFor = (page: ReadonlyMap<string, PageFile>, operator?: Options["operator"]): string => {
   const files = [...page].map(([path, { type, body }]) => [
     path,
     { type, body: Buffer.from(body).toString("base64") },
@@ -105,8 +126,16 @@ const frontFor = (page: ReadonlyMap<string, PageFile>): string => {
   return `const files = new Map(${JSON.stringify(files)});
 
 export default {
-  fetch: (request, { MAIN }) => {
-    const file = files.get(new URL(request.url).pathname);
+  fetch: (request, { MAIN, OPERATOR }) => {
+    const {pathname}=new URL(request.url);
+    ${
+      operator
+        ? `if(pathname.startsWith("/operator/") || pathname.startsWith("/test/")){
+      return OPERATOR.fetch(new Request(${JSON.stringify(operator.origin)}+pathname, request));
+    }`
+        : ""
+    }
+    const file = files.get(pathname);
 
     return file === undefined
       ? MAIN.fetch(request)
@@ -163,7 +192,13 @@ export async function openCloudflare(
         options.processEnv,
       ),
     }),
-    ...(options.page && { "front.js": frontFor(options.page) }),
+    ...(options.operator && {
+      "operator.js": await bundle(
+        resolve(import.meta.dirname, options.operator.file),
+        options.processEnv,
+      ),
+    }),
+    ...(options.page && { "front.js": frontFor(options.page, options.operator) }),
     "config.capnp": configFor(port, options),
   });
 
