@@ -1,9 +1,11 @@
+import type { Peer } from "@sanguine.build/client/drawing";
 import type { Mark } from "@sanguine.build/client/editor";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
 
 import { newLocalDrawing } from "../src/editor/local.ts";
+import { PeerView } from "../src/editor/peer.ts";
 import { Editor, Place, useEditor } from "../src/editor.ts";
 
 const first: Mark = { id: "first", ink: "one", writer: "ann" };
@@ -73,4 +75,18 @@ test("a component outside of an editor hears what it needs", () => {
   expect(() => renderToStaticMarkup(createElement(Lost))).toThrow(
     "This component needs an <Editor> around it.",
   );
+});
+
+test("the cursor of a peer has a name only when the app gives one", () => {
+  const peer: Peer = {
+    ...{ tab: "tab", writer: "w-17", color: "red" },
+    ...{ at: { x: 3, y: -4 }, trail: [] },
+  };
+
+  const shown = (name?: string) => renderToStaticMarkup(createElement(PeerView, { peer, name }));
+
+  expect(shown("Ann")).toContain('<span class="sanguine-name">Ann</span>');
+  expect(shown()).toContain("sanguine-cursor");
+  expect(shown()).not.toContain("w-17");
+  expect(shown("")).not.toContain("sanguine-name");
 });

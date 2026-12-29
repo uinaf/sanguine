@@ -39,14 +39,6 @@
   outline-offset: -4px;
 }
 
-.sanguine-paper [data-ink][stroke="#f8f8f8"] {
-  stroke: var(--sanguine-white-ink);
-}
-
-.sanguine-paper [data-ink][stroke="#dc1f3a"] {
-  stroke: var(--sanguine-red-ink);
-}
-
 .sanguine-layer {
   position: absolute;
   top: 0;
@@ -86,11 +78,20 @@
   stroke: var(--sanguine-red-ink);
 }
 
+/* The same size at each zoom. */
+.sanguine-peer {
+  transform: scale(calc(1 / var(--sanguine-scale, 1)));
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
 .sanguine-cursor {
+  position: absolute;
+  top: -6px;
+  left: -6px;
   box-sizing: border-box;
   width: 12px;
   height: 12px;
-  margin: -6px;
   border: 2px solid var(--sanguine-background);
   border-radius: 50%;
   background: var(--sanguine-white-ink);
@@ -99,6 +100,36 @@
 
 .sanguine-cursor[data-color="red"] {
   background: var(--sanguine-red-ink);
+}
+
+/* Below and right of the cursor. Near an edge of the editor it moves to the other side. */
+.sanguine-name {
+  --right: calc(
+    100cqw - var(--sanguine-left, 0px) - var(--sanguine-x) * var(--sanguine-scale, 1) * 1px
+  );
+  --below: calc(
+    100cqh - var(--sanguine-top, 0px) - var(--sanguine-y) * var(--sanguine-scale, 1) * 1px
+  );
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  width: max-content;
+  max-width: 160px;
+  padding: 2px 8px;
+  border: 1px solid var(--sanguine-line);
+  border-radius: 8px;
+  background: var(--sanguine-panel);
+  color: var(--sanguine-text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translate(
+    max(-100% - 10px, min(10px, var(--right) - 100% - 8px)),
+    max(-100% - 10px, min(10px, var(--below) - 100% - 8px))
+  );
 }
 
 .sanguine-tools,
