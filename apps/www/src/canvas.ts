@@ -145,7 +145,6 @@ function board(callbacks: Pick<Callbacks, "save" | "presence">) {
   return view;
 }
 
-// Keep the flag inline so the private build drops the entire remote import before caching.
 declare const __RESTRICTED_CANVAS__: boolean;
 
 export async function startCanvas() {
