@@ -298,11 +298,20 @@ export function readEnd(item: Item): End | undefined {
     };
   }
 
-  if (end === undefined || item.work.kind === "changes") {
-    return end;
+  if (end === undefined) {
+    return undefined;
   }
 
-  const request = readRequest(item, end);
+  const request = item.work.kind === "changes" ? end : readRequest(item, end);
+
+  if (item.isChecking && request.canSendAgain) {
+    return {
+      ...request,
+      message: item.state === "left" ? "Checking whether this edit was saved." : request.message,
+      next: "Wait for the server to check the original edit.",
+      canSendAgain: false,
+    };
+  }
 
   return item.old === "ended"
     ? { ...request, canSendAgain: false, next: "Look at the run. Then drop this note." }

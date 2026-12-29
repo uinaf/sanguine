@@ -256,11 +256,22 @@ test("work in a run that names no history does not get one when it is sent again
   server.tell(entries(0, stored(task("one"))));
   await sees(() => canvas.saveState().why, null);
 
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
   device.isFull = true;
   expect(await canvas.sendAgain(keyFor("Z/1")), "on a full device").toMatchObject({
     status: "refused",
   });
   device.isFull = false;
+  const again = server.said.at(-1)?.kind;
+
+  if (again?.case !== "question") {
+    expect.fail("Expected a fresh lookup");
+  }
+
+  const { editNumber, random } = again.value;
+  server.tell({ case: "found", value: { editNumber, random, outcome: notInLog } });
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
   void canvas.sendAgain(keyFor("Z/1"));
   await sees(() => editsIn(server).map(({ run, countsIn }) => [run, countsIn]), [[2, ""]]);
 });
@@ -280,6 +291,8 @@ test("a change by hand is sent again after a restore, also when it names run 0 a
   server.tell(greeting("B", "restored"));
   server.tell(entries(0, stored(task("one"))));
   await sees(() => canvas.saveState().why, null);
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
   void canvas.sendAgain(keyFor("Z/1"));
   await sees(() => editsIn(server).map(({ run }) => run), [0]);
 });
@@ -361,6 +374,8 @@ test.each(["stop", "undo"] as const)(
   async (what) => {
     const { canvas, server } = await comesBackWith(what, "history");
 
+    tellFound(server, notInLog);
+    await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
     void canvas.sendAgain(keyFor("Z/1"));
     await sees(() => editsIn(server).map(({ countsIn }) => countsIn), [""]);
   },

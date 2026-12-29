@@ -215,6 +215,8 @@ export type Item = { key: string; work: Work } & (
   | { state: "unknown"; isFromBefore: boolean }
   | { state: "left"; isFromBefore: boolean }
 ) & {
+    /** The current connection has not confirmed that this closed-tab edit is absent. */
+    isChecking?: boolean;
     /** It waits for an undo of another version, and the person can drop it. */
     isHeldBack?: boolean;
     /** Only for an undo of another version, which nobody sends again. */
@@ -643,7 +645,15 @@ export async function openClient(
   let dismissed: ReadonlySet<string> = new Set();
   let visible = { ...recorded, position: 0, runs: copy.shown().runs.list(), historyId };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
-  let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string; isLost: boolean }> = [];
+
+  let notKept: ReadonlyArray<{
+    key: string;
+    work: Work;
+    historyId: string;
+    isLost: boolean;
+    retry?: Edit;
+  }> = [];
+
   const lost = new WeakSet<Item>();
   let lastKey = 0;
   let peopleBefore = 0;
@@ -1248,6 +1258,7 @@ export async function openClient(
   function endSaved(ended: UnseenEdit, position: number): void {
     const key = keyOf(ended.edit);
 
+    connection?.notInLog.delete(ended.edit);
     unseen = unseen.filter((other) => other !== ended);
     notKept = notKept.filter((other) => other.key !== key);
     saved = [...saved, { ...namedEdit(ended.edit), position, historyId }];
@@ -1367,8 +1378,13 @@ export async function openClient(
       return;
     }
 
-    if (mine.goesAfter === true && outcome.case === "notInLog") {
+    if (mine.how.state === "left" && outcome.case !== "unknown") {
+      notKept = notKept.filter(({ retry }) => retry !== asked);
+    }
+
+    if ((mine.goesAfter === true || mine.how.state === "left") && outcome.case === "notInLog") {
       now.notInLog.add(mine.edit);
+      announce();
 
       return;
     }
@@ -2076,6 +2092,9 @@ export async function openClient(
   const isFromBefore = (its: string, work: Work): boolean =>
     historyId !== "" && its !== historyId && (its !== "" || isRequest(work));
 
+  const checking = (each: UnseenEdit) =>
+    each.how.state === "left" && !each.goesAfter && !connection?.notInLog.has(each.edit);
+
   function listAll(): Array<Item> {
     const hidden = new Set([
       ...keeping.map(({ replaces }) => replaces),
@@ -2097,6 +2116,7 @@ export async function openClient(
           if (how.state !== "asked") {
             return {
               ...{ ...namedEdit(edit), ...how, isFromBefore: before },
+              ...(checking(each) && { isChecking: true }),
               ...(isOld(each) && { old: "ended" }),
             };
           }
@@ -2108,9 +2128,10 @@ export async function openClient(
         .filter(({ key }) => !hidden.has(key)),
       ...notKept
         .filter(({ key }) => keeping.every(({ replaces }) => replaces !== key))
-        .map(({ key, work, historyId: its }): Item => {
+        .map(({ key, work, historyId: its, retry }): Item => {
           return {
             ...{ key, work, state: "refused", reason: "not kept" },
+            ...(retry && { isChecking: true }),
             isFromBefore: isFromBefore(its, work),
           };
         }),
@@ -2366,6 +2387,19 @@ export async function openClient(
       const clickedAt = madeAt();
       const clickedAfter = peopleBefore;
       const chosen = recorded.unseen.find(({ edit }) => keyOf(edit) === replaces);
+      const left = chosen?.how.state === "left" && !chosen.goesAfter ? chosen : undefined;
+
+      if (replaces !== undefined && !listAll().some((each) => each.key === replaces)) {
+        throw new Broken("there is no such edit to replace");
+      }
+
+      function requireLookup() {
+        if (left && (checking(left) || !unseen.includes(left))) {
+          throw new Broken("the closed-tab edit has not been confirmed absent");
+        }
+      }
+
+      requireLookup();
       const preparation = preparations.get(work);
       let current = work;
 
@@ -2379,6 +2413,7 @@ export async function openClient(
           }
 
           requireHistory();
+          requireLookup();
 
           if (preparation !== undefined) {
             current = await preparation();
@@ -2403,7 +2438,7 @@ export async function openClient(
 
         keeping = keeping.filter((other) => other.key !== key);
 
-        if (Error.isError(error) && error.name === "RunIsOver") {
+        if ((left && !lost.has(item)) || (Error.isError(error) && error.name === "RunIsOver")) {
           announce();
           throw error;
         }
@@ -2412,9 +2447,16 @@ export async function openClient(
           ...notKept.filter((other) => other.key !== failed),
           {
             ...{ key: failed, work: withHistory(current, runOf) },
-            ...{ historyId: clickedIn, isLost: lost.has(item) },
+            ...{ historyId: clickedIn, isLost: !left && lost.has(item) },
+            ...(left && { retry: left.edit }),
           },
         ];
+
+        if (left && connection?.notInLog.delete(left.edit)) {
+          connection.toAsk = [...connection.toAsk, left.edit];
+          askNow(connection);
+        }
+
         announce();
         throw error;
       }

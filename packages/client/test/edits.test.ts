@@ -684,6 +684,101 @@ test("closed tabs keep competing initial edits and share identical copies", asyn
   expect(plan.device.kept?.unseen).toHaveLength(1);
 });
 
+async function recovered() {
+  const old = await livePlan(task("one"));
+  old.server.cut();
+  void old.canvas.edit(Task.update(first(old), { week: 7 }));
+  await sees(() => old.device.kept?.edits.length, 1);
+  const kept = structuredClone(old.device.kept ?? expect.fail());
+  const original = kept.edits[0]?.edit ?? expect.fail();
+  const store: Store = { records: new Map([["old", kept]]), locks: new Set() };
+  const plan = await openPlan(newDevice(undefined, store), store);
+  const server = await plan.line(0);
+  greet(server, "B");
+  await plan.canvas.loaded;
+  await sees(() => wordsOf(server), ["hello", "question"]);
+
+  return { ...plan, server, original, id: keyFor("A/1") };
+}
+
+test("E12: a stale closed tab cannot repeat an edit already saved under another number", async () => {
+  const { canvas, device, server, id, original } = await recovered();
+  expect(canvas.unsaved()).toMatchObject([{ id, code: "never_sent", canSendAgain: false }]);
+  expect(await canvas.sendAgain(id)).toMatchObject({ status: "undecided", id });
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+  const backup = structuredClone(device.kept ?? expect.fail());
+  const retry = canvas.sendAgain(id);
+  await arrives(server, 1);
+  expect(sentTo(server)).toEqual([{ ...original, clientId: "B", number: 1 }]);
+  server.tell({
+    case: "answer",
+    value: { clientId: "B", editNumber: 1, outcome: { case: "saved", value: { position: 2 } } },
+  });
+  expect(await retry).toMatchObject({ status: "saved" });
+  const restored = await openPlan(newDevice(backup));
+  const next = await restored.line(0);
+  greet(next, "B");
+  await restored.canvas.loaded;
+  expect(restored.canvas.unsaved()).toMatchObject([{ id, canSendAgain: false }]);
+  expect(await restored.canvas.sendAgain(id)).toMatchObject({ status: "undecided" });
+  tellFound(next, { case: "saved", value: { position: 2 } });
+  await sees(() => restored.canvas.unsaved().length, 0);
+  expect(sentTo(next)).toEqual([]);
+});
+
+test("E12: reconnect forgets an earlier absence and cannotTell never sends", async () => {
+  const { canvas, server, id, clock, line } = await recovered();
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+  server.cut();
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, false);
+  clock.pass(patience.longestPauseMs);
+  const next = await line(1);
+  next.tell(welcome(1, "B"));
+  await sees(() => wordsOf(next), ["hello", "question"]);
+  expect(await canvas.sendAgain(id)).toMatchObject({ status: "undecided" });
+  tellFound(next, cannotTell);
+  await sees(() => briefly({ canvas }), ["undecided unknown"]);
+  expect(sentTo(next)).toEqual([]);
+});
+
+test("E12: failed retry persistence needs a fresh answer for the original edit", async () => {
+  const { canvas, device, server, id, original } = await recovered();
+  tellFound(server, notInLog);
+  await sees(() => canvas.unsaved()[0]?.canSendAgain, true);
+  device.isFull = true;
+  expect(await canvas.sendAgain(id)).toMatchObject({ status: "refused", id });
+  expect(canvas.unsaved()).toMatchObject([{ id, status: "refused", canSendAgain: false }]);
+  expect(await canvas.sendAgain(id)).toMatchObject({ status: "refused", id });
+  expect(device.kept?.unseen[0]?.edit).toEqual(original);
+  expect(wordsOf(server)).toEqual(["hello", "question", "question"]);
+  const last = server.said.at(-1)?.kind;
+
+  if (last?.case !== "question") {
+    expect.fail("Missing second lookup");
+  }
+
+  const { editNumber, random } = last.value;
+  expect(last.value).toMatchObject({ random: original.random, digest: original.digest });
+  server.tell({
+    case: "found",
+    value: { editNumber, random, outcome: { case: "saved", value: { position: 2 } } },
+  });
+  await sees(() => canvas.unsaved().length, 0);
+  expect(sentTo(server)).toEqual([]);
+  const restored = await openPlan(newDevice(structuredClone(device.kept)));
+  const next = await restored.line(0);
+  greet(next, "B");
+  await restored.canvas.loaded;
+  expect(restored.canvas.unsaved()).toMatchObject([
+    { id, code: "never_sent", canSendAgain: false },
+  ]);
+  tellFound(next, { case: "saved", value: { position: 2 } });
+  await sees(() => restored.canvas.unsaved().length, 0);
+  expect(sentTo(next)).toEqual([]);
+});
+
 test("what a closed tab never sent waits for the person", async () => {
   const old: Kept = {
     ...{ person: "ann", clientId: "O", historyId: "history", nextNumber: 2, unseen: [] },
@@ -712,6 +807,8 @@ test("what a closed tab never sent waits for the person", async () => {
   greet(server);
   await plan.canvas.loaded;
   await sees(() => briefly(plan), ["undecided never_sent"]);
+  tellFound(server, notInLog);
+  await sees(() => plan.canvas.unsaved()[0]?.canSendAgain, true);
 
   void plan.canvas.sendAgain(keyFor("O/1"));
   await arrives(server, 1);
