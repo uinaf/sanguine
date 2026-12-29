@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { CouldNotRun, exit } from "../../../tools/exit.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
+import { staticHome } from "./website-home.ts";
 
 const file = new URL("../dist/index.html", import.meta.url);
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -26,10 +27,13 @@ try {
     await page.route("https://sanguine.build/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       await route.fulfill({
-        path: path === "/" ? file.pathname : new URL(`.${path}`, file).pathname,
+        path: new URL(`.${path}${path.endsWith("/") ? "index.html" : ""}`, file).pathname,
       });
     });
     await page.goto("https://sanguine.build/");
+    assert.equal(await page.locator('meta[name="revision"]').getAttribute("content"), revision);
+    await staticHome(page);
+    await page.goto("https://sanguine.build/example/");
     assert.equal(await page.locator('meta[name="revision"]').getAttribute("content"), revision);
     const text = await page.locator("main").innerText();
     assert.match(text, /40 strokes/u);
