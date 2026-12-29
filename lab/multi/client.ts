@@ -24,8 +24,10 @@ export async function openDrawing(waiting?: (message: string) => void, denied?: 
   }
 
   let pending: AbortController | undefined;
+  let refused = false;
 
   function cancel() {
+    refused = false;
     pending?.abort();
     pending = undefined;
   }
@@ -45,13 +47,18 @@ export async function openDrawing(waiting?: (message: string) => void, denied?: 
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(statusWaitMs)]),
       });
 
-      if (
-        !request.signal.aborted &&
-        response.status === 403 &&
-        response.headers.get("X-Canvas-Profile") === "denied"
-      ) {
+      if (request.signal.aborted) {
+        return;
+      }
+
+      const blocked =
+        response.status === 403 && response.headers.get("X-Canvas-Profile") === "denied";
+
+      if (blocked && refused) {
         denied?.abort();
       }
+
+      refused = blocked;
     } catch {
       return;
     } finally {

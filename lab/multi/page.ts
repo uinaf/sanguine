@@ -22,7 +22,7 @@ export async function startCanvas() {
     status.removeAttribute("title");
     status.removeAttribute("data-writer");
     element("#fallback h1").textContent = "This profile can no longer open the drawing.";
-    element("#fallback p").textContent = "Unsent edits stay on this device.";
+    element("#fallback p").textContent = "Edits saved only on this device stay here.";
     label("fallback").hidden = false;
   };
 

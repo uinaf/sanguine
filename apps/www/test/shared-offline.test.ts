@@ -87,7 +87,7 @@ test.each(["closed", "open"])(
 
     if (state === "open") {
       await tab.getByText("Access denied", { exact: true }).waitFor();
-      await tab.getByText("Unsent edits stay on this device.", { exact: true }).waitFor();
+      await tab.getByText("Edits saved only on this device stay here.", { exact: true }).waitFor();
       expect(await tab.locator("#studio").isVisible()).toBe(false);
       await tab.close();
     }

@@ -8,6 +8,53 @@ import { archiveStopped } from "../../../lab/multi/rollover.ts";
 import { picture } from "./website-drawing.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 
+test("a rotation can reach a second tab after its first denial, but removal ends both tabs", async () => {
+  await using dir = await siteFolder();
+  const { html, assets } = await site(join(dir.path, "site"));
+  await using room = await rehearsal(join(dir.path, "room.db"), html, assets);
+  await using browser = await chromium.launch();
+  await using profile = await browser.newContext();
+  profile.setDefaultTimeout(8000);
+  const first = await profile.newPage();
+  const second = await profile.newPage();
+  const writer = (await joinRoom(first, room.url)) ?? expect.fail();
+  expect(await joinRoom(second, room.url)).toBe(writer);
+  await second.route(
+    "**/profile/status",
+    async (route) => {
+      await route.fulfill({ status: 403, headers: { "X-Canvas-Profile": "denied" } });
+    },
+    { times: 1 },
+  );
+  const stale = second.waitForResponse("**/profile/status");
+  expect(
+    await first.evaluate(
+      async () =>
+        (
+          await fetch("/profile/rotate", {
+            method: "POST",
+            headers: { "X-Canvas-Profile": "rotate" },
+          })
+        ).status,
+    ),
+  ).toBe(204);
+  expect((await stale).status()).toBe(403);
+  await second.getByText("Connected", { exact: true }).waitFor();
+  await first.getByText("Connected", { exact: true }).waitFor();
+  const marks = await draw(first, second, 1);
+  expect(marks[0]?.writer).toBe(writer);
+  await second.locator("#menu").click();
+  await second.getByRole("button", { name: "Replay", exact: true }).click();
+  await second.getByText("Replay · 1", { exact: true }).waitFor();
+  expect(await room.remove(writer)).toMatchObject({ tag: "stored" });
+
+  for (const page of [first, second]) {
+    await page.getByText("Access denied", { exact: true }).waitFor();
+    expect(await picture(page)).toEqual([]);
+    expect(await page.getByRole("button", { name: "Return to live" }).count()).toBe(0);
+  }
+});
+
 test("a seated visitor reloads and a waiting visitor joins when a seat opens", async () => {
   await using dir = await siteFolder();
   const { html, assets } = await site(join(dir.path, "site"));
