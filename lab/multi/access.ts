@@ -1,15 +1,13 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { instance, number, parse, safeParse } from "valibot";
 import { Writer, maxReports, maxReportsPerVisitor, profileSeconds } from "./limits.ts";
 
-function digest(key: string) {
-  return createHash("sha256").update(key).digest();
-}
+import { profileCookie } from "./access/cookie.ts";
 
 export function openProfiles(db: DatabaseSync, port: number, now: () => number) {
-  const prefix = `sang665_${port}=`;
+  const cookies = profileCookie(port);
   db.exec(`CREATE TABLE IF NOT EXISTS visitor (
     digest BLOB PRIMARY KEY,
     writer TEXT NOT NULL UNIQUE,
@@ -66,24 +64,10 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   const end = db.prepare(`INSERT INTO removal (writer, request)
     SELECT writer, ? FROM visitor WHERE writer = ? ON CONFLICT(writer) DO NOTHING`);
 
-  function credentials(request: IncomingMessage) {
-    return (
-      request.headers.cookie
-        ?.split(";")
-        .map((item) => item.trim())
-        .filter((item) => item.startsWith(prefix)) ?? []
-    );
-  }
-
   function credential(request: IncomingMessage) {
-    const matches = credentials(request);
-    const key = matches.length === 1 ? matches[0]?.slice(prefix.length) : undefined;
+    const value = cookies.read(request.headers.cookie);
 
-    if (!key || !/^[a-f0-9]{64}$/u.test(key)) {
-      return;
-    }
-
-    return digest(key);
+    return value.status === "present" ? value.hash : undefined;
   }
 
   function identify(request: IncomingMessage) {
@@ -100,9 +84,6 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
   function allows(writer: string) {
     return remaining(writer) > 0 && !denied.get(writer);
   }
-
-  const cookie = (key: string, seconds: number) =>
-    `${prefix}${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
 
   return {
     hideFromReplay(history: string, stroke: string) {
@@ -147,7 +128,8 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
       db.prepare("UPDATE emergency SET paused = ? WHERE id = 1").run(Number(paused));
       editingPaused = paused;
     },
-    hasCookie: (request: IncomingMessage) => credentials(request).length > 0,
+    hasCookie: (request: IncomingMessage) =>
+      cookies.read(request.headers.cookie).status !== "absent",
     allows,
     remaining,
     visitor(request: IncomingMessage) {
@@ -156,10 +138,10 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
       return id && allows(id) ? id : undefined;
     },
     create() {
-      const key = randomBytes(32).toString("hex");
-      add.run(digest(key), `Visitor-${randomUUID().slice(0, 8)}`, now() + profileSeconds * 1000);
+      const { hash, cookie } = cookies.issue();
+      add.run(hash, `Visitor-${randomUUID().slice(0, 8)}`, now() + profileSeconds * 1000);
 
-      return cookie(key, profileSeconds);
+      return cookie;
     },
     rotate(request: IncomingMessage) {
       const hash = credential(request);
@@ -170,10 +152,10 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
       }
 
       const seconds = Math.floor(remaining(writer) / 1000);
-      const key = randomBytes(32).toString("hex");
+      const next = cookies.issue(seconds);
 
-      if (seconds > 0 && replace.run(digest(key), writer, hash, now(), writer).changes === 1) {
-        return { writer, cookie: cookie(key, seconds) };
+      if (seconds > 0 && replace.run(next.hash, writer, hash, now(), writer).changes === 1) {
+        return { writer, cookie: next.cookie };
       }
     },
     remove(writer: string) {

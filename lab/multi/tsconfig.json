@@ -1,4 +1,5 @@
 {
   "extends": "../../tsconfig.json",
-  "include": ["**/*.ts"]
+  "compilerOptions": { "types": ["node", "vite/client"] },
+  "include": ["**/*.ts", "../../packages/cloudflare/src/wasm.d.ts"]
 }

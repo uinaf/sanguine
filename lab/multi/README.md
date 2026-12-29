@@ -14,6 +14,13 @@ load, excluding transport headers. `joinMs` includes opening the reader.
 The fixtures use a single test identity. They do not exercise public access,
 real browser storage or the hosted Cloudflare service.
 
+`apps/www/test/worker-room.test.ts` loads the built page from local workerd.
+The canvas Durable Object stores profile digests and the drawing in SQLite.
+Two Chromium profiles draw, reconnect after a kill and reload. A third
+profile opens the same drawing. The Worker accepts only HTTP on localhost.
+It checks identity on join. It has no mid-session expiry, removal, presence,
+artists or moderation. Do not deploy this fixture.
+
 `apps/www/test/cutover.test.ts` switches the same origin from the private build
 to the rehearsal. A returning browser fetches the shared page online, drops
 the private page cache and keeps its IndexedDB drawing. The test switches back
