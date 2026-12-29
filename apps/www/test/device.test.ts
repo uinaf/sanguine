@@ -1,0 +1,202 @@
+import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
+import { expect, test } from "vite-plus/test";
+
+import { launchBrowser } from "../../../tools/launch.ts";
+import type { openDevice } from "../src/room/device.ts";
+
+declare const startDevice: typeof openDevice;
+declare const device: Awaited<ReturnType<typeof openDevice>>;
+
+const ink = (x: number) => JSON.stringify({ d: "M1 2L3 4", x, y: 0, width: 2, color: "red" });
+const first = ink(1);
+const second = ink(2);
+const moved = ink(3);
+
+async function visit(cleanup: AsyncDisposableStack) {
+  const browser = cleanup.use(await launchBrowser());
+  const context = await browser.newContext();
+  await context.route("https://sanguine.build/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/") {
+      await route.fulfill({
+        contentType: "text/html",
+        body: `<script type="importmap">{"imports":{"valibot":"/valibot"}}</script>
+          <script type="module">import {openDevice} from "/room/device.ts"; window.startDevice = openDevice;</script>`,
+      });
+      return;
+    }
+    if (path === "/valibot") {
+      await route.fulfill({
+        contentType: "text/javascript",
+        path: new URL(import.meta.resolve("valibot")).pathname,
+      });
+      return;
+    }
+    await route.fulfill({
+      contentType: "text/javascript",
+      body: stripTypeScriptTypes(await readFile(new URL(`../src${path}`, import.meta.url), "utf8")),
+    });
+  });
+  return async () => {
+    const page = await context.newPage();
+    await page.goto("https://sanguine.build/");
+    await page.evaluate(async () => {
+      Object.assign(window, { device: await startDevice() });
+    });
+    return page;
+  };
+}
+
+test("pending strokes, edits and erasures retain identity and order across reopen and redo", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+  const initial = await page.evaluate(
+    async ([a, b]) => {
+      const previews: Array<ReturnType<typeof device.marks>> = [];
+      const off = device.subscribe(() => previews.push(device.marks()));
+      const work = [device.save(null, a), device.save(null, b)];
+      off();
+      const snapshot = device.marks();
+      await Promise.all(work);
+      return { snapshot, previews };
+    },
+    [first, second] as const,
+  );
+  const [a, b] = initial.snapshot;
+  if (!a || !b) {
+    throw new Error("Missing pending strokes");
+  }
+  expect(a.id).not.toBe(b.id);
+  expect(initial.previews).toEqual([[a], [a, b]]);
+  expect(a).toEqual({ id: a.id, ink: first, writer: "You" });
+  expect(b).toEqual({ id: b.id, ink: second, writer: "You" });
+  expect(
+    await page.evaluate(
+      async ({ id, value }) => {
+        await device.save(id, value);
+        await device.save(id, "");
+        const erased = device.marks();
+        const work = device.undo();
+        const restored = device.marks();
+        await work;
+        await device.undo();
+        return { erased, restored };
+      },
+      { id: a.id, value: moved },
+    ),
+  ).toEqual({ erased: [b], restored: [{ ...a, ink: moved }, b] });
+  await page.close();
+  const reopened = await tab();
+  expect(await reopened.evaluate(() => device.marks())).toEqual([a, b]);
+  expect(
+    await reopened.evaluate(async () => {
+      await device.redo();
+      await device.redo();
+      return device.marks();
+    }),
+  ).toEqual([b]);
+  expect(
+    await reopened.evaluate(async () => {
+      await device.undo();
+      await device.save(null, device.marks()[0]?.ink ?? "");
+      return device.canRedo();
+    }),
+  ).toBe(false);
+});
+
+test("two tabs keep simultaneous additions and reject stale undo and edits even without broadcasts", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const left = await tab();
+  const right = await tab();
+  await Promise.all([
+    left.evaluate((value) => device.save(null, value), first),
+    right.evaluate((value) => device.save(null, value), second),
+  ]);
+  await left.waitForFunction(() => device.marks().length === 2);
+  await right.waitForFunction(() => device.marks().length === 2);
+  const both = await right.evaluate(() => device.marks());
+  expect(both.map((mark) => mark.ink).sort()).toEqual([first, second]);
+  expect(await left.evaluate(() => device.marks())).toEqual(both);
+  // Drop any queued refresh from the simultaneous saves before isolating the tabs.
+  await right.evaluate(async () => {
+    device.close();
+    Object.assign(window, { device: await startDevice() });
+  });
+  const id = both[0]?.id;
+  if (!id) {
+    throw new Error("Missing stroke");
+  }
+  await left.evaluate(
+    ({ id, value }) => {
+      BroadcastChannel.prototype.postMessage = () => {};
+      return device.save(id, value);
+    },
+    { id, value: moved },
+  );
+  await expect(right.evaluate(() => device.undo())).rejects.toThrow("history changed");
+  await left.evaluate(() => device.undo());
+  await expect(right.evaluate((target) => device.save(target, ""), id)).rejects.toThrow(
+    "Stroke changed",
+  );
+  await left.evaluate(() => device.redo());
+  await right.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await right.waitForFunction((value) => device.marks()[0]?.ink === value, moved);
+  expect(await right.evaluate(() => device.marks())).toEqual(
+    await left.evaluate(() => device.marks()),
+  );
+  await right.evaluate(() => {
+    const work = device.undo();
+    device.close();
+    return work;
+  });
+  await left.waitForFunction((value) => device.marks()[0]?.ink === value, both[0]?.ink);
+});
+
+test("abort rolls back the preview; invalid stored ink survives failed reads and writes", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const page = await (await visit(cleanup))();
+  await page.evaluate((value) => device.save(null, value), first);
+  const before = await page.evaluate(() => device.marks());
+  await expect(
+    page.evaluate((value) => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (data, key) {
+        const result = put.call(this, data, key);
+        this.transaction.abort();
+        IDBObjectStore.prototype.put = put;
+        return result;
+      };
+      return device.save(null, value);
+    }, second),
+  ).rejects.toThrow("aborted");
+  expect(await page.evaluate(() => device.marks())).toEqual(before);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open("sanguine-personal");
+        request.onsuccess = () => {
+          const tx = request.result.transaction("drawing", "readwrite");
+          tx.objectStore("drawing").put(
+            {
+              edits: [{ key: crypto.randomUUID(), target: null, ink: "broken" }],
+              cursor: 0,
+            },
+            "home",
+          );
+          tx.oncomplete = () => {
+            request.result.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+      }),
+  );
+  await expect(page.evaluate((value) => device.save(null, value), second)).rejects.toThrow();
+  expect(await page.evaluate(() => device.marks())).toEqual(before);
+  await expect(page.evaluate(() => startDevice())).rejects.toThrow();
+});
