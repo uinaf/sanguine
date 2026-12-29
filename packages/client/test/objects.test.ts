@@ -17,6 +17,7 @@ import {
   create,
   created,
   deleted,
+  edit,
   entry,
   fieldSet,
   load,
@@ -427,6 +428,35 @@ test("after an answer that stopped, the next one still has what the first had", 
   expect(say(takeDifference()), "asked again").toBe("card changed, pin appeared");
   expect(plain(all.values())).toEqual({ card: { x: 1 }, note: { x: 5 }, pin: { x: 6 } });
 });
+
+test.each([false, true])(
+  "confirmed changes wait for the whole preview, interrupted: %s",
+  async (interrupt) => {
+    const plan: { stop: Stop | undefined } = { stop: undefined };
+    const core = cut(await newCore(), plan);
+    const { all, follow, stage, takeDifference } = newObjects();
+    tell(core, load(0, byBob(1, created("card", { x: 0 }))));
+    follow(core);
+    takeDifference();
+    tell(core, load(1, byBob(2, created("peer", { x: 1 }))));
+    const saved = stage(core);
+    tell(core, preview(edit("A1/x", "ann", [set("card", "x", 64), create("mine", { x: 2 })])));
+
+    if (interrupt) {
+      plan.stop = "gives a fault";
+      expect(() => follow(core)).toThrow();
+    }
+
+    expect(plain(all.values())).toEqual({ card: { x: 0 } });
+    expect(say(takeDifference())).toBe("nothing");
+    follow(core);
+    expect(plain(saved.values())).toEqual({ card: { x: 0 }, peer: { x: 1 } });
+    expect(plain(all.values())).toEqual({ card: { x: 64 }, peer: { x: 1 }, mine: { x: 2 } });
+    const diff = takeDifference();
+    expect([...diff.changed]).toEqual(["card"]);
+    expect([...diff.appeared].sort()).toEqual(["mine", "peer"]);
+  },
+);
 
 test("two answers before the page hears make one difference", async () => {
   const core = await newCore();

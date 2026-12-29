@@ -80,6 +80,36 @@ test("peer strokes stay in drawing order without reading every object again", as
   expect(drawing.marks()).toBe(saved);
 });
 
+test("peer saves during a preview do not reread the whole drawing or confirm local ink", async () => {
+  const { drawing, server, reads } = await open();
+  const saving = drawing.save(null, ink);
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  const edit = sentOn(server)[0] ?? expect.fail();
+  const create = edit.changes[0]?.kind;
+
+  if (create?.case !== "create") {
+    expect.fail("Expected a stroke");
+  }
+
+  reads.length = 0;
+  server.tell(entries(0, bytesOf(entry("B1/x", "bob", [created("peer", { ink }, "stroke")]))));
+  await vi.waitFor(() => expect(drawing.notice().position).toBe(1));
+  expect(
+    drawing
+      .marks()
+      .map((mark) => mark.writer)
+      .sort(),
+  ).toEqual(["ann", "bob"]);
+  expect([...drawing.confirmedMine()]).toEqual([]);
+  expect(drawing.notice().status).toBe("Saving…");
+  expect(reads).toEqual([]);
+  const stored = entry("A1/x", "ann", [() => ({ kind: { case: "created", value: create.value } })]);
+  server.tell(entries(1, bytesOf(withEdit(stored, { digest: edit.digest }))));
+  await saving;
+  await vi.waitFor(() => expect(drawing.notice().status).toBe("Saved"));
+  expect([...drawing.confirmedMine()]).toEqual([create.value.objectId]);
+});
+
 test("a pending stroke survives an interrupted reread after another stroke is removed", async () => {
   const removed = new Set<string>();
   const { drawing, server, device, clock, line, problems, loaded } = await open(removed);

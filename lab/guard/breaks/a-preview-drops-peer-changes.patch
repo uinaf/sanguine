@@ -1,0 +1,12 @@
+Break: A local preview drops confirmed changes from another visitor
+Promise: same-canvas
+Rule: SPEC 8
+Test: packages/client/test/objects.test.ts > confirmed changes wait for the whole preview, interrupted: false
+
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -219,3 +219,3 @@
+-      if (before && !news.isWhole) {
++      if (before && news.isWhole) {
+         apply(before);
+       }

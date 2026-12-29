@@ -11,6 +11,8 @@ export type Difference = {
 export type Objects = {
   /** Live. It is always one whole answer of the core. */
   readonly all: ReadonlyMap<string, WrittenObject>;
+  /** Read the confirmed changes before preview, without publishing an intermediate view. */
+  readonly stage: (core: Core) => ReadonlyMap<string, WrittenObject>;
   /** Takes over what changed in the core. When this throws, everything is as before. */
   readonly follow: (core: Core) => void;
   readonly takeDifference: () => Difference;
@@ -170,28 +172,56 @@ export function newObjects(): Objects {
     all.set(id, before !== undefined && isEqual(before, object) ? before : object);
   };
 
+  function apply(news: News) {
+    if (news.isWhole) {
+      const present = new Set(news.objects.map(({ id }) => id));
+
+      for (const id of [...all.keys()].filter((each) => !present.has(each))) {
+        remove(id);
+      }
+    }
+
+    for (const object of news.objects) {
+      put(object);
+    }
+
+    for (const id of news.removed) {
+      remove(id);
+    }
+
+    ({ number } = news);
+  }
+
+  let staged: { core: Core; news: News } | undefined;
+
   return {
     all,
-    follow: (core) => {
+    stage(core) {
       const news = readNews(core, number);
-
-      if (news.isWhole) {
-        const present = new Set(news.objects.map(({ id }) => id));
-
-        for (const id of [...all.keys()].filter((each) => !present.has(each))) {
-          remove(id);
-        }
-      }
+      const saved = new Map(news.isWhole ? undefined : all);
 
       for (const object of news.objects) {
-        put(object);
+        saved.set(object.id, object);
       }
 
       for (const id of news.removed) {
-        remove(id);
+        saved.delete(id);
       }
 
-      ({ number } = news);
+      staged = { core, news };
+
+      return saved;
+    },
+    follow(core) {
+      const before = staged?.core === core ? staged.news : undefined;
+      const news = readNews(core, before?.number ?? number);
+
+      if (before && !news.isWhole) {
+        apply(before);
+      }
+
+      apply(news);
+      staged = undefined;
     },
     takeDifference: () => {
       const difference = differenceOf(told, (id) => all.get(id));

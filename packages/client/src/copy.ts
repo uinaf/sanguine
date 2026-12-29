@@ -177,6 +177,7 @@ export type ShownReader = (
   core: Core,
   objects: ReadonlyMap<string, WrittenObject>,
   hasPreview: boolean,
+  saved?: ReadonlyMap<string, WrittenObject>,
 ) => void;
 
 export function newCopy(
@@ -189,6 +190,8 @@ export function newCopy(
   let next: Loading | undefined;
   let failures = 0;
   let hasPreview = false;
+  let saved: ReadonlyMap<string, WrittenObject> | undefined;
+  let loaded = false;
   onShown?.(first, objects.all, false);
 
   const newest = (): Filled | Loading => next ?? shown;
@@ -243,8 +246,18 @@ export function newCopy(
       apply(copy.core, { after, entries });
       readEntries({ after, entries }, copy.runs, each);
       copy.position += entries.length;
+
+      if (copy === shown) {
+        loaded = true;
+        hasPreview = false;
+        saved = undefined;
+      }
     },
     preview(by, edits) {
+      if (onShown && loaded && edits.length && !saved) {
+        saved = objects.stage(shown.core);
+      }
+
       previewIn(shown.core, by, edits);
       hasPreview = edits.length > 0;
     },
@@ -253,12 +266,15 @@ export function newCopy(
         shown = { ...next, core: next.core };
         next = undefined;
         hasPreview = false;
+        loaded = true;
+        saved = undefined;
       }
     },
     refresh() {
       objects.follow(shown.core);
+      loaded = false;
       confirmed = { historyId: shown.historyId, position: shown.position };
-      onShown?.(shown.core, objects.all, hasPreview);
+      onShown?.(shown.core, objects.all, hasPreview, saved);
     },
     close: () => {},
   };

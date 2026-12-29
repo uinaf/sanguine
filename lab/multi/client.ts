@@ -148,6 +148,7 @@ export async function drawingOn(
   let core: Core | undefined;
   let visible: ReadonlyMap<string, WrittenObject> = new Map();
   let preview = false;
+  let savedObjects: ReadonlyMap<string, WrittenObject> | undefined;
   let checked: string | undefined;
   const tracked = trackedDevice(tab.device);
 
@@ -163,10 +164,11 @@ export async function drawingOn(
         return waiting;
       },
     },
-    onShownCore(shown, objects, hasPreview) {
+    onShownCore(shown, objects, hasPreview, saved) {
       core = shown;
       visible = objects;
       preview = hasPreview;
+      savedObjects = saved;
     },
   });
 
@@ -286,9 +288,12 @@ export async function drawingOn(
         : [];
 
     if (changed) {
-      const objects = preview
-        ? readObjects(core, StateCopy.confirmed).filter((object) => !removed.has(object.id))
-        : ordered;
+      const objects = !preview
+        ? ordered
+        : (savedObjects
+            ? Array.from(savedObjects.values()).sort(byId)
+            : readObjects(core, StateCopy.confirmed)
+          ).filter((object) => !removed.has(object.id));
 
       mine = new Set();
       stored = new Map();

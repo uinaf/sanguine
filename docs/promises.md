@@ -308,6 +308,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [An answer after a number that the core never gave is not whole](../lab/guard/breaks/a-number-from-the-future-gets-a-part.patch)
   - Caught this mistake: [An entry says nothing was there when a set replaced \`false\`](../lab/guard/breaks/a-replaced-false-is-stored-as-nothing.patch)
   - Caught this mistake: [An answer about changes lists an object that a preview deleted](../lab/guard/breaks/an-answer-lists-an-object-that-is-gone.patch)
+- Checked by: [confirmed changes wait for the whole preview, interrupted: false](../packages/client/test/objects.test.ts)
+  - Caught this mistake: [A local preview drops confirmed changes from another visitor](../lab/guard/breaks/a-preview-drops-peer-changes.patch)
 - Checked by: [two canvases in one store never touch each other](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [The log of every canvas is read](../lab/guard/breaks/a-read-mixes-two-canvases.patch)
 - Checked by: [a large copy comes in pages, whole and in order](../packages/core/test/copies.test.ts)
