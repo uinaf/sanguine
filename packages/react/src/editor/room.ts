@@ -206,6 +206,7 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   }
 
   const { drawing, isLoaded, marks, peers, unsaved, now, act } = state;
+  const visible = stillTrue(problems, unsaved);
 
   return createElement(Frame, {
     ...look,
@@ -214,10 +215,10 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
       act(drawing.save(id, ink), null);
     },
     isOpen: isLoaded && now.canEdit,
-    status: describeState({ now, isLoaded, unsaved }),
+    status: describeState({ now, isLoaded, unsaved, hasProblem: visible.length > 0 }),
     notes: [
       createElement(ProblemList, {
-        ...{ key: "problems", problems: stillTrue(problems, unsaved), dismiss },
+        ...{ key: "problems", problems: visible, dismiss },
       }),
       createElement(UnsavedList, {
         ...{ key: "unsaved", unsaved, act },

@@ -27,13 +27,14 @@ const count = (many: number, one: string, more: string): string =>
   many === 1 ? `1 change ${one}` : `${many} changes ${more}`;
 
 type Now = {
+  readonly hasProblem?: boolean;
   readonly now: DrawingState;
   readonly isLoaded: boolean;
   readonly unsaved: ReadonlyArray<Unsaved>;
 };
 
 /** What a person has to know about their work. It says "Saved" only when all of it is. */
-export function describeState({ now, isLoaded, unsaved }: Now): string {
+export function describeState({ now, isLoaded, unsaved, hasProblem }: Now): string {
   const { why, waiting, keeping, isSaved } = now;
 
   const parts = [
@@ -53,6 +54,10 @@ export function describeState({ now, isLoaded, unsaved }: Now): string {
 
   if (parts.length > 0) {
     return parts.join(" ");
+  }
+
+  if (hasProblem) {
+    return "Some changes could not be saved.";
   }
 
   return isSaved ? "Saved" : "Checking what is saved";

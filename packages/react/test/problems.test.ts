@@ -74,6 +74,7 @@ async function newEditor() {
 
   return {
     ...{ render, reported },
+    status: () => vi.mocked(Frame).mock.lastCall?.[0].status,
     alerts: () =>
       [...main.querySelectorAll('p[role="alert"], [role="alert"] p')].map((p) => p.textContent),
     draw: () =>
@@ -111,7 +112,7 @@ async function newEditor() {
 const listed = `Not saved: an erased stroke. ${slow}`;
 
 test("a stroke that nothing else tells of stays until the person dismisses it", async () => {
-  const { draw, answer, alerts, click, render } = await newEditor();
+  const { draw, answer, alerts, click, render, status } = await newEditor();
 
   await draw();
   await draw();
@@ -119,6 +120,7 @@ test("a stroke that nothing else tells of stays until the person dismisses it", 
   await answer(0, full);
   await answer(1, null);
   expect(alerts()).toEqual([full]);
+  expect(status()).toBe("Some changes could not be saved.");
 
   await answer(2, full);
   expect(alerts()).toEqual([`${full} (2 times)`]);
@@ -128,6 +130,7 @@ test("a stroke that nothing else tells of stays until the person dismisses it", 
 
   await click("Dismiss");
   expect(alerts()).toEqual([]);
+  expect(status()).toBe("Saved");
 });
 
 test("a failure on the list is told once, and not again while it is sent again", async () => {
