@@ -26,6 +26,7 @@ export const maxSeeks = 2;
 export const maxDrawings = 20;
 export const maxDrawingsLength = 4096;
 export const profileSeconds = 30 * 24 * 60 * 60;
+export const profileCheckMs = 24 * 60 * 60 * 1000;
 const coordinate = pipe(number(), minValue(-1e6), maxValue(1e6));
 const point = tuple([coordinate, coordinate]);
 

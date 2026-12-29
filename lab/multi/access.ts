@@ -1,31 +1,42 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
-import { instance, parse, safeParse } from "valibot";
+import { instance, number, parse, safeParse } from "valibot";
 import { Writer, profileSeconds } from "./limits.ts";
 
 function digest(key: string) {
   return createHash("sha256").update(key).digest();
 }
 
-export function openProfiles(db: DatabaseSync, port: number) {
+export function openProfiles(db: DatabaseSync, port: number, now: () => number) {
   const prefix = `sang665_${port}=`;
   db.exec(`CREATE TABLE IF NOT EXISTS visitor (
     digest BLOB PRIMARY KEY,
-    writer TEXT NOT NULL UNIQUE
+    writer TEXT NOT NULL UNIQUE,
+    expires INTEGER NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS removal (
     writer TEXT PRIMARY KEY REFERENCES visitor(writer),
     request BLOB NOT NULL UNIQUE
   ) STRICT`);
+
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('visitor') WHERE name = 'expires'").get()) {
+    db.exec("ALTER TABLE visitor ADD COLUMN expires INTEGER NOT NULL DEFAULT 0");
+  }
+
   const find = db.prepare("SELECT writer FROM visitor WHERE digest = ?");
-  const add = db.prepare("INSERT INTO visitor (digest, writer) VALUES (?, ?)");
+  const add = db.prepare("INSERT INTO visitor (digest, writer, expires) VALUES (?, ?, ?)");
   const denied = db.prepare("SELECT request FROM removal WHERE writer = ?");
+  const expires = db.prepare("SELECT expires FROM visitor WHERE writer = ?");
+
+  const replace = db.prepare(
+    "UPDATE visitor SET digest = ? WHERE writer = ? AND digest = ? AND expires > ? AND NOT EXISTS (SELECT 1 FROM removal WHERE writer = ?)",
+  );
 
   const end = db.prepare(`INSERT INTO removal (writer, request)
     SELECT writer, ? FROM visitor WHERE writer = ? ON CONFLICT(writer) DO NOTHING`);
 
-  function identify(request: IncomingMessage) {
+  function credential(request: IncomingMessage) {
     const matches = request.headers.cookie
       ?.split(";")
       .map((item) => item.trim())
@@ -37,18 +48,31 @@ export function openProfiles(db: DatabaseSync, port: number) {
       return;
     }
 
-    const writer = safeParse(Writer, find.get(digest(key))?.["writer"]);
+    return digest(key);
+  }
+
+  function identify(request: IncomingMessage) {
+    const hash = credential(request);
+    const writer = safeParse(Writer, hash && find.get(hash)?.["writer"]);
 
     return writer.success ? writer.output : undefined;
   }
 
-  function allows(writer: string) {
-    return !denied.get(writer);
+  function remaining(writer: string) {
+    return parse(number(), expires.get(writer)?.["expires"]) - now();
   }
+
+  function allows(writer: string) {
+    return remaining(writer) > 0 && !denied.get(writer);
+  }
+
+  const cookie = (key: string, seconds: number) =>
+    `${prefix}${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}`;
 
   return {
     identify,
     allows,
+    remaining,
     visitor(request: IncomingMessage) {
       const id = identify(request);
 
@@ -56,9 +80,24 @@ export function openProfiles(db: DatabaseSync, port: number) {
     },
     create() {
       const key = randomBytes(32).toString("hex");
-      add.run(digest(key), `Visitor-${randomUUID().slice(0, 8)}`);
+      add.run(digest(key), `Visitor-${randomUUID().slice(0, 8)}`, now() + profileSeconds * 1000);
 
-      return `${prefix}${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${profileSeconds}`;
+      return cookie(key, profileSeconds);
+    },
+    rotate(request: IncomingMessage) {
+      const hash = credential(request);
+      const writer = identify(request);
+
+      if (!hash || !writer) {
+        return;
+      }
+
+      const seconds = Math.floor(remaining(writer) / 1000);
+      const key = randomBytes(32).toString("hex");
+
+      if (seconds > 0 && replace.run(digest(key), writer, hash, now(), writer).changes === 1) {
+        return { writer, cookie: cookie(key, seconds) };
+      }
     },
     remove(writer: string) {
       end.run(randomBytes(16), parse(Writer, writer));

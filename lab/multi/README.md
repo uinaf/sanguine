@@ -45,6 +45,12 @@ the current run and observed revision when committing each operation.
 
 ## Removing a visitor on loopback
 
+The rehearsal gives a profile 30 days. SQLite keeps the deadline across restarts.
+Rows from before the rehearsal recorded deadlines count as expired. The browser
+can rotate the cookie with a same-origin `POST /profile/rotate` and the header
+`X-Canvas-Profile: rotate`. This closes the profile's current connections and
+keeps the writer and original deadline. The public lifetime is still undecided.
+
 Only the process running the rehearsal can call `remove(writer)`. It stops
 issuing passes for that profile and persists the request id before asking the
 room to end access. If the answer is anything other than `stored`, the caller

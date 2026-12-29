@@ -6,7 +6,16 @@ import { openCore } from "@sanguine.build/core";
 import { openArtists } from "../../apps/artists/src/local.ts";
 import { openInnerTab } from "../../packages/server/src/tab.ts";
 import { type WebSocket, WebSocketServer } from "ws";
-import { maxBytes, maxPeers, maxSeeks, Packet, type Sample, sampleMs, staleMs } from "./limits.ts";
+import {
+  maxBytes,
+  maxPeers,
+  maxSeeks,
+  Packet,
+  profileCheckMs,
+  type Sample,
+  sampleMs,
+  staleMs,
+} from "./limits.ts";
 import { openLocalAccess } from "../../packages/server/src/access.ts";
 import { openHost } from "../../packages/server/src/host.ts";
 import { listen, turnAway } from "../../packages/server/src/listen.ts";
@@ -20,6 +29,7 @@ export async function rehearsal(
   html: string,
   assets: ReadonlyMap<string, { contentType: string; body: string | Uint8Array }>,
   port = 0,
+  profileNow: () => number = Date.now,
 ) {
   const { passes, passFor: sign } = openPasses(Date.now);
   await using parts = new AsyncDisposableStack();
@@ -67,10 +77,39 @@ export async function rehearsal(
   );
 
   const visitors = new Map<string, Set<ReturnType<typeof artists.join>>>();
+  const connections = new Map<string, Set<() => void>>();
 
   const visitor = (request: IncomingMessage) => profiles.visitor(request);
 
   const server = createServer((request, response) => {
+    if (request.method === "POST" && request.url === "/profile/rotate") {
+      response.setHeader("Cache-Control", "no-store");
+
+      try {
+        const rotated =
+          access.isFromOurPage(request) &&
+          request.headers["sec-fetch-site"] === "same-origin" &&
+          request.headers["x-canvas-profile"] === "rotate" &&
+          profiles.rotate(request);
+
+        if (!rotated) {
+          response.writeHead(403).end();
+
+          return;
+        }
+
+        for (const close of connections.get(rotated.writer) ?? []) {
+          close();
+        }
+
+        response.writeHead(204, { "Set-Cookie": rotated.cookie }).end();
+      } catch {
+        response.writeHead(503).end();
+      }
+
+      return;
+    }
+
     if (request.method === "POST" && request.url === "/artists") {
       response.setHeader("Cache-Control", "no-store");
 
@@ -241,6 +280,42 @@ export async function rehearsal(
       return;
     }
 
+    let timer: NodeJS.Timeout | undefined;
+
+    function checkExpiry(writer: string) {
+      try {
+        const left = profiles.remaining(writer);
+
+        if (left > 0) {
+          timer = setTimeout(checkExpiry, Math.min(left, profileCheckMs), writer);
+
+          return;
+        }
+      } catch (error) {
+        console.error(error);
+      }
+
+      socket.destroy();
+    }
+
+    const active = connections.get(id) ?? new Set<() => void>();
+    const close = () => socket.destroy();
+    active.add(close);
+    connections.set(id, active);
+    socket.once("close", () => {
+      clearTimeout(timer);
+      active.delete(close);
+
+      if (!active.size) {
+        connections.delete(id);
+      }
+    });
+    checkExpiry(id);
+
+    if (socket.destroyed) {
+      return;
+    }
+
     if (request.url === "/presence" && peers.clients.size < maxPeers) {
       peers.handleUpgrade(request, socket, head, (client) => {
         const tab = randomUUID();
@@ -343,7 +418,7 @@ export async function rehearsal(
     });
   });
   const gate = await listen(server, port);
-  const profiles = openProfiles(db, gate.port);
+  const profiles = openProfiles(db, gate.port, profileNow);
   const access = openLocalAccess(gate.port);
   parts.defer(gate.close);
   parts.defer(() => {

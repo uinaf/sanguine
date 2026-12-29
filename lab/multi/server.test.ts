@@ -7,7 +7,7 @@ import { decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/
 import { parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
-import { Delivery } from "./limits.ts";
+import { Delivery, profileSeconds } from "./limits.ts";
 import { rehearsal } from "./server.ts";
 
 const canvas = "/sanguine/canvas/drawing";
@@ -167,6 +167,76 @@ test("two visitors keep distinct writers through a server process restart", asyn
       expect((await readFile(path)).includes(key)).toBe(false);
     }
   }
+});
+
+test("profile expiry survives restart and ends connected drawing and presence tabs", async () => {
+  await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
+  const file = join(folder.path, "drawing.db");
+  let now = 1000;
+  const begin = (port = 0) => rehearsal(file, "<main>Ink</main>", new Map(), port, () => now);
+  await using first = await begin();
+  const url = new URL(first.url);
+  const cookie = await visit(url);
+  const person = await writer(url, cookie);
+  await first[Symbol.asyncDispose]();
+  now += profileSeconds * 1000 - 1000;
+  await using next = await begin(first.port);
+  expect(next.url).toBe(url.href);
+  const peers = new Set<WebSocket>();
+  expect(await writer(url, cookie, (peer) => peers.add(peer))).toBe(person);
+
+  const cursor = new WebSocket(new URL("/presence", url), {
+    origin: url.origin,
+    headers: { cookie },
+  });
+
+  await once(cursor, "message");
+  peers.add(cursor);
+  const closed = Promise.all([...peers].map((peer) => once(peer, "close")));
+  now += 1000;
+  expect(await admission(url, canvas, cookie, url.origin)).toBe(403);
+  expect(await admission(url, "/presence", cookie, url.origin)).toBe(403);
+  await closed;
+  expect((await fetch(url, { headers: { cookie } })).status).toBe(403);
+});
+
+test("rotation replaces the credential and keeps the writer and original expiry", async () => {
+  await using folder = await mkdtempDisposable(join(tmpdir(), "multi-"));
+  let now = 1000;
+
+  await using room = await rehearsal(
+    join(folder.path, "drawing.db"),
+    "<main>Ink</main>",
+    new Map(),
+    0,
+    () => now,
+  );
+
+  const url = new URL(room.url);
+  const cookie = await visit(url);
+  const peers = new Set<WebSocket>();
+  const person = await writer(url, cookie, (socket) => peers.add(socket));
+  expect(await writer(url, cookie, (socket) => peers.add(socket))).toBe(person);
+  const closed = Promise.all([...peers].map((socket) => once(socket, "close")));
+  now += 5000;
+
+  const rotate = (origin: string) =>
+    fetch(new URL("/profile/rotate", url), {
+      method: "POST",
+      headers: { cookie, origin, "Sec-Fetch-Site": "same-origin", "X-Canvas-Profile": "rotate" },
+    });
+
+  expect((await rotate("https://example.org")).status).toBe(403);
+  const response = await rotate(url.origin);
+  expect(response.status).toBe(204);
+  await closed;
+  const header = response.headers.get("set-cookie") ?? "";
+  expect(header).toContain(`Max-Age=${profileSeconds - 5}`);
+  const replacement = header.split(";")[0] ?? expect.fail();
+  expect(replacement).not.toBe(cookie);
+  expect(await admission(url, canvas, cookie, url.origin)).toBe(403);
+  expect((await rotate(url.origin)).status).toBe(403);
+  expect(await writer(url, replacement)).toBe(person);
 });
 
 test("removing one profile ends both tabs and presence, and stays in force after restart", async () => {
