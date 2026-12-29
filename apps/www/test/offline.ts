@@ -140,8 +140,8 @@ async function draw(page: Page, count: number) {
   return marks;
 }
 
-function update(page: Page) {
-  return page.evaluate(async () => {
+function update(page: Page, until: "installed" | "activated" = "installed") {
+  return page.evaluate(async (target) => {
     const registration = await navigator.serviceWorker.ready;
 
     const finished = new Promise<string>((resolve, reject) => {
@@ -151,7 +151,7 @@ function update(page: Page) {
         () => {
           const worker = registration.installing;
           worker?.addEventListener("statechange", () => {
-            if (worker.state !== "installing") {
+            if (worker.state === target || worker.state === "redundant") {
               clearTimeout(timer);
               resolve(worker.state);
             }
@@ -164,7 +164,7 @@ function update(page: Page) {
     await registration.update();
 
     return finished;
-  });
+  }, until);
 }
 
 try {
@@ -273,8 +273,11 @@ try {
   });
   await visit(false, async (page) => {
     deployment = "retired";
-    await update(page);
-    await page.waitForFunction(async () => !(await navigator.serviceWorker.getRegistration()));
+    assert.equal(await update(page, "activated"), "activated");
+    assert.equal(
+      await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())),
+      false,
+    );
     assert.deepEqual(await page.evaluate(() => caches.keys()), ["independent"]);
     assert.equal(await page.evaluate(async () => (await caches.match("/other"))?.text()), "kept");
     await page.reload();
