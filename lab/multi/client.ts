@@ -73,6 +73,7 @@ export async function openDrawing(waiting?: (message: string) => void, denied?: 
   return drawingOn(
     {
       ...tab,
+      readerVersion: () => removed.size,
       connect(listener) {
         const stopped = new AbortController();
 

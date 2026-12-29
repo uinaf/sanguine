@@ -157,6 +157,8 @@ export type Tab = {
   readonly device: Device;
   readonly clock: Clock;
   readonly connect: (listener: Listener) => Socket;
+  /** A change before hello means earlier entries now look different to this reader. */
+  readonly readerVersion?: () => number;
   readonly digest: (content: Uint8Array) => Promise<Uint8Array>;
   /** From 0 up to 1. */
   readonly random: () => number;
@@ -1944,15 +1946,27 @@ export async function openClient(
     }
   }
 
+  let readerVersion: number | undefined;
+
   function greet(now: Connection): void {
     if (connection !== now) {
       return;
     }
 
-    const { position } = copy.newest();
-    const history = position === 0 ? "" : historyId;
-
     try {
+      const version = tab.readerVersion?.();
+      const changed = readerVersion !== undefined && version !== readerVersion;
+      readerVersion = version;
+      const { position } = copy.newest();
+
+      if (changed && position > 0) {
+        readAgain(dialAgain);
+
+        return;
+      }
+
+      const history = position === 0 ? "" : historyId;
+
       send({
         case: "hello",
         value: {

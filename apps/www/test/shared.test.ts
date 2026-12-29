@@ -2,6 +2,7 @@ import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { chromium, type Page } from "playwright";
+import { decodeClientMessage } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
@@ -17,6 +18,18 @@ test("removed ink stays out of a fresh join and the original journal survives re
   await using browser = await chromium.launch();
   const ann = await browser.newPage();
   const ben = await browser.newPage();
+  const positions: Array<number> = [];
+  ann.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      if (Buffer.isBuffer(payload)) {
+        const message = decodeClientMessage(payload);
+
+        if (message.ok && message.value.kind.case === "hello") {
+          positions.push(message.value.kind.value.position);
+        }
+      }
+    }),
+  );
   ben.setDefaultTimeout(8000);
   await joinRoom(ann, room.url);
   await joinRoom(ben, room.url);
@@ -44,6 +57,7 @@ test("removed ink stays out of a fresh join and the original journal survives re
   expect(await picture(fresh)).toEqual([]);
   await expect.poll(() => picture(ann)).toEqual([]);
   await expect.poll(() => picture(ben)).toEqual([]);
+  expect(positions).toEqual([0, 0]);
   await fresh.mouse.move(95, 300);
   await fresh.mouse.down();
   await fresh.mouse.move(125, 310);

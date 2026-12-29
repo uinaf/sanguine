@@ -129,8 +129,10 @@ keeps the original journal, snapshots and archives for restricted recovery.
 Readers get empty ink for the stroke before the server groups entries or
 splits a large one. This includes replaced values, deleted objects and run
 undo. Replay and personal undo use the same exclusions. On reconnect the
-page asks for removed IDs to clear ink it already received. Offline copies
-cannot be recalled.
+page asks for removed IDs. When it learns of another removal, it rereads
+the filtered history from the first entry so later edits agree with the
+values they replace. Pending edits keep their IDs. Offline copies cannot
+be recalled.
 
 The workerd fixture has no operator action for ink yet. Its exclusion list
 is empty. Public use still needs operator authentication, bounded delivery
