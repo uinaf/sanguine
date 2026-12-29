@@ -35,6 +35,7 @@ import {
   becomes,
   hears,
   joined,
+  named,
   newTab,
   openWorld,
   passesMs,
@@ -1690,6 +1691,64 @@ test("S3: a removal on another server waits for the old owner to go quiet", asyn
   await becomes(again.connection, "closed");
   expect(again.reason()).toBe(ReconnectReason.passNeeded);
 });
+
+test.each([false, true])(
+  "S3, S4, S5: a sleeping visitor recovers a late edit after takeover, stored before removal: %s",
+  async (saved) => {
+    const { here } = world({ watches: false });
+    const old = await enters(here, ben, "B");
+    const agent = await enters(here, bot, "C");
+    old.isDeaf(true);
+    agent.isDeaf(true);
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<string>();
+    onTestFinished(() => release.resolve());
+    let first = true;
+    here.answer(async (batch, really) => {
+      if (!first) {
+        return really(batch);
+      }
+
+      first = false;
+      const stored = saved ? await really(batch) : undefined;
+      held.resolve();
+      await release.promise;
+      const outcome = stored ?? (await really(batch));
+      answered.resolve(outcome.tag);
+
+      return outcome;
+    });
+    const work = edit("B1/x", "ben", [create("in flight")]);
+    old.edit(work);
+    await held.promise;
+    const second = openRooms(here.host("second"));
+    onTestFinished(() => second.stop());
+    const there = { ...here, rooms: second };
+    const result = second.endAccess("canvas", removal, "owner_unreachable");
+    await becomes(() => here.batches.length, 2);
+    await settle();
+    await passesMs(here, claims.lastsMs + clockMarginMs);
+    const position = saved ? 2 : 1;
+    expect(await result).toEqual({ tag: "stored", history: "history", position });
+    expect([old.connection(), agent.connection()]).toEqual(["closed", "closed"]);
+    const before = [old.bytes(), agent.bytes()];
+    release.resolve();
+    expect(await answered.promise).toBe(saved ? "stored" : "fenced");
+    const ann = await enters(there, { position });
+    ann.edit(edit("A1/y", "ann", [create("after removal")]));
+    await hears(ann, "A1 saved");
+    expect(ann.savedAt).toEqual([`A1 at ${position + 1}`]);
+    await settle();
+    expect([old.bytes(), agent.bytes()]).toEqual(before);
+    expect(old.savedAt).toEqual([]);
+    const back = await enters(there, { ...ben, position }, "B");
+    const { number, digest, madeIn, madeAt, random } = named(work.edit);
+    back.say({ case: "question", value: { editNumber: number, digest, madeIn, madeAt, random } });
+    await hears(back, saved ? "found 1 at 1" : "found 1 not up to 2");
+    expect(here.batches).toHaveLength(3);
+  },
+);
 
 test("S9: a removal between decision and send drops the unsent group", async () => {
   let beforeSend: (() => void) | undefined;
