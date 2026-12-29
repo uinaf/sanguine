@@ -427,6 +427,79 @@ test("workerd rechecks the profile after delayed undo and replay reads", async (
   await expect.poll(() => picture(page)).toEqual(original);
 });
 
+test("a pause and resume cancel both pending undos even after the visitors reconnect", async () => {
+  await using dir = await siteFolder();
+  const key = crypto.randomUUID();
+  const { origin, room } = await start(dir.path, key);
+  await using browser = await chromium.launch();
+  const tabs = await Promise.all([browser.newPage(), browser.newPage(), browser.newPage()]);
+
+  for (const [index, page] of tabs.entries()) {
+    page.setDefaultTimeout(8000);
+    await joinRoom(page, origin);
+    const y = 220 + index * 50;
+    await page.mouse.move(120, y);
+    await page.mouse.down();
+    await page.mouse.move(190, y + 15);
+    await page.mouse.up();
+    await page.getByText("Saved", { exact: true }).waitFor();
+  }
+
+  const [ann, ben, cam] = tabs;
+  const original = await picture(cam);
+  expect(original).toHaveLength(3);
+  const keep = await cam.locator("#save").getAttribute("data-writer");
+  const remaining = original.filter((mark) => mark.writer === keep);
+  expect(remaining).toHaveLength(1);
+
+  const decide = (action: string) =>
+    fetch(`${origin}/test/${action}`, {
+      method: "POST",
+      headers: { "X-Test-Operator": key, "X-Decision": crypto.randomUUID() },
+    });
+
+  const held = await holdReads(origin, key);
+  const pending = ann.waitForRequest("**/undo/1");
+  const first = ann.waitForResponse("**/undo/1");
+  const second = ben.waitForResponse("**/undo/2");
+
+  try {
+    await Promise.all([ann.locator("#undo").click(), ben.locator("#undo").click()]);
+    await expect.poll(held.waiting).toBe(2);
+    const history = (await pending).headers()["x-canvas-history"] ?? expect.fail();
+
+    const headers = {
+      "X-Canvas-History": history,
+      Origin: origin,
+      "Sec-Fetch-Site": "same-origin",
+    };
+
+    expect((await cam.request.post(`${origin}/undo/3`, { headers, timeout: 3000 })).status()).toBe(
+      429,
+    );
+    expect((await decide("pause")).status).toBe(204);
+    await Promise.all(tabs.map((page) => page.getByText("View only", { exact: true }).waitFor()));
+    expect((await decide("resume")).status).toBe(204);
+    await Promise.all(tabs.map((page) => page.locator("#studio:not([inert])").waitFor()));
+    await expect.poll(held.waiting).toBe(2);
+  } finally {
+    await held.release();
+  }
+
+  expect((await first).status()).toBe(403);
+  expect((await second).status()).toBe(403);
+  await room.kill();
+  await room.start();
+  const fresh = await browser.newPage();
+  await joinRoom(fresh, origin);
+  expect(await picture(fresh)).toEqual(original);
+
+  const retry = Promise.all([ann.waitForResponse("**/undo/1"), ben.waitForResponse("**/undo/2")]);
+  await Promise.all([ann.locator("#undo").click(), ben.locator("#undo").click()]);
+  expect((await retry).map((reply) => reply.status())).toEqual([204, 204]);
+  await expect.poll(() => picture(fresh)).toEqual(remaining);
+});
+
 test("only the operator can pause workerd and a delayed retry cannot undo a resume", async () => {
   await using dir = await siteFolder();
   const key = crypto.randomUUID();
