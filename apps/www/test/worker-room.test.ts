@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { array, object, parse, string } from "valibot";
-import { chromium, type BrowserContext } from "playwright";
+import { chromium, type BrowserContext, type Page } from "playwright";
 import { admission, joinReply } from "../../../lab/multi/admission.ts";
 import { expect, test } from "vite-plus/test";
 import { startCloudflare, type PageFile } from "../../../packages/cloudflare/test/harness.ts";
@@ -132,6 +132,14 @@ test.each([false, true])(
   },
 );
 
+async function watchPresence(page: Page) {
+  const probe = await page.evaluateHandle(() => new WebSocket("/presence"));
+  await expect.poll(() => probe.evaluate((socket) => socket.readyState)).toBe(1);
+
+  return () =>
+    expect.poll(() => probe.evaluate((socket) => socket.readyState), { timeout: 8000 }).toBe(3);
+}
+
 async function refused(profile: BrowserContext, origin: string) {
   const [cookie] = await profile.cookies(origin);
 
@@ -190,6 +198,36 @@ async function start(dir: string, operator?: string, short = false) {
 
   return { room, origin, port };
 }
+
+test("workerd limits presence separately and frees a place after an oversized sample", async () => {
+  await using dir = await siteFolder();
+  const { origin } = await start(dir.path);
+  await using browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.route("**/*.js", (route) => route.abort());
+  await page.goto(origin);
+  const cookie = (await page.context().cookies(origin))[0] ?? expect.fail();
+  const header = `${cookie.name}=${cookie.value}`;
+
+  const clients = await page.evaluateHandle(() =>
+    Array.from({ length: 16 }, () => new WebSocket("/presence")),
+  );
+
+  await expect
+    .poll(
+      () =>
+        clients.evaluate(
+          (sockets) => sockets.filter((socket) => socket.readyState === WebSocket.OPEN).length,
+        ),
+      { timeout: 8000 },
+    )
+    .toBe(16);
+  expect(await admission(new URL(origin), "/presence", header, origin)).toBe(403);
+  expect((await joinReply(new URL(origin), header)).case).toBe("welcome");
+  await clients.evaluate((sockets) => sockets[0]?.send(JSON.stringify("é".repeat(4096))));
+  await expect.poll(() => clients.evaluate((sockets) => sockets[0]?.readyState)).toBe(3);
+  expect(await admission(new URL(origin), "/presence", header, origin)).toBe(101);
+});
 
 test("workerd admits a waiting profile when one of sixteen drawing sockets closes", async () => {
   await using dir = await siteFolder();
@@ -489,8 +527,10 @@ test("workerd removal closes both tabs and a retry after restart finds the origi
     });
 
   expect((await remove("unknown")).status).toBe(403);
+  const closed = await watchPresence(first);
   const answer = await remove(key);
   expect(answer.status).toBe(200);
+  await closed();
   const stored = await answer.json();
   expect(stored).toMatchObject({ tag: "stored", position: 1 });
   await Promise.all(
@@ -595,10 +635,12 @@ test("workerd rotation reconnects both tabs as the same writer through restart",
     ).status(),
   ).toBe(403);
   const checks = [first, second].map((tab) => tab.waitForResponse("**/profile/status"));
+  const closed = await watchPresence(first);
   const result = await profile.request.post(path, { headers });
   expect(result.status()).toBe(204);
   expect(result.headers()["cache-control"]).toBe("no-store");
   await Promise.all(checks);
+  await closed();
   const renewed = (await profile.cookies(origin))[0] ?? expect.fail();
   expect(renewed.value === original.value).toBe(false);
   expect(renewed.expires).toBeLessThanOrEqual(original.expires + 1);
@@ -626,11 +668,13 @@ test("workerd expires two idle drawing sockets and refuses the old profile after
   const other = await profile.newPage();
   const writer = await joinRoom(first, origin);
   expect(await joinRoom(other, origin)).toBe(writer);
+  const closed = await watchPresence(first);
   await Promise.all(
     [first, other].map((tab) =>
       tab.getByText("Access denied", { exact: true }).waitFor({ timeout: 8000 }),
     ),
   );
+  await closed();
   await refused(profile, origin);
   await room.kill();
   await room.start();
