@@ -1680,25 +1680,11 @@ export async function openClient(
   }
 
   async function keepNew(
-    by: Sender,
     newest: OpenEdit | UnseenEdit,
     item: Item,
     replaces: string | undefined,
   ): Promise<void> {
     const before = { edits, unseen, saved };
-
-    try {
-      copy.preview(
-        by,
-        [...edits, ...("how" in newest ? [] : [newest])].map(({ edit }) => edit),
-      );
-    } catch (error) {
-      if (!copy.isLoading() && Error.isError(error) && error.name === "CoreTrapped") {
-        startOver(error);
-      }
-
-      throw new Broken("the core does not take the edit", { cause: error });
-    }
 
     unseen = unseen.filter(({ edit }) => keyOf(edit) !== replaces);
 
@@ -2280,10 +2266,10 @@ export async function openClient(
           }
         : { madeIn: historyId, madeAt: madeAt(), random: newName() });
 
-    const content =
-      again !== undefined && same !== undefined && isSame(same.digest, again.digest)
-        ? same
-        : await signed(asked, name);
+    const repeatsOriginal =
+      again !== undefined && same !== undefined && isSame(same.digest, again.digest);
+
+    const content = repeatsOriginal ? same : await signed(asked, name);
 
     if (chosen && checking(chosen)) {
       return resumeOriginal(item, chosen);
@@ -2337,7 +2323,24 @@ export async function openClient(
       ? ({ edit, ...mark, how: { state: "left" }, historyId, goesAfter: true } as const)
       : ({ edit, ...mark, state: "open" } as const);
 
-    await keepNew(by, newest, item, replaces);
+    try {
+      copy.preview(
+        by,
+        [...edits, ...("how" in newest ? [] : [newest])].map(({ edit }) => edit),
+      );
+    } catch (error) {
+      if (!copy.isLoading() && Error.isError(error) && error.name === "CoreTrapped") {
+        startOver(error);
+
+        if (repeatsOriginal && chosen && checking(chosen)) {
+          return resumeOriginal(item, chosen);
+        }
+      }
+
+      throw new Broken("the core does not take the edit", { cause: error });
+    }
+
+    await keepNew(newest, item, replaces);
     await sendNow();
 
     return keyOf(edit);
