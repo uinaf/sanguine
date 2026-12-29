@@ -83,4 +83,15 @@ test("the built homepage shares unfinished ink and keeps a visitor’s move in S
     .filter({ hasText: /^Saved$/u })
     .waitFor();
   expect(await phone.locator("[data-mark]").count()).toBe(2);
+
+  await phone.route("**/profile/pass", (route) =>
+    route.fulfill({
+      status: route.request().headers()["x-requested-with"] === "XMLHttpRequest" ? 401 : 503,
+    }),
+  );
+  await phone.reload();
+  await expect
+    .poll(() => phone.locator("#save").innerText(), { timeout: 5000 })
+    .toBe("Reload to sign in");
+  expect(await phone.locator("#controls[inert]").count()).toBe(1);
 }, 120_000);

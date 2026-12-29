@@ -122,8 +122,6 @@ export function openSeat({ page, read, openRoom, over, report }: Options): () =>
       return;
     }
 
-    hold(first);
-
     const opened = await openRoom();
 
     if (isClosed()) {
@@ -133,6 +131,14 @@ export function openSeat({ page, read, openRoom, over, report }: Options): () =>
     }
 
     room = opened;
+
+    if (!isGood(first)) {
+      refuse();
+
+      return;
+    }
+
+    hold(first);
     state = "open";
     opened.addEventListener("message", ({ data }: MessageEvent<ArrayBuffer | string>) => {
       if (isGood()) {

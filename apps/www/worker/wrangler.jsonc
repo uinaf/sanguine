@@ -5,6 +5,7 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
+  "secrets": { "required": ["ORIGIN", "ACCESS_ISSUER", "ACCESS_AUDIENCE", "TESTERS"] },
   // Without run_worker_first, Cloudflare gives every file to anybody before the Worker runs.
   "assets": { "directory": "../dist", "binding": "ASSETS", "run_worker_first": true },
   "durable_objects": {

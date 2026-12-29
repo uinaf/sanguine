@@ -210,12 +210,19 @@ function recovery(room: OpenDrawing) {
   return render;
 }
 
-async function getPass() {
+async function getPass(expired: () => void) {
   const answer = await fetch("/profile/pass", {
     method: "POST",
+    headers: { "X-Requested-With": "XMLHttpRequest" },
     redirect: "error",
     cache: "no-store",
   });
+
+  if (answer.status === 401) {
+    expired();
+
+    return null;
+  }
 
   if (answer.status === 403) {
     return null;
@@ -235,12 +242,16 @@ export async function join(board: Board) {
   let show: ReturnType<typeof peersLayer> | undefined;
   let prior: ReadonlyArray<Mark> | undefined;
   let loaded = false;
+  let expired = false;
 
   const room = await openDrawing({
     id: "drawing",
     url: "/sanguine/canvas/drawing",
     presence: "/presence",
-    getPass,
+    getPass: () =>
+      getPass(() => {
+        expired = true;
+      }),
     onChange: render,
   });
 
@@ -252,14 +263,14 @@ export async function join(board: Board) {
     }
 
     const state = room.state();
-    const enabled = loaded && state.canEdit;
+    const enabled = loaded && state.canEdit && !expired;
     label("controls").inert = !enabled;
     label("studio").inert = !enabled;
 
-    const text = notice(
-      state,
-      room.unsaved().every((change) => change.isOnDevice),
-    );
+    const onDevice = room.unsaved().every((change) => change.isOnDevice);
+
+    const text =
+      expired && !state.keeping && onDevice ? "Reload to sign in" : notice(state, onDevice);
 
     if (status.textContent !== text) {
       status.textContent = text;

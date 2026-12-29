@@ -19,7 +19,11 @@ Access. The room, pass service and cursor relay run in `workerd`.
 | `ACCESS_AUDIENCE` | The audience tag of the Access application                               |
 | `TESTERS`         | Email addresses with commas between them. Keep it out of this repository |
 
+Set all four as Worker secrets in Cloudflare or with `wrangler secret put NAME --config apps/www/worker/wrangler.jsonc`. Ordinary dashboard variables can disappear on a deploy. Check the Access policy and the secret names before attaching the hostname.
+
 [`wrangler.jsonc`](wrangler.jsonc) has the bindings `CANVAS`, `CHECKER`, `ENTRANCE` and `ASSETS`. Keep `run_worker_first`: without it, Cloudflare gives the files to anybody. It has no route, so nothing is reachable before an operator adds one.
+
+An account can have 16 active browser profiles. Use an existing browser if a new one gets 429. Profiles expire after 30 days without a visit. A 403 after changing accounts means the browser may still have the previous profile. Sign back into the original account to recover unsent work. Removing just the `__Host-sanguine-profile` cookie starts a new identity that cannot claim the previous one's edits. Clearing site data deletes local work.
 
 | Path                           | For a tester with a profile                                             |
 | ------------------------------ | ----------------------------------------------------------------------- |

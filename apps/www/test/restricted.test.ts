@@ -152,6 +152,7 @@ test("a profile is a secure cookie of one tester, and only the own origin uses i
   expect((await ask("/profile/pass", { ...pass, signed: assertionFor(ben) })).status).toBe(403);
   expect((await ask("/profile/pass", { ...pass, headers: {} })).status).toBe(403);
   expect((await ask("/", { signed: assertionFor(ben), cookie })).status).toBe(403);
+  expect((await ask("/", { signed: assertionFor(ben), cookie })).text).toContain("profile cookie");
   expect((await ask("/sanguine/agents", { signed, cookie })).status).toBe(404);
   expect((await ask("/test/reports", { ...pass })).status).toBe(405);
 
@@ -160,6 +161,7 @@ test("a profile is a secure cookie of one tester, and only the own origin uses i
   }
 
   expect((await ask("/", { signed })).status).toBe(429);
+  expect((await ask("/", { signed })).text).toContain("existing browser");
   expect((await ask("/", { signed: assertionFor(ben) })).status).toBe(200);
 });
 

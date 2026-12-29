@@ -51,6 +51,15 @@ async function page(request: Request, env: Env, tester: Tester): Promise<Respons
 
   const visit = await askEntrance(env, "visit", tester, request);
 
+  if (visit.status === 403 || visit.status === 429) {
+    const message =
+      visit.status === 429
+        ? "This account has reached its preview profile limit. Use an existing browser or wait for a profile to expire."
+        : "This profile belongs to a different or expired sign-in. Try the original account first. To start over, remove only the __Host-sanguine-profile cookie. This can leave unsent work behind. Keep your site data.";
+
+    return guarded(new Response(message, { status: visit.status }), "no-store");
+  }
+
   return visit.ok
     ? guarded(asset, "no-store", visit.headers.get("Set-Cookie"))
     : deny(visit.status);
