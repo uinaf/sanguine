@@ -67,6 +67,9 @@ function mount(room: Awaited<ReturnType<typeof openDevice>>) {
     } catch (error) {
       failed = true;
       label("studio").inert = true;
+      const stale = room.staleStep();
+      button("retry").hidden = stale;
+      discard.textContent = stale ? "Return to drawing" : "Discard unsaved changes";
       discard.hidden = false;
       problem(
         Error.isError(error) ? error.message : "Couldn’t save this change.",
