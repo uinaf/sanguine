@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { profileCookie } from "./cookie.ts";
+import { publicEntry } from "./public-entry.ts";
 import { instance, number, parse, safeParse } from "valibot";
 import { signPass } from "../../../packages/access/src/access.ts";
 import { seconds } from "../../../packages/access/src/limits.ts";
@@ -9,7 +10,7 @@ import { openPasses } from "../../../packages/server/src/passes.ts";
 import { type Bindings, cloudflareServer } from "../../../packages/cloudflare/src/server.ts";
 import type { ObjectState } from "../../../packages/cloudflare/src/platform.ts";
 import { Drawing } from "../../page/stroke.ts";
-import { maxPeers, profileSeconds, shortProfileSeconds, Writer } from "../limits.ts";
+import { maxPeers, profileSeconds, shortProfileSeconds, StrokeId, Writer } from "../limits.ts";
 import type { EndAccess, Reached } from "@sanguine.build/room";
 
 export { Checker } from "../../../packages/cloudflare/src/checker.ts";
@@ -52,16 +53,35 @@ export class Canvas {
   readonly storage;
   readonly connections = new Map<() => void, string>();
   constructor(state: ObjectState, env: Env) {
-    this.rooms = openObjectRooms(state, env, { passes: this.passes, connections: maxPeers }).rooms;
+    this.rooms = openObjectRooms(state, env, {
+      passes: this.passes,
+      connections: maxPeers,
+      forReaders: () => {
+        const hidden = this.removedInk();
+
+        return hidden.size ? (raw) => publicEntry(raw, hidden) : undefined;
+      },
+    }).rooms;
     this.abort = (reason: string) => state.abort(reason);
     this.lifetime = env.SHORT_PROFILE === "yes" ? shortProfileSeconds : profileSeconds;
     this.storage = state.storage;
+    this.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS removed_ink (stroke TEXT PRIMARY KEY) STRICT",
+    );
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS visitor (
       digest BLOB PRIMARY KEY, writer TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
     ) STRICT`);
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS removal (
       writer TEXT PRIMARY KEY REFERENCES visitor(writer), request BLOB UNIQUE NOT NULL
     ) STRICT`);
+  }
+
+  private removedInk() {
+    return new Set(
+      Array.from(this.storage.sql.exec("SELECT stroke FROM removed_ink"), (row) =>
+        parse(StrokeId, row["stroke"]),
+      ),
+    );
   }
 
   protected finishRemoval(removal: EndAccess) {
@@ -256,6 +276,10 @@ export class Canvas {
       Date.now(),
     );
 
+    if (row && action === "removed") {
+      return Response.json([...this.removedInk()], { headers: { "Cache-Control": "no-store" } });
+    }
+
     return row ? new Response(parse(Writer, row["writer"])) : deny();
   }
 }
@@ -272,11 +296,15 @@ export default {
       (url.pathname === "/profile/status" || url.pathname === "/profile/removed") &&
       request.method === "GET"
     ) {
-      const result = await identify(env, request, false);
-
-      if (result.ok && url.pathname === "/profile/removed") {
-        return Response.json([], { headers: { "Cache-Control": "no-store" } });
+      if (url.pathname === "/profile/removed") {
+        return env.CANVAS.getByName(Drawing.name).fetch(
+          new Request(`https://profiles.invalid/removed/${url.port}`, {
+            headers: { cookie: request.headers.get("cookie") ?? "" },
+          }),
+        );
       }
+
+      const result = await identify(env, request, false);
 
       return new Response(null, {
         status: result.ok ? 204 : result.status === 403 ? 403 : 503,

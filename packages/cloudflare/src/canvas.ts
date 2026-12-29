@@ -6,7 +6,14 @@ import type { AnyCanvas } from "@sanguine.build/core/define";
 import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { objectSpace } from "@sanguine.build/journal/inside";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
-import { type Clock, openRooms, type Passes, type Rooms, smallHost } from "@sanguine.build/room";
+import {
+  type Clock,
+  type Host,
+  openRooms,
+  type Passes,
+  type Rooms,
+  smallHost,
+} from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
 import { instance, is } from "valibot";
 
@@ -152,10 +159,12 @@ export function openObjectRooms(
     objectBytes,
     passes,
     connections,
+    forReaders,
   }: {
     readonly objectBytes?: number | undefined;
     readonly passes?: Passes;
     readonly connections?: number;
+    readonly forReaders?: Host["forReaders"];
   },
 ) {
   const { storage } = state;
@@ -193,6 +202,7 @@ export function openObjectRooms(
 
   const rooms = openRooms({
     passes,
+    forReaders,
     claims: keepWithObject({ journal, storage, now: Date.now, newId }),
     journal,
     ...{ windows, longestLog, note },

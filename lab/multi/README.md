@@ -38,7 +38,7 @@ issuing passes and closes the profile's sockets before the room ends access.
 The operator must retry until the room answers `stored`. The test interrupts
 the first attempt after the profile block, then kills workerd. A repeat after
 restart must finish the removal exactly once. There is no
-public operator service, presence, artist or moderation here. Do not deploy it.
+public operator service, presence, artist or report queue here. Do not deploy it.
 
 `apps/www/test/cutover.test.ts` switches the same origin from the private build
 to the rehearsal. A returning browser fetches the shared page online, drops
@@ -134,9 +134,11 @@ the filtered history from the first entry so later edits agree with the
 values they replace. Pending edits keep their IDs. Offline copies cannot
 be recalled.
 
-The workerd fixture has no operator action for ink yet. Its exclusion list
-is empty. Public use still needs operator authentication, bounded delivery
-of exclusions, offline retry checks and hosted recovery tests.
+The workerd operator fixture accepts a stroke ID directly with the test key.
+It stores exclusions in the same SQLite object as the drawing. The browser
+test checks both open tabs and a new download after restart. Public use
+still needs verified reports, operator authentication, bounded delivery of
+exclusions, offline retry checks and hosted recovery tests.
 
 ## Artists
 

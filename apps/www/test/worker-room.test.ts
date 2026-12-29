@@ -90,6 +90,62 @@ test("workerd admits a waiting profile when one of sixteen drawing sockets close
   expect(await label.getAttribute("data-writer")).not.toBe(writer);
 });
 
+test("workerd keeps removed ink out of existing tabs and new downloads across restart", async () => {
+  await using dir = await siteFolder();
+  const key = crypto.randomUUID();
+  const { room, origin } = await start(dir.path, key);
+  await using browser = await chromium.launch();
+  const ann = await browser.newPage();
+  const ben = await browser.newPage();
+  await joinRoom(ann, origin);
+  await joinRoom(ben, origin);
+
+  for (const [tab, y] of [
+    [ann, 245],
+    [ben, 305],
+  ] as const) {
+    await tab.mouse.move(120, y);
+    await tab.mouse.down();
+    await tab.mouse.move(195, y + 10);
+    await tab.mouse.up();
+    await tab.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
+  }
+
+  await expect.poll(async () => (await picture(ann)).length).toBe(2);
+  const [stroke, other] = await picture(ann);
+
+  if (!stroke?.ink.d || !other) {
+    expect.fail();
+  }
+
+  const remove = (operator: string, id: string) =>
+    fetch(`${origin}/test/remove-ink`, {
+      method: "POST",
+      headers: { "X-Test-Operator": operator, "X-Canvas-Stroke": id },
+    });
+
+  expect((await remove("unknown", stroke.id)).status).toBe(403);
+  expect((await remove(key, "bad")).status).toBe(400);
+  expect((await remove(key, stroke.id)).status).toBe(204);
+
+  for (const tab of [ann, ben]) {
+    await expect.poll(() => picture(tab)).toEqual([other]);
+  }
+
+  await room.kill();
+  await room.start();
+  const fresh = await browser.newPage();
+  const frames: Array<Buffer> = [];
+  fresh.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => frames.push(Buffer.from(payload))),
+  );
+  await joinRoom(fresh, origin);
+  await expect.poll(() => picture(fresh)).toEqual([other]);
+  expect(Buffer.concat(frames).includes(stroke.id)).toBe(true);
+  expect(Buffer.concat(frames).includes(stroke.ink.d)).toBe(false);
+  expect((await remove(key, stroke.id)).status).toBe(204);
+});
+
 test("workerd closes tabs before the room can confirm removal", async () => {
   await using dir = await siteFolder();
   const key = crypto.randomUUID();
