@@ -137,6 +137,19 @@ test("an identical write from the author's other tab during undo still wins", as
   expect(stroke().ink).toBe("red");
 });
 
+test.each(["hidden", "denied"] as const)(
+  "a late %s decision stops undo before restoring ink",
+  async (reason) => {
+    const { ann, read, undo, stroke } = await drawing();
+    expect(await ann.edit(Stroke.update(stroke(), { ink: "" }))).toMatchObject({ status: "saved" });
+    await expect.poll(() => undo.list(Stroke)[0]?.ink).toBe("");
+    const gesture = (await read(2)) ?? expect.fail();
+    expect(await undoGesture(undo, gesture, async () => reason)).toBe(reason);
+    expect(undo.list(Stroke)[0]?.ink).toBe("");
+    expect(undo.runs()[0]?.state).toMatchObject({ case: "ended", reason: "stopped" });
+  },
+);
+
 test.each(["", "moved"])("undo restores the prior ink after changing it to %j", async (ink) => {
   const { ann, read, undo, stroke } = await drawing();
   expect(await ann.edit(Stroke.update(stroke(), { ink }))).toMatchObject({ status: "saved" });

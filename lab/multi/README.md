@@ -44,8 +44,7 @@ This protects even an identical rewrite. The run adds start and end entries.
 For consecutive changes to one stroke the server checks up to 512 intervening
 log entries (up to 4 MiB). Each later change must belong to the visitor and have a matching
 undo that restored the previous ink. Another writer's change blocks undo even
-if the ink looks the same. The rehearsal has no redo or persistent undo list. It still needs
-moderation checks before any previous ink can be restored on a public canvas.
+if the ink looks the same. The rehearsal has no redo or persistent undo list.
 
 ## Replaying older ink
 
@@ -64,7 +63,9 @@ one slot. The rehearsal accepts eight reports per visitor and 256 in total.
 Only the rehearsal process can read `reports()` and call
 `hideFromReplay(history, stroke)` for a reported stroke. This hides all
 versions of that stroke from replay and reconnects everyone to clear open
-replays. It leaves the live drawing and the raw journal intact. Public use
+replays. Personal undo checks the exclusion before opening a run and again
+before sending an edit that restores ink. This leaves the live drawing and
+the raw journal intact. An edit already sent can still land. Public use
 still needs removal from live sync, including snapshots and offline recovery.
 
 ## Artists

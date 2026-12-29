@@ -208,11 +208,15 @@ export async function drawingOn(
           catchingUp = { history: gesture.history, position };
         }
 
-        if (response.status === 204 || response.status === 409 || response.status === 422) {
+        if ([204, 409, 410, 422].includes(response.status)) {
           const index = gestures.indexOf(gesture);
 
           if (index >= 0) {
             gestures.splice(index, 1);
+          }
+
+          if (response.status === 410) {
+            return "Stroke removed from replay. Undo skipped.";
           }
 
           if (response.status === 422) {

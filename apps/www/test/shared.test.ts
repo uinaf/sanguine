@@ -61,6 +61,20 @@ test("reporting selected ink records one durable reference without hiding the dr
   await ben.getByText("Replay · 1", { exact: true }).waitFor();
   expect(await picture(ben)).toEqual([]);
   expect((await fetch(new URL("/reports", next.url))).status).toBe(404);
+  await joinRoom(ann, next.url);
+  await ann.locator('[data-tool="select"]').click();
+  const target = ann.locator(`[data-mark="${stroke}"]`);
+  await target.press("Enter");
+  await target.press("Delete");
+  await expect.poll(() => picture(ann)).toEqual(both.filter((mark) => mark.id !== stroke));
+  await ann.getByText("Saved", { exact: true }).waitFor();
+  const answer = ann.waitForResponse((response) => response.url().includes("/undo/"));
+  await ann.locator("#undo").click();
+  expect((await answer).status()).toBe(410);
+  await ann.getByText("Stroke removed from replay. Undo skipped.", { exact: true }).waitFor();
+  await ann.reload();
+  await ann.getByText("Saved", { exact: true }).waitFor();
+  expect(await picture(ann)).toEqual(both.filter((mark) => mark.id !== stroke));
 });
 
 test("the operator can pause all edits across restart and restore access", async () => {

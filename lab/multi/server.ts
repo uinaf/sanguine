@@ -120,12 +120,30 @@ export async function rehearsal(
         }
 
         undoing.add(writer);
+        const issued = generation;
 
         try {
           const gesture = await inverse(host.history, writer, history.output, position);
 
-          if (!gesture || visitor(request) !== writer || !visitors.has(writer)) {
+          const denied = () =>
+            issued !== generation ||
+            profiles.paused() ||
+            visitor(request) !== writer ||
+            !visitors.has(writer);
+
+          if (denied()) {
+            return 403;
+          }
+
+          if (!gesture) {
             return 409;
+          }
+
+          const hidden = () =>
+            gesture.ink !== "" && profiles.hiddenInReplay(gesture.history).has(gesture.id);
+
+          if (hidden()) {
+            return 410;
           }
 
           const tab = openTab(Drawing.name, { id: undoWriter, agent: { personId: writer } });
@@ -148,11 +166,17 @@ export async function rehearsal(
           try {
             await page.loaded;
 
-            if (visitor(request) !== writer || !visitors.has(writer)) {
+            if (denied()) {
               return 403;
             }
 
-            const answer = await undoGesture(page, gesture);
+            const answer = await undoGesture(page, gesture, async () =>
+              denied() ? "denied" : hidden() ? "hidden" : undefined,
+            );
+
+            if (answer === "hidden" || answer === "denied") {
+              return answer === "hidden" ? 410 : 403;
+            }
 
             if (answer === "saved") {
               response.setHeader("X-Canvas-Position", reviewState(page).position);

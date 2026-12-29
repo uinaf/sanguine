@@ -164,7 +164,7 @@ export async function inverse(journal: History, writer: string, history: string,
 export async function undoGesture(
   page: LiveCanvas<typeof Drawing>,
   gesture: NonNullable<Awaited<ReturnType<typeof inverse>>>,
-  beforeSave?: () => Promise<void>,
+  beforeSave?: () => Promise<void | "hidden" | "denied">,
 ) {
   const { id, ink, history, writer, position } = gesture;
   const revision = reviewState(page).target?.(id)?.revision;
@@ -201,7 +201,12 @@ export async function undoGesture(
       return "changed";
     }
 
-    await beforeSave?.();
+    const refusal = await beforeSave?.();
+
+    if (refusal) {
+      return refusal;
+    }
+
     const answer = await run.canvas.edit(Stroke.update(stroke, { ink }));
     saved = answer.status === "saved";
 
