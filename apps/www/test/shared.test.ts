@@ -1,5 +1,6 @@
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { chromium, type Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { rehearsal } from "../../../lab/multi/server.ts";
@@ -141,6 +142,22 @@ test("missing archived ink keeps the room paused until the operator verifies rec
   expect(await picture(ann)).toEqual(both);
   await expect(broken.readOnly(false)).rejects.toThrow("ENOENT");
   await broken[Symbol.asyncDispose]();
+  {
+    using progress = new DatabaseSync(`${file}.profiles.sqlite`);
+    progress.exec(`CREATE TRIGGER interrupt BEFORE UPDATE OF through ON archive_progress
+      WHEN NEW.through > 0 BEGIN SELECT RAISE(ABORT, 'Interrupted rebuild'); END`);
+    await expect(archiveStopped(file, { rebuild: true })).rejects.toThrow("Interrupted rebuild");
+    progress.exec("DROP TRIGGER interrupt");
+  }
+
+  await using interrupted = await rehearsal(file, html, assets, first.port);
+  expect(await joinRoom(ann, interrupted.url)).toBe(author);
+  await ann.getByText("View only", { exact: true }).waitFor();
+  expect(await picture(ann)).toEqual(both);
+  await expect(interrupted.readOnly(false)).rejects.toThrow("Archive copy incomplete");
+  await interrupted[Symbol.asyncDispose]();
+  expect(await archiveStopped(file)).toBe(2);
+  await rename(`${file}.archive`, `${file}.recovered`);
   expect(await archiveStopped(file, { rebuild: true })).toBe(2);
   await expect(archiveStopped(file, { rebuild: true })).rejects.toThrow("EEXIST");
   await using rebuilt = await rehearsal(file, html, assets, first.port);
