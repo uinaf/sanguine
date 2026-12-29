@@ -252,7 +252,11 @@ test("a lost save reply is resolved by the original edit ID after a tab closes",
   }
 });
 
-test.each(["tab close", "renderer crash and browser restart"] as const)(
+test.each([
+  "tab close",
+  "renderer crash and browser restart",
+  "a crash during the next write",
+] as const)(
   "offline reopening after %s keeps a shared stroke for its author to review exactly once",
   async (ending) => {
     vi.stubEnv("NODE_ENV", "production");
@@ -302,6 +306,49 @@ test.each(["tab close", "renderer crash and browser restart"] as const)(
 
     if (restart) {
       const session = await context.newCDPSession(first);
+
+      if (ending === "a crash during the next write") {
+        await first.evaluate(() => {
+          const { put } = IDBObjectStore.prototype;
+          IDBObjectStore.prototype.put = function (
+            this: IDBObjectStore,
+            ...args: Parameters<IDBObjectStore["put"]>
+          ) {
+            const request = put.apply(this, args);
+
+            if (this.name === "tabs") {
+              request.addEventListener("success", () => {
+                const end = performance.now() + 8000;
+
+                const hold = () => {
+                  if (performance.now() >= end) {
+                    this.transaction.abort();
+
+                    return;
+                  }
+
+                  this.count().addEventListener("success", hold);
+                };
+
+                hold();
+                document.body.dataset["writing"] = "yes";
+                this.transaction.addEventListener("complete", () => {
+                  document.body.dataset["writing"] = "done";
+                });
+              });
+            }
+
+            return request;
+          };
+        });
+        await first.mouse.move(85, 310);
+        await first.mouse.down();
+        await first.mouse.move(140, 330);
+        await first.mouse.up();
+        await first.locator('body[data-writing="yes"]').waitFor();
+        expect(await first.locator("#save").getAttribute("title")).toBe("Saving…");
+      }
+
       const crashed = first.waitForEvent("crash");
       void session.send("Page.crash").catch(() => {});
       await crashed;

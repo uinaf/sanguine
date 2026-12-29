@@ -66,7 +66,9 @@ visitor cookie or keeping room data. After losing the connection, draw a line
 and close the tab. A fresh tab can reopen the shell offline. Drawing stays
 disabled until the room identifies the visitor. The visitor then reviews the
 unsent line and can choose to send it once the room has checked its original id.
-The test also crashes a Chromium renderer and reopens its profile. A separate
+The test also crashes a Chromium renderer and reopens its profile. One case
+holds the next IndexedDB transaction open after `put` succeeds. The page
+still says “Saving…”. Only the first stroke survives the crash. A separate
 case drops the save reply after another visitor sees the line. The next tab
 resends the identical open edit, and both visitors see one line.
 
