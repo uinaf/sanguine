@@ -1,0 +1,212 @@
+import type { Tab } from "@sanguine.build/client";
+import { openTab } from "@sanguine.build/client/browser";
+import { historyOf, openOn, reviewState } from "@sanguine.build/client/inside";
+import type { ClosedTabs } from "@sanguine.build/client/page";
+import { type Core, StateCopy } from "@sanguine.build/core";
+import type { Mark } from "../../apps/www/src/drawing/surface.ts";
+import { readObjects } from "../../apps/www/src/room/receipt.ts";
+import { Drawing, Stroke } from "../page/stroke.ts";
+import { presence } from "./presence.ts";
+import { saveNotice } from "./save.ts";
+
+export async function openDrawing() {
+  const tab = await openTab({
+    url: `/sanguine/canvas/${Drawing.name}`,
+    id: Drawing.name,
+    report: reportError,
+  });
+
+  return drawingOn(tab);
+}
+
+function read(core: Core, copy: StateCopy): Array<Mark> {
+  return readObjects(core, copy).map(({ id, fields }) => {
+    const ink = fields.find((field) => field.name === "ink");
+
+    if (ink?.value.kind.case !== "text") {
+      throw new Error("Missing ink");
+    }
+
+    return { id, ink: ink.value.kind.value, writer: ink.writer.id };
+  });
+}
+
+export async function drawingOn(tab: Tab & { closedTabs: ClosedTabs }) {
+  let core: Core | undefined;
+  let checked: string | undefined;
+
+  const canvas = await openOn(Drawing, Drawing.name, {
+    ...tab,
+    closedTabs: {
+      ...tab.closedTabs,
+      async areWaiting(person) {
+        const waiting = await tab.closedTabs.areWaiting(person);
+        checked = tab.closedTabs.areHidden?.() ? undefined : person;
+
+        return waiting;
+      },
+    },
+    async openCore() {
+      core = await tab.openCore();
+
+      return core;
+    },
+  });
+
+  await canvas.loaded;
+
+  let live: ReturnType<typeof presence> | undefined;
+  let closed = false;
+  const listeners = new Set<() => void>();
+  let pending = 0;
+  let untracked: string | undefined;
+  let marks: ReadonlyArray<Mark> = [];
+  let confirmed: ReadonlyArray<Mark> = [];
+  const creates = new Set<Mark>();
+  const updates = new Map<string, Mark>();
+  let shownIds = new Set<string>();
+  let reconciling = false;
+
+  function refresh() {
+    if (closed || !core) {
+      return;
+    }
+
+    confirmed = read(core, StateCopy.confirmed);
+    const shown = read(core, StateCopy.shown);
+    const stored = new Map(confirmed.map((mark) => [mark.id, mark]));
+    reconciling = shown.length !== stored.size;
+
+    for (const mark of shown) {
+      const saved = stored.get(mark.id);
+
+      if (saved?.ink !== mark.ink || saved.writer !== mark.writer) {
+        reconciling = true;
+      }
+
+      if (!shownIds.has(mark.id)) {
+        for (const preview of creates) {
+          if (preview.ink === mark.ink && preview.writer === mark.writer) {
+            creates.delete(preview);
+            break;
+          }
+        }
+      }
+    }
+
+    shownIds = new Set(shown.map((mark) => mark.id));
+    marks = [...shown.map((mark) => updates.get(mark.id) ?? mark), ...creates];
+    live?.reconcile(confirmed);
+
+    for (const notify of listeners) {
+      try {
+        notify();
+      } catch (cause) {
+        tab.report(new Error("Cannot refresh the drawing", { cause }));
+      }
+    }
+  }
+
+  const off = canvas.subscribe(refresh);
+  refresh();
+
+  return {
+    join(paper: SVGSVGElement) {
+      live?.leave();
+      live = presence(paper);
+      live.reconcile(confirmed);
+    },
+    marks: () => marks,
+    notice() {
+      const you = canvas.you();
+      const { position } = reviewState(canvas);
+
+      return {
+        author: you?.id ?? "",
+        position,
+        ...saveNotice({
+          you,
+          checked,
+          tabs: tab.closedTabs,
+          history: historyOf(canvas),
+          state: canvas.saveState(),
+          unresolved: canvas.unsaved(),
+          untracked,
+          pending: pending + Number(reconciling),
+          confirmed: position > 0,
+        }),
+      };
+    },
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    async save(id: string | null, value: string) {
+      if (closed) {
+        throw new Error("Drawing closed");
+      }
+
+      const ink = id === null && live ? live.tag(value) : value;
+
+      const preview = {
+        id: id ?? `local:${crypto.randomUUID()}`,
+        writer: canvas.you()?.id ?? "",
+        ink,
+      };
+
+      if (id === null) {
+        creates.add(preview);
+      } else {
+        updates.set(id, preview);
+      }
+
+      pending++;
+
+      try {
+        refresh();
+        const previous = canvas.list(Stroke).find((item) => item.id === id);
+
+        if (id !== null && !previous) {
+          throw new Error("Stroke unavailable");
+        }
+
+        const result = await canvas.edit(
+          previous ? Stroke.update(previous, { ink }) : Stroke.create({ ink }),
+        );
+
+        if (result.status !== "saved") {
+          live?.refuse(ink);
+
+          if (result.id === null) {
+            untracked = result.message;
+          }
+        }
+      } catch (error) {
+        live?.refuse(ink);
+        untracked = error instanceof Error ? error.message : "Edit failed";
+        throw error;
+      } finally {
+        creates.delete(preview);
+
+        if (updates.get(preview.id) === preview) {
+          updates.delete(preview.id);
+        }
+
+        pending--;
+        refresh();
+      }
+    },
+    close() {
+      if (!closed) {
+        closed = true;
+        off();
+        listeners.clear();
+        live?.leave();
+        void Promise.resolve(canvas[Symbol.asyncDispose]()).catch(tab.report);
+      }
+    },
+  };
+}
