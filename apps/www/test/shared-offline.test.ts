@@ -176,6 +176,20 @@ test("a lost save reply is resolved by the original edit ID after a tab closes",
   expect(await picture(next)).toEqual(await picture(peer));
   expect(await picture(peer)).toHaveLength(1);
   expect(await next.getByRole("button", { name: "Check unsaved edits" }).count()).toBe(0);
+
+  for (const [page, y, count] of [
+    [peer, 280, 2],
+    [next, 330, 3],
+  ] as const) {
+    await page.mouse.move(100, y);
+    await page.mouse.down();
+    await page.mouse.move(180, y + 15);
+    await page.mouse.up();
+    await page.getByText("Saved", { exact: true }).waitFor();
+    await page.locator('[data-mark^="local:"]').waitFor({ state: "detached" });
+    await expect.poll(async () => (await picture(peer)).length, { timeout: 5000 }).toBe(count);
+    await expect.poll(() => picture(next), { timeout: 5000 }).toEqual(await picture(peer));
+  }
 });
 
 test.each(["tab close", "renderer crash and browser restart"] as const)(

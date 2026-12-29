@@ -8,23 +8,60 @@ import {
   sentOn,
   welcome,
 } from "../../packages/client/test/harness.ts";
-import { bytesOf, entry, fieldSet, withEdit } from "../../packages/core/test/words.ts";
+import { bytesOf, created, entry, fieldSet, withEdit } from "../../packages/core/test/words.ts";
+import { decodeCoreInput } from "../../packages/core/gen/core.ts";
 import { drawingOn } from "./client.ts";
 
 const ink = '{"d":"M5 5L10 10","color":"red","width":4,"x":0,"y":0}';
 
 async function open() {
   const wires = newWires();
+  const reads: Array<number> = [];
   const closedTabs = closedTabsOf({ records: new Map(), locks: new Set() });
-  const opening = drawingOn({ ...wires.tab, closedTabs });
+
+  const opening = drawingOn({
+    ...wires.tab,
+    closedTabs,
+    async openCore() {
+      const core = await wires.tab.openCore();
+
+      return {
+        ...core,
+        step(bytes) {
+          const input = decodeCoreInput(bytes);
+
+          if (input.ok && input.value.kind.case === "read") {
+            reads.push(input.value.kind.value.page);
+          }
+
+          return core.step(bytes);
+        },
+      };
+    },
+  });
+
   const server = await wires.line(0);
   server.tell(welcome());
   const drawing = await opening;
   onTestFinished(() => drawing.close());
   await vi.waitFor(() => expect(drawing.notice().status).toBe("Connected"));
 
-  return { ...wires, server, drawing };
+  return { ...wires, server, drawing, reads };
 }
+
+test("peer strokes stay in drawing order without reading every object again", async () => {
+  const { drawing, server, reads } = await open();
+  const ids = ["f".repeat(32), "a".repeat(32)];
+  reads.length = 0;
+
+  for (const [i, id] of ids.entries()) {
+    server.tell(entries(i, bytesOf(entry(`B${i + 1}/x`, "bob", [created(id, { ink }, "stroke")]))));
+    await vi.waitFor(() => expect(drawing.notice().position).toBe(i + 1));
+  }
+
+  expect(drawing.marks().map((mark) => mark.id)).toEqual(ids.toReversed());
+  expect(reads).toEqual([]);
+});
 
 test("the shared drawing refuses edits while it shows history", async () => {
   const { drawing } = await open();

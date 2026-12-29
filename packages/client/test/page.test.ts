@@ -5,9 +5,12 @@ import { bytesOf, entry, fieldSet, set, withEdit } from "../../core/test/words.t
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
+import { openPage } from "../src/page.ts";
 import {
   answer,
   card,
+  closedTabsOf,
+  newWires,
   entries,
   type Line,
   listOf,
@@ -404,6 +407,28 @@ test("an edit of a closed tab that trapped holds back that tab, and not the page
 
   await page.client.add(work([set("card", "x", 3)]));
   expect(wordsOf(own).at(-1), "the last word of the page").toBe("edit 1");
+});
+
+test("a helper for a sent edit never replaces the page's drawing", async () => {
+  const edit = move("A", 1, 1);
+  const store = storeOf({ one: recordOf("A", { edits: [{ edit, state: "sent" }] }) });
+  const wires = newWires(newDevice(undefined, store));
+  const shown = new Set<object>();
+
+  const client = await openPage(
+    { ...wires.tab, closedTabs: closedTabsOf(store), onShownCore: (core) => shown.add(core) },
+    () => {},
+  );
+
+  try {
+    greet(await wires.line(0), "N");
+    const helper = await lineOf(wires, "A");
+    greet(helper, "A", savedMove);
+    await settle();
+    expect(shown.size).toBe(1);
+  } finally {
+    await client.close();
+  }
 });
 
 test("a move that a closed tab sent says saved only when its entry is there", async () => {

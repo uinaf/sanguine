@@ -173,16 +173,23 @@ export function previewIn(core: Core, by: Sender, edits: ReadonlyArray<Edit>): v
   }
 }
 
+export type ShownReader = (
+  core: Core,
+  objects: ReadonlyMap<string, WrittenObject>,
+  hasPreview: boolean,
+) => void;
+
 export function newCopy(
   { core: first, openCore, historyId: its, failed }: CopyOptions,
-  onShown?: (core: Core) => void,
+  onShown?: ShownReader,
 ): Copy {
   const objects = newObjects();
   let confirmed: Confirmed = { historyId: "", position: 0 };
   let shown: Filled = { core: first, position: 0, runs: newRuns(), historyId: its };
   let next: Loading | undefined;
   let failures = 0;
-  onShown?.(first);
+  let hasPreview = false;
+  onShown?.(first, objects.all, false);
 
   const newest = (): Filled | Loading => next ?? shown;
 
@@ -239,17 +246,19 @@ export function newCopy(
     },
     preview(by, edits) {
       previewIn(shown.core, by, edits);
+      hasPreview = edits.length > 0;
     },
     changeOver() {
       if (next?.core !== undefined && next.position >= next.goal) {
         shown = { ...next, core: next.core };
         next = undefined;
-        onShown?.(shown.core);
+        hasPreview = false;
       }
     },
     refresh() {
       objects.follow(shown.core);
       confirmed = { historyId: shown.historyId, position: shown.position };
+      onShown?.(shown.core, objects.all, hasPreview);
     },
     close: () => {},
   };

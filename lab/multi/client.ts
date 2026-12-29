@@ -2,7 +2,7 @@ import type { Tab } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
 import { editWithReceipt, historyOf, openOn, reviewState } from "@sanguine.build/client/inside";
 import type { ClosedTabs } from "@sanguine.build/client/page";
-import { type Core, StateCopy } from "@sanguine.build/core";
+import { type Core, StateCopy, type WrittenObject } from "@sanguine.build/core";
 import { markOf } from "./mark.ts";
 import type { Mark } from "../../apps/www/src/drawing/surface.ts";
 import { readObjects } from "../../apps/www/src/room/receipt.ts";
@@ -131,6 +131,8 @@ export async function drawingOn(
   removed: ReadonlySet<string> = new Set(),
 ) {
   let core: Core | undefined;
+  let visible: ReadonlyMap<string, WrittenObject> = new Map();
+  let preview = false;
   let checked: string | undefined;
   const tracked = trackedDevice(tab.device);
 
@@ -146,8 +148,10 @@ export async function drawingOn(
         return waiting;
       },
     },
-    onShownCore(shown) {
+    onShownCore(shown, objects, hasPreview) {
       core = shown;
+      visible = objects;
+      preview = hasPreview;
     },
   });
 
@@ -236,24 +240,27 @@ export async function drawingOn(
       catchingUp = undefined;
     }
 
-    const objects = readObjects(core, StateCopy.confirmed);
+    const ordered = Array.from(visible.values())
+      .filter((object) => !removed.has(object.id))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+    const objects = preview
+      ? readObjects(core, StateCopy.confirmed).filter((object) => !removed.has(object.id))
+      : ordered;
+
     const author = canvas.you()?.id;
     mine = new Set();
-    confirmed = objects
-      .filter((object) => !removed.has(object.id))
-      .map((object) => {
-        const mark = markOf(object);
+    confirmed = objects.map((object) => {
+      const mark = markOf(object);
 
-        if (mark.ink && object.placeWriter.id === author) {
-          mine.add(mark.id);
-        }
+      if (mark.ink && object.placeWriter.id === author) {
+        mine.add(mark.id);
+      }
 
-        return mark;
-      });
+      return mark;
+    });
 
-    const shown = readObjects(core, StateCopy.shown)
-      .filter((object) => !removed.has(object.id))
-      .map(markOf);
+    const shown = preview ? ordered.map(markOf) : confirmed;
 
     const stored = new Map(confirmed.map((mark) => [mark.id, mark]));
     reconciling = shown.length !== stored.size;

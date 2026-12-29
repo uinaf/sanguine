@@ -350,8 +350,10 @@ export async function openPage(
       return "done";
     }
 
+    const { onShownCore: _display, ...helperTab } = tab;
+
     const client = await openClient(
-      { ...tab, device: closed.device },
+      { ...helperTab, device: closed.device },
       () => {
         own.announce();
         finishAll().catch(report);

@@ -34,7 +34,15 @@ import { protocol } from "@sanguine.build/proto/protocol";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { patience, places } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
-import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy, newReader } from "./copy.ts";
+import {
+  Broken,
+  type Copy,
+  type CopyOptions,
+  type KnownKind,
+  newCopy,
+  newReader,
+  type ShownReader,
+} from "./copy.ts";
 import { type Hold, newHolds } from "./holds.ts";
 import { type InitialName, isInitialEdit, isInitialWork, preparations } from "./initial.ts";
 import { type Difference, isSame } from "./objects.ts";
@@ -159,8 +167,8 @@ export type Tab = {
   readonly connect: (listener: Listener) => Socket;
   /** A change before hello means earlier entries now look different to this reader. */
   readonly readerVersion?: () => number;
-  /** For a tab with its own copy, which of the cores it opened is on screen. */
-  readonly onShownCore?: (core: Core) => void;
+  /** For an unshared copy, the core and live object map currently shown to the reader. */
+  readonly onShownCore?: ShownReader;
   readonly digest: (content: Uint8Array) => Promise<Uint8Array>;
   /** From 0 up to 1. */
   readonly random: () => number;
