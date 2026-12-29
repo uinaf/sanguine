@@ -3,17 +3,24 @@ import { extname, join, resolve } from "node:path";
 import { build } from "astro";
 import type { Page } from "playwright";
 
-export async function site(outDir: string) {
+export async function site(outDir: string, mode: "private" | "shared" = "shared") {
   const root = resolve(import.meta.dirname, "..");
   const entry = resolve(root, "../../lab/multi/page.ts");
   await build({
     root,
     outDir,
     logLevel: "error",
-    vite: { resolve: { alias: [{ find: "../canvas.ts", replacement: entry }] } },
+    ...(mode === "shared" && {
+      configFile: "test/rehearsal.config.mjs",
+      vite: { resolve: { alias: [{ find: "../canvas.ts", replacement: entry }] } },
+    }),
   });
   const html = await readFile(join(outDir, "index.html"), "utf8");
   const assets = new Map<string, { contentType: string; body: Uint8Array }>();
+  assets.set("/offline.js", {
+    contentType: "text/javascript",
+    body: await readFile(join(outDir, "offline.js")),
+  });
 
   const types = new Map([
     [".css", "text/css"],
