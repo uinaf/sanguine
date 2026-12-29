@@ -9,9 +9,17 @@ export class Canvas extends Moderated {
   private hold?: ReturnType<typeof Promise.withResolvers<void>>;
   private reads?: ReturnType<typeof Promise.withResolvers<void>>;
   private waiting = 0;
+  private parts = 0;
 
   constructor(...args: ConstructorParameters<typeof Moderated>) {
     super(...args);
+    const part = this.history.readPart;
+    this.history.readPart = async (...params) => {
+      this.parts++;
+
+      return part(...params);
+    };
+
     const read = this.history.read;
     this.history.read = async (...params) => {
       const result = await read(...params);
@@ -47,6 +55,14 @@ export class Canvas extends Moderated {
   }
 
   override async fetch(request: Request) {
+    if (request.url === "https://profiles.invalid/checkpoint") {
+      const [row] = this.storage.sql.exec(
+        "SELECT state FROM snapshot ORDER BY position DESC LIMIT 1",
+      );
+
+      return Response.json({ state: row?.["state"], partsRead: this.parts });
+    }
+
     if (request.url === "https://profiles.invalid/hold-reads") {
       this.reads ??= Promise.withResolvers<void>();
 
@@ -97,6 +113,7 @@ export default {
     if (
       ![
         "/test/remove",
+        "/test/checkpoint",
         "/test/hold-reads",
         "/test/waiting-reads",
         "/test/release-reads",

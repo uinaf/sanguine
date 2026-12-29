@@ -18,7 +18,7 @@ const loadCore = async (): Promise<WebAssembly.Module> =>
  * What a page has of a local server, without a browser. `findPage` gives the address of the page, and
  * is asked before each connection. What it could not send ends with it.
  */
-export function newTab(findPage: () => string, canvas: string): Tab {
+export function newTab(findPage: () => string, canvas: string, cookie?: string): Tab {
   let kept: Kept | undefined;
 
   return {
@@ -42,7 +42,7 @@ export function newTab(findPage: () => string, canvas: string): Tab {
 
       const socket = new WebSocket(
         `${page.replace(/^http/u, "ws")}/sanguine/canvas/${encodeURIComponent(canvas)}`,
-        { origin: page },
+        { origin: page, ...(cookie && { headers: { cookie } }) },
       );
 
       socket.binaryType = "arraybuffer";

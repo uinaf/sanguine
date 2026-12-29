@@ -123,6 +123,12 @@ browser not to cache the response. The workerd test removes a stroke while
 another visitor is watching its creation, then checks both positions again
 after restarting the object.
 
+`hosts.test.ts` also saves 20 strokes large enough to trigger a snapshot in
+workerd. It waits for the checker, saves a different stroke and restarts.
+Replay at position 1 must read no snapshot parts. Replay at position 21 must
+read the snapshot and include the later stroke. The test compares the IDs
+and ink at both positions with the original edits.
+
 `archive.test.ts` compares a full replay with the room opening from a snapshot
 verified by the checker. It writes one stroke 10 or 100 times over 90 simulated
 days. The room reads the snapshot's last entry and two newer entries in either
