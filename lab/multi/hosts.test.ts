@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { historyOf, openOn, reviewState } from "@sanguine.build/client/inside";
 import { decodeClientMessage } from "@sanguine.build/proto/v1";
-import { number, object, optional, parse, string } from "valibot";
+import { array, number, object, optional, parse, string } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { startCloudflare } from "../../packages/cloudflare/test/harness.ts";
 import { freePort, newFolder, sees } from "../../packages/server/test/harness.ts";
@@ -50,7 +50,11 @@ test("workerd replays a checked drawing snapshot and its tail after restart", as
     },
   );
 
-  const cookie = (await fetch(origin)).headers.get("set-cookie")?.split(";")[0] ?? expect.fail();
+  async function visit() {
+    return (await fetch(origin)).headers.get("set-cookie")?.split(";")[0] ?? expect.fail();
+  }
+
+  const cookie = await visit();
 
   async function checkpoint() {
     const response = await fetch(`${origin}/test/checkpoint`, {
@@ -83,14 +87,31 @@ test("workerd replays a checked drawing snapshot and its tail after restart", as
     await expect.poll(checkpoint, { timeout: 20_000 }).toEqual({ state: "checked", partsRead: 0 });
     await add(white);
 
-    return historyOf(writer).now ?? expect.fail();
+    const history = historyOf(writer).now ?? expect.fail();
+    const first = expected.keys().next().value ?? expect.fail();
+    const stroke = encodeURIComponent(first);
+
+    const report = await fetch(`${origin}/reports/21`, {
+      method: "POST",
+      headers: {
+        cookie,
+        Origin: origin,
+        "Sec-Fetch-Site": "same-origin",
+        "X-Canvas-History": history,
+        "X-Canvas-Stroke": stroke,
+      },
+    });
+
+    expect(report.status).toBe(204);
+
+    return { history, first, stroke };
   }
 
-  const history = await fill();
+  const { history, first, stroke } = await fill();
   await room.kill();
   await room.start();
 
-  async function replay(position: number) {
+  async function replay(position: number, removed?: string) {
     const response = await fetch(`${origin}/replay/${position}`, {
       headers: { cookie, "Sec-Fetch-Site": "same-origin", "X-Canvas-History": history },
     });
@@ -99,15 +120,53 @@ test("workerd replays a checked drawing snapshot and its tail after restart", as
 
     const marks = Array.from(expected, ([id, ink]) => ({ id, ink }))
       .slice(0, position)
+      .filter(({ id }) => id !== removed)
       .sort((a, b) => (a.id < b.id ? -1 : 1));
 
-    expect(await response.json()).toMatchObject({ history, position, marks });
+    const result = parse(
+      object({
+        history: string(),
+        position: number(),
+        marks: array(object({ id: string(), ink: string() })),
+      }),
+      await response.json(),
+    );
+
+    expect(result.marks.map(({ id }) => id)).toEqual(marks.map(({ id }) => id));
+    expect(result).toEqual({ history, position, marks });
   }
 
   await replay(1);
   expect(await checkpoint()).toEqual({ state: "checked", partsRead: 0 });
   await replay(21);
   expect((await checkpoint()).partsRead).toBeGreaterThan(0);
+
+  const removal = await fetch(`${origin}/test/remove-ink`, {
+    method: "POST",
+    headers: {
+      "X-Test-Operator": key,
+      "X-Canvas-Stroke": stroke,
+      "X-Decision": crypto.randomUUID(),
+    },
+  });
+
+  expect(removal.status).toBe(204);
+  await room.kill();
+  await room.start();
+  await replay(1, first);
+  await replay(21, first);
+  expect((await checkpoint()).partsRead).toBeGreaterThan(0);
+
+  const fresh = newTab(() => origin, Drawing.name, await visit());
+  await using reader = await openOn(Drawing, Drawing.name, fresh);
+
+  await reader.loaded;
+  expect(historyOf(reader).now).toBe(history);
+  expect(reviewState(reader).position).toBe(21);
+  const visible = reader.list(Stroke).filter((item) => item.ink);
+  expected.delete(first);
+  expect(visible.map(({ id }) => id).sort()).toEqual([...expected.keys()].sort());
+  expect(new Map(visible.map(({ id, ink }) => [id, ink]))).toEqual(expected);
 });
 
 test.each(["Node SQLite", "workerd SQLite"])(

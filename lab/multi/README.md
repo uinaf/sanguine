@@ -127,7 +127,9 @@ after restarting the object.
 workerd. It waits for the checker, saves a different stroke and restarts.
 Replay at position 1 must read no snapshot parts. Replay at position 21 must
 read the snapshot and include the later stroke. The test compares the IDs
-and ink at both positions with the original edits.
+and ink at both positions with the original edits. After the operator removes
+the first stroke and the object restarts again, position 1 must be empty.
+Position 21 and a new visitor's live drawing must show the other 20 strokes.
 
 `archive.test.ts` compares a full replay with the room opening from a snapshot
 verified by the checker. It writes one stroke 10 or 100 times over 90 simulated
