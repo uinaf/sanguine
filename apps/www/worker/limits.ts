@@ -1,0 +1,25 @@
+/** Only for approved testers. A public host needs numbers from a load test (#664). */
+export const seats = { most: 16, eachProfile: 8 };
+
+/**
+ * `each`: the live profiles of one tester. `seconds`: how long one lasts after its last visit.
+ */
+export const profiles = { each: 16, seconds: 30 * 24 * 60 * 60 };
+
+/** `most` seconds also bounds how long a tester who lost access stays connected. */
+export const passSeconds = { most: 600, askBefore: 60 };
+
+/** `queued`: what may wait for a page that reads too slowly. One entry can have 4 MiB. */
+export const sockets = { helloMs: 5000, answerMs: 10_000, queuedBytes: 6 * 1024 * 1024 };
+
+/** A message with a pass is never larger. */
+export const passMessageBytes = 8 * 1024;
+
+export const presence = {
+  ...{ bytes: 8192, points: 128, everyMs: 50, staleMs: 3000, farthest: 1e6 },
+};
+
+/** `againMs`: how soon an unknown key may ask for the list again. */
+export const accessKeys = { keptMs: 300_000, againMs: 30_000, answerMs: 5000 };
+
+export const assertion = { length: 8192, aheadSeconds: 60, longestSeconds: 24 * 60 * 60 };
