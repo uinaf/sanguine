@@ -33,6 +33,7 @@ export const StrokeId = pipe(string(), regex(/^[a-f0-9]{32}$/u));
 export const maxDrawings = 20;
 export const maxDrawingsLength = 4096;
 export const profileSeconds = 30 * 24 * 60 * 60;
+export const shortProfileSeconds = 5;
 export const profileCheckMs = 24 * 60 * 60 * 1000;
 const coordinate = pipe(number(), minValue(-1e6), maxValue(1e6));
 const point = tuple([coordinate, coordinate]);

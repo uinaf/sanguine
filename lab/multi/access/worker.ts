@@ -1,14 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { profileCookie } from "./cookie.ts";
-import { parse } from "valibot";
+import { number, parse } from "valibot";
+import { signPass } from "../../../packages/access/src/access.ts";
+import { seconds } from "../../../packages/access/src/limits.ts";
+import { readAsked } from "../../../packages/cloudflare/src/asked.ts";
+import { openObjectRooms, seat } from "../../../packages/cloudflare/src/canvas.ts";
+import { openPasses } from "../../../packages/server/src/passes.ts";
 import { type Bindings, cloudflareServer } from "../../../packages/cloudflare/src/server.ts";
 import type { ObjectState } from "../../../packages/cloudflare/src/platform.ts";
 import { Drawing } from "../../page/stroke.ts";
-import { profileSeconds, Writer } from "../limits.ts";
+import { profileSeconds, shortProfileSeconds, Writer } from "../limits.ts";
+import type { Reached } from "@sanguine.build/room";
 
 export { Checker } from "../../../packages/cloudflare/src/checker.ts";
 
-type Env = Bindings & { HTML: string };
+type Env = Bindings & { HTML: string; SHORT_PROFILE?: string };
 
 const deny = () => new Response(null, { status: 403 });
 
@@ -32,10 +38,15 @@ const app = cloudflareServer<Env>({
 });
 
 export class Canvas {
-  readonly room;
+  readonly rooms;
+  readonly passes = openPasses(Date.now).passes;
+  readonly abort;
+  readonly lifetime;
   readonly storage;
-  constructor(state: ObjectState, env: Bindings) {
-    this.room = new app.Canvas(state, env);
+  constructor(state: ObjectState, env: Env) {
+    this.rooms = openObjectRooms(state, env, undefined, this.passes).rooms;
+    this.abort = (reason: string) => state.abort(reason);
+    this.lifetime = env.SHORT_PROFILE === "yes" ? shortProfileSeconds : profileSeconds;
     this.storage = state.storage;
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS visitor (
       digest BLOB PRIMARY KEY, writer TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
@@ -46,7 +57,61 @@ export class Canvas {
     const url = new URL(request.url);
 
     if (url.origin !== "https://profiles.invalid") {
-      return this.room.fetch(request);
+      const asked = readAsked(request.url);
+
+      if (
+        asked.canvas !== Drawing.name ||
+        asked.agent !== undefined ||
+        request.headers.get("upgrade") !== "websocket"
+      ) {
+        return deny();
+      }
+
+      const id = parse(Writer, asked.person);
+
+      const deadline = () => {
+        const [row] = this.storage.sql.exec("SELECT expires FROM visitor WHERE writer = ?", id);
+
+        return row ? parse(number(), row["expires"]) : 0;
+      };
+
+      if (deadline() <= Date.now()) {
+        return deny();
+      }
+
+      const getPass = async (at: Reached) => {
+        const now = Date.now();
+        const end = deadline();
+
+        const lastsSeconds = Math.min(
+          seconds.usual,
+          Math.floor(end / 1000) - Math.floor(now / 1000),
+        );
+
+        if (lastsSeconds < 1) {
+          return "";
+        }
+
+        const pass = await signPass({
+          canvas: asked.canvas,
+          ...at,
+          now,
+          lastsSeconds,
+          person: { id, name: id },
+          can: ["view", "edit"],
+          secrets: this.passes.secrets,
+        });
+
+        return deadline() === end && Date.now() < end ? pass : "";
+      };
+
+      return seat(
+        {
+          join: (canvas, { send, close }) => this.rooms.join(canvas, { send, close, getPass }),
+        },
+        this.abort,
+        asked,
+      );
     }
 
     const [, action, port] = url.pathname.split("/");
@@ -62,7 +127,7 @@ export class Canvas {
         "INSERT INTO visitor VALUES (?, ?, ?)",
         hash,
         writer,
-        Date.now() + profileSeconds * 1000,
+        (Math.floor(Date.now() / 1000) + this.lifetime) * 1000,
       );
       await this.storage.sync();
 

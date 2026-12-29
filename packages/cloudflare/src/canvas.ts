@@ -6,7 +6,7 @@ import type { AnyCanvas } from "@sanguine.build/core/define";
 import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { objectSpace } from "@sanguine.build/journal/inside";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
-import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
+import { type Clock, openRooms, type Passes, type Rooms, smallHost } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
 import { instance, is } from "valibot";
 
@@ -144,6 +144,79 @@ export type CanvasClass = new (
   readonly fetch: (request: Request) => Promise<Response>;
 };
 
+/** The SQLite room of one object. Its owner decides who can join. */
+export function openObjectRooms(
+  state: ObjectState,
+  env: { readonly CHECKER: ObjectNamespace },
+  objectBytes?: number,
+  passes?: Passes,
+) {
+  const { storage } = state;
+
+  const limitBytes = objectBytes ?? objectSpace.usualBytes;
+
+  const space = openSpace({
+    steady: Date.now,
+    began: (canvas) => {
+      report(canvas, new Error(objectIsFull));
+    },
+    ended: () => {
+      note(hasSpaceAgain);
+    },
+    low: {
+      ask: () => ({
+        leftBytes: limitBytes - storage.sql.databaseSize,
+        below: Math.max(limitBytes / 10, objectSpace.leastReserveBytes * 1.5),
+      }),
+      tell: (leftBytes) => {
+        note(objectIsLow(leftBytes, limitBytes));
+      },
+    },
+  });
+
+  const journal = space.watch(openObjectJournal(storage, newId, objectBytes));
+
+  const tell = (canvas: string, error: Error): void => {
+    if (isFull(error)) {
+      space.hearFull(canvas);
+    } else {
+      report(canvas, error);
+    }
+  };
+
+  const rooms = openRooms({
+    passes,
+    claims: keepWithObject({ journal, storage, now: Date.now, newId }),
+    journal,
+    ...{ windows, memory, longestLog, note },
+    grantsHolds: true,
+    keepsUnused: true,
+    clients: openObjectClients(storage, objectBytes),
+    clock,
+    newId,
+    newMark: () => crypto.getRandomValues(new Uint8Array(8)),
+    digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
+    nextTurn: () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      }),
+    openCore: () => openCore(module, coreBytes),
+    snapshots: {
+      journal,
+      check: (...asked) =>
+        checkElsewhere({
+          ...{ storage, journal, now: clock.now, sleep: clock.sleep },
+          checkers: env.CHECKER,
+        })(...asked),
+    },
+    report: ({ canvas, error }) => {
+      tell(canvas, error);
+    },
+  });
+
+  return { rooms, tell };
+}
+
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
 export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasClass {
   return class Canvas {
@@ -152,68 +225,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
     readonly #end: ObjectState["abort"];
 
     constructor(state: ObjectState, env: { readonly CHECKER: ObjectNamespace }) {
-      const { storage } = state;
-
-      const limitBytes = objectBytes ?? objectSpace.usualBytes;
-
-      const space = openSpace({
-        steady: Date.now,
-        began: (canvas) => {
-          report(canvas, new Error(objectIsFull));
-        },
-        ended: () => {
-          note(hasSpaceAgain);
-        },
-        low: {
-          ask: () => ({
-            leftBytes: limitBytes - storage.sql.databaseSize,
-            below: Math.max(limitBytes / 10, objectSpace.leastReserveBytes * 1.5),
-          }),
-          tell: (leftBytes) => {
-            note(objectIsLow(leftBytes, limitBytes));
-          },
-        },
-      });
-
-      const journal = space.watch(openObjectJournal(storage, newId, objectBytes));
-
-      const tell = (canvas: string, error: Error): void => {
-        if (isFull(error)) {
-          space.hearFull(canvas);
-        } else {
-          report(canvas, error);
-        }
-      };
-
-      const rooms = openRooms({
-        claims: keepWithObject({ journal, storage, now: Date.now, newId }),
-        journal,
-        ...{ windows, memory, longestLog, note },
-        grantsHolds: true,
-        keepsUnused: true,
-        clients: openObjectClients(storage, objectBytes),
-        clock,
-        newId,
-        newMark: () => crypto.getRandomValues(new Uint8Array(8)),
-        digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
-        nextTurn: () =>
-          new Promise((resolve) => {
-            setTimeout(resolve, 0);
-          }),
-        openCore: () => openCore(module, coreBytes),
-        snapshots: {
-          journal,
-          check: (...asked) =>
-            checkElsewhere({
-              ...{ storage, journal, now: clock.now, sleep: clock.sleep },
-              checkers: env.CHECKER,
-            })(...asked),
-        },
-        report: ({ canvas, error }) => {
-          tell(canvas, error);
-        },
-      });
-
+      const { rooms, tell } = openObjectRooms(state, env, objectBytes);
       this.#rooms = rooms;
       this.#end = (reason) => {
         state.abort(reason);

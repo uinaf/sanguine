@@ -18,8 +18,11 @@ real browser storage or the hosted Cloudflare service.
 The canvas Durable Object stores profile digests and the drawing in SQLite.
 Two Chromium profiles draw, reconnect after a kill and reload. A third
 profile opens the same drawing. The Worker accepts only HTTP on localhost.
-It checks identity on join. It has no mid-session expiry, removal, presence,
-artists or moderation. Do not deploy this fixture.
+The object signs a view and edit pass for the current history and position.
+Each pass ends by the profile deadline. With `SHORT_PROFILE=yes` the server
+gives the profile five seconds while the browser keeps its cookie. Both idle
+tabs must disconnect and the same cookie must fail after restart. The fixture
+lacks removal, presence, artists and moderation. Do not deploy it.
 
 `apps/www/test/cutover.test.ts` switches the same origin from the private build
 to the rehearsal. A returning browser fetches the shared page online, drops

@@ -6,6 +6,41 @@ import { freePort } from "../../../packages/server/test/harness.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
 
+test("workerd expires two idle drawing sockets and refuses the old profile after restart", async () => {
+  const port = await freePort();
+  const origin = `http://localhost:${port}`;
+  await using dir = await siteFolder();
+  const { html, assets } = await site(resolve(dir.path, "site"));
+  const page = new Map<string, PageFile>();
+
+  for (const [path, asset] of assets) {
+    page.set(path, { type: asset.contentType, body: asset.body });
+  }
+
+  const room = await startCloudflare(
+    port,
+    resolve(import.meta.dirname, "../../../lab/multi/access/worker.ts"),
+    { page, secrets: { HTML: Buffer.from(html).toString("base64"), SHORT_PROFILE: "yes" } },
+  );
+
+  await using browser = await chromium.launch();
+  await using profile = await browser.newContext();
+  const first = await profile.newPage();
+  const other = await profile.newPage();
+  const writer = await joinRoom(first, origin);
+  expect(await joinRoom(other, origin)).toBe(writer);
+  await Promise.all(
+    [first, other].map((tab) =>
+      tab.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 }),
+    ),
+  );
+  expect((await profile.request.get(origin)).status()).toBe(403);
+  await room.kill();
+  await room.start();
+  expect((await profile.request.get(origin)).status()).toBe(403);
+  expect((await fetch(origin)).status).toBe(200);
+});
+
 test("two profiles keep their writers and their strokes through a workerd restart", async () => {
   await using dir = await siteFolder();
   const { html, assets } = await site(resolve(dir.path, "site"));
