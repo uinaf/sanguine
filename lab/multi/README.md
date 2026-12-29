@@ -5,6 +5,15 @@ after building the pinned core. The browser tests start the same Astro drawing t
 with a separate entry point. Two browser profiles connect to a local SQLite room.
 The normal website build still opens the private drawing.
 
+`hosts.test.ts` sends the same two strokes and erase to the Node server and
+the local `workerd` Durable Object. Both use SQLite. The test kills the
+process after the first save and waits for the second stroke to reach the
+test device before restarting. A new reader checks both strokes and the
+erase. `joinBytes` counts incoming protocol bytes through the reader's first
+load, excluding transport headers. `joinMs` includes opening the reader.
+The fixtures use a single test identity. They do not exercise public access,
+real browser storage or the hosted Cloudflare service.
+
 `apps/www/test/cutover.test.ts` switches the same origin from the private build
 to the rehearsal. A returning browser fetches the shared page online, drops
 the private page cache and keeps its IndexedDB drawing. The test switches back
