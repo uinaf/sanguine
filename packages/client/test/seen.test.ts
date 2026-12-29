@@ -14,7 +14,6 @@ import {
   setPoint,
   withEdit,
 } from "../../core/test/words.ts";
-import { settle } from "../../room/test/harness.ts";
 import type { OpenCanvas } from "../src/canvas.ts";
 import { openOn, startRun } from "../src/inside.ts";
 import { newSeen } from "../src/seen.ts";
@@ -202,7 +201,14 @@ test("an agent sends nothing when one of its changes names another type", async 
     { kind: "update", type: "note", node: "one", fields: { text: "of a note" } },
   ]);
 
-  await settle();
+  let finished = false;
+
+  const done = () => {
+    finished = true;
+  };
+
+  void answered.then(done, done);
+  await sees(() => finished || sent() > 1, true);
   expect(sent()).toBe(1);
   expect(await answered).toMatchObject({ status: "refused", code: "invalid" });
 });
