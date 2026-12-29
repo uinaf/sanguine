@@ -29,8 +29,10 @@ Opening sockets have a separate limit. Loading the HTML reserves no place.
 
 Only `operator-fixture.ts` exposes a local removal command to the test,
 with a random key for that run. SQLite records the request ID and stops
-issuing passes before the room ends access. Retry until the room answers
-`stored`. A repeat after restart must find the same entry. There is no
+issuing passes and closes the profile's sockets before the room ends access.
+The operator must retry until the room answers `stored`. The test interrupts
+the first attempt after the profile block, then kills workerd. A repeat after
+restart must finish the removal exactly once. There is no
 public operator service, presence, artist or moderation here. Do not deploy it.
 
 `apps/www/test/cutover.test.ts` switches the same origin from the private build

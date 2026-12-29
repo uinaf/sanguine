@@ -10,7 +10,7 @@ import { type Bindings, cloudflareServer } from "../../../packages/cloudflare/sr
 import type { ObjectState } from "../../../packages/cloudflare/src/platform.ts";
 import { Drawing } from "../../page/stroke.ts";
 import { maxPeers, profileSeconds, shortProfileSeconds, Writer } from "../limits.ts";
-import type { Reached } from "@sanguine.build/room";
+import type { EndAccess, Reached } from "@sanguine.build/room";
 
 export { Checker } from "../../../packages/cloudflare/src/checker.ts";
 
@@ -43,6 +43,7 @@ export class Canvas {
   readonly abort;
   readonly lifetime;
   readonly storage;
+  readonly connections = new Map<() => void, string>();
   constructor(state: ObjectState, env: Env) {
     this.rooms = openObjectRooms(state, env, { passes: this.passes, connections: maxPeers }).rooms;
     this.abort = (reason: string) => state.abort(reason);
@@ -54,6 +55,10 @@ export class Canvas {
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS removal (
       writer TEXT PRIMARY KEY REFERENCES visitor(writer), request BLOB UNIQUE NOT NULL
     ) STRICT`);
+  }
+
+  protected finishRemoval(removal: EndAccess) {
+    return this.rooms.endAccess(Drawing.name, removal);
   }
 
   async fetch(request: Request) {
@@ -113,7 +118,33 @@ export class Canvas {
 
       return seat(
         {
-          join: (canvas, { send, close }) => this.rooms.join(canvas, { send, close, getPass }),
+          join: (canvas, { send, close }) => {
+            let closed = false;
+
+            const finish = () => {
+              closed = true;
+              this.connections.delete(disconnect);
+              close();
+            };
+
+            const disconnect = () => {
+              connection.leave();
+              finish();
+            };
+
+            const connection = this.rooms.join(canvas, { send, getPass, close: finish });
+
+            const leave = () => {
+              this.connections.delete(disconnect);
+              connection.leave();
+            };
+
+            if (!closed) {
+              this.connections.set(disconnect, id);
+            }
+
+            return { receive: connection.receive, leave };
+          },
         },
         this.abort,
         asked,
@@ -148,9 +179,16 @@ export class Canvas {
       }
 
       const requestId = new Uint8Array(parse(instance(ArrayBuffer), row["request"]));
+
+      for (const [disconnect, writer] of this.connections) {
+        if (writer === personId) {
+          disconnect();
+        }
+      }
+
       await this.storage.sync();
 
-      const answer = await this.rooms.endAccess(Drawing.name, {
+      const answer = await this.finishRemoval({
         personId,
         by: "operator",
         endsRuns: true,

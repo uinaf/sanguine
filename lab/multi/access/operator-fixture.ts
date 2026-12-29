@@ -1,7 +1,32 @@
-import worker from "./worker.ts";
+import worker, { Canvas as DrawingObject } from "./worker.ts";
+import type { EndAccess, EndResult } from "@sanguine.build/room";
 import { Drawing } from "../../page/stroke.ts";
 
-export { Canvas, Checker } from "./worker.ts";
+export { Checker } from "./worker.ts";
+
+export class Canvas extends DrawingObject {
+  protected override async finishRemoval(removal: EndAccess): Promise<EndResult> {
+    if ((await this.storage.get("interrupt")) === "once") {
+      await this.storage.put("interrupt", "done");
+      await this.storage.sync();
+
+      return { tag: "not_yet" };
+    }
+
+    return super.finishRemoval(removal);
+  }
+
+  override async fetch(request: Request) {
+    if (
+      request.url === "https://profiles.invalid/remove" &&
+      request.headers.get("X-Interrupt") === "once"
+    ) {
+      await this.storage.put("interrupt", "once");
+    }
+
+    return super.fetch(request);
+  }
+}
 
 type Fixture = Parameters<typeof worker.fetch>[1] & { TEST_OPERATOR: string };
 
@@ -25,7 +50,10 @@ export default {
     return env.CANVAS.getByName(Drawing.name).fetch(
       new Request("https://profiles.invalid/remove", {
         method: "POST",
-        headers: { "X-Writer": request.headers.get("X-Writer") ?? "" },
+        headers: {
+          "X-Writer": request.headers.get("X-Writer") ?? "",
+          "X-Interrupt": request.headers.get("X-Interrupt") ?? "",
+        },
       }),
     );
   },

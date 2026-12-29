@@ -90,6 +90,31 @@ test("workerd admits a waiting profile when one of sixteen drawing sockets close
   expect(await label.getAttribute("data-writer")).not.toBe(writer);
 });
 
+test("workerd closes tabs before the room can confirm removal", async () => {
+  await using dir = await siteFolder();
+  const key = crypto.randomUUID();
+  const { room, origin } = await start(dir.path, key);
+  await using browser = await chromium.launch();
+  const tab = await browser.newPage();
+  const writer = (await joinRoom(tab, origin)) ?? expect.fail();
+
+  const remove = (interrupt: string) =>
+    fetch(`${origin}/test/remove`, {
+      method: "POST",
+      headers: { "X-Test-Operator": key, "X-Writer": writer, "X-Interrupt": interrupt },
+    });
+
+  const pending = await remove("once");
+  expect(pending.status).toBe(503);
+  expect(await pending.json()).toEqual({ tag: "not_yet" });
+  await tab.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 });
+  await refused(tab.context(), origin);
+  await room.kill();
+  await room.start();
+  await refused(tab.context(), origin);
+  expect(await (await remove("")).json()).toMatchObject({ tag: "stored", position: 1 });
+});
+
 test("workerd removal closes both tabs and a retry after restart finds the original entry", async () => {
   await using dir = await siteFolder();
   const key = crypto.randomUUID();
