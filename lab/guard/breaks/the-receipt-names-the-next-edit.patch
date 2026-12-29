@@ -1,0 +1,12 @@
+Break: An edit receipt names the last edit of the batch instead of the one the person made
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/edits.test.ts > an edit receipt names its own entry even when another writer follows in the same batch
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -402,3 +402,3 @@
+     if (settled.item?.state === "saved" && settled.item.position !== undefined) {
+-      receipt?.({ history: settled.history, position: settled.item.position });
++      receipt?.({ history: settled.history, position: client.confirmed().position });
+     }

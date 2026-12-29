@@ -17,7 +17,7 @@ import { keptEachTime } from "../../room/test/kept.ts";
 import { patience, unsaved as limits } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
 import { newEdits } from "../src/edits.ts";
-import { openOn } from "../src/inside.ts";
+import { editWithReceipt, openOn } from "../src/inside.ts";
 import {
   answer,
   digestIn,
@@ -80,6 +80,21 @@ test("a change shows at once, and is answered when the server saved it", async (
   expect(await answered).toEqual({ status: "saved", nodes: [first(plan)] });
   expect(plan.canvas.unsaved()).toEqual([]);
   expect(plan.canvas.saveState().state).toBe("saved");
+});
+
+test("an edit receipt names its own entry even when another writer follows in the same batch", async () => {
+  const plan = await livePlan(task("one", { week: 1 }));
+  const pending = editWithReceipt(plan.canvas, Task.update(first(plan), { week: 4 }));
+  await arrives(plan.server, 1);
+  const own = entry("A1/x", "ann", [fieldSet("one", "week", 4, 1, "ann")]);
+  const peer = entry("Z1/z", "ben", [fieldSet("one", "week", 5, 4, "ann")]);
+  plan.server.tell(
+    entries(1, bytesOf(withEdit(own, { digest: digestIn(plan.server) })), bytesOf(peer)),
+  );
+  expect(await pending).toMatchObject({
+    at: { history: "history", position: 2 },
+    result: { status: "saved", nodes: [{ week: 5 }] },
+  });
 });
 
 test("the answer has a node for each change, in order", async () => {

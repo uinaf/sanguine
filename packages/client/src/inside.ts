@@ -1,4 +1,4 @@
-import type { AnyCanvas, NodeId } from "@sanguine.build/core/define";
+import type { AnyCanvas, Change, NodeId, OneOrMore } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
 import type { EditResult, OpenCanvas } from "./canvas.ts";
@@ -165,6 +165,20 @@ type Inside = {
 };
 
 const insides = new WeakMap<object, Inside>();
+
+/** The entry of this edit can precede the head by the time its answer reaches the page. */
+export function editWithReceipt<Changes extends OneOrMore<Change>>(
+  canvas: object,
+  changes: Changes,
+) {
+  const inside = insides.get(canvas);
+
+  if (!inside) {
+    throw new Error("Only an open canvas can save a change");
+  }
+
+  return inside.edits.editWithReceipt(changes);
+}
 
 /** Only use the shared ledger when this reader has caught up with the room. */
 export function reviewState(canvas: object) {

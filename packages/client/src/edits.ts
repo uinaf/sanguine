@@ -395,8 +395,13 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   async function send(
     work: Asked,
     how: Parameters<typeof settle>[1] = {},
+    receipt?: (at: { history: string; position: number }) => void,
   ): Promise<EditResult<ReadonlyArray<string>>> {
     const settled = await settle(work, how);
+
+    if (settled.item?.state === "saved" && settled.item.position !== undefined) {
+      receipt?.({ history: settled.history, position: settled.item.position });
+    }
 
     return readFailure(settled) ?? { status: "saved", nodes: idsOf(work.changes) };
   }
@@ -405,6 +410,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     changes: Changes,
     agent?: Run,
     initial = false,
+    receipt?: (at: { history: string; position: number }) => void,
   ): Promise<EditResult<ResultsOf<Changes>>> {
     if (isClosed) {
       throw new Error("the canvas is closed");
@@ -524,7 +530,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     let ended: Awaited<ReturnType<typeof send>>;
 
     try {
-      ended = await send(prepared, agent && { runOf: agent.runOf });
+      ended = await send(prepared, agent && { runOf: agent.runOf }, receipt);
     } catch (error) {
       if (Error.isError(error) && error.name === "RunIsOver") {
         return turnAway(runIsOver);
@@ -719,6 +725,17 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   return {
     edit: <Changes extends OneOrMore<Change>>(changes: Changes) => watched(save(changes)),
+    async editWithReceipt<Changes extends OneOrMore<Change>>(changes: Changes) {
+      let at: { history: string; position: number } | undefined;
+
+      const result = await watched(
+        save(changes, undefined, false, (receipt) => {
+          at = receipt;
+        }),
+      );
+
+      return { result, at };
+    },
     initialize: <Changes extends OneOrMore<Change>>(changes: Changes) =>
       watched(save(changes, undefined, true)),
     editIn:
