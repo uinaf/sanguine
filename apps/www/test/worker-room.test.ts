@@ -7,6 +7,70 @@ import { startCloudflare, type PageFile } from "../../../packages/cloudflare/tes
 import { freePort } from "../../../packages/server/test/harness.ts";
 import { joinRoom, site, siteFolder } from "./measure-site.ts";
 import { picture } from "./website-drawing.ts";
+import { identityFor } from "../../../packages/access/test/identity.ts";
+
+test.each([false, true])(
+  "signed owner commands in workerd with actions enabled: %s",
+  async (enabled) => {
+    const port = await freePort();
+    const issuer = "https://example.cloudflareaccess.com";
+    const origin = "https://example.org";
+    const audience = "drawing";
+    const email = "owner@example.org";
+    const identity = await identityFor(issuer, audience);
+
+    const room = await startCloudflare(
+      port,
+      resolve(import.meta.dirname, "../../../lab/multi/access/owner-fixture.ts"),
+      {
+        outbound: new Map([[`${issuer}/cdn-cgi/access/certs`, await identity.keys().text()]]),
+        secrets: {
+          OWNER_ORIGIN: origin,
+          ACCESS_ISSUER: issuer,
+          ACCESS_AUDIENCE: audience,
+          OWNER_EMAIL: email,
+          ...(enabled && { OWNER_ACTIONS: "enabled" }),
+        },
+      },
+    );
+
+    const decision = crypto.randomUUID();
+    const token = await identity.sign(email);
+
+    const post = (path: string, assertion = token) =>
+      fetch(`http://localhost:${port}/${path}`, {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          "Sec-Fetch-Site": "same-origin",
+          "Cf-Access-Jwt-Assertion": assertion,
+          "X-Decision": decision,
+        },
+      });
+
+    expect((await post("test/pause")).status).toBe(403);
+    expect((await post("operator/audit", "")).status).toBe(403);
+    expect((await post("operator/pause", await identity.sign("visitor@example.org"))).status).toBe(
+      403,
+    );
+    expect((await post("operator/reports")).status).toBe(200);
+    expect((await post("operator/audit")).status).toBe(200);
+    expect(await (await post("operator/audit")).json()).toEqual([]);
+    expect((await post("operator/pause")).status).toBe(enabled ? 204 : 403);
+    await room.kill();
+    await room.start();
+    const retry = await post("operator/pause");
+    expect(retry.status).toBe(enabled ? 204 : 403);
+
+    if (enabled) {
+      expect(retry.headers.get("X-Canvas-State")).toBe("paused");
+    }
+
+    expect(await (await post("operator/audit")).json()).toEqual(
+      enabled ? [expect.objectContaining({ decision, action: "pause", actor: "owner" })] : [],
+    );
+  },
+);
 
 async function refused(profile: BrowserContext, origin: string) {
   const [cookie] = await profile.cookies(origin);

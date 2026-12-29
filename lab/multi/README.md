@@ -159,10 +159,17 @@ values they replace. Pending edits keep their IDs. Offline copies cannot
 be recalled.
 
 The workerd fixture verifies a report against the drawing at that position.
-Only the test operator can list reports or remove reported ink. The fixture
-stores reports and exclusions in the same SQLite object as the drawing.
+The room stores reports and exclusions in the same SQLite object as the drawing.
 The browser test checks both open tabs and a new download after restart.
-Public use still needs owner authentication, independently stored audit records, bounded delivery
+
+`access/operator.ts` accepts same-origin POST requests from the configured
+Cloudflare Access owner. It permits only `reports` and `audit` by default.
+Leave `OWNER_ACTIONS` unset until the owner has verified a real sign-in.
+The local test supplies its own signing key and exercises pause, restart and
+retry with actions both disabled and enabled. Neither `owner-fixture.ts`
+nor `operator-fixture.ts` belongs in a deployment.
+
+Public use still needs a hosted login check, independently stored audit records, bounded delivery
 of exclusions, offline retry checks and hosted recovery tests.
 
 ## Artists

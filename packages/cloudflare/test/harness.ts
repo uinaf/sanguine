@@ -22,6 +22,7 @@ const Built = array(object({ output: array(object({ code: string() })) }));
 export type PageFile = { readonly type: string; readonly body: Uint8Array };
 
 type Options = {
+  readonly outbound?: ReadonlyMap<string, string>;
   readonly checkerWorker?: string;
   readonly flags?: ReadonlyArray<string>;
   readonly memoryMb?: number;
@@ -32,10 +33,11 @@ type Options = {
 
 const configFor = (
   port: number,
-  { flags = [], memoryMb, secrets = {}, page, checkerWorker }: Options,
+  { flags = [], memoryMb, secrets = {}, page, checkerWorker, outbound }: Options,
 ) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
+    ${outbound ? '(name = "outbound", worker = (compatibilityDate = "2026-12-01", modules = [(name = "outbound.js", esModule = embed "outbound.js")])),' : ""}
     (name = "main", worker = .main),${page === undefined ? "" : '\n    (name = "front", worker = .front),'}
     ${checkerWorker ? '(name = "checks", worker = .checks),' : ""}
     (name = "disk", disk = (path = "disk", writable = true)),
@@ -43,6 +45,7 @@ const config :Workerd.Config = (
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "${page === undefined ? "main" : "front"}")],
 );
 const main :Workerd.Worker = (
+  ${outbound ? 'globalOutbound = "outbound",' : ""}
   modules = [
     (name = "worker.js", esModule = embed "worker.js"),
     (name = "core.wasm", wasm = embed "core.wasm"),
@@ -145,6 +148,14 @@ export async function openCloudflare(
   workers.set(key, worker);
 
   const server = await startWorkerd({
+    ...(options.outbound && {
+      "outbound.js": `const replies = new Map(${JSON.stringify([...options.outbound])});
+        export default { fetch(request) {
+          return request.method === "GET" && replies.has(request.url)
+            ? new Response(replies.get(request.url), {headers: {"Content-Type":"application/json"}})
+            : new Response(null, {status:403});
+        }};`,
+    }),
     ...{ "worker.js": await worker, "core.wasm": await readBuilt("core") },
     ...(options.checkerWorker && {
       "checker.js": await bundle(
