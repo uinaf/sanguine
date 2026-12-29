@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { historyOf, openOn, reviewState } from "@sanguine.build/client/inside";
+import { decodeClientMessage } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { startCloudflare } from "../../packages/cloudflare/test/harness.ts";
 import { freePort, newFolder, sees } from "../../packages/server/test/harness.ts";
@@ -48,9 +49,37 @@ test.each(["Node SQLite", "workerd SQLite"])(
     const tab = () => newTab(() => `http://localhost:${port}`, Drawing.name);
     const device = tab();
     let offlineEdits = 0;
+    const edits: Array<number> = [];
+    let writerBytes = 0;
 
     await using writer = await openOn(Drawing, Drawing.name, {
       ...device,
+      connect(listener) {
+        const socket = device.connect({
+          ...listener,
+          received(bytes) {
+            writerBytes += bytes.byteLength;
+            listener.received(bytes);
+          },
+        });
+
+        return {
+          ...socket,
+          send(bytes) {
+            const message = decodeClientMessage(bytes);
+
+            if (!message.ok) {
+              throw new Error("Cannot measure an unreadable client message");
+            }
+
+            if (message.value.kind.case === "edit") {
+              edits.push(bytes.byteLength);
+            }
+
+            socket.send(bytes);
+          },
+        };
+      },
       device: {
         ...device.device,
         async keep(kept, closed) {
@@ -61,8 +90,11 @@ test.each(["Node SQLite", "workerd SQLite"])(
     });
 
     await writer.loaded;
+    const emptyJoinBytes = writerBytes;
     const history = historyOf(writer).now;
     expect(await writer.edit(Stroke.create({ ink: red }))).toMatchObject({ status: "saved" });
+    const firstSaveBytes = writerBytes - emptyJoinBytes;
+    expect(edits).toHaveLength(1);
     const [first] = writer.list(Stroke);
 
     if (!first) {
@@ -74,8 +106,10 @@ test.each(["Node SQLite", "workerd SQLite"])(
     await sees(() => offlineEdits, 0);
     const pending = writer.edit(Stroke.create({ ink: white }));
     await sees(() => offlineEdits, 1);
+    expect(edits).toHaveLength(1);
     await room.start();
     expect(await pending).toMatchObject({ status: "saved" });
+    expect(edits).toHaveLength(2);
     const incoming = tab();
     let joinBytes = 0;
     const began = performance.now();
@@ -94,8 +128,10 @@ test.each(["Node SQLite", "workerd SQLite"])(
 
     await reader.loaded;
     const joinMs = performance.now() - began;
-    expect(joinBytes).toBeGreaterThan(0);
-    process.stdout.write(`${JSON.stringify({ host, joinBytes, joinMs })}\n`);
+    const loadedBytes = joinBytes;
+    expect(emptyJoinBytes).toBeGreaterThan(0);
+    expect(loadedBytes).toBeGreaterThan(emptyJoinBytes);
+    expect(firstSaveBytes).toBeGreaterThan(0);
     expect(historyOf(reader).now).toBe(history);
     expect(reviewState(reader).position).toBe(2);
     expect(
@@ -107,11 +143,17 @@ test.each(["Node SQLite", "workerd SQLite"])(
     expect(reader.list(Stroke).find((s) => s.id === first.id)?.ink).toBe(red);
     expect(await writer.edit(Stroke.update(first, { ink: "" }))).toMatchObject({ status: "saved" });
     await sees(() => reviewState(reader).position, 3);
+    const remoteEraseBytes = joinBytes - loadedBytes;
+    expect(remoteEraseBytes).toBeGreaterThan(0);
+    expect(edits).toHaveLength(3);
     expect(
       reader
         .list(Stroke)
         .map((s) => s.ink)
         .sort(),
     ).toEqual(["", white]);
+    process.stdout.write(
+      `${JSON.stringify({ host, emptyJoinBytes, firstSaveBytes, editBytes: edits, joinBytes: loadedBytes, joinMs, remoteEraseBytes })}\n`,
+    );
   },
 );

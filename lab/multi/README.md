@@ -9,8 +9,13 @@ The normal website build still opens the private drawing.
 the local `workerd` Durable Object. Both use SQLite. The test kills the
 process after the first save and waits for the second stroke to reach the
 test device before restarting. A new reader checks both strokes and the
-erase. `joinBytes` counts incoming protocol bytes through the reader's first
-load, excluding transport headers. `joinMs` includes opening the reader.
+erase. `editBytes` lists outgoing edit messages in order: first stroke,
+offline stroke after reconnect, erase. `emptyJoinBytes` and `joinBytes` count
+incoming protocol bytes through the first load of the writer and reader
+respectively. `joinMs` includes opening the reader. `firstSaveBytes` counts
+incoming writer bytes between loading and the first save. `remoteEraseBytes`
+counts reader bytes from first load until the erase appears. These intervals
+can include other protocol traffic. All counts exclude transport headers.
 The fixtures use a single test identity. They do not exercise public access,
 real browser storage or the hosted Cloudflare service.
 
