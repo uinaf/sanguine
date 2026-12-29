@@ -1,5 +1,5 @@
 import type { WrittenObject } from "@sanguine.build/core";
-import { type Entry, isKnownRunEnd, RunEnd } from "@sanguine.build/proto/v1";
+import { type Author, type Entry, isKnownRunEnd, RunEnd } from "@sanguine.build/proto/v1";
 
 import { type Ledger, newLedger, objectIn, type Run, type Touched, touch } from "./ledger.ts";
 
@@ -78,7 +78,9 @@ export function newRuns(ledger: Ledger = newLedger()): Runs {
   return {
     read: (entry, position) => {
       const { kind, writers, savedAt: at } = entry;
-      const [by] = writers;
+
+      const by: Author | undefined =
+        kind.case === "accessEnded" ? { id: kind.value.by } : writers[0];
 
       ledger.read(entry, position);
 
@@ -143,7 +145,19 @@ export function newRuns(ledger: Ledger = newLedger()): Runs {
           break;
         }
 
-        case "accessEnded":
+        case "accessEnded": {
+          if (kind.value.endsRuns) {
+            for (const run of runs.values()) {
+              if (run.state.case === "open" && run.person === kind.value.personId) {
+                touched.delete(run.number);
+                put({ ...run, state: { case: "ended", reason: "stopped", position, by, at } });
+              }
+            }
+          }
+
+          break;
+        }
+
         case "unknown":
           break;
       }

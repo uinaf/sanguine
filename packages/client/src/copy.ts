@@ -19,7 +19,7 @@ type Loading = Omit<Filled, "core"> & { core: Core | undefined; goal: number };
 export type Place = Readonly<Omit<Filled, "core">>;
 
 /** What a page can read. No core takes an entry that ends an access yet (#48). */
-export type KnownKind = Exclude<Entry["kind"], { case: "unknown" | "accessEnded" }>;
+export type KnownKind = Exclude<Entry["kind"], { case: "unknown" }>;
 
 /**
  * What one core knows of a canvas. After a restore or a fault, a second core loads from the first
@@ -152,11 +152,7 @@ export function readEntries(
     const entry = decodeEntry(bytes);
     const position = after + index + 1;
 
-    if (
-      !entry.ok ||
-      entry.value.kind.case === "unknown" ||
-      entry.value.kind.case === "accessEnded"
-    ) {
+    if (!entry.ok || entry.value.kind.case === "unknown") {
       throw new Broken(`the core took entry ${position}, and this tab cannot read it`);
     }
 
