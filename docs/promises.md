@@ -66,6 +66,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts)
   - Caught this mistake: [A canvas leaves the memory before the edit of a person who left is stored](../lab/guard/breaks/a-canvas-ends-with-an-open-edit.patch)
+- Checked by: [E12: a stale closed tab cannot repeat an edit already saved under another number](../packages/client/test/edits.test.ts)
+  - Caught this mistake: [A closed tab lets a person send the same edit before the server checks its original id](../lab/guard/breaks/a-closed-tab-retries-before-lookup.patch)
 - Checked by: [a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts)
   - Caught this mistake: [A second open page goes on with the client id of the first](../lab/guard/breaks/a-copied-tab-takes-the-same-client-id.patch)
 - Checked by: [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts)
@@ -568,7 +570,7 @@ What an app can expect of our packages, and what an operator can.
 | E9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E10 | Not built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E11 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>[after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts) (kept) |
-| E12 | [when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
+| E12 | [E12: a stale closed tab cannot repeat an edit already saved under another number](../packages/client/test/edits.test.ts) (kept)<br>[when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
 | E13 | [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
 | E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
 | E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept) |

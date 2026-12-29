@@ -66,6 +66,19 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
   const early = new Set<number>();
 
+  function retry(tab: number, key: string | undefined) {
+    const edit = people.listedAs(tab, key);
+
+    if (edit?.said?.state === "left" && !talks.mayRetry(tab, edit.name)) {
+      stage.fail("retry before lookup", `${books.who(edit)} was retried before an absence`, {
+        tab,
+        about: `edit ${edit.id}`,
+      });
+    }
+
+    return edit;
+  }
+
   return {
     ...people,
     ...owners,
@@ -78,14 +91,14 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     stored: () => books.entries.length,
     asks: (tab, id, task, replaces) => {
       saw("edit asked");
-      books.add(tab, id, task, people.listedAs(tab, replaces));
+      books.add(tab, id, task, retry(tab, replaces));
 
       if (!people.wasLive(tab)) {
         early.add(id);
       }
     },
     asksAgain: (tab, key) => {
-      const edit = people.listedAs(tab, key);
+      const edit = retry(tab, key);
 
       if (edit === undefined) {
         return undefined;
