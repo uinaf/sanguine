@@ -79,6 +79,13 @@ edits awaiting replies. `maxReplyMs` uses the times Playwright reports the
 frames to the driver. To check the count, omit the first saved reply from
 `edits.saved` and expect `Missing save replies`.
 
+`sampledQueuePeaks` reports the largest totals seen after any pen up on
+the Node server. `drawingBytes` sums writable stream buffers and `presenceBytes`
+sums WebSocket buffered amounts. Socket counts are sampled separately for each
+channel. A zero byte count can miss a burst between samples and says nothing
+about kernel buffers or work still waiting inside the room. To check the
+observation, omit registering drawing sockets and expect `Missing drawing sockets`.
+
 The heap samples measure JavaScript in each tab after joining and after
 checking the drawings. They exclude native memory and do not force garbage
 collection. `restartMs` measures opening the room again. `freshJoinMs` starts

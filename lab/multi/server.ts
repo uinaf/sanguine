@@ -1,4 +1,5 @@
 import { presenceRelay } from "./relay.ts";
+import type { Duplex } from "node:stream";
 import { createServer, type IncomingMessage } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { picklist, safeParse, string } from "valibot";
@@ -462,6 +463,7 @@ export async function rehearsal(
   });
 
   const peers = new WebSocketServer({ noServer: true, maxPayload: maxBytes });
+  const drawingSockets = new Set<Duplex>();
 
   const waiting = new WebSocketServer({
     noServer: true,
@@ -568,11 +570,13 @@ export async function rehearsal(
     }
 
     host.letIn(Drawing.name, request, socket, head, passFor(Drawing.name, { id }));
+    drawingSockets.add(socket);
     const members = visitors.get(id) ?? new Set<ReturnType<typeof artists.join>>();
     const member = artists.join(id, () => profiles.remaining(id));
     members.add(member);
     visitors.set(id, members);
     socket.once("close", () => {
+      drawingSockets.delete(socket);
       members.delete(member);
 
       if (!members.size) {
@@ -610,6 +614,25 @@ export async function rehearsal(
   return {
     port: gate.port,
     url: `http://localhost:${gate.port}/`,
+    queues() {
+      let drawingBytes = 0;
+      let presenceBytes = 0;
+
+      for (const socket of drawingSockets) {
+        drawingBytes += socket.writableLength;
+      }
+
+      for (const client of peers.clients) {
+        presenceBytes += client.bufferedAmount;
+      }
+
+      return {
+        drawingBytes,
+        presenceBytes,
+        drawingSockets: drawingSockets.size,
+        presenceSockets: peers.clients.size,
+      };
+    },
     reports: profiles.reports,
     resolveReport: profiles.resolveReport,
     async removeInk(history: string, stroke: string) {

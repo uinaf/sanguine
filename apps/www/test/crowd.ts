@@ -134,6 +134,15 @@ const start = performance.now();
 let peak = process.memoryUsage().rss;
 const run = { revision, dirty, chromium: browser.version(), visitors, seconds };
 const progress = clients.map(() => ({ completed: 0, missed: 0, maxLagMs: 0 }));
+const queues = { drawingBytes: 0, presenceBytes: 0, drawingSockets: 0, presenceSockets: 0 };
+
+function sampleQueues() {
+  const current = room.queues();
+  queues.drawingBytes = Math.max(queues.drawingBytes, current.drawingBytes);
+  queues.presenceBytes = Math.max(queues.presenceBytes, current.presenceBytes);
+  queues.drawingSockets = Math.max(queues.drawingSockets, current.drawingSockets);
+  queues.presenceSockets = Math.max(queues.presenceSockets, current.presenceSockets);
+}
 
 function samples() {
   return clients.map(({ writer, presence, edits, waiting, initialHeapBytes }, i) => ({
@@ -179,6 +188,7 @@ async function play(
     }
 
     await page.mouse.up();
+    sampleQueues();
     progress[index] = { completed: second + 1, missed, maxLagMs: latest };
     peak = Math.max(peak, process.memoryUsage().rss);
 
@@ -192,7 +202,12 @@ async function play(
 
 const traces = await Promise.all(clients.map(play)).catch((cause: unknown) => {
   process.stderr.write(
-    JSON.stringify({ ...run, samples: samples(), sampledNodeRssBytes: peak }) + "\n",
+    JSON.stringify({
+      ...run,
+      samples: samples(),
+      sampledNodeRssBytes: peak,
+      sampledQueuePeaks: queues,
+    }) + "\n",
   );
   throw cause;
 });
@@ -306,10 +321,15 @@ process.stdout.write(
     missed,
     maxLagMs: Math.max(...traces.map((t) => t.latest)),
     sampledNodeRssBytes: peak,
+    sampledQueuePeaks: queues,
   }) + "\n",
 );
 
 assert.equal(missed, 0, "Missed pointer slots");
+
+assert.equal(queues.drawingSockets, visitors, "Missing drawing sockets");
+
+assert.equal(queues.presenceSockets, visitors, "Missing presence sockets");
 
 for (const sample of delivery) {
   assert.equal(sample.edits.sent, seconds, "Wrong edit count");
