@@ -318,10 +318,10 @@
         }
       },
       "the whole workload": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; the room gives others a turn after each group, so edits that arrive meanwhile go into the next group, which can be larger",
+        "why": "The core now tracks the last access change per person for snapshot recovery and rejects stale passes. In crowded the largest tab crosses one more 64 KiB WebAssembly page.",
         "counts": {
           "peak KiB of the server's core": 8896,
-          "peak KiB of the largest tab's core": 12864
+          "peak KiB of the largest tab's core": 12928
         }
       }
     },
