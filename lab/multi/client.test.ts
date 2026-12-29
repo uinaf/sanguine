@@ -14,31 +14,37 @@ import { drawingOn } from "./client.ts";
 
 const ink = '{"d":"M5 5L10 10","color":"red","width":4,"x":0,"y":0}';
 
-async function open() {
+async function open(removed = new Set<string>()) {
   const wires = newWires();
   const reads: Array<number> = [];
   const closedTabs = closedTabsOf({ records: new Map(), locks: new Set() });
 
-  const opening = drawingOn({
-    ...wires.tab,
-    closedTabs,
-    async openCore() {
-      const core = await wires.tab.openCore();
+  const opening = drawingOn(
+    {
+      ...wires.tab,
+      readerVersion: () => removed.size,
+      closedTabs,
+      async openCore() {
+        const core = await wires.tab.openCore();
 
-      return {
-        ...core,
-        step(bytes) {
-          const input = decodeCoreInput(bytes);
+        return {
+          ...core,
+          step(bytes) {
+            const input = decodeCoreInput(bytes);
 
-          if (input.ok && input.value.kind.case === "read") {
-            reads.push(input.value.kind.value.page);
-          }
+            if (input.ok && input.value.kind.case === "read") {
+              reads.push(input.value.kind.value.page);
+            }
 
-          return core.step(bytes);
-        },
-      };
+            return core.step(bytes);
+          },
+        };
+      },
     },
-  });
+    undefined,
+    undefined,
+    removed,
+  );
 
   const server = await wires.line(0);
   server.tell(welcome());
@@ -61,6 +67,48 @@ test("peer strokes stay in drawing order without reading every object again", as
 
   expect(drawing.marks().map((mark) => mark.id)).toEqual(ids.toReversed());
   expect(reads).toEqual([]);
+});
+
+test("a pending stroke survives an interrupted reread after another stroke is removed", async () => {
+  const removed = new Set<string>();
+  const { drawing, server, device, clock, line, problems } = await open(removed);
+  const id = "f".repeat(32);
+
+  const peer = (value: string) =>
+    bytesOf(entry("B1/x", "bob", [created(id, { ink: value }, "stroke")]));
+
+  server.tell(entries(0, peer(ink)));
+  await vi.waitFor(() => expect(drawing.notice().position).toBe(1));
+  server.cut();
+  const own = ink.replace("red", "white");
+  const saving = drawing.save(null, own);
+  await vi.waitFor(() => expect(device.kept?.edits).toHaveLength(1));
+  removed.add(id);
+  clock.pass(10_000);
+  const interrupted = await line(2);
+  expect(interrupted.said[0]?.kind).toMatchObject({ case: "hello", value: { position: 0 } });
+  expect(drawing.marks().map((mark) => mark.ink)).toEqual([own]);
+  interrupted.tell(welcome(1));
+  interrupted.cut();
+  await vi.waitFor(() => expect(drawing.notice().status).toBe("Offline"));
+  clock.pass(10_000);
+  const again = await line(3);
+  again.tell(welcome(1));
+  again.tell(entries(0, peer("")));
+  await vi.waitFor(() => expect(sentOn(again)).toHaveLength(1));
+  const edit = sentOn(again)[0] ?? expect.fail();
+  const create = edit.changes[0]?.kind;
+
+  if (create?.case !== "create") {
+    expect.fail();
+  }
+
+  const stored = entry("A1/x", "ann", [() => ({ kind: { case: "created", value: create.value } })]);
+  again.tell(entries(1, bytesOf(withEdit(stored, { digest: edit.digest }))));
+  await saving;
+  await vi.waitFor(() => expect(drawing.notice().status).toBe("Saved"));
+  expect(drawing.marks()).toEqual([{ id: create.value.objectId, writer: "ann", ink: own }]);
+  expect(problems).toEqual([]);
 });
 
 test("the shared drawing refuses edits while it shows history", async () => {
