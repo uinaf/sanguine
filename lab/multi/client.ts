@@ -173,6 +173,21 @@ export async function drawingOn(
 
   return {
     viewOnly: () => viewOnly,
+    reportHistory() {
+      const { now, shown } = historyOf(canvas);
+      const state = canvas.saveState();
+
+      return canvas.you() &&
+        now === shown &&
+        !state.isOlder &&
+        (!state.why || state.why === "view_only") &&
+        !pending &&
+        !reconciling &&
+        !updates.size &&
+        !creates.size
+        ? shown
+        : undefined;
+    },
     canUndo: () => Boolean(latest()),
     async undo() {
       const gesture = latest();

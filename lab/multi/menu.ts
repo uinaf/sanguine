@@ -13,6 +13,7 @@ function action(text: string) {
 export function sharedMenu(
   jumpTo: (id: string) => boolean,
   room: Awaited<ReturnType<typeof openDrawing>>,
+  inspect: () => void,
 ) {
   const options = label("options");
   const share = action("Share");
@@ -92,8 +93,16 @@ export function sharedMenu(
 
   list.after(summon, picker, result, runs);
   const report = action("Report selected stroke");
+  const choose = action("Select a stroke to report");
+  choose.hidden = true;
+  choose.onclick = () => {
+    options.hidePopover();
+    inspect();
+    paper.focus();
+  };
+
   report.hidden = true;
-  runs.after(report);
+  runs.after(choose, report);
   let selected: { id: string; history: string; position: number } | undefined;
   report.onclick = async () => {
     const mark = selected;
@@ -179,10 +188,11 @@ export function sharedMenu(
 
     if (event.newState === "open") {
       const id = paper.querySelector('[data-mark][aria-pressed="true"]')?.getAttribute("data-mark");
-      const history = room.history();
+      const history = room.reportHistory();
       const { status, position } = room.notice();
+      choose.hidden = !history || status !== "View only" || Boolean(id);
 
-      if (id && history && status === "Saved") {
+      if (id && history && (status === "Saved" || status === "View only")) {
         selected = { id, history, position };
         report.hidden = false;
       }

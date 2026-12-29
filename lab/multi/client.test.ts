@@ -49,9 +49,12 @@ test("going offline does not lift a known editing pause", async () => {
     },
   });
   await vi.waitFor(() => expect(drawing.viewOnly()).toBe(true));
+  expect(drawing.reportHistory()).toBeTruthy();
+  expect(drawing.history()).toBeUndefined();
   server.cut();
   await vi.waitFor(() => expect(drawing.notice().status).toBe("Offline"));
   expect(drawing.viewOnly()).toBe(true);
+  expect(drawing.reportHistory()).toBeUndefined();
   await expect(drawing.save(null, ink)).rejects.toThrow("View only");
   expect(device.kept?.edits ?? []).toEqual([]);
   expect(drawing.marks()).toEqual([]);

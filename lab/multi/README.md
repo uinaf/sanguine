@@ -80,9 +80,14 @@ interruption, retry with `archiveStopped(file)`. The rehearsal does no pruning,
 background rollover or R2 upload.
 
 Select a saved stroke and choose **Report selected stroke** in the menu.
+In view-only mode, choose **Select a stroke to report** first. Selecting
+ink this way leaves drawing, moving and erasing disabled.
 The server reads that position to find the writer. SQLite stores a reference
 to the stroke and the reporter. A repeated report at the same position takes
-one slot. The rehearsal accepts eight reports per visitor and 256 in total.
+one slot. The queue holds eight open reports per visitor and 256 in total.
+After review, the operator can call `resolveReport(reporter, history, position, stroke)`
+to free one slot. Retrying the same report leaves it closed. Resolving a report
+does not change which ink is visible. SQLite retains the resolved references.
 
 Only the rehearsal process can read `reports()` and call
 `hideFromReplay(history, stroke)` for a reported stroke. This hides all

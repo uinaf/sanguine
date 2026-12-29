@@ -620,6 +620,7 @@ export async function rehearsal(
     port: gate.port,
     url: `http://localhost:${gate.port}/`,
     reports: profiles.reports,
+    resolveReport: profiles.resolveReport,
     async hideFromReplay(history: string, stroke: string) {
       if (!profiles.hideFromReplay(history, stroke)) {
         return false;

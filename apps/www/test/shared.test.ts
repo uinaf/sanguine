@@ -187,6 +187,21 @@ test("the operator can pause all edits across restart and restore access", async
   await left.getByText("View only", { exact: true }).waitFor();
   await right.reload();
   await right.getByText("View only", { exact: true }).waitFor();
+  await right.locator("#menu").click();
+  await right.getByRole("button", { name: "Select a stroke to report" }).click();
+  await right.mouse.move(157, 247);
+  await right.mouse.down();
+  await right.mouse.move(257, 347);
+  await right.mouse.up();
+  const selection = right.locator('#paper [aria-pressed="true"]');
+  await selection.press("Delete");
+  await selection.press("ArrowUp");
+  expect(await picture(right)).toEqual(marks);
+  await right.locator("#menu").click();
+  await right.getByRole("button", { name: "Report selected stroke" }).click();
+  await right.getByText("Stroke reported.", { exact: true }).waitFor();
+  expect(next.reports()).toMatchObject([{ author, position: 1, stroke: marks[0]?.id }]);
+  await right.keyboard.press("Escape");
   await next.readOnly(false);
 
   for (const page of [left, right]) {

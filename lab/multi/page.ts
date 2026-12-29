@@ -14,7 +14,17 @@ export async function startCanvas() {
 
   label("studio").hidden = false;
   const view = board((id, ink) => void room.save(id, ink).catch(reportError));
-  const menu = sharedMenu((id) => view.jumpTo(id), room);
+  let inspecting = false;
+
+  const menu = sharedMenu(
+    (id) => view.jumpTo(id),
+    room,
+    () => {
+      inspecting = true;
+      render();
+    },
+  );
+
   room.join(paper);
   const recovery = recoveryDialog(status, room);
   const player = replay(room, view, render);
@@ -50,7 +60,9 @@ export async function startCanvas() {
     }
 
     recovery.render();
-    label("studio").inert = room.viewOnly();
+    inspecting = inspecting && room.viewOnly() && Boolean(room.reportHistory());
+    view.inspect(room.viewOnly());
+    label("studio").inert = room.viewOnly() && !inspecting;
     label("controls").inert = room.viewOnly();
     undo.disabled = !room.canUndo();
     const { author, position } = room.notice();

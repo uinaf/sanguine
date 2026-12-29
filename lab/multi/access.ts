@@ -27,6 +27,7 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     position INTEGER NOT NULL,
     stroke TEXT NOT NULL,
     author TEXT NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0 CHECK(resolved IN (0,1)),
     UNIQUE(reporter, history, position, stroke)
   ) STRICT;
   CREATE TABLE IF NOT EXISTS hidden_replay (
@@ -40,14 +41,22 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
     db.exec("ALTER TABLE visitor ADD COLUMN expires INTEGER NOT NULL DEFAULT 0");
   }
 
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('report') WHERE name = 'resolved'").get()) {
+    db.exec(
+      "ALTER TABLE report ADD COLUMN resolved INTEGER NOT NULL DEFAULT 0 CHECK(resolved IN (0,1))",
+    );
+  }
+
+  db.exec("CREATE INDEX IF NOT EXISTS pending_reports ON report(resolved, reporter)");
+
   const find = db.prepare("SELECT writer FROM visitor WHERE digest = ?");
 
   let editingPaused =
     db.prepare("SELECT paused FROM emergency WHERE id = 1").get()?.["paused"] !== 0;
 
   const fileReport = db.prepare(`INSERT INTO report (reporter, history, position, stroke, author)
-    SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM report) < ?
-    AND (SELECT count(*) FROM report WHERE reporter = ?) < ?
+    SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM report WHERE resolved=0) < ?
+    AND (SELECT count(*) FROM report WHERE reporter = ? AND resolved=0) < ?
     ON CONFLICT DO NOTHING`);
 
   const recorded = db.prepare(`SELECT 1 FROM report
@@ -119,9 +128,17 @@ export function openProfiles(db: DatabaseSync, port: number, now: () => number) 
 
       return Boolean(recorded.get(reporter, history, position, stroke));
     },
+    resolveReport: (reporter: string, history: string, position: number, stroke: string) => {
+      const resolve = db.prepare(`UPDATE report SET resolved=1
+        WHERE reporter=? AND history=? AND position=? AND stroke=? AND resolved=0`);
+
+      return resolve.run(reporter, history, position, stroke).changes === 1;
+    },
     reports: () =>
       db
-        .prepare("SELECT reporter, history, position, stroke, author FROM report ORDER BY rowid")
+        .prepare(
+          "SELECT reporter, history, position, stroke, author FROM report WHERE resolved=0 ORDER BY rowid",
+        )
         .all(),
     paused: () => editingPaused,
     pause: (paused: boolean) => {

@@ -81,6 +81,7 @@ export function surface(
 
   const pointers = new Map<number, Point>();
   let tool: Tool = "select";
+  let inspecting = false;
   let color: Color = "white";
   let selected: string | null = null;
   let gesture: Gesture | undefined;
@@ -120,8 +121,8 @@ export function surface(
   svg.style.cursor = "default";
 
   function markTool(mark: Visible) {
-    mark.group.tabIndex = tool === "select" ? 0 : -1;
-    mark.group.style.cursor = tool === "select" ? "move" : "inherit";
+    mark.group.tabIndex = inspecting || tool === "select" ? 0 : -1;
+    mark.group.style.cursor = inspecting ? "pointer" : tool === "select" ? "move" : "inherit";
   }
 
   function outline() {
@@ -290,11 +291,11 @@ export function surface(
     const id = painted?.parentElement?.getAttribute("data-mark") ?? target(event);
     const mark = id === null ? undefined : visible.get(id);
 
-    if (tool === "select") {
+    if (inspecting || tool === "select") {
       (mark?.group ?? svg).focus({ preventScroll: true });
       select(id);
 
-      if (mark) {
+      if (mark && !inspecting) {
         gesture = { kind: "drag", start, mark, end: mark.ink };
       }
 
@@ -457,7 +458,12 @@ export function surface(
   }
 
   function key(event: KeyboardEvent) {
-    if (event.key === "Tab" && !event.shiftKey && event.target === svg && tool === "select") {
+    if (
+      event.key === "Tab" &&
+      !event.shiftKey &&
+      event.target === svg &&
+      (inspecting || tool === "select")
+    ) {
       const first = layer.querySelector<SVGGElement>("g[data-mark]");
 
       if (first) {
@@ -482,6 +488,7 @@ export function surface(
 
     if (
       event.target === svg &&
+      !inspecting &&
       !pointers.size &&
       tool !== "select" &&
       tool !== "hand" &&
@@ -511,7 +518,7 @@ export function surface(
       return;
     }
 
-    if (id !== selected) {
+    if (inspecting || id !== selected) {
       return;
     }
 
@@ -566,6 +573,13 @@ export function surface(
 
   return {
     render,
+    inspect(active: boolean) {
+      if (inspecting === active) {
+        return;
+      }
+      inspecting = active;
+      this.tool(tool);
+    },
     jumpTo(id: string) {
       const mark = visible.get(id);
 
@@ -601,7 +615,7 @@ export function surface(
       }
 
       svg.style.cursor =
-        tool === "select"
+        inspecting || tool === "select"
           ? "default"
           : tool === "hand"
             ? "grab"

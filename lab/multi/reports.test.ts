@@ -2,6 +2,22 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vite-plus/test";
 import { openProfiles } from "./access.ts";
 
+test("reports from before review stay open until resolved and remain closed on reopen", () => {
+  using db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE report (
+    reporter TEXT NOT NULL, history TEXT NOT NULL, position INTEGER NOT NULL,
+    stroke TEXT NOT NULL, author TEXT NOT NULL, UNIQUE(reporter, history, position, stroke)
+  ) STRICT;
+  INSERT INTO report VALUES ('Ann','first',1,'line','Ben'),('Ben','first',1,'line','Ben')`);
+  const profiles = openProfiles(db, 1234, Date.now);
+  expect(profiles.reports()).toHaveLength(2);
+  expect(profiles.resolveReport("Ann", "first", 1, "line")).toBe(true);
+  const reopened = openProfiles(db, 1234, Date.now);
+  expect(reopened.reports()).toMatchObject([{ reporter: "Ben" }]);
+  expect(reopened.report("Ann", "first", 1, "line", "Ben")).toBe(true);
+  expect(reopened.reports()).toHaveLength(1);
+});
+
 test("a full report queue still acknowledges repeats and keeps the other reports", () => {
   using db = new DatabaseSync(":memory:");
   const profiles = openProfiles(db, 1234, Date.now);
@@ -33,4 +49,14 @@ test("a full report queue still acknowledges repeats and keeps the other reports
   expect(profiles.hideFromReplay("one", stroke)).toBe(true);
   expect(profiles.hiddenInReplay("one").has(stroke)).toBe(true);
   expect(profiles.hiddenInReplay("two").has(stroke)).toBe(false);
+  const fresh = visitor();
+  expect(profiles.resolveReport(first, "two", 1, stroke)).toBe(false);
+  expect(profiles.resolveReport(first, "one", 1, stroke)).toBe(true);
+  expect(profiles.resolveReport(first, "one", 1, stroke)).toBe(false);
+  expect(profiles.reports()).toHaveLength(255);
+  expect(profiles.report(first, "one", 1, stroke, author)).toBe(true);
+  expect(profiles.reports()).toHaveLength(255);
+  expect(profiles.report(fresh, "one", 1, stroke, author)).toBe(true);
+  expect(profiles.reports()).toHaveLength(256);
+  expect(profiles.hiddenInReplay("one").has(stroke)).toBe(true);
 });

@@ -68,6 +68,7 @@ test("two profiles keep their writers and their strokes through a workerd restar
   await expect.poll(() => picture(ann)).toEqual(saved);
   await room.kill();
   await ann.getByText("Offline", { exact: true }).waitFor();
+  await ben.getByText("Offline", { exact: true }).waitFor();
   await room.start();
   await ann.getByText("Saved", { exact: true }).waitFor();
   await ben.getByText("Saved", { exact: true }).waitFor();
