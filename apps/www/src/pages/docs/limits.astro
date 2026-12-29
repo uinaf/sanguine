@@ -4,17 +4,17 @@ import { source } from "../../components/docs/packages";
 ---
 
 <Guide title="Limits and recovery">
-  <h2>Which changes can I undo?</h2>
+  <h2 id="undo">Which changes can I undo?</h2>
   <p>
     A run can change fields, including a node’s size. If it created, moved, dragged or deleted a
     node, the server refuses the whole undo. Correct those changes by hand.
   </p>
   <p>
-    On the <a href="/">drawing canvas</a>, each feather has an
+    On the <a href="/">drawing canvas</a>, each feather has an{" "}
     <a href={`${source}/apps/www/src/room/ink.ts`}>ink field</a>. It holds a path, color, line width
     and position. The agent fills 40 empty fields. Dragging a feather changes its ink field, so undo
-    leaves that whole feather in place. You can inspect the
-    <a href={`${source}/apps/www/src/drawing/surface.ts`}>drawing tools</a> and
+    leaves that whole feather in place. You can inspect the{" "}
+    <a href={`${source}/apps/www/src/drawing/surface.ts`}>drawing tools</a> and{" "}
     <a href={`${source}/apps/www/src/art.ts`}>wing paths</a>.
   </p>
   <p>
@@ -26,7 +26,7 @@ import { source } from "../../components/docs/packages";
     Later writes and held fields stay. A successful undo is final, even for skipped fields. See the{" "}
     <a href={`${source}/docs/rules.md#7-undo-of-a-run`}>undo rules</a>.
   </p>
-  <h2>What survives a restart?</h2>
+  <h2 id="restart">What survives a restart?</h2>
   <p>
     In the <a href="/">interactive drawing demo</a>, <strong>Restart room</strong> restarts only the
     worker that runs the room. The tab keeps the client and journal, so the drawing survives.
@@ -35,9 +35,9 @@ import { source } from "../../components/docs/packages";
   </p>
   <p>
     The starter saves to a local SQLite file. The{" "}
-    <a href={`${source}/examples/main-demo/test/kill.test.ts`}>process-kill test</a>
-    stops a real server and checks recovery. It gives no guarantee against power loss, disk failure
-    or restoring an older backup.
+    <a href={`${source}/examples/main-demo/test/kill.test.ts`}>process-kill test</a> stops a real
+    server and checks recovery. It gives no guarantee against power loss, disk failure or restoring
+    an older backup.
   </p>
   <p>
     After a device rolls back, “Send again” can save an edit twice. A tab may have taken over a
@@ -45,7 +45,7 @@ import { source } from "../../components/docs/packages";
     device. Check the saved plan before retrying. See{" "}
     <a href="https://github.com/uinaf/sanguine/issues/39">the resend exception</a>.
   </p>
-  <h2>Which host fits?</h2>
+  <h2 id="hosts">Which host fits?</h2>
   <p>
     <strong>SQLite.</strong> The local Node server allows 512 connections per canvas. One process
     holds the file exclusively. Stop it before opening the file with a backup tool.
