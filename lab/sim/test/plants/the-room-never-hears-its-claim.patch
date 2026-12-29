@@ -4,9 +4,9 @@ diff --git a/packages/room/src/claims.ts b/packages/room/src/claims.ts
 index 06915818..9f37b99d 100644
 --- a/packages/room/src/claims.ts
 +++ b/packages/room/src/claims.ts
-@@ -218,6 +218,8 @@ export function keepWithTimer(host: TimerHost): Claims {
-       try {
-         const answer = await journal.claim(canvas, address, attempt, why);
+@@ -264,6 +264,8 @@ export function keepWithTimer(host: TimerHost): Claims {
+           forStop ? { tag: "stop" } : why,
+         );
  
 +        await new Promise(() => {});
 +
