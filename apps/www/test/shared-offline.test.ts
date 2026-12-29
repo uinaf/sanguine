@@ -35,60 +35,75 @@ test("a reload through the shared service worker renews the visitor's idle deadl
   expect(await joinRoom(page, room.url)).toBe(writer);
 });
 
-test("an expired visitor's offline stroke stays on the device when a new profile joins", async () => {
-  await using dir = await siteFolder();
-  const { html, assets } = await site(join(dir.path, "shared"));
-  const file = join(dir.path, "drawing.db");
-  let now = 1000;
-  await using original = await rehearsal(file, html, assets, 0, () => now);
-  await using browser = await launchBrowser();
-  await using context = await browser.newContext();
-  context.setDefaultTimeout(8000);
-  const tab = await context.newPage();
-  const author = await joinRoom(tab, original.url);
-  await original[Symbol.asyncDispose]();
-  await tab.getByText("Offline", { exact: true }).waitFor();
-  await tab.mouse.move(88, 220);
-  await tab.mouse.down();
-  await tab.mouse.move(123, 245);
-  await tab.mouse.up();
-  await tab.locator('#save[title="Changes waiting on this device."]').waitFor();
-  expect(await picture(tab)).toHaveLength(1);
+test.each(["closed", "open"])(
+  "an expired visitor's offline stroke stays on the device when a new profile joins (tab %s)",
+  async (state) => {
+    await using dir = await siteFolder();
+    const { html, assets } = await site(join(dir.path, "shared"));
+    const file = join(dir.path, "drawing.db");
+    let now = 1000;
+    await using original = await rehearsal(file, html, assets, 0, () => now);
+    await using browser = await launchBrowser();
+    await using context = await browser.newContext();
+    context.setDefaultTimeout(8000);
+    const tab = await context.newPage();
+    const author = await joinRoom(tab, original.url);
+    await original[Symbol.asyncDispose]();
+    await tab.getByText("Offline", { exact: true }).waitFor();
+    await tab.mouse.move(88, 220);
+    await tab.mouse.down();
+    await tab.mouse.move(123, 245);
+    await tab.mouse.up();
+    await tab.locator('#save[title="Changes waiting on this device."]').waitFor();
+    expect(await picture(tab)).toHaveLength(1);
 
-  const pending = async () => {
-    const state = await context.storageState({ indexedDB: true });
+    const pending = async () => {
+      const state = await context.storageState({ indexedDB: true });
 
-    const store = z.object({ name: z.string(), records: z.array(z.unknown()) });
-    const db = z.object({ name: z.string(), stores: z.array(store) });
+      const store = z.object({ name: z.string(), records: z.array(z.unknown()) });
+      const db = z.object({ name: z.string(), stores: z.array(store) });
 
-    const origin = z
-      .object({ indexedDB: z.array(db) })
-      .parse(state.origins.find((item) => item.origin === new URL(original.url).origin));
+      const origin = z
+        .object({ indexedDB: z.array(db) })
+        .parse(state.origins.find((item) => item.origin === new URL(original.url).origin));
 
-    const database = origin.indexedDB.find((item) => item.name === "sanguine drawing");
+      const database = origin.indexedDB.find((item) => item.name === "sanguine drawing");
 
-    const rows = database?.stores.find((store) => store.name === "tabs")?.records ?? [];
+      const rows = database?.stores.find((store) => store.name === "tabs")?.records ?? [];
 
-    return rows.filter((row) => JSON.stringify(row).includes(String(author)));
-  };
+      return rows.filter((row) => JSON.stringify(row).includes(String(author)));
+    };
 
-  const kept = await pending();
-  expect(kept.length).toBeGreaterThan(0);
-  await tab.close();
-  now += 30 * 86_400_000;
-  await using next = await rehearsal(file, html, assets, original.port, () => now);
-  expect((await context.request.get(next.url)).status()).toBe(403);
-  await context.clearCookies();
-  const fresh = await context.newPage();
-  expect(await joinRoom(fresh, next.url)).not.toBe(author);
-  await fresh.getByText("Connected", { exact: true }).waitFor();
-  expect(await fresh.getByRole("button", { name: "Check unsaved edits" }).count()).toBe(0);
-  expect(await picture(fresh)).toEqual([]);
-  expect(await pending()).toEqual(kept);
-  const peer = await browser.newPage();
-  await joinRoom(peer, next.url);
-  expect(await picture(peer)).toEqual([]);
-});
+    const kept = await pending();
+    expect(kept.length).toBeGreaterThan(0);
+
+    if (state === "closed") {
+      await tab.close();
+    }
+
+    now += 30 * 86_400_000;
+    await using next = await rehearsal(file, html, assets, original.port, () => now);
+    expect((await context.request.get(next.url)).status()).toBe(403);
+
+    if (state === "open") {
+      await tab.getByText("Access denied", { exact: true }).waitFor();
+      await tab.getByText("Unsent edits stay on this device.", { exact: true }).waitFor();
+      expect(await tab.locator("#studio").isVisible()).toBe(false);
+      await tab.close();
+    }
+
+    await context.clearCookies();
+    const fresh = await context.newPage();
+    expect(await joinRoom(fresh, next.url)).not.toBe(author);
+    await fresh.getByText("Connected", { exact: true }).waitFor();
+    expect(await fresh.getByRole("button", { name: "Check unsaved edits" }).count()).toBe(0);
+    expect(await picture(fresh)).toEqual([]);
+    expect(await pending()).toEqual(kept);
+    const peer = await browser.newPage();
+    await joinRoom(peer, next.url);
+    expect(await picture(peer)).toEqual([]);
+  },
+);
 
 test("a lost save reply is resolved by the original edit ID after a tab closes", async () => {
   await using dir = await siteFolder();

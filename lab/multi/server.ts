@@ -311,6 +311,20 @@ export async function rehearsal(
 
     response.setHeader("Cache-Control", "no-store");
 
+    if (path === "/profile/status") {
+      try {
+        if (visitor(request)) {
+          response.writeHead(204).end();
+        } else {
+          response.writeHead(403, { "X-Canvas-Profile": "denied" }).end();
+        }
+      } catch {
+        response.writeHead(503).end();
+      }
+
+      return;
+    }
+
     if (path === "/") {
       if (full() && !profiles.hasCookie(request)) {
         response

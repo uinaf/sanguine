@@ -1,5 +1,5 @@
 import { board } from "../../apps/www/src/drawing/board.ts";
-import { button, label, paper } from "../../apps/www/src/drawing/controls.ts";
+import { button, element, label, paper } from "../../apps/www/src/drawing/controls.ts";
 import { openDrawing } from "./client.ts";
 import { replay } from "./replay.ts";
 import { recoveryDialog } from "./recovery-dialog.ts";
@@ -8,10 +8,40 @@ import { sharedMenu } from "./menu.ts";
 export async function startCanvas() {
   const status = label("save");
 
-  const room = await openDrawing((message) => {
+  const denied = new AbortController();
+
+  const showDenial = () => {
+    label("studio").hidden = true;
+    paper.replaceChildren();
+    label("controls").hidden = true;
+    label("colors").hidePopover();
+    label("options").hidePopover();
+    button("menu").disabled = true;
+    button("undo").disabled = true;
+    status.textContent = "Access denied";
+    status.removeAttribute("title");
+    status.removeAttribute("data-writer");
+    element("#fallback h1").textContent = "This profile can no longer open the drawing.";
+    element("#fallback p").textContent = "Unsent edits stay on this device.";
+    label("fallback").hidden = false;
+  };
+
+  const opened = await openDrawing((message) => {
     status.textContent = message;
+  }, denied).catch((error: unknown) => {
+    if (!denied.signal.aborted) {
+      throw error;
+    }
   });
 
+  if (!opened || denied.signal.aborted) {
+    opened?.close();
+    showDenial();
+
+    return;
+  }
+
+  const room = opened;
   label("studio").hidden = false;
   const view = board((id, ink) => void room.save(id, ink).catch(reportError));
   let inspecting = false;
@@ -33,7 +63,7 @@ export async function startCanvas() {
   undo.onclick = async () => {
     const message = await room.undo();
 
-    if (message && !player.active()) {
+    if (message && !denied.signal.aborted && !player.active()) {
       status.textContent = message;
     }
   };
@@ -73,16 +103,23 @@ export async function startCanvas() {
   const unsubscribe = room.subscribe(render);
   render();
   label("fallback").hidden = true;
-  window.addEventListener(
-    "pagehide",
-    () => {
-      unsubscribe();
-      window.removeEventListener("keydown", shortcut);
-      player.close();
-      recovery.dispose();
-      view.dispose();
-      room.close();
-    },
-    { once: true },
-  );
+
+  function close() {
+    window.removeEventListener("pagehide", close);
+    denied.signal.removeEventListener("abort", block);
+    unsubscribe();
+    window.removeEventListener("keydown", shortcut);
+    player.close();
+    recovery.dispose();
+    view.dispose();
+    room.close();
+  }
+
+  function block() {
+    close();
+    showDenial();
+  }
+
+  window.addEventListener("pagehide", close);
+  denied.signal.addEventListener("abort", block);
 }

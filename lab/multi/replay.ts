@@ -122,6 +122,9 @@ export function replay(
 
       return true;
     },
-    close: () => pending?.abort(),
+    close() {
+      pending?.abort();
+      bar.remove();
+    },
   };
 }

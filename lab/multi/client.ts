@@ -10,21 +10,83 @@ import { Drawing, Stroke } from "../page/stroke.ts";
 import { presence } from "./presence.ts";
 import { recovery, trackedDevice } from "./recovery.ts";
 import { joining, saveNotice } from "./save.ts";
-import { maxGestures } from "./limits.ts";
+import { maxGestures, statusWaitMs } from "./limits.ts";
 
-export async function openDrawing(waiting?: (message: string) => void) {
+export async function openDrawing(waiting?: (message: string) => void, denied?: AbortController) {
   const tab = await openTab({
     url: `/sanguine/canvas/${Drawing.name}`,
     id: Drawing.name,
     report: reportError,
   });
 
-  return drawingOn(tab, waiting);
+  if (!denied) {
+    return drawingOn(tab, waiting);
+  }
+
+  let pending: AbortController | undefined;
+
+  function cancel() {
+    pending?.abort();
+    pending = undefined;
+  }
+
+  async function check() {
+    if (pending || denied?.signal.aborted) {
+      return;
+    }
+
+    const request = new AbortController();
+    pending = request;
+
+    try {
+      const response = await fetch("/profile/status", {
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(statusWaitMs)]),
+      });
+
+      if (
+        !request.signal.aborted &&
+        response.status === 403 &&
+        response.headers.get("X-Canvas-Profile") === "denied"
+      ) {
+        denied?.abort();
+      }
+    } catch {
+      return;
+    } finally {
+      if (pending === request) {
+        pending = undefined;
+      }
+    }
+  }
+
+  return drawingOn(
+    {
+      ...tab,
+      connect(listener) {
+        return tab.connect({
+          ...listener,
+          opened() {
+            cancel();
+            listener.opened();
+          },
+          closed() {
+            listener.closed();
+            void check();
+          },
+        });
+      },
+    },
+    waiting,
+    denied.signal,
+  );
 }
 
 export async function drawingOn(
   tab: Tab & { closedTabs: ClosedTabs },
   waiting?: (message: string) => void,
+  denied?: AbortSignal,
 ) {
   let core: Core | undefined;
   let checked: string | undefined;
@@ -52,7 +114,19 @@ export async function drawingOn(
   const progress = () => waiting?.(joining(canvas.saveState().why));
   const stop = canvas.subscribe(progress);
   progress();
-  await canvas.loaded.finally(stop);
+  const stopLoading = () => void Promise.resolve(canvas[Symbol.asyncDispose]()).catch(tab.report);
+  denied?.addEventListener("abort", stopLoading, { once: true });
+
+  if (denied?.aborted) {
+    stopLoading();
+  }
+
+  try {
+    await canvas.loaded;
+  } finally {
+    stop();
+    denied?.removeEventListener("abort", stopLoading);
+  }
 
   let live: ReturnType<typeof presence> | undefined;
   let closed = false;

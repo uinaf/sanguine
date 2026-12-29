@@ -109,7 +109,8 @@ test("workerd closes tabs before the room can confirm removal", async () => {
   const pending = await remove("once");
   expect(pending.status).toBe(503);
   expect(await pending.json()).toEqual({ tag: "not_yet" });
-  await tab.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 });
+  await tab.getByText("Access denied", { exact: true }).waitFor({ timeout: 8000 });
+  expect(await tab.locator("#studio").isVisible()).toBe(false);
   await refused(tab.context(), origin);
   await peer.mouse.move(130, 260);
   await peer.mouse.down();
@@ -152,7 +153,7 @@ test("workerd removal closes both tabs and a retry after restart finds the origi
   expect(stored).toMatchObject({ tag: "stored", position: 1 });
   await Promise.all(
     [first, second].map((tab) =>
-      tab.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 }),
+      tab.getByText("Access denied", { exact: true }).waitFor({ timeout: 8000 }),
     ),
   );
   await refused(profile, origin);
@@ -182,7 +183,7 @@ test("workerd expires two idle drawing sockets and refuses the old profile after
   expect(await joinRoom(other, origin)).toBe(writer);
   await Promise.all(
     [first, other].map((tab) =>
-      tab.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 }),
+      tab.getByText("Access denied", { exact: true }).waitFor({ timeout: 8000 }),
     ),
   );
   await refused(profile, origin);
@@ -252,11 +253,16 @@ test("two profiles keep their writers and their strokes through a workerd restar
     .toEqual([first, second].sort());
   const saved = await picture(ben);
   await expect.poll(() => picture(ann)).toEqual(saved);
+  const checked = ann.waitForResponse("**/profile/status", { timeout: 8000 });
+  await ann.route("**/profile/status", async (route) => {
+    await route.fulfill({ status: 403, body: "Network unavailable" });
+  });
   await room.kill();
-  await ann.getByText("Offline", { exact: true }).waitFor();
+  expect((await checked).status()).toBe(403);
+  await ann.getByText("Offline", { exact: true }).waitFor({ timeout: 8000 });
   await ben.getByText("Offline", { exact: true }).waitFor();
   await room.start();
-  await ann.getByText("Saved", { exact: true }).waitFor();
+  await ann.getByText("Saved", { exact: true }).waitFor({ timeout: 8000 });
   await ben.getByText("Saved", { exact: true }).waitFor();
   expect(await picture(ann)).toEqual(saved);
   expect(await picture(ben)).toEqual(saved);

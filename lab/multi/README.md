@@ -180,5 +180,9 @@ issuing passes for that profile and persists the request id before asking the
 room to end access. If the answer is anything other than `stored`, the caller
 must repeat the call with the same writer, also after a restart. A blocked
 profile cannot reconnect, request replay or get a new cookie on reload.
+When a drawing socket closes, the page checks `/profile/status`. A 403
+marked `X-Canvas-Profile: denied` closes the drawing and shows **Access denied**.
+An outage or an unmarked network error leaves offline editing and reconnects
+available. The check neither creates nor renews a profile.
 Clearing cookies can create a new profile. This does not qualify the room
 for public use.

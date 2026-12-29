@@ -268,6 +268,18 @@ export default {
       return new Response(null, { status: 403 });
     }
 
+    if (url.pathname === "/profile/status" && request.method === "GET") {
+      const result = await identify(env, request, false);
+
+      return new Response(null, {
+        status: result.ok ? 204 : result.status === 403 ? 403 : 503,
+        headers: {
+          "Cache-Control": "no-store",
+          ...(result.status === 403 && { "X-Canvas-Profile": "denied" }),
+        },
+      });
+    }
+
     if (url.pathname !== "/" || request.method !== "GET") {
       return app.fetch(request, env);
     }
