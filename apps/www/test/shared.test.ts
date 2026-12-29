@@ -147,6 +147,21 @@ test("personal undo leaves a peer's stroke and skips ink the peer erased", async
   await ann.locator("#undo").click();
   await expect.poll(async () => (await picture(ben))[0]?.ink).toEqual(second.ink);
   expect((await picture(ben))[0]?.writer).toBe(first?.writer);
+  await ann.locator('[data-tool="select"]').click();
+  const restored = ann.locator(`[data-mark="${second.id}"]`);
+  await restored.press("Enter");
+
+  for (const offset of [10, 20]) {
+    await restored.press("Shift+ArrowRight");
+    await expect.poll(async () => (await picture(ben))[0]?.ink.x).toBe(second.ink.x + offset);
+    await ann.getByText("Saved", { exact: true }).waitFor();
+  }
+
+  for (const offset of [10, 0]) {
+    await ann.locator("#undo").click();
+    await expect.poll(async () => (await picture(ben))[0]?.ink.x).toBe(second.ink.x + offset);
+  }
+
   await ben.reload();
   await expect.poll(async () => (await picture(ben)).map((item) => item.id)).toEqual([second.id]);
 });

@@ -93,6 +93,41 @@ test.each(["", "moved"])("undo restores the prior ink after changing it to %j", 
   await expect.poll(() => stroke().ink).toBe("red");
 });
 
+test("undo can step back through two moves and the original creation only once", async () => {
+  const { ann, read, undo, stroke } = await drawing();
+
+  for (const ink of ["left", "right"]) {
+    expect(await ann.edit(Stroke.update(stroke(), { ink }))).toMatchObject({ status: "saved" });
+    await expect.poll(() => undo.list(Stroke)[0]?.ink).toBe(ink);
+  }
+
+  const first = (await read(1)) ?? expect.fail();
+  const second = (await read(2)) ?? expect.fail();
+  expect(await undoGesture(undo, first)).toBe("changed");
+  expect(await undoGesture(undo, (await read(3)) ?? expect.fail())).toBe("saved");
+  await expect.poll(() => stroke().ink).toBe("left");
+  expect(await undoGesture(undo, second)).toBe("saved");
+  await expect.poll(() => stroke().ink).toBe("red");
+  expect(await undoGesture(undo, second)).toBe("changed");
+  expect(await undoGesture(undo, first)).toBe("saved");
+  await expect.poll(() => stroke().ink).toBe("");
+  expect(await undoGesture(undo, first)).toBe("changed");
+});
+
+test("undoing a move cannot cross a peer's identical rewrite", async () => {
+  const { ann, ben, read, undo, stroke } = await drawing();
+  expect(await ben.edit(Stroke.update(stroke(), { ink: "red" }))).toMatchObject({
+    status: "saved",
+  });
+  expect(await ann.edit(Stroke.update(stroke(), { ink: "left" }))).toMatchObject({
+    status: "saved",
+  });
+  await expect.poll(() => undo.list(Stroke)[0]?.ink).toBe("left");
+  expect(await undoGesture(undo, (await read(3)) ?? expect.fail())).toBe("saved");
+  expect(await undoGesture(undo, (await read(1)) ?? expect.fail())).toBe("changed");
+  await expect.poll(() => stroke().ink).toBe("red");
+});
+
 test.each(["before", "during", "after"])("an identical rewrite %s undo survives", async (order) => {
   const { ben, read, undo, stroke } = await drawing();
   const gesture = (await read(1)) ?? expect.fail();

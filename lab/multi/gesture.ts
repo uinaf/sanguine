@@ -1,14 +1,108 @@
 import { historyOf, reviewState, startRun, type LiveCanvas } from "@sanguine.build/client/inside";
 import type { Journal } from "@sanguine.build/journal";
 import { decodeEntry } from "@sanguine.build/proto/v1";
+import { objectIn } from "../../packages/client/src/ledger.ts";
 import { Drawing, Stroke } from "../page/stroke.ts";
+import { maxUndoBytes, maxUndoEntries } from "./limits.ts";
+import { undoWriter } from "./mark.ts";
 
-export async function inverse(
-  journal: Pick<Journal, "read">,
-  writer: string,
-  history: string,
-  position: number,
+type History = Pick<Journal, "read">;
+
+async function unwound(
+  journal: History,
+  {
+    id,
+    history,
+    position,
+    writer,
+  }: { id: string; history: string; position: number; writer: string },
+  revision: number,
 ) {
+  if (revision <= position || revision - position > maxUndoEntries) {
+    return false;
+  }
+
+  const prior: Array<string> = [];
+  let after = position;
+  let last = position;
+  let bytes = 0;
+
+  while (after < revision) {
+    const page = await journal.read({ canvas: Drawing.name, log: "", history }, after);
+
+    if (page.tag !== "entries" || !page.entries.length || page.head < revision) {
+      throw new Error("Missing undo history");
+    }
+
+    for (const row of page.entries) {
+      if (after === revision) {
+        break;
+      }
+
+      bytes += row.entry.byteLength;
+
+      if (bytes > maxUndoBytes) {
+        return false;
+      }
+
+      const entry = decodeEntry(row.entry);
+
+      if (!entry.ok || row.position !== after + 1) {
+        throw new Error("Unreadable undo history");
+      }
+
+      after = row.position;
+      const { writers, kind } = entry.value;
+
+      if (
+        kind.case === "unknown" ||
+        (kind.case === "undo" &&
+          kind.value.objects.some((item) => item.objectId === id && item.back.length))
+      ) {
+        return false;
+      }
+
+      if (kind.case !== "edit") {
+        continue;
+      }
+
+      const change = kind.value.changes.find((item) => objectIn(item) === id)?.kind;
+
+      if (!change) {
+        continue;
+      }
+
+      const by = writers[0];
+
+      if (
+        !by ||
+        kind.value.changes.length !== 1 ||
+        change.case !== "fieldSet" ||
+        change.value.field.name !== "ink" ||
+        change.value.replaced.kind.case !== "text" ||
+        change.value.field.value.kind.case !== "text"
+      ) {
+        return false;
+      }
+
+      last = after;
+
+      if (!by.agent && by.id === writer) {
+        prior.push(change.value.replaced.kind.value);
+      } else if (
+        by.id !== undoWriter ||
+        by.agent?.personId !== writer ||
+        prior.pop() !== change.value.field.value.kind.value
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return last === revision && !prior.length;
+}
+
+export async function inverse(journal: History, writer: string, history: string, position: number) {
   if (!Number.isSafeInteger(position) || position < 1) {
     return;
   }
@@ -42,7 +136,7 @@ export async function inverse(
   const change = kind.value.changes[0]?.kind;
 
   if (change?.case === "created" && change.value.type === Stroke.name) {
-    return { id: change.value.objectId, ink: "", history, position, writer };
+    return { id: change.value.objectId, ink: "", history, position, writer, journal };
   }
 
   if (
@@ -56,6 +150,7 @@ export async function inverse(
       history,
       position,
       writer,
+      journal,
     };
   }
 
@@ -68,12 +163,20 @@ export async function undoGesture(
   beforeSave?: () => Promise<void>,
 ) {
   const { id, ink, history, writer, position } = gesture;
+  const revision = reviewState(page).target?.(id)?.revision;
+
+  if (
+    revision === undefined ||
+    (revision !== position && !(await unwound(gesture.journal, gesture, revision)))
+  ) {
+    return "changed";
+  }
 
   const current = () =>
     historyOf(page).now === history &&
     historyOf(page).shown === history &&
     page.you()?.agent?.personId === writer &&
-    reviewState(page).target?.(id)?.revision === position;
+    reviewState(page).target?.(id)?.revision === revision;
 
   if (!current()) {
     return "changed";

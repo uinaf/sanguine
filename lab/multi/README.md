@@ -41,8 +41,10 @@ server run named `Undo stroke` checks the revision when it reads the stroke.
 The core refuses the write if another writer changed the ink since that read.
 This protects even an identical rewrite. The run adds start and end entries.
 
-This rehearsal skips an older gesture on the same stroke after an undo has
-changed its revision. It has no redo or persistent undo list. It still needs
+For consecutive changes to one stroke the server checks up to 512 intervening
+log entries (up to 4 MiB). Each later change must belong to the visitor and have a matching
+undo that restored the previous ink. Another writer's change blocks undo even
+if the ink looks the same. The rehearsal has no redo or persistent undo list. It still needs
 moderation checks before any previous ink can be restored on a public canvas.
 
 ## Replaying older ink
