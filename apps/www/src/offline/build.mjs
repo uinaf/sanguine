@@ -1,14 +1,17 @@
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("base64");
 
-export function offline() {
+export function offline({ retire = false } = {}) {
   const imports = new Map();
   return {
     name: "private-canvas",
     hooks: {
       "astro:config:setup"({ updateConfig }) {
+        if (retire) {
+          return;
+        }
         updateConfig({
           vite: {
             plugins: [
@@ -17,7 +20,10 @@ export function offline() {
                 generateBundle(_, bundle) {
                   for (const item of Object.values(bundle)) {
                     if (item.type === "chunk" && item.fileName.startsWith("_astro/")) {
-                      imports.set(item.fileName, item.imports);
+                      imports.set(item.fileName, {
+                        imports: item.imports,
+                        dynamic: item.dynamicImports,
+                      });
                     }
                   }
                 },
@@ -27,6 +33,11 @@ export function offline() {
         });
       },
       async "astro:build:done"({ dir }) {
+        const target = new URL("offline.js", dir);
+        if (retire) {
+          await copyFile(new URL("./retire.js", import.meta.url), target);
+          return;
+        }
         const html = await readFile(new URL("index.html", dir), "utf8");
         const files = new Set();
         function fonts(css) {
@@ -49,10 +60,14 @@ export function offline() {
           const bytes = await readFile(new URL(file, dir));
           manifest[`/${file}`] = hash(bytes);
           if (file.endsWith(".js")) {
-            if (!imports.has(file)) {
+            const chunk = imports.get(file);
+            if (!chunk) {
               throw new Error(`No build graph for ${file}`);
             }
-            for (const dependency of imports.get(file)) {
+            if (chunk.dynamic.length) {
+              throw new Error(`Dynamic imports are not supported by the offline canvas: ${file}`);
+            }
+            for (const dependency of chunk.imports) {
               files.add(dependency);
             }
           }
@@ -62,7 +77,7 @@ export function offline() {
         }
         const worker = await readFile(new URL("./worker.js", import.meta.url), "utf8");
         const body = `const manifest = ${JSON.stringify(manifest)};\n${worker}`;
-        await writeFile(new URL("offline.js", dir), `const version = "${hash(body)}";\n${body}`);
+        await writeFile(target, `const version = "${hash(body)}";\n${body}`);
       },
     },
   };

@@ -86,6 +86,22 @@ async function navigate(event) {
   }
 }
 
+// Lazy fonts and images may arrive after the browser has stopped and restarted
+// this worker. Only fall back for the exact homepage, never a shared stylesheet's
+// other consumers. Script and style requests still belong to one navigation.
+async function lazyAsset(event) {
+  const { request } = event;
+  try {
+    return await fetch(request);
+  } catch (error) {
+    const client = await self.clients.get(event.clientId);
+    if (client?.url !== home || client.frameType !== "top-level") {
+      throw error;
+    }
+    return verified(request.url);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (
@@ -97,12 +113,20 @@ self.addEventListener("fetch", (event) => {
   }
   if (request.url === home && request.mode === "navigate" && request.destination === "document") {
     event.respondWith(navigate(event));
-  } else if (
-    request.url !== home &&
-    assets.has(request.url) &&
-    offlinePages.has(event.clientId) &&
-    ["script", "style", "image", "font"].includes(request.destination)
-  ) {
-    event.respondWith(verified(request.url));
+  } else if (event.clientId && request.url !== home && assets.has(request.url)) {
+    const { destination, referrer, url } = request;
+    if (
+      offlinePages.has(event.clientId) &&
+      ["script", "style", "image", "font"].includes(destination)
+    ) {
+      event.respondWith(verified(url));
+    } else if (
+      (destination === "image" && referrer === home && url.endsWith(".png")) ||
+      (destination === "font" &&
+        url.endsWith(".woff2") &&
+        (referrer === home || (referrer.endsWith(".css") && assets.has(referrer))))
+    ) {
+      event.respondWith(lazyAsset(event));
+    }
   }
 });

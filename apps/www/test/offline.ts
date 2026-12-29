@@ -7,6 +7,8 @@ import { createServer } from "node:http";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
+import { checkBrowser } from "../../../tools/browser.ts";
+import { CouldNotRun, exit } from "../../../tools/exit.ts";
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const dist = new URL("../dist/", import.meta.url);
@@ -20,7 +22,8 @@ const types = new Map([
   [".png", "image/png"],
   [".woff2", "font/woff2"],
 ]);
-let failure: "mixed" | "blocked" | undefined;
+const previousCache = "sanguine-private-home:previous";
+let deployment: "previous" | "mixed" | "blocked" | "current" | "retired" = "previous";
 let disconnected = false;
 let visits = 0;
 const anonymous = new Set<string>();
@@ -44,13 +47,20 @@ const server = createServer(async (request, response) => {
   }
   response.setHeader("Content-Type", types.get(extname(file)) ?? "application/octet-stream");
   response.setHeader("Cache-Control", "no-cache");
-  if (failure && file === "offline.js") {
+  if (file === "offline.js" && deployment === "retired") {
+    response.end(await readFile(new URL("../src/offline/retire.js", import.meta.url)));
+  } else if (file === "offline.js" && deployment === "previous") {
+    // Same page and assets, distinct worker version. The update is the actual build.
+    response.end(
+      bytes.toString().replace(/^const version = "[^"]+";/u, 'const version = "previous";'),
+    );
+  } else if (file === "offline.js" && deployment !== "current") {
     const extra =
-      failure === "mixed"
+      deployment === "mixed"
         ? "\n// next build"
         : '\nCacheStorage.prototype.open = async () => { throw new DOMException("Blocked", "SecurityError") };';
     response.end(Buffer.concat([bytes, Buffer.from(extra)]));
-  } else if (failure === "mixed" && file.endsWith(".woff2")) {
+  } else if (deployment === "mixed" && file.endsWith(".woff2")) {
     response.end("wrong build");
   } else {
     response.end(bytes);
@@ -65,7 +75,15 @@ const home = `http://127.0.0.1:${address.port}/`;
 
 async function visit(offline: boolean, check: (page: Page) => Promise<void>) {
   disconnected = offline;
-  const context = await chromium.launchPersistentContext(profile, { offline });
+  const context = await chromium
+    .launchPersistentContext(profile, { offline })
+    .catch(async (cause: unknown) => {
+      const finding = await checkBrowser(fileURLToPath(new URL("../../../", import.meta.url)));
+      if (finding.tag === "right") {
+        throw cause;
+      }
+      throw new CouldNotRun(`${finding.name}: ${finding.problem}. ${finding.fix}`, { cause });
+    });
   try {
     context.setDefaultTimeout(8000);
     await context.addCookies([{ url: home, name: "test", value: "personal" }]);
@@ -95,6 +113,30 @@ async function draw(page: Page, count: number) {
   const marks = await strokes(page);
   assert.equal(marks.length, count);
   return marks;
+}
+
+function update(page: Page) {
+  return page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const finished = new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Update did not finish")), 8000);
+      registration.addEventListener(
+        "updatefound",
+        () => {
+          const worker = registration.installing;
+          worker?.addEventListener("statechange", () => {
+            if (worker.state !== "installing") {
+              clearTimeout(timer);
+              resolve(worker.state);
+            }
+          });
+        },
+        { once: true },
+      );
+    });
+    await registration.update();
+    return finished;
+  });
 }
 
 try {
@@ -145,31 +187,10 @@ try {
     await page.locator("#undo").click();
     await page.locator("#redo:enabled").waitFor();
     for (const fault of ["mixed", "blocked"] as const) {
-      failure = fault;
-      const state = await page.evaluate(async () => {
-        const registration = await navigator.serviceWorker.ready;
-        const finished = new Promise<string>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error("Update did not finish")), 8000);
-          registration.addEventListener(
-            "updatefound",
-            () => {
-              const worker = registration.installing;
-              worker?.addEventListener("statechange", () => {
-                if (worker.state !== "installing") {
-                  clearTimeout(timer);
-                  resolve(worker.state);
-                }
-              });
-            },
-            { once: true },
-          );
-        });
-        await registration.update();
-        return finished;
-      });
-      assert.equal(state, "redundant", `Installed despite ${fault} cache`);
+      deployment = fault;
+      assert.equal(await update(page), "redundant", `Installed despite ${fault} cache`);
     }
-    failure = undefined;
+    deployment = "previous";
   });
   await visit(true, async (page) => {
     assert.equal(await page.locator("[data-mark]").count(), 1);
@@ -185,12 +206,53 @@ try {
   });
   await visit(false, async (page) => {
     assert.equal(await page.locator("[data-mark]").count(), 2);
-    await draw(page, 3);
+    ids = await draw(page, 3);
     await page.waitForFunction(async () => !!(await caches.match("/")));
+    const context = page.context();
+    const second = await context.newPage();
+    await second.goto(home);
+    await second.locator("#controls:not([inert]) #tools").waitFor();
+    await page.evaluate(async () => {
+      await (await caches.open("independent")).put("/other", new Response("kept"));
+    });
+    deployment = "current";
+    assert.equal(await update(page), "installed");
+    await page.close();
+    assert.equal(
+      await second.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state),
+      "installed",
+    );
+    assert.ok(await second.evaluate((key) => caches.has(key), previousCache));
+    await second.close();
+    const fresh = await context.newPage();
+    await fresh.goto(home);
+    await fresh.locator("#controls:not([inert]) #tools").waitFor();
+    await fresh.waitForFunction(async (key) => !(await caches.has(key)), previousCache);
+    assert.deepEqual(await strokes(fresh), ids);
+  });
+  await visit(true, async (page) => {
+    assert.deepEqual(await strokes(page), ids);
+    ids = await draw(page, 4);
+  });
+  await visit(false, async (page) => {
+    deployment = "retired";
+    await update(page);
+    await page.waitForFunction(async () => !(await navigator.serviceWorker.getRegistration()));
+    assert.deepEqual(await page.evaluate(() => caches.keys()), ["independent"]);
+    assert.equal(await page.evaluate(async () => (await caches.match("/other"))?.text()), "kept");
+    await page.reload();
+    await page.locator("#controls:not([inert]) #tools").waitFor();
+    assert.deepEqual(await strokes(page), ids);
   });
   process.stdout.write(
-    `Chromium reopened ${revision} online, offline, online, offline and online\n`,
+    `Chromium reopened ${revision} offline across updates and retained the drawing after retirement\n`,
   );
+} catch (error) {
+  if (!(error instanceof CouldNotRun)) {
+    throw error;
+  }
+  process.stderr.write(`${error.message}\n`);
+  process.exitCode = exit.couldNotRun;
 } finally {
   server.close();
   await rm(profile, { recursive: true, force: true });
