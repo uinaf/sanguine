@@ -1,9 +1,9 @@
 import { bindTools, button, element, label, paper } from "./drawing/controls.ts";
-import { surface } from "@sanguine.build/client/editor";
+import { surface, type Callbacks } from "@sanguine.build/client/editor";
 import { enableOffline } from "./offline/register.ts";
 import { openDevice } from "./room/device.ts";
 
-const notice = element<HTMLElement>(".notice");
+const notice = element<HTMLElement>(".notice:has(#loading)");
 const status = label("save");
 const options = label("options");
 const help = element<HTMLDialogElement>("dialog");
@@ -14,10 +14,9 @@ function problem(message: string, retry: () => void) {
   notice.hidden = false;
 }
 
-function mount(room: Awaited<ReturnType<typeof openDevice>>) {
+function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
   const undo = button("undo");
   const redo = button("redo");
-  const example = element<SVGSVGElement>("#example");
   let pending = 0;
   let failed = false;
   const discard = button("discard");
@@ -81,35 +80,7 @@ function mount(room: Awaited<ReturnType<typeof openDevice>>) {
     }
   }
 
-  const view = surface(
-    paper,
-    {
-      save: (id, ink) => void change(() => room.save(id, ink)),
-      select: () => {},
-      zoom: (percent) => {
-        button("fit").textContent = `${percent}%`;
-      },
-    },
-    example,
-  );
-
-  const origin = document.createElementNS("http://www.w3.org/2000/svg", "g");
-  origin.id = "origin";
-  origin.setAttribute("pointer-events", "none");
-  origin.setAttribute("fill", "none");
-  origin.setAttribute("stroke-linecap", "round");
-  origin.setAttribute("stroke-linejoin", "round");
-  origin.append(...example.children);
-  paper.prepend(origin);
-  example.setAttribute("aria-hidden", "true");
-  label("fallback").after(example);
-  bindTools(view);
-  button("in").onclick = () => view.zoom(1.2);
-  button("out").onclick = () => view.zoom(1 / 1.2);
-  button("fit").onclick = () => {
-    view.fit();
-    options.hidePopover();
-  };
+  const view = board({ save: (id, ink) => void change(() => room.save(id, ink)) });
 
   undo.onclick = () => void change(() => room.undo());
   redo.onclick = () => void change(() => room.redo());
@@ -138,6 +109,44 @@ function mount(room: Awaited<ReturnType<typeof openDevice>>) {
   });
 }
 
+function board(callbacks: Pick<Callbacks, "save" | "presence">) {
+  const example = element<SVGSVGElement>("#example");
+
+  const view = surface(
+    paper,
+    {
+      ...callbacks,
+      select: () => {},
+      zoom: (percent) => {
+        button("fit").textContent = `${percent}%`;
+      },
+    },
+    example,
+  );
+
+  const origin = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  origin.id = "origin";
+  origin.setAttribute("pointer-events", "none");
+  origin.setAttribute("fill", "none");
+  origin.setAttribute("stroke-linecap", "round");
+  origin.setAttribute("stroke-linejoin", "round");
+  origin.append(...example.children);
+  paper.prepend(origin);
+  example.setAttribute("aria-hidden", "true");
+  label("fallback").after(example);
+  bindTools(view);
+  button("in").onclick = () => view.zoom(1.2);
+  button("out").onclick = () => view.zoom(1 / 1.2);
+  button("fit").onclick = () => {
+    view.fit();
+    options.hidePopover();
+  };
+
+  return view;
+}
+
+declare const __RESTRICTED_CANVAS__: boolean;
+
 export async function startCanvas() {
   button("about").onclick = () => {
     options.hidePopover();
@@ -148,20 +157,26 @@ export async function startCanvas() {
   status.textContent = "Opening…";
 
   try {
-    const room = await openDevice();
-    window.scrollTo(0, 0);
-    label("studio").hidden = false;
+    if (__RESTRICTED_CANVAS__) {
+      const { join } = await import("./drawing/shared.ts");
+      await join(board);
+    } else {
+      const room = await openDevice();
+      window.scrollTo(0, 0);
+      label("studio").hidden = false;
 
-    try {
-      mount(room);
-    } catch (cause) {
-      room.close();
-      throw cause;
+      try {
+        mountPrivate(room);
+      } catch (cause) {
+        room.close();
+        throw cause;
+      }
+
+      void enableOffline();
+      label("controls").inert = false;
     }
 
     label("fallback").hidden = true;
-    label("controls").inert = false;
-    void enableOffline();
   } catch (error) {
     label("studio").hidden = true;
     status.textContent = "Unavailable";
