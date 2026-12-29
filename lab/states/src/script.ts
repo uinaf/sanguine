@@ -4,6 +4,7 @@ import {
   encodeServerMessage,
   type Entry,
   LaterReason,
+  type Question,
   ReconnectReason,
   RefusalReason,
   type Rights,
@@ -115,6 +116,11 @@ const answer = (editNumber: number, outcome: AnswerOutcome): ServerMessageKind =
   value: { clientId: "page", editNumber, outcome },
 });
 
+const notInLog = ({ editNumber, random }: Question, upTo: number): ServerMessageKind => ({
+  case: "found",
+  value: { editNumber, random, outcome: { case: "notInLog", value: { upTo } } },
+});
+
 const noRights = {
   ...{ canView: false, canComment: false, canSuggest: false, canEdit: false },
   ...{ canApprove: false, canExport: false, canAdmin: false },
@@ -150,6 +156,8 @@ const serves =
       }
     } else if (message.case === "ping") {
       line.tell({ case: "pong", value: {} });
+    } else if (message.case === "question") {
+      line.tell(notInLog(message.value, log.length));
     } else if (message.case === "edit") {
       onEdit(message.value.number, line);
     }
@@ -262,10 +270,7 @@ export const servers = {
         line.tell(welcome(olderRun.length, "new", "restored"));
         line.tell({ case: "entries", value: { after: 0, entries: [...olderRun] } });
       } else if (message.case === "question") {
-        const { editNumber, random } = message.value;
-        const outcome = { case: "notInLog", value: { upTo: olderRun.length } } as const;
-
-        line.tell({ case: "found", value: { editNumber, random, outcome } });
+        line.tell(notInLog(message.value, olderRun.length));
       }
     }, openRun),
   },
