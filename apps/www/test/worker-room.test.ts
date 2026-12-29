@@ -561,6 +561,71 @@ test("workerd lets each visitor undo only their own stroke", async () => {
   expect(await picture(fresh)).toEqual([other]);
 });
 
+test("leaving a held replay returns to live ink and frees both seeks after the read finishes", async () => {
+  await using dir = await siteFolder();
+  const key = crypto.randomUUID();
+  const { origin } = await start(dir.path, key);
+  await using browser = await chromium.launch();
+  const page = await browser.newPage();
+  const peer = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  peer.setDefaultTimeout(8000);
+  await joinRoom(page, origin);
+  await joinRoom(peer, origin);
+
+  const draw = async (y: number) => {
+    await peer.mouse.move(110, y);
+    await peer.mouse.down();
+    await peer.mouse.move(190, y + 5);
+    await peer.mouse.up();
+    await peer.getByText("Saved", { exact: true }).waitFor();
+  };
+
+  await draw(245);
+  await expect.poll(() => picture(page)).toHaveLength(1);
+  const held = await holdReads(origin, key);
+  const requested = page.waitForRequest("**/replay/1");
+
+  try {
+    const failed = page.waitForEvent("requestfailed", (req) => req.url() === `${origin}/replay/1`);
+    await page.locator("#menu").click();
+    await page.getByRole("button", { name: "Replay", exact: true }).click();
+    await expect.poll(held.waiting).toBe(1);
+    await draw(315);
+    const original = await picture(peer);
+    expect(original).toHaveLength(2);
+    await page.getByRole("button", { name: "Return to live" }).click();
+    expect((await failed).failure()?.errorText).toContain("ABORTED");
+    await expect.poll(() => picture(page)).toEqual(original);
+  } finally {
+    await held.release();
+  }
+
+  await expect.poll(held.waiting).toBe(0);
+  const history = (await requested).headers()["x-canvas-history"] ?? expect.fail();
+  const next = await holdReads(origin, key);
+
+  const requests = Promise.all(
+    [1, 2].map((position) =>
+      page.request.get(`${origin}/replay/${position}`, {
+        headers: { "X-Canvas-History": history, "Sec-Fetch-Site": "same-origin" },
+      }),
+    ),
+  );
+
+  try {
+    await expect.poll(next.waiting).toBe(2);
+  } finally {
+    await next.release();
+  }
+
+  expect((await requests).map((reply) => reply.status())).toEqual([200, 200]);
+  await page.locator("#menu").click();
+  await page.getByRole("button", { name: "Replay", exact: true }).click();
+  await page.getByText("Replay · 2", { exact: true }).waitFor();
+  expect(await picture(page)).toEqual(await picture(peer));
+});
+
 test("replay retries a busy position once and cancels when the visitor moves on", async () => {
   await using dir = await siteFolder();
   const { origin } = await start(dir.path);
