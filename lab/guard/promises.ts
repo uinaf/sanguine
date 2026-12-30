@@ -442,6 +442,13 @@ export const promises: Array<Promised> = [
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],
   },
+  {
+    id: "guard-parts",
+    group: "builders",
+    promise:
+      "Together the jobs plant each break once. Each job runs every control and reports every unreadable break",
+    alsoIn: ["lab/guard/jobs.ts", "lab/guard/main.ts"],
+  },
 ];
 
 export const theSample = "the-sample-works";
