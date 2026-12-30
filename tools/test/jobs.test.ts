@@ -94,7 +94,7 @@ const filesOfAll = async (folder: string): Promise<Array<string>> => {
 };
 
 test("the jobs together do all that `pnpm verify` does", () => {
-  expect(find(list, afterMerge)).toBe("tools, breaks");
+  expect(find(list, afterMerge)).toBe("tools, breaks-1, breaks-2, breaks-3");
 
   for (const each of [workflow, afterMerge]) {
     expect(find(/^ {8}run: pnpm run "verify:(.+)"$/mu, each)).toBe("$PART");

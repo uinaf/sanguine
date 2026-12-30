@@ -612,7 +612,7 @@ What an app can expect of our packages, and what an operator can.
 
 <details>
 
-<summary>8 promises</summary>
+<summary>9 promises</summary>
 
 #### A page in React renders only what changed, shares one open canvas, and says why it has none
 
@@ -663,6 +663,18 @@ What an app can expect of our packages, and what an operator can.
 
 - Checked by: [in a real workspace \> allows an exception for development and refuses it in something we ship](../tools/test/licenses.test.ts)
   - Caught this mistake: [An exception for development also covers something that we ship](../lab/guard/breaks/an-exception-covers-what-we-ship.patch)
+
+#### Together the jobs plant each break once. Each job runs every control and reports every unreadable break
+
+- Checked by: [a bad break stops every part from passing](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job ignores an unreadable break](../lab/guard/breaks/a-job-ignores-an-unreadable-break.patch)
+- Checked by: [the command checks the part before starting any jobs](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job ignores which part of the breaks it should run](../lab/guard/breaks/a-job-ignores-its-part.patch)
+- Checked by: [the guard refuses an impossible or empty part](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job accepts a part with only controls](../lab/guard/breaks/a-job-runs-only-the-controls.patch)
+- Checked by: [CI plants each break once and every control in each job](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job skips its first break](../lab/guard/breaks/a-job-skips-its-first-break.patch)
+  - Caught this mistake: [Only the first job runs the controls](../lab/guard/breaks/only-one-job-runs-the-controls.patch)
 
 </details>
 
