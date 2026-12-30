@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openClient, type Socket, type Tab } from "@sanguine.build/client";
 import type { OpenDrawing } from "@sanguine.build/client/drawing";
 import {
+  type Answer,
   type Change,
   decodeClientMessage,
   decodeServerMessage,
@@ -15,6 +16,7 @@ import {
 import { instance, nullable, number, object, parse, string } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { keyboardPath, mousePath } from "../../../apps/www/test/website-trace.ts";
 import { closedTabsOf } from "../../client/test/harness.ts";
 import { drawingOn } from "../../client/src/drawing/open.ts";
 import { type Point, stroke } from "../../client/src/editor/ink.ts";
@@ -153,7 +155,7 @@ function play(log: Log) {
 
         strokes.set(id, { id, ink, writer, order: place.order });
 
-        return ["draws", ink];
+        return ["draws", ink, hex(place.order)];
       }
 
       if (change.case === "fieldSet") {
@@ -189,6 +191,7 @@ const marksIn = (log: Log) =>
 async function openPage(host: Host, person: Person) {
   const tab = newTab(() => host.page(person), "drawing");
   const sent: Array<{ bytes: string; edit: Edit }> = [];
+  const answers: Array<Answer> = [];
   const received: Array<string> = [];
   const problems: Array<string> = [];
   let isAway = false;
@@ -215,6 +218,8 @@ async function openPage(host: Host, person: Person) {
 
         if (kind.case === "welcome") {
           welcomes += 1;
+        } else if (kind.case === "answer") {
+          answers.push(kind.value);
         } else if (kind.case === "entries") {
           received.push(...kind.value.entries.map(hex));
         } else if (kind.case === "part" || kind.case === "compressed") {
@@ -253,7 +258,7 @@ async function openPage(host: Host, person: Person) {
   await drawing.loaded;
 
   return {
-    ...{ drawing, sent, received, problems, welcomes: () => welcomes },
+    ...{ drawing, sent, answers, received, problems, welcomes: () => welcomes },
     cut: () => {
       isAway = true;
       socket?.close();
@@ -287,30 +292,23 @@ function later(saving: Promise<void>): Promise<void> {
 const isSettled = (page: Page, strokes: number) =>
   sees(() => [page.drawing.state().isSaved, page.drawing.marks().length], [true, strokes]);
 
-const [mouse, keyboard] = [
-  {
-    points: [
-      [-100, -200],
-      [-75, -175],
-      [-50, -200],
-      [-25, -175],
-      [0, -150],
-    ],
-    d: "M-100 -200Q-100 -200 -87.5 -187.5Q-75 -175 -62.5 -187.5Q-50 -200 -37.5 -187.5Q-25 -175 -12.5 -162.5L0 -150",
-  },
-  {
-    points: [
-      [0, -200],
-      [40, -200],
-      [80, -200],
-      [80, -160],
-    ],
-    d: "M0 -200Q0 -200 20 -200Q40 -200 60 -200Q80 -200 80 -180L80 -160",
-  },
+const mouse = [
+  [-100, -200],
+  [-75, -175],
+  [-50, -200],
+  [-25, -175],
+  [0, -150],
+] as const;
+
+const keyboard = [
+  [0, -200],
+  [40, -200],
+  [80, -200],
+  [80, -160],
 ] as const;
 
 function inkOf(
-  { points }: typeof mouse | typeof keyboard,
+  points: ReadonlyArray<readonly [number, number]>,
   color: "white" | "red",
   y: number,
 ): string {
@@ -318,7 +316,7 @@ function inkOf(
   const draw = stroke("pen", start ?? expect.fail("no points"));
   const d = rest.reduce((_, point) => draw(point), "");
 
-  return JSON.stringify({ d, x: 0, y, width: 4, color });
+  return JSON.stringify({ d, x: 0, y, color, width: 4 });
 }
 
 const one = inkOf(mouse, "white", 0);
@@ -354,20 +352,20 @@ const seedChanges = seeds.map(([objectId, order, ink = ""]): Change => ({
 }));
 
 const expected = [
-  [1, "Ann", "page 0", 1, ["draws", one]],
-  [2, "Ben", "page 1", 1, ["draws", two]],
-  [3, "Ben", "page 2", 1, ["draws", high], ["draws", top], ["draws", low]],
-  [4, "Ben", "page 1", 2, ["draws", three]],
-  [5, "Ann", "page 0", 2, ["draws", four]],
-  [6, "Ann", "page 0", 3, ["draws", five]],
-  [7, "Ben", "page 1", 3, ["draws", six]],
+  [1, "Ann", "page 0", 1, ["draws", one, "80000001"]],
+  [2, "Ben", "page 1", 1, ["draws", two, "80000002"]],
+  [3, "Ben", "page 2", 1, ["draws", high, "90"], ["draws", top, "90"], ["draws", low, "70"]],
+  [4, "Ben", "page 1", 2, ["draws", three, "90000001"]],
+  [5, "Ann", "page 0", 2, ["draws", four, "90000001"]],
+  [6, "Ann", "page 0", 3, ["draws", five, "90000002"]],
+  [7, "Ben", "page 1", 3, ["draws", six, "90000003"]],
   [8, "Ben", "page 1", 4, ["changes", one, "Ann", "to", ""]],
 ];
 
-test("the ink of the trace is what the pen draws in a browser", () => {
+test("the pen reproduces the mouse and keyboard paths from the website test", () => {
   expect([one, two]).toEqual([
-    JSON.stringify({ d: mouse.d, x: 0, y: 0, width: 4, color: "white" }),
-    JSON.stringify({ d: keyboard.d, x: 0, y: 0, width: 4, color: "red" }),
+    JSON.stringify({ d: mousePath, x: 0, y: 0, color: "white", width: 4 }),
+    JSON.stringify({ d: keyboardPath, x: 0, y: 0, color: "red", width: 4 }),
   ]);
 });
 
@@ -391,6 +389,7 @@ test.each([
 
     expect([ann, ben].map(({ drawing }) => drawing.state().you)).toEqual(["Ann", "Ben"]);
     await ann.drawing.save(null, one);
+    await isSettled(ben, 1);
     await ben.drawing.save(null, two);
 
     const seeder = await openClient(
@@ -436,6 +435,10 @@ test.each([
     const before = readLog(host.files);
 
     expect(play(before).told).toEqual(expected.slice(0, 6));
+    const sentFive = ann.sent.find(({ edit }) => hex(edit.random) === before[5]?.random);
+    const { clientId, number: editNumber } = sentFive?.edit ?? expect.fail("missing fifth stroke");
+    const answer = () => ann.answers.find((each) => each.editNumber === editNumber);
+    expect(answer()).toBeUndefined();
     ann.hear();
 
     const savingSix = later(ben.drawing.save(null, six));
@@ -444,6 +447,11 @@ test.each([
     await host.start();
     await Promise.all([savingFive, savingSix]);
     expect(answered).toBe(true);
+    await sees(answer, {
+      clientId,
+      editNumber,
+      outcome: { case: "saved", value: { position: 6 } },
+    });
 
     const drawn = ben.drawing.marks().find(({ ink }) => ink === one) ?? expect.fail("no stroke");
 

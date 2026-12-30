@@ -1,7 +1,7 @@
 Break: The pen rounds the middle of each bend to a whole pixel
 Promise: website-pen
 Rule: #664
-Test: packages/cloudflare/test/hosts.test.ts > the ink of the trace is what the pen draws in a browser
+Test: packages/cloudflare/test/hosts.test.ts > the pen reproduces the mouse and keyboard paths from the website test
 
 --- a/packages/client/src/editor/ink.ts
 +++ b/packages/client/src/editor/ink.ts
