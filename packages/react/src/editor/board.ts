@@ -10,6 +10,7 @@ import { follow, toCanvas } from "./follow.ts";
 import type { EditorView } from "./place.ts";
 
 type Parts = Pick<Callbacks, "save" | "zoom" | "presence"> & {
+  readonly saveAll: NonNullable<Callbacks["saveAll"]>;
   readonly svg: SVGSVGElement;
   readonly layer: HTMLElement;
 };

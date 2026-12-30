@@ -1,5 +1,6 @@
 import { bindTools, button, element, label, paper } from "./drawing/controls.ts";
-import { surface, type Callbacks } from "@sanguine.build/client/editor";
+import { surface } from "@sanguine.build/client/editor";
+import type { BoardCallbacks } from "./drawing/shared.ts";
 import { enableOffline } from "./offline/register.ts";
 import { openDevice } from "./room/device.ts";
 
@@ -80,7 +81,10 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
     }
   }
 
-  const view = board({ save: (id, ink) => void change(() => room.save(id, ink)) });
+  const view = board({
+    save: (id, ink) => void change(() => room.save(id, ink)),
+    saveAll: (changes) => void change(() => room.saveAll(changes)),
+  });
 
   undo.onclick = () => void change(() => room.undo());
   redo.onclick = () => void change(() => room.redo());
@@ -95,7 +99,14 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
     }
 
     event.preventDefault();
-    (event.shiftKey ? redo : undo).click();
+
+    if (event.repeat && pending) {
+      return;
+    }
+
+    if (event.shiftKey ? room.canRedo() : room.canUndo()) {
+      void change(event.shiftKey ? room.redo : room.undo);
+    }
   });
 
   const unsubscribe = room.subscribe(render);
@@ -109,7 +120,7 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
   });
 }
 
-function board(callbacks: Pick<Callbacks, "save" | "presence">) {
+function board(callbacks: BoardCallbacks) {
   const example = element<SVGSVGElement>("#example");
 
   const view = surface(

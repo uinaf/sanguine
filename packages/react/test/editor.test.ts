@@ -34,6 +34,54 @@ test("undo and redo bring back what was drawn, changed and erased", () => {
   expect(drawing.canRedo()).toBe(false);
 });
 
+test("a change of several marks is one step to undo, and the app hears it once", () => {
+  const drawing = newLocalDrawing([first, { ...first, id: "second" }]);
+  const heard: Array<ReadonlyArray<string>> = [];
+
+  drawing.subscribe(() => heard.push(inkOf(drawing.marks())));
+  drawing.saveAll([
+    { id: "first", ink: "moved" },
+    { id: "second", ink: "" },
+  ]);
+  drawing.undo();
+  expect(drawing.canUndo()).toBe(false);
+  drawing.redo();
+  expect(heard).toEqual([["moved"], ["one", "one"], ["moved"]]);
+
+  drawing.saveAll([]);
+  drawing.saveAll([{ id: "first", ink: "moved" }]);
+  expect(heard).toHaveLength(3);
+});
+
+test("a change of every mark looks at each mark once, and keeps the marks that stay", () => {
+  let reads = 0;
+
+  const marks = Array.from({ length: 300 }, (_, at): Mark => ({
+    get id() {
+      reads += 1;
+
+      return String(at);
+    },
+    ...{ ink: "one", writer: "ann" },
+  }));
+
+  const drawing = newLocalDrawing(marks);
+  const all = marks.map((_, at) => ({ id: String(at), ink: at % 3 === 0 ? "" : "two" }));
+
+  drawing.saveAll(all.map(({ id }) => ({ id, ink: "one" })));
+  expect(drawing.marks()).toBe(marks);
+  expect([reads, drawing.canUndo()]).toEqual([300, false]);
+
+  reads = 0;
+  drawing.saveAll([...all.slice(1), { id: "gone", ink: "two" }]);
+  expect(reads).toBeLessThanOrEqual(600);
+  expect(drawing.marks()).toHaveLength(201);
+  expect(drawing.marks()[0]).toBe(marks[0]);
+  drawing.undo();
+  expect(drawing.marks()).toBe(marks);
+  expect(drawing.canUndo()).toBe(false);
+});
+
 test("a change that changes nothing is no step to undo", () => {
   const drawing = newLocalDrawing([first]);
   let heard = 0;

@@ -110,6 +110,52 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
     }
   }
 
+  async function changeAll(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+    room.stopped.throwIfAborted();
+
+    const strokes = new Map<string, NodeOf<typeof Stroke>>(
+      canvas.list(Stroke).map((mark) => [mark.id, mark]),
+    );
+
+    const updates = changes.map(({ id, ink }) => {
+      const stroke = strokes.get(id);
+
+      if (!stroke) {
+        throw new Error("This mark is no longer on the canvas");
+      }
+
+      return Stroke.update(stroke, { ink });
+    });
+
+    const writer = canvas.you()?.id;
+
+    if (!writer) {
+      throw new Error("Missing visitor");
+    }
+
+    const previews = changes.map(({ id, ink }): Mark => ({ id, ink, writer }));
+
+    for (const preview of previews) {
+      pending.set(preview.id, preview);
+    }
+
+    try {
+      const write = saved(canvas.edit(updates));
+      refresh();
+      await write;
+    } finally {
+      const ended = previews.filter((preview) => pending.get(preview.id) === preview);
+
+      for (const { id } of ended) {
+        pending.delete(id);
+      }
+
+      if (ended.length && !room.stopped.aborted) {
+        refresh();
+      }
+    }
+  }
+
   return {
     stopped: room.stopped,
     marks: (): ReadonlyArray<Mark> => current,
@@ -130,37 +176,8 @@ export async function openDrawing(initialInk: ReadonlyArray<string> = []) {
       room.stopped.throwIfAborted();
       await saved(canvas.edit(Stroke.create({ ink })));
     },
-    async change(id: string, ink: string) {
-      room.stopped.throwIfAborted();
-      const stroke = canvas.list(Stroke).find((mark) => mark.id === id);
-
-      if (!stroke) {
-        throw new Error("This mark is no longer on the canvas");
-      }
-
-      const writer = canvas.you()?.id;
-
-      if (!writer) {
-        throw new Error("Missing visitor");
-      }
-
-      const preview = { id, ink, writer };
-      pending.set(id, preview);
-
-      try {
-        const write = saved(canvas.edit(Stroke.update(stroke, { ink })));
-        refresh();
-        await write;
-      } finally {
-        if (pending.get(id) === preview) {
-          pending.delete(id);
-
-          if (!room.stopped.aborted) {
-            refresh();
-          }
-        }
-      }
-    },
+    change: (id: string, ink: string) => changeAll([{ id, ink }]),
+    changeAll,
     async play(inks: ReadonlyArray<string>, intervalMs = 80) {
       room.stopped.throwIfAborted();
 

@@ -17,6 +17,8 @@ import { decode, type Mark } from "@sanguine.build/client/editor";
 const name = "sanguine-personal";
 const key = pipe(string(), uuid());
 
+const gestureOf = (edit: string) => edit.slice(0, 24);
+
 const History = strictObject({
   edits: array(
     strictObject({
@@ -33,10 +35,20 @@ const History = strictObject({
 
 type Drawing = InferOutput<typeof History>;
 
-type Change = (drawing: Drawing) => Drawing;
+type Edit = Drawing["edits"][number];
+
+type Change = (drawing: Drawing, skipped?: ReadonlyArray<Change>) => Drawing;
+
+type Queue = { changes: Array<Change>; failure?: { error: unknown } };
+
+class Conflict extends Error {
+  static is(error: unknown): error is Conflict {
+    return Error.isError(error) && error.constructor === Conflict;
+  }
+}
 
 function replay({ edits, cursor }: Drawing) {
-  const marks = new Map<string, Mark>();
+  const marks = new Map<string, Edit>();
 
   for (const edit of edits.slice(0, cursor)) {
     const id = edit.target ?? edit.key;
@@ -46,7 +58,7 @@ function replay({ edits, cursor }: Drawing) {
     }
 
     if (edit.ink) {
-      marks.set(id, { id, ink: edit.ink, writer: "You" });
+      marks.set(id, edit);
     } else {
       marks.delete(id);
     }
@@ -120,25 +132,28 @@ export async function openDevice() {
   let db = await connect();
   const channel = new BroadcastChannel(name);
   const listeners = new Set<() => void>();
-  const pending: Array<Change> = [];
+  let pending: Queue = { changes: [] };
   const unsaved: Array<Change> = [];
   const staleSteps = new WeakSet<Change>();
+  const previews = new WeakMap<Edit, { group: Change; before: Edit }>();
   let closed = false;
   let saved: Drawing;
   let shown: Drawing;
+  let visible: Map<string, Edit>;
   let current: ReadonlyArray<Mark>;
   let tail = Promise.resolve();
 
   function render() {
     shown = saved;
 
-    for (const change of pending) {
+    for (const change of pending.changes) {
       try {
         shown = change(shown);
       } catch {}
     }
 
-    current = [...replay(shown).values()];
+    visible = replay(shown);
+    current = Array.from(visible, ([id, { ink }]) => ({ id, ink, writer: "You" }));
 
     for (const notify of listeners) {
       try {
@@ -149,8 +164,12 @@ export async function openDevice() {
     }
   }
 
-  function schedule(change?: Change) {
+  function schedule(change?: Change, queue?: Queue) {
     const work = tail.then(async () => {
+      if (queue?.failure) {
+        throw queue.failure.error;
+      }
+
       try {
         saved = await transact(db, change);
 
@@ -166,11 +185,17 @@ export async function openDevice() {
           saved = await transact(db).catch(() => saved);
         }
 
+        if (queue && change && Conflict.is(error)) {
+          unsaved.push(change);
+        } else if (queue) {
+          queue.failure = { error };
+          unsaved.push(...queue.changes);
+          pending = { changes: [] };
+        }
+
         throw error;
       } finally {
-        if (change) {
-          pending.shift();
-        }
+        queue?.changes.shift();
 
         if (saved) {
           render();
@@ -213,16 +238,11 @@ export async function openDevice() {
       throw new Error("Drawing closed");
     }
 
-    pending.push(change);
-    const work = schedule(change);
+    pending.changes.push(change);
+    const work = schedule(change, pending);
     render();
 
-    try {
-      await work;
-    } catch (error) {
-      unsaved.push(change);
-      throw error;
-    }
+    await work;
   }
 
   const undoKey = ({ edits, cursor }: Drawing) => edits[cursor - 1]?.key;
@@ -236,14 +256,97 @@ export async function openDevice() {
       const move: Change = (drawing) => {
         if (target(drawing) !== expected) {
           staleSteps.add(move);
-          throw new Error("Drawing history changed in another tab");
+          throw new Conflict("Drawing history changed in another tab");
         }
 
-        return { ...drawing, cursor: drawing.cursor + direction };
+        const gesture = gestureOf(expected);
+        let { cursor } = drawing;
+
+        for (
+          let next = target({ ...drawing, cursor });
+          next !== undefined && gestureOf(next) === gesture;
+          next = target({ ...drawing, cursor })
+        ) {
+          cursor += direction;
+        }
+
+        return { ...drawing, cursor };
       };
 
       await submit(move);
     }
+  }
+
+  function expectedKey(edit: Edit, skipped: ReadonlyArray<Change>) {
+    let prior = edit;
+    let link = previews.get(prior);
+
+    while (link && skipped.includes(link.group)) {
+      prior = link.before;
+      link = previews.get(prior);
+    }
+
+    return prior.key;
+  }
+
+  async function write(changes: ReadonlyArray<{ target: string | null; ink: string }>) {
+    const asked = changes.map(({ target, ink }) => {
+      if (ink && !decode(ink)) {
+        throw new Error("Invalid ink");
+      }
+
+      const before = target === null ? undefined : visible.get(target);
+
+      if (target !== null && !before) {
+        throw new Error("Missing stroke");
+      }
+
+      return { target, ink, before };
+    });
+
+    const changed = asked.filter(({ ink, before }) => (before?.ink ?? "") !== ink);
+
+    if (!changed.length) {
+      return;
+    }
+
+    const first = crypto.randomUUID();
+
+    const edits = changed.map(({ target, ink }, at) => ({
+      key: changed.length === 1 ? first : `${gestureOf(first)}${at.toString(16).padStart(12, "0")}`,
+      target,
+      ink,
+    }));
+
+    const apply: Change = (drawing, skipped = unsaved) => {
+      const marks = replay(drawing);
+
+      if (
+        changed.some(
+          ({ target, before }) =>
+            target !== null && (!before || marks.get(target)?.key !== expectedKey(before, skipped)),
+        )
+      ) {
+        throw new Conflict("Stroke changed in another tab");
+      }
+
+      return {
+        edits: [...drawing.edits.slice(0, drawing.cursor), ...edits],
+        cursor: drawing.cursor + edits.length,
+      };
+    };
+
+    if (edits.length > 1) {
+      edits.forEach((edit, at) => {
+        const before = changed[at]?.before;
+
+        if (before) {
+          previews.set(edit, { group: apply, before });
+        }
+      });
+    }
+
+    await submit(apply);
   }
 
   return {
@@ -261,9 +364,36 @@ export async function openDevice() {
       db.close();
       db = next;
 
-      while (unsaved.length) {
-        await schedule(unsaved[0]);
-        unsaved.shift();
+      const conflicts: Array<Change> = [];
+      let failure: Conflict | undefined;
+
+      await schedule((drawing) => {
+        let result = drawing;
+
+        for (const change of unsaved) {
+          try {
+            result = change(result, conflicts);
+          } catch (error) {
+            if (!Conflict.is(error)) {
+              throw error;
+            }
+
+            failure ??= error;
+            conflicts.push(change);
+          }
+        }
+
+        if (failure && conflicts.length === unsaved.length) {
+          throw failure;
+        }
+
+        return result;
+      });
+
+      unsaved.splice(0, unsaved.length, ...conflicts);
+
+      if (failure) {
+        throw failure;
       }
     },
     discard() {
@@ -277,33 +407,9 @@ export async function openDevice() {
         listeners.delete(listener);
       };
     },
-    async save(target: string | null, ink: string) {
-      if (ink && !decode(ink)) {
-        throw new Error("Invalid ink");
-      }
-
-      const before = current.find((mark) => mark.id === target)?.ink;
-
-      if (target !== null && !before) {
-        throw new Error("Missing stroke");
-      }
-
-      if ((before ?? "") === ink) {
-        return;
-      }
-
-      const edit = { key: crypto.randomUUID(), target, ink };
-      await submit((drawing) => {
-        if (target !== null && replay(drawing).get(target)?.ink !== before) {
-          throw new Error("Stroke changed in another tab");
-        }
-
-        return {
-          edits: [...drawing.edits.slice(0, drawing.cursor), edit],
-          cursor: drawing.cursor + 1,
-        };
-      });
-    },
+    save: (target: string | null, ink: string) => write([{ target, ink }]),
+    saveAll: (changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) =>
+      write(changes.map(({ id, ink }) => ({ target: id, ink }))),
     undo: () => step(-1),
     redo: () => step(1),
     canUndo: () => !!undoKey(shown),

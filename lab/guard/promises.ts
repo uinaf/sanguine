@@ -364,6 +364,18 @@ export const promises: Array<Promised> = [
     promise: "The pen keeps the bends between the ends of a stroke",
   },
   {
+    id: "one-selection-press",
+    group: "truth",
+    promise: "Holding a selection shortcut changes the selection only once",
+  },
+  {
+    id: "private-group",
+    group: "work",
+    promise:
+      "After a group move fails, a later edit can still save a stroke that another tab left alone",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
     id: "website-startup",
     group: "builders",
     promise: "The website comparison flags a two second startup delay",

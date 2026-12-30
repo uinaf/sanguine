@@ -1,0 +1,12 @@
+Break: A later move still expects the first of two rejected previews
+Promise: private-group
+Rule: #89
+Test: lab/test/private-drawing.test.ts > an erase and a new group can follow two rejected moves and a stale undo
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -284,3 +284,3 @@
+-    while (link && skipped.includes(link.group)) {
++    if (link && skipped.includes(link.group)) {
+       prior = link.before;
+       link = previews.get(prior);
