@@ -20,11 +20,16 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
   const redo = button("redo");
   let pending = 0;
   let failed = false;
+  let drawing = false;
   const discard = button("discard");
+
+  function block() {
+    label("studio").inert = failed && !drawing;
+  }
 
   function resume() {
     failed = false;
-    label("studio").inert = false;
+    block();
     notice.hidden = true;
     render();
   }
@@ -49,8 +54,8 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
           : "Private · This device";
   }
 
-  async function change(write: () => Promise<void>) {
-    if (failed && write !== room.retry) {
+  async function change(write: () => Promise<void>, isNewStroke = false) {
+    if (failed && write !== room.retry && !isNewStroke) {
       return;
     }
 
@@ -66,7 +71,7 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
       }
     } catch (error) {
       failed = true;
-      label("studio").inert = true;
+      block();
       const stale = room.staleStep();
       button("retry").hidden = stale;
       discard.textContent = stale ? "Return to drawing" : "Discard unsaved changes";
@@ -82,8 +87,12 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
   }
 
   const view = board({
-    save: (id, ink) => void change(() => room.save(id, ink)),
+    save: (id, ink) => void change(() => room.save(id, ink), id === null),
     saveAll: (changes) => void change(() => room.saveAll(changes)),
+    presence(presence) {
+      drawing = presence?.drawing ?? (drawing && !document.hasFocus());
+      block();
+    },
   });
 
   undo.onclick = () => void change(() => room.undo());
@@ -108,6 +117,8 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
       void change(event.shiftKey ? room.redo : room.undo);
     }
   });
+
+  room.onFailure(() => paper.querySelector<SVGElement>("[data-mark]:focus")?.blur());
 
   const unsubscribe = room.subscribe(render);
   render();

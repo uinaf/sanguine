@@ -135,6 +135,9 @@ export async function openDevice() {
   let pending: Queue = { changes: [] };
   const unsaved: Array<Change> = [];
   const staleSteps = new WeakSet<Change>();
+  let blocked: { error: unknown } | undefined;
+  let retrying: Promise<void> | undefined;
+  let beforeRollback: (() => void) | undefined;
   const previews = new WeakMap<Edit, { group: Change; before: Edit }>();
   let closed = false;
   let saved: Drawing;
@@ -188,9 +191,16 @@ export async function openDevice() {
         if (queue && change && Conflict.is(error)) {
           unsaved.push(change);
         } else if (queue) {
-          queue.failure = { error };
+          blocked = { error };
+          queue.failure = blocked;
           unsaved.push(...queue.changes);
           pending = { changes: [] };
+
+          try {
+            beforeRollback?.();
+          } catch (cause) {
+            reportError(cause);
+          }
         }
 
         throw error;
@@ -215,6 +225,7 @@ export async function openDevice() {
   function close() {
     closed = true;
     listeners.clear();
+    beforeRollback = undefined;
     window.removeEventListener("pageshow", refresh);
     channel.onmessage = null;
     void tail.then(() => {
@@ -234,8 +245,17 @@ export async function openDevice() {
   }
 
   async function submit(change: Change) {
+    if (retrying) {
+      await retrying.catch(() => {});
+    }
+
     if (closed) {
       throw new Error("Drawing closed");
+    }
+
+    if (blocked) {
+      unsaved.push(change);
+      throw blocked.error;
     }
 
     pending.changes.push(change);
@@ -349,7 +369,7 @@ export async function openDevice() {
     await submit(apply);
   }
 
-  return {
+  const device = {
     staleStep: () => unsaved.length === 1 && unsaved.some((change) => staleSteps.has(change)),
     retry: async () => {
       if (closed) {
@@ -384,6 +404,7 @@ export async function openDevice() {
         }
 
         if (failure && conflicts.length === unsaved.length) {
+          blocked = undefined;
           throw failure;
         }
 
@@ -391,6 +412,7 @@ export async function openDevice() {
       });
 
       unsaved.splice(0, unsaved.length, ...conflicts);
+      blocked = undefined;
 
       if (failure) {
         throw failure;
@@ -398,8 +420,12 @@ export async function openDevice() {
     },
     discard() {
       unsaved.length = 0;
+      blocked = undefined;
     },
     marks: (): ReadonlyArray<Mark> => current,
+    onFailure(listener: () => void) {
+      beforeRollback = listener;
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
 
@@ -415,5 +441,16 @@ export async function openDevice() {
     canUndo: () => !!undoKey(shown),
     canRedo: () => !!redoKey(shown),
     close,
+  };
+
+  return {
+    ...device,
+    retry: () => {
+      retrying ??= device.retry().finally(() => {
+        retrying = undefined;
+      });
+
+      return retrying;
+    },
   };
 }
