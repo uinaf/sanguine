@@ -7,6 +7,7 @@ import { newEdits, type Unsaved } from "../edits.ts";
 import type { Mark, Presence } from "../editor/surface.ts";
 import { type ClosedTabs, openPage } from "../page.ts";
 import { Drawing, Stroke } from "./model.ts";
+import { compareIds, compareKeys } from "./order.ts";
 import { type Allowed, openPresence, type Peer, strokeOf } from "./presence.ts";
 import { type DrawingState, isSameState, readState } from "./state.ts";
 
@@ -50,8 +51,10 @@ export type On = {
 };
 
 type Read = {
+  readonly object: WrittenObject;
   readonly node: NodeOf<typeof Stroke>;
   readonly mark: Mark;
+  readonly order: Uint8Array;
   readonly stroke: string | undefined;
 };
 
@@ -62,8 +65,11 @@ type Create = {
   readonly next: Array<{ readonly start: () => void; readonly stop: () => void }>;
 };
 
-const byId = ({ id: one }: Mark, { id: other }: Mark): number =>
-  one === other ? 0 : one < other ? -1 : 1;
+const byPlace = (one: Read, other: Read): number =>
+  compareKeys(one.order, other.order) || compareIds(one.mark.id, other.mark.id);
+
+const isSameMark = (one: Mark, other: Mark | undefined): boolean =>
+  one === other || (one.id === other?.id && one.ink === other.ink && one.writer === other.writer);
 
 function requireSaved({ status, message, next }: Answer): void {
   if (status !== "saved") {
@@ -76,7 +82,7 @@ export async function drawingOn(
   tab: Tab & { readonly closedTabs: ClosedTabs },
   { onChange, presence }: On,
 ): Promise<OpenDrawing> {
-  const known = new WeakMap<WrittenObject, Read>();
+  const known = new Map<string, Read>();
   const loaded = Promise.withResolvers<void>();
   const creates = new Map<string, Create>();
   let queuedChanges = 0;
@@ -88,14 +94,16 @@ export async function drawingOn(
   let live: ReturnType<typeof openPresence> | undefined;
   let isClosed = false;
   let marks: ReadonlyArray<Mark> = [];
-  let drawn: ReadonlySet<string> = new Set();
+  let placed: Array<Read> = [];
+  let ordered: ReadonlyArray<Mark> = [];
+  const drawn = new Map<string, number>();
 
   loaded.promise.catch(() => {});
 
   function read(object: WrittenObject): Read | undefined {
-    const before = known.get(object);
+    const before = known.get(object.id);
 
-    if (before !== undefined) {
+    if (before?.object === object) {
       return before;
     }
 
@@ -107,9 +115,14 @@ export async function drawingOn(
     }
 
     const { id, ink } = node;
-    const now = { node, mark: { id, ink, writer }, stroke: strokeOf(ink) };
 
-    known.set(object, now);
+    const now = {
+      object,
+      node,
+      mark: { id, ink, writer },
+      order: object.place.order,
+      stroke: strokeOf(ink),
+    };
 
     return now;
   }
@@ -148,20 +161,98 @@ export async function drawingOn(
     return undefined;
   }
 
-  function look(): void {
-    const all = [...page.picture().objects.values()].flatMap((object) => read(object) ?? []);
-    const saved = all.map(({ mark }) => mark).toSorted(byId);
-
-    for (const { id } of saved) {
-      startNext(id);
+  function count({ mark, stroke }: Read, by: number): void {
+    if (stroke === undefined) {
+      return;
     }
 
-    drawn = new Set(
-      all.flatMap(({ mark, stroke }) => (stroke === undefined ? [] : `${mark.writer}:${stroke}`)),
-    );
-    marks = [...saved, ...[...creates.values()].map(({ mark }) => mark)].map(
-      (mark) => updates.get(mark.id) ?? mark,
-    );
+    const key = `${mark.writer}:${stroke}`;
+    const next = (drawn.get(key) ?? 0) + by;
+
+    if (next === 0) {
+      drawn.delete(key);
+    } else {
+      drawn.set(key, next);
+    }
+  }
+
+  function position(item: Read): number {
+    let start = 0;
+    let end = placed.length;
+
+    while (start < end) {
+      const middle = Math.floor((start + end) / 2);
+      const before = placed[middle];
+
+      if (before && byPlace(before, item) < 0) {
+        start = middle + 1;
+      } else {
+        end = middle;
+      }
+    }
+
+    return start;
+  }
+
+  function take(ids: ReadonlySet<string>): void {
+    const { objects } = page.picture();
+    const batch = ids.size > 1 ? placed.filter(({ mark }) => !ids.has(mark.id)) : undefined;
+
+    for (const id of ids) {
+      const old = known.get(id);
+      const object = objects.get(id);
+      const item = object && read(object);
+
+      if (old) {
+        count(old, -1);
+        known.delete(id);
+
+        if (!batch) {
+          const at = position(old);
+          placed.splice(at, 1);
+          ordered = ordered.toSpliced(at, 1);
+        }
+      }
+
+      if (item) {
+        known.set(id, item);
+        count(item, 1);
+
+        if (batch) {
+          batch.push(item);
+        } else {
+          const at = position(item);
+          placed.splice(at, 0, item);
+          ordered = ordered.toSpliced(at, 0, item.mark);
+        }
+      }
+    }
+
+    if (batch) {
+      placed = batch.sort(byPlace);
+      ordered = placed.map(({ mark }) => mark);
+    }
+
+    for (const id of ids) {
+      if (creates.has(id) && objects.has(id)) {
+        startNext(id);
+      }
+    }
+  }
+
+  function look(): void {
+    const all = creates.size
+      ? [...ordered, ...[...creates.values()].map(({ mark }) => mark)]
+      : ordered;
+
+    const next = updates.size ? all.map((mark) => updates.get(mark.id) ?? mark) : all;
+
+    if (
+      next !== marks &&
+      (next.length !== marks.length || next.some((mark, i) => !isSameMark(mark, marks[i])))
+    ) {
+      marks = next;
+    }
   }
 
   function readNow(): DrawingState {
@@ -221,12 +312,22 @@ export async function drawingOn(
   }
 
   function hear({ changed, appeared, went }: Difference): void {
-    if (!isOpen || isClosed) {
+    if (!isOpen) {
       return;
     }
 
-    if (changed.size + appeared.size + went.size > 0) {
+    const different = changed.size + appeared.size + went.size > 0;
+
+    if (different) {
+      take(new Set([...changed, ...appeared, ...went]));
       look();
+    }
+
+    if (isClosed) {
+      return;
+    }
+
+    if (different) {
       live?.reconcile();
     }
 
@@ -243,6 +344,7 @@ export async function drawingOn(
 
   const edits = newEdits({
     ...{ canvas: Drawing, client: page, report: tab.report },
+    lastOrder: () => placed.at(-1)?.order,
     find: (id) => page.picture().objects.get(id),
     announce: () => {
       queueMicrotask(tell);
@@ -250,6 +352,7 @@ export async function drawingOn(
   });
 
   isOpen = true;
+  take(new Set(page.picture().objects.keys()));
   look();
   noteRights();
 
@@ -263,6 +366,13 @@ export async function drawingOn(
     isClosed = true;
     live?.close();
     edits.close();
+
+    for (const { next } of creates.values()) {
+      for (const { stop } of next.splice(0)) {
+        stop();
+      }
+    }
+
     loaded.reject(new Error("the drawing was closed before it had loaded"));
     page.close().catch((cause: unknown) => {
       tab.report(new Error("the drawing did not close", { cause }));
@@ -322,7 +432,13 @@ export async function drawingOn(
         },
         stop: () => {
           release();
-          reject(new Error("The stroke was not saved, so this change of it was not saved either."));
+          reject(
+            new Error(
+              isClosed
+                ? "The drawing is closed."
+                : "The stroke was not saved, so this change of it was not saved either.",
+            ),
+          );
         },
       });
     });

@@ -1,0 +1,11 @@
+Break: An unfinished trail reappears while a second stroke still covers it
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > a trail waits off screen until the last mark with its writer and tag is gone
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -169,2 +169,2 @@ export async function drawingOn(
+     const key = `${mark.writer}:${stroke}`;
+-    const next = (drawn.get(key) ?? 0) + by;
++    const next = Math.min(1, (drawn.get(key) ?? 0) + by);

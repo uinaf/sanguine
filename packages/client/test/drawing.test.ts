@@ -1,10 +1,21 @@
+import { defineCanvas } from "@sanguine.build/core/define";
 import { ReconnectReason, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
-import { bytesOf, created, entry, fieldSet, withEdit } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  created,
+  entry,
+  entryOf,
+  fieldSet,
+  moved,
+  withEdit,
+} from "../../core/test/words.ts";
 import { asking, patience, unsaved } from "../src/budget.ts";
 import { type DrawingOptions, openDrawing } from "../src/browser/browser.ts";
+import { Drawing, Stroke } from "../src/drawing.ts";
 import { drawingOn } from "../src/drawing/open.ts";
+import { openOn, startRun } from "../src/inside.ts";
 import { openPasses } from "../src/passes.ts";
 import {
   answer,
@@ -71,6 +82,28 @@ test("a room without presence keeps the same empty snapshot for subscribers", as
 
   expect(peers).toEqual([]);
   expect(drawing.peers()).toBe(peers);
+});
+
+test("putting a stroke on the device and confirming it leave the visible marks alone", async () => {
+  const { drawing, server, written } = await openSlow();
+  const saving = drawing.save(null, ink);
+  const shown = drawing.marks();
+
+  expect(shown).toMatchObject([{ writer: "ann", ink }]);
+  written.resolve();
+
+  const { bytes } = await sentCreate(server);
+  const kept = drawing.marks();
+
+  server.tell(answer(1, { case: "saved", value: { position: 1 } }));
+  await saving;
+  const answered = drawing.marks();
+
+  server.tell(entries(0, bytes));
+  await vi.waitFor(() => expect(drawing.state().isSaved).toBe(true));
+  expect(kept, "device").toBe(shown);
+  expect(answered, "answer").toBe(shown);
+  expect(drawing.marks(), "entry").toBe(shown);
 });
 
 test("a stroke shows at once and counts as saved only with its answer and its entry", async () => {
@@ -235,6 +268,32 @@ test("closing ends a change of a stroke that the device does not have yet", asyn
   expect(sentOn(server)).toEqual([]);
 });
 
+test.each([true, false])("the last picture includes a write kept after close: %s", async (kept) => {
+  const { drawing, device, server, seen, written } = await openSlow();
+  const before = device.asked;
+  const saving = drawing.save(null, ink);
+  const shown = drawing.marks();
+
+  saving.catch(() => {});
+  expect(shown).toMatchObject([{ writer: "ann", ink }]);
+  await vi.waitFor(() => expect(device.asked).toBeGreaterThan(before));
+  drawing.close();
+  seen.length = 0;
+
+  if (kept) {
+    written.resolve();
+  } else {
+    written.reject(new Error("the device is full"));
+  }
+
+  await expect(saving).rejects.toThrow();
+  await settled();
+  expect(device.kept?.edits ?? []).toHaveLength(kept ? 1 : 0);
+  expect(drawing.marks()).toEqual(kept ? shown : []);
+  expect(seen).toEqual([]);
+  expect(sentOn(server)).toEqual([]);
+});
+
 test("an offline stroke stays on the drawing and goes out once after the reconnect", async () => {
   const { drawing, server, clock, line, device } = await openShared();
 
@@ -293,6 +352,330 @@ test("everybody has the same order, and a quiet drawing keeps its marks", async 
   await vi.waitFor(() => expect(drawing.state().why).toBe("offline"));
   expect(drawing.marks()).toBe(marks);
   expect(drawing.state()).toBe(drawing.state());
+});
+
+test("strokes made before an answer keep their stacking order on a fresh page too", async () => {
+  const { drawing, server } = await openShared();
+  const random = vi.spyOn(crypto, "getRandomValues");
+  onTestFinished(() => random.mockRestore());
+
+  for (const byte of [230, 10, 125]) {
+    random.mockImplementationOnce((bytes) => {
+      if (bytes) {
+        new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).fill(byte);
+      }
+
+      return bytes;
+    });
+  }
+
+  const waiting = Promise.allSettled(
+    [ink, movedInk, ink].map((value) => drawing.save(null, value)),
+  );
+
+  const shown = drawing.marks();
+  expect(shown.map(({ ink }) => ink)).toEqual([ink, movedInk, ink]);
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(3));
+  const edits = sentOn(server);
+  expect(edits.map(({ madeAt }) => madeAt)).toEqual([0, 0, 0]);
+  expect(drawing.marks(), "after the device writes").toEqual(shown);
+
+  const log = edits.map(({ changes, digest, number }) => {
+    const change = changes[0]?.kind;
+
+    if (change?.case !== "create") {
+      expect.fail("expected a stroke");
+    }
+
+    const stored = entry(`A${number}/x`, "ann", [
+      () => ({ kind: { case: "created", value: change.value } }),
+    ]);
+
+    return bytesOf(withEdit(stored, { digest }));
+  });
+
+  for (const { number } of edits) {
+    server.tell(answer(number, { case: "saved", value: { position: number } }));
+  }
+
+  server.tell(entries(0, ...log));
+  expect((await waiting).map(({ status }) => status)).toEqual([
+    "fulfilled",
+    "fulfilled",
+    "fulfilled",
+  ]);
+  await vi.waitFor(() => expect(drawing.state().isSaved).toBe(true));
+  expect(drawing.marks()).toBe(shown);
+  const other = await openShared();
+  other.server.tell(entries(0, ...log));
+  await vi.waitFor(() => expect(other.drawing.marks()).toHaveLength(3));
+  expect(other.drawing.marks()).toEqual(shown);
+});
+
+test("a peer's order keys take precedence, then the ids in byte order", async () => {
+  const { drawing, server } = await openShared();
+  const fields = { height: 64, ink, width: 64 };
+  const at = (id: string, order: string) => created(id, fields, "stroke", { order });
+
+  const items = [
+    at("b", "8100"),
+    at("z", "81"),
+    at("a", "8101"),
+    at("𐀀", "80"),
+    at("\ue000", "80"),
+  ];
+
+  server.tell(entries(0, bytesOf(entry("B1/x", "bob", items))));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(5));
+  const before = drawing.marks();
+  expect(before.map(({ id }) => id)).toEqual(["\ue000", "𐀀", "z", "b", "a"]);
+  const move = moved("a", { order: "12" }, { order: "8101" }, "bob");
+  server.tell(entries(1, bytesOf(entry("B2/x", "bob", [move]))));
+  await vi.waitFor(() => expect(drawing.marks()[0]?.id).toBe("a"));
+  expect(before.at(-1)?.id).toBe("a");
+  drawing.save(null, ink).catch(() => {});
+  const { id } = await sentCreate(server);
+  expect(drawing.marks().map((mark) => mark.id)).toEqual(["a", "\ue000", "𐀀", "z", "b", id]);
+});
+
+const highStroke = bytesOf(
+  entry("B1/x", "bob", [created("z", { height: 64, ink, width: 64 }, "stroke", { order: "92" })]),
+);
+
+const keysOf = (server: Line) =>
+  sentOn(server).flatMap(({ changes }) =>
+    changes.flatMap(({ kind }) =>
+      kind.case === "create" ? [Buffer.from(kind.value.place.order).toString("hex")] : [],
+    ),
+  );
+
+test.each([false, true])(
+  "a canvas edit puts each stroke above the last, agent: %s",
+  async (agent) => {
+    const { tab, line } = newWires();
+    const canvas = await openOn(Drawing, "drawing", tab);
+    onTestFinished(() => canvas[Symbol.asyncDispose]());
+    const server = await line(0);
+    const hello = welcome(1);
+
+    if (hello.case !== "welcome") {
+      expect.fail("expected a welcome");
+    }
+
+    const you = agent ? { id: "bot", agent: { personId: "ann" } } : hello.value.you;
+    server.tell({ case: "welcome", value: { ...hello.value, you } });
+    server.tell(entries(0, highStroke));
+    await canvas.loaded;
+
+    async function begin() {
+      const run = startRun(canvas, { name: "Draw" });
+      await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+      const { digest } = sentOn(server)[0] ?? expect.fail("no start");
+
+      const first = entryOf("A1/x", "bot 2/ann", (asked) => ({
+        case: "runStarted",
+        value: { ...asked, name: "Draw", plannedObjects: 0, digest },
+      }));
+
+      server.tell(entries(1, bytesOf(first)));
+
+      return (await run).canvas;
+    }
+
+    const writer = agent ? await begin() : canvas;
+    const stroke = Stroke.create({ ink });
+    const first = writer.edit([stroke, Stroke.create({ ink: movedInk })]);
+    const second = writer.edit(stroke);
+    void Promise.allSettled([first, second]);
+    await vi.waitFor(() => expect(sentOn(server)).toHaveLength(agent ? 3 : 2));
+    expect(keysOf(server)).toEqual(["92000001", "92000002", "92000003"]);
+  },
+);
+
+test("a stroke set aside before loading takes its place when first sent", async () => {
+  const { tab, line } = newWires();
+  const closedTabs = closedTabsOf({ records: new Map(), locks: new Set() });
+  const drawing = await drawingOn({ ...tab, closedTabs }, { onChange: () => {} });
+  onTestFinished(() => drawing.close());
+  const server = await line(0);
+
+  await expect(drawing.save(null, ink)).rejects.toThrow("has not loaded");
+  await expect(drawing.save(null, movedInk)).rejects.toThrow("has not loaded");
+  server.tell(welcome(1));
+  server.tell(entries(0, highStroke));
+  await drawing.loaded;
+  expect(sentOn(server)).toEqual([]);
+
+  const saving = Promise.allSettled(drawing.unsaved().map(({ id }) => drawing.sendAgain(id)));
+
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(2));
+  expect(keysOf(server)).toEqual(["92000001", "92000002"]);
+  expect(drawing.marks().map((mark) => mark.ink)).toEqual([ink, ink, movedInk]);
+  server.tell(answer(1, { case: "saved", value: { position: 2 } }));
+  server.tell(answer(2, { case: "saved", value: { position: 3 } }));
+  expect((await saving).map(({ status }) => status)).toEqual(["fulfilled", "fulfilled"]);
+});
+
+test("initial strokes and another canvas of the same name keep their original order keys", async () => {
+  for (const model of [Drawing, defineCanvas("drawing", { nodes: [Stroke] })]) {
+    const { tab, line } = newWires();
+    const canvas = await openOn(model, model.name, tab);
+    onTestFinished(() => canvas[Symbol.asyncDispose]());
+    const server = await line(0);
+    server.tell(welcome());
+    await canvas.loaded;
+    const strokes = [Stroke.create({ ink }), Stroke.create({ ink: movedInk })];
+    const saving = model === Drawing ? canvas.initialize(strokes) : canvas.edit(strokes);
+    await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+    expect(keysOf(server)).toEqual(["80", "80"]);
+    server.tell(saved("A", 1, 1));
+    expect((await saving).status).toBe("saved");
+  }
+});
+
+async function earlyGroup(count: number, length: number) {
+  const { tab, line } = newWires();
+  const canvas = await openOn(Drawing, "drawing", tab);
+  onTestFinished(() => canvas[Symbol.asyncDispose]());
+  const server = await line(0);
+  const stroke = Stroke.create({ ink: "a".repeat(length) });
+  const early = await canvas.edit(Array.from({ length: count }, () => stroke));
+  expect(early).toMatchObject({ status: "refused", code: "unavailable" });
+  const [first] = canvas.unsaved();
+  expect(first?.canSendAgain).toBe(true);
+  const order = "ff".repeat(63);
+  const top = created("z", { height: 64, ink, width: 64 }, "stroke", { order });
+  server.tell(welcome(1));
+  server.tell(entries(0, bytesOf(entry("B1/x", "bob", [top]))));
+  await canvas.loaded;
+
+  return { canvas, server, id: first?.id ?? expect.fail("nothing held") };
+}
+
+test("an early group that no longer fits one edit stays on the page", async () => {
+  const { canvas, server, id } = await earlyGroup(16, 65_380);
+  const result = await canvas.sendAgain(id);
+  expect(result).toMatchObject({ status: "refused", code: "invalid", id });
+  expect(canvas.unsaved()).toMatchObject([{ id, code: "invalid", canSendAgain: false }]);
+  expect(sentOn(server)).toEqual([]);
+});
+
+test("longer order keys cannot overfill the device queue on the first send", async () => {
+  const { canvas, server, id } = await earlyGroup(8, 65_340);
+  const later = canvas.edit(Stroke.create({ ink }));
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  const result = canvas.sendAgain(id);
+  expect(canvas.unsaved().map((item) => item.id)).toEqual([id]);
+  expect(await result).toMatchObject({ status: "refused", code: "too_many_unsaved", id });
+  expect(sentOn(server)).toHaveLength(1);
+  server.tell(saved("A", 1, 2));
+  expect((await later).status).toBe("saved");
+  const retry = canvas.sendAgain(id);
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(2));
+  expect(sentOn(server)[1]?.changes).toHaveLength(8);
+  server.tell(saved("A", 2, 3));
+  expect((await retry).status).toBe("saved");
+});
+
+test("a restored drawing forgets old order keys and keeps the old snapshot intact", async () => {
+  const { drawing, server, clock, line } = await openShared();
+  server.tell(entries(0, highStroke));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(1));
+  const before = drawing.marks();
+  server.cut();
+  clock.pass(patience.longestPauseMs);
+  const next = await line(1);
+  next.tell(welcome(1, "C", "restored"));
+  next.tell(entries(0, peerStroke(1, "a")));
+  await vi.waitFor(() => expect(drawing.marks().map(({ id }) => id)).toEqual(["a"]));
+  await vi.waitFor(() => expect(drawing.state().why).toBeNull());
+  expect(before.map(({ id }) => id)).toEqual(["z"]);
+  drawing.save(null, movedInk).catch(() => {});
+  await sentCreate(next);
+  expect(keysOf(next)).toEqual(["80000001"]);
+  expect(drawing.marks().at(-1)?.ink).toBe(movedInk);
+});
+
+test.each([
+  ["8100ffff", "81010000", "81010001"],
+  ["ff".repeat(63), `${"ff".repeat(63)}00`, `${"ff".repeat(63)}01`],
+])("a carry in an order key keeps both new strokes above %s", async (order, first, second) => {
+  const { drawing, server } = await openShared();
+  const prior = created("z", { height: 64, ink, width: 64 }, "stroke", { order });
+  server.tell(entries(0, bytesOf(entry("B1/x", "bob", [prior]))));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(1));
+
+  void Promise.allSettled([drawing.save(null, ink), drawing.save(null, movedInk)]);
+  const shown = drawing.marks();
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(2));
+
+  const keys = sentOn(server).map(({ changes }) => {
+    const change = changes[0]?.kind;
+
+    return change?.case === "create"
+      ? Buffer.from(change.value.place.order).toString("hex")
+      : expect.fail("expected a stroke");
+  });
+
+  expect(keys).toEqual([first, second]);
+  expect(drawing.marks()).toBe(shown);
+});
+
+test("the last possible order key needs an id tie only while it is in use", async () => {
+  const { drawing, server } = await openShared();
+  const order = "ff".repeat(64);
+  const last = created("z", { height: 64, ink, width: 64 }, "stroke", { order });
+  server.tell(entries(0, bytesOf(entry("B1/x", "bob", [last]))));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(1));
+  const saving = drawing.save(null, ink);
+  saving.catch(() => {});
+  const { id } = await sentCreate(server);
+  const change = sentOn(server)[0]?.changes[0]?.kind;
+
+  expect(change?.case === "create" && change.value.place.order).toEqual(
+    new Uint8Array(64).fill(255),
+  );
+  expect(drawing.marks().map((mark) => mark.id)).toEqual([id, "z"]);
+  server.tell(refused(1, "canvasFull"));
+  await expect(saving).rejects.toThrow("The canvas is full.");
+  const move = moved("z", { order: "80" }, { order }, "bob");
+  server.tell(entries(1, bytesOf(entry("B2/x", "bob", [move])), peerStroke(3, "a")));
+  await vi.waitFor(() => expect(drawing.marks().map((mark) => mark.id)).toEqual(["a", "z"]));
+  drawing.save(null, movedInk).catch(() => {});
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(2));
+  const next = sentOn(server)[1]?.changes[0]?.kind;
+  expect(next?.case === "create" && next.value.place.order).not.toEqual(
+    new Uint8Array(64).fill(255),
+  );
+  expect(drawing.marks().at(-1)?.ink).toBe(movedInk);
+});
+
+test("a batch can add marks before and after a changed one without touching an old snapshot", async () => {
+  const { drawing, server } = await openShared();
+  server.tell(entries(0, peerStroke(1, "d"), peerStroke(2, "b")));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(2));
+  const original = drawing.marks();
+
+  server.tell(
+    entries(
+      2,
+      peerStroke(3, "c"),
+      bytesOf(entry("B4/x", "bob", [fieldSet("b", "ink", movedInk, ink, "bob")])),
+      peerStroke(5, "a"),
+    ),
+  );
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(4));
+  expect(drawing.marks()).toEqual([
+    { id: "a", ink, writer: "bob" },
+    { id: "b", ink: movedInk, writer: "bob" },
+    { id: "c", ink, writer: "bob" },
+    { id: "d", ink, writer: "bob" },
+  ]);
+  expect(original).toEqual([
+    { id: "b", ink, writer: "bob" },
+    { id: "d", ink, writer: "bob" },
+  ]);
+  expect(drawing.marks()[3]).toBe(original[1]);
 });
 
 test("an erase shows at once, and a refused one gives back what the peer has now", async () => {
@@ -458,6 +841,38 @@ async function openSigned() {
   return { ...wires, drawing, server, call, sockets, socket, draws };
 }
 
+test("a trail waits off screen until the last mark with its writer and tag is gone", async () => {
+  const { server, drawing, socket } = await openSigned();
+  const stroke = "33333333-3333-4333-8333-333333333333";
+  const tagged = JSON.stringify({ ...JSON.parse(ink), stroke });
+  const add = (id: string) => created(id, { height: 64, width: 64, ink: tagged }, "stroke");
+
+  const paint = (writer: string) => {
+    const tab = crypto.randomUUID();
+
+    const packet = {
+      ...{ connection: "11111111-1111-4111-8111-111111111111", tab, writer },
+      ...{ sequence: 1, elapsed: 0 },
+      sample: { at: [2, 3], stroke, color: "red", trail: [[2, 3]] },
+    };
+
+    socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(packet) }));
+
+    return drawing.peers().find((peer) => peer.tab === tab)?.trail;
+  };
+
+  server.tell(entries(0, bytesOf(entry("B1/x", "bob", [add("a"), add("b")]))));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(2));
+  expect(paint("bob")).toEqual([]);
+  expect(paint("cat")).toEqual([{ x: 2, y: 3 }]);
+  server.tell(entries(1, bytesOf(entry("B2/x", "bob", [fieldSet("a", "ink", "", tagged, "bob")]))));
+  await vi.waitFor(() => expect(drawing.marks()[0]?.ink).toBe(""));
+  expect(paint("bob")).toEqual([]);
+  server.tell(entries(2, bytesOf(entry("B3/x", "bob", [fieldSet("b", "ink", "", tagged, "bob")]))));
+  await vi.waitFor(() => expect(drawing.marks()[1]?.ink).toBe(""));
+  expect(paint("bob")).toEqual([{ x: 2, y: 3 }]);
+});
+
 test("a person who loses access after the load cannot draw, and nobody sees them", async () => {
   const { drawing, server, call, clock, sockets, socket, draws, device } = await openSigned();
 
@@ -608,6 +1023,22 @@ test("a stroke that was never sent waits after a reload until the person sends i
   await sending;
   expect(drawing.unsaved()).toEqual([]);
   expect(drawing.marks()).toMatchObject([{ ink, writer: "ann" }]);
+});
+
+test("an edit already on a device keeps its key when the next page sees higher strokes", async () => {
+  const { store, edit } = await leaveStroke("offline");
+  const { drawing, server } = await reopen(store);
+  server.tell(welcome(1, "C"));
+  server.tell(entries(0, highStroke));
+  await drawing.loaded;
+  await vi.waitFor(() => tellFound(server, notInLog));
+  await vi.waitFor(() => expect(drawing.unsaved()[0]?.canSendAgain).toBe(true));
+  const sending = drawing.sendAgain(drawing.unsaved()[0]?.id ?? expect.fail("nothing to send"));
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  expect(sentOn(server)).toEqual([{ ...edit, clientId: "C", number: 1 }]);
+  server.tell(saved("C", 1, 2));
+  await sending;
+  expect(drawing.marks().map((mark) => mark.writer)).toEqual(["ann", "bob"]);
 });
 
 test("a refused stroke stays refused after a reload, until the person sends or drops it", async () => {

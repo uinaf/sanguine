@@ -40,6 +40,10 @@ function element<K extends keyof SVGElementTagNameMap>(
 
 const palette: Readonly<Record<Color, string>> = { white: "#f8f8f8", red: "#dc1f3a" };
 
+function tracksFocus(node: Node): node is Document | ShadowRoot {
+  return "activeElement" in node;
+}
+
 function translate(node: SVGGElement, { x, y }: Point) {
   node.setAttribute("transform", `translate(${x} ${y})`);
 }
@@ -202,20 +206,43 @@ export function surface(
   }
 
   function render(marks: ReadonlyArray<Mark>) {
-    const present = new Set(marks.map(({ id }) => id));
+    const root = svg.getRootNode();
+    const active = tracksFocus(root) && root.activeElement;
+    const focus = active && groups.get(active)?.group;
+    let previous: Element | null = null;
+    let number = 0;
+    let at = 0;
 
-    for (const [id, mark] of visible) {
-      if (!present.has(id)) {
-        mark.group.remove();
-        visible.delete(id);
+    for (const { id, writer, ink } of marks) {
+      const mark = visible.get(id);
+
+      if (!mark && !ink) {
+        at++;
+        continue;
+      }
+
+      if (mark?.number !== number + 1 || mark.writer !== writer || mark.value !== ink) {
+        break;
+      }
+
+      previous = mark.group;
+      number++;
+      at++;
+    }
+
+    if (number < visible.size) {
+      const present = new Set(marks.map(({ id }) => id));
+
+      for (const [id, mark] of visible) {
+        if (!present.has(id)) {
+          mark.group.remove();
+          visible.delete(id);
+        }
       }
     }
 
-    const focus = document.activeElement && groups.get(document.activeElement)?.group;
-    let previous: Element | null = null;
-    let number = 0;
-
-    for (const { id, writer, ink: value } of marks) {
+    for (let item = marks[at]; item !== undefined; item = marks[++at]) {
+      const { id, writer, ink: value } = item;
       const existing = visible.get(id);
       const ink = existing?.value === value ? existing.ink : decode(value);
 
@@ -271,8 +298,8 @@ export function surface(
       outline();
     }
 
-    if (focus && layer.contains(focus) && document.activeElement !== focus) {
-      focus.focus({ preventScroll: true });
+    if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {
+      (layer.contains(focus) ? focus : svg).focus({ preventScroll: true });
     }
   }
 

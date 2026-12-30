@@ -232,6 +232,171 @@ test("erasing an early stroke keeps later strokes in place and in keyboard order
   }
 });
 
+test("adding a stroke leaves the browser out of the search through the earlier strokes", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const result = await page.evaluate(() => {
+      const ink = JSON.stringify({ d: "M1 1L5 5", x: 0, y: 0, width: 2, color: "white" });
+
+      const marks = Array.from({ length: 1000 }, (_, i) => ({
+        id: String(i),
+        writer: "Ann",
+        ink: i % 10 === 0 ? "" : ink,
+      }));
+
+      window.drawing.render(marks);
+      let reads = 0;
+
+      for (const group of document.querySelectorAll("[data-mark]")) {
+        Object.defineProperty(group, "nextElementSibling", {
+          get() {
+            reads++;
+
+            return group.nextSibling;
+          },
+        });
+      }
+
+      window.drawing.render(marks);
+      const quiet = reads;
+
+      marks.push({ id: "last", writer: "Ben", ink });
+      window.drawing.render(marks);
+
+      return {
+        quiet,
+        append: reads - quiet,
+        last: document.querySelector('[data-mark="last"]')?.getAttribute("aria-label"),
+      };
+    });
+
+    expect(result.last).toBe("Stroke 901, white, by Ben");
+    expect(result.quiet).toBe(0);
+    expect(result.append).toBeLessThanOrEqual(1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a caller can reuse its marks while it edits, reorders, erases and restores them", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const result = await page.evaluate(() => {
+      const ink = JSON.stringify({ d: "M1 1L5 5", x: 0, y: 0, width: 2, color: "white" });
+      const a = { id: "a", writer: "Ann", ink };
+      const b = { ...a, id: "b" };
+      const c = { ...a, id: "c" };
+      const marks = [a, b, c];
+
+      const show = () => {
+        window.drawing.render(marks);
+
+        return Array.from(document.querySelectorAll("[data-mark]"), (node) => [
+          node.getAttribute("data-mark"),
+          node.getAttribute("aria-label"),
+          node.querySelector("[data-ink]")?.getAttribute("d"),
+        ]);
+      };
+
+      window.drawing.tool("select");
+      show();
+      const selected = document.querySelector<SVGGElement>('[data-mark="b"]')!;
+      selected.focus();
+      selected.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      b.writer = "Ben";
+      c.ink = "";
+      const erased = show();
+      c.ink = ink.replace("white", "red");
+      b.ink = ink.replace("5 5", "6 6");
+      marks.splice(1, 2, c, b);
+      const reordered = show();
+      a.ink = "{";
+      const hidden = show();
+      const kept = selected === document.activeElement && selected.getAttribute("aria-pressed");
+      a.ink = ink;
+      marks.length = 2;
+      const shortened = show();
+
+      return { erased, reordered, hidden, kept, shortened };
+    });
+
+    const first = ["a", "Stroke 1, white, by Ann", "M1 1L5 5"];
+    const red = ["c", "Stroke 2, red, by Ann", "M1 1L5 5"];
+    expect(result.erased).toEqual([first, ["b", "Stroke 2, white, by Ben", "M1 1L5 5"]]);
+    expect(result.reordered).toEqual([first, red, ["b", "Stroke 3, white, by Ben", "M1 1L6 6"]]);
+    expect(result.hidden).toEqual([
+      ["c", "Stroke 1, red, by Ann", "M1 1L5 5"],
+      ["b", "Stroke 2, white, by Ben", "M1 1L6 6"],
+    ]);
+    expect(result.kept).toBe("true");
+    expect(result.shortened).toEqual([first, red]);
+    expect(await page.locator("[aria-pressed=true]").count()).toBe(0);
+    expect(await page.locator("svg:focus").count()).toBe(1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("focus follows reordered strokes in a shadow root and respects a caller moving it", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const result = await page.evaluate(() => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = host.attachShadow({ mode: "closed" });
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      root.append(svg);
+      const button = document.querySelector("button")!;
+      let moveFocus = false;
+
+      const drawing = window.surface(svg, {
+        save() {},
+        zoom() {},
+        select(id) {
+          if (moveFocus && id === null) {
+            button.focus();
+          }
+        },
+      });
+
+      const ink = JSON.stringify({ d: "M1 1L5 5", x: 0, y: 0, width: 2, color: "white" });
+      const a = { id: "a", writer: "Ann", ink };
+      const b = { ...a, id: "b" };
+      drawing.render([a, b]);
+      const mark = svg.querySelector<SVGGElement>('[data-mark="b"]')!;
+      mark.focus();
+      const before = root.activeElement === mark;
+      drawing.render([b, a]);
+      const after = root.activeElement === mark;
+      mark.focus();
+      drawing.render([a]);
+      const removed = root.activeElement === svg;
+      moveFocus = true;
+      const other = svg.querySelector<SVGGElement>('[data-mark="a"]')!;
+      other.focus();
+      other.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      drawing.render([]);
+      const transferred = document.activeElement === button;
+      drawing.dispose();
+
+      return { before, after, removed, transferred };
+    });
+
+    expect(result).toEqual({ before: true, after: true, removed: true, transferred: true });
+  } finally {
+    await browser.close();
+  }
+});
+
 test("draw, select and edit the same stroke across renders and viewport changes", async () => {
   const browser = await launchBrowser();
 

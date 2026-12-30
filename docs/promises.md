@@ -107,6 +107,10 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [an edit that reaches the core damaged is not stored: another text](../packages/room/test/held.test.ts)
   - Caught this mistake: [The room stores an entry that has another text than the edit](../lab/guard/breaks/a-damaged-edit-is-stored.patch)
+- Checked by: [initial strokes and another canvas of the same name keep their original order keys](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A drawing changes the order keys of its shared initial edit](../lab/guard/breaks/a-drawing-changes-its-initial-edit.patch)
+- Checked by: [an edit already on a device keeps its key when the next page sees higher strokes](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [An edit on the device changes its order key when the person sends it again](../lab/guard/breaks/a-drawing-rewrites-a-stored-edit.patch)
 - Checked by: [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room believes the digest that a page sends](../lab/guard/breaks/a-page-names-its-own-digest.patch)
 
@@ -118,10 +122,14 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A new object can have a field twice](../lab/guard/breaks/a-field-twice-is-allowed.patch)
 - Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
   - Caught this mistake: [Only the first two fields of a new object are compared with each other](../lab/guard/breaks/a-later-field-twice-is-allowed.patch)
+- Checked by: [an early group that no longer fits one edit stays on the page](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A group made before the first welcome disappears when its new order keys make it too large to send](../lab/guard/breaks/a-page-loses-an-oversized-group.patch)
 - Checked by: [the folder above in the middle is no path](../packages/artifacts/test/tree.test.ts)
   - Caught this mistake: [A path can lead to the folder above](../lab/guard/breaks/a-path-climbs-out.patch)
 - Checked by: [a change that was put aside before the canvas has loaded goes nowhere when its type is wrong](../packages/client/test/edits.test.ts)
   - Caught this mistake: [A change from before the page had loaded goes out under another type than its node has](../lab/guard/breaks/an-early-change-under-another-type-is-sent.patch)
+- Checked by: [longer order keys cannot overfill the device queue on the first send](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A page checks a group against the queue before it knows the length of its order keys](../lab/guard/breaks/an-early-stroke-overfills-the-queue.patch)
 
 #### A late write from an old server is refused
 
@@ -296,6 +304,11 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [The client drops entries that do not follow its own, and goes on](../lab/guard/breaks/a-client-skips-an-entry.patch)
   - Caught this mistake: [A page that only looks never asks whether the server is still there](../lab/guard/breaks/a-page-never-asks-a-quiet-server.patch)
   - Caught this mistake: [A server never hears that another one has its canvas](../lab/guard/breaks/a-server-never-hears-that-its-claim-is-lost.patch)
+- Checked by: [the last picture includes a write kept after close: true](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [The last picture of a closed drawing leaves out the stroke the device kept](../lab/guard/breaks/a-closed-drawing-misses-its-last-stroke.patch)
+- Checked by: [a peer's order keys take precedence, then the ids in byte order](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A drawing orders tied strokes by UTF-16 code units instead of UTF-8 bytes](../lab/guard/breaks/a-drawing-sorts-by-code-unit.patch)
+  - Caught this mistake: [A drawing ignores the order of strokes in the saved canvas](../lab/guard/breaks/a-drawing-sorts-by-id-alone.patch)
 - Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
   - Caught this mistake: [A stored group is sent as if it came after its own last entry](../lab/guard/breaks/a-group-is-sent-after-its-own-head.patch)
   - Caught this mistake: [An answer after a number that the core never gave is not whole](../lab/guard/breaks/a-number-from-the-future-gets-a-part.patch)
@@ -305,6 +318,16 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [The log of every canvas is read](../lab/guard/breaks/a-read-mixes-two-canvases.patch)
 - Checked by: [a large copy comes in pages, whole and in order](../packages/core/test/copies.test.ts)
   - Caught this mistake: [A reading goes on in another copy](../lab/guard/breaks/a-reading-changes-its-copy.patch)
+- Checked by: [the last possible order key needs an id tie only while it is in use](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [The order key of a refused stroke still decides where new strokes go](../lab/guard/breaks/a-refused-stroke-keeps-its-place.patch)
+- Checked by: [strokes made before an answer keep their stacking order on a fresh page too](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A new stroke ignores an earlier one still waiting for the device](../lab/guard/breaks/a-stroke-forgets-its-waiting-neighbor.patch)
+- Checked by: [a trail waits off screen until the last mark with its writer and tag is gone](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [An unfinished trail reappears while a second stroke still covers it](../lab/guard/breaks/a-trail-returns-too-soon.patch)
+- Checked by: [a canvas edit puts each stroke above the last, agent: true](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A stroke from an agent goes behind the strokes it has seen](../lab/guard/breaks/an-agent-draws-behind-the-page.patch)
+- Checked by: [a stroke set aside before loading takes its place when first sent](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A stroke from before the first welcome goes behind the strokes that arrived with it](../lab/guard/breaks/an-early-stroke-ignores-the-drawing.patch)
 - Checked by: [a move in one tab appears in the other](../lab/test/browser.test.ts)
   - Caught this mistake: [New entries go only to the tab that wrote them](../lab/guard/breaks/entries-reach-only-the-writer.patch)
 - Checked by: [two tabs of the copied starter see a week change, the planner and undo](../tools/pack/test/starter.test.ts)
@@ -490,13 +513,23 @@ What an app can expect of our packages, and what an operator can.
 
 #### A page in React renders only what changed, shares one open canvas, and says why it has none
 
+- Checked by: [putting a stroke on the device and confirming it leave the visible marks alone](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A page draws the same strokes again when the device has kept them](../lab/guard/breaks/a-drawing-replaces-unchanged-marks.patch)
+- Checked by: [focus follows reordered strokes in a shadow root and respects a caller moving it](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A drawing takes focus back after the app moved it to a button](../lab/guard/breaks/a-drawing-takes-focus-back.patch)
+- Checked by: [adding a stroke leaves the browser out of the search through the earlier strokes](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A page reads the order of every earlier SVG group to add a stroke](../lab/guard/breaks/a-new-stroke-visits-every-group.patch)
 - Checked by: [two parts of a page share one open canvas, and the last one closes it](../packages/react/test/react.test.ts)
   - Caught this mistake: [The first part that leaves closes the canvas of the others](../lab/guard/breaks/the-first-to-leave-closes-for-all.patch)
 
 #### An app reads the same values and pixels of a node that it wrote
 
+- Checked by: [initial strokes and another canvas of the same name keep their original order keys](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [The name of a canvas changes how its objects stack](../lab/guard/breaks/a-drawing-takes-another-canvas-for-its-own.patch)
 - Checked by: [a node that is written and read again \> stands where it was put, in steps of 1/64 pixel](../packages/core/test/define.test.ts)
   - Caught this mistake: [A place on the canvas loses its part of a pixel](../lab/guard/breaks/a-place-loses-its-part-of-a-pixel.patch)
+- Checked by: [a group can choose canvas order keys, which count towards the encoded size](../packages/core/test/define.test.ts)
+  - Caught this mistake: [A reusable order key changes the place of a stroke already written](../lab/guard/breaks/a-stroke-borrows-an-order-key.patch)
 
 #### Every package works in an empty project, with only what it names
 
@@ -583,7 +616,7 @@ What an app can expect of our packages, and what an operator can.
 | Rule | Its test |
 | --- | --- |
 | E1 | [a client id belongs to one author, in every run of an agent](../packages/journal/test/sqlite.test.ts) (kept)<br>[a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts) (kept)<br>[both questions about a client id share the 5 seconds](../packages/room/test/look.test.ts) (kept)<br>[two people at one computer \> a tab with the work of somebody else sends nothing of it, and starts a new record](../packages/client/test/page.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[of two pages that come at once with the same client id, one gets a new one, and both stay open](../packages/room/test/look.test.ts) (kept) |
-| E2 | [an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept)<br>[an edit that only looks like an initial edit does not stop setup](../packages/client/test/initial.test.ts) (kept)<br>[setup is shared across people and a different setup cannot take its place](../packages/testing/test/app.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet. |
+| E2 | [initial strokes and another canvas of the same name keep their original order keys](../packages/client/test/drawing.test.ts) (kept)<br>[an edit already on a device keeps its key when the next page sees higher strokes](../packages/client/test/drawing.test.ts) (kept)<br>[an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept)<br>[an edit that only looks like an initial edit does not stop setup](../packages/client/test/initial.test.ts) (kept)<br>[setup is shared across people and a different setup cannot take its place](../packages/testing/test/app.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet. |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/device.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |

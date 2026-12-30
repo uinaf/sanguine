@@ -55,6 +55,16 @@ the confirmed edits. A refused change stays in `unsaved()` for the person to rev
 Call `sendAgain(id)` or `drop(id)` only when they choose. When leaving, call `view.dispose()`
 and `room.close()`.
 
+**Stacking.** `marks()` lists strokes from back to front. A new stroke goes above those the page
+can see, including its own waiting strokes. This also applies to `edit` on the built-in `Drawing`.
+Pages drawing at the same time or offline can choose the same order key. The stroke IDs break ties
+in UTF-8 byte order, also when a custom writer has used the largest possible key. Erasing a stroke
+clears its ink and leaves its place.
+
+When upgrading from a page that sorted by ID alone, update every writer and reload open pages once
+their work is safe on the device. Existing strokes keep their keys. An old page can still save, but
+its new strokes can appear behind newer ones and the pages can disagree about which stroke is on top.
+
 **After a reload,** `unsaved()` gets what a closed page left once the server has said who this is.
 Show `message` and `next`, and offer `sendAgain` only while `canSendAgain` is true:
 
