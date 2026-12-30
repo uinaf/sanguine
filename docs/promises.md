@@ -227,6 +227,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A failed save rolls back the drawing without asking for the move still on screen](../lab/guard/breaks/a-failed-save-drops-the-held-move.patch)
   - Caught this mistake: [A move that finishes after storage fails never reaches the list for Retry](../lab/guard/breaks/a-move-misses-the-retry.patch)
   - Caught this mistake: [A stroke joins the failed edits while Retry is already saving them](../lab/guard/breaks/a-stroke-races-retry.patch)
+- Checked by: [a stroke waiting for Retry gets the latest storage error](../lab/test/private-retry.test.ts)
+  - Caught this mistake: [Finishing a stroke brings back the first error after Retry failed for another reason](../lab/guard/breaks/a-stroke-brings-back-an-old-error.patch)
 - Checked by: [a stroke preview ends once on cancellation or just before saving](../packages/client/test/editor.test.ts)
   - Caught this mistake: [An app still waits for a stroke after the person cancelled it](../lab/guard/breaks/a-stroke-stays-under-way-after-escape.patch)
 

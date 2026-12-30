@@ -7,6 +7,50 @@ declare const device: Awaited<ReturnType<typeof openDevice>>;
 
 const ink = (x: number) => JSON.stringify({ d: "M1 2L3 4", x, y: 0, width: 2, color: "red" });
 
+test("a stroke waiting for Retry gets the latest storage error", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  const errors = await page.evaluate(
+    async ([first, during, after]) => {
+      const put = IDBObjectStore.prototype.put;
+      let attempts = 0;
+      IDBObjectStore.prototype.put = () => {
+        if (++attempts === 1) {
+          throw new Error("Write failed");
+        }
+
+        IDBObjectStore.prototype.put = put;
+        throw new Error("No space left");
+      };
+
+      const failed = await device.save(null, first).catch(String);
+      const retry = device.retry();
+
+      const waiting = await Promise.all(
+        [retry, device.retry(), device.save(null, during)].map((work) => work.catch(String)),
+      );
+
+      const later = await device.save(null, after).catch(String);
+      await device.retry();
+
+      return [failed, ...waiting, later];
+    },
+    [ink(1), ink(2), ink(3)] as const,
+  );
+
+  const latest = "Error: No space left";
+  expect(errors).toEqual(["Error: Write failed", latest, latest, latest, latest]);
+  await page.close();
+  const back = await tab();
+  expect(await back.evaluate(() => device.marks().map(({ ink }) => ink))).toEqual([
+    ink(1),
+    ink(2),
+    ink(3),
+  ]);
+});
+
 test("a conflict keeps the last move of a stroke that the other tab left alone", async () => {
   await using cleanup = new AsyncDisposableStack();
   const tab = await visit(cleanup);

@@ -454,6 +454,31 @@ test.for(["saves", "fails again"])(
   },
 );
 
+test("finishing a stroke keeps the latest error from Try again on screen", async () => {
+  const { page, lift, saved, reopened } = await failWhileDrawing();
+  const error = page.locator("#loading");
+  expect(await error.textContent()).toBe("Drawing transaction aborted");
+
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = () => {
+      IDBObjectStore.prototype.put = put;
+      throw new Error("No space left");
+    };
+  });
+
+  await page.locator("#retry").press("Enter");
+  await page.locator("#retry:enabled").waitFor();
+  expect(await error.textContent()).toBe("No space left");
+  await lift();
+  await page.locator("#retry:enabled").waitFor();
+  expect(await error.textContent(), "after the stroke ends").toBe("No space left");
+  expect(await rows(page)).toEqual([300, 360]);
+  await page.locator("#retry").click();
+  await saved();
+  expect(await reopened()).toEqual([300, 360, 480, 420]);
+});
+
 test("a stroke under way when an undo conflicts with another tab is saved at once", async () => {
   const { page, saved, ready } = await visit();
   const other = await page.context().newPage();

@@ -448,9 +448,18 @@ export async function openDevice() {
   return {
     ...device,
     retry: () => {
-      retrying ??= device.retry().finally(() => {
-        retrying = undefined;
-      });
+      retrying ??= device
+        .retry()
+        .catch((error: unknown) => {
+          if (blocked) {
+            blocked = { error };
+          }
+
+          throw error;
+        })
+        .finally(() => {
+          retrying = undefined;
+        });
 
       return retrying;
     },
