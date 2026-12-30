@@ -6,7 +6,6 @@ import type { Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
-import { seats } from "../worker/limits.ts";
 
 declare global {
   interface Window {
@@ -54,12 +53,6 @@ async function openPeers() {
     }
 
     const contentType = "text/javascript";
-
-    if (path === "/worker/limits.ts") {
-      await route.fulfill({ contentType, body: `export const seats = ${JSON.stringify(seats)};` });
-
-      return;
-    }
 
     if (path === "/room.js") {
       await route.fulfill({ contentType, body: room });

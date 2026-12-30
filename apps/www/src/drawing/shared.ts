@@ -2,8 +2,8 @@ import { openDrawing } from "@sanguine.build/client/browser";
 import type { Peer, DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
 import { object, parse, string } from "valibot";
-import { seats } from "../../worker/limits.ts";
 import { button, element, label, paper } from "./controls.ts";
+import { placeKeptMs } from "./limits.ts";
 
 export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
@@ -331,7 +331,7 @@ export async function join(board: Board) {
     url: "/sanguine/canvas/drawing",
     presence: `/presence?stream=${crypto.randomUUID()}`,
     getPass: signIn.getPass,
-    placeKeptMs: seats.heldMs,
+    placeKeptMs,
     onChange: render,
   });
 
