@@ -1,0 +1,11 @@
+Break: A page closes its socket without saying that it will come back
+Promise: return-to-the-drawing
+Rule: #664
+Test: lab/test/goodbye.test.ts > a real socket tells the retry of a page from its goodbye
+
+--- a/packages/client/src/browser/browser.ts
++++ b/packages/client/src/browser/browser.ts
+@@ -136,3 +136,2 @@
+     willReturn: () => {
+-      code = returnCode;
+     },
