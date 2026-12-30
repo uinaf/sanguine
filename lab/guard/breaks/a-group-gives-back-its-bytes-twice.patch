@@ -1,0 +1,12 @@
+Break: Each object of a group gives back the bytes of the whole message, so a client can keep more than its place
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > a group gives back its bytes once, also when it goes piece by piece
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -166,3 +166,3 @@
+-  if (place?.waiting.delete(objectId) === true && place.waiting.size === 0) {
++  if (place?.waiting.delete(objectId) === true) {
+     mine.kept -= costOf(place.message);
+   }

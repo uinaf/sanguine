@@ -525,6 +525,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [4, {"name":"position","wire":0}],
       [5, {"name":"page","wire":2}],
       [6, {"name":"pass","wire":2}],
+      [7, {"name":"groupDrags","wire":2,"message":"GroupDrags"}],
     ]),
   }],
   ["NewPass", {
@@ -539,6 +540,13 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"fields","wire":2,"many":true,"message":"Field"}],
       [3, {"name":"nextEdit","wire":0}],
+      [4, {"name":"more","wire":2,"message":"MoreObjects"}],
+    ]),
+  }],
+  ["MoreObjects", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"objectIds","wire":2,"many":true}],
     ]),
   }],
   ["Mark", {
@@ -581,7 +589,12 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"historyId","wire":2}],
       [4, {"name":"position","wire":0}],
       [5, {"name":"unreadUpTo","wire":0}],
+      [6, {"name":"groupDrags","wire":2,"message":"GroupDrags"}],
     ]),
+  }],
+  ["GroupDrags", {
+    kinds: [],
+    fields: new Map(),
   }],
   ["PeerDrag", {
     kinds: [],

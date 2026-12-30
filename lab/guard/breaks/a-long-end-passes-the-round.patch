@@ -1,0 +1,13 @@
+Break: The end of a group is not cut for a crowd, so it is larger than its round
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > the end of a group is cut when more readers came and it fits into no round
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -94,4 +94,4 @@
+-  while (costOf(message) > most && ids.length > 1) {
++  while (costOf(message) > dragBytes && ids.length > 1) {
+     ids = ids.slice(0, Math.ceil(ids.length / 2));
+     message = encodeFor(value, ids);
+   }

@@ -71,9 +71,11 @@ marks disappear.
 `room.drags()` maps mark ids to temporary movements in canvas pixels. The room carries them on the same
 connection as edits, even without a cursor service. They leave `marks()` and the saved history alone.
 If two people drag the same mark, the most recent movement shows until that person lets go. Passing
-`room.showDrag` to `surface` shares pointer drags of up to 32 marks. The first movement goes out at
-once, then the newest one every 60 ms. Others see larger moves, arrow key changes and resizes when
-the edit reaches them. A local gesture takes precedence over someone else's temporary movement.
+`room.showDrag` to `surface` shares pointer drags of up to 32 marks in one message. The first movement
+goes out at once, then the newest one every 60 ms. An older room or page can show only single marks
+moving live. When a group moves, an older page clears its previews as it would after a missed round.
+Others see larger selections, arrow key changes and resizes when the edit reaches them. A local
+gesture takes precedence over someone else's temporary movement.
 
 Keep the drawing disabled until it loads. Only `state().isSaved` means the drawing includes
 the confirmed edits. A refused change stays in `unsaved()` for the person to review.

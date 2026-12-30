@@ -104,7 +104,7 @@ async function withMarks(here: World, rights?: () => string) {
 async function together(here: World, rights?: () => string) {
   const { ann, ben, ids } = await withMarks(here, rights);
   ann.drawing.showDrag(ids, by);
-  await becomes(() => ben.drawing.drags().size, 1);
+  await becomes(() => ben.drawing.drags().size, 2);
   here.clock.pass(60);
   await becomes(() => ben.drawing.drags().size, 2);
   expect([...ben.drawing.drags().values()]).toEqual([by, by]);

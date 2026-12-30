@@ -33,7 +33,7 @@ import {
   type Sender,
   type Welcome,
 } from "@sanguine.build/proto/v1";
-import { protocol } from "@sanguine.build/proto/protocol";
+import { holdObjects, protocol } from "@sanguine.build/proto/protocol";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 import { dragBufferBytes, patience, places } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
@@ -330,7 +330,10 @@ export interface Client {
    * fails, and no edit of a person needs it.
    */
   readonly hold: (objectIds: ReadonlyArray<string>) => Hold;
-  /** The newest places of a selection, or no places to let go. Call after `add` on a drop. */
+  /**
+   * The newest place of a selection, or no objects to let go. Call after `add` on a drop. A room
+   * without group support gets single-object gestures only. Over 100 objects only the edit goes out.
+   */
   readonly drag: (
     objectIds: ReadonlyArray<string>,
     fields: ReadonlyArray<Field>,
@@ -370,6 +373,7 @@ type Connection = {
   readonly questions: Map<string, Edit | undefined>;
   readonly notInLog: WeakSet<Edit>;
   readonly dragging: Map<string, number>;
+  canDragGroups: boolean;
   unfinished: Unfinished | undefined;
   parts: number;
   later: number;
@@ -1114,6 +1118,16 @@ export async function openClient(
     }
   }
 
+  function sendDrag(
+    [objectId = "", ...objectIds]: ReadonlyArray<string>,
+    fields: ReadonlyArray<Field>,
+    nextEdit: number,
+  ): void {
+    const more = objectIds.length === 0 ? undefined : { objectIds };
+
+    send({ case: "drag", value: { objectId, fields, nextEdit, more } });
+  }
+
   function drag(
     ids: ReadonlyArray<string>,
     fields: ReadonlyArray<Field>,
@@ -1139,19 +1153,38 @@ export async function openClient(
       try {
         const places = new Set(ids);
 
-        for (const [objectId, nextEdit] of now.dragging) {
-          if (!places.has(objectId)) {
-            send({ case: "drag", value: { objectId, nextEdit, fields: [] } });
+        if (places.size > holdObjects || (places.size > 1 && !now.canDragGroups)) {
+          places.clear();
+        }
+
+        const over = Map.groupBy(
+          [...now.dragging].filter(([objectId]) => !places.has(objectId)),
+          ([, nextEdit]) => nextEdit,
+        );
+
+        for (const [nextEdit, group] of over) {
+          sendDrag(
+            group.map(([objectId]) => objectId),
+            [],
+            nextEdit,
+          );
+
+          for (const [objectId] of group) {
             now.dragging.delete(objectId);
           }
+        }
+
+        if (places.size === 0) {
+          return;
         }
 
         if ((now.socket?.bufferedAmount ?? 0) >= dragBufferBytes) {
           return;
         }
 
+        sendDrag([...places], fields, nextNumber);
+
         for (const objectId of places) {
-          send({ case: "drag", value: { objectId, fields, nextEdit: nextNumber } });
           now.dragging.set(objectId, nextNumber);
         }
       } catch (cause) {
@@ -1633,6 +1666,7 @@ export async function openClient(
 
     sender = value.you;
     unreadUpTo = value.unreadUpTo;
+    now.canDragGroups = value.groupDrags !== undefined;
     now.state = "live";
     holds.began();
     now.newest = value.position;
@@ -2091,6 +2125,7 @@ export async function openClient(
           position,
           pass: now.grant?.pass ?? "",
           page,
+          groupDrags: drags ? {} : undefined,
         },
       });
     } catch (error) {
@@ -2156,6 +2191,7 @@ export async function openClient(
       ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
       ...{ toAsk: [], questions: new Map(), notInLog: new WeakSet() },
       dragging: new Map(),
+      canDragGroups: false,
       ...{ unfinished: undefined, parts: 0, later: 0, whyLate: "too_fast", told: 0 },
       ...{ quiet: new AbortController(), over: new AbortController() },
     };

@@ -209,14 +209,14 @@ export const dragsMs = 60;
 
 /**
  * What all clients together may send to each reader in one round. A drag counts as `leastMessageBytes`
- * or more, so this is 32 objects.
+ * or more, so this is at most 32 messages. One message can move a group.
  */
 export const dragBytes = 8 * 1024;
 
 /**
  * The same for all readers together, and with more than 112 readers it is the smaller one. For 270
- * readers this is 13 objects, or 3,500 messages and about 20 ms of work. The shared drawing editor
- * sends up to 32 marks at once, so a whole group can take several rounds.
+ * readers this is 13 small messages per reader, or 3,500 messages and about 20 ms of work. The shared
+ * drawing editor sends up to 32 marks in one message.
  */
 export const dragRoomBytes = 896 * 1024;
 

@@ -5,12 +5,9 @@ Test: packages/client/test/drag-room.test.ts > a mark taken again before its dro
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -241,7 +241,7 @@
-     arrivals += 1;
-     mine.kept += costOf(place) - (before === undefined ? 0 : costOf(before));
-     objects.set(objectId, {
--      ...{ place, nextEdit, arrived: arrivals, isOver: false, drop: undefined },
-+      ...{ place, nextEdit, arrived: arrivals, isOver: false, drop: known?.drop },
-       isShown: known?.isShown ?? false,
-     });
-     shrink(mine);
+@@ -338,4 +338,4 @@
+       objects.set(objectId, {
+-        ...{ place, nextEdit, isOver: false, drop: undefined },
++        ...{ place, nextEdit, isOver: false, drop: known?.drop },
+         shownWith: known?.shownWith,
+       });

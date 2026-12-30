@@ -1,0 +1,13 @@
+Break: An object that an edit took out of a waiting group still moves with it after the entry
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > an edit takes its objects out of a group that waits, also the first one
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -110,4 +110,4 @@
+ function stillMoving(place: Place): Uint8Array {
+-  if (place.waiting.size === place.size) {
++  if (place.waiting.size > 0) {
+     return place.message;
+   }

@@ -33,7 +33,8 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
   let hasDrop = false;
   let started = false;
   let ending = false;
-  let shown: ReadonlyMap<string, Point> = new Map();
+  let shown = new Map<string, Point>();
+  let shared = false;
   let pending: Moving | undefined;
   let moving: AbortController | undefined;
 
@@ -45,15 +46,16 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
       return false;
     }
 
-    const next = new Map(shown);
-
-    if (by) {
-      next.set(id, by);
-    } else {
-      next.delete(id);
+    if (shared) {
+      shown = new Map(shown);
+      shared = false;
     }
 
-    shown = next;
+    if (by) {
+      shown.set(id, by);
+    } else {
+      shown.delete(id);
+    }
 
     return true;
   }
@@ -72,32 +74,47 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
     return show(id, who);
   }
 
-  function hear({ clientId, drag: { objectId: id, fields, nextEdit } }: PeerDrag): boolean {
+  function put(id: string, clientId: string, place: Place): boolean {
     const who = places.get(id) ?? new Map<string, Place>();
 
+    if (!who.delete(clientId)) {
+      count += 1;
+    }
+
+    who.set(clientId, place);
+    places.set(id, who);
+
+    return show(id, who);
+  }
+
+  function hear({ clientId, drag: { objectId, more, fields, nextEdit } }: PeerDrag): boolean {
+    const ids = new Set([objectId, ...(more?.objectIds ?? [])]);
+    let isChanged = false;
+
     if (fields.length === 0) {
-      return remove(id, who, clientId);
+      for (const id of ids) {
+        const who = places.get(id);
+
+        isChanged = (who !== undefined && remove(id, who, clientId)) || isChanged;
+      }
+
+      return isChanged;
     }
 
     const x = lengthOf(fields[0], "dx");
     const y = lengthOf(fields[1], "dy");
+    const inked = [...ids].filter(hasInk);
+    const added = inked.filter((id) => places.get(id)?.has(clientId) !== true).length;
 
-    if (fields.length !== 2 || !fits(x) || !fits(y) || !hasInk(id)) {
+    if (fields.length !== 2 || !fits(x) || !fits(y) || count + added > drags.places) {
       return false;
     }
 
-    if (!who.delete(clientId)) {
-      if (count >= drags.places) {
-        return false;
-      }
-
-      count += 1;
+    for (const id of inked) {
+      isChanged = put(id, clientId, { by: { x, y }, nextEdit }) || isChanged;
     }
 
-    who.set(clientId, { by: { x, y }, nextEdit });
-    places.set(id, who);
-
-    return show(id, who);
+    return isChanged;
   }
 
   function saved({ changes, clientId, number }: SavedEdit, position: number): void {
@@ -144,6 +161,7 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
     count = 0;
     hasDrop = false;
     shown = new Map();
+    shared = false;
 
     return true;
   }
@@ -211,5 +229,11 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
     start();
   }
 
-  return { hear, saved, clear, stop, move, reconcile, shown: () => shown };
+  function snapshot(): ReadonlyMap<string, Point> {
+    shared = true;
+
+    return shown;
+  }
+
+  return { hear, saved, clear, stop, move, reconcile, shown: snapshot };
 }

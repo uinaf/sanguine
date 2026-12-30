@@ -1,0 +1,11 @@
+Break: The next place of a group moves the marks in the earlier snapshot too
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > each group place changes the whole snapshot once and leaves earlier snapshots alone
+
+--- a/packages/client/src/drawing/drags.ts
++++ b/packages/client/src/drawing/drags.ts
+@@ -234,2 +234,2 @@
+   function snapshot(): ReadonlyMap<string, Point> {
+-    shared = true;
++    shared = false;

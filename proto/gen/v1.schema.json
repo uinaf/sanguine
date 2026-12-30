@@ -3035,6 +3035,10 @@
           "maxLength": 4096,
           "description": "The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. At most 4096 bytes in UTF-8."
         },
+        "groupDrags": {
+          "$ref": "#/$defs/GroupDrags",
+          "description": "A page without this can see only the first object. It misses a group as it would miss a round."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -3098,6 +3102,10 @@
           "maximum": 9007199254740991,
           "description": "The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not."
         },
+        "more": {
+          "$ref": "#/$defs/MoreObjects",
+          "description": "The other objects in the same hand. They have the same place, and all of them change together."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -3109,6 +3117,32 @@
         "objectId",
         "fields",
         "nextEdit"
+      ],
+      "additionalProperties": false
+    },
+    "MoreObjects": {
+      "description": "With the first one these are 100, as many as one connection may hold (H1).",
+      "type": "object",
+      "properties": {
+        "objectIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 99,
+          "description": "1 to 64 bytes in UTF-8 in each item."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectIds"
       ],
       "additionalProperties": false
     },
@@ -3384,6 +3418,10 @@
           "maximum": 9007199254740991,
           "description": "The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot read all of them, so a client below it shows an older state."
         },
+        "groupDrags": {
+          "$ref": "#/$defs/GroupDrags",
+          "description": "Without this a room reads only the first object of a drag. Send single objects only."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -3398,6 +3436,19 @@
         "position",
         "unreadUpTo"
       ],
+      "additionalProperties": false
+    },
+    "GroupDrags": {
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "PeerDrag": {

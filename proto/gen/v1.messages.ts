@@ -762,6 +762,8 @@ export interface Hello {
   readonly page: Uint8Array;
   /** The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. */
   readonly pass: string;
+  /** A page without this can see only the first object. It misses a group as it would miss a round. */
+  readonly groupDrags?: GroupDrags | undefined;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -778,6 +780,14 @@ export interface DragPreview {
   readonly fields: readonly Field[];
   /** The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not. */
   readonly nextEdit: number;
+  /** The other objects in the same hand. They have the same place, and all of them change together. */
+  readonly more?: MoreObjects | undefined;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** With the first one these are 100, as many as one connection may hold (H1). */
+export interface MoreObjects {
+  readonly objectIds: readonly string[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -829,6 +839,12 @@ export interface Welcome {
   readonly position: number;
   /** The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot read all of them, so a client below it shows an older state. */
   readonly unreadUpTo: number;
+  /** Without this a room reads only the first object of a drag. Send single objects only. */
+  readonly groupDrags?: GroupDrags | undefined;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface GroupDrags {
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -4468,6 +4484,7 @@ export const readHello = (reader: Reader, end: number): Hello => {
   let position: number = 0;
   let page: Uint8Array = NO_BYTES;
   let pass: string = "";
+  let groupDrags: GroupDrags | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -4500,19 +4517,28 @@ export const readHello = (reader: Reader, end: number): Hello => {
         seen = reader.once(seen, 64, 64, start);
         pass = reader.text(end, 0, 4096);
         break;
+      case 58:
+        seen = reader.once(seen, 128, 128, start);
+        groupDrags = readGroupDrags(reader, reader.message(end, 9007199254740991));
+        break;
       default:
-        reader.skip(key, 126, start, end);
+        reader.skip(key, 254, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { protocol, clientId, historyId, position, page, pass, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { protocol, clientId, historyId, position, page, pass, groupDrags, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeHello = (writer: Writer, value: Hello): void => {
-  writer.unknown(value.unknown, 126, "Hello.unknown");
+  writer.unknown(value.unknown, 254, "Hello.unknown");
+  if (value.groupDrags !== undefined) {
+    const before = writer.used;
+    writeGroupDrags(writer, value.groupDrags);
+    writer.message(58, before);
+  }
   if (value.pass.length > 0) {
     writer.text(50, value.pass, 0, 4096, "Hello.pass");
   }
@@ -4569,6 +4595,7 @@ export const readDragPreview = (reader: Reader, end: number): DragPreview => {
   let objectId: string = "";
   const fields: Field[] = [];
   let nextEdit: number = 0;
+  let more: MoreObjects | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -4589,19 +4616,28 @@ export const readDragPreview = (reader: Reader, end: number): DragPreview => {
         seen = reader.once(seen, 8, 8, start);
         nextEdit = reader.unsigned(end, 1, 9007199254740991);
         break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        more = readMoreObjects(reader, reader.message(end, 9007199254740991));
+        break;
       default:
-        reader.skip(key, 14, start, end);
+        reader.skip(key, 30, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 10) !== 10) return reader.stop("missing", end);
 
-  return { objectId, fields, nextEdit, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, fields, nextEdit, more, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeDragPreview = (writer: Writer, value: DragPreview): void => {
-  writer.unknown(value.unknown, 14, "DragPreview.unknown");
+  writer.unknown(value.unknown, 30, "DragPreview.unknown");
+  if (value.more !== undefined) {
+    const before = writer.used;
+    writeMoreObjects(writer, value.more);
+    writer.message(34, before);
+  }
   {
     writer.unsigned(24, value.nextEdit, 1, 9007199254740991, "DragPreview.nextEdit");
   }
@@ -4618,6 +4654,41 @@ export const writeDragPreview = (writer: Writer, value: DragPreview): void => {
   }
   {
     writer.text(10, value.objectId, 1, 64, "DragPreview.objectId");
+  }
+};
+
+export const readMoreObjects = (reader: Reader, end: number): MoreObjects => {
+  const objectIds: string[] = [];
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        reader.room(objectIds.length, 99, start);
+        objectIds.push(reader.text(end, 1, 64));
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { objectIds, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeMoreObjects = (writer: Writer, value: MoreObjects): void => {
+  writer.unknown(value.unknown, 2, "MoreObjects.unknown");
+  writer.count(value.objectIds.length, 99, "MoreObjects.objectIds");
+
+  for (let index = value.objectIds.length - 1; index >= 0; index -= 1) {
+    const item = value.objectIds[index];
+
+    if (item !== undefined) {
+      writer.text(10, item, 1, 64, "MoreObjects.objectIds");
+    }
   }
 };
 
@@ -4853,6 +4924,7 @@ export const readWelcome = (reader: Reader, end: number): Welcome => {
   let historyId: string = "";
   let position: number = 0;
   let unreadUpTo: number = 0;
+  let groupDrags: GroupDrags | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -4881,8 +4953,12 @@ export const readWelcome = (reader: Reader, end: number): Welcome => {
         seen = reader.once(seen, 32, 32, start);
         unreadUpTo = reader.unsigned(end, 0, 9007199254740991);
         break;
+      case 50:
+        seen = reader.once(seen, 64, 64, start);
+        groupDrags = readGroupDrags(reader, reader.message(end, 9007199254740991));
+        break;
       default:
-        reader.skip(key, 62, start, end);
+        reader.skip(key, 126, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -4890,11 +4966,16 @@ export const readWelcome = (reader: Reader, end: number): Welcome => {
   if ((seen & 12) !== 12) return reader.stop("missing", end);
   if (you === undefined) return reader.stop("missing", end);
 
-  return { you, clientId, historyId, position, unreadUpTo, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { you, clientId, historyId, position, unreadUpTo, groupDrags, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeWelcome = (writer: Writer, value: Welcome): void => {
-  writer.unknown(value.unknown, 62, "Welcome.unknown");
+  writer.unknown(value.unknown, 126, "Welcome.unknown");
+  if (value.groupDrags !== undefined) {
+    const before = writer.used;
+    writeGroupDrags(writer, value.groupDrags);
+    writer.message(50, before);
+  }
   if (value.unreadUpTo !== 0) {
     writer.unsigned(40, value.unreadUpTo, 0, 9007199254740991, "Welcome.unreadUpTo");
   }
@@ -4912,6 +4993,27 @@ export const writeWelcome = (writer: Writer, value: Welcome): void => {
     writeSender(writer, value.you);
     writer.message(10, before);
   }
+};
+
+export const readGroupDrags = (reader: Reader, end: number): GroupDrags => {
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      default:
+        reader.skip(key, 0, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeGroupDrags = (writer: Writer, value: GroupDrags): void => {
+  writer.unknown(value.unknown, 0, "GroupDrags.unknown");
 };
 
 export const readPeerDrag = (reader: Reader, end: number): PeerDrag => {
@@ -5985,17 +6087,22 @@ export const hasUnknownKindFound = (value: Found): boolean =>
   (value.outcome.case === "refused" && hasUnknownKindRefused(value.outcome.value));
 
 export const hasUnknownHello = (value: Hello): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0);
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  (value.groupDrags !== undefined && hasUnknownGroupDrags(value.groupDrags));
 
 export const hasUnknownNewPass = (value: NewPass): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownDragPreview = (value: DragPreview): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  value.fields.some(hasUnknownField);
+  value.fields.some(hasUnknownField) ||
+  (value.more !== undefined && hasUnknownMoreObjects(value.more));
 
 export const hasUnknownKindDragPreview = (value: DragPreview): boolean =>
   value.fields.some(hasUnknownKindField);
+
+export const hasUnknownMoreObjects = (value: MoreObjects): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownMark = (value: Mark): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
@@ -6025,7 +6132,11 @@ export const hasUnknownKindClientMessage = (value: ClientMessage): boolean =>
 
 export const hasUnknownWelcome = (value: Welcome): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownSender(value.you);
+  hasUnknownSender(value.you) ||
+  (value.groupDrags !== undefined && hasUnknownGroupDrags(value.groupDrags));
+
+export const hasUnknownGroupDrags = (value: GroupDrags): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownPeerDrag = (value: PeerDrag): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
@@ -6170,7 +6281,11 @@ export const itemsInSnapshotPart = (value: SnapshotPart): number =>
   value.ends.length;
 
 export const itemsInDragPreview = (value: DragPreview): number =>
-  value.fields.length;
+  value.fields.length +
+  (value.more === undefined ? 0 : itemsInMoreObjects(value.more));
+
+export const itemsInMoreObjects = (value: MoreObjects): number =>
+  value.objectIds.length;
 
 export const itemsInHold = (value: Hold): number =>
   value.objectIds.length;
