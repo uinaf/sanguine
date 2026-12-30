@@ -1,0 +1,12 @@
+Break: The order key of a refused stroke still decides where new strokes go
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > the last possible order key needs an id tie only while it is in use
+
+--- a/packages/client/src/drawing/order.ts
++++ b/packages/client/src/drawing/order.ts
+@@ -66,3 +66,3 @@ function lastIn({ objects, list }: Picture, lastOrder?: () => Uint8Array | undef
+   for (const item of list) {
+-    if (item.state !== "waiting" || item.work.kind !== "changes") {
++    if (item.state === "saved" || item.work.kind !== "changes") {
+       continue;

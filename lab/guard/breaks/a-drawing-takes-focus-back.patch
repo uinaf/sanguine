@@ -1,0 +1,11 @@
+Break: A drawing takes focus back after the app moved it to a button
+Promise: a-page-follows-its-canvas
+Rule: #672
+Test: packages/client/test/editor.test.ts > focus follows reordered strokes in a shadow root and respects a caller moving it
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -301,2 +301,2 @@ export function surface(
+-    if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {
++    if (focus) {
+       (layer.contains(focus) ? focus : svg).focus({ preventScroll: true });

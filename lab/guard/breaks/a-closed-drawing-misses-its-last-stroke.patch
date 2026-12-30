@@ -1,0 +1,12 @@
+Break: The last picture of a closed drawing leaves out the stroke the device kept
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > the last picture includes a write kept after close: true
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -314,3 +314,3 @@ export async function drawingOn(
+   function hear({ changed, appeared, went }: Difference): void {
+-    if (!isOpen) {
++    if (!isOpen || isClosed) {
+       return;

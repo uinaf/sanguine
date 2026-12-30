@@ -8,10 +8,13 @@ import {
   type StoredValue,
   writeChanges,
 } from "@sanguine.build/core/define";
-import type { Change as SavedChange } from "@sanguine.build/proto/v1";
+import { largestName } from "@sanguine.build/core/inside";
+import { type Change as SavedChange, encodeEditContent } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
 import { type Client, type Item, personOf, type Picture, runIn, type Work } from "./client.ts";
+import { Drawing } from "./drawing/model.ts";
+import { placeStrokes, strokeOrders } from "./drawing/order.ts";
 import {
   type End,
   invalid,
@@ -56,6 +59,7 @@ type Node = { readonly id: string; readonly type: string };
 
 type Parts = {
   readonly canvas: AnyCanvas;
+  readonly lastOrder?: () => Uint8Array | undefined;
   readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName"> & {
     readonly picture: () => Picture & Partial<Pick<PagePicture, "mayUndo">>;
   };
@@ -224,7 +228,7 @@ function again(work: Work, replaces: string | undefined) {
 }
 
 /** Turns what an app asks for into work of the client, and each end of that work into an answer. */
-export function newEdits({ canvas, client, find, report, announce }: Parts) {
+export function newEdits({ canvas, client, find, report, announce, lastOrder }: Parts) {
   const waiting = new Map<string, Array<(end: Omit<Settled, "key">) => void>>();
   const leaving = new Set<string>();
   const works = new WeakMap<ReadonlyArray<SavedChange>, { types: string; work: UnsavedChanges }>();
@@ -234,11 +238,18 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   let adding = 0;
   let isClosed = false;
   let firstHistory = "";
+  let loadedDrawing: string | undefined;
   let person: string | undefined;
 
-  const held = (): Array<number> => [
+  const mustLoadFirst = (changes: ReadonlyArray<SavedChange>): boolean =>
+    canvas === Drawing &&
+    loadedDrawing !== client.history() &&
+    client.picture().connection !== "live" &&
+    changes.some(({ kind }) => kind.case === "create");
+
+  const held = (aside = untaken): Array<number> => [
     ...sizesIn(client.picture().list),
-    ...untaken.map(({ bytes }) => bytes),
+    ...aside.map(({ bytes }) => bytes),
   ];
 
   function findWrongType(all: ReadonlyArray<Meant>): Refusal | undefined {
@@ -283,8 +294,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     waiting.clear();
   }
 
-  function noticePerson(): void {
-    const { you } = client.picture();
+  function noticePerson(you: Picture["you"]): void {
     const now = you && personOf(you);
 
     if (person !== undefined && person !== now) {
@@ -296,10 +306,15 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   function look(): void {
+    const { you, connection, list } = client.picture();
     firstHistory ||= client.confirmed().historyId;
-    noticePerson();
+    noticePerson(you);
 
-    for (const item of client.picture().list) {
+    if (canvas === Drawing && connection === "live") {
+      loadedDrawing = client.history();
+    }
+
+    for (const item of list) {
       const { key, state } = item;
 
       const isWithoutEntry =
@@ -436,6 +451,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       canvas,
       list,
       placeholder === undefined ? newId : () => initialId(placeholder.random, index++),
+      canvas === Drawing && !initial ? strokeOrders(client.picture, lastOrder) : undefined,
     );
 
     const refuse = (end: Refusal) =>
@@ -479,6 +495,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         return turnAway(notLoaded);
       }
 
+      return putAside(notLoaded, readWork(written.changes), meant, written.changes);
+    }
+
+    if (!initial && agent === undefined && mustLoadFirst(written.changes)) {
       return putAside(notLoaded, readWork(written.changes), meant, written.changes);
     }
 
@@ -561,7 +581,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const item = client.picture().list.find(({ key }) => key === id);
     const end = own?.end ?? (item && (readEnd(item) ?? readHeldBack(item)));
 
-    const work: Work | undefined =
+    let work: Work | undefined =
       own === undefined ? item?.work : { kind: "changes", changes: own.changes };
 
     if (end === undefined || work === undefined) {
@@ -574,6 +594,34 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     if (client.picture().you === undefined) {
       return answer(id, notLoaded);
+    }
+
+    if (own && canvas === Drawing) {
+      if (mustLoadFirst(own.changes)) {
+        return answer(id, notLoaded);
+      }
+
+      const changes = placeStrokes(own.changes, strokeOrders(client.picture, lastOrder));
+      const content = encodeEditContent({ changes, run: 0, countsIn: "", ...largestName });
+
+      if (!content.ok) {
+        const large = invalid(
+          "These changes are too large for one edit. Save them in smaller steps.",
+        );
+
+        untaken = untaken.map((each) => (each === own ? { ...each, end: large } : each));
+        announce();
+
+        return answer(id, large);
+      }
+
+      const others = untaken.filter((item) => item !== own);
+
+      if (!hasRoomFor(held(others), [content.bytes.length])) {
+        return answer(id, tooMany);
+      }
+
+      work = { kind: "changes", changes };
     }
 
     const wrongType = own && findWrongType(own.meant);
