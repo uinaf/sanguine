@@ -19,21 +19,19 @@ const key = pipe(string(), uuid());
 
 const gestureOf = (edit: string) => edit.slice(0, 24);
 
-const History = strictObject({
-  edits: array(
-    strictObject({
-      key,
-      target: nullable(key),
-      ink: pipe(
-        string(),
-        check((ink) => ink === "" || !!decode(ink)),
-      ),
-    }),
-  ),
-  cursor: pipe(number(), integer()),
-});
+const history = (isInk: (ink: string) => boolean) =>
+  strictObject({
+    edits: array(
+      strictObject({
+        key,
+        target: nullable(key),
+        ink: pipe(string(), check(isInk)),
+      }),
+    ),
+    cursor: pipe(number(), integer()),
+  });
 
-type Drawing = InferOutput<typeof History>;
+type Drawing = InferOutput<ReturnType<typeof history>>;
 
 type Edit = Drawing["edits"][number];
 
@@ -67,12 +65,18 @@ function replay({ edits, cursor }: Drawing) {
   return marks;
 }
 
-function read(rows: Array<unknown>): Drawing {
+function read(rows: Array<unknown>, known?: Drawing): Drawing {
   if (!rows.length) {
     return { edits: [], cursor: 0 };
   }
 
-  const drawing = parse(History, rows[0]);
+  const checkedInks = new Set(known?.edits.map((edit) => edit.ink));
+
+  const drawing = parse(
+    history((ink) => ink === "" || checkedInks.has(ink) || !!decode(ink)),
+    rows[0],
+  );
+
   const { cursor, edits } = drawing;
 
   if (
@@ -101,7 +105,7 @@ function connect() {
   });
 }
 
-function transact(db: IDBDatabase, change?: Change) {
+function transact(db: IDBDatabase, known?: Drawing, change?: Change) {
   return new Promise<Drawing>((resolve, reject) => {
     const tx = db.transaction("drawing", change ? "readwrite" : "readonly", {
       durability: "strict",
@@ -114,7 +118,7 @@ function transact(db: IDBDatabase, change?: Change) {
     tx.onabort = () => reject(tx.error ?? new Error("Drawing transaction aborted"));
     request.onsuccess = () => {
       try {
-        result = read(request.result);
+        result = read(request.result, known);
 
         if (change) {
           result = change(result);
@@ -174,7 +178,7 @@ export async function openDevice() {
       }
 
       try {
-        saved = await transact(db, change);
+        saved = await transact(db, saved, change);
 
         if (change) {
           try {
@@ -185,7 +189,7 @@ export async function openDevice() {
         }
       } catch (error) {
         if (change) {
-          saved = await transact(db).catch(() => saved);
+          saved = await transact(db, saved).catch(() => saved);
         }
 
         if (queue) {
@@ -341,7 +345,9 @@ export async function openDevice() {
     }));
 
     const apply: Change = (drawing, skipped = unsaved) => {
-      const marks = replay(drawing);
+      const marks = replay(
+        changed.some(({ target }) => target !== null) ? drawing : { ...drawing, cursor: 0 },
+      );
 
       if (
         changed.some(
@@ -436,8 +442,13 @@ export async function openDevice() {
       };
     },
     save: (target: string | null, ink: string) => write([{ target, ink }]),
-    saveAll: (changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) =>
-      write(changes.map(({ id, ink }) => ({ target: id, ink }))),
+    async saveAll(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+      if (new Set(changes.map(({ id }) => id)).size !== changes.length) {
+        throw new Error("A stroke is in this change twice");
+      }
+
+      await write(changes.map(({ id, ink }) => ({ target: id, ink })));
+    },
     undo: () => step(-1),
     redo: () => step(1),
     canUndo: () => !!undoKey(shown),
