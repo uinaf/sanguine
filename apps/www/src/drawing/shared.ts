@@ -287,6 +287,10 @@ function newSignIn(you: () => string | null, onChange: () => void) {
       return stop(false);
     }
 
+    if (call < asked) {
+      throw new Error("The page has asked for another pass.");
+    }
+
     const writer = writerIn(pass);
 
     if (status !== 200 || writer === undefined) {
@@ -299,7 +303,7 @@ function newSignIn(you: () => string | null, onChange: () => void) {
       return stop(true);
     }
 
-    settled = asked;
+    settled = call;
     become(false);
 
     return pass;

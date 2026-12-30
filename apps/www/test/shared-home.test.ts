@@ -331,7 +331,7 @@ test("a sign-in that ends on the way to the Worker lets a new one save the waiti
   }
 }, 60_000);
 
-type Call = { readonly head: (status: number) => void; readonly body: () => void };
+type Call = { readonly head: (status: number) => Promise<void>; readonly body: () => void };
 
 declare const passCalls: Array<Call>;
 
@@ -346,9 +346,34 @@ function holdCalls() {
 
     const head = Promise.withResolvers<number>();
     const body = Promise.withResolvers<void>();
-    calls.push({ head: head.resolve, body: body.resolve });
+    const read = Promise.withResolvers<void>();
+    calls.push({
+      head: (code) => {
+        head.resolve(code);
+
+        return read.promise;
+      },
+      body: body.resolve,
+    });
     const status = await head.promise;
-    const text = status === 200 ? await (await real(input, init)).text() : "";
+    let text = "";
+
+    try {
+      if (status === 200) {
+        const answer = await real(input, init);
+
+        if (!answer.ok) {
+          throw new Error(`Expected a pass, got ${answer.status}`);
+        }
+
+        text = await answer.text();
+      }
+
+      read.resolve();
+    } catch (error) {
+      read.reject(error);
+      throw error;
+    }
 
     return new Response(
       new ReadableStream({
@@ -365,14 +390,7 @@ function holdCalls() {
   Object.assign(globalThis, { fetch, passCalls: calls });
 }
 
-async function openWithTwoCalls(stroke = false) {
-  const home = await openHome();
-  const page = await home.visit("ann@example.org", 1280);
-  await ready(page);
-  await page.addInitScript(holdCalls);
-  await page.clock.install();
-  await page.reload();
-
+function callsOn(page: Page) {
   const count = () => page.evaluate(() => passCalls.length);
   const asked = (wanted: number) => expect.poll(count, { timeout: 15_000 }).toBe(wanted);
 
@@ -380,6 +398,18 @@ async function openWithTwoCalls(stroke = false) {
     page.evaluate(([at = 0, given = 0]) => passCalls[at]?.head(given), [call, code]);
 
   const body = (call: number) => page.evaluate((at) => passCalls[at]?.body(), call);
+
+  return { count, asked, head, body };
+}
+
+async function openWithTwoCalls(stroke = false) {
+  const home = await openHome();
+  const page = await home.visit("ann@example.org", 1280);
+  await ready(page);
+  await page.addInitScript(holdCalls);
+  await page.clock.install();
+  await page.reload();
+  const { count, asked, head, body } = callsOn(page);
 
   await asked(1);
   await head(0, 200);
@@ -409,10 +439,16 @@ test.each([
   { name: "a late pass after a 401", first: [newer, 401], late: [older, 200], ends: "asks" },
   { name: "a 401 after a 403", first: [older, 403], late: [newer, 401], ends: "denied" },
   { name: "a late 401 after a pass", first: [newer, 200], late: [older, 401], ends: "saved" },
-  { name: "a 401 after a slow pass", first: [older, 200], late: [newer, 401], ends: "saved" },
-  { name: "a 403 after a slow pass", first: [older, 200], late: [newer, 403], ends: "saved" },
+  { name: "a 401 after a slow pass", first: [older, 200], late: [newer, 401], ends: "asks" },
+  { name: "a 403 after a slow pass", first: [older, 200], late: [newer, 403], ends: "denied" },
+  {
+    name: "a fresh pass after a slow pass",
+    first: [older, 200],
+    late: [newer, 200],
+    ends: "saved",
+  },
 ] as const)(
-  "$name changes nothing",
+  "$name: $ends",
   async ({ first, late, ends }) => {
     const { page, count, asked, head, body } = await openWithTwoCalls();
 
@@ -424,15 +460,20 @@ test.each([
 
     if (late[1] === 200) {
       await head(late[0], late[1]);
-      await page.waitForTimeout(500);
     }
 
     await head(first[0], first[1]);
     await body(first[0]);
-    await status(page, text);
+    const waitingForRetry = first[0] === older && first[1] === 200;
+    await status(page, waitingForRetry ? "Offline" : text);
     await head(late[0], late[1]);
     await body(late[0]);
-    await page.waitForTimeout(500);
+
+    if (waitingForRetry) {
+      await status(page, text);
+    }
+
+    await page.clock.fastForward(500);
     expect(await page.locator("#save").innerText()).toBe(text);
     expect(await page.locator("#controls[inert]").count()).toBe(ends === "saved" ? 0 : 1);
 
@@ -449,38 +490,106 @@ test.each([
   60_000,
 );
 
-test("a page never goes on as somebody else after an outage", async () => {
-  const { host, page, count, asked, head, body } = await openWithTwoCalls(true);
+test("a slow renewal cannot keep a socket open after a change of writer", async () => {
+  const { host, visit } = await openHome();
+  const exp = Math.floor(Date.now() / 1000) + 24;
+  const page = await visit("ann@example.org", 1280, exp);
+  await ready(page);
+  await page.clock.install();
+  const connections: Array<{ closed: boolean }> = [];
+  page.on("websocket", (socket) => {
+    if (new URL(socket.url()).pathname === "/sanguine/canvas/drawing") {
+      const connection = { closed: false };
+      connections.push(connection);
+      socket.on("close", () => {
+        connection.closed = true;
+      });
+    }
+  });
+  await page.reload();
+  await ready(page);
+  await page.evaluate(holdCalls);
+  const { count, asked, head, body } = callsOn(page);
   const context = page.context();
-  const own = (await context.cookies(host.origin)).filter(({ name }) => name === profileName);
-  await head(older, 200);
-  await page.waitForTimeout(500);
+  await context.addCookies([signedIn(host.origin, assertionFor("ann@example.org"))]);
+  await asked(1);
+  await head(0, 200);
   await context.clearCookies({ name: profileName });
   const other = await context.newPage();
   await other.goto(host.origin);
   await ready(other);
-
-  await head(newer, 200);
-  await body(newer);
-  await status(page, "Reload to sign in");
-  await body(older);
-  await page.waitForTimeout(500);
-  expect(await page.locator("#save").innerText()).toBe("Reload to sign in");
-  expect(await page.locator("#controls[inert]").count()).toBe(1);
-  expect(await marks(page).count(), "the work stays in sight").toBe(1);
-  expect(await marks(other).count()).toBe(0);
-  expect(await count(), "it asks no more").toBe(3);
-
-  await context.addCookies(own);
-  await page.reload();
-  await asked(1);
-  await head(0, 200);
+  await page.clock.fastForward(31_000);
+  await page.clock.fastForward(2000);
+  await asked(2);
+  await head(1, 200);
+  expect(connections).toEqual([{ closed: false }]);
   await body(0);
-  const send = page.getByRole("button", { name: "Send now" });
-  await send.waitFor();
-  expect(await marks(other).count(), "nothing goes out by itself").toBe(0);
-  await send.click();
-  await ready(page);
-  await marks(other).waitFor();
-  expect(await marks(other).count(), "its own writer saves it").toBe(1);
+  await body(1);
+  await expect
+    .poll(() => page.locator("#save").innerText(), { timeout: 5000 })
+    .toBe("Reload to sign in");
+  await expect.poll(() => connections).toEqual([{ closed: true }]);
+  expect(Date.now(), "the original pass would still count").toBeLessThan(exp * 1000);
+  expect(await page.locator("#controls[inert]").count()).toBe(1);
+  expect(await count()).toBe(2);
 }, 60_000);
+
+test.each(["first", "last"])(
+  "a page stops after a writer change when the old pass arrives %s",
+  async (order) => {
+    const { host, page, count, asked, head, body } = await openWithTwoCalls(true);
+    const context = page.context();
+    const own = (await context.cookies(host.origin)).filter(({ name }) => name === profileName);
+    await head(older, 200);
+    await context.clearCookies({ name: profileName });
+    const other = await context.newPage();
+    await other.goto(host.origin);
+    await ready(other);
+
+    const connections: Array<string> = [];
+    page.on("websocket", (socket) => {
+      const { pathname } = new URL(socket.url());
+
+      if (pathname === "/sanguine/canvas/drawing") {
+        connections.push(pathname);
+      }
+    });
+
+    await head(newer, 200);
+
+    if (order === "first") {
+      await body(older);
+    }
+
+    await body(newer);
+    await expect
+      .poll(() => page.locator("#save").innerText(), { timeout: 5000 })
+      .toBe("Reload to sign in");
+
+    if (order === "last") {
+      await body(older);
+    }
+
+    await page.clock.fastForward(10_000);
+    expect(connections, "neither pass can reopen this drawing").toEqual([]);
+    expect(await page.locator("#save").innerText()).toBe("Reload to sign in");
+    expect(await page.locator("#controls[inert]").count()).toBe(1);
+    expect(await marks(page).count(), "the work stays in sight").toBe(1);
+    expect(await marks(other).count()).toBe(0);
+    expect(await count(), "it asks no more").toBe(3);
+
+    await context.addCookies(own);
+    await page.reload();
+    await asked(1);
+    await head(0, 200);
+    await body(0);
+    const send = page.getByRole("button", { name: "Send now" });
+    await send.waitFor();
+    expect(await marks(other).count(), "nothing goes out by itself").toBe(0);
+    await send.click();
+    await ready(page);
+    await marks(other).waitFor();
+    expect(await marks(other).count(), "its own writer saves it").toBe(1);
+  },
+  60_000,
+);
