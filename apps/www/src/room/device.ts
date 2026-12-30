@@ -40,10 +40,8 @@ type Change = (drawing: Drawing) => Drawing;
 type Queue = { changes: Array<Change>; failure?: { error: unknown } };
 
 class Conflict extends Error {
-  #conflict = true;
-
   static is(error: unknown): error is Conflict {
-    return Error.isError(error) && #conflict in error;
+    return Error.isError(error) && error.constructor === Conflict;
   }
 }
 
