@@ -5,7 +5,7 @@ import { object, parse, string } from "valibot";
 import { seats } from "../../worker/limits.ts";
 import { button, element, label, paper } from "./controls.ts";
 
-export type BoardCallbacks = Pick<Callbacks, "save" | "presence"> & {
+export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
 };
 

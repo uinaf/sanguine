@@ -376,6 +376,12 @@ export const promises: Array<Promised> = [
     alsoIn: ["apps/www/src/room/device.ts"],
   },
   {
+    id: "private-retry",
+    group: "work",
+    promise: "Retry keeps a move or stroke that was under way when a private save failed",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
     id: "return-to-the-drawing",
     group: "work",
     promise: "A full drawing keeps a place through a short disconnect and frees it on goodbye",
