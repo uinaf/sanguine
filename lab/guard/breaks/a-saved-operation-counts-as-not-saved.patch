@@ -1,0 +1,14 @@
+Break: The end of a run is read past the look, so an edit that landed between them counts as not saved
+Promise: every-edit-ends
+Rule: S8, J12
+Test: packages/cloudflare/test/intents-proof.test.ts > an end that came after the look says nothing about an edit that landed between them
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -258,5 +258,5 @@
+       !isRefused &&
+       (await hasEnded(journal, {
+         ...{ owner, ...sentIn, agent: run.agent, person: run.person },
+-        through: Math.min(finding.head, owned.confirmed),
++        through: owned.confirmed,
+       }));

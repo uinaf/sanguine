@@ -90,6 +90,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A preview does not say that an open edit is forgotten](../lab/guard/breaks/a-preview-hides-a-forgotten-edit.patch)
 - Checked by: [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts)
   - Caught this mistake: [The client does not send its open edits again](../lab/guard/breaks/a-reconnect-sends-nothing-again.patch)
+- Checked by: [an end that came after the look says nothing about an edit that landed between them](../packages/cloudflare/test/intents-proof.test.ts)
+  - Caught this mistake: [The end of a run is read past the look, so an edit that landed between them counts as not saved](../lab/guard/breaks/a-saved-operation-counts-as-not-saved.patch)
 - Checked by: [a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts)
   - Caught this mistake: [A stop goes out only after the edits that wait before it](../lab/guard/breaks/a-stop-waits-behind-the-edits.patch)
 - Checked by: [nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts)
@@ -98,12 +100,20 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A journal that does not answer in time counts as failed](../lab/guard/breaks/a-timeout-is-refused.patch)
 - Checked by: [an agent hears only on its own connection that its edit is saved](../packages/client/test/shared.test.ts)
   - Caught this mistake: [An agent hears that its edit is saved from the connection of another agent](../lab/guard/breaks/an-agent-hears-for-another.patch)
+- Checked by: [a commit to an artifact cannot confirm an edit of the canvas](../packages/cloudflare/test/intents-proof.test.ts)
+  - Caught this mistake: [The head of an artifact log confirms a later operation in the canvas](../lab/guard/breaks/an-artifact-confirms-a-canvas-edit.patch)
 - Checked by: [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room still decides an edit that a page left under its older client id](../lab/guard/breaks/an-edit-under-an-older-client-id-is-still-decided.patch)
 - Checked by: [expiry while answering a saved retry frees the next edit and leaves other writers live](../packages/room/test/gate.test.ts)
   - Caught this mistake: [An edit whose pass ends during a saved reply gets a trusted grant](../lab/guard/breaks/an-expired-edit-becomes-trusted.patch)
 - Checked by: [a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room still decides what an older connection of the same page sent](../lab/guard/breaks/an-older-connection-saves-after-a-new-one.patch)
+- Checked by: [a save whose answer was lost in a crash is found for its owner, whatever people did since](../packages/cloudflare/test/intents.test.ts)
+  - Caught this mistake: [An operation counts as saved before the journal has answered the room](../lab/guard/breaks/an-operation-counts-as-saved-too-early.patch)
+- Checked by: [other content under the same edit id does not count as saved](../packages/cloudflare/test/intents-proof.test.ts)
+  - Caught this mistake: [A saved edit with another digest counts as the operation of the agent](../lab/guard/breaks/an-operation-takes-another-payload.patch)
+- Checked by: [after a restart a run is kept until somebody could tell how its edit ended](../packages/cloudflare/test/intents.test.ts)
+  - Caught this mistake: [After a restart, making room deletes an operation that nobody could look up yet](../lab/guard/breaks/making-room-deletes-an-unknown-operation.patch)
 - Checked by: [of two pages that come at once with the same client id, one gets a new one, and both stay open](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room looks for another open page before it knows the client id, so two pages that come at once pass](../lab/guard/breaks/two-pages-that-come-at-once-share-a-client-id.patch)
 
@@ -720,7 +730,7 @@ What an app can expect of our packages, and what an operator can.
 | J9 | [a client that came back while the room asked hears refused only after a new question](../packages/room/test/refusals.test.ts) |
 | J10 | [the operator hears of the third restore in a minute, with the history that the room had](../packages/room/test/setbacks.test.ts) (kept)<br>[an owner with another fence reads and finds nothing, and the history counts first](../packages/journal/test/sqlite.test.ts) (kept) |
 | J11 | [a database is checked again on each write, and a copy answers nothing](../packages/journal/test/postgres.test.ts)<br>Partly built: [#41](https://github.com/uinaf/sanguine/issues/41) |
-| J12 | [a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept) |
+| J12 | [an end that came after the look says nothing about an edit that landed between them](../packages/cloudflare/test/intents-proof.test.ts) (kept)<br>[a commit to an artifact cannot confirm an edit of the canvas](../packages/cloudflare/test/intents-proof.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[a save whose answer was lost in a crash is found for its owner, whatever people did since](../packages/cloudflare/test/intents.test.ts) (kept)<br>[other content under the same edit id does not count as saved](../packages/cloudflare/test/intents-proof.test.ts) (kept) |
 
 ### [2. Ownership](rules.md#2-ownership)
 
@@ -780,7 +790,7 @@ What an app can expect of our packages, and what an operator can.
 | S5 | [S9: a removal waits for the sent edit and saves no waiting edit](../packages/room/test/gate.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S6 | [who may only look sends no drag and holds nothing, also what they held before](../packages/room/test/gate.test.ts)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) |
 | S7 | [an agent never has more than its person](../packages/access/test/pass.test.ts) (kept) |
-| S8 | [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept)<br>[Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts) (kept) |
+| S8 | [an end that came after the look says nothing about an edit that landed between them](../packages/cloudflare/test/intents-proof.test.ts) (kept)<br>[a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts) (kept)<br>[an ended run takes no edit and no second end, and one click still puts it back](../packages/core/test/runs.test.ts) (kept)<br>[Promise on Postgres: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept)<br>[Promise: a planner fault leaves a failed run with undo](../examples/main-demo/test/failure.test.ts) (kept) |
 | S9 | [S9: each queued removal has a full claim lifetime for its own save](../packages/room/test/end-access.test.ts) (kept)<br>[S9: a removal drains every artifact log before it reaches the canvas](../packages/room/test/door.test.ts) (kept)<br>[a save is on its way as soon as it is sent, so that nothing closes the door in between](../packages/room/test/door.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S10 | [a new pass for another person ends the connection](../packages/access/test/held.test.ts) |
 | S11 | [a failed queued pong closes only its reader before the next rights note](../packages/room/test/gate.test.ts) (kept)<br>[no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept)<br>[expiry while answering a saved retry frees the next edit and leaves other writers live](../packages/room/test/gate.test.ts) (kept) |
