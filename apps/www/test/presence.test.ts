@@ -158,10 +158,27 @@ test("closing a viewer releases its queued updates", () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test("a four-second stall keeps the connection, cancellation and final move", () => {
+  const { a, b } = room();
+
+  vi.advanceTimersByTime(3500);
+
+  for (let i = 1; i <= 80; i += 1) {
+    expect(a.send(i * 50, i === 79 ? null : i), `packet ${i}`).toBe(true);
+  }
+
+  vi.advanceTimersByTime(50);
+  expect(b.heard()).toMatchObject([
+    { sample: { at: [21, 1] } },
+    { sample: null },
+    { sample: { at: [80, 1] } },
+  ]);
+});
+
 test("malformed input spends the same burst allowance as valid moves", () => {
   const { a } = room();
 
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 120; i += 1) {
     expect(a.receive("{")).toBe(true);
   }
 
