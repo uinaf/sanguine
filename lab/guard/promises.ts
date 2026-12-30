@@ -382,6 +382,13 @@ export const promises: Array<Promised> = [
     alsoIn: ["apps/www/src/room/device.ts"],
   },
   {
+    id: "private-history",
+    group: "work",
+    promise:
+      "A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It checks only new paths",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
     id: "website-startup",
     group: "builders",
     promise: "The website comparison flags a two second startup delay",

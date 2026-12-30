@@ -232,6 +232,16 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a stroke preview ends once on cancellation or just before saving](../packages/client/test/editor.test.ts)
   - Caught this mistake: [An app still waits for a stroke after the person cancelled it](../lab/guard/breaks/a-stroke-stays-under-way-after-escape.patch)
 
+#### A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It checks only new paths
+
+- Checked by: [a save keeps an older history as it is, and a broken path in it stops every save until it is gone](../lab/test/private-history.test.ts)
+  - Caught this mistake: [A page that has a drawing accepts a damaged path that something else wrote](../lab/guard/breaks/a-damaged-private-stroke-is-trusted.patch)
+  - Caught this mistake: [A private save drops the erased strokes from the saved history](../lab/guard/breaks/a-private-save-drops-erased-strokes.patch)
+- Checked by: [a save, a move, an undo and a retry check only new paths, also in the other tab](../lab/test/private-history.test.ts)
+  - Caught this mistake: [Each private save checks every path in the history again](../lab/guard/breaks/a-private-save-checks-every-path-again.patch)
+- Checked by: [each private save, undo and retry asks for strict durability](../lab/test/private-history.test.ts)
+  - Caught this mistake: [A private save lets the browser say saved before the disk has it](../lab/guard/breaks/a-private-save-is-not-durable.patch)
+
 ### People stay in charge of agents
 
 An agent works only when somebody asks it. It never takes a card out of your hand, and after Stop nothing more of its work is saved.

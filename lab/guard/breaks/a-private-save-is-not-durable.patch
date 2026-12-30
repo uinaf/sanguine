@@ -1,0 +1,12 @@
+Break: A private save lets the browser say saved before the disk has it
+Promise: private-history
+Rule: #682
+Test: lab/test/private-history.test.ts > each private save, undo and retry asks for strict durability
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -112,3 +112,3 @@
+     const tx = db.transaction("drawing", change ? "readwrite" : "readonly", {
+-      durability: "strict",
++      durability: "relaxed",
+     });

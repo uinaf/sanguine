@@ -1,0 +1,12 @@
+Break: A page that has a drawing accepts a damaged path that something else wrote
+Promise: private-history
+Rule: #682
+Test: lab/test/private-history.test.ts > a save keeps an older history as it is, and a broken path in it stops every save until it is gone
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -74,3 +74,3 @@
+   const drawing = parse(
+-    history((ink) => ink === "" || checkedInks.has(ink) || !!decode(ink)),
++    history((ink) => ink === "" || checkedInks.size > 0 || !!decode(ink)),
+     rows[0],
