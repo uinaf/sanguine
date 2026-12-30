@@ -6,6 +6,7 @@ import { array, boolean, number, object, parse, string, unknown } from "valibot"
 import { beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
 import { startWorkerd } from "../../../tools/workerd.ts";
+import { endpoint } from "./provider.ts";
 
 const config = `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
@@ -112,11 +113,20 @@ const Report = object({
   parameters: array(unknown()),
   results: array(string()),
   calls: array(string()),
+  stalled: array(boolean()),
   blocked: number(),
   finished: boolean(),
 });
 
-const idle = { offers: [], parameters: [], calls: [], results: [], blocked: 0, finished: false };
+const idle = {
+  offers: [],
+  parameters: [],
+  calls: [],
+  results: [],
+  stalled: [],
+  blocked: 0,
+  finished: false,
+};
 
 test.each(["room", "artist"])("%s global fetch reaches the denial Worker", async (worker) => {
   const get = await start();
@@ -224,6 +234,32 @@ test.each([
     expect(await (await get("read")).json()).toEqual([]);
   },
 );
+
+test("expiry ends a run whose provider never answers, and the same host can draw again", async () => {
+  const get = await start();
+  expect(await (await get("ready")).json()).toEqual(idle);
+  let ended = false;
+
+  const stalled = get("stall").finally(() => {
+    ended = true;
+  });
+
+  stalled.catch(() => {});
+
+  expect(await (await get("reached")).json()).toEqual([{ url: endpoint, method: "POST" }]);
+  expect(await (await get("human")).text()).toBe("saved");
+  expect(ended).toBe(false);
+
+  expect(await (await stalled).json()).toEqual({ ...idle, stalled: [true] });
+  expect(await (await get("traffic")).json()).toEqual(["/model"]);
+  expect(await (await get("read")).json()).toEqual([human]);
+
+  const next = parse(Report, await (await get("draw")).json());
+  expect(next.finished).toBe(true);
+  expect(next.stalled).toEqual([true]);
+  expect(next.calls).toEqual(["observe", "inspect", "draw", "draw", "draw", "finish"]);
+  expect(await (await get("read")).json()).toEqual([human, feather, eye]);
+});
 
 test("interruption before the prompt cannot authorize a recovered host", async () => {
   const get = await start();

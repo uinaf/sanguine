@@ -94,6 +94,10 @@ export class Room {
       await request.json(),
     );
 
+    if (path === "/claim") {
+      this.sql.exec("DELETE FROM run WHERE expires <= ?", Date.now());
+    }
+
     const [run] = this.sql.exec("SELECT * FROM run");
 
     if (
@@ -108,9 +112,11 @@ export class Room {
         "repeat",
         "revoke",
         "withdraw",
+        "stall",
       ].includes(input)
     ) {
-      const expiresAt = input === "expired" ? Date.now() : Date.now() + 15_000;
+      const lifetime = input === "expired" ? 0 : input === "stall" ? 5000 : 15_000;
+      const expiresAt = Date.now() + lifetime;
       this.sql.exec("INSERT INTO run VALUES (?, 'active', ?)", input, expiresAt);
 
       return Response.json({ grant: input, expiresAt });

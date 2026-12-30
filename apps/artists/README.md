@@ -12,8 +12,17 @@ pnpm exec vp test apps/artists
 
 Call `openWorkerdArtist` from `@sanguine.build/artists/workerd` once, inside `blockConcurrencyWhile`.
 It takes the storage of the object, the system instructions, a `room` callback and a provider that
-speaks the OpenAI protocol (`baseURL`, `model`, `send`). Every request of OpenCode goes to `send`
-or gets a 403.
+speaks the OpenAI protocol (`baseURL`, `model`, `send`). OpenCode gets a `fetch` that passes only the
+model requests of a live run to `send` and answers all others with a 403.
+
+That covers only code that uses this `fetch`. The global `fetch` of the Worker stays open, and this
+package cannot close it. The denied tools do not close it either: they limit what the model can ask
+for, not what the code in the Worker can reach. So the host that you deploy to must block it too.
+
+- In workerd, set `globalOutbound` to a Worker that refuses every request, as
+  [the test](test/fixture.test.ts) does. Give `send` and `room` a binding each for what they need.
+- On another host, find the setting that does the same. Before you add a real key, check there that a
+  global `fetch` from this Worker fails. The tests here prove it only for local workerd.
 
 Then call `run({ grant, expiresAt, signal }, text)`. The room issues the grant, and `expiresAt` is a
 time in milliseconds. One run works at a time. It answers `true` only after the room confirmed

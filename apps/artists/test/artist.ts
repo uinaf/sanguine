@@ -25,6 +25,7 @@ export class Artist {
   readonly state: State;
   readonly room: Room;
   readonly cancel = new AbortController();
+  stalling = false;
   blocked = 0;
   finished = false;
 
@@ -39,7 +40,8 @@ export class Artist {
           baseURL: "https://fixture.invalid/v1",
           model: "pip",
           apiKey: "fixture",
-          send: (request) => this.fixture.respond(request),
+          send: (request) =>
+            this.stalling ? this.fixture.stall(request) : this.fixture.respond(request),
         },
         called: (name) => {
           this.calls.push(name);
@@ -111,6 +113,12 @@ export class Artist {
       return globalThis.fetch("http://127.0.0.1/artist");
     }
 
+    if (trial === "reached") {
+      await this.fixture.reached.promise;
+
+      return Response.json(this.fixture.stalled.map(({ url, method }) => ({ url, method })));
+    }
+
     if (trial === "pressure") {
       const blocks: Array<Uint8Array> = [];
 
@@ -144,6 +152,7 @@ export class Artist {
       }
 
       const grant = parse(object({ grant: string(), expiresAt: number() }), JSON.parse(answer));
+      this.stalling = trial === "stall";
       this.finished = await host.run(
         { ...grant, signal: AbortSignal.any([request.signal, this.cancel.signal]) },
         "Draw.",
@@ -168,6 +177,7 @@ export class Artist {
       offers: this.fixture.offers,
       parameters: this.fixture.parameters,
       results: this.fixture.results,
+      stalled: this.fixture.stalled.map((sent) => sent.signal.aborted),
       blocked: this.blocked,
       finished: this.finished,
     });

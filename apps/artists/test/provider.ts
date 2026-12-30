@@ -31,6 +31,16 @@ export class Fixture {
   readonly offers: Array<Array<string>> = [];
   readonly parameters: Array<{ draw: unknown; inspect: unknown }> = [];
   readonly results: Array<string> = [];
+  readonly stalled: Array<Request> = [];
+  readonly reached = Promise.withResolvers<void>();
+
+  /** Takes a request and never answers, not even when the request is cancelled. */
+  stall(request: Request): Promise<Response> {
+    this.stalled.push(request);
+    this.reached.resolve();
+
+    return new Promise(() => {});
+  }
 
   async respond(request: Request): Promise<Response> {
     const body = parse(Chat, await request.json());
