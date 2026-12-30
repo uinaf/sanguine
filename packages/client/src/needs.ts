@@ -223,7 +223,9 @@ export function retryOrder(
     if (first.length || isArriving) {
       before.set(id, first);
 
-      if (isChecking) {
+      const isLost = isMissing && absent.some((node) => !arriving?.has(node) && !creator(node));
+
+      if (isChecking || isLost) {
         return end;
       }
 

@@ -283,6 +283,24 @@ test("a change of nodes of two creates waits for both", async () => {
   await sees(() => may(plan, 3), true);
 });
 
+test("a refused change needs a way to add every missing node", async () => {
+  const plan = await openWith(
+    [full, create("two", {}, "task")],
+    [missing, set("two", "week", 7), set("three", "week", 7)],
+    [noParent, move("two", { in: "three" }, "")],
+  );
+
+  for (const number of [2, 3]) {
+    expect(nextOf(plan, number), "nothing adds three").toBe("Drop this change.");
+    expect(await again(plan, number)).toMatchObject({ code: "missing", next: "Drop this change." });
+  }
+
+  plan.server.tell(entries(1, stored(task("three"))));
+  await sees(() => [2, 3].map((number) => nextOf(plan, number)), [saveOrDrop, saveOrDrop]);
+  expect(mayAll(plan)).toEqual([true, false, false]);
+  expect(sentOn(plan.server)).toEqual([]);
+});
+
 test("an edit waits for nothing that it creates itself, that is there, or that nobody creates", async () => {
   const plan = await openWith(
     [unknown, create("two", {}, "task")],
