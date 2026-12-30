@@ -189,9 +189,9 @@ pub fn Snapshot.keep_end(mut s: Snapshot, move id: str, position: u64) {
 }
 
 priv fn Old.end_of(old: Old, base: core.state.State, id: str) -> u64 {
-    if old.ends.get_view(id) is .Some(position) { return position.to_owned() }
+    if old.ends.get_view(id) is .Some(position) { return position }
     let .Some(position) = base.ends.get_view(id) else { assert false }
-    position.to_owned()
+    position
 }
 
 /// Whether a change of this run must keep what was there.
