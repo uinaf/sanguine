@@ -129,6 +129,27 @@ test("a failure stays with its change even when the next one appears before the 
   expect(await reason.innerText()).toBe(`${next.message} ${next.next}`);
 });
 
+test("new advice for the same change replaces a failure and the failure stays gone", async () => {
+  const page = await openRecovery();
+  const reason = page.locator("#reason");
+  const send = page.locator("#send");
+  const first = ready("fails");
+  const waiting = blocked("fails");
+
+  await leave(page, first);
+  await send.click();
+  expect(await reason.innerText()).toContain("Couldn’t finish.");
+  await leave(page, waiting);
+  expect(await reason.innerText(), "now the change has to wait").toBe(
+    `${waiting.message} ${waiting.next}`,
+  );
+  expect(await send.isVisible()).toBe(false);
+  await leave(page, first);
+  expect(await reason.innerText(), "it can go again").toBe(`${first.message} ${first.next}`);
+  expect(await send.isVisible()).toBe(true);
+  expect(await acted(page)).toEqual(["send fails"]);
+});
+
 test("the person can decline both an uncertain retry and a discard", async () => {
   const page = await openSharedPage(room);
   const questions: Array<string> = [];

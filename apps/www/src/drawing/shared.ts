@@ -172,7 +172,7 @@ function recovery(room: OpenDrawing) {
   const reason = label("reason");
   let shown: string | undefined;
   let busy = false;
-  let failed: string | undefined;
+  let failed: { id: string; message: string } | undefined;
 
   function render() {
     const changes = room.unsaved();
@@ -201,8 +201,11 @@ function recovery(room: OpenDrawing) {
       changes.length === 1 ? "Unsaved change" : `${changes.length} unsaved changes`;
     const message = `${first.message} ${first.next}`;
 
-    const text =
-      failed === first.id ? "Couldn’t finish. Check the drawing before trying again." : message;
+    if (failed && (failed.id !== first.id || failed.message !== message)) {
+      failed = undefined;
+    }
+
+    const text = failed ? "Couldn’t finish. Check the drawing before trying again." : message;
 
     if (reason.textContent !== text) {
       reason.textContent = text;
@@ -216,18 +219,18 @@ function recovery(room: OpenDrawing) {
     drop.disabled = busy;
     send.onclick = () => {
       if (first.code !== "unknown" || window.confirm(message)) {
-        void act(first.id, room.sendAgain);
+        void act(first.id, message, room.sendAgain);
       }
     };
 
     drop.onclick = () => {
       if (window.confirm("Discard this change from this device?")) {
-        void act(first.id, room.drop);
+        void act(first.id, message, room.drop);
       }
     };
   }
 
-  async function act(id: string, change: (id: string) => Promise<void>) {
+  async function act(id: string, message: string, change: (id: string) => Promise<void>) {
     busy = true;
     failed = undefined;
     render();
@@ -235,7 +238,7 @@ function recovery(room: OpenDrawing) {
     try {
       await change(id);
     } catch {
-      failed = id;
+      failed = { id, message };
     } finally {
       busy = false;
       render();

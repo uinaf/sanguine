@@ -7,6 +7,6 @@ Test: lab/test/recovery.test.ts > a failure stays with its change even when the 
 +++ b/apps/www/src/drawing/shared.ts
 @@ -234,3 +234,3 @@
      } catch {
--      failed = id;
-+      failed = shown;
+-      failed = { id, message };
++      failed = { id: shown ?? id, message };
      } finally {
