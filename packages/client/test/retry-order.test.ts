@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { Change, Edit } from "@sanguine.build/proto/v1";
 import { RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
@@ -5,6 +7,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import { create, createAt, created, move, set } from "../../core/test/words.ts";
 import { settle, withDigest } from "../../room/test/harness.ts";
 import type { Kept, Problem } from "../src/client.ts";
+import { initialId } from "../src/initial.ts";
 import {
   answer,
   cannotTell,
@@ -36,13 +39,17 @@ const editOf = (number: number, changes: ReadonlyArray<Change>): Edit =>
 
 type Left = readonly [Problem, ...ReadonlyArray<Change>];
 
-async function openWith(...left: ReadonlyArray<Left>) {
-  const kept: Kept = {
-    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: left.length + 1 },
-    edits: [],
-    unseen: left.map(([how, ...changes], at) => ({
+const openWith = (...left: ReadonlyArray<Left>) =>
+  openKept(
+    left.map(([how, ...changes], at) => ({
       ...{ edit: editOf(at + 1, changes), how, historyId: "history" },
     })),
+  );
+
+async function openKept(unseen: Kept["unseen"]) {
+  const kept: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: unseen.length + 1 },
+    ...{ edits: [], unseen },
   };
 
   const plan = await openPlan(newDevice(kept));
@@ -403,4 +410,142 @@ test("a change waits while the create that a closed tab had sent has no answer",
   void again(plan, 1);
   await goes(own, 1);
   await sees(() => may(plan, 2), true);
+});
+
+const idsIn = ({ canvas }: Opened) => canvas.unsaved().map(({ id }) => id);
+
+const questionsOn = ({ said }: Line) => said.filter(({ kind }) => kind.case === "question").length;
+
+const nextOf = ({ canvas }: Opened, number: number) =>
+  canvas.unsaved().find(({ id }) => id === keyFor(`A/${number}`))?.next;
+
+const saveOrDrop = "Save or drop the change that adds it first.";
+const onlyDrop = "Drop the change that adds it first.";
+
+test("an edit that uses a node before its own create is never offered again", async () => {
+  const plan = await openWith(
+    [missing, set("two", "week", 7), create("two", {}, "task"), set("one", "week", 3)],
+    [noParent, createAt("child", { in: "group" }), create("group"), createAt("a", { in: "one" })],
+    [noParent, createAt("own", { in: "own" }), createAt("b", { in: "one" })],
+    [missing, create("five", {}, "task"), set("five", "week", 7), set("one", "week", 3)],
+  );
+
+  expect(mayAll(plan), "only the last one is in order").toEqual([false, false, false, true]);
+  expect(nextOf(plan, 1)).toBe("Drop this change.");
+  expect(await again(plan, 1)).toMatchObject({ code: "missing", next: "Drop this change." });
+  await settle();
+  expect(sentOn(plan.server)).toEqual([]);
+});
+
+test("the list has the create first already while the server looks for both edits", async () => {
+  const plan = await openWith(
+    [{ state: "left" }, set("two", "week", 7)],
+    [{ state: "left" }, create("two", {}, "task")],
+  );
+
+  const createFirst = [keyFor("A/2"), keyFor("A/1")];
+
+  await sees(() => questionsOn(plan.server), 2);
+  expect(idsIn(plan), "during the lookup").toEqual(createFirst);
+  expect(mayAll(plan)).toEqual([false, false]);
+  expect(nextOf(plan, 1)).toBe("Wait for the server to check the original edit.");
+  tellFound(plan.server, notInLog, notInLog);
+  await sees(() => mayAll(plan), [true, false]);
+  expect(idsIn(plan), "after the lookup").toEqual(createFirst);
+  expect(nextOf(plan, 1)).toBe(saveOrDrop);
+  expect(sentOn(plan.server)).toEqual([]);
+});
+
+test("a change of a run from before a restore keeps its place during a lookup", async () => {
+  const inRun = withDigest({
+    ...editOf(1, [set("two", "week", 7)]),
+    ...{ run: 1, countsIn: "old" },
+  });
+
+  const plan = await openKept([
+    { edit: inRun, how: { state: "left" }, historyId: "old" },
+    { edit: editOf(2, [create("two", {}, "task")]), how: { state: "left" }, historyId: "history" },
+  ]);
+
+  expect(idsIn(plan)).toEqual([keyFor("A/1"), keyFor("A/2")]);
+  expect(nextOf(plan, 1)).toBe("Drop this change.");
+});
+
+test("a change says to drop its create when nobody can save that one any more", async () => {
+  const large: Problem = { state: "refused", reason: RefusalReason.objectTooLarge };
+
+  const plan = await openWith(
+    [large, create("two", {}, "task")],
+    [missing, set("two", "week", 7)],
+    [full, create("three", {}, "task")],
+    [unknown, set("two", "week", 8), set("three", "week", 8)],
+  );
+
+  expect([2, 4].map((number) => nextOf(plan, number))).toEqual([onlyDrop, saveOrDrop]);
+  expect(await again(plan, 2)).toMatchObject({ status: "refused", next: onlyDrop });
+  await plan.canvas.drop(keyFor("A/1"));
+  expect(nextOf(plan, 2)).toBe("Drop this change.");
+  expect(nextOf(plan, 4)).toBe(saveOrDrop);
+  expect(sentOn(plan.server)).toEqual([]);
+});
+
+test("a change of an old setup says to drop that setup, and can go on after it", async () => {
+  const hash = createHash("sha256").update("initialize:old").digest();
+  const random = new Uint8Array(hash.subarray(0, 16));
+  const node = initialId(random, 0);
+
+  const setup = withDigest({
+    ...editOf(1, [create(node, {}, "task")]),
+    ...{ madeIn: "old", madeAt: 0, random },
+  });
+
+  const how: Problem = { state: "refused", reason: "not saved" };
+
+  const plan = await openKept([
+    { edit: setup, how, historyId: "old" },
+    { edit: editOf(2, [set(node, "week", 7)]), how, historyId: "old" },
+  ]);
+
+  expect(mayAll(plan)).toEqual([false, false]);
+  expect(nextOf(plan, 2)).toBe(onlyDrop);
+  await plan.canvas.drop(plan.canvas.unsaved()[0]?.id ?? "none");
+  expect(mayAll(plan)).toEqual([true]);
+  expect(sentOn(plan.server)).toEqual([]);
+});
+
+test("a change says to wait while its create has no answer, and can be dropped meanwhile", async () => {
+  const left: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 4, unseen: [] },
+    edits: [
+      { edit: editOf(1, [create("two", {}, "task")]), state: "sent" },
+      { edit: editOf(2, [set("two", "week", 7)]), state: "open" },
+      { edit: editOf(3, [set("two", "week", 8)]), state: "open" },
+    ],
+  };
+
+  const store: Store = { records: new Map([["old", left]]), locks: new Set() };
+  const plan = await openPlan(newDevice(undefined, store), store);
+  const own = await plan.line(0);
+
+  own.tell(welcome(1, "B"));
+  own.tell(entries(0, stored(task("one"))));
+  await plan.canvas.loaded;
+
+  const old = await plan.line(1);
+
+  old.tell(welcome(1));
+  old.tell(entries(0, stored(task("one"))));
+  await goes(old, 1);
+  await sees(() => questionsOn(own), 2);
+  tellFound(own, notInLog, notInLog);
+
+  const wait = "Wait until the change that adds it has an answer, or drop this one.";
+
+  await sees(() => [2, 3].map((number) => nextOf(plan, number)), [wait, wait]);
+  expect(await again(plan, 2)).toMatchObject({ status: "undecided", next: wait });
+  await plan.canvas.drop(keyFor("A/3"));
+  expect(idsIn(plan)).toEqual([keyFor("A/2")]);
+  old.tell(answer(1, cannotTell));
+  await sees(() => nextOf(plan, 2), saveOrDrop);
+  expect(sentOn(own)).toEqual([]);
 });

@@ -2,15 +2,45 @@ import { type Change, RefusalReason } from "@sanguine.build/proto/v1";
 
 import type { Item, Picture } from "./client.ts";
 import type { Unsaved } from "./edits.ts";
-import type { End } from "./ends.ts";
+import { type End, readEnd, runIsOver } from "./ends.ts";
 import { isInitialWork } from "./initial.ts";
 
-type Needs = { readonly objects: ReadonlyArray<string>; readonly parents: ReadonlyArray<string> };
+type Needs = {
+  readonly objects: ReadonlyArray<string>;
+  readonly parents: ReadonlyArray<string>;
+  readonly isInOrder: boolean;
+};
+
+type Way = "wait" | "drop" | "choose";
 
 const known = new WeakMap<ReadonlyArray<Change>, Needs>();
 
 const createdIn = (changes: ReadonlyArray<Change>): Array<string> =>
   changes.flatMap(({ kind }) => (kind.case === "create" ? [kind.value.objectId] : []));
+
+function createsBeforeUse(changes: ReadonlyArray<Change>): boolean {
+  const later = new Set(createdIn(changes));
+
+  for (const { kind } of changes) {
+    if (kind.case === "unknown") {
+      continue;
+    }
+
+    if (kind.case !== "create" && later.has(kind.value.objectId)) {
+      return false;
+    }
+
+    if ((kind.case === "create" || kind.case === "move") && later.has(kind.value.place.parentId)) {
+      return false;
+    }
+
+    if (kind.case === "create") {
+      later.delete(kind.value.objectId);
+    }
+  }
+
+  return true;
+}
 
 function needsOf(changes: ReadonlyArray<Change>): Needs {
   const before = known.get(changes);
@@ -33,6 +63,7 @@ function needsOf(changes: ReadonlyArray<Change>): Needs {
         kind.case === "create" || kind.case === "move" ? [kind.value.place.parentId] : [],
       ),
     ),
+    isInOrder: createsBeforeUse(changes),
   };
 
   known.set(changes, needs);
@@ -40,12 +71,19 @@ function needsOf(changes: ReadonlyArray<Change>): Needs {
   return needs;
 }
 
-function wasMissing(item: Item | undefined, { objects, parents }: Needs): boolean {
+const isOldSetup = (item: Item): boolean =>
+  "isFromBefore" in item && item.isFromBefore && isInitialWork(item.work);
+
+const isLookedUp = (item: Item | undefined, end: End): boolean =>
+  item?.isChecking === true && end !== runIsOver;
+
+function wasMissing(item: Item | undefined, { objects, parents, isInOrder }: Needs): boolean {
   if (
+    !isInOrder ||
     item?.state !== "refused" ||
     item.isChecking ||
     item.old === "ended" ||
-    (item.isFromBefore && isInitialWork(item.work))
+    isOldSetup(item)
   ) {
     return false;
   }
@@ -56,11 +94,30 @@ function wasMissing(item: Item | undefined, { objects, parents }: Needs): boolea
   );
 }
 
-type Aside = { readonly id: string; readonly changes: ReadonlyArray<Change> };
+function wayOf(item: Item): Way {
+  const end = readEnd(item);
+
+  if (end === undefined) {
+    return "wait";
+  }
+
+  const { work } = item;
+  const canComeBack = work.kind === "changes" && wasMissing(item, needsOf(work.changes));
+  const isFinal = !end.canSendAgain && !item.isChecking && !canComeBack;
+
+  return isFinal || end === runIsOver || isOldSetup(item) ? "drop" : "choose";
+}
+
+type Aside = {
+  readonly id: string;
+  readonly end: End;
+  readonly changes: ReadonlyArray<Change>;
+};
 
 /** A change waits for the unsaved edit that adds its node or parent. E12 still requires a click. */
 export function retryOrder({ objects, list }: Picture, aside: ReadonlyArray<Aside>) {
   let creates: Map<string, string> | undefined;
+  let ways: Map<string, Way> | undefined;
   const before = new Map<string, Array<string>>();
 
   function creator(node: string): string | undefined {
@@ -85,11 +142,31 @@ export function retryOrder({ objects, list }: Picture, aside: ReadonlyArray<Asid
     return creates.get(node);
   }
 
+  function nextAfter(first: ReadonlyArray<string>): string | undefined {
+    ways ??= new Map([
+      ...list.map((item) => [item.key, wayOf(item)] as const),
+      ...aside.map(({ id, end }) => [id, end.canSendAgain ? "choose" : "drop"] as const),
+    ]);
+
+    const found = new Set(first.map((id) => ways?.get(id)));
+
+    if (found.size !== 1) {
+      return undefined;
+    }
+
+    if (found.has("wait")) {
+      return "Wait until the change that adds it has an answer, or drop this one.";
+    }
+
+    return found.has("drop") ? "Drop the change that adds it first." : undefined;
+  }
+
   function read(id: string, end: End, changes: ReadonlyArray<Change>, item?: Item): End {
     const needs = needsOf(changes);
     const isMissing = end.code === "missing" && wasMissing(item, needs);
+    const isChecking = isLookedUp(item, end);
 
-    if (!end.canSendAgain && !isMissing) {
+    if (!end.canSendAgain && !isMissing && !isChecking) {
       return end;
     }
 
@@ -99,12 +176,20 @@ export function retryOrder({ objects, list }: Picture, aside: ReadonlyArray<Asid
     if (first.length) {
       before.set(id, first);
 
-      return {
+      if (isChecking) {
+        return end;
+      }
+
+      const blocked: End = {
         ...end,
         message: isMissing ? "This changes something that is not saved yet." : end.message,
         next: "Save or drop the change that adds it first.",
         canSendAgain: false,
       };
+
+      const next = nextAfter(first);
+
+      return next === undefined ? blocked : { ...blocked, next };
     }
 
     return isMissing && absent.length === 0

@@ -1,0 +1,11 @@
+Break: A change tells the person to save a create that nobody can send again
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change says to drop its create when nobody can save that one any more
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -108,2 +108,2 @@
+   const canComeBack = work.kind === "changes" && wasMissing(item, needsOf(work.changes));
+-  const isFinal = !end.canSendAgain && !item.isChecking && !canComeBack;
++  const isFinal = false;
