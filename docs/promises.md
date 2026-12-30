@@ -301,6 +301,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [An answer after a number that the core never gave is not whole](../lab/guard/breaks/a-number-from-the-future-gets-a-part.patch)
   - Caught this mistake: [An entry says nothing was there when a set replaced \`false\`](../lab/guard/breaks/a-replaced-false-is-stored-as-nothing.patch)
   - Caught this mistake: [An answer about changes lists an object that a preview deleted](../lab/guard/breaks/an-answer-lists-an-object-that-is-gone.patch)
+- Checked by: [a welcome that waits for the claim names what was saved in the meantime](../packages/room/test/quiet.test.ts)
+  - Caught this mistake: [A welcome that waited for the claim leaves out what was saved in the meantime](../lab/guard/breaks/a-late-welcome-names-an-old-position.patch)
 - Checked by: [two canvases in one store never touch each other](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [The log of every canvas is read](../lab/guard/breaks/a-read-mixes-two-canvases.patch)
 - Checked by: [a large copy comes in pages, whole and in order](../packages/core/test/copies.test.ts)
@@ -557,7 +559,7 @@ What an app can expect of our packages, and what an operator can.
 | --- | --- |
 | O1 | [a server that loses its claim while it opens a room steps down, and the next one opens](../packages/room/test/opening.test.ts) |
 | O2 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
-| O3 | [a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server](../packages/room/test/room.test.ts) (kept)<br>[a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts) (kept) |
+| O3 | [a room that hears its log after the stop welcomes nobody, and leaves the canvas to the next server](../packages/room/test/room.test.ts) (kept)<br>[a welcome that waits for the claim names what was saved in the meantime](../packages/room/test/quiet.test.ts) (kept)<br>[a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts) (kept) |
 | O7 | [a quiet room says why an edit waits, only to its page, and sends all away after 30 seconds](../packages/room/test/quiet.test.ts) |
 | O4 | Not built: [#76](https://github.com/uinaf/sanguine/issues/76) |
 | O5 | Definition without a separate test: The condition is in O9. |

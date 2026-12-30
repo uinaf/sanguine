@@ -931,6 +931,17 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "a welcome that waited for the claim names an entry that another page has got already",
+    rule: "O3",
+    story: {
+      ...calm(1, 1, [
+        edit(2000, "Bo", 15, "create", 1),
+        { do: "still", at: 2100, server: 1, lasts: 6959 },
+      ]),
+      ...{ seed: 499_626_691, calm: false, tabs: 4, lasts: 2101 },
+    },
+  },
+  {
     name: "an edit that a server without its canvas refused and never answered is stored after the undo",
     rule: "E14",
     story: {

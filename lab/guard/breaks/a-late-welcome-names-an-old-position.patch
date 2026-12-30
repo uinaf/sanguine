@@ -1,0 +1,14 @@
+Break: A welcome that waited for the claim leaves out what was saved in the meantime
+Promise: same-canvas
+Rule: O3
+Test: packages/room/test/quiet.test.ts > a welcome that waits for the claim names what was saved in the meantime
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -2277,5 +2277,5 @@ function runRoom(start: Start): Room {
+         value: {
+           ...{ you: sender, clientId: client, historyId: claim.history },
+-          position: Math.max(head, log.head()),
++          position: head,
+           unreadUpTo: opened.unreadUpTo ?? 0,
+         },

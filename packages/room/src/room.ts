@@ -2273,13 +2273,14 @@ function runRoom(start: Start): Room {
       },
     });
     connection.reader.begin(
-      {
+      () => ({
         case: "welcome",
         value: {
-          ...{ you: sender, clientId: client },
-          ...{ historyId: claim.history, position: head, unreadUpTo: opened.unreadUpTo ?? 0 },
+          ...{ you: sender, clientId: client, historyId: claim.history },
+          position: Math.max(head, log.head()),
+          unreadUpTo: opened.unreadUpTo ?? 0,
         },
-      },
+      }),
       pass === undefined ? undefined : rightsOf(connection.peer),
     );
 

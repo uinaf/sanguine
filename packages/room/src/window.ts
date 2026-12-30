@@ -27,8 +27,8 @@ type Mark = { token: Uint8Array; sent: number; answers: number };
 
 /** What one connection still gets, and how much of it may be on its way (W1 to W6). */
 export type Reader = {
-  /** The first message, and then the log. */
-  readonly begin: (welcome: ServerMessageKind, rights?: () => ServerMessageKind) => void;
+  /** The first message, made when it goes out, and then the log. */
+  readonly begin: (welcome: () => ServerMessageKind, rights?: () => ServerMessageKind) => void;
   /** Sends what fits. The log can be longer than it was. */
   readonly more: () => void;
   /** Goes out ahead of the entries that wait. */
@@ -103,7 +103,7 @@ export function openReader(
   const grants = new Map<number, HoldGranted>();
   const notes = new Map<string, () => ServerMessageKind>();
   const findings: Array<Found> = [];
-  let first: ServerMessageKind | undefined;
+  let first: (() => ServerMessageKind) | undefined;
   let marks: ReadonlyArray<Mark> = [];
   let place: Place = { position: after, offset: 0 };
   let isOpen = true;
@@ -211,7 +211,7 @@ export function openReader(
     widen();
 
     if (first !== undefined && isOpen && mayShow()) {
-      post(encode(first));
+      post(encode(first()));
       first = undefined;
     }
 

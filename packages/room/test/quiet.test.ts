@@ -202,6 +202,38 @@ test("a page gets no welcome when the room falls silent while it looks up the pa
   await hears(ann, "welcome ann as A at 0");
 });
 
+test("a welcome that waits for the claim names what was saved in the meantime", async () => {
+  const known = Promise.withResolvers<boolean>();
+  let questions = 0;
+
+  const { here, gate } = openGated({
+    clients: {
+      knows: async (_, client) => {
+        questions += 1;
+
+        return client === "B" ? known.promise : true;
+      },
+      remember: async () => {},
+    },
+  });
+
+  const ann = await joined(here, "A");
+  const bo = newTab(here, "bo");
+
+  bo.say({ case: "hello", value: helloOf("B", "") });
+  await becomes(() => questions, 2);
+  gate.shut();
+  known.resolve(true);
+  await settle();
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+  await settle();
+  expect(bo.heard).toEqual([]);
+  gate.open();
+  await hears(bo, "entry 1 is A1");
+  expect(bo.heard).toEqual(["welcome bo as B at 1", "entry 1 is A1"]);
+});
+
 test("a quiet room grants no hold, and does it when it speaks again", async () => {
   const { here, gate } = openGated();
   const ann = await joined(here, "A");
