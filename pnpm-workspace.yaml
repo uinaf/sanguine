@@ -32,9 +32,17 @@ catalog:
   vite-plus: 1.11.1
   vitest: 5.1.2
 overrides:
+  # The artist Worker has no terminal and cannot install packages at runtime.
+  "@opencode/simulation@2.6.7>@opentui/core": "-"
+  "@opencode/util@2.6.7>@npmcli/arborist": "-"
+  "@opencode/util@2.6.7>@npmcli/config": "-"
+  "@opencode/util@2.6.7>pacote": "-"
   "astro>sharp": "-"
   vite@*: "catalog:"
   vitest@*: "catalog:"
+allowBuilds:
+  "@parcel/watcher@2.5.1": false
+  "esbuild@0.28.2": false
 minimumReleaseAgeExclude:
   - "@uinaf/*"
 linkWorkspacePackages: true

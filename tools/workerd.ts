@@ -27,6 +27,8 @@ export type Workerd = {
   /** Where its files are, also after a kill. It goes with `stop`. */
   readonly folder: string;
   readonly port: () => number;
+  /** The running process, for a measurement. It changes with `start`. */
+  readonly pid: () => number | undefined;
   /** What the Worker prints from now on. */
   readonly output: () => Readable;
   readonly start: () => Promise<void>;
@@ -104,6 +106,7 @@ export async function startWorkerd(
   return {
     folder,
     port: () => server.port,
+    pid: () => server.child.pid,
     output: () => server.output,
     start: async () => {
       server = await start();
