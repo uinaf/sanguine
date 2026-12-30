@@ -4,10 +4,13 @@ Each file in [`breaks`](breaks) is a deliberate mistake in our code. The guard p
 
 ```sh
 pnpm guard                                # everything
+pnpm guard --part 1/3                     # first of three parts, with all controls
 pnpm guard lab/guard/breaks/NAME.patch    # one or more breaks
 pnpm guard --list                         # every promise with its breaks
 pnpm guard --page                         # writes docs/promises.md
 ```
+
+After a merge, three jobs divide the breaks in filename order. The first takes breaks 1, 4, 7 and so on. Every job checks the whole list for errors and runs all controls.
 
 ## Add a break
 
