@@ -1,6 +1,7 @@
 import { openDrawing } from "@sanguine.build/client/browser";
 import type { Peer, DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
+import { object, parse, string } from "valibot";
 import { button, element, label, paper } from "./controls.ts";
 
 type Board = (callbacks: Pick<Callbacks, "save" | "presence">) => ReturnType<typeof surface>;
@@ -206,29 +207,74 @@ function recovery(room: OpenDrawing) {
   return render;
 }
 
-async function getPass(expired: () => void) {
-  const answer = await fetch("/profile/pass", {
-    method: "POST",
-    headers: { "X-Requested-With": "XMLHttpRequest" },
-    redirect: "error",
-    cache: "no-store",
-  });
+const Claims = object({ sub: string() });
 
-  if (answer.status === 401) {
-    expired();
+function writerIn(pass: string) {
+  try {
+    const [, claims = ""] = pass.split(".");
 
-    return null;
+    return parse(Claims, JSON.parse(atob(claims.replaceAll("-", "+").replaceAll("_", "/")))).sub;
+  } catch {
+    return undefined;
+  }
+}
+
+function newSignIn(you: () => string | null, onChange: () => void) {
+  let expired = false;
+  let writer: string | null = null;
+  let newest = 0;
+
+  function become(now: boolean) {
+    expired = now;
+    onChange();
   }
 
-  if (answer.status === 403) {
-    return null;
+  async function getPass() {
+    newest += 1;
+    const call = newest;
+
+    const answer = await fetch("/profile/pass", {
+      method: "POST",
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+      redirect: "error",
+      cache: "no-store",
+    });
+
+    if (answer.status === 401) {
+      const isLate = call !== newest;
+
+      if (!isLate) {
+        writer ??= you();
+        become(true);
+      }
+
+      throw new Error("The sign-in has ended.");
+    }
+
+    if (answer.status === 403) {
+      become(false);
+
+      return null;
+    }
+
+    if (answer.status !== 200) {
+      throw new Error("Couldn’t connect to the preview.");
+    }
+
+    const pass = await answer.text();
+
+    if (writer !== null && writerIn(pass) !== writer) {
+      become(true);
+
+      return null;
+    }
+
+    become(false);
+
+    return pass;
   }
 
-  if (answer.status !== 200) {
-    throw new Error("Couldn’t connect to the preview.");
-  }
-
-  return answer.text();
+  return { getPass, hasExpired: () => expired };
 }
 
 export async function join(board: Board) {
@@ -238,16 +284,13 @@ export async function join(board: Board) {
   let show: ReturnType<typeof peersLayer> | undefined;
   let prior: ReadonlyArray<Mark> | undefined;
   let loaded = false;
-  let expired = false;
+  const signIn = newSignIn(() => (view ? room.state().you : null), render);
 
   const room = await openDrawing({
     id: "drawing",
     url: "/sanguine/canvas/drawing",
     presence: "/presence",
-    getPass: () =>
-      getPass(() => {
-        expired = true;
-      }),
+    getPass: signIn.getPass,
     onChange: render,
   });
 
@@ -259,6 +302,7 @@ export async function join(board: Board) {
     }
 
     const state = room.state();
+    const expired = signIn.hasExpired();
     const enabled = loaded && state.canEdit && !expired;
     label("controls").inert = !enabled;
     label("studio").inert = !enabled;
