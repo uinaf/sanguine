@@ -123,7 +123,8 @@ import { shared } from "../mode.ts";
     <h2 id="help-title">How to draw</h2>
     <p>Draw with the pen. Pinch to zoom or drag with two fingers to move around.</p>
     <p>
-      Use Select to move a stroke and the eraser to remove it. The heart and wings stay in place.
+      Use Select to move a stroke. Drag a box around several strokes or Shift-click to select them
+      together. The eraser removes one stroke at a time. The heart and wings stay in place.
     </p>
     <details>
       <summary>Keyboard shortcuts</summary>
@@ -132,8 +133,9 @@ import { shared } from "../mode.ts";
         cancels.
       </p>
       <p>
-        Choose Select, Tab to a stroke and press Enter. Move it with the arrows or press Delete to
-        erase. {!shared && "Use ⌘Z or Ctrl+Z to undo."}
+        Choose Select, Tab to a stroke and press Enter. Shift+Enter adds or removes a stroke from
+        the selection. Move the selection with the arrows or press Delete to erase.
+        {!shared && "Use ⌘Z or Ctrl+Z to undo."}
       </p>
     </details>
     {shared ? (

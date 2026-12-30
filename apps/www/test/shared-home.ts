@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import type { Page } from "playwright";
+import type { openRestricted } from "./restricted-host.ts";
 
 const marks = "#paper [data-mark]";
 const saved = (page: Page) => page.locator("#save").filter({ hasText: /^Saved$/u });
@@ -83,4 +84,41 @@ export async function sharedHome(desktop: Page, phone: Page, reopen: () => Promi
     await saved(page).waitFor();
     assert.deepEqual(await picture(page), after);
   }
+}
+
+/** Erasing both marks while offline leaves one choice when the person comes back. */
+export async function eraseTogether(
+  desk: Page,
+  phone: Page,
+  host: Awaited<ReturnType<typeof openRestricted>>,
+) {
+  await saved(desk).waitFor();
+  await desk.locator('[data-tool="select"]').click();
+  await desk.locator(marks).first().press("Enter");
+  await desk.locator(marks).last().press("Shift+Enter");
+  assert.equal(await desk.locator(`${marks}[aria-pressed="true"]`).count(), 2);
+
+  await host.kill();
+  await desk.locator("#save").filter({ hasText: "Offline" }).waitFor();
+  await desk.keyboard.press("Delete");
+  await desk.locator("#save").filter({ hasText: "Offline · On device" }).waitFor();
+  assert.equal(await desk.locator(marks).count(), 0);
+  const profile = desk.context();
+  await desk.close();
+  await host.start();
+  const back = await profile.newPage();
+  await back.goto(host.origin);
+  const send = back.getByRole("button", { name: "Send now" });
+  await send.waitFor();
+  assert.equal(await back.locator("#pending").innerText(), "Unsaved change");
+  await saved(phone).waitFor();
+  assert.equal(await phone.locator(marks).count(), 2);
+
+  await send.click();
+  await saved(back).waitFor();
+  await phone.locator(marks).first().waitFor({ state: "detached" });
+  await phone.reload();
+  await saved(phone).waitFor();
+  assert.equal(await phone.locator(marks).count(), 0);
+  assert.equal(await phone.locator("#origin path").count(), 60);
 }
