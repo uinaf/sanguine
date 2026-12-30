@@ -99,7 +99,14 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
     }
 
     event.preventDefault();
-    (event.shiftKey ? redo : undo).click();
+
+    if (event.repeat && pending) {
+      return;
+    }
+
+    if (event.shiftKey ? room.canRedo() : room.canUndo()) {
+      void change(event.shiftKey ? room.redo : room.undo);
+    }
   });
 
   const unsubscribe = room.subscribe(render);

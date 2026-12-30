@@ -339,3 +339,82 @@ test("a group that another tab has changed in part saves nothing", async () => {
   ).rejects.toThrow("Stroke changed");
   expect(await right.evaluate(() => device.marks())).toEqual([one, { ...two, ink: moved }]);
 });
+
+test("undos behind a failed save are given up, and retry saves only the change", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const page = await (await visit(cleanup))();
+  await page.evaluate((value) => device.save(null, value), first);
+
+  const result = await page.evaluate(async (value) => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (data, key) {
+      IDBObjectStore.prototype.put = put;
+      const request = put.call(this, data, key);
+      this.transaction.abort();
+
+      return request;
+    };
+
+    const inks = () => device.marks().map((mark) => mark.ink);
+    const work = [device.save(null, value), device.undo(), device.undo()];
+    const outcomes = (await Promise.allSettled(work)).map(({ status }) => status);
+    const failed = inks();
+    await device.retry();
+
+    return { outcomes, failed, retried: inks() };
+  }, second);
+
+  expect(result).toEqual({
+    outcomes: ["rejected", "fulfilled", "fulfilled"],
+    failed: [first],
+    retried: [first, second],
+  });
+});
+
+test("an undo behind a save never takes back what another tab saved in between", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const left = await tab();
+  const right = await tab();
+
+  const held = await left.evaluateHandle(async (value) => {
+    const request = indexedDB.open("sanguine-personal");
+    await new Promise<void>((resolve, reject) => {
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+    const store = request.result.transaction("drawing", "readwrite").objectStore("drawing");
+    let isHeld = true;
+
+    const spin = () => {
+      if (isHeld) {
+        store.get("home").onsuccess = spin;
+      }
+    };
+
+    spin();
+    const work = Promise.allSettled([device.save(null, value), device.undo()]);
+
+    return {
+      async release() {
+        isHeld = false;
+
+        return (await work).map((one) =>
+          one.status === "rejected" ? String(one.reason) : "saved",
+        );
+      },
+    };
+  }, first);
+
+  const other = await right.evaluateHandle((value) => ({ work: device.save(null, value) }), second);
+
+  expect(await held.evaluate(({ release }) => release())).toEqual([
+    "saved",
+    "Error: Drawing history changed in another tab",
+  ]);
+  await other.evaluate(({ work }) => work);
+  expect(await right.evaluate(() => device.marks().map((mark) => mark.ink))).toEqual([
+    first,
+    second,
+  ]);
+});

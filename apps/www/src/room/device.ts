@@ -151,9 +151,13 @@ export async function openDevice() {
     }
   }
 
-  function schedule(change?: Change) {
+  function schedule(change?: Change, earlier: ReadonlyArray<Change> = []) {
     const work = tail.then(async () => {
       try {
+        if (earlier.some((one) => unsaved.includes(one))) {
+          return;
+        }
+
         saved = await transact(db, change);
 
         if (change) {
@@ -210,13 +214,13 @@ export async function openDevice() {
     throw error;
   }
 
-  async function submit(change: Change) {
+  async function submit(change: Change, earlier: ReadonlyArray<Change> = []) {
     if (closed) {
       throw new Error("Drawing closed");
     }
 
     pending.push(change);
-    const work = schedule(change);
+    const work = schedule(change, earlier);
     render();
 
     try {
@@ -255,7 +259,7 @@ export async function openDevice() {
         return { ...drawing, cursor };
       };
 
-      await submit(move);
+      await submit(move, [...pending]);
     }
   }
 
