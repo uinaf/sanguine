@@ -1,0 +1,14 @@
+Break: A change goes out while the closed tab that adds its node still waits for room
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change waits for the open create of another closed tab while it does not fit
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -230,6 +230,2 @@
+           ...creates(kept.unseen, "closed"),
+-          ...creates(
+-            kept.edits.filter((each) => !isGoingOut(each)),
+-            "closed",
+-          ),
+           ...creates(goingOut, "sent"),

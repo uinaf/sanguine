@@ -47,13 +47,16 @@ export interface ClosedTabs {
   readonly free: (written: Promise<void>) => Promise<void>;
 }
 
+type Arrival = "sent" | "closed" | "saved";
+
 export type PagePicture = Picture & {
   /**
    * A closed tab on this device left something that is not on the list yet. Before the first welcome,
    * it can be the work of somebody else.
    */
   hasMore: boolean;
-  arriving?: ReadonlySet<string>;
+  /** Nodes that a closed tab can still add, and what this page is waiting for. */
+  arriving?: ReadonlyMap<string, Arrival>;
   /** An edit of a closed tab stopped the server. What that tab left waits, and this page still sends. */
   isClosedTabPaused: boolean;
   /** What a closed tab left does not fit into the list. It waits on the device until there is room. */
@@ -102,6 +105,10 @@ const itemOfBlocker = (blocker: Blocker): Item => ({
 const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
   state !== "open" || edit.request?.kind.case === "endRun";
 
+function creates(edits: ReadonlyArray<OpenEdit | UnseenEdit>, state: Arrival) {
+  return edits.flatMap(({ edit }) => createdIn(edit.changes).map((node) => [node, state] as const));
+}
+
 /**
  * The client of one page, with everything that closed tabs of the same person left. An edit that was
  * never sent waits for the person, because it could undo newer work. Only the end of a run goes out by
@@ -129,7 +136,7 @@ export async function openPage(
   };
 
   let helpers: ReadonlyArray<Helper> = [];
-  const arriving = new Map<ClosedTab, ReadonlyArray<string>>();
+  const arriving = new Map<ClosedTab, ReadonlyArray<readonly [string, Arrival]>>();
   let looked: { readonly person: string | undefined } | undefined;
   let blockers: ReadonlyArray<Blocker> = [];
   let wasHolding = false;
@@ -219,10 +226,14 @@ export async function openPage(
 
         const goingOut = kept.edits.filter(isGoingOut);
 
-        arriving.set(
-          closed,
-          goingOut.flatMap(({ edit }) => createdIn(edit.changes)),
-        );
+        arriving.set(closed, [
+          ...creates(kept.unseen, "closed"),
+          ...creates(
+            kept.edits.filter((each) => !isGoingOut(each)),
+            "closed",
+          ),
+          ...creates(goingOut, "sent"),
+        ]);
 
         const undos = setOldAside(kept).unseen.filter(isUnresolved);
 
@@ -280,9 +291,26 @@ export async function openPage(
   const isSettledIn = (client: Client, item: Item): boolean =>
     item.state === "saved" && isPresent(client.savedIn(item.key));
 
+  function onThisPage(item: Item, historyId: string): Item {
+    if (
+      item.state === "saved" &&
+      item.position !== undefined &&
+      item.work.kind === "changes" &&
+      item.work.changes.some(({ kind }) => kind.case === "create")
+    ) {
+      const here = own.confirmed();
+
+      if (here.historyId !== historyId || here.position < item.position) {
+        return { ...item, position: undefined };
+      }
+    }
+
+    return item;
+  }
+
   const itemOfHelper = (client: Client, item: Item): Item =>
     isSettledIn(client, item)
-      ? item
+      ? onThisPage(item, client.savedIn(item.key))
       : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
   function listAll(): Array<Item> {
@@ -293,7 +321,7 @@ export async function openPage(
       ...list,
       ...saved
         .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
-        .map(({ item }) => item),
+        .map(({ item, historyId }) => onThisPage(item, historyId)),
       ...helpers
         .flatMap(({ client }) => client.picture().list.map((item) => itemOfHelper(client, item)))
         .filter(({ key }) => !known.has(key) && !settled.has(key)),
@@ -430,6 +458,10 @@ export async function openPage(
     const remaining = sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] };
 
     await own.adopt(asked, { name: closed.name, kept: remaining }, person);
+
+    if (isTheirs()) {
+      arriving.set(closed, creates(sent, "sent"));
+    }
 
     return sent.length > 0 ? goOn(closed, isTheirs) : "done";
   }
@@ -598,13 +630,23 @@ export async function openPage(
     picture: () => {
       const mine = own.picture();
       const others = helpers.map(({ client }) => client.picture());
+      const list = listAll();
+      const coming = new Map([...arriving.values()].flat());
+
+      for (const item of list) {
+        if (item.state === "saved" && item.position === undefined && item.work.kind === "changes") {
+          for (const node of createdIn(item.work.changes)) {
+            coming.set(node, "saved");
+          }
+        }
+      }
 
       return {
         ...mine,
         whyLate: [mine, ...others].find(({ whyLate }) => whyLate !== null)?.whyLate ?? null,
-        list: listAll(),
+        list,
         hasMore,
-        arriving: new Set([...arriving.values()].flat()),
+        arriving: coming,
         isClosedTabPaused: others.some(({ isPaused }) => isPaused),
         isClosedTabTooLarge: isTooLarge,
         mayUndo: mayUndo(),

@@ -1,0 +1,11 @@
+Break: A change says to drop it as soon as another connection hears that its node was saved
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a saved create still helps while the closed tab waits for its entry
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -636,3 +636,2 @@
+           for (const node of createdIn(item.work.changes)) {
+-            coming.set(node, "saved");
+           }

@@ -1,0 +1,12 @@
+Break: A saved create leaves the list before this page reads the entry
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a saved create of a closed tab helps until this page reaches it
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -300,3 +300,3 @@
+       if (here.historyId !== historyId || here.position < item.position) {
+-        return { ...item, position: undefined };
++        return item;
+       }

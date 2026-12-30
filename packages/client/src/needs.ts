@@ -189,10 +189,21 @@ export function retryOrder(
     return ways.get(id);
   }
 
-  function nextAfter(first: ReadonlyArray<string>, isArriving: boolean): string | undefined {
+  function nextAfter(
+    first: ReadonlyArray<string>,
+    absent: ReadonlyArray<string>,
+  ): string | undefined {
     const found = new Set(first.map(wayTo));
 
-    if (isArriving) {
+    if (absent.some((node) => arriving?.get(node) === "saved")) {
+      return "Wait for this page to load the saved change, or drop this one.";
+    }
+
+    if (absent.some((node) => arriving?.get(node) === "closed" && !creator(node))) {
+      return "Wait for the change from the closed tab, or drop this one.";
+    }
+
+    if (absent.some((node) => arriving?.get(node) === "sent")) {
       found.add("wait");
     }
 
@@ -231,12 +242,12 @@ export function retryOrder(
 
       const blocked: End = {
         ...end,
-        message: isMissing ? "This changes something that is not saved yet." : end.message,
+        message: isMissing ? "This changes something that is not on this page yet." : end.message,
         next: "Save or drop the change that adds it first.",
         canSendAgain: false,
       };
 
-      const next = nextAfter(first, isArriving);
+      const next = nextAfter(first, absent);
 
       return next === undefined ? blocked : { ...blocked, next };
     }

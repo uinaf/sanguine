@@ -9,4 +9,4 @@ Test: packages/client/test/retry-order.test.ts > a change of one closed tab wait
 -        const goingOut = kept.edits.filter(isGoingOut);
 -
 +        const goingOut = closed === untouched[0] ? kept.edits.filter(isGoingOut) : [];
-         arriving.set(
+         arriving.set(closed, [

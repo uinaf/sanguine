@@ -4,9 +4,20 @@ import type { Change, Edit } from "@sanguine.build/proto/v1";
 import { RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { create, createAt, created, move, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  createAt,
+  created,
+  deleted,
+  entry,
+  move,
+  object,
+  set,
+  withEdit,
+} from "../../core/test/words.ts";
 import { settle, withDigest } from "../../room/test/harness.ts";
-import { lookMs } from "../src/budget.ts";
+import { lookMs, patience, unsaved } from "../src/budget.ts";
 import type { Kept, Problem } from "../src/client.ts";
 import { initialId } from "../src/initial.ts";
 import {
@@ -25,7 +36,7 @@ import {
   tellFound,
   welcome,
 } from "./harness.ts";
-import { livePlan, openPlan, stored, Task, task } from "./plan.ts";
+import { livePlan, openPlan, place, stored, Task, task } from "./plan.ts";
 
 const unknown: Problem = { state: "unknown" };
 const full: Problem = { state: "refused", reason: RefusalReason.canvasFull };
@@ -606,6 +617,168 @@ test("a change waits while the page still opens what the closed tab had sent", a
 });
 
 const noAnswer = "Wait until the change that adds it has an answer, or drop this one.";
+const loading = "Wait for this page to load the saved change, or drop this one.";
+const inAnotherTab = "Wait for the change from the closed tab, or drop this one.";
+
+async function saveInClosedTab() {
+  const edit = editOf(1, [create("two", { ...place, title: "two" }, "task")]);
+  const added = bytesOf(withEdit(entry("A1/x", "ann", [task("two")]), { digest: edit.digest }));
+
+  const left: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 3 },
+    edits: [{ edit, state: "sent" }],
+    unseen: [{ edit: editOf(2, [set("two", "week", 8)]), how: missing, historyId: "history" }],
+  };
+
+  const store: Store = { records: new Map([["old", left]]), locks: new Set() };
+  const plan = await openPlan(newDevice(undefined, store), store);
+  const own = await plan.line(0);
+  const first = stored(task("one"));
+
+  own.tell(welcome(1, "B"));
+  own.tell(entries(0, first));
+  await plan.canvas.loaded;
+
+  const old = await plan.line(1);
+
+  old.tell(welcome(1));
+  old.tell(entries(0, first));
+  await goes(old, 1);
+  await sees(() => questionsOn(own), 1);
+  tellFound(own, notInLog);
+  await sees(() => nextOf(plan, 2), noAnswer);
+  saves(old, 1);
+  await sees(() => store.records.get("old")?.edits[0]?.state, "saved");
+  await settle();
+
+  const finish = async () => {
+    old.tell(entries(1, added));
+    await sees(() => store.records.has("old"), false);
+    await settle();
+  };
+
+  return { ...plan, own, first, added, finish };
+}
+
+test("a saved create still helps while the closed tab waits for its entry", async () => {
+  const plan = await saveInClosedTab();
+  expect(nextOf(plan, 2), "the server has saved the create").toBe(loading);
+  expect(await again(plan, 2)).toMatchObject({ code: "missing", next: loading });
+  expect(sentOn(plan.own)).toEqual([]);
+  plan.own.tell(entries(1, plan.added));
+  await sees(() => may(plan, 2), true);
+  await plan.finish();
+  expect(may(plan, 2)).toBe(true);
+});
+
+test("a saved create of a closed tab helps until this page reaches it", async () => {
+  const plan = await saveInClosedTab();
+  await plan.finish();
+  expect(nextOf(plan, 2), "only the closed tab read the entry").toBe(loading);
+  expect(await again(plan, 2)).toMatchObject({ code: "missing", next: loading });
+  plan.own.tell(entries(1, plan.added));
+  await sees(() => may(plan, 2), true);
+  expect(sentOn(plan.own)).toEqual([]);
+
+  const two = object(
+    "two",
+    { height: [place.height, "ann"], title: ["two", "ann"], width: [place.width, "ann"] },
+    "task",
+    "ann",
+    { x: 64, y: -32 },
+  );
+
+  plan.own.tell(entries(2, stored(deleted(two))));
+  await settle();
+  expect(plan.problems).toEqual([]);
+  await sees(() => plan.canvas.list(Task).map(({ id }) => id), ["one"]);
+  await sees(() => nextOf(plan, 2), "Drop this change.", "the node has gone since");
+  expect(await again(plan, 2)).toMatchObject({ code: "missing", next: "Drop this change." });
+  expect(sentOn(plan.own)).toEqual([]);
+});
+
+test("a restore can leave the saved create of a closed tab behind", async () => {
+  const plan = await saveInClosedTab();
+  await plan.finish();
+  expect(nextOf(plan, 2)).toBe(loading);
+  plan.own.cut();
+  plan.clock.pass(patience.longestPauseMs);
+
+  const restored = await plan.line(2);
+
+  restored.tell(welcome(1, "B", "restored"));
+  restored.tell(entries(0, plan.first));
+  await sees(() => questionsOn(restored), 1);
+  tellFound(restored, notInLog);
+  await sees(() => nextOf(plan, 2), "Drop this change.");
+  expect(sentOn(restored)).toEqual([]);
+});
+
+for (const state of ["open", "unseen"] as const) {
+  test(`a change waits for the ${state} create of another closed tab while it does not fit`, async () => {
+    const shared = { person: "ann", historyId: "history" };
+
+    const first: Kept = {
+      ...{ ...shared, clientId: "A", nextNumber: 4, edits: [] },
+      unseen: [
+        { edit: editOf(2, [set("two", "week", 7)]), how: full, historyId: "history" },
+        { edit: editOf(3, [set("two", "week", 8)]), how: missing, historyId: "history" },
+      ],
+    };
+
+    const fromC = (number: number, change: Change) =>
+      withDigest({ ...editOf(number, [change]), ...madeAs("C", number), clientId: "C" });
+
+    const edit = fromC(1, create("two", {}, "task"));
+
+    const second: Kept = {
+      ...{ ...shared, clientId: "C", nextNumber: unsaved.edits },
+      edits: state === "open" ? [{ edit, state }] : [],
+      unseen: [
+        ...(state === "unseen" ? [{ edit, how: full, historyId: "history" }] : []),
+        ...Array.from({ length: unsaved.edits - 2 }, (_, i) => ({
+          edit: fromC(i + 2, set("one", "week", 9)),
+          how: full,
+          historyId: "history",
+        })),
+      ],
+    };
+
+    const store: Store = {
+      records: new Map([
+        ["first", first],
+        ["second", second],
+      ]),
+      locks: new Set(),
+    };
+
+    const plan = await openPlan(newDevice(undefined, store), store);
+    const own = await plan.line(0);
+
+    own.tell(welcome(1, "B"));
+    own.tell(entries(0, stored(task("one"))));
+    await plan.canvas.loaded;
+    await sees(() => questionsOn(own), 2);
+    tellFound(own, notInLog, notInLog);
+    await sees(() => plan.canvas.saveState().why, "too_many_unsaved");
+    await settle();
+    expect(idsIn(plan)).toEqual([keyFor("A/2"), keyFor("A/3")]);
+    expect(mayAll(plan), "the create still waits on the device").toEqual([false, false]);
+
+    for (const number of [2, 3]) {
+      expect(nextOf(plan, number)).toBe(inAnotherTab);
+      expect(await again(plan, number)).toMatchObject({ status: "refused", next: inAnotherTab });
+    }
+
+    await plan.canvas.drop(keyFor("A/2"));
+    await sees(() => plan.clock.sleeping().includes(lookMs), true);
+    plan.clock.pass(lookMs);
+    await sees(() => store.records.has("second"), false);
+    await sees(() => nextOf(plan, 3), saveOrDrop);
+    expect(idsIn(plan).slice(0, 2)).toEqual([keyFor("C/1"), keyFor("A/3")]);
+    expect(sentOn(own)).toEqual([]);
+  });
+}
 
 test("only a related change waits while the page opens what the closed tab had sent", async () => {
   const left: Kept = {
