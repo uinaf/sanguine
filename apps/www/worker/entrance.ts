@@ -225,12 +225,25 @@ export class Entrance {
     }
 
     const { answer, socket } = openSocket();
+    const expires = Math.min(until, Date.now() + passSeconds.most * 1000);
 
-    const stream = this.#join(writer, (text) => {
-      if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < presenceLimits.bytes) {
+    const stream = this.#join(
+      writer,
+      (text) => {
+        if (
+          Date.now() >= expires ||
+          socket.readyState !== WebSocket.OPEN ||
+          socket.bufferedAmount >= presenceLimits.bytes
+        ) {
+          return false;
+        }
+
         socket.send(text);
-      }
-    });
+
+        return true;
+      },
+      expires,
+    );
 
     const leave = () => {
       if (this.#cursors.delete(socket)) {
@@ -240,15 +253,13 @@ export class Entrance {
       }
     };
 
-    const timer = setTimeout(leave, Math.min(until - Date.now(), passSeconds.most * 1000));
+    const timer = setTimeout(leave, expires - Date.now());
 
     this.#cursors.set(socket, writer);
     socket.addEventListener("close", leave);
     socket.addEventListener("error", leave);
     socket.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-      if (is(string(), data) && new TextEncoder().encode(data).length <= presenceLimits.bytes) {
-        stream.receive(data);
-      } else {
+      if (!is(string(), data) || !stream.receive(data)) {
         leave();
       }
     });

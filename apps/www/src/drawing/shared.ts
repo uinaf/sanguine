@@ -59,6 +59,12 @@ function notice({ why, isSaved, waiting, keeping, canEdit }: DrawingState, onDev
   return isSaved ? "Saved" : "Not saved";
 }
 
+function put(node: Element, name: string, value: string) {
+  if (node.getAttribute(name) !== value) {
+    node.setAttribute(name, value);
+  }
+}
+
 function peersLayer() {
   const ns = "http://www.w3.org/2000/svg";
   const group = document.createElementNS(ns, "g");
@@ -66,13 +72,14 @@ function peersLayer() {
   group.setAttribute("aria-hidden", "true");
   paper.append(group);
   const items = new Map<string, ReturnType<typeof make>>();
+  let drawn: ReadonlyArray<Peer> = [];
 
   function resize() {
     const scale = paper.viewBox.baseVal.width / paper.clientWidth;
 
     if (Number.isFinite(scale) && scale > 0) {
       for (const { badge } of items.values()) {
-        badge.setAttribute("transform", `scale(${scale})`);
+        put(badge, "transform", `scale(${scale})`);
       }
     }
   }
@@ -119,14 +126,23 @@ function peersLayer() {
     }
 
     for (const peer of peers) {
+      if (drawn.includes(peer)) {
+        continue;
+      }
+
       const item = items.get(peer.tab) ?? make(peer.tab);
       const color = peer.color === "red" ? "#ff5265" : "#f8f8f8";
-      item.trail.setAttribute("stroke", color);
-      item.trail.setAttribute("points", peer.trail.map(({ x, y }) => `${x},${y}`).join(" "));
-      item.cursor.setAttribute("transform", `translate(${peer.at.x} ${peer.at.y})`);
-      item.cursor.setAttribute("fill", color);
-      item.name.textContent = peer.writer;
+      put(item.trail, "stroke", color);
+      put(item.trail, "points", peer.trail.map(({ x, y }) => `${x},${y}`).join(" "));
+      put(item.cursor, "transform", `translate(${peer.at.x} ${peer.at.y})`);
+      put(item.cursor, "fill", color);
+
+      if (item.name.textContent !== peer.writer) {
+        item.name.textContent = peer.writer;
+      }
     }
+
+    drawn = peers;
   }
 
   return { render, close: () => observer.disconnect() };
