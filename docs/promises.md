@@ -611,6 +611,8 @@ What an app can expect of our packages, and what an operator can.
 
 - Checked by: [a bad break stops every part from passing](../lab/guard/test/parts.test.ts)
   - Caught this mistake: [A job ignores an unreadable break](../lab/guard/breaks/a-job-ignores-an-unreadable-break.patch)
+- Checked by: [the command checks the part before starting any jobs](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job ignores which part of the breaks it should run](../lab/guard/breaks/a-job-ignores-its-part.patch)
 - Checked by: [the guard refuses an impossible or empty part](../lab/guard/test/parts.test.ts)
   - Caught this mistake: [A job accepts a part with only controls](../lab/guard/breaks/a-job-runs-only-the-controls.patch)
 - Checked by: [CI plants each break once and every control in each job](../lab/guard/test/parts.test.ts)

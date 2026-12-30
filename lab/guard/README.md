@@ -10,7 +10,7 @@ pnpm guard --list                         # every promise with its breaks
 pnpm guard --page                         # writes docs/promises.md
 ```
 
-After a merge, three jobs divide the breaks in filename order. The first takes breaks 1, 4, 7 and so on. Every job checks the whole list for errors and runs all controls.
+After a merge, three jobs divide the breaks in filename order. The first takes breaks 1, 4, 7 and so on. Every job reports unreadable breaks and runs all controls. Only the job that plants a patch checks whether it fits.
 
 ## Add a break
 

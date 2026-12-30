@@ -398,7 +398,7 @@ export const promises: Array<Promised> = [
     group: "builders",
     promise:
       "Together the jobs plant each break once. Each job runs every control and reports every unreadable break",
-    alsoIn: ["lab/guard/jobs.ts"],
+    alsoIn: ["lab/guard/jobs.ts", "lab/guard/main.ts"],
   },
 ];
 

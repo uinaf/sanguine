@@ -122,13 +122,16 @@ await runMain(async () => {
   }
 
   const all = await readAll(positionals);
+
+  for (const each of all) {
+    if (each.tag === "unreadable") {
+      console.log(`COULD NOT RUN  ${each.name}: ${each.why}`);
+    }
+  }
+
   const readings = part === undefined ? all : choosePart(all, part);
   const breaks = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));
   const unreadable = readings.filter((each) => each.tag === "unreadable");
-
-  for (const { name, why } of unreadable) {
-    console.log(`COULD NOT RUN  ${name}: ${why}`);
-  }
 
   if (values.list) {
     console.log(describePromises(breaks, await readContract(source)));

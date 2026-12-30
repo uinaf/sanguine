@@ -4,9 +4,10 @@ import { basename, join } from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import manifest from "../../../package.json" with { type: "json" };
-import { CouldNotRun } from "../../../tools/exit.ts";
+import { CouldNotRun, exit } from "../../../tools/exit.ts";
 import { type Reading, readFolder } from "../break.ts";
 import { choosePart } from "../jobs.ts";
+import { run } from "../run.ts";
 
 const guard = join(import.meta.dirname, "..");
 const breaks = join(guard, "breaks");
@@ -60,4 +61,20 @@ test("the guard refuses an impossible or empty part", () => {
   }
 
   expect(() => choosePart(readings.slice(0, 2), "3/3")).toThrow(CouldNotRun);
+});
+
+async function refused(args: Array<string>, reason: string) {
+  const command = ["main.ts", "--part", ...args, "--jobs", "0"];
+  const result = await run(process.execPath, command, { cwd: guard, limitMs: 10_000 });
+
+  expect(result.code, result.output).toBe(exit.couldNotRun);
+  expect(result.output).toContain(reason);
+}
+
+test("the command checks the part before starting any jobs", async () => {
+  await refused(["4/3"], "--part needs");
+  await refused(["1/3", "--list"], "give --part once");
+  await refused(["1/3", "--page"], "give --part once");
+  await refused(["1/3", "--part", "2/3"], "give --part once");
+  await refused(["1/3", "breaks/missing.patch"], "give --part once");
 });
