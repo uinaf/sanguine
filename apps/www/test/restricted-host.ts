@@ -52,6 +52,12 @@ async function bundle(file: string, isWorker: boolean): Promise<string> {
 }
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+/** What Cloudflare Access publishes. */
+export const accessKeys = [
+  { ...publicKey.export({ format: "jwk" }), kid: "one", alg: "RS256", use: "sig" },
+];
+
 const stranger = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 
 type Changes = {
@@ -83,7 +89,7 @@ export function assertionFor(email: string, changes: Changes = {}, isForged = fa
   return `${text}.${signature.toString("base64url")}`;
 }
 
-const settings = (origin: string) => ({
+export const settings = (origin: string) => ({
   ORIGIN: origin,
   ACCESS_ISSUER: issuer,
   ACCESS_AUDIENCE: audience,
@@ -156,10 +162,8 @@ export default { fetch(request) {
 `;
 
 function outbound(): string {
-  const keys = [{ ...publicKey.export({ format: "jwk" }), kid: "one", alg: "RS256", use: "sig" }];
-
   return `export default { fetch: ({ url }) => url === "${issuer}/cdn-cgi/access/certs"
-    ? Response.json(${JSON.stringify({ keys })})
+    ? Response.json(${JSON.stringify({ keys: accessKeys })})
     : new Response(null, { status: 403 }) };`;
 }
 
