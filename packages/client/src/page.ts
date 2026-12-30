@@ -3,7 +3,6 @@ import {
   identity,
   isStartOrUndo,
   isUnresolved,
-  savedAt,
   setOldAside,
   workOf,
 } from "./meaning.ts";
@@ -19,6 +18,7 @@ import {
   type Tab,
   type UnseenEdit,
 } from "./client.ts";
+import { type Arrival, savedHere } from "./arrivals.ts";
 import { lookMs } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { createdIn } from "./needs.ts";
@@ -47,8 +47,6 @@ export interface ClosedTabs {
    */
   readonly free: (written: Promise<void>) => Promise<void>;
 }
-
-type Arrival = "sent" | "closed" | "saved" | "read";
 
 export type PagePicture = Picture & {
   /**
@@ -113,68 +111,6 @@ const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
 
 function creates(edits: ReadonlyArray<OpenEdit | UnseenEdit>, state: Arrival) {
   return edits.flatMap(({ edit }) => createdIn(edit.changes).map((node) => [node, state] as const));
-}
-
-function savedHere(
-  own: Client,
-  mine: ReadonlyArray<Item>,
-  others: ReadonlyArray<Item> = [],
-  coming = new Map<string, Arrival>(),
-) {
-  const here = own.confirmed();
-  const historyId = own.history();
-
-  function hasRead(item: Item): boolean {
-    const at = savedAt.get(item);
-
-    return at !== undefined && here.historyId === at.historyId && here.position >= at.position;
-  }
-
-  function onThisPage(item: Item, fromHere: boolean): Item {
-    if (item.state !== "saved" || item.work.kind !== "changes") {
-      return item;
-    }
-
-    if (
-      item.position !== undefined &&
-      here.historyId === historyId &&
-      here.position >= item.position
-    ) {
-      return item;
-    }
-
-    if (fromHere && historyId !== "" && own.savedIn(item.key) !== historyId) {
-      return item;
-    }
-
-    const nodes = createdIn(item.work.changes);
-    const how = hasRead(item) ? "read" : "saved";
-
-    for (const node of nodes) {
-      coming.set(node, how);
-    }
-
-    return nodes.length && item.position !== undefined ? { ...item, position: undefined } : item;
-  }
-
-  return {
-    list: [
-      ...mine.map((item) => onThisPage(item, true)),
-      ...others.map((item) => onThisPage(item, false)),
-    ],
-    arriving: coming,
-  };
-}
-
-export function withoutClosedTabs(own: Client) {
-  return {
-    ...own,
-    picture: () => {
-      const mine = own.picture();
-
-      return { ...mine, ...savedHere(own, mine.list) };
-    },
-  };
 }
 
 /**
@@ -569,10 +505,31 @@ export async function openPage(
     return areWaiting || untouched.length > 0;
   }
 
+  function arrivals() {
+    return new Map([...arriving.values()].flat());
+  }
+
+  function arrivalsChanged(before: ReadonlyMap<string, Arrival>): boolean {
+    const now = arrivals();
+
+    if (before.size !== now.size) {
+      return true;
+    }
+
+    for (const [node, state] of before) {
+      if (now.get(node) !== state) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
     const held = holdOwnBack();
     const before = [hasMore, isTooLarge, isUnreadable, mayUndo()].join();
+    const expected = arrivals();
 
     try {
       hasMore = await lookForMore(person);
@@ -600,7 +557,10 @@ export async function openPage(
     done = [];
     await Promise.all(over.map(({ free }) => free()));
 
-    if ([hasMore, isTooLarge, isUnreadable, mayUndo()].join() !== before) {
+    if (
+      [hasMore, isTooLarge, isUnreadable, mayUndo()].join() !== before ||
+      arrivalsChanged(expected)
+    ) {
       own.announce();
     }
   }
@@ -683,7 +643,7 @@ export async function openPage(
     picture: () => {
       const mine = own.picture();
       const others = helpers.map(({ client }) => client.picture());
-      const coming = new Map([...arriving.values()].flat());
+      const coming = arrivals();
 
       return {
         ...mine,

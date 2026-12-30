@@ -3,9 +3,9 @@ Promise: every-edit-ends
 Rule: E12
 Test: packages/client/test/retry-order.test.ts > a saved create still helps while the closed tab waits for its entry
 
---- a/packages/client/src/page.ts
-+++ b/packages/client/src/page.ts
-@@ -140,3 +140,2 @@
+--- a/packages/client/src/arrivals.ts
++++ b/packages/client/src/arrivals.ts
+@@ -43,3 +43,2 @@
      for (const node of nodes) {
 -      coming.set(node, how);
      }

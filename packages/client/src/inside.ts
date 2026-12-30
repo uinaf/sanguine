@@ -1,13 +1,14 @@
 import type { AnyCanvas, NodeId } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
+import { withoutClosedTabs } from "./arrivals.ts";
 import type { EditResult, OpenCanvas } from "./canvas.ts";
 import { type Client, type Difference, openClient, type Tab } from "./client.ts";
 import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
 import type { Hold } from "./holds.ts";
 import type { Copies } from "./shared.ts";
 import { newNodes } from "./nodes.ts";
-import { type ClosedTabs, openPage, type PagePicture, withoutClosedTabs } from "./page.ts";
+import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
 import { newRunList, type Run } from "./run-list.ts";
 import { newSeen } from "./seen.ts";
 

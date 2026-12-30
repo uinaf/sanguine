@@ -1,4 +1,4 @@
-import type { Change } from "@sanguine.build/proto/v1";
+import { type Change, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { create, set } from "../../core/test/words.ts";
@@ -33,6 +33,58 @@ const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
 
 const long = "x".repeat(55_000);
 const others = Array.from({ length: 8 }, (_, at) => `other ${at}`);
+
+test("a second closed tab without room tells the page it can add a missing node", async () => {
+  const edit = editOf("A", 1, ...["two", ...others].map((id) => set(id, "title", long)));
+
+  const kept = recordOf("A", {
+    unseen: [
+      {
+        edit,
+        how: { state: "refused", reason: RefusalReason.objectMissing },
+        historyId: "history",
+      },
+    ],
+  });
+
+  const closed = (name: string, node: string) =>
+    recordOf(name, {
+      edits: [{ edit: editOf(name, 1, create(node, { title: long }, "task")), state: "open" }],
+    });
+
+  const store: Store = { records: new Map([["first", closed("B", "one")]]), locks: new Set() };
+  const { canvas, clock, line } = await openPlan(newDevice(kept, store), store);
+  const own = await line(0);
+  const advice = () => canvas.unsaved()[0]?.next;
+
+  own.tell(welcome(1));
+  own.tell(entries(0, stored(...others.map((id) => task(id)))));
+  await canvas.loaded;
+  await sees(() => canvas.saveState().why, "too_many_unsaved");
+  await sees(() => clock.sleeping().includes(lookMs), true);
+  await settle();
+  expect(advice(), "the first tab adds another node").toBe("Drop this change.");
+
+  const heard: Array<string | undefined> = [];
+  canvas.subscribe(() => {
+    heard.push(advice());
+  });
+  store.records.set("second", closed("C", "two"));
+  clock.pass(lookMs);
+  await sees(() => clock.sleeping().includes(lookMs), true);
+  await settle();
+
+  const wait = "Wait for the change from the closed tab, or drop this one.";
+  expect(canvas.saveState().why).toBe("too_many_unsaved");
+  expect(advice(), "the second tab has the create").toBe(wait);
+  expect(heard, "the page hears the new advice").toEqual([wait]);
+
+  clock.pass(lookMs);
+  await sees(() => clock.sleeping().includes(lookMs), true);
+  await settle();
+  expect(heard, "the same two tabs are still waiting").toEqual([wait]);
+  expect(sentOn(own)).toEqual([]);
+});
 
 test("a create without room waits for a change behind the one that needs it", async () => {
   const add = editOf("C", 1, create("two", { title: long }, "task"));

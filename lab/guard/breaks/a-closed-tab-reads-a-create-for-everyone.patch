@@ -3,9 +3,9 @@ Promise: every-edit-ends
 Rule: E12
 Test: packages/client/test/retry-order.test.ts > a saved create of a closed tab helps until this page reaches it
 
---- a/packages/client/src/page.ts
-+++ b/packages/client/src/page.ts
-@@ -144,2 +144,2 @@
+--- a/packages/client/src/arrivals.ts
++++ b/packages/client/src/arrivals.ts
+@@ -47,2 +47,2 @@
 -    return nodes.length && item.position !== undefined ? { ...item, position: undefined } : item;
 +    return item;
    }
