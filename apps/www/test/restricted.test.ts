@@ -165,6 +165,61 @@ test("a profile is a secure cookie of one tester, and only the own origin uses i
   expect((await ask("/", { signed: assertionFor(ben) })).status).toBe(200);
 });
 
+test("only a call for a pass hears that its own sign-in has ended", async () => {
+  const { origin, ask } = await openRestricted();
+  const cookie = cookieIn((await ask("/", { signed: assertionFor(ann) })).headers["set-cookie"]);
+  const now = Math.floor(Date.now() / 1000);
+  const past = { iat: now - 60, nbf: now - 60, exp: now - 1 };
+  const signed = assertionFor(ann, past);
+  const pass = { method: "POST", signed, cookie, headers: { Origin: origin } };
+  const answer = await ask("/profile/pass", pass);
+
+  expect(answer).toMatchObject({
+    status: 401,
+    text: "",
+    headers: { "cache-control": "no-store" },
+  });
+  expect(answer.headers["set-cookie"]).toBeUndefined();
+
+  for (const [name, changes] of Object.entries({
+    "another key": { signed: assertionFor(ann, past, true) },
+    "another person": { signed: assertionFor("eve@example.org", past) },
+    "another tester": { signed: assertionFor(ben, past) },
+    "another subject": { signed: assertionFor(ann, { ...past, sub: "other" }) },
+    "another application": { signed: assertionFor(ann, { ...past, aud: ["other"] }) },
+    "another team": {
+      signed: assertionFor(ann, { ...past, iss: "https://other.cloudflareaccess.com" }),
+    },
+    "an organization token": { signed: assertionFor(ann, { ...past, type: "org" }) },
+    "a token of the future": { signed: assertionFor(ann, { ...past, nbf: now + 600 }) },
+    "no profile": { cookie: "" },
+    "an unknown profile": { cookie: `__Host-sanguine-profile=${"0".repeat(64)}` },
+    "two profiles": { cookie: `${cookie}; __Host-sanguine-profile=0` },
+    "no origin": { headers: {} },
+    "another origin": { headers: { Origin: "https://evil.example.org" } },
+    "another method": { method: "GET" },
+  })) {
+    const { status, text, headers } = await ask("/profile/pass", { ...pass, ...changes });
+
+    expect({ name, status, text }).toEqual({ name, status: 403, text: "" });
+    expect(headers["set-cookie"]).toBeUndefined();
+  }
+
+  for (const [path, asked] of [
+    ["/", {}],
+    ["/page.js", {}],
+    ["/presence", { headers: upgrade(origin) }],
+    ["/sanguine/canvas/drawing", { headers: upgrade(origin) }],
+  ] as const) {
+    const { status, headers } = await ask(path, { ...asked, signed, cookie });
+
+    expect({ path, status }).toEqual({ path, status: 403 });
+    expect(headers["set-cookie"]).toBeUndefined();
+  }
+
+  expect((await ask("/profile/pass", { ...pass, signed: assertionFor(ann) })).status).toBe(200);
+});
+
 test("the room hears nobody without a pass of the same profile, and a pass ends", async () => {
   const { origin } = await openRestricted();
   const browser = await launch();

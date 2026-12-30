@@ -20,7 +20,8 @@ import { openPresence } from "./presence.ts";
 import { openProfiles, type Profile } from "./profiles.ts";
 import { openSeat, turnAway } from "./seat.ts";
 
-export type Action = "visit" | "pass" | "canvas" | "presence";
+/** `ended`: the Worker saw the sign-in end, so this only tells whether the profile is still good. */
+export type Action = "visit" | "pass" | "ended" | "canvas" | "presence";
 
 const writerHeader = "X-Sanguine-Writer";
 const canvas = Drawing.name;
@@ -60,6 +61,14 @@ export function askEntrance(
 
 const say = (status: number, text: string | null = null, headers?: HeadersInit): Response =>
   new Response(text, { status, ...(headers && { headers }) });
+
+const refusalOf = (profile: Profile | undefined, { until }: Tester): 401 | 403 | undefined => {
+  if (profile === undefined) {
+    return 403;
+  }
+
+  return until > Date.now() ? undefined : 401;
+};
 
 function report(error: Error): void {
   // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
@@ -253,25 +262,42 @@ export class Entrance {
     const cookies = request.headers.get("cookie");
 
     if (pathname === "/visit") {
+      if (!(tester.until > Date.now())) {
+        return say(403);
+      }
+
       const cookie = await this.#profiles.visit(cookies, tester);
 
       return is(string(), cookie) ? say(204, null, { "Set-Cookie": cookie }) : say(cookie);
     }
 
     const profile = this.#profiles.find(cookies, tester);
-    const until = Math.min(tester.until, profile?.expires ?? 0);
 
-    if (profile === undefined || !(until > Date.now())) {
-      return say(403);
+    if (pathname === "/ended") {
+      return say(profile === undefined ? 403 : 401);
     }
+
+    const refusal = refusalOf(profile, tester);
+
+    if (profile === undefined || refusal !== undefined) {
+      return say(pathname === "/pass" ? (refusal ?? 403) : 403);
+    }
+
+    const until = Math.min(tester.until, profile.expires);
 
     switch (pathname) {
       case "/pass":
-        return this.#sign(profile, until).catch((cause: unknown) => {
+        try {
+          const signed = await this.#sign(profile, until);
+          const late = refusalOf(this.#profiles.find(cookies, tester), tester);
+
+          return late === undefined ? signed : say(late);
+        } catch (cause) {
           report(new Error("cannot sign a pass", { cause }));
 
           return say(503);
-        });
+        }
+
       case "/canvas":
         return this.#seat(profile);
       case "/presence":

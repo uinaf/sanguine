@@ -109,8 +109,7 @@ test("the built homepage shares unfinished ink and keeps a visitor’s move in S
     ) ?? expect.fail("missing profile");
 
   await back.route("**/profile/pass", async (route) => {
-    const exp = Math.floor(Date.now() / 1000) - 1;
-    const signed = assertionFor("ann@example.org", { exp, iat: exp - 60, nbf: exp - 60 });
+    const signed = assertionFor("ben@example.org");
 
     const answer = await host.ask("/profile/pass", {
       method: "POST",
@@ -284,6 +283,53 @@ test("a page stays connected while its old pass still counts", async () => {
   await draw(desktop, 560);
   await marks(phone).nth(1).waitFor();
 }, 120_000);
+
+test("a sign-in that ends on the way to the Worker lets a new one save the waiting stroke", async () => {
+  const { host, visit } = await openHome();
+  const desktop = await visit("ann@example.org", 1280);
+  const phone = await visit("ben@example.org", 900);
+  await ready(desktop);
+  await ready(phone);
+  await host.kill();
+  await status(desktop, "Offline");
+  await draw(desktop, 480);
+  await status(desktop, "Offline · On device");
+  const id = await marks(desktop).getAttribute("data-mark");
+
+  const exp = Math.floor(Date.now() / 1000) + 8;
+  const context = desktop.context();
+  await context.addCookies([signedIn(host.origin, assertionFor("ann@example.org", { exp }))]);
+  const left: Array<number> = [];
+  const answers: Array<number> = [];
+  desktop.on("response", (answer) => {
+    if (answer.url().endsWith("/profile/pass")) {
+      answers.push(answer.status());
+    }
+  });
+  await desktop.route("**/profile/pass", async (route) => {
+    left.push(Date.now());
+    await desktop.waitForTimeout(Math.max(0, exp * 1000 + 50 - Date.now()));
+    await route.continue();
+  });
+  await host.start();
+  await status(desktop, "Reload to sign in");
+  expect(left[0], "it left with a good sign-in").toBeLessThan(exp * 1000);
+  expect(new Set(answers)).toEqual(new Set([401]));
+  await ready(phone);
+  expect(await marks(phone).count()).toBe(0);
+
+  await context.addCookies([signedIn(host.origin, assertionFor("ann@example.org"))]);
+  await ready(desktop);
+  await marks(phone).waitFor();
+  expect(answers.at(-1)).toBe(200);
+
+  for (const page of [desktop, phone]) {
+    await page.reload();
+    await ready(page);
+    expect(await marks(page).count()).toBe(1);
+    expect(await marks(page).getAttribute("data-mark")).toBe(id);
+  }
+}, 60_000);
 
 type Call = { readonly head: (status: number) => void; readonly body: () => void };
 
