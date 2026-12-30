@@ -25,6 +25,7 @@ export type Tester = { readonly id: string; readonly until: number };
 
 export type Verdict =
   | { readonly tag: "tester"; readonly tester: Tester }
+  | { readonly tag: "ended"; readonly id: string }
   | { readonly tag: "refused" }
   | { readonly tag: "unavailable" };
 
@@ -111,23 +112,27 @@ function read([header = "", claims = "", signature = ""]: ReadonlyArray<string>)
 }
 
 function isFor(claims: InferOutput<typeof Claims>, config: Config): boolean {
-  const { iss, aud, email, iat, exp, nbf = iat } = claims;
+  const { iss, aud, email, iat, nbf = iat } = claims;
   const now = Date.now() / 1000;
 
   return (
     iss === config.ACCESS_ISSUER &&
     [aud].flat().includes(config.ACCESS_AUDIENCE) &&
     config.TESTERS.has(email.toLowerCase()) &&
-    exp > now &&
     Math.max(iat, nbf) <= now + limits.aheadSeconds
   );
 }
 
 /**
  * Checks the assertion that Cloudflare Access adds to each request. Without this check, a second address
- * of the Worker or one wrong Access policy would let anybody in.
+ * of the Worker or one wrong Access policy would let anybody in. Only with `tellsEnd` it says that a
+ * good assertion has ended. Otherwise that is a refusal like any other, and loads no keys.
  */
-export async function verify(signed: string | null, config: Config): Promise<Verdict> {
+export async function verify(
+  signed: string | null,
+  config: Config,
+  tellsEnd: boolean,
+): Promise<Verdict> {
   const parts = signed !== null && signed.length <= limits.length ? signed.split(".") : [];
   const token = parts.length === 3 ? read(parts) : undefined;
 
@@ -137,7 +142,9 @@ export async function verify(signed: string | null, config: Config): Promise<Ver
 
   const claims = token.claims.output;
 
-  if (!isFor(claims, config)) {
+  const hasEnded = () => claims.exp * 1000 <= Date.now();
+
+  if (!isFor(claims, config) || (hasEnded() && !tellsEnd)) {
     return { tag: "refused" };
   }
 
@@ -157,7 +164,15 @@ export async function verify(signed: string | null, config: Config): Promise<Ver
   const isSigned =
     key !== undefined && (await crypto.subtle.verify(algorithm, key, token.signature, text));
 
+  if (!isSigned) {
+    return { tag: "refused" };
+  }
+
+  if (hasEnded()) {
+    return tellsEnd ? { tag: "ended", id: claims.sub } : { tag: "refused" };
+  }
+
   const until = Math.min(claims.exp * 1000, Date.now() + limits.longestSeconds * 1000);
 
-  return isSigned ? { tag: "tester", tester: { id: claims.sub, until } } : { tag: "refused" };
+  return { tag: "tester", tester: { id: claims.sub, until } };
 }

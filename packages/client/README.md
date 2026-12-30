@@ -34,6 +34,7 @@ let loaded = false;
 const room = await openDrawing({ onChange: render });
 const view = surface(svg, {
   save: (id, ink) => void room.save(id, ink).catch(reportError),
+  saveAll: (changes) => void room.saveAll(changes).catch(reportError),
   presence: room.showPresence,
   select() {},
   zoom() {},
@@ -50,10 +51,36 @@ loaded = true;
 render();
 ```
 
+`room.saveAll` changes several marks in one edit, so the server saves all of them or none. Together
+they must fit into one edit. When they are too large, the server refuses them all. While one of them
+is a new stroke that the device does not have yet, at most 500 marks and 512 KiB can wait. More than
+that rejects the whole call. So does a mark that is there twice, or one that is gone, at any time.
+
 Keep the drawing disabled until it loads. Only `state().isSaved` means the drawing includes
 the confirmed edits. A refused change stays in `unsaved()` for the person to review.
 Call `sendAgain(id)` or `drop(id)` only when they choose. When leaving, call `view.dispose()`
 and `room.close()`.
+
+**Stacking.** `marks()` lists strokes from back to front. A new stroke goes above those the page
+can see, including its own waiting strokes. This also applies to `edit` on the built-in `Drawing`.
+Pages drawing at the same time or offline can choose the same order key. The stroke IDs break ties
+in UTF-8 byte order, also when a custom writer has used the largest possible key. Erasing a stroke
+clears its ink and leaves its place. If the device fails to store a stroke, `sendAgain` keeps the
+place it had when you drew it. Strokes that arrived since can cover it.
+
+**A new stroke needs the loaded drawing** so the page can place it above the others. Before then,
+`save` rejects and `edit` answers `refused` with `unavailable`. If there is room in `unsaved()`, the
+whole edit waits there, including changes to existing strokes. It stays in memory only. If the list
+is full, the app must keep the ink. Wait for `loaded` before offering to `sendAgain`. Sending earlier
+fails and leaves the edit on the list.
+
+After a restore, wait for the new drawing too. `loaded` resolves only once, so wait for the page to
+come online and finish loading. Once the page has loaded the current history it takes new strokes
+offline and while catching up.
+
+When upgrading from a page that sorted by ID alone, update every writer and reload open pages once
+their work is safe on the device. Existing strokes keep their keys. An old page can still save, but
+its new strokes can appear behind newer ones and the pages can disagree about which stroke is on top.
 
 **After a reload,** `unsaved()` gets what a closed page left once the server has said who this is.
 Show `message` and `next`, and offer `sendAgain` only while `canSendAgain` is true:
@@ -193,9 +220,13 @@ drawing.tool("pen");
 ```
 
 - **A new stroke has the id `null`.** An erased one has an empty `ink`.
+- **A person can select several marks,** with Shift and a click, with Shift and Enter, or with a frame around whole marks. A drag, the arrow keys and Delete then change all of them. `select` gives the one selected mark, and `null` for none or several.
+- **`saveAll` gets the change of several marks at once.** Save all of it or nothing, as one step to undo. It is optional: without it, `save` gets each mark on its own, and then some can be saved while others fail. For one mark it is always `save`.
+- **Held arrow keys move the selection at once, and save it once:** when the last arrow goes up, when the focus leaves the drawing, or before the next command, such as `tool`, a press or another key. Escape and `dispose()` give the move up.
+- **`strokePreview(true)` tells the app when a stroke or shape starts.** `strokePreview(false)` ends the preview, just before `save` or when the person cancels. Use this to let someone finish a stroke before disabling the drawing. Leaving the window can hide a cursor without ending a stroke.
 - **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view. `zoom` and `fit` move the drawing under a resting pointer, so they send the new place. A change in the size of the element does not: the next move does.
 - **Limit how often you send it.** It comes with every move of the pointer.
-- **`drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
+- **`presence.drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
 - **Call `dispose()`** when the page takes the drawing away. `save` can call it too.
 
 What `surface(svg, callbacks, initial, colors)` gives you:
@@ -203,6 +234,7 @@ What `surface(svg, callbacks, initial, colors)` gives you:
 | Name            | What it does                                                                                                         |
 | --------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `render(marks)` | Shows these marks, in this order. It leaves out a mark whose ink it cannot read                                      |
+| `commitMove()`  | Ends a drag or held arrow move at its visible position before a rollback. Leaves unfinished strokes and shapes alone |
 | `tool`, `color` | Choose what the next press does. `tool` gives up a stroke that is under way                                          |
 | `zoom(factor)`  | Zooms around the middle, between 20% and 800%                                                                        |
 | `fit()`         | Goes back to (0, 0) at 100%, which shows 1000 x 600 units, or 860 x 700 when the element is narrower than 700 pixels |

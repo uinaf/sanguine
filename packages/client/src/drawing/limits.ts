@@ -1,3 +1,6 @@
+/** The longest order key allowed by Place.order. */
+export const orderBytes = 64;
+
 /**
  * Cursors and unfinished strokes. They are never saved. `sampleMs`: how often a page sends its newest
  * sample. `staleMs`: how long a peer stays without a newer one. `maxPoints`: the newest points of an

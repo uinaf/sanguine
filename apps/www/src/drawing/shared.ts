@@ -1,9 +1,14 @@
 import { openDrawing } from "@sanguine.build/client/browser";
 import type { Peer, DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
+import { object, parse, string } from "valibot";
 import { button, element, label, paper } from "./controls.ts";
 
-type Board = (callbacks: Pick<Callbacks, "save" | "presence">) => ReturnType<typeof surface>;
+export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview"> & {
+  readonly saveAll: NonNullable<Callbacks["saveAll"]>;
+};
+
+type Board = (callbacks: BoardCallbacks) => ReturnType<typeof surface>;
 
 function notice({ why, isSaved, waiting, keeping, canEdit }: DrawingState, onDevice: boolean) {
   if (!onDevice) {
@@ -222,7 +227,19 @@ function recovery(room: OpenDrawing) {
   return render;
 }
 
-async function getPass(expired: () => void) {
+const Claims = object({ sub: string() });
+
+function writerIn(pass: string) {
+  try {
+    const [, claims = ""] = pass.split(".");
+
+    return parse(Claims, JSON.parse(atob(claims.replaceAll("-", "+").replaceAll("_", "/")))).sub;
+  } catch {
+    return undefined;
+  }
+}
+
+async function askForPass() {
   const answer = await fetch("/profile/pass", {
     method: "POST",
     headers: { "X-Requested-With": "XMLHttpRequest" },
@@ -230,21 +247,73 @@ async function getPass(expired: () => void) {
     cache: "no-store",
   });
 
-  if (answer.status === 401) {
-    expired();
+  return { status: answer.status, pass: answer.status === 200 ? await answer.text() : "" };
+}
+
+function newSignIn(you: () => string | null, onChange: () => void) {
+  let expired = false;
+  let isOver = false;
+  let asked = 0;
+  let settled = 0;
+
+  function become(now: boolean) {
+    expired = now;
+    onChange();
+  }
+
+  function stop(hasExpired: boolean) {
+    isOver = true;
+    become(hasExpired);
 
     return null;
   }
 
-  if (answer.status === 403) {
-    return null;
+  async function getPass() {
+    asked += 1;
+    const call = asked;
+    const { status, pass } = await askForPass();
+
+    if (isOver) {
+      return null;
+    }
+
+    if (call <= settled) {
+      throw new Error("A later answer has settled this.");
+    }
+
+    if (status === 401) {
+      settled = call;
+      become(true);
+      throw new Error("The sign-in has ended.");
+    }
+
+    if (status === 403) {
+      return stop(false);
+    }
+
+    if (call < asked) {
+      throw new Error("The page has asked for another pass.");
+    }
+
+    const writer = writerIn(pass);
+
+    if (status !== 200 || writer === undefined) {
+      throw new Error("Couldn’t connect to the preview.");
+    }
+
+    const established = you();
+
+    if (established !== null && writer !== established) {
+      return stop(true);
+    }
+
+    settled = call;
+    become(false);
+
+    return pass;
   }
 
-  if (answer.status !== 200) {
-    throw new Error("Couldn’t connect to the preview.");
-  }
-
-  return answer.text();
+  return { getPass, hasExpired: () => expired };
 }
 
 export async function join(board: Board) {
@@ -254,16 +323,13 @@ export async function join(board: Board) {
   let show: ReturnType<typeof peersLayer> | undefined;
   let prior: ReadonlyArray<Mark> | undefined;
   let loaded = false;
-  let expired = false;
+  const signIn = newSignIn(() => (view ? room.state().you : null), render);
 
   const room = await openDrawing({
     id: "drawing",
     url: "/sanguine/canvas/drawing",
     presence: "/presence",
-    getPass: () =>
-      getPass(() => {
-        expired = true;
-      }),
+    getPass: signIn.getPass,
     onChange: render,
   });
 
@@ -275,6 +341,7 @@ export async function join(board: Board) {
     }
 
     const state = room.state();
+    const expired = signIn.hasExpired();
     const enabled = loaded && state.canEdit && !expired;
     label("controls").inert = !enabled;
     label("studio").inert = !enabled;
@@ -299,17 +366,20 @@ export async function join(board: Board) {
     show?.render(room.peers());
   }
 
+  function watch(saving: Promise<void>) {
+    invitation.hidden = true;
+    void saving.catch(() => {
+      status.textContent = "Not saved";
+    });
+  }
+
   try {
     window.scrollTo(0, 0);
     label("studio").hidden = false;
     view = board({
       presence: room.showPresence,
-      save(id, ink) {
-        invitation.hidden = true;
-        void room.save(id, ink).catch(() => {
-          status.textContent = "Not saved";
-        });
-      },
+      save: (id, ink) => watch(room.save(id, ink)),
+      saveAll: (changes) => watch(room.saveAll(changes)),
     });
     show = peersLayer();
     render();

@@ -1,0 +1,12 @@
+Break: Try again forgets which groups failed before the next command
+Promise: private-group
+Rule: #89
+Test: lab/test/private-drawing.test.ts > a rejected group leaves its untouched stroke free on retry
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -370,3 +370,3 @@
+-            result = change(result, conflicts);
++            result = change(result, []);
+           } catch (error) {
+             if (!Conflict.is(error)) {

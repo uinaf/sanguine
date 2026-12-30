@@ -1,0 +1,11 @@
+Break: A drawing orders tied strokes by UTF-16 code units instead of UTF-8 bytes
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > a peer's order keys take precedence, then the ids in byte order
+
+--- a/packages/client/src/drawing/order.ts
++++ b/packages/client/src/drawing/order.ts
+@@ -24,2 +24,2 @@ export function compareIds(one: string, other: string): number {
+   for (let at = 0; at < length; at += 1) {
+-    const difference = (one.codePointAt(at) ?? 0) - (other.codePointAt(at) ?? 0);
++    const difference = one.charCodeAt(at) - other.charCodeAt(at);

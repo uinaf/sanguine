@@ -1,4 +1,4 @@
-import type { Color, Mark, Presence, Tool } from "@sanguine.build/client/editor";
+import type { Callbacks, Color, Mark, Presence, Tool } from "@sanguine.build/client/editor";
 import {
   createElement,
   type CSSProperties,
@@ -33,7 +33,8 @@ export type FrameProps = Look & {
   /** With another number, a stroke that is under way is given up and the view starts again. */
   readonly session?: number;
   readonly marks: ReadonlyArray<Mark>;
-  readonly save: (id: string | null, ink: string) => void;
+  readonly save: Callbacks["save"];
+  readonly saveAll: NonNullable<Callbacks["saveAll"]>;
   readonly history?: History;
   /** Hears where this person is, to show it to others. */
   readonly presence?: (now: Presence | null) => void;
@@ -55,6 +56,7 @@ export function Frame(props: FrameProps): ReactNode {
   const [color, setColor] = useState<Color>("white");
   const [percent, setPercent] = useState(100);
   const save = useEffectEvent(props.save);
+  const saveAll = useEffectEvent(props.saveAll);
   const tellPresence = useEffectEvent((now: Presence | null) => props.presence?.(now));
 
   useLayoutEffect(() => {
@@ -66,6 +68,9 @@ export function Frame(props: FrameProps): ReactNode {
       ...{ svg, layer, zoom: setPercent },
       save: (id, ink) => {
         save(id, ink);
+      },
+      saveAll: (changes) => {
+        saveAll(changes);
       },
       presence: (now) => {
         tellPresence(now);

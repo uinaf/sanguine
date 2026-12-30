@@ -1,0 +1,11 @@
+Break: A drawing changes the order keys of its shared initial edit
+Promise: only-the-sent-edit-is-stored
+Rule: E2
+Test: packages/client/test/drawing.test.ts > initial strokes and another canvas of the same name keep their original order keys
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -510,2 +510,2 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }:
+           let at = 0;
+-          const ready = writeChanges(canvas, list, () => initialId(name.random, at++));
++          const ready = writeChanges(canvas, list, () => initialId(name.random, at++), strokeOrders(client.picture, lastOrder));

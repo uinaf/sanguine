@@ -20,6 +20,8 @@ declare global {
     edits: Array<[string | null, string]>;
     told: Array<Presence | null | "save">;
     afterSave: (() => void) | undefined;
+    afterSelect: (() => void) | undefined;
+    groups: Array<ReadonlyArray<Pick<Mark, "id" | "ink">>>;
   }
 }
 
@@ -227,6 +229,171 @@ test("erasing an early stroke keeps later strokes in place and in keyboard order
       await page.keyboard.press("Tab");
       expect(await page.locator("g:focus").getAttribute("data-mark")).toBe("3");
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("adding a stroke leaves the browser out of the search through the earlier strokes", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const result = await page.evaluate(() => {
+      const ink = JSON.stringify({ d: "M1 1L5 5", x: 0, y: 0, width: 2, color: "white" });
+
+      const marks = Array.from({ length: 1000 }, (_, i) => ({
+        id: String(i),
+        writer: "Ann",
+        ink: i % 10 === 0 ? "" : ink,
+      }));
+
+      window.drawing.render(marks);
+      let reads = 0;
+
+      for (const group of document.querySelectorAll("[data-mark]")) {
+        Object.defineProperty(group, "nextElementSibling", {
+          get() {
+            reads++;
+
+            return group.nextSibling;
+          },
+        });
+      }
+
+      window.drawing.render(marks);
+      const quiet = reads;
+
+      marks.push({ id: "last", writer: "Ben", ink });
+      window.drawing.render(marks);
+
+      return {
+        quiet,
+        append: reads - quiet,
+        last: document.querySelector('[data-mark="last"]')?.getAttribute("aria-label"),
+      };
+    });
+
+    expect(result.last).toBe("Stroke 901, white, by Ben");
+    expect(result.quiet).toBe(0);
+    expect(result.append).toBeLessThanOrEqual(1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a caller can reuse its marks while it edits, reorders, erases and restores them", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const result = await page.evaluate(() => {
+      const ink = JSON.stringify({ d: "M1 1L5 5", x: 0, y: 0, width: 2, color: "white" });
+      const a = { id: "a", writer: "Ann", ink };
+      const b = { ...a, id: "b" };
+      const c = { ...a, id: "c" };
+      const marks = [a, b, c];
+
+      const show = () => {
+        window.drawing.render(marks);
+
+        return Array.from(document.querySelectorAll("[data-mark]"), (node) => [
+          node.getAttribute("data-mark"),
+          node.getAttribute("aria-label"),
+          node.querySelector("[data-ink]")?.getAttribute("d"),
+        ]);
+      };
+
+      window.drawing.tool("select");
+      show();
+      const selected = document.querySelector<SVGGElement>('[data-mark="b"]')!;
+      selected.focus();
+      selected.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      b.writer = "Ben";
+      c.ink = "";
+      const erased = show();
+      c.ink = ink.replace("white", "red");
+      b.ink = ink.replace("5 5", "6 6");
+      marks.splice(1, 2, c, b);
+      const reordered = show();
+      a.ink = "{";
+      const hidden = show();
+      const kept = selected === document.activeElement && selected.getAttribute("aria-pressed");
+      a.ink = ink;
+      marks.length = 2;
+      const shortened = show();
+
+      return { erased, reordered, hidden, kept, shortened };
+    });
+
+    const first = ["a", "Stroke 1, white, by Ann", "M1 1L5 5"];
+    const red = ["c", "Stroke 2, red, by Ann", "M1 1L5 5"];
+    expect(result.erased).toEqual([first, ["b", "Stroke 2, white, by Ben", "M1 1L5 5"]]);
+    expect(result.reordered).toEqual([first, red, ["b", "Stroke 3, white, by Ben", "M1 1L6 6"]]);
+    expect(result.hidden).toEqual([
+      ["c", "Stroke 1, red, by Ann", "M1 1L5 5"],
+      ["b", "Stroke 2, white, by Ben", "M1 1L6 6"],
+    ]);
+    expect(result.kept).toBe("true");
+    expect(result.shortened).toEqual([first, red]);
+    expect(await page.locator("[aria-pressed=true]").count()).toBe(0);
+    expect(await page.locator("svg:focus").count()).toBe(1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("focus follows reordered strokes in a shadow root and respects a caller moving it", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const result = await page.evaluate(() => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = host.attachShadow({ mode: "closed" });
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      root.append(svg);
+      const button = document.querySelector("button")!;
+      let moveFocus = false;
+
+      const drawing = window.surface(svg, {
+        save() {},
+        zoom() {},
+        select(id) {
+          if (moveFocus && id === null) {
+            button.focus();
+          }
+        },
+      });
+
+      const ink = JSON.stringify({ d: "M1 1L5 5", x: 0, y: 0, width: 2, color: "white" });
+      const a = { id: "a", writer: "Ann", ink };
+      const b = { ...a, id: "b" };
+      drawing.render([a, b]);
+      const mark = svg.querySelector<SVGGElement>('[data-mark="b"]')!;
+      mark.focus();
+      const before = root.activeElement === mark;
+      drawing.render([b, a]);
+      const after = root.activeElement === mark;
+      mark.focus();
+      drawing.render([a]);
+      const removed = root.activeElement === svg;
+      moveFocus = true;
+      const other = svg.querySelector<SVGGElement>('[data-mark="a"]')!;
+      other.focus();
+      other.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      drawing.render([]);
+      const transferred = document.activeElement === button;
+      drawing.dispose();
+
+      return { before, after, removed, transferred };
+    });
+
+    expect(result).toEqual({ before: true, after: true, removed: true, transferred: true });
   } finally {
     await browser.close();
   }
@@ -623,6 +790,773 @@ test("an app can paint the two inks in the colors of its theme", async () => {
     expect(await painted()).toEqual(["rgb(16, 32, 48)", "rgb(220, 31, 58)"]);
     await page.evaluate(() => document.body.style.setProperty("--ink", "#405060"));
     expect(await painted()).toEqual(["rgb(64, 80, 96)", "rgb(220, 31, 58)"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+async function openRows(browser: Awaited<ReturnType<typeof launchBrowser>>) {
+  const page = await openSurface(browser);
+
+  await page.evaluate(() => {
+    window.marks = ["a", "b", "c"].map((id, i) => ({
+      id,
+      writer: "You",
+      ink: JSON.stringify({ d: "M-100 0H100", x: 0, y: i * 100 - 100, width: 4, color: "white" }),
+    }));
+    window.drawing.render(window.marks);
+    window.drawing.tool("select");
+  });
+
+  return {
+    page,
+    pressed: () =>
+      page
+        .locator('[data-mark][aria-pressed="true"]')
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-mark"))),
+    edits: () =>
+      page.evaluate(() =>
+        window.edits.splice(0).map(([id, ink]): Array<unknown> => {
+          if (!ink) {
+            return [id];
+          }
+
+          const { x, y }: { x: number; y: number } = JSON.parse(ink);
+
+          return [id, x, y];
+        }),
+      ),
+    reported: () => page.locator("svg").getAttribute("data-selected"),
+    drag: async (from: [number, number], to: [number, number]) => {
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, { steps: 3 });
+      await page.mouse.up();
+    },
+    shiftClick: async (x: number, y: number) => {
+      await page.keyboard.down("Shift");
+      await page.mouse.click(x, y);
+      await page.keyboard.up("Shift");
+    },
+  };
+}
+
+test("shift-click adds and removes marks, and a drag moves all that are selected", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, reported, drag, shiftClick } = await openRows(browser);
+    await page.mouse.click(500, 200);
+    expect(await reported()).toBe("a");
+    await shiftClick(500, 300);
+    expect(await pressed()).toEqual(["a", "b"]);
+    expect(await reported()).toBe("");
+    expect(await page.locator("[data-mark] > rect").count()).toBe(2);
+
+    await drag([500, 300], [530, 320]);
+    expect(await edits()).toEqual([
+      ["a", 30, -80],
+      ["b", 30, 20],
+    ]);
+    expect(await pressed()).toEqual(["a", "b"]);
+
+    await page.keyboard.press("ArrowLeft");
+    expect(await edits()).toEqual([
+      ["a", 29, -80],
+      ["b", 29, 20],
+    ]);
+
+    await shiftClick(500, 220);
+    expect(await pressed()).toEqual(["b"]);
+    expect(await reported()).toBe("b");
+    await page.keyboard.press("ArrowRight");
+    expect(await edits()).toEqual([["b", 30, 20]]);
+
+    await shiftClick(500, 220);
+    await page.mouse.click(500, 220);
+    expect(await pressed()).toEqual(["a"]);
+    await drag([500, 400], [500, 410]);
+    expect(await edits()).toEqual([["c", 0, 110]]);
+    expect(await pressed()).toEqual(["c"]);
+
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Enter");
+    expect(await pressed()).toEqual(["b", "c"]);
+    await page.keyboard.press("Delete");
+    expect(await edits()).toEqual([["c"], ["b"]]);
+    expect(await reported()).toBe("");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a held selection shortcut toggles the focused stroke once per press", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed } = await openRows(browser);
+    await page.mouse.click(500, 200);
+    await page.keyboard.press("Tab");
+
+    for (const key of ["Enter", "Space"]) {
+      await page.keyboard.down("Shift");
+
+      for (const expected of [["a", "b"], ["a"]]) {
+        await page.keyboard.down(key);
+        expect(await pressed()).toEqual(expected);
+        await page.keyboard.down(key);
+        expect(await pressed()).toEqual(expected);
+        await page.keyboard.up("Shift");
+        await page.keyboard.down(key);
+        expect(await pressed()).toEqual(expected);
+        await page.keyboard.up(key);
+        await page.keyboard.down("Shift");
+      }
+
+      await page.keyboard.up("Shift");
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a marquee selects the marks that are wholly inside, at any pan and zoom", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, reported, drag } = await openRows(browser);
+    const marquee = page.locator("svg > g > rect");
+    await page.mouse.move(650, 350);
+    await page.mouse.down();
+    await page.mouse.move(350, 150);
+    expect(await marquee.count()).toBe(1);
+    expect(await marquee.getAttribute("width")).toBe("300");
+    await page.mouse.up();
+    expect(await marquee.count()).toBe(0);
+    expect(await pressed()).toEqual(["a", "b"]);
+    await page.keyboard.press("ArrowDown");
+    expect(await edits()).toEqual([
+      ["a", 0, -99],
+      ["b", 0, 1],
+    ]);
+
+    await page.keyboard.down("Shift");
+    await drag([350, 370], [650, 430]);
+    await page.keyboard.up("Shift");
+    expect(await pressed()).toEqual(["a", "b", "c"]);
+
+    await drag([350, 150], [550, 450]);
+    expect(await pressed()).toEqual([]);
+    await page.mouse.move(350, 150);
+    await page.mouse.down();
+    await page.mouse.move(650, 350);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await marquee.count()).toBe(0);
+    expect(await pressed()).toEqual([]);
+
+    await page.evaluate(() => window.drawing.zoom(0.5));
+    await drag([440, 285], [560, 360]);
+    expect(await pressed()).toEqual(["b", "c"]);
+    await drag([500, 300], [510, 300]);
+    expect(await edits()).toEqual([
+      ["b", 20, 1],
+      ["c", 20, 100],
+    ]);
+    await page.mouse.click(300, 200);
+    expect(await pressed()).toEqual([]);
+    expect(await reported()).toBeNull();
+    expect(await edits()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("moving several marks keeps what others change before and between the saves", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, drag } = await openRows(browser);
+    await drag([350, 150], [650, 450]);
+    expect(await pressed()).toEqual(["a", "b", "c"]);
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.move(510, 300);
+    await page.evaluate(() => {
+      const b = window.marks[1]!;
+      b.ink = JSON.stringify({ ...JSON.parse(b.ink), y: 50, color: "red" });
+      window.drawing.render(window.marks);
+      window.afterSave = () => {
+        window.afterSave = undefined;
+        const c = window.marks[2]!;
+        c.ink = JSON.stringify({ ...JSON.parse(c.ink), y: 150 });
+        window.drawing.render(window.marks);
+      };
+    });
+    expect(await page.locator('[data-mark="b"]').getAttribute("transform")).toBe(
+      "translate(10 50)",
+    );
+    await page.mouse.up();
+    expect(await edits()).toEqual([
+      ["a", 10, -100],
+      ["b", 10, 50],
+      ["c", 10, 150],
+    ]);
+    expect(await page.evaluate(() => window.marks[1]!.ink)).toContain('"color":"red"');
+
+    await page.mouse.move(500, 350);
+    await page.mouse.down();
+    await page.mouse.move(520, 350);
+    await page.evaluate(() => {
+      window.marks.splice(1, 1);
+      window.drawing.render(window.marks);
+    });
+    await page.mouse.up();
+    expect(await edits()).toEqual([
+      ["a", 30, -100],
+      ["c", 30, 150],
+    ]);
+    await page.keyboard.press("ArrowUp");
+    expect(await edits()).toEqual([
+      ["a", 30, -101],
+      ["c", 30, 149],
+    ]);
+
+    await page.evaluate(() => {
+      window.afterSave = () => window.drawing.dispose();
+    });
+    await page.keyboard.press("ArrowUp");
+    expect(await edits()).toEqual([["a", 30, -102]]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a second finger gives up a marquee or a move and zooms instead", async (context) => {
+  const browser = await launchBrowser();
+
+  try {
+    if (browser.browserType().name() !== "chromium") {
+      context.skip();
+    }
+
+    const { page, pressed, edits, drag } = await openRows(browser);
+    const session = await page.context().newCDPSession(page);
+
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: Array<[number, number]>) =>
+      session.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: at.map(([x, y], id) => ({ x, y, id })),
+      });
+
+    await touch("touchStart", [[350, 150]]);
+    await touch("touchMove", [[650, 350]]);
+    await touch("touchEnd", []);
+    expect(await pressed()).toEqual(["a", "b"]);
+
+    await touch("touchStart", [[500, 300]]);
+    await touch("touchMove", [[520, 300]]);
+    await touch("touchStart", [
+      [520, 300],
+      [620, 300],
+    ]);
+    await touch("touchMove", [
+      [470, 300],
+      [670, 300],
+    ]);
+    await touch("touchEnd", []);
+    expect(await edits()).toEqual([]);
+    expect(await pressed()).toEqual(["a", "b"]);
+    expect(await page.locator("svg").getAttribute("data-zoom")).toBe("200");
+    expect(await page.locator('[data-mark="a"]').getAttribute("transform")).toBe(
+      "translate(0 -100)",
+    );
+
+    await page.evaluate(() => window.drawing.fit());
+    await page.mouse.click(300, 100);
+    await touch("touchStart", [[350, 150]]);
+    await touch("touchMove", [[650, 350]]);
+    await touch("touchStart", [
+      [650, 350],
+      [750, 350],
+    ]);
+    await touch("touchEnd", []);
+    expect(await pressed()).toEqual([]);
+    expect(await page.locator("svg > g > rect").count()).toBe(0);
+    await drag([350, 150], [650, 250]);
+    expect(await pressed()).toEqual(["a"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an app with saveAll gets one group for several marks, and save for one", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, drag } = await openRows(browser);
+
+    await page.evaluate(() => {
+      window.groups = [];
+      const svg = document.querySelector("svg")!;
+      window.drawing.dispose();
+      window.drawing = window.surface(svg, {
+        save: (id, ink) => window.edits.push([id, ink]),
+        saveAll: (changes) => window.groups.push(changes),
+        select() {},
+        zoom() {},
+      });
+      window.drawing.render(window.marks);
+    });
+
+    const groups = () =>
+      page.evaluate(() =>
+        window.groups.splice(0).map((group) =>
+          group.map(({ id, ink }) => {
+            const { x }: { x: unknown } = ink ? JSON.parse(ink) : { x: "" };
+
+            return [id, x];
+          }),
+        ),
+      );
+
+    await drag([350, 150], [650, 350]);
+    expect(await pressed()).toEqual(["a", "b"]);
+    await drag([500, 200], [530, 200]);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Delete");
+    expect(await groups()).toEqual([
+      [
+        ["a", 30],
+        ["b", 30],
+      ],
+      [
+        ["a", 1],
+        ["b", 1],
+      ],
+      [
+        ["a", ""],
+        ["b", ""],
+      ],
+    ]);
+    expect(await edits()).toEqual([]);
+
+    await page.mouse.move(500, 200);
+    await page.mouse.down();
+    await page.mouse.move(510, 200);
+    await page.evaluate(() => window.drawing.render(window.marks.slice(1)));
+    await page.mouse.up();
+    expect(await groups()).toEqual([]);
+    expect(await edits()).toEqual([["b", 10, 0]]);
+  } finally {
+    await browser.close();
+  }
+});
+
+async function openHeld(browser: Awaited<ReturnType<typeof launchBrowser>>) {
+  const rows = await openRows(browser);
+  const { page, drag } = rows;
+
+  await page.evaluate(() => {
+    const svg = document.querySelector("svg")!;
+    window.groups = [];
+    window.drawing.dispose();
+
+    const callbacks = {
+      show(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+        const inks = new Map(changes.map(({ id, ink }) => [id, ink]));
+        window.marks = window.marks.map((mark) => ({
+          ...mark,
+          ink: inks.get(mark.id) ?? mark.ink,
+        }));
+        window.drawing.render(window.marks);
+      },
+      save(id: string | null, ink: string) {
+        window.edits.push([id, ink]);
+        callbacks.show(id === null ? [] : [{ id, ink }]);
+      },
+      saveAll(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+        window.groups.push(changes);
+        callbacks.show(changes);
+      },
+      select(id: string | null) {
+        svg.dataset["selected"] = id ?? "";
+        window.afterSelect?.();
+      },
+      zoom() {},
+    };
+
+    window.drawing = window.surface(svg, callbacks);
+    window.drawing.render(window.marks);
+  });
+  await drag([350, 150], [650, 350]);
+
+  return {
+    ...rows,
+    groups: () =>
+      page.evaluate(() =>
+        window.groups.splice(0).map((group) =>
+          group.map(({ id, ink }): Array<unknown> => {
+            if (!ink) {
+              return [id];
+            }
+
+            const { x, y }: { x: number; y: number } = JSON.parse(ink);
+
+            return [id, x, y];
+          }),
+        ),
+      ),
+    places: () =>
+      page
+        .locator("[data-mark]")
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("transform"))),
+    focused: () =>
+      page.evaluate(
+        () => document.activeElement?.getAttribute("data-mark") ?? document.activeElement?.tagName,
+      ),
+    hold: async (key: string, times: number) => {
+      for (let i = 0; i < times; i++) {
+        await page.keyboard.down(key);
+      }
+    },
+  };
+}
+
+const moved = (x: number) => [
+  ["a", x, -100],
+  ["b", x, 0],
+];
+
+const start = ["translate(0 -100)", "translate(0 0)", "translate(0 100)"];
+
+test("the app can end a move once before rolling the drawing back", async () => {
+  await using browser = await launchBrowser();
+  const { page, groups, edits, hold } = await openHeld(browser);
+  const commit = () => page.evaluate(() => window.drawing.commitMove());
+  await page.mouse.move(500, 200);
+  await page.mouse.down();
+  await page.mouse.move(545, 200);
+  expect(await groups()).toEqual([]);
+  await commit();
+  expect(await groups(), "the drag still on screen").toEqual([moved(45)]);
+  await commit();
+  await page.mouse.move(600, 210);
+  await page.mouse.up();
+  expect(await groups()).toEqual([]);
+  await hold("ArrowLeft", 3);
+  await commit();
+  expect(await groups(), "the held keys").toEqual([moved(42)]);
+  await page.keyboard.up("ArrowLeft");
+  expect(await groups()).toEqual([]);
+  await page.evaluate(() => window.drawing.tool("pen"));
+  await page.mouse.down();
+  await page.mouse.move(510, 440);
+  await commit();
+  expect(await edits()).toEqual([]);
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.edits.map(([id]) => id))).toEqual([null]);
+});
+
+test("a stroke preview ends once on cancellation or just before saving", async () => {
+  await using browser = await launchBrowser();
+  const page = await openSurface(browser);
+
+  const shown = await page.evaluateHandle(() => {
+    window.drawing.dispose();
+    const events: Array<boolean | "save"> = [];
+    window.drawing = window.surface(document.querySelector("svg")!, {
+      strokePreview: (active) => events.push(active),
+      save: () => events.push("save"),
+      select() {},
+      zoom() {},
+    });
+    window.drawing.tool("pen");
+
+    return events;
+  });
+
+  const events = () => shown.evaluate((all) => all.splice(0));
+  await page.mouse.move(180, 280);
+  await page.mouse.down();
+  await page.mouse.move(220, 320);
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
+  expect(await events()).toEqual([true]);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await events(), "cancel while the cursor is hidden").toEqual([false]);
+  await page.mouse.click(220, 340);
+  expect(await events()).toEqual([true, false, "save"]);
+  await page.evaluate(() => window.drawing.tool("box"));
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Enter");
+  expect(await events()).toEqual([true, false, "save"]);
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => window.drawing.dispose());
+  expect(await events()).toEqual([true, false]);
+});
+
+test("held arrows show each step and save the whole move once, when the last one goes up", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, places, hold } = await openHeld(browser);
+    await hold("ArrowRight", 60);
+    expect(await places()).toEqual(["translate(60 -100)", "translate(60 0)", start[2]]);
+    expect(await groups()).toEqual([]);
+    await page.keyboard.down("Shift");
+    await hold("ArrowDown", 2);
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([]);
+    await page.keyboard.up("ArrowDown");
+    expect(await groups()).toEqual([
+      [
+        ["a", 60, -80],
+        ["b", 60, 20],
+      ],
+    ]);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.locator("button").focus();
+    expect(await groups()).toEqual([]);
+    expect(await pressed()).toEqual(["a", "b"]);
+
+    await page.locator("svg").focus();
+    await hold("ArrowLeft", 1);
+    await hold("ArrowRight", 1);
+    await page.keyboard.up("ArrowLeft");
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([]);
+
+    await page.mouse.click(500, 400);
+    await hold("ArrowUp", 30);
+    expect(await edits()).toEqual([]);
+    await page.keyboard.up("ArrowUp");
+    expect(await edits()).toEqual([["c", 0, 70]]);
+    await page.keyboard.press("Shift+ArrowUp");
+    expect(await edits()).toEqual([["c", 0, 60]]);
+    expect(await groups()).toEqual([]);
+
+    await hold("Meta", 1);
+    await hold("ArrowUp", 2);
+    await page.keyboard.up("Meta");
+    expect(await edits()).toEqual([["c", 0, 58]]);
+    await page.keyboard.up("ArrowUp");
+    expect(await edits()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a drawing inside a shadow root keeps a held move and takes focus after a delete", async () => {
+  await using browser = await launchBrowser();
+  const { page, groups } = await openHeld(browser);
+  await page.locator("svg").evaluate((svg) => {
+    const host = document.createElement("div");
+    svg.before(host);
+    host.attachShadow({ mode: "open" }).append(svg);
+  });
+
+  await page.locator('[data-mark="b"]').focus();
+
+  for (let step = 0; step < 6; step++) {
+    await page.keyboard.down("ArrowRight");
+    await page.evaluate(() => window.drawing.render(window.marks));
+  }
+
+  await page.keyboard.up("ArrowRight");
+  expect(await groups()).toEqual([moved(6)]);
+  await page.keyboard.press("Delete");
+  expect(await page.locator("svg:focus").count()).toBe(1);
+  await page.keyboard.press("Tab");
+  expect(await page.locator("[data-mark]:focus").getAttribute("data-mark")).toBe("c");
+});
+
+test("a held move is saved once before the next command, and when the focus leaves", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, places, focused, hold } = await openHeld(browser);
+
+    await hold("ArrowRight", 5);
+    await page.locator("button").focus();
+    expect(await groups()).toEqual([moved(5)]);
+    await page.keyboard.up("ArrowRight");
+
+    await page.locator("svg").focus();
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    expect(await groups()).toEqual([moved(10)]);
+    await page.keyboard.up("ArrowRight");
+
+    await hold("ArrowRight", 5);
+    await page.keyboard.down("Control");
+    expect(await groups()).toEqual([moved(15)]);
+    await page.keyboard.up("Control");
+    await page.keyboard.up("ArrowRight");
+
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => window.drawing.tool("select"));
+    expect(await groups()).toEqual([moved(20)]);
+    await page.keyboard.up("ArrowRight");
+
+    await hold("ArrowRight", 100);
+    await page.mouse.move(690, 200);
+    await page.mouse.down();
+    expect(await groups()).toEqual([moved(120)]);
+    await page.keyboard.up("ArrowRight");
+    await page.mouse.move(700, 200);
+    await page.mouse.up();
+    expect(await groups()).toEqual([moved(130)]);
+    expect(await pressed()).toEqual(["a", "b"]);
+
+    await hold("ArrowRight", 5);
+    await page.keyboard.press("Tab");
+    expect(await groups()).toEqual([moved(135)]);
+    await page.keyboard.up("ArrowRight");
+    expect(await focused()).toBe("b");
+
+    await hold("ArrowRight", 5);
+    await page.keyboard.press("Delete");
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([moved(140), [["a"], ["b"]]]);
+    expect(await places()).toEqual([start[2]]);
+    expect(await edits()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a held move keeps what others change, also when they erase a stroke of it", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, places, focused, hold } = await openHeld(browser);
+    await page.locator('[data-mark="b"]').focus();
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => {
+      const [a, b, c] = window.marks;
+      const ink = JSON.stringify({ ...JSON.parse(b!.ink), y: 50, color: "red" });
+      window.marks = [{ ...b!, ink }, a!, c!];
+      window.drawing.render(window.marks);
+    });
+    expect(await groups()).toEqual([]);
+    expect(await focused()).toBe("b");
+    expect(await places()).toEqual(["translate(5 50)", "translate(5 -100)", start[2]]);
+    await hold("ArrowRight", 5);
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([
+      [
+        ["a", 10, -100],
+        ["b", 10, 50],
+      ],
+    ]);
+    expect(await page.evaluate(() => window.marks[0]!.ink)).toContain('"color":"red"');
+
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => {
+      window.marks = window.marks.slice(1);
+      window.drawing.render(window.marks);
+    });
+    expect(await focused()).toBe("svg");
+    expect(await edits()).toEqual([]);
+    await hold("ArrowRight", 5);
+    await page.keyboard.up("ArrowRight");
+    expect(await edits()).toEqual([["a", 20, -100]]);
+    expect(await pressed()).toEqual(["a"]);
+
+    await page.locator('[data-mark="a"]').focus();
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => window.drawing.render(window.marks.slice(1)));
+    await page.evaluate(() => window.drawing.render(window.marks));
+    expect(await focused()).toBe("svg");
+    await hold("ArrowRight", 5);
+    await page.keyboard.up("ArrowRight");
+    expect(await pressed()).toEqual([]);
+    expect(await places()).toEqual(["translate(20 -100)", start[2]]);
+    expect(await edits()).toEqual([]);
+    expect(await groups()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Escape and dispose give up a held move", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, places, drag, hold } = await openHeld(browser);
+    await hold("ArrowRight", 5);
+    await page.keyboard.press("Escape");
+    await hold("ArrowRight", 5);
+    await page.keyboard.up("ArrowRight");
+    expect(await places()).toEqual(start);
+    expect(await pressed()).toEqual([]);
+
+    await drag([350, 150], [650, 350]);
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => window.drawing.dispose());
+    expect(await places()).toEqual(start);
+    await page.locator("button").focus();
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([]);
+    expect(await edits()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the focus goes to the drawing when its focused stroke goes, unless the app has moved it", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, focused } = await openHeld(browser);
+    await page.locator('[data-mark="a"]').focus();
+    await page.keyboard.press("Delete");
+    expect(await focused()).toBe("svg");
+    await page.keyboard.press("Tab");
+    expect(await focused()).toBe("c");
+    await page.evaluate(() => window.drawing.render([]));
+    expect(await focused()).toBe("svg");
+
+    await page.evaluate(() => window.drawing.render(window.marks));
+    await page.locator('[data-mark="c"]').focus();
+    await page.keyboard.press("Enter");
+    await page.evaluate(() => {
+      window.afterSelect = () => document.querySelector("button")?.focus();
+      window.drawing.render([]);
+    });
+    expect(await focused()).toBe("BUTTON");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a press during a held move finds the stroke where the person sees it, also when the app renders late", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, hold } = await openHeld(browser);
+
+    await page.evaluate(() => {
+      const { render } = window.drawing;
+      window.drawing.render = (marks) => queueMicrotask(() => render(marks));
+    });
+    await hold("ArrowDown", 100);
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("ArrowDown");
+    expect(await pressed()).toEqual(["a"]);
+    expect(await groups()).toEqual([
+      [
+        ["a", 0, 0],
+        ["b", 0, 100],
+      ],
+    ]);
+    expect(await edits()).toEqual([]);
   } finally {
     await browser.close();
   }

@@ -25,13 +25,15 @@ Set all four as Worker secrets in Cloudflare or with `wrangler secret put NAME -
 
 An account can have 16 active browser profiles. Use an existing browser if a new one gets 429. Profiles expire after 30 days without a visit. A 403 after changing accounts means the browser may still have the previous profile. Sign back into the original account to recover unsent work. Removing just the `__Host-sanguine-profile` cookie starts a new identity that cannot claim the previous one's edits. Clearing site data deletes local work.
 
-| Path                           | For a tester with a profile                                             |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| `GET /`                        | The page, and a profile cookie on the first visit                       |
-| `POST /profile/pass`           | A signed pass as plain text. 403: no access. 503: ask again             |
-| `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time |
-| `GET /presence`                | The WebSocket for cursors and unfinished strokes                        |
+| Path                           | For a tester with a profile                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `GET /`                        | The page, and a profile cookie on the first visit                               |
+| `POST /profile/pass`           | A signed pass as plain text. 401: sign in again. 403: no access. 503: ask again |
+| `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time         |
+| `GET /presence`                | The WebSocket for cursors and unfinished strokes                                |
 
 - **The entrance checks the passes, and the room does not.** `@sanguine.build/cloudflare` takes no passes, and a room refuses them for the network until [#48](https://github.com/uinaf/sanguine/issues/48). So nobody can be removed for good yet.
+- **Only a call for a pass answers 401,** and only when nothing but the end of the assertion is wrong: the page is on `ORIGIN`, Access signed the assertion for a tester, and the profile is theirs and has not ended. The answer has no pass and renews nothing. The page keeps its unsent strokes and asks again, so a new sign-in in another tab saves them. This also covers a sign-in that ends while the Worker checks it or signs the pass.
+- **Every other refusal is 403, and the page asks no more.** An assertion that has ended still gets 403 for the page, its files and both sockets. The page also stops if a new pass belongs to a different writer. It says “Reload to sign in” and leaves any stored strokes with their original writer.
 - **To end the access of a tester,** take them out of `TESTERS` and out of the Access policy. No new request of theirs gets in, and an open connection ends within 10 minutes.
 - **Every limit is in [`limits.ts`](limits.ts).** None comes from a load test.

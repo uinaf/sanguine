@@ -4,9 +4,26 @@ const sections = { imports: 2, globals: 6, exports: 7, code: 10 } as const;
 const allocator = "blood_alloc";
 const counter = "bench_allocations";
 const kinds = { function: 0, global: 3 } as const;
-const words = { end: 0x0b, call: 0x10, getLocal: 0x20, getGlobal: 0x23, setGlobal: 0x24 } as const;
+const words = { end: 0x0b, getGlobal: 0x23, setGlobal: 0x24 } as const;
 const long = { type: 0x7e, value: 0x42, add: 0x7c } as const;
 const isMutable = 1;
+
+const anyNumber = "(?:[89a-f].)*[0-7].";
+
+const allocatorForm = new RegExp(
+  [
+    "^01017f",
+    `02404100 2802(?<latch>${anyNumber}) 2202410371450d00`,
+    String.raw`41004102 3602\k<latch> 000b`,
+    String.raw`4100200241 0172 3602\k<latch>`,
+    `20002001 10(?<called>${anyNumber}) 2101`,
+    String.raw`41004100 2802\k<latch> 417e71 3602\k<latch>`,
+    "20010b$",
+  ]
+    .join("")
+    .replaceAll(" ", ""),
+  "u",
+);
 
 const Exports = object({
   [counter]: instance(WebAssembly.Global),
@@ -104,18 +121,13 @@ function findFunction(exports: Uint8Array, name: string): number | undefined {
 }
 
 function findCalled(body: Uint8Array): number {
-  const reader = new Reader(body);
-  const before = [reader.number(), ...reader.piece(5)];
-  const called = reader.number();
+  const { called } = allocatorForm.exec(Buffer.from(body).toString("hex"))?.groups ?? {};
 
-  if (
-    String(before) !== String([0, words.getLocal, 0, words.getLocal, 1, words.call]) ||
-    reader.byte() !== words.end
-  ) {
+  if (called === undefined) {
     throw new Error(`${allocator} has a new form. The bench cannot count the allocations`);
   }
 
-  return called;
+  return new Reader(Buffer.from(called, "hex")).number();
 }
 
 function addToList(body: Uint8Array, item: ReadonlyArray<number>): Uint8Array {
