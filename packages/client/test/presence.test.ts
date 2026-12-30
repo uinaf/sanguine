@@ -197,6 +197,20 @@ function draw() {
   return { ...opened, move, sent };
 }
 
+test("a page sends the newest pointer once per 50 ms while moving and stops when still", () => {
+  const { move, socket } = draw();
+
+  for (let x = 1; x <= 20; x += 1) {
+    move(x, false);
+    vi.advanceTimersByTime(10);
+  }
+
+  vi.advanceTimersByTime(200);
+  expect(
+    socket().sent.map((text) => parse(PresencePacket, JSON.parse(text)).sample?.at[0]),
+  ).toEqual([5, 10, 15, 20]);
+});
+
 test("the saved ink names the stroke of its preview, and no other ink does", () => {
   const { live, move, sent } = draw();
 
