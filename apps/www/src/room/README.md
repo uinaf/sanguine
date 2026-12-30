@@ -2,6 +2,8 @@
 
 The homepage stores strokes and undo history in IndexedDB in this browser. Tabs share one drawing. A save finishes when the transaction commits. Clearing site data removes the drawing. The homepage never sends these strokes to a room.
 
+Every save reads the whole drawing again. When reading, the page skips the browser’s path check for ink that exactly matches a string in the last drawing it read or saved. It checks every path submitted for writing. A damaged path stops every save until it is gone.
+
 A move or an erase of several selected strokes is one transaction and one step to undo. Its edits stand next to each other, and their keys share the first 24 characters. A new property would say this more plainly, but a page or an offline copy from before it would then refuse the whole drawing. Such a page reads these keys, and undoes the strokes one by one.
 
 Keyboard undo and redo wait for earlier saves. If storage fails, the preview rolls back. Try again applies the failed change and the commands behind it in order, in one transaction. A stroke that is still under way when the error appears can be finished, and then waits behind them. A drag or a held arrow move ends at its last visible position and waits too. All of these changes stay in memory until saved or discarded. Closing the page before then loses those changes.

@@ -1,0 +1,12 @@
+Break: A page accepts a damaged path because it is in a JSON object
+Promise: private-history
+Rule: #682
+Test: lab/test/private-history.test.ts > a changed path under a known key must still pass the browser’s check
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -74,3 +74,3 @@
+   const drawing = parse(
+-    history((ink) => ink === "" || checkedInks.has(ink) || !!decode(ink)),
++    history((ink) => ink === "" || checkedInks.has(ink) || ink.startsWith("{") || !!decode(ink)),
+     rows[0],

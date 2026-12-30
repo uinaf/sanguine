@@ -321,6 +321,20 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a change that waits does not hide one that can go out, which then stays on offer](../lab/test/recovery.test.ts)
   - Caught this mistake: [An unsaved change that has to wait hides the one that can make room](../lab/guard/breaks/a-waiting-change-hides-the-way-out.patch)
 
+#### A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading
+
+- Checked by: [a save keeps an older history as it is, and a broken path in it stops every save until it is gone](../lab/test/private-history.test.ts)
+  - Caught this mistake: [A page that has a drawing accepts a damaged path that something else wrote](../lab/guard/breaks/a-damaged-private-stroke-is-trusted.patch)
+  - Caught this mistake: [A private save drops the erased strokes from the saved history](../lab/guard/breaks/a-private-save-drops-erased-strokes.patch)
+- Checked by: [a group that names a stroke twice saves nothing and keeps undo and redo](../lab/test/private-history.test.ts)
+  - Caught this mistake: [A group that erases a stroke twice makes the saved drawing unreadable](../lab/guard/breaks/a-private-erase-is-stored-twice.patch)
+- Checked by: [a save, a move, an undo and a retry check only new paths, also in the other tab](../lab/test/private-history.test.ts)
+  - Caught this mistake: [Each private save checks every path in the history again](../lab/guard/breaks/a-private-save-checks-every-path-again.patch)
+- Checked by: [each private save, undo and retry asks for strict durability](../lab/test/private-history.test.ts)
+  - Caught this mistake: [A private save lets the browser say saved before the disk has it](../lab/guard/breaks/a-private-save-is-not-durable.patch)
+- Checked by: [a changed path under a known key must still pass the browser’s check](../lab/test/private-history.test.ts)
+  - Caught this mistake: [A page accepts a damaged path because it is in a JSON object](../lab/guard/breaks/a-private-save-trusts-json.patch)
+
 #### A full drawing keeps a place through a short disconnect and frees it on goodbye
 
 - Checked by: [a place that went from tab to tab waits for each of them](../lab/test/door.test.ts)
@@ -683,7 +697,7 @@ What an app can expect of our packages, and what an operator can.
 
 <details>
 
-<summary>8 promises</summary>
+<summary>9 promises</summary>
 
 #### A page in React renders only what changed, shares one open canvas, and says why it has none
 
@@ -734,6 +748,18 @@ What an app can expect of our packages, and what an operator can.
 
 - Checked by: [in a real workspace \> allows an exception for development and refuses it in something we ship](../tools/test/licenses.test.ts)
   - Caught this mistake: [An exception for development also covers something that we ship](../lab/guard/breaks/an-exception-covers-what-we-ship.patch)
+
+#### Together the jobs plant each break once. Each job runs every control and reports every unreadable break
+
+- Checked by: [a bad break stops every part from passing](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job ignores an unreadable break](../lab/guard/breaks/a-job-ignores-an-unreadable-break.patch)
+- Checked by: [the command checks the part before starting any jobs](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job ignores which part of the breaks it should run](../lab/guard/breaks/a-job-ignores-its-part.patch)
+- Checked by: [the guard refuses an impossible or empty part](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job accepts a part with only controls](../lab/guard/breaks/a-job-runs-only-the-controls.patch)
+- Checked by: [CI plants each break once and every control in each job](../lab/guard/test/parts.test.ts)
+  - Caught this mistake: [A job skips its first break](../lab/guard/breaks/a-job-skips-its-first-break.patch)
+  - Caught this mistake: [Only the first job runs the controls](../lab/guard/breaks/only-one-job-runs-the-controls.patch)
 
 </details>
 

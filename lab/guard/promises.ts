@@ -388,6 +388,13 @@ export const promises: Array<Promised> = [
     alsoIn: ["apps/www/src/drawing/shared.ts"],
   },
   {
+    id: "private-history",
+    group: "work",
+    promise:
+      "A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
     id: "return-to-the-drawing",
     group: "work",
     promise: "A full drawing keeps a place through a short disconnect and frees it on goodbye",
@@ -420,6 +427,13 @@ export const promises: Array<Promised> = [
     group: "builders",
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],
+  },
+  {
+    id: "guard-parts",
+    group: "builders",
+    promise:
+      "Together the jobs plant each break once. Each job runs every control and reports every unreadable break",
+    alsoIn: ["lab/guard/jobs.ts", "lab/guard/main.ts"],
   },
 ];
 
