@@ -63,6 +63,9 @@ export const asking = {
   ...{ firstPauseMs: 1000, longestPauseMs: 60_000 },
 };
 
+/** A fraction of the time the server keeps a place. Leave time for the pass and the hello. */
+export const returning = { from: 0.83, to: 0.88 };
+
 /** How often a page renews what somebody has in the hand, once the last answer is there (H8). */
 export const renewMs = 1000;
 

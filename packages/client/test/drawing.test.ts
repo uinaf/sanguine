@@ -1353,7 +1353,7 @@ test("a trail waits off screen until the last mark with its writer and tag is go
 
 test("a stroke made as soon as the drawing says it has loaded is taken", async () => {
   let draw: (() => void) | undefined;
-  const { server, drawing, socket, clock, line } = await openSigned(() => draw?.());
+  const { server, drawing, socket, sockets, clock, line } = await openSigned(() => draw?.());
   const stroke = "33333333-3333-4333-8333-333333333333";
   const tagged = JSON.stringify({ ...JSON.parse(ink), stroke });
 
@@ -1363,13 +1363,22 @@ test("a stroke made as soon as the drawing says it has loaded is taken", async (
   next.tell(welcome(1, "C", "restored"));
   await vi.waitFor(() => expect(drawing.state().why).toBe("loading"));
 
+  expect(socket.isClosed).toBe(true);
+  const current = sockets[1] ?? expect.fail("no cursor socket after the new welcome");
+  const connection = crypto.randomUUID();
+  current.dispatchEvent(
+    new MessageEvent("message", { data: JSON.stringify({ joined: connection }) }),
+  );
+
   const packet = {
-    ...{ connection: "11111111-1111-4111-8111-111111111111", tab: crypto.randomUUID() },
+    ...{ connection, tab: crypto.randomUUID() },
     ...{ writer: "bob", sequence: 1, elapsed: 0 },
     sample: { at: [2, 3], stroke, color: "red", trail: [[2, 3]] },
   };
 
   socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(packet) }));
+  expect(drawing.peers(), "the closed socket cannot send a trail").toEqual([]);
+  current.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(packet) }));
   expect(drawing.peers()[0]?.trail).toHaveLength(1);
 
   draw = () => {
@@ -1431,6 +1440,47 @@ test("without a pass, strokes wait on the device and presence is closed until th
   again.tell(rights(true));
   await vi.waitFor(() => expect(sentOn(again)).toHaveLength(1));
   await vi.waitFor(() => expect(sockets).toHaveLength(2));
+});
+
+test("a returning page waits for its welcome before opening a cursor socket", async () => {
+  const { drawing, server, clock, line, socket, sockets, draws } = await openSigned();
+
+  server.cut();
+  await vi.waitFor(() => expect(drawing.state().why).toBe("offline"));
+  expect(socket.isClosed, "the old cursor stays out of the way of the drawing").toBe(true);
+  expect(drawing.state().canEdit).toBe(true);
+  draws();
+  clock.pass(patience.longestPauseMs);
+  const back = await line(1);
+  expect(sockets).toHaveLength(1);
+  back.tell(welcome());
+  back.tell(rights(true));
+  await vi.waitFor(() => expect(sockets).toHaveLength(2));
+  expect(sockets[1]?.isClosed).toBe(false);
+});
+
+test("a page waiting outside a full room gives up its cursor until it gets back in", async () => {
+  const { drawing, server, clock, line, socket, sockets } = await openSigned();
+
+  server.cut();
+  await vi.waitFor(() => expect(drawing.state().why).toBe("offline"));
+  clock.pass(patience.longestPauseMs);
+  const back = await line(1);
+  back.tell({ case: "reconnect", value: { reason: ReconnectReason.full } });
+  await vi.waitFor(() => expect(drawing.state().why).toBe("too_many_people"));
+  expect(socket.isClosed).toBe(true);
+  expect(drawing.state().canEdit).toBe(true);
+
+  void drawing.save(null, ink).catch(() => {});
+  await vi.waitFor(() => expect(drawing.state()).toMatchObject({ waiting: 1, keeping: 0 }));
+  clock.pass(patience.longestPauseMs);
+  const next = await line(2);
+  expect(sockets).toHaveLength(1);
+  next.tell(welcome());
+  next.tell(rights(true));
+  await vi.waitFor(() => expect(sentOn(next)).toHaveLength(1));
+  await vi.waitFor(() => expect(sockets).toHaveLength(2));
+  expect(sockets[1]?.isClosed).toBe(false);
 });
 
 test("a person who may only look from now on takes the own preview back", async () => {

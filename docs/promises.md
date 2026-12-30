@@ -236,7 +236,7 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a stroke preview ends once on cancellation or just before saving](../packages/client/test/editor.test.ts)
   - Caught this mistake: [An app still waits for a stroke after the person cancelled it](../lab/guard/breaks/a-stroke-stays-under-way-after-escape.patch)
 
-#### A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It checks only new paths
+#### A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading
 
 - Checked by: [a save keeps an older history as it is, and a broken path in it stops every save until it is gone](../lab/test/private-history.test.ts)
   - Caught this mistake: [A page that has a drawing accepts a damaged path that something else wrote](../lab/guard/breaks/a-damaged-private-stroke-is-trusted.patch)
@@ -249,6 +249,25 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A private save lets the browser say saved before the disk has it](../lab/guard/breaks/a-private-save-is-not-durable.patch)
 - Checked by: [a changed path under a known key must still pass the browser’s check](../lab/test/private-history.test.ts)
   - Caught this mistake: [A page accepts a damaged path because it is in a JSON object](../lab/guard/breaks/a-private-save-trusts-json.patch)
+
+#### A full drawing keeps a place through a short disconnect and frees it on goodbye
+
+- Checked by: [a place that went from tab to tab waits for each of them](../lab/test/door.test.ts)
+  - Caught this mistake: [A tab that borrows a place forgets the other pages that it still waits for](../lab/guard/breaks/a-borrowed-place-forgets-its-page.patch)
+- Checked by: [two losses of a live connection can each shorten one pause](../packages/client/test/passes.test.ts)
+  - Caught this mistake: [A second welcome with the old pass cancels the early request for a new one](../lab/guard/breaks/a-late-welcome-stops-the-return.patch)
+- Checked by: [a returning page asks for a fresh pass before its place runs out](../packages/client/test/signed.test.ts)
+  - Caught this mistake: [A page waits through the whole pause for a pass even when the server is about to give away its place](../lab/guard/breaks/a-page-asks-too-late-for-its-place.patch)
+- Checked by: [a page with a place asks for a pass before trying the socket, even with a recent pass](../packages/client/test/signed.test.ts)
+  - Caught this mistake: [A page tries its socket with a recent pass while the network is still down](../lab/guard/breaks/a-page-tries-the-socket-too-soon.patch)
+- Checked by: [a real socket tells the retry of a page from its goodbye](../lab/test/goodbye.test.ts)
+  - Caught this mistake: [A page closes its socket without saying that it will come back](../lab/guard/breaks/a-retry-sounds-like-a-goodbye.patch)
+- Checked by: [a page back in the room has no early request left](../packages/client/test/passes.test.ts)
+  - Caught this mistake: [A page cuts a later pause short after it has already got its place back](../lab/guard/breaks/a-returning-page-keeps-asking.patch)
+- Checked by: [a late loss on another connection leaves the newer pass and its timers alone](../packages/client/test/passes.test.ts)
+  - Caught this mistake: [A late disconnect drops the new pass when it has the same text as the old one](../lab/guard/breaks/an-old-connection-drops-a-new-pass.patch)
+- Checked by: [a full room keeps a returning page’s place until it says goodbye](../lab/test/seats.test.ts)
+  - Caught this mistake: [The room frees the place when a page says it will be back](../lab/guard/breaks/the-room-gives-away-a-returning-place.patch)
 
 ### People stay in charge of agents
 
@@ -436,6 +455,30 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 - Checked by: [a held selection shortcut toggles the focused stroke once per press](../packages/client/test/editor.test.ts)
   - Caught this mistake: [Holding Shift and Enter changes the selection on every repeat](../lab/guard/breaks/a-held-key-flips-the-selection.patch)
+
+#### When a page comes back, a cursor that kept moving stays connected
+
+- Checked by: [a returning page leaves active cursor streams alone in a full profile](../lab/test/seats.test.ts)
+  - Caught this mistake: [A cursor that spoke after a page came back is still taken for a lost connection](../lab/guard/breaks/a-moving-cursor-still-looks-lost.patch)
+
+#### A returning cursor replaces its own connection and leaves the other tabs alone
+
+- Checked by: [a returning page waits for its welcome before opening a cursor socket](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A page keeps a cursor connection while it has no connection to the drawing](../lab/guard/breaks/a-cursor-goes-before-its-page.patch)
+- Checked by: [a cursor reconnects with the same name until the page is reloaded](../lab/test/seats.test.ts)
+  - Caught this mistake: [The page no longer gives its cursor a name that survives a disconnect](../lab/guard/breaks/a-cursor-has-no-name.patch)
+- Checked by: [a cursor that reconnects on its own leaves no other copy in a quiet room](../lab/test/door.test.ts)
+  - Caught this mistake: [The old cursor stays open on reconnect when the room still has space](../lab/guard/breaks/a-cursor-leaves-a-second-copy.patch)
+- Checked by: [a cursor can replace only its own stream when every other tab is quiet](../lab/test/door.test.ts)
+  - Caught this mistake: [An older page that dials again can close a quiet cursor with a name](../lab/guard/breaks/a-cursor-replaces-a-named-neighbor.patch)
+- Checked by: [a new named cursor cannot evict a quiet older page through its fallback](../lab/test/door.test.ts)
+  - Caught this mistake: [A new cursor takes the connection of a quiet older page that never sent a name](../lab/guard/breaks/a-cursor-takes-an-older-tab.patch)
+- Checked by: [at the stream limit, a returning cursor replaces its own socket in its own profile](../lab/test/seats.test.ts)
+  - Caught this mistake: [A cursor with the same name in another profile takes over this one](../lab/guard/breaks/a-cursor-takes-another-profile.patch)
+- Checked by: [a malformed name cannot take a cursor stream](../lab/test/seats.test.ts)
+  - Caught this mistake: [A blank or repeated cursor name gets in](../lab/guard/breaks/a-cursor-uses-an-empty-name.patch)
+- Checked by: [a page waiting outside a full room gives up its cursor until it gets back in](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A page outside a full room keeps a cursor that a page inside needs](../lab/guard/breaks/a-waiting-page-takes-a-cursor.patch)
 
 ### Only the right people get in
 

@@ -302,11 +302,11 @@ export async function drawingOn(
   function presenceNow(): Allowed {
     const { access, isWelcome, you } = page.picture();
 
-    if (you === undefined || access === "no_access" || access === "no_pass") {
+    if (you === undefined || !isWelcome || access === "no_access" || access === "no_pass") {
       return "none";
     }
 
-    return isWelcome && !mayOnlyLook ? "draw" : "look";
+    return mayOnlyLook ? "look" : "draw";
   }
 
   function requireRight(): void {

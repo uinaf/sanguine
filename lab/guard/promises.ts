@@ -385,8 +385,30 @@ export const promises: Array<Promised> = [
     id: "private-history",
     group: "work",
     promise:
-      "A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It checks only new paths",
+      "A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading",
     alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
+    id: "return-to-the-drawing",
+    group: "work",
+    promise: "A full drawing keeps a place through a short disconnect and frees it on goodbye",
+    alsoIn: ["apps/www/worker/door.ts", "apps/www/worker/seat.ts"],
+  },
+  {
+    id: "keep-moving-cursors",
+    group: "truth",
+    promise: "When a page comes back, a cursor that kept moving stays connected",
+    alsoIn: ["apps/www/worker/entrance.ts"],
+  },
+  {
+    id: "a-cursor-comes-back",
+    group: "truth",
+    promise: "A returning cursor replaces its own connection and leaves the other tabs alone",
+    alsoIn: [
+      "apps/www/src/drawing/shared.ts",
+      "apps/www/worker/door.ts",
+      "apps/www/worker/entrance.ts",
+    ],
   },
   {
     id: "website-startup",

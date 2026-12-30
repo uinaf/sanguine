@@ -13,9 +13,10 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { promisify } from "node:util";
 
+import type { Browser, Page } from "playwright";
 import { array, number, object, parse, string } from "valibot";
 import { build } from "vite";
-import { onTestFinished } from "vite-plus/test";
+import { expect, onTestFinished } from "vite-plus/test";
 
 import { readBuilt } from "../../../tools/built.ts";
 import { startWorkerd } from "../../../tools/workerd.ts";
@@ -396,3 +397,24 @@ export const signedIn = (origin: string, signed: string) => ({
   ...{ name: accessCookie, value: signed, url: origin },
   ...{ httpOnly: true, secure: true },
 });
+
+export const upgrade = (origin: string) => ({
+  ...{ Connection: "Upgrade", Upgrade: "websocket", Origin: origin },
+  ...{ "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "c2FuZ3VpbmUtcm9vbS0xMg==" },
+});
+
+export const cookieIn = (header: string | Array<string> | undefined): string =>
+  [header].flat()[0]?.split(";")[0] ?? expect.fail("there is no cookie");
+
+export async function visit(browser: Browser, origin: string, signed: string): Promise<Page> {
+  const profile = await browser.newContext({ ignoreHTTPSErrors: true });
+
+  await profile.addCookies([signedIn(origin, signed)]);
+
+  const page = await profile.newPage();
+
+  expect((await page.goto(origin))?.status()).toBe(200);
+  await page.waitForFunction(() => "restricted" in globalThis);
+
+  return page;
+}

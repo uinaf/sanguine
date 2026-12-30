@@ -1,0 +1,11 @@
+Break: A late disconnect drops the new pass when it has the same text as the old one
+Promise: return-to-the-drawing
+Rule: #664
+Test: packages/client/test/passes.test.ts > a late loss on another connection leaves the newer pass and its timers alone
+
+--- a/packages/client/src/passes.ts
++++ b/packages/client/src/passes.ts
+@@ -127,2 +127,2 @@
+-    if (kept && kept.grant !== used) {
++    if (kept && kept.grant.pass !== used.pass) {
+       return;

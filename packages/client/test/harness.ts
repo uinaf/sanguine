@@ -43,6 +43,8 @@ export type Line = {
   /** Its socket throws at the next message. */
   isBroken: boolean;
   state: "open" | "closed";
+  /** The page said before its close that it comes back. */
+  returns: boolean;
 };
 
 export const work = (changes: ReadonlyArray<Change>): Work => ({ kind: "changes", changes });
@@ -223,6 +225,7 @@ export function newWires(
       said: [],
       isBroken: false,
       state: "open",
+      returns: false,
       tell: (kind) => {
         const message = encodeServerMessage({ kind });
 
@@ -264,6 +267,9 @@ export function newWires(
             ? `sent ${message.value.kind.value.number}`
             : `said ${message.value.kind.case}`,
         );
+      },
+      willReturn: () => {
+        line.returns = line.state === "open";
       },
       close: () => {
         line.state = "closed";
