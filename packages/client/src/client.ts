@@ -142,6 +142,11 @@ export type Socket = {
    * asks the room.
    */
   readonly ask?: () => void;
+  /**
+   * Comes right before a `close` after which this page connects again. A host can then keep its place.
+   * Without this, both kinds of `close` look the same.
+   */
+  readonly willReturn?: () => void;
   readonly close: () => void;
 };
 
@@ -1087,7 +1092,7 @@ export async function openClient(
       report(new Broken("the tab cannot ask for a hold", { cause: error }));
 
       if (connection !== undefined) {
-        connection.socket?.close();
+        closeToReturn(connection);
         hangUp(connection);
       }
     }
@@ -1130,7 +1135,7 @@ export async function openClient(
       send({ case: "ping", value: {} });
     } catch (error) {
       report(new Broken("the tab cannot ask for an answer", { cause: error }));
-      now.socket?.close();
+      closeToReturn(now);
       hangUp(now);
     }
   }
@@ -1140,7 +1145,7 @@ export async function openClient(
       asks();
     } catch (error) {
       report(new Broken("the tab cannot ask whether the server is there", { cause: error }));
-      now.socket?.close();
+      closeToReturn(now);
       hangUp(now);
     }
   }
@@ -1170,7 +1175,7 @@ export async function openClient(
     await clock.sleep(patience.answerMs, quiet.signal);
 
     if (!quiet.signal.aborted) {
-      now.socket?.close();
+      closeToReturn(now);
       hangUp(now);
     }
   }
@@ -1229,7 +1234,7 @@ export async function openClient(
     await clock.sleep(patience.answerMs, now.over.signal);
 
     if (connection === now && isWaiting()) {
-      now.socket?.close();
+      closeToReturn(now);
       hangUp(now);
     }
   }
@@ -1293,7 +1298,7 @@ export async function openClient(
 
   function takeNewId(now: Connection): void {
     needsNewId = true;
-    now.socket?.close();
+    closeToReturn(now);
     dialAgain(now);
   }
 
@@ -1509,7 +1514,7 @@ export async function openClient(
     sender = newcomer;
     show();
     sender = undefined;
-    now.socket?.close();
+    closeToReturn(now);
     dialAgain(now);
   }
 
@@ -1753,7 +1758,7 @@ export async function openClient(
       await sendNext(now);
     } catch (error) {
       report(new Broken("an edit was not sent", { cause: error }));
-      now.socket?.close();
+      closeToReturn(now);
       hangUp(now);
     }
   }
@@ -1763,7 +1768,7 @@ export async function openClient(
       askNext(now);
     } catch (error) {
       report(new Broken("the tab cannot ask for an edit", { cause: error }));
-      now.socket?.close();
+      closeToReturn(now);
       hangUp(now);
     }
   }
@@ -1809,7 +1814,12 @@ export async function openClient(
         holds.granted(kind.value);
         break;
       case "reconnect":
-        now.socket?.close();
+        if (tooOld === "page") {
+          now.socket?.close();
+        } else {
+          closeToReturn(now);
+        }
+
         hangUp(now);
         break;
       case "passWanted":
@@ -1857,7 +1867,7 @@ export async function openClient(
         send({ case: "newPass", value: grant });
       } catch (error) {
         report(new Broken("the tab cannot send its new pass", { cause: error }));
-        now.socket?.close();
+        closeToReturn(now);
         hangUp(now);
       }
     });
@@ -1924,9 +1934,14 @@ export async function openClient(
     copy.restart(historyId);
 
     if (last !== undefined) {
-      last.socket?.close();
+      closeToReturn(last);
       goOn(last);
     }
+  }
+
+  function closeToReturn({ socket }: Connection): void {
+    socket?.willReturn?.();
+    socket?.close();
   }
 
   function leave({ over, quiet }: Connection): void {
@@ -1945,6 +1960,10 @@ export async function openClient(
   function hangUp(now: Connection, pauseMs?: number): void {
     if (connection !== now) {
       return;
+    }
+
+    if (now.state === "live" && now.grant) {
+      passes?.lost?.(now.grant);
     }
 
     connection = undefined;
@@ -1983,7 +2002,7 @@ export async function openClient(
       });
     } catch (error) {
       report(new Broken("the tab cannot say hello", { cause: error }));
-      now.socket?.close();
+      closeToReturn(now);
       hangUp(now);
     }
   }

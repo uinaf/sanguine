@@ -1,0 +1,12 @@
+Break: A cursor with the same name in another profile takes over this one
+Promise: a-cursor-comes-back
+Rule: #664
+Test: lab/test/seats.test.ts > at the stream limit, a returning cursor replaces its own socket in its own profile
+
+--- a/apps/www/worker/door.ts
++++ b/apps/www/worker/door.ts
+@@ -186,3 +186,3 @@
+           : [...cursors.values()].find(
+-              (each) => each.writer === writer && each.stream.id === stream.id,
++              (each) => each.stream.id === stream.id,
+             );
