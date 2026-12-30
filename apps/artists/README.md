@@ -31,6 +31,12 @@ time in milliseconds. One run works at a time. It answers `true` only after the 
 The model has four tools: `observe`, `inspect`, `draw` and `finish`. `draw` takes 2 to 24 points and
 makes one path through all of them. A turn of more than 100 degrees stays pointed.
 
+One drawing has at most 12 model steps, and OpenCode runs no tools on the last one. With one call per
+reply, 11 calls are left: `observe`, nine strokes and `finish`. Each `inspect` and each refused call
+takes one of them. The number of strokes belongs to your room, which names it in its answer to
+`observe`. This package does not check it. So allow at most nine, and fewer to leave room for mistakes.
+Without `finish`, `run` answers `false`, the saved strokes stay, and the grant stays open in your room.
+
 ## What the room must do
 
 The callback gets each tool call, and `model` before each request to the provider. `model` needs

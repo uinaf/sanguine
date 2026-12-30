@@ -124,6 +124,9 @@ export class Room {
         "revoke",
         "withdraw",
         "stall",
+        "nine",
+        "ten",
+        "back",
       ].includes(input)
     ) {
       const lifetimes = new Map([

@@ -168,6 +168,7 @@ export class Artist {
 
       const grant = parse(object({ grant: string(), expiresAt: number() }), JSON.parse(answer));
       this.stalling = trial === "stall";
+      this.fixture.follow(trial);
       this.finished = await host.run(
         { ...grant, signal: AbortSignal.any([request.signal, this.cancel.signal]) },
         "Draw.",
@@ -189,6 +190,7 @@ export class Artist {
     return Response.json({
       replay,
       calls: this.calls,
+      asked: this.fixture.asked,
       offers: this.fixture.offers,
       parameters: this.fixture.parameters,
       results: this.fixture.results,

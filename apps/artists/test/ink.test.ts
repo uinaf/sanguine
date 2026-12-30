@@ -22,6 +22,17 @@ test("a repeated first point closes the outline once", () => {
   expect(path([...corners, 0, -20])).toBe(path(corners, "closed"));
 });
 
+test("three points that return to the start make one straight line", () => {
+  expect(path([0, 0, 0, 30, 0, 0], "closed")).toBe("M0 0L0 30");
+  expect(path([0, 0, 0, 30, 0, 0])).toBe("M0 0L0 30");
+});
+
+test("three different points still close to a triangle", () => {
+  const corners = [0, 0, 20, 0, 0, 20];
+  expect(path(corners, "closed")).toBe(path([...corners, 0, 0]));
+  expect(path(corners, "closed").match(/C/gu)).toHaveLength(3);
+});
+
 test("round corners at the edge keep their handles inside the drawing area", () => {
   const numbers = path([-64, 0, 0, -64, 64, 0, 0, 64], "closed").match(/-?[\d.]+/gu) ?? [];
   expect(numbers).toHaveLength(26);

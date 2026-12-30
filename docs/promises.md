@@ -318,6 +318,18 @@ An agent works only when somebody asks it. It never takes a card out of your han
 - Checked by: [a complete drawing sends nothing through the global fetch](../lab/test/artist.test.ts)
   - Caught this mistake: [An artist also sends a request through the global fetch, and hides that it failed](../lab/guard/breaks/an-artist-asks-behind-its-host.patch)
 
+#### With one call per reply, an artist can observe, draw nine strokes and finish, and it gets no step with tools after that
+
+- Checked by: [an artist finishes after nine strokes, on its last step with tools](../lab/test/artist.test.ts)
+  - Caught this mistake: [An artist has one step less, so nine strokes leave none for finish](../lab/guard/breaks/an-artist-cannot-finish-nine-strokes.patch)
+- Checked by: [a finish one step later never reaches the room, and the ten strokes stay](../lab/test/artist.test.ts)
+  - Caught this mistake: [An artist gets one more step with tools, so it also finishes after ten strokes](../lab/guard/breaks/an-artist-gets-one-step-more.patch)
+
+#### A line that an artist draws straight back to its start stays straight
+
+- Checked by: [a closed stroke straight back to its start is saved as one straight line](../lab/test/artist.test.ts)
+  - Caught this mistake: [A closed stroke of three points that returns to its start closes a second time and gets a bulge](../lab/guard/breaks/a-line-back-to-its-start-gets-a-bulge.patch)
+
 #### Undo lists later work and says when a hold kept a field from going back
 
 - Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)

@@ -1,5 +1,7 @@
 import { array, object, optional, parse, string, unknown } from "valibot";
 
+import type { ToolInput } from "../src/ink.ts";
+
 export const endpoint = "https://fixture.invalid/v1/chat/completions";
 
 const Chat = object({
@@ -14,7 +16,9 @@ export async function lastTool(request: Request) {
   return messages.findLast((message) => message.role === "tool");
 }
 
-const script = [
+type Script = ReadonlyArray<readonly [name: string, input: ToolInput]>;
+
+const drawing: Script = [
   ["execute", { code: "return 1" }],
   ["observe", { plan: "One feather." }],
   ["inspect", { x: 4, y: 5 }],
@@ -24,15 +28,44 @@ const script = [
   ["draw", { part: "feather", ends: "open", points: [1, 2, 1, 2], color: "white" }],
   ["draw", { part: "feather", ends: "open", points: [0, 0, 65, 1], color: "white" }],
   ["finish", {}],
-] as const;
+];
+
+const strokes = (count: number): Script => [
+  ["observe", { plan: "Lines." }],
+  ...Array.from({ length: count }, (_, i): Script[number] => [
+    "draw",
+    { part: "line", ends: "open", points: [0, i, 10, i], color: "white" },
+  ]),
+  ["finish", {}],
+];
+
+const scripts = new Map<string, Script>([
+  ["nine", strokes(9)],
+  ["ten", strokes(10)],
+  [
+    "back",
+    [
+      ["observe", { plan: "One line." }],
+      ["draw", { part: "line", ends: "closed", points: [0, 0, 0, 30, 0, 0], color: "white" }],
+      ["finish", {}],
+    ],
+  ],
+]);
 
 /** Answers like a model from a fixed script. No model takes part. */
 export class Fixture {
+  script = drawing;
+  /** The calls that the script asked for, also those that OpenCode did not run. */
+  readonly asked: Array<string> = [];
   readonly offers: Array<Array<string>> = [];
   readonly parameters: Array<{ draw: unknown; inspect: unknown }> = [];
   readonly results: Array<string> = [];
   readonly stalled: Array<Request> = [];
   readonly reached = Promise.withResolvers<void>();
+
+  follow(trial: string) {
+    this.script = scripts.get(trial) ?? drawing;
+  }
 
   /** Takes a request and never answers, not even when the request is cancelled. */
   stall(request: Request): Promise<Response> {
@@ -57,7 +90,7 @@ export class Fixture {
     if (
       body.model !== "pip" ||
       names.join(",") !== "draw,finish,inspect,observe" ||
-      turn > script.length
+      turn > this.script.length
     ) {
       return new Response(null, { status: 403 });
     }
@@ -68,7 +101,11 @@ export class Fixture {
       this.results.push(parse(string(), last.content));
     }
 
-    const call = script[turn];
+    const call = this.script[turn];
+
+    if (call) {
+      this.asked.push(call[0]);
+    }
 
     const delta = call
       ? {

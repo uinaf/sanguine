@@ -96,7 +96,7 @@ const line = strictObject({
 
 export function inkOf(input: ToolInput) {
   const { points, color, ends } = parse(line, input);
-  const back = points.length > 6 && points.slice(0, 2).join() === points.slice(-2).join();
+  const back = points.length > 4 && points.slice(0, 2).join() === points.slice(-2).join();
   const closed = back || (ends === "closed" && points.length > 4);
 
   return { d: curve(back ? points.slice(0, -2) : points, closed), x: 0, y: 0, width: 2, color };

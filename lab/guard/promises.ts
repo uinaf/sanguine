@@ -191,6 +191,19 @@ export const promises: Array<Promised> = [
     alsoIn: ["apps/artists/src/workerd.ts"],
   },
   {
+    id: "an-artist-has-steps-for-nine-strokes",
+    group: "agents",
+    promise:
+      "With one call per reply, an artist can observe, draw nine strokes and finish, and it gets no step with tools after that",
+    alsoIn: ["apps/artists/src/limits.ts"],
+  },
+  {
+    id: "a-line-back-to-its-start-stays-straight",
+    group: "agents",
+    promise: "A line that an artist draws straight back to its start stays straight",
+    alsoIn: ["apps/artists/src/ink.ts"],
+  },
+  {
     id: "undo-keeps-later-work",
     group: "agents",
     promise: "Undo lists later work and says when a hold kept a field from going back",

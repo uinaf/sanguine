@@ -13,6 +13,15 @@ import {
   wholeDrawing,
 } from "../../apps/artists/test/server.ts";
 
+const lines = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    author: "pip",
+    ink: JSON.stringify({ d: `M0 ${i}L10 ${i}`, x: 0, y: 0, width: 2, color: "white" }),
+  }));
+
+const times = (count: number, ...paths: Array<string>) =>
+  Array.from({ length: count }, () => paths).flat();
+
 test("a complete drawing sends nothing through the global fetch", async () => {
   const { get } = await startServer();
   const response = await get("draw");
@@ -51,4 +60,43 @@ test("a server killed during a save comes back closed, and only a new grant draw
   expect(await (await get("traffic")).json()).toEqual([...untilFirstSave, ...wholeDrawing]);
   expect(await (await get("read")).json()).toEqual([feather, feather, eye]);
   expect(await outbound(get)).toEqual([probe]);
+});
+
+test("an artist finishes after nine strokes, on its last step with tools", async () => {
+  const { get } = await startServer();
+  const report = parse(Report, await (await get("nine")).json());
+  expect(report.finished).toBe(true);
+  expect(report.asked).toEqual(["observe", ...times(9, "draw"), "finish"]);
+  expect(report.calls).toEqual(report.asked);
+  expect(await (await get("traffic")).json()).toEqual([
+    ...["/model", "/observe"],
+    ...times(9, "/model", "/draw"),
+    ...["/model", "/finish"],
+  ]);
+  expect(await (await get("read")).json()).toEqual(lines(9));
+});
+
+test("a finish one step later never reaches the room, and the ten strokes stay", async () => {
+  const { get } = await startServer();
+  const report = parse(Report, await (await get("ten")).json());
+  expect(report.finished).toBe(false);
+  expect(report.asked).toEqual(["observe", ...times(10, "draw"), "finish"]);
+  expect(report.calls).toEqual(["observe", ...times(10, "draw")]);
+  expect(await (await get("traffic")).json()).toEqual([
+    ...["/model", "/observe"],
+    ...times(10, "/model", "/draw"),
+    "/model",
+  ]);
+  expect(await (await get("read")).json()).toEqual(lines(10));
+});
+
+test("a closed stroke straight back to its start is saved as one straight line", async () => {
+  const { get } = await startServer();
+  expect(parse(Report, await (await get("back")).json()).finished).toBe(true);
+  expect(await (await get("read")).json()).toEqual([
+    {
+      author: "pip",
+      ink: JSON.stringify({ d: "M0 0L0 30", x: 0, y: 0, width: 2, color: "white" }),
+    },
+  ]);
 });
