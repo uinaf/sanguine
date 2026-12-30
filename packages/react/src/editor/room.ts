@@ -96,13 +96,28 @@ function useSession(room: Room): Session {
   return next;
 }
 
+const leaving = new Map<string, Promise<void>>();
+
+function leave(id: string, opening: Promise<OpenDrawing>): void {
+  const closing = opening.then((opened) => {
+    opened.close();
+  });
+
+  const over = Promise.allSettled([leaving.get(id), closing]).then(() => {
+    if (leaving.get(id) === over) {
+      leaving.delete(id);
+    }
+  });
+
+  leaving.set(id, over);
+}
+
 type Shown = { readonly session: Session; readonly state: State };
 
 type Props = Look & { readonly room: Room; readonly report: (problem: Error) => void };
 
 export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   const session = useSession(room);
-  const [pending] = useState(() => new Map<string, Promise<OpenDrawing>>());
   const [shown, setShown] = useState<Shown>({ session, state: opening });
   const [problems, setProblems] = useState<ReadonlyArray<Problem>>([]);
   const tell = useEffectEvent(report);
@@ -111,6 +126,7 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
     const { id, url, presence, getPass } = session.address;
     let isOver = false;
     let isLoaded = false;
+    let request: Promise<OpenDrawing> | undefined;
     let drawing: OpenDrawing | undefined;
 
     const show = (state: State): void => {
@@ -149,17 +165,14 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
 
     async function open(): Promise<void> {
       const { openDrawing } = await import("@sanguine.build/client/browser");
-      const previous = pending.get(id);
 
-      if (previous !== undefined) {
-        await Promise.allSettled([previous]);
-      }
+      await leaving.get(id);
 
       if (isOver) {
         return;
       }
 
-      const request = openDrawing({
+      request = openDrawing({
         ...{ id, onChange: look },
         ...(url === undefined ? null : { url }),
         report: (error) => {
@@ -169,19 +182,9 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
         ...(getPass === undefined ? null : { getPass }),
       });
 
-      pending.set(id, request);
-
-      let opened: OpenDrawing;
-
-      try {
-        opened = await request;
-      } finally {
-        pending.delete(id);
-      }
+      const opened = await request;
 
       if (isOver) {
-        opened.close();
-
         return;
       }
 
@@ -201,11 +204,17 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
 
     return () => {
       isOver = true;
-      drawing?.close();
+
+      if (drawing !== undefined) {
+        drawing.close();
+      } else if (request !== undefined) {
+        leave(id, request);
+      }
+
       setShown({ session, state: opening });
       setProblems(lostOnly);
     };
-  }, [session, pending]);
+  }, [session]);
 
   const { state } = shown.session === session ? shown : { state: opening };
 
