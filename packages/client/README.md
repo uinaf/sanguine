@@ -267,8 +267,8 @@ const plan = await openCanvas(Plan, {
 ```
 
 - **Give `null` only when this person has no access.** The page closes its connection at once and asks no more until it loads again. `saveState().why` is `no_access`. The canvas stays on the screen, so hide it if they must not see it any longer.
-- **Throw when your backend cannot answer.** The page asks again after 1 second, then after longer and longer pauses of up to a minute. All tabs of the site share these pauses. While the old pass counts, nothing changes. Then `why` is `no_pass`, and the edits wait on the device.
-- **If the server keeps a place for a disconnected page**, set `placeKeptMs` to that time in milliseconds. After losing a live connection, the page asks for a new pass before trying the socket again, even if the old pass still counts. Failed socket attempts can make a browser delay later attempts. The page can shorten one pause for a pass before the place runs out. A slow answer or a late disconnect notice can still cost the page its place.
+- **Throw when your backend cannot answer.** The page asks again after 1 second, then after longer and longer pauses of up to a minute. All tabs of the site share these pauses. The page keeps using its old pass until it expires or the page gives it up. While the page has no pass, `why` is `no_pass` and edits wait on the device.
+- **If the server keeps a place for a disconnected page**, set `placeKeptMs` to that time in milliseconds. After losing a live connection, the page gives up that connection's pass and asks for a new one before trying the socket again. Failed socket attempts can make a browser delay later attempts. The page can shorten one pause for a pass before the place runs out. A slow answer or a late disconnect notice can still cost the page its place.
 - **Sign a new pass on each call.** The page counts half of its life from the moment it gets it, so an old one costs an extra connection.
 - **A call has 30 seconds.** After that it counts as failed, but its pass is still taken when it comes.
 - **No edit is refused because a pass ended.** It goes out again under the next one.

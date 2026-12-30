@@ -279,10 +279,18 @@ test("a guard copy has the revision of the site and the changes on disk", async 
     await git("add", ".");
     await git("commit", "--quiet", "-m", "first");
     await git("checkout", "--quiet", "--detach");
+    await git("remote", "add", "origin", "https://example.org/source.git");
+    await writeFile(join(source, "changed"), "staged");
+    await git("add", "changed");
     await writeFile(join(source, "changed"), "after");
     await writeFile(join(source, "added"), "new");
     await rm(join(source, "removed"));
+    vi.stubEnv("GIT_DIR", join(source, ".git"));
+    vi.stubEnv("GIT_INDEX_FILE", join(source, ".git/index"));
     await copySources(source, tree);
+    vi.unstubAllEnvs();
+    expect((await git("remote")).trim()).toBe("origin");
+    expect(await git("show", ":changed")).toBe("staged");
     expect(await must("git", ["rev-parse", "HEAD"], tree)).toBe(await git("rev-parse", "HEAD"));
     expect(await must("git", ["remote"], tree)).toBe("");
     expect(await readFile(join(tree, "changed"), "utf8")).toBe("after");
@@ -291,6 +299,7 @@ test("a guard copy has the revision of the site and the changes on disk", async 
     await writeFile(join(tree, "changed"), "broken");
     expect(await readFile(join(source, "changed"), "utf8")).toBe("after");
   } finally {
+    vi.unstubAllEnvs();
     await rm(folder, { recursive: true, force: true });
   }
 });
@@ -301,12 +310,16 @@ test("a copy gets none of our own variables, so it cannot check another core", a
 
   await mkdir(tree);
   vi.stubEnv("SANGUINE_CORE", "/elsewhere/core.wasm");
+  vi.stubEnv("GIT_DIR", join(folder, ".git"));
+  vi.stubEnv("GIT_INDEX_FILE", join(folder, ".git/index"));
 
   try {
     const base = { folder, tree, browsers: folder, shared: [], stamp: new Map<string, string>() };
     const names = await withCopy(base, async ({ env }) => Object.keys(env));
 
     expect(names.filter((name) => name.startsWith("SANGUINE_"))).toEqual([]);
+    expect(names).not.toContain("GIT_DIR");
+    expect(names).not.toContain("GIT_INDEX_FILE");
     expect(names).toContain("PATH");
   } finally {
     vi.unstubAllEnvs();

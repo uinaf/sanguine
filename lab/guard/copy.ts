@@ -20,6 +20,9 @@ import { run } from "./run.ts";
 
 const limitMs = 180_000;
 
+const outsideGit = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+
 const bloodLibrary =
   /\/toolchain\/blood-[^/]+\/std-store\/(?:[^/]+\/)*(?:backing|intern|memo)\.pack$/u;
 
@@ -32,7 +35,7 @@ export type Base = {
 };
 
 export async function must(command: string, args: Array<string>, cwd: string): Promise<string> {
-  const { ok, output } = await run(command, args, { cwd, limitMs });
+  const { ok, output } = await run(command, args, { cwd, limitMs, env: outsideGit() });
 
   if (!ok) {
     throw new CouldNotRun(`${command} ${args.join(" ")} failed: ${output}`);
@@ -178,7 +181,7 @@ export async function withCopy<Value>(
       root,
       env: {
         ...Object.fromEntries(
-          Object.entries(process.env).filter(([name]) => !name.startsWith("SANGUINE_")),
+          Object.entries(outsideGit()).filter(([name]) => !name.startsWith("SANGUINE_")),
         ),
         HOME: home,
         TMPDIR: temporary,
