@@ -519,6 +519,8 @@ What an app can expect of our packages, and what an operator can.
   - Caught this mistake: [A drawing takes focus back after the app moved it to a button](../lab/guard/breaks/a-drawing-takes-focus-back.patch)
 - Checked by: [adding a stroke leaves the browser out of the search through the earlier strokes](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A page reads the order of every earlier SVG group to add a stroke](../lab/guard/breaks/a-new-stroke-visits-every-group.patch)
+- Checked by: [the browser paints the ink of a stroke and not the wider path that takes the pointer](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [The browser paints the wide path that takes the pointer again for every new stroke](../lab/guard/breaks/a-stroke-paints-its-hit-path.patch)
 - Checked by: [two parts of a page share one open canvas, and the last one closes it](../packages/react/test/react.test.ts)
   - Caught this mistake: [The first part that leaves closes the canvas of the others](../lab/guard/breaks/the-first-to-leave-closes-for-all.patch)
 

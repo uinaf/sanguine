@@ -56,6 +56,7 @@ function createMark(id: string, ink: Ink) {
     stroke: "transparent",
     "stroke-width": "24",
     "vector-effect": "non-scaling-stroke",
+    visibility: "hidden",
     "pointer-events": "stroke",
   });
 

@@ -758,6 +758,84 @@ test("presence stays under a pointer that rests while the view zooms and fits", 
   }
 });
 
+const drawLine = (page: Awaited<ReturnType<typeof openSurface>>) =>
+  page.evaluate(() => {
+    const ink = JSON.stringify({ d: "M-100 0H100", x: 0, y: 0, width: 4, color: "white" });
+
+    window.drawing.render([{ id: "line", writer: "Ann", ink }]);
+    window.drawing.tool("select");
+  });
+
+test("a stroke takes the pointer up to 12 pixels beside its ink, also when zoomed in", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    const svg = page.locator("svg");
+    await drawLine(page);
+
+    for (const zoom of [1, 2]) {
+      await page.evaluate((by) => {
+        window.drawing.fit();
+        window.drawing.zoom(by);
+      }, zoom);
+      expect(await svg.getAttribute("data-zoom")).toBe(String(zoom * 100));
+      const picked: Record<string, string | null> = {};
+
+      for (const beside of [-14, -10, 10, 14]) {
+        await page.mouse.click(500, 300 + beside);
+        picked[beside] = (await svg.getAttribute("data-selected")) || null;
+      }
+
+      expect.soft(picked, `at ${zoom * 100}%`).toEqual({
+        "-14": null,
+        "-10": "line",
+        "10": "line",
+        "14": null,
+      });
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the browser paints the ink of a stroke and not the wider path that takes the pointer", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    await drawLine(page);
+    await page.addStyleTag({
+      content: `body { background: black }
+        button { display: none }
+        [data-mark] path { stroke: red }
+        [data-mark] path:not([data-ink]) { stroke: lime }`,
+    });
+    expect(await page.locator("[data-mark] path:not([data-ink])").count()).toBe(1);
+    const shot = (await page.screenshot()).toString("base64");
+
+    const painted = await page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const { width, height } = image;
+      const canvas = new OffscreenCanvas(width, height).getContext("2d")!;
+      canvas.drawImage(image, 0, 0);
+      const { data } = canvas.getImageData(0, 0, width, height);
+
+      const count = (channel: number) =>
+        data.filter((value, at) => at % 4 === channel && value > 200).length;
+
+      return { ink: count(0), wider: count(1) };
+    }, shot);
+
+    expect(painted.wider).toBe(0);
+    expect(painted.ink).toBeGreaterThan(500);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("an app can paint the two inks in the colors of its theme", async () => {
   const browser = await launchBrowser();
 

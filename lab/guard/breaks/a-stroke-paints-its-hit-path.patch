@@ -1,0 +1,11 @@
+Break: The browser paints the wide path that takes the pointer again for every new stroke
+Promise: a-page-follows-its-canvas
+Rule: #660
+Test: packages/client/test/editor.test.ts > the browser paints the ink of a stroke and not the wider path that takes the pointer
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -58,3 +58,2 @@ function createMark(id: string, ink: Ink) {
+     "vector-effect": "non-scaling-stroke",
+-    visibility: "hidden",
+     "pointer-events": "stroke",
