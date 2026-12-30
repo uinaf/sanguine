@@ -1035,9 +1035,9 @@ test("an edit already on a device keeps its key when the next page sees higher s
   await vi.waitFor(() => expect(drawing.unsaved()[0]?.canSendAgain).toBe(true));
   const sending = drawing.sendAgain(drawing.unsaved()[0]?.id ?? expect.fail("nothing to send"));
   await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
-  expect(sentOn(server)).toEqual([{ ...edit, clientId: "C", number: 1 }]);
   server.tell(saved("C", 1, 2));
   await sending;
+  expect(sentOn(server)).toEqual([{ ...edit, clientId: "C", number: 1 }]);
   expect(drawing.marks().map((mark) => mark.writer)).toEqual(["ann", "bob"]);
 });
 
