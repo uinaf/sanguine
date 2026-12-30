@@ -404,6 +404,13 @@ export const promises: Array<Promised> = [
     alsoIn: ["apps/www/src/room/device.ts"],
   },
   {
+    id: "private-history",
+    group: "work",
+    promise:
+      "A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
     id: "pick-a-stroke",
     group: "truth",
     promise:
