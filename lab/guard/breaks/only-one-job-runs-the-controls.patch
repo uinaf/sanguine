@@ -1,0 +1,12 @@
+Break: Only the first job runs the controls
+Promise: guard-parts
+Rule: #710
+Test: lab/guard/test/parts.test.ts > CI plants each break once and every control in each job
+
+--- a/lab/guard/jobs.ts
++++ b/lab/guard/jobs.ts
+@@ -34,3 +34,3 @@
+     if (each.tag === "unreadable" || each.planted.expect !== undefined) {
+-      selected.push(each);
++      if (each.tag === "unreadable" || part === 1) selected.push(each);
+       continue;
