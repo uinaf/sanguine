@@ -1,0 +1,11 @@
+Break: An unsaved change that has to wait hides the one that can make room
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > a change that waits does not hide one that can go out, which then stays on offer
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -180,3 +180,2 @@
+       changes.find((change) => change.id === shown && change.canSendAgain) ??
+-      changes.find((change) => change.canSendAgain) ??
+       changes[0];

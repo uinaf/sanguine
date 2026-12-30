@@ -1,0 +1,12 @@
+Break: Discard drops a different change when the list changes while the button is down
+Promise: choose-a-change
+Rule: E5
+Test: lab/test/recovery.test.ts > a press on drop never acts on the change that came under it
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -184,3 +184,3 @@
+       for (const control of [button("send"), button("drop")]) {
+-        control.replaceWith(control.cloneNode(true));
++        control.hidden = false;
+       }

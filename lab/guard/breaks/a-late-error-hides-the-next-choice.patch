@@ -1,0 +1,12 @@
+Break: A failure that comes late hides the reason for the next change
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > a failure stays with its change even when the next one appears before the answer
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -234,3 +234,3 @@
+     } catch {
+-      failed = id;
++      failed = shown;
+     } finally {

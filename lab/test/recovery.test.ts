@@ -1,0 +1,148 @@
+import type { OpenDrawing } from "@sanguine.build/client/drawing";
+import type { Page } from "playwright";
+import { expect, test } from "vite-plus/test";
+
+import { openSharedPage } from "../../apps/www/test/shared-page.ts";
+
+type Left = Pick<
+  ReturnType<OpenDrawing["unsaved"]>[number],
+  "id" | "code" | "message" | "next" | "canSendAgain" | "isOnDevice"
+>;
+
+declare global {
+  interface Window {
+    leave: (changes: ReadonlyArray<Left>) => void;
+    acted: Array<string>;
+  }
+}
+
+const room = `
+  let changes = [];
+  const state = { why: null, isSaved: false, waiting: 0, keeping: 0, canEdit: true, you: "ann" };
+  window.acted = [];
+  export async function openDrawing({ onChange }) {
+    const end = (how) => async (id) => {
+      window.acted.push(how + " " + id);
+      if (id === "fails") throw new Error("device full");
+      changes = changes.filter((change) => change.id !== id);
+      onChange();
+      if (id === "late") throw new Error("already gone");
+    };
+    window.leave = (next) => { changes = next; onChange(); };
+    const marks = [], peers = [], drags = new Map();
+    return { loaded: Promise.resolve(), state: () => state, marks: () => marks, peers: () => peers,
+      drags: () => drags, unsaved: () => changes, sendAgain: end("send"), drop: end("drop"),
+      showPresence() {}, showDrag() {}, close() {} };
+  }`;
+
+async function openRecovery() {
+  const page = await openSharedPage(room);
+  page.on("dialog", (dialog) => void dialog.accept());
+
+  return page;
+}
+
+const leave = (page: Page, ...changes: ReadonlyArray<Left>) =>
+  page.evaluate((next) => window.leave(next), changes);
+
+const acted = (page: Page) => page.evaluate(() => window.acted);
+
+const ready = (id: string): Left => ({
+  ...{ id, code: "never_sent", canSendAgain: true, isOnDevice: true },
+  message: "This was never sent, because its page was closed.",
+  next: "Send it now, or drop it. It can undo newer work.",
+});
+
+const blocked = (id: string): Left => ({
+  ...ready(id),
+  next: "Wait until the change that adds it has an answer, or drop this one.",
+  canSendAgain: false,
+});
+
+test("a change that waits does not hide one that can go out, which then stays on offer", async () => {
+  const page = await openRecovery();
+  const send = page.locator("#send");
+
+  await leave(page, blocked("move"), ready("group"));
+  expect(await page.locator("#pending").innerText()).toBe("2 unsaved changes");
+  expect(await send.isVisible(), "the way out").toBe(true);
+
+  await leave(page, ready("move"), ready("group"));
+  await send.click();
+  expect(await acted(page), "the offer stays when the other can go too").toEqual(["send group"]);
+
+  await leave(page, blocked("move"));
+  expect(await send.isVisible(), "only the waiting one is left").toBe(false);
+  await page.locator("#drop").click();
+  expect(await acted(page)).toEqual(["send group", "drop move"]);
+});
+
+test.each(["send", "drop"])(
+  "a press on %s never acts on the change that came under it",
+  async (id) => {
+    const page = await openRecovery();
+    const control = page.locator(`#${id}`);
+
+    await leave(page, ready("first"), ready("second"));
+    await control.hover();
+    await page.mouse.down();
+    await leave(page, ready("second"));
+    await page.mouse.up();
+    expect(await acted(page), "nothing else").toEqual([]);
+
+    await control.click();
+    expect(await acted(page), "a new press works").toEqual([`${id} second`]);
+  },
+);
+
+test("Space acts only on the change that had focus when the key went down", async () => {
+  const page = await openRecovery();
+  const send = page.locator("#send");
+
+  await leave(page, ready("first"), ready("second"));
+  await send.focus();
+  await page.keyboard.down("Space");
+  await leave(page, ready("second"));
+  await page.keyboard.up("Space");
+  expect(await acted(page)).toEqual([]);
+
+  await send.press("Space");
+  await leave(page, ready("third"));
+  await send.press("Enter");
+  expect(await acted(page)).toEqual(["send second", "send third"]);
+});
+
+test("a failure stays with its change even when the next one appears before the answer", async () => {
+  const page = await openRecovery();
+  const reason = page.locator("#reason");
+  const next = ready("next");
+
+  await leave(page, ready("fails"));
+  await page.locator("#send").click();
+  expect(await reason.innerText()).toContain("Couldn’t finish.");
+  await leave(page, ready("fails"));
+  expect(await reason.innerText()).toContain("Couldn’t finish.");
+  await leave(page, ready("late"), next);
+  expect(await reason.innerText()).toBe(`${next.message} ${next.next}`);
+  await page.locator("#send").click();
+  expect(await acted(page)).toEqual(["send fails", "send late"]);
+  expect(await reason.innerText()).toBe(`${next.message} ${next.next}`);
+});
+
+test("the person can decline both an uncertain retry and a discard", async () => {
+  const page = await openSharedPage(room);
+  const questions: Array<string> = [];
+  page.on("dialog", (dialog) => {
+    questions.push(dialog.message());
+    void dialog.dismiss();
+  });
+  const change: Left = { ...ready("first"), code: "unknown", message: "It might be saved." };
+  await leave(page, change);
+  await page.locator("#send").click();
+  await page.locator("#drop").click();
+  expect(questions).toEqual([
+    `${change.message} ${change.next}`,
+    "Discard this change from this device?",
+  ]);
+  expect(await acted(page)).toEqual([]);
+});

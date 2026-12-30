@@ -169,15 +169,28 @@ async function share() {
 
 function recovery(room: OpenDrawing) {
   const panel = label("recovery");
-  const send = button("send");
-  const drop = button("drop");
   const reason = label("reason");
+  let shown: string | undefined;
   let busy = false;
-  let failure = "";
+  let failed: string | undefined;
 
   function render() {
     const changes = room.unsaved();
-    const first = changes[0];
+
+    const first =
+      changes.find((change) => change.id === shown && change.canSendAgain) ??
+      changes.find((change) => change.canSendAgain) ??
+      changes[0];
+
+    if (shown !== first?.id) {
+      for (const control of [button("send"), button("drop")]) {
+        control.replaceWith(control.cloneNode(true));
+      }
+
+      shown = first?.id;
+      failed = undefined;
+    }
+
     panel.hidden = !first;
 
     if (!first) {
@@ -187,38 +200,42 @@ function recovery(room: OpenDrawing) {
     label("pending").textContent =
       changes.length === 1 ? "Unsaved change" : `${changes.length} unsaved changes`;
     const message = `${first.message} ${first.next}`;
-    const text = failure || message;
+
+    const text =
+      failed === first.id ? "Couldn’t finish. Check the drawing before trying again." : message;
 
     if (reason.textContent !== text) {
       reason.textContent = text;
     }
 
+    const send = button("send");
+    const drop = button("drop");
     send.hidden = !first.canSendAgain;
     send.textContent = first.code === "never_sent" ? "Send now" : "Send again";
     send.disabled = busy || !room.state().canEdit || room.state().why !== null;
     drop.disabled = busy;
     send.onclick = () => {
       if (first.code !== "unknown" || window.confirm(message)) {
-        void act(() => room.sendAgain(first.id));
+        void act(first.id, room.sendAgain);
       }
     };
 
     drop.onclick = () => {
       if (window.confirm("Discard this change from this device?")) {
-        void act(() => room.drop(first.id));
+        void act(first.id, room.drop);
       }
     };
   }
 
-  async function act(change: () => Promise<void>) {
+  async function act(id: string, change: (id: string) => Promise<void>) {
     busy = true;
-    failure = "";
+    failed = undefined;
     render();
 
     try {
-      await change();
+      await change(id);
     } catch {
-      failure = "Couldn’t finish. Check the drawing before trying again.";
+      failed = id;
     } finally {
       busy = false;
       render();

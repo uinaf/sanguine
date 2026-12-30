@@ -1,32 +1,16 @@
-import { readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
 import type { Peer } from "@sanguine.build/client/drawing";
-import type { surface } from "@sanguine.build/client/editor";
 import type { Page } from "playwright";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 
-import { launchBrowser } from "../../../tools/launch.ts";
+import { openSharedPage } from "./shared-page.ts";
 
 declare global {
   interface Window {
-    board: ReturnType<typeof surface>;
     deliver: (peers: ReadonlyArray<Peer>) => void;
     /** Every write to the peers since the last call, also one that changed nothing. */
     writes: () => Array<string>;
   }
 }
-
-const site = "https://sanguine.build";
-
-const html = `<style>body { margin: 0 } #paper { display: block; width: 1000px; height: 600px }</style>
-  <svg id="paper"></svg><p class="invitation"></p><p id="save"></p>
-  <div id="studio"></div><div id="controls"></div><button id="share"></button>
-  <div id="recovery"><p id="pending"></p><p id="reason"></p><button id="send"></button><button id="drop"></button></div>
-  <script type="importmap">{"imports":{
-    "valibot": "/valibot",
-    "@sanguine.build/client/browser": "/room.js",
-    "@sanguine.build/client/editor": "/client/editor.ts"
-  }}</script>`;
 
 const room = `
   let peers = [];
@@ -39,56 +23,11 @@ const room = `
   }`;
 
 async function openPeers() {
-  const browser = await launchBrowser();
-  onTestFinished(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1000, height: 600 } });
-
-  await page.route(`${site}/**`, async (route) => {
-    const path = new URL(route.request().url()).pathname;
-
-    if (path === "/") {
-      await route.fulfill({ contentType: "text/html", body: html });
-
-      return;
-    }
-
-    const contentType = "text/javascript";
-
-    if (path === "/room.js") {
-      await route.fulfill({ contentType, body: room });
-
-      return;
-    }
-
-    if (path === "/valibot") {
-      await route.fulfill({
-        contentType,
-        path: new URL(import.meta.resolve("valibot")).pathname,
-      });
-
-      return;
-    }
-
-    const file = path.startsWith("/client/")
-      ? new URL(
-          `.${path.slice("/client".length)}`,
-          import.meta.resolve("@sanguine.build/client/editor"),
-        )
-      : new URL(`../src${path}`, import.meta.url);
-
-    await route.fulfill({
-      contentType,
-      body: stripTypeScriptTypes(await readFile(file, "utf8")),
-    });
-  });
-  await page.goto(site);
+  const page = await openSharedPage(room);
   await page.addScriptTag({
     type: "module",
     content: `
-      import { surface } from "@sanguine.build/client/editor";
-      import { join } from "/drawing/shared.ts";
       const paper = document.querySelector("#paper");
-      await join((callbacks) => (window.board = surface(paper, { ...callbacks, select() {}, zoom() {} })));
       let records = [];
       const seen = new MutationObserver((next) => records.push(...next));
       const all = { subtree: true, attributes: true, childList: true, characterData: true };
