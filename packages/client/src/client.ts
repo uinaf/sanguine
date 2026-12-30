@@ -332,7 +332,8 @@ export interface Client {
   readonly hold: (objectIds: ReadonlyArray<string>) => Hold;
   /**
    * The newest place of a selection, or no objects to let go. Call after `add` on a drop. A room
-   * without group support gets single-object gestures only. Over 100 objects only the edit goes out.
+   * without group support gets single-object gestures only. The page sends up to 100 objects. The
+   * room can show fewer, depending on its object limit and the bytes left for each reader.
    */
   readonly drag: (
     objectIds: ReadonlyArray<string>,

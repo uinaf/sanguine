@@ -1,0 +1,13 @@
+Break: A page leaves while its drop is stored, and the group jumps back before anybody knows the answer
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/whole-drag.test.ts > when a page leaves while its drop is stored, and the drop is saved, the group ends as one
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -460,4 +460,4 @@
+       for (const [objectId, dragged] of [...mine.objects]) {
+-        if (dragged.drop !== undefined && !pending.has(client, dragged.drop)) {
++        if (dragged.drop !== undefined && pending.has(client, dragged.drop)) {
+           dragged.drop = undefined;
+         }

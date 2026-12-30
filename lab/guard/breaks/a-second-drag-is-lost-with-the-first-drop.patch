@@ -5,9 +5,9 @@ Test: packages/client/test/drag-room.test.ts > a mark taken again before its dro
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -338,4 +338,4 @@
-       objects.set(objectId, {
--        ...{ place, nextEdit, isOver: false, drop: undefined },
-+        ...{ place, nextEdit, isOver: false, drop: known?.drop },
+@@ -363,4 +363,4 @@
+         isOver: false,
+-        drop: undefined,
++        drop: known?.drop,
          shownWith: known?.shownWith,
        });

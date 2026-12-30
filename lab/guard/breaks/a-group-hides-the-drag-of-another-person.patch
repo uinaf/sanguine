@@ -1,0 +1,15 @@
+Break: An older page loses the drag of one person when another moves a group later in the same round
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > an older reader sees the single drag even when its turn comes first
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -205,5 +205,7 @@
+   for (const item of round) {
+     if (item.client !== client && (canDragGroups || !item.isGroup)) {
+       send(item.message);
++    } else if (item.client !== client) {
++      send(allOver);
+     }
+   }

@@ -6,15 +6,12 @@ import type { Pending } from "./pending.ts";
 import { Broken, encode } from "./sending.ts";
 import type { Shares } from "./shares.ts";
 
-type Place = {
-  readonly message: Uint8Array;
-  readonly arrived: number;
-  readonly size: number;
-  readonly waiting: Set<string>;
-};
+type Place = Uint8Array | { readonly message: Uint8Array; readonly size: number; waiting: number };
 
 type Dragged = {
   place: Place | undefined;
+  readonly arrived: number;
+  readonly order: number;
   nextEdit: number;
   shownWith: number | undefined;
   isOver: boolean;
@@ -30,6 +27,8 @@ type Mine = {
 };
 
 type Next = { readonly message: Uint8Array; readonly isGroup: boolean; readonly sent: () => void };
+
+type Sent = Pick<Next, "message" | "isGroup"> & { readonly client: string };
 
 export type RoundReader = {
   readonly client: string;
@@ -107,8 +106,12 @@ function endOf(mine: Mine, most: number): Next | undefined {
   };
 }
 
-function stillMoving(place: Place): Uint8Array {
-  if (place.waiting.size === place.size) {
+function stillMoving(place: Place, ids: ReadonlyArray<string>): Uint8Array {
+  if (ArrayBuffer.isView(place)) {
+    return place;
+  }
+
+  if (ids.length === place.size) {
     return place.message;
   }
 
@@ -118,7 +121,7 @@ function stillMoving(place: Place): Uint8Array {
     throw new Broken("the room cannot read its own drag");
   }
 
-  return encodeFor(read.value.kind.value, place.waiting);
+  return encodeFor(read.value.kind.value, ids);
 }
 
 function nextOf(mine: Mine, most: number): Next | undefined {
@@ -129,25 +132,32 @@ function nextOf(mine: Mine, most: number): Next | undefined {
     return end;
   }
 
-  for (const { place } of [...objects.values()]) {
-    if (place === undefined || place.waiting.size === 0) {
+  for (const [first, { place, arrived }] of objects) {
+    if (place === undefined) {
       continue;
     }
 
-    const message = stillMoving(place);
+    const ids = ArrayBuffer.isView(place)
+      ? [first]
+      : [...objects]
+          .filter(([, dragged]) => dragged.place === place)
+          .toSorted(([, one], [, other]) => one.order - other.order)
+          .map(([id]) => id);
+
+    const message = stillMoving(place, ids);
 
     if (costOf(message) <= most) {
       return {
         message,
-        isGroup: place.waiting.size > 1,
+        isGroup: ids.length > 1,
         sent: () => {
-          for (const objectId of [...place.waiting]) {
+          for (const objectId of ids) {
             const dragged = objects.get(objectId);
 
             if (dragged !== undefined) {
-              takeOut(mine, objectId, dragged);
+              takeOut(mine, dragged);
               objects.delete(objectId);
-              objects.set(objectId, { ...dragged, shownWith: place.arrived });
+              objects.set(objectId, { ...dragged, shownWith: arrived });
             }
           }
         },
@@ -160,30 +170,46 @@ function nextOf(mine: Mine, most: number): Next | undefined {
   return undefined;
 }
 
-function takeOut(mine: Mine, objectId: string, dragged: Dragged): void {
+function takeOut(mine: Mine, dragged: Dragged): void {
   const { place } = dragged;
 
-  if (place?.waiting.delete(objectId) === true && place.waiting.size === 0) {
-    mine.kept -= costOf(place.message);
+  if (ArrayBuffer.isView(place)) {
+    mine.kept -= costOf(place);
+  } else if (place !== undefined) {
+    place.waiting -= 1;
+
+    if (place.waiting === 0) {
+      mine.kept -= costOf(place.message);
+    }
   }
 
   dragged.place = undefined;
 }
 
 function forgetPlace(mine: Mine, objectId: string, dragged: Dragged): void {
-  takeOut(mine, objectId, dragged);
+  takeOut(mine, dragged);
 
   if (dragged.shownWith === undefined) {
     mine.objects.delete(objectId);
   }
 }
 
-function forgetWhole(mine: Mine, { waiting }: Place): void {
-  for (const objectId of [...waiting]) {
-    const dragged = mine.objects.get(objectId);
-
-    if (dragged !== undefined) {
+function forgetWhole(mine: Mine, place: Place): void {
+  for (const [objectId, dragged] of mine.objects) {
+    if (dragged.place === place) {
       forgetPlace(mine, objectId, dragged);
+    }
+  }
+}
+
+function deliver(round: ReadonlyArray<Sent>, { client, canDragGroups, send }: RoundReader): void {
+  if (!canDragGroups && round.some((item) => item.client !== client && item.isGroup)) {
+    send(allOver);
+  }
+
+  for (const item of round) {
+    if (item.client !== client && (canDragGroups || !item.isGroup)) {
+      send(item.message);
     }
   }
 }
@@ -217,14 +243,14 @@ export function relayDrags(
 
     while (mine.kept > 0 && (mine.kept > own || isAllTooMuch(all))) {
       const [oldest] = [...mine.objects.values()]
-        .flatMap(({ place }) => place ?? [])
+        .filter(({ place }) => place !== undefined)
         .toSorted((one, other) => one.arrived - other.arrived);
 
-      if (oldest === undefined) {
+      if (oldest?.place === undefined) {
         return;
       }
 
-      forgetWhole(mine, oldest);
+      forgetWhole(mine, oldest.place);
     }
   }
 
@@ -237,13 +263,13 @@ export function relayDrags(
     );
 
     const inOrder = [...turns];
+    const round: Array<Sent> = [];
     let left = most;
 
     for (let turn = turns[0]; turn !== undefined; turn = turns[0]) {
       const { mine } = turn;
-      const others = readers.filter(({ client }) => client !== mine.client);
 
-      if (others.length === 0) {
+      if (!readers.some(({ client }) => client !== mine.client)) {
         mine.objects.clear();
         mine.kept = 0;
       }
@@ -257,10 +283,7 @@ export function relayDrags(
       }
 
       next.sent();
-
-      for (const { canDragGroups, send } of others) {
-        send(next.isGroup && !canDragGroups ? allOver : next.message);
-      }
+      round.push({ client: mine.client, message: next.message, isGroup: next.isGroup });
 
       turn.used += costOf(next.message);
       left -= costOf(next.message);
@@ -279,6 +302,10 @@ export function relayDrags(
       if (used > 0 && mine.objects.size > 0) {
         clients.set(mine.client, mine);
       }
+    }
+
+    for (const reader of readers) {
+      deliver(round, reader);
     }
   }
 
@@ -314,7 +341,7 @@ export function relayDrags(
     const { objects } = mine;
     const { nextEdit } = value.drag;
     const ids = idsOf(value.drag);
-    const added = ids.difference(new Set(objects.keys())).size;
+    const added = [...ids].filter((id) => !objects.has(id)).length;
 
     if (objects.size + added > mostObjects) {
       return;
@@ -322,26 +349,30 @@ export function relayDrags(
 
     arrivals += 1;
 
-    const place: Place = {
-      ...{ message: encodeFor(value, ids), arrived: arrivals },
-      size: ids.size,
-      waiting: ids,
-    };
+    const message = encodeFor(value, ids);
+    const place: Place = ids.size === 1 ? message : { message, size: ids.size, waiting: ids.size };
+    let order = 0;
 
     for (const objectId of ids) {
       const known = objects.get(objectId);
 
       if (known !== undefined) {
-        takeOut(mine, objectId, known);
+        takeOut(mine, known);
       }
 
       objects.set(objectId, {
-        ...{ place, nextEdit, isOver: false, drop: undefined },
+        place,
+        arrived: arrivals,
+        order,
+        nextEdit,
+        isOver: false,
+        drop: undefined,
         shownWith: known?.shownWith,
       });
+      order += 1;
     }
 
-    mine.kept += costOf(place.message);
+    mine.kept += costOf(message);
     shrink(mine);
   }
 

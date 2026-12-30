@@ -176,6 +176,49 @@ test("an older reader clears a single drag when the mark joins a group", async (
   rests(here);
 });
 
+test.each(["first", "last"])(
+  "an older reader sees the single drag even when its turn comes %s",
+  async (turn) => {
+    const here = openWorld();
+
+    const [ann, ben, old] = [
+      await joined(here, "A"),
+      await joined(here, "B"),
+      await joined(here, "C"),
+    ];
+
+    const bot = await watches(here);
+
+    const single = (x: number) => drag(ann, ["x"], x);
+
+    const groups = (x: number) => {
+      drag(ben, ["a", "b"], x);
+      drag(ben, ["c", "d"], x);
+    };
+
+    const order = turn === "first" ? [single, groups] : [groups, single];
+
+    order.forEach((move) => move(1));
+    await round(here);
+
+    for (const x of [2, 3]) {
+      old.heard.length = 0;
+      bot.heard.length = 0;
+      order.forEach((move) => move(x));
+      await round(here);
+      expect(old.heard).toEqual(["dragsOver", `A drags x to ${x}`]);
+      expect(bot.heard.toSorted()).toEqual([
+        `A drags x to ${x} before 1`,
+        `B drags a b to ${x} before 1`,
+        `B drags c d to ${x} before 1`,
+      ]);
+    }
+
+    await rounds(here, 2);
+    rests(here);
+  },
+);
+
 test("an edit takes its objects out of a group that waits, also the first one", async () => {
   const here = openWorld();
   const [ann, bot] = [await joined(here, "A"), await watches(here)];

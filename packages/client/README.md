@@ -73,7 +73,9 @@ connection as edits, even without a cursor service. They leave `marks()` and the
 If two people drag the same mark, the most recent movement shows until that person lets go. Passing
 `room.showDrag` to `surface` shares pointer drags of up to 32 marks in one message. The first movement
 goes out at once, then the newest one every 60 ms. An older room or page can show only single marks
-moving live. When a group moves, an older page clears its previews as it would after a missed round.
+moving live. When a group moves, an older page clears its previews once, before the single marks
+of that round. The room can skip a whole group if the message is too large for one round or the
+marks would take it past the host's limit. A drop that still waits for an answer counts too.
 Others see larger selections, arrow key changes and resizes when the edit reaches them. A local
 gesture takes precedence over someone else's temporary movement.
 

@@ -1,0 +1,16 @@
+Break: A page that left and whose drop is refused keeps its group in the hand of everybody
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/whole-drag.test.ts > when a page leaves while its drop is stored, and the drop is refused, the group ends as one
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -415,7 +415,7 @@
+         if (dragged.drop === number && isSaved && touches(edit, objectId)) {
+           forgetPlace(mine, objectId, dragged);
+           mine.objects.delete(objectId);
+-        } else if (dragged.drop === number) {
++        } else if (dragged.drop === number && !dragged.isOver) {
+           dragged.drop = undefined;
+         }
+       }

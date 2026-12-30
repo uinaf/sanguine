@@ -4,6 +4,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { bytesOf, created, entry, fieldSet } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
+import { drags as limits } from "../src/drawing/limits.ts";
 import { drawingOn } from "../src/drawing/open.ts";
 import { closedTabsOf, entries, type Line, newWires, refused, sentOn, welcome } from "./harness.ts";
 
@@ -389,6 +390,58 @@ test("each group place changes the whole snapshot once and leaves earlier snapsh
     [ink, 0],
     [ink, undefined],
   ]);
+});
+
+test("a group that does not fit into 3,200 places changes nothing, and one that just fits shows whole", async () => {
+  const ids = Array.from({ length: limits.selection }, (_, i) => `stroke${i}`);
+  const [one = "", two = ""] = ids;
+  const last = ids.at(-1) ?? "";
+  const rest = ids.slice(0, -1);
+  const third = [whole("dx", 448), whole("dy", 0)];
+  const { drawing, server } = await open(ids);
+  const now = () => Object.fromEntries(drawing.drags());
+
+  const show = (clientId: string, marks: ReadonlyArray<string>, fields: ReadonlyArray<Field>) => {
+    server.tell({
+      case: "drag",
+      value: { clientId, sender: { id: "bob" }, drag: together(marks, fields) },
+    });
+  };
+
+  expect(limits.places).toBe(3200);
+
+  for (let index = 0; index < limits.places / limits.selection - 1; index += 1) {
+    show(`C${index}`, ids, first);
+  }
+
+  show("X", rest, other);
+  await vi.waitFor(() => expect(drawing.drags().get(one)).toEqual({ x: 0, y: 1 }));
+
+  const before = now();
+
+  expect(before).toEqual({
+    ...Object.fromEntries(rest.map((id) => [id, { x: 0, y: 1 }])),
+    [last]: by,
+  });
+  show("Y", [one, two], third);
+  server.tell(peer("C0", last, third));
+  await vi.waitFor(() => expect(drawing.drags().get(last)).toEqual({ x: 7, y: 0 }));
+  expect(now(), "one place is left, and the group needs two").toEqual({
+    ...before,
+    [last]: { x: 7, y: 0 },
+  });
+
+  server.tell(peer("X", two, []));
+  await vi.waitFor(() => expect(drawing.drags().get(two)).toEqual(by));
+  show("Y", [one, two], third);
+  await vi.waitFor(() => expect(drawing.drags().get(two)).toEqual({ x: 7, y: 0 }));
+  expect(drawing.drags().get(one), "the last two places take the whole group").toEqual({
+    x: 7,
+    y: 0,
+  });
+  show("Y", [one, two], []);
+  await vi.waitFor(() => expect(drawing.drags().get(two)).toEqual(by));
+  expect(drawing.drags().get(one)).toEqual({ x: 0, y: 1 });
 });
 
 test("a drop kept during a pause still names the edit that will end it", async () => {

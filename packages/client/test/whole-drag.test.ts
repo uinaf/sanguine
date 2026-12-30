@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { decodeServerMessage } from "@sanguine.build/proto/v1";
 import { number, object, parse } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
@@ -162,8 +164,7 @@ const same = (ids: ReadonlyArray<string>, x: number) => ids.map(() => x);
 const becomesAt = (who: Visitor, ids: ReadonlyArray<string>, x: number) =>
   becomes(() => offsets(who.look(), ids), same(ids, x));
 
-async function group(count = 3) {
-  const here = openWorld();
+async function group(count = 3, here = openWorld()) {
   const [ann, ben] = [await visitor(here, "ann"), await visitor(here, "ben")];
 
   const { ids, saved } = ann.drawing.addAll(
@@ -371,6 +372,65 @@ test.each(["saved", "refused"] as const)(
   },
 );
 
+test.each(["saved", "refused"] as const)(
+  "when a page leaves while its drop is stored, and the drop is %s, the group ends as one",
+  async (how) => {
+    const { here, ann, ben, ids } = await held();
+    const stored = Promise.withResolvers<void>();
+    const end = how === "saved" ? 12 : 0;
+
+    onTestFinished(() => stored.resolve());
+    here.answer(async (batch, store) => {
+      await stored.promise;
+
+      return how === "saved" ? store(batch) : { tag: "failed", reason: "too_large" };
+    });
+
+    const saving = ann.drawing.saveAll(ids.map((id, at) => ({ id, ink: inkAt(at * 20 + 12) })));
+    const done = Promise.allSettled([saving]);
+
+    ann.drawing.showDrag(ids, null);
+    await becomes(() => here.batches.length, 2);
+    ann.cut();
+    await rounds(here);
+    expect(ben.drawing.drags().size, "nobody knows yet if the drop is saved").toBe(3);
+    expect(offsets(ben.look(), ids)).toEqual(same(ids, 12));
+
+    ben.down.hold();
+    stored.resolve();
+    await becomes(() => ben.down.waiting() > 0, true);
+    await rounds(here);
+    await drain(here, ben.down);
+    await becomesAt(ben, ids, end);
+    await becomes(() => ben.drawing.drags().size, 0);
+    expect(torn(ben, ids)).toEqual([]);
+    expect(
+      ben.seen.flatMap((at) => offsets(at, ids)).filter((x) => x !== 12 && x !== end),
+      "no jump back after a saved drop, and nothing twice as far",
+    ).toEqual([]);
+
+    here.clock.pass(2000);
+    await becomes(ann.connections, 2);
+
+    const [answer] = await done;
+
+    expect(answer.status).toBe(how === "saved" ? "fulfilled" : "rejected");
+
+    if (answer.status === "rejected") {
+      expect(answer.reason).toBeInstanceOf(Error);
+    }
+
+    await becomes(() => ann.drawing.state().why, null);
+    await becomesAt(ann, ids, end);
+    expect(offsets(ben.look(), ids), "the page that came back changes nothing").toEqual(
+      same(ids, end),
+    );
+    await slowly(here, ann, () => ann.drawing.showDrag(ids, right(5)));
+    await becomesAt(ben, ids, end + 5);
+    expect(torn(ben, ids)).toEqual([]);
+  },
+);
+
 test("a connection that breaks inside a group leaves no part of it, and the next one begins whole", async () => {
   const { here, ann, ben, ids } = await group();
 
@@ -410,3 +470,34 @@ test("a full selection moves as one also with 160 readers", async () => {
 
   expect(torn(ben, ids)).toEqual([]);
 });
+
+test(
+  "a full selection moves and ends in one message each also in a full room of 512",
+  { timeout: 60_000 },
+  async () => {
+    const { here, ann, ben, ids } = await group(32, openWorld({ newId: () => randomUUID() }));
+
+    for (let reader = 0; reader < 510; reader += 1) {
+      await joined(here, `R${reader}`, { author: "bot" });
+    }
+
+    ben.seen.length = 0;
+    ben.heard.length = 0;
+
+    for (const x of [12, 20]) {
+      ann.drawing.showDrag(ids, right(x));
+      await rounds(here, 3);
+      await becomesAt(ben, ids, x);
+    }
+
+    ann.drawing.showDrag(ids, null);
+    await rounds(here, 3);
+    await becomesAt(ben, ids, 0);
+    expect(ben.drawing.drags().size).toBe(0);
+    expect(torn(ben, ids)).toEqual([]);
+    expect(
+      ben.heard.filter((kind) => kind === "drag"),
+      "two places and one end",
+    ).toHaveLength(3);
+  },
+);
