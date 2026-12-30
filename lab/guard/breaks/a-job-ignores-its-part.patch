@@ -1,0 +1,11 @@
+Break: A job ignores which part of the breaks it should run
+Promise: guard-parts
+Rule: #710
+Test: lab/guard/test/parts.test.ts > the command checks the part before starting any jobs
+
+--- a/lab/guard/main.ts
++++ b/lab/guard/main.ts
+@@ -132,2 +132,2 @@
+-  const readings = part === undefined ? all : choosePart(all, part);
++  const readings = part === undefined ? all : choosePart(all, "1/1");
+   const breaks = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));

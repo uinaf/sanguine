@@ -1,0 +1,12 @@
+Break: A job skips its first break
+Promise: guard-parts
+Rule: #710
+Test: lab/guard/test/parts.test.ts > CI plants each break once and every control in each job
+
+--- a/lab/guard/jobs.ts
++++ b/lab/guard/jobs.ts
+@@ -39,3 +39,3 @@
+-    if (count % total === part - 1) {
++    if (count >= total && count % total === part - 1) {
+       selected.push(each);
+     }

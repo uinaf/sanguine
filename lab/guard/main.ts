@@ -3,11 +3,11 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { exit, runMain } from "../../tools/exit.ts";
+import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
 import useRunFolder from "../../tools/run-folder.ts";
 import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { makeBase, requireUntouched } from "./copy.ts";
-import { chooseJobs } from "./jobs.ts";
+import { chooseJobs, choosePart } from "./jobs.ts";
 import { checkNames, describePromises, findBare, readContract } from "./list.ts";
 import { findOdd, readSections, writePage } from "./page.ts";
 import { buildGood, runGood, tryBreak } from "./plant.ts";
@@ -108,16 +108,30 @@ await runMain(async () => {
       list: { type: "boolean", default: false },
       page: { type: "boolean", default: false },
       jobs: { type: "string" },
+      part: { type: "string", multiple: true },
     },
   });
 
-  const readings = await readAll(positionals);
+  const [part] = values.part ?? [];
+
+  if (
+    part !== undefined &&
+    (values.list || values.page || positionals.length > 0 || values.part?.length !== 1)
+  ) {
+    throw new CouldNotRun("give --part once, without --list, --page or files");
+  }
+
+  const all = await readAll(positionals);
+
+  for (const each of all) {
+    if (each.tag === "unreadable") {
+      console.log(`COULD NOT RUN  ${each.name}: ${each.why}`);
+    }
+  }
+
+  const readings = part === undefined ? all : choosePart(all, part);
   const breaks = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));
   const unreadable = readings.filter((each) => each.tag === "unreadable");
-
-  for (const { name, why } of unreadable) {
-    console.log(`COULD NOT RUN  ${name}: ${why}`);
-  }
 
   if (values.list) {
     console.log(describePromises(breaks, await readContract(source)));
