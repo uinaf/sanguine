@@ -27,6 +27,8 @@ export type Callbacks = {
   /** The selected mark, and `null` while none or several are selected. */
   select: (id: string | null) => void;
   zoom: (percent: number) => void;
+  /** True when a stroke or shape starts, false when its preview ends, also on cancellation. */
+  strokePreview?: ((active: boolean) => void) | undefined;
   /** Called on each move, without a limit on how often. `null` when the person has left. */
   presence?: ((presence: Presence | null) => void) | undefined;
 };
@@ -290,7 +292,13 @@ export function surface(
   }
 
   function commit() {
-    if (gesture?.kind !== "nudge") {
+    if (gesture?.kind === "nudge") {
+      commitMove();
+    }
+  }
+
+  function commitMove() {
+    if (gesture?.kind !== "nudge" && gesture?.kind !== "drag") {
       return;
     }
 
@@ -415,6 +423,8 @@ export function surface(
   }
 
   function cancel() {
+    const wasDrawing = gesture?.kind === "draw";
+
     if (gesture?.kind === "pan") {
       svg.style.cursor = "grab";
     }
@@ -428,6 +438,10 @@ export function surface(
     marquee.remove();
     preview.remove();
     gesture = undefined;
+
+    if (wasDrawing) {
+      callbacks.strokePreview?.(false);
+    }
   }
 
   function begin(next: DrawingTool, start: Point) {
@@ -436,6 +450,7 @@ export function surface(
     gesture = { kind: "draw", ink, path };
     paint(preview, ink);
     layer.append(preview);
+    callbacks.strokePreview?.(true);
   }
 
   function drawMarquee(start: Point, end: Point) {
@@ -865,6 +880,7 @@ export function surface(
 
   return {
     render,
+    commitMove,
     tool(next: Tool) {
       commit();
       leaveKeyboard();

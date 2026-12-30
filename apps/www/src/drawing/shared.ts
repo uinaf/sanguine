@@ -4,7 +4,7 @@ import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
 import { object, parse, string } from "valibot";
 import { button, element, label, paper } from "./controls.ts";
 
-export type BoardCallbacks = Pick<Callbacks, "save" | "presence"> & {
+export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
 };
 
