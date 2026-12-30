@@ -1266,6 +1266,28 @@ test("a create that this page finds saved helps while offline, and not after a r
   expect(sentOn(restored)).toEqual([]);
 });
 
+test("a create from before a restore no longer helps while the device is full", async () => {
+  const plan = await findOwnCreate();
+  const { back, canvas, clock, device } = plan;
+  const one = canvas.list(Task)[0] ?? expect.fail("no task");
+
+  void canvas.edit(Task.update(one, { week: 4 }));
+  await goes(back, 1);
+  await sees(() => device.kept?.edits.map(({ state }) => state), ["sent"]);
+  device.isFull = true;
+  back.cut();
+  await sees(() => canvas.saveState().why, "offline");
+  clock.pass(patience.longestPauseMs);
+
+  const restored = await plan.line(2);
+
+  restored.tell(welcome(1, "A", "restored"));
+  restored.tell(entries(0, stored(task("one"))));
+  await sees(() => canvas.saveState().why, "device_full", "the restored canvas has loaded");
+  await sees(() => nextOf(plan, 2), onlyThis, "the restored canvas never had the create");
+  expect(sentOn(restored)).toEqual([]);
+});
+
 const waitsForUnreadable = {
   ...{ code: "missing", canSendAgain: false },
   message: "This changes something that is not on this page yet.",

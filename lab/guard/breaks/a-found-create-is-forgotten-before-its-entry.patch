@@ -6,7 +6,7 @@ Test: packages/client/test/retry-order.test.ts > a create that this page finds s
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
 @@ -128,3 +128,3 @@
-   function onThisPage(item: Item): Item {
+   function onThisPage(item: Item, fromHere: boolean): Item {
 -    if (item.state !== "saved" || item.work.kind !== "changes") {
 +    if (item.state !== "saved" || item.work.kind !== "changes" || item.position !== undefined) {
        return item;

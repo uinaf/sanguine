@@ -1,0 +1,12 @@
+Break: A page with a full device waits for a create from before a restore
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a create from before a restore no longer helps while the device is full
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -146,3 +146,3 @@
+-    if (fromHere && historyId !== "" && own.savedIn(item.key) !== historyId) {
++    if (fromHere && historyId !== "" && own.savedIn(item.key) === "") {
+       return item;
+     }

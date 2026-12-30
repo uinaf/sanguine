@@ -115,7 +115,12 @@ function creates(edits: ReadonlyArray<OpenEdit | UnseenEdit>, state: Arrival) {
   return edits.flatMap(({ edit }) => createdIn(edit.changes).map((node) => [node, state] as const));
 }
 
-function savedHere(own: Client, items: ReadonlyArray<Item>, coming = new Map<string, Arrival>()) {
+function savedHere(
+  own: Client,
+  mine: ReadonlyArray<Item>,
+  others: ReadonlyArray<Item> = [],
+  coming = new Map<string, Arrival>(),
+) {
   const here = own.confirmed();
   const historyId = own.history();
 
@@ -125,7 +130,7 @@ function savedHere(own: Client, items: ReadonlyArray<Item>, coming = new Map<str
     return at !== undefined && here.historyId === at.historyId && here.position >= at.position;
   }
 
-  function onThisPage(item: Item): Item {
+  function onThisPage(item: Item, fromHere: boolean): Item {
     if (item.state !== "saved" || item.work.kind !== "changes") {
       return item;
     }
@@ -135,6 +140,10 @@ function savedHere(own: Client, items: ReadonlyArray<Item>, coming = new Map<str
       here.historyId === historyId &&
       here.position >= item.position
     ) {
+      return item;
+    }
+
+    if (fromHere && historyId !== "" && own.savedIn(item.key) !== historyId) {
       return item;
     }
 
@@ -148,7 +157,13 @@ function savedHere(own: Client, items: ReadonlyArray<Item>, coming = new Map<str
     return nodes.length && item.position !== undefined ? { ...item, position: undefined } : item;
   }
 
-  return { list: items.map(onThisPage), arriving: coming };
+  return {
+    list: [
+      ...mine.map((item) => onThisPage(item, true)),
+      ...others.map((item) => onThisPage(item, false)),
+    ],
+    arriving: coming,
+  };
 }
 
 export function withoutClosedTabs(own: Client) {
@@ -351,12 +366,10 @@ export async function openPage(
       ? item
       : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
-  function listAll(): Array<Item> {
-    const { list } = own.picture();
+  function fromClosedTabs(list: ReadonlyArray<Item>): Array<Item> {
     const known = new Set(list.map(({ key }) => key));
 
     return [
-      ...list,
       ...saved
         .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
         .map(({ item }) => item),
@@ -489,7 +502,9 @@ export async function openPage(
       return "done";
     }
 
-    if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {
+    const { list } = own.picture();
+
+    if (sizes.length > 0 && !hasRoomFor(sizesIn([...list, ...fromClosedTabs(list)]), sizes)) {
       return "no room";
     }
 
@@ -668,13 +683,12 @@ export async function openPage(
     picture: () => {
       const mine = own.picture();
       const others = helpers.map(({ client }) => client.picture());
-      const list = listAll();
       const coming = new Map([...arriving.values()].flat());
 
       return {
         ...mine,
         whyLate: [mine, ...others].find(({ whyLate }) => whyLate !== null)?.whyLate ?? null,
-        ...savedHere(own, list, coming),
+        ...savedHere(own, mine.list, fromClosedTabs(mine.list), coming),
         hasMore,
         mayFindMore: mayFindMore(),
         isClosedTabPaused: others.some(({ isPaused }) => isPaused),
