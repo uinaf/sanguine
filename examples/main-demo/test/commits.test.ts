@@ -68,3 +68,24 @@ describe.concurrent("the other pairs", () => {
     check(way, kill),
   );
 });
+
+const short: Story = { cards: 1, changes: [] };
+
+const pastTheEnd = ways.flatMap((way) =>
+  [
+    ...at(countCommits(short) + 1, way.name.endsWith("Postgres") ? allMoments : moments),
+    { position: countCommits(short) + 1, moment: "before" as const, isByAnn: true },
+  ].map((kill) => ({ way, name: way.name, ...kill })),
+);
+
+describe.concurrent("a story that ends before the commit of its kill", () => {
+  test.for(pastTheEnd)(
+    "$name, $moment, by Ann: $isByAnn, is no hit and keeps every promise",
+    { timeout: limitMs },
+    async ({ way: { sdk, openPlace }, name: _, ...kill }) => {
+      const place = await openPlace(cluster ?? expect.fail("Postgres does not run"));
+
+      expect(await playWithKill({ place, sdk }, short, kill)).toEqual({ isHit: false, broken: [] });
+    },
+  );
+});
