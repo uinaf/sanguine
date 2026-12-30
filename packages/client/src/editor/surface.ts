@@ -726,6 +726,13 @@ export function surface(
 
   function key(event: KeyboardEvent) {
     const arrow = arrows.get(event.key);
+    const activate = event.key === "Enter" || event.key === " ";
+
+    if (activate && event.repeat && target(event) !== null) {
+      event.preventDefault();
+
+      return;
+    }
 
     if (!arrow && event.key !== "Shift" && event.key !== "Escape") {
       commit();
@@ -777,7 +784,7 @@ export function surface(
       return;
     }
 
-    if (id !== null && (event.key === "Enter" || event.key === " ")) {
+    if (id !== null && activate) {
       event.preventDefault();
 
       if (event.shiftKey) {

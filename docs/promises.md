@@ -197,6 +197,16 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a delete with children](../packages/core/test/tree.test.ts)
   - Caught this mistake: [The core deletes an object in which others lie](../lab/guard/breaks/a-group-goes-and-its-cards-stay.patch)
 
+#### After a group move fails, a later edit can still save a stroke that another tab left alone
+
+- Checked by: [an erase and a new group can follow two rejected moves and a stale undo](../lab/test/private-drawing.test.ts)
+  - Caught this mistake: [A later move still expects the first of two rejected previews](../lab/guard/breaks/a-move-skips-only-one-rejected-group.patch)
+  - Caught this mistake: [A move overwrites an edit from another tab because the ink looks the same](../lab/guard/breaks/an-equal-stroke-counts-as-the-same-edit.patch)
+- Checked by: [a rejected group leaves its untouched stroke free on save](../lab/test/private-drawing.test.ts)
+  - Caught this mistake: [A later edit expects the preview of a group that failed to save](../lab/guard/breaks/a-rejected-group-blocks-a-later-edit.patch)
+- Checked by: [a rejected group leaves its untouched stroke free on retry](../lab/test/private-drawing.test.ts)
+  - Caught this mistake: [Try again forgets which groups failed before the next command](../lab/guard/breaks/a-retry-skips-the-wrong-groups.patch)
+
 ### People stay in charge of agents
 
 An agent works only when somebody asks it. It never takes a card out of your hand, and after Stop nothing more of its work is saved.
@@ -353,6 +363,11 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 - Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)
   - Caught this mistake: [The pen drops the middle bend of the line](../lab/guard/breaks/website-pen.patch)
+
+#### Holding a selection shortcut changes the selection only once
+
+- Checked by: [a held selection shortcut toggles the focused stroke once per press](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [Holding Shift and Enter changes the selection on every repeat](../lab/guard/breaks/a-held-key-flips-the-selection.patch)
 
 ### Only the right people get in
 

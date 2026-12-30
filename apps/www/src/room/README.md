@@ -6,7 +6,7 @@ A move or an erase of several selected strokes is one transaction and one step t
 
 Keyboard undo and redo wait for earlier saves. If storage fails, the preview rolls back. Try again applies the failed change and the commands behind it in order, in one transaction. They stay in memory until saved or discarded. Closing the page before then loses those changes.
 
-If another tab changed the target, the conflicting command fails as a whole. Later commands still check their own targets. This also happens on retry, so discarding a conflict keeps any new strokes that could be saved.
+If another tab changed a stroke, the conflicting command fails as a whole. A later edit of an untouched stroke in that group can still save its final position or erase it. The page checks the last edit of each stroke, even when another tab drew exactly what the preview showed. Try again makes the same checks. Discard keeps the changes that could be saved.
 
 The service worker caches only the homepage and its static assets. A browser with a complete cached copy can reopen offline. A new build replaces it after every file matches its digest and tabs using the old worker close. The example and review pages require a connection.
 

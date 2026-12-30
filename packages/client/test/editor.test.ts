@@ -725,6 +725,36 @@ test("shift-click adds and removes marks, and a drag moves all that are selected
   }
 });
 
+test("a held selection shortcut toggles the focused stroke once per press", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed } = await openRows(browser);
+    await page.mouse.click(500, 200);
+    await page.keyboard.press("Tab");
+
+    for (const key of ["Enter", "Space"]) {
+      await page.keyboard.down("Shift");
+
+      for (const expected of [["a", "b"], ["a"]]) {
+        await page.keyboard.down(key);
+        expect(await pressed()).toEqual(expected);
+        await page.keyboard.down(key);
+        expect(await pressed()).toEqual(expected);
+        await page.keyboard.up("Shift");
+        await page.keyboard.down(key);
+        expect(await pressed()).toEqual(expected);
+        await page.keyboard.up(key);
+        await page.keyboard.down("Shift");
+      }
+
+      await page.keyboard.up("Shift");
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a marquee selects the marks that are wholly inside, at any pan and zoom", async () => {
   const browser = await launchBrowser();
 

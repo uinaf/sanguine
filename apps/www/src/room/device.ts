@@ -35,7 +35,9 @@ const History = strictObject({
 
 type Drawing = InferOutput<typeof History>;
 
-type Change = (drawing: Drawing) => Drawing;
+type Edit = Drawing["edits"][number];
+
+type Change = (drawing: Drawing, skipped?: ReadonlyArray<Change>) => Drawing;
 
 type Queue = { changes: Array<Change>; failure?: { error: unknown } };
 
@@ -46,7 +48,7 @@ class Conflict extends Error {
 }
 
 function replay({ edits, cursor }: Drawing) {
-  const marks = new Map<string, Mark>();
+  const marks = new Map<string, Edit>();
 
   for (const edit of edits.slice(0, cursor)) {
     const id = edit.target ?? edit.key;
@@ -56,7 +58,7 @@ function replay({ edits, cursor }: Drawing) {
     }
 
     if (edit.ink) {
-      marks.set(id, { id, ink: edit.ink, writer: "You" });
+      marks.set(id, edit);
     } else {
       marks.delete(id);
     }
@@ -133,9 +135,11 @@ export async function openDevice() {
   let pending: Queue = { changes: [] };
   const unsaved: Array<Change> = [];
   const staleSteps = new WeakSet<Change>();
+  const previews = new WeakMap<Edit, { group: Change; before: Edit }>();
   let closed = false;
   let saved: Drawing;
   let shown: Drawing;
+  let visible: Map<string, Edit>;
   let current: ReadonlyArray<Mark>;
   let tail = Promise.resolve();
 
@@ -148,7 +152,8 @@ export async function openDevice() {
       } catch {}
     }
 
-    current = [...replay(shown).values()];
+    visible = replay(shown);
+    current = Array.from(visible, ([id, { ink }]) => ({ id, ink, writer: "You" }));
 
     for (const notify of listeners) {
       try {
@@ -272,15 +277,25 @@ export async function openDevice() {
     }
   }
 
-  async function write(changes: ReadonlyArray<{ target: string | null; ink: string }>) {
-    const inks = new Map(current.map((mark) => [mark.id, mark.ink]));
+  function expectedKey(edit: Edit, skipped: ReadonlyArray<Change>) {
+    let prior = edit;
+    let link = previews.get(prior);
 
+    while (link && skipped.includes(link.group)) {
+      prior = link.before;
+      link = previews.get(prior);
+    }
+
+    return prior.key;
+  }
+
+  async function write(changes: ReadonlyArray<{ target: string | null; ink: string }>) {
     const asked = changes.map(({ target, ink }) => {
       if (ink && !decode(ink)) {
         throw new Error("Invalid ink");
       }
 
-      const before = target === null ? undefined : inks.get(target);
+      const before = target === null ? undefined : visible.get(target);
 
       if (target !== null && !before) {
         throw new Error("Missing stroke");
@@ -289,7 +304,7 @@ export async function openDevice() {
       return { target, ink, before };
     });
 
-    const changed = asked.filter(({ ink, before }) => (before ?? "") !== ink);
+    const changed = asked.filter(({ ink, before }) => (before?.ink ?? "") !== ink);
 
     if (!changed.length) {
       return;
@@ -303,10 +318,15 @@ export async function openDevice() {
       ink,
     }));
 
-    await submit((drawing) => {
+    const apply: Change = (drawing, skipped = unsaved) => {
       const marks = replay(drawing);
 
-      if (changed.some((e) => e.target !== null && marks.get(e.target)?.ink !== e.before)) {
+      if (
+        changed.some(
+          ({ target, before }) =>
+            target !== null && (!before || marks.get(target)?.key !== expectedKey(before, skipped)),
+        )
+      ) {
         throw new Conflict("Stroke changed in another tab");
       }
 
@@ -314,7 +334,19 @@ export async function openDevice() {
         edits: [...drawing.edits.slice(0, drawing.cursor), ...edits],
         cursor: drawing.cursor + edits.length,
       };
-    });
+    };
+
+    if (edits.length > 1) {
+      edits.forEach((edit, at) => {
+        const before = changed[at]?.before;
+
+        if (before) {
+          previews.set(edit, { group: apply, before });
+        }
+      });
+    }
+
+    await submit(apply);
   }
 
   return {
@@ -340,7 +372,7 @@ export async function openDevice() {
 
         for (const change of unsaved) {
           try {
-            result = change(result);
+            result = change(result, conflicts);
           } catch (error) {
             if (!Conflict.is(error)) {
               throw error;
