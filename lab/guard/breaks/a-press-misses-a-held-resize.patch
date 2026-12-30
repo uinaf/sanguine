@@ -1,0 +1,11 @@
+Break: A press beside a box that a held arrow widened still checks the old width
+Promise: pick-a-stroke
+Rule: #660
+Test: packages/client/test/resize.test.ts > a press beside a held resize finds the box at its visible width
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -440,3 +440,2 @@
+     if (mark.path.getAttribute("d") !== ink.d) {
+-      mark.bounds = undefined;
+       mark.path.setAttribute("d", ink.d);

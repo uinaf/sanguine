@@ -35,13 +35,20 @@ const room = await openDrawing({ onChange: render });
 const view = surface(svg, {
   save: (id, ink) => void room.save(id, ink).catch(reportError),
   saveAll: (changes) => void room.saveAll(changes).catch(reportError),
+  addAll(inks) {
+    const { ids, saved } = room.addAll(inks);
+    saved.catch(reportError);
+    return ids;
+  },
   presence: room.showPresence,
+  drag: room.showDrag,
   select() {},
   zoom() {},
 });
 
 function render() {
   view.render(room.marks());
+  view.drags(room.drags());
   container.inert = !loaded || !room.state().canEdit;
 }
 
@@ -55,6 +62,18 @@ render();
 they must fit into one edit. When they are too large, the server refuses them all. While one of them
 is a new stroke that the device does not have yet, at most 500 marks and 512 KiB can wait. More than
 that rejects the whole call. So does a mark that is there twice, or one that is gone, at any time.
+
+`room.addAll` adds several marks in one edit and keeps their order relative to each other. It gives
+their `ids` at once, so they can be changed before the server answers. Empty ink erases a mark, so
+`addAll` rejects the whole group if any ink is empty. If the server refuses the edit, all the new
+marks disappear.
+
+`room.drags()` maps mark ids to temporary movements in canvas pixels. The room carries them on the same
+connection as edits, even without a cursor service. They leave `marks()` and the saved history alone.
+If two people drag the same mark, the most recent movement shows until that person lets go. Passing
+`room.showDrag` to `surface` shares pointer drags of up to 32 marks. The first movement goes out at
+once, then the newest one every 60 ms. Others see larger moves, arrow key changes and resizes when
+the edit reaches them. A local gesture takes precedence over someone else's temporary movement.
 
 Keep the drawing disabled until it loads. Only `state().isSaved` means the drawing includes
 the confirmed edits. A refused change stays in `unsaved()` for the person to review.
@@ -181,7 +200,7 @@ draw();
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`, so show both. When the same was already done, by anybody, the answer is `saved`.
 - **`whyNoUndo` gives a `message` and what to do `next`.** Show both beside the button. Use `canUndo` to enable it. `whyNoUndo` can also be `null` while a request waits, while the page checks closed tabs or when there is nothing to undo.
 - **`you()` is who this page is,** or `null` before the server has said it. Compare its `id` with `person` and `by.id` of a run.
-- **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says that the server has granted the hold. After `letGo()`, agents still wait until the last edit is decided. Live drags are not sent or displayed by any page yet (W9); a local drag whose move is saved on drop is an ordinary edit.
+- **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says that the server has granted the hold. After `letGo()`, agents still wait until the last edit is decided. Taking a hold does not share the movement with other people.
 - **On a slow connection,** `isGranted()` can turn false for a moment while agents are still refused. That begins when a round trip needs more than 2 seconds. Above 4 seconds, an agent can get in between two holds.
 - **A tab that nobody sees lets go by itself,** behind its last edit, as `letGo()` does. Until that edit has left, it keeps the hold. It holds the node again when it is back in sight. A tab that is killed or frozen loses its hold after 4 seconds.
 - **Show `unsaved()` too.** It has what was refused, and what a closed tab could not send.
@@ -223,11 +242,14 @@ drawing.tool("pen");
 - **A new stroke has the id `null`.** An erased one has an empty `ink`.
 - **A person can select several marks,** with Shift and a click, with Shift and Enter, or with a frame around whole marks. A drag, the arrow keys and Delete then change all of them. `select` gives the one selected mark, and `null` for none or several.
 - **`saveAll` gets the change of several marks at once.** Save all of it or nothing, as one step to undo. It is optional: without it, `save` gets each mark on its own, and then some can be saved while others fail. For one mark it is always `save`.
+- **`addAll` gets copies of the selection** when a person presses Ctrl+D or Command+D. Add them as one step to undo and return their ids at once. The drawing selects them as soon as `render` has them, unless the person has done something else by then. Without `addAll`, these keys do nothing here and stay with the browser.
 - **Held arrow keys move the selection at once, and save it once:** when the last arrow goes up, when the focus leaves the drawing, or before the next command, such as `tool`, a press or another key. Escape and `dispose()` give the move up.
+- **One selected box or ellipse has a handle on each corner.** The opposite corner stays, and so does the width of the stroke. Alt with an arrow key moves the lower right corner. Only the exact paths that `stroke` writes for these two tools have handles. A shape needs at least 40 pixels on each side, including its selection frame, to show the handles.
 - **`strokePreview(true)` tells the app when a stroke or shape starts.** `strokePreview(false)` ends the preview, just before `save` or when the person cancels. Use this to let someone finish a stroke before disabling the drawing. Leaving the window can hide a cursor without ending a stroke.
 - **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view. `zoom` and `fit` move the drawing under a resting pointer, so they send the new place. A change in the size of the element does not: the next move does.
 - **Limit how often you send it.** It comes with every move of the pointer.
 - **`presence.drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
+- **`drag(ids, by)` is optional.** It gives the displacement since the press, in canvas pixels. It calls `drag(ids, null)` after `save` or `saveAll` on a drop, or by itself on cancellation.
 - **Call `dispose()`** when the page takes the drawing away. `save` can call it too.
 
 What `surface(svg, callbacks, initial, colors)` gives you:
@@ -235,7 +257,8 @@ What `surface(svg, callbacks, initial, colors)` gives you:
 | Name            | What it does                                                                                                         |
 | --------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `render(marks)` | Shows these marks, in this order. It leaves out a mark whose ink it cannot read                                      |
-| `commitMove()`  | Ends a drag or held arrow move at its visible position before a rollback. Leaves unfinished strokes and shapes alone |
+| `commitMove()`  | Saves a drag, resize or held arrow move at its visible position. Leaves a new stroke or shape under way              |
+| `drags(places)` | Shows other people's movements over the current marks. An empty map clears them                                      |
 | `tool`, `color` | Choose what the next press does. `tool` gives up a stroke that is under way                                          |
 | `zoom(factor)`  | Zooms around the middle, between 20% and 800%                                                                        |
 | `fit()`         | Goes back to (0, 0) at 100%, which shows 1000 x 600 units, or 860 x 700 when the element is narrower than 700 pixels |

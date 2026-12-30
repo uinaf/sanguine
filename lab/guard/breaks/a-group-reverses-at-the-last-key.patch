@@ -1,0 +1,11 @@
+Break: A group of copies loses its stacking order when the drawing has reached the last order key
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > a group keeps its stacking order when the room sorts the marks by id
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -443,2 +443,2 @@
+     } else if (idsInOrder && list.length > 1 && list.every(({ kind }) => kind === "create")) {
+-      const ids = list.map(newId).sort();
++      const ids = list.map(newId);

@@ -10,6 +10,7 @@ import {
   type Client,
   type Device,
   type Difference,
+  type Drags,
   type Item,
   openClient,
   type OpenEdit,
@@ -73,6 +74,7 @@ export interface Page {
   readonly history: Client["history"];
   readonly initialName: Client["initialName"];
   readonly hold: Client["hold"];
+  readonly drag: Client["drag"];
   readonly seen: (key: string) => Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -109,6 +111,7 @@ const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
 export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
   onChange: (difference: Difference) => void,
+  drags?: Drags,
 ): Promise<Page> {
   const { closedTabs, device, report, passes } = tab;
   const { startAnew } = device;
@@ -138,13 +141,17 @@ export async function openPage(
     onChange(difference);
   };
 
-  const own = await openClient({ ...tab, device: ownDevice }, hear, checkUndo, holdOwnBack).catch(
-    async (error: unknown) => {
-      passes?.close();
-      await closedTabs.free(Promise.resolve());
-      throw error;
-    },
-  );
+  const own = await openClient(
+    { ...tab, device: ownDevice },
+    hear,
+    checkUndo,
+    holdOwnBack,
+    drags,
+  ).catch(async (error: unknown) => {
+    passes?.close();
+    await closedTabs.free(Promise.resolve());
+    throw error;
+  });
 
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
   let untouched: ReadonlyArray<ClosedTab> = [];
@@ -608,6 +615,7 @@ export async function openPage(
     history: own.history,
     initialName: own.initialName,
     hold: own.hold,
+    drag: own.drag,
     seen: async (key) => {
       const blocker = blockers.find((each) => blockerKey(each) === key);
 

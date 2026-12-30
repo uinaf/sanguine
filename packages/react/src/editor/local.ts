@@ -11,6 +11,8 @@ export type LocalDrawing = {
   readonly save: (id: string | null, ink: string) => void;
   /** Changes several marks as one step to undo. */
   readonly saveAll: (changes: ReadonlyArray<InkChange>) => void;
+  /** Adds several marks as one step to undo, or none for empty ink. Gives the ids of the new marks. */
+  readonly addAll: (inks: ReadonlyArray<string>) => ReadonlyArray<string>;
   readonly canUndo: () => boolean;
   readonly canRedo: () => boolean;
   readonly undo: () => void;
@@ -64,7 +66,20 @@ export function newLocalDrawing(initial: Marks): LocalDrawing {
     }
   }
 
+  function addAll(inks: ReadonlyArray<string>): ReadonlyArray<string> {
+    if (inks.length === 0 || inks.includes("")) {
+      return [];
+    }
+
+    const added = inks.map((ink) => ({ id: newId(), ink, writer: "you" }));
+
+    step([...now, ...added]);
+
+    return added.map(({ id }) => id);
+  }
+
   return {
+    addAll,
     marks: () => now,
     subscribe: (hear) => {
       listeners.add(hear);
@@ -76,8 +91,8 @@ export function newLocalDrawing(initial: Marks): LocalDrawing {
     save: (id, ink) => {
       if (id !== null) {
         step(withInks(now, [{ id, ink }]));
-      } else if (ink !== "") {
-        step([...now, { id: newId(), ink, writer: "you" }]);
+      } else {
+        addAll([ink]);
       }
     },
     saveAll: (changes) => {

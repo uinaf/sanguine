@@ -1,0 +1,391 @@
+import { setImmediate } from "node:timers/promises";
+import type { Field, ServerMessageKind } from "@sanguine.build/proto/v1";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+
+import { bytesOf, created, entry, fieldSet } from "../../core/test/words.ts";
+import { patience } from "../src/budget.ts";
+import { drawingOn } from "../src/drawing/open.ts";
+import { closedTabsOf, entries, type Line, newWires, refused, sentOn, welcome } from "./harness.ts";
+
+const ink = '{"d":"M5 5L10 10","color":"red","width":4,"x":0,"y":0}';
+const moved = ink.replace('"x":0', '"x":12');
+const farther = ink.replace('"x":0', '"x":27');
+const by = { x: -12.5, y: 3.75 };
+const group = ["one", "two"];
+
+const whole = (name: string, value: number): Field => ({
+  name,
+  value: { kind: { case: "whole", value } },
+});
+
+const first = [whole("dx", -800), whole("dy", 240)];
+const other = [whole("dx", 0), whole("dy", 64)];
+
+const place = (objectId: string, fields: ReadonlyArray<Field>, nextEdit = 1) => ({
+  objectId,
+  fields,
+  nextEdit,
+});
+
+function peer(
+  clientId: string,
+  id: string,
+  fields: ReadonlyArray<Field>,
+  next = 1,
+): ServerMessageKind {
+  const sender = { id: "bob" };
+
+  return { case: "drag", value: { sender, clientId, drag: place(id, fields, next) } };
+}
+
+const sent = (line: Line) =>
+  line.said.flatMap(({ kind }) => (kind.case === "drag" ? [kind.value] : []));
+
+async function open(ids: ReadonlyArray<string> = group) {
+  const wires = newWires();
+  const socket = { waiting: 0 };
+  const closedTabs = closedTabsOf({ records: new Map(), locks: new Set() });
+  const seen: Array<[string | undefined, number | undefined]> = [];
+
+  const drawing = await drawingOn(
+    {
+      ...wires.tab,
+      closedTabs,
+      connect: (listener) => ({
+        ...wires.tab.connect(listener),
+        get bufferedAmount() {
+          return socket.waiting;
+        },
+      }),
+    },
+    {
+      onChange: () => {
+        seen.push([drawing.marks()[0]?.ink, drawing.drags().get("one")?.x]);
+      },
+    },
+  );
+
+  onTestFinished(() => drawing.close());
+
+  const server = await wires.line(0);
+  const strokes = ids.map((id) => created(id, { height: 64, width: 64, ink }, "stroke"));
+
+  server.tell(welcome(1));
+  server.tell(entries(0, bytesOf(entry("B1/x", "bob", strokes))));
+  await drawing.loaded;
+  await vi.waitFor(() => expect(drawing.state().isSaved).toBe(true));
+  expect(drawing.marks()).toHaveLength(ids.length);
+
+  return { ...wires, server, drawing, seen, socket };
+}
+
+test("a drag shows its first place at once and the newest one each round without saving", async () => {
+  const { drawing, server, clock, device } = await open();
+  const kept = device.kept;
+  const marks = drawing.marks();
+
+  drawing.showDrag(group, by);
+  drawing.showDrag(group, { x: 44, y: 44 });
+  drawing.showDrag(group, { x: 0, y: 1 });
+  await vi.waitFor(() => expect(sent(server)).toEqual(group.map((id) => place(id, first))));
+  clock.pass(59);
+  await setImmediate();
+  expect(sent(server)).toHaveLength(2);
+  clock.pass(1);
+  await vi.waitFor(() =>
+    expect(sent(server).slice(2)).toEqual(group.map((id) => place(id, other))),
+  );
+  drawing.showDrag(group, { x: 77, y: 77 });
+  drawing.showDrag(group, null);
+  await vi.waitFor(() => expect(sent(server).slice(4)).toEqual(group.map((id) => place(id, []))));
+  clock.pass(200);
+  await setImmediate();
+  expect(sent(server)).toHaveLength(6);
+  expect(sentOn(server)).toEqual([]);
+  expect(drawing.marks()).toBe(marks);
+  expect(device.kept).toBe(kept);
+  expect(drawing.state().isSaved).toBe(true);
+  expect(drawing.unsaved()).toEqual([]);
+});
+
+test("a full socket skips places but always sends the end of the drag", async () => {
+  const { drawing, server, clock, socket } = await open();
+
+  socket.waiting = 8191;
+  drawing.showDrag(group, by);
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(2));
+  socket.waiting = 8192;
+  drawing.showDrag(group, { x: 7, y: 7 });
+  clock.pass(60);
+  await setImmediate();
+  expect(sent(server)).toHaveLength(2);
+  socket.waiting = 0;
+  drawing.showDrag(group, { x: 0, y: 1 });
+  clock.pass(60);
+  await vi.waitFor(() =>
+    expect(sent(server).slice(2)).toEqual(group.map((id) => place(id, other))),
+  );
+  socket.waiting = 8192;
+  drawing.showDrag(group, null);
+  await vi.waitFor(() => expect(sent(server).slice(4)).toEqual(group.map((id) => place(id, []))));
+});
+
+test("a selection fits an entire round or shows only the drop", async () => {
+  const ids = Array.from({ length: 33 }, (_, i) => `stroke${i}`);
+  const { drawing, server } = await open(ids);
+  const fits = ids.slice(0, 32);
+
+  drawing.showDrag(ids, by);
+  drawing.showDrag(ids, null);
+  drawing.showDrag(fits, by);
+  await vi.waitFor(() => expect(sent(server)).toEqual(fits.map((id) => place(id, first))));
+  drawing.showDrag(ids, by);
+  await vi.waitFor(() => expect(sent(server).slice(32)).toEqual(fits.map((id) => place(id, []))));
+  const saving = drawing.saveAll(ids.map((id) => ({ id, ink: moved })));
+  drawing.showDrag(ids, null);
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  expect(sentOn(server)[0]?.changes).toHaveLength(33);
+  expect(sent(server)).toHaveLength(64);
+  server.tell(refused(1, "objectMissing"));
+  await expect(saving).rejects.toThrow();
+});
+
+test("the end of a drag waits behind the edit even while the device is slow", async () => {
+  const { drawing, server, device } = await open();
+  const write = Promise.withResolvers<void>();
+  onTestFinished(() => write.resolve());
+  drawing.showDrag(group, by);
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(2));
+  device.slow = write.promise;
+
+  const saving = drawing.saveAll(group.map((id) => ({ id, ink: moved })));
+  drawing.showDrag(group, null);
+  await vi.waitFor(() => expect(drawing.state().keeping).toBe(1));
+  expect(sent(server)).toHaveLength(2);
+  expect(sentOn(server)).toEqual([]);
+  write.resolve();
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(4));
+  expect(server.said.slice(-3).map(({ kind }) => kind.case)).toEqual(["edit", "drag", "drag"]);
+  expect(sent(server).slice(2)).toEqual(group.map((id) => place(id, [], 2)));
+  expect(sentOn(server)[0]?.changes).toHaveLength(2);
+  server.tell(refused(1, "objectMissing"));
+  await expect(saving).rejects.toThrow();
+  expect(drawing.marks().map((mark) => mark.ink)).toEqual([ink, ink]);
+});
+
+test.each([false, true])(
+  "a slow write does not queue old gestures for the room to play back, already visible: %s",
+  async (visible) => {
+    const { drawing, server, device } = await open();
+
+    if (visible) {
+      drawing.showDrag(["one"], by);
+      await vi.waitFor(() => expect(sent(server)).toEqual([place("one", first)]));
+    }
+
+    const write = Promise.withResolvers<void>();
+    onTestFinished(() => write.resolve());
+    device.slow = write.promise;
+    const saving = drawing.save("two", moved).catch((error: unknown) => error);
+
+    await vi.waitFor(() => expect(drawing.state().keeping).toBe(1));
+
+    if (visible) {
+      drawing.showDrag(["one"], null);
+    }
+
+    for (let i = 1; i <= 100; i++) {
+      drawing.showDrag(group, { x: i, y: i });
+      drawing.showDrag(group, null);
+    }
+
+    drawing.showDrag(["two"], { x: 0, y: 1 });
+    write.resolve();
+    await vi.waitFor(() => expect(sent(server).at(-1)).toEqual(place("two", other, 2)));
+    const before = visible ? [place("one", first), place("one", [])] : [];
+    expect(sent(server).length).toBe(before.length + 1);
+    expect(sent(server)).toEqual([...before, place("two", other, 2)]);
+    expect(sentOn(server)).toHaveLength(1);
+    server.tell(refused(1, "objectMissing"));
+    expect(await saving).toBeInstanceOf(Error);
+  },
+);
+
+test("a drop waiting behind 64 edits ends only the drag of the mark that it changes", async () => {
+  const { drawing, server, device } = await open();
+  const filling = Promise.allSettled(Array.from({ length: 64 }, () => drawing.save("two", moved)));
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(64));
+
+  drawing.showDrag(group, by);
+  await vi.waitFor(() => expect(sent(server)).toEqual(group.map((id) => place(id, first, 65))));
+  const dropping = drawing.save("one", farther).catch((error: unknown) => error);
+  drawing.showDrag(group, null);
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(4));
+  expect(device.kept?.edits.at(-1)).toMatchObject({ state: "open", edit: { number: 65 } });
+  expect(sentOn(server)).toHaveLength(64);
+  expect(sent(server).slice(2)).toEqual([place("one", [], 66), place("two", [], 65)]);
+
+  server.tell(refused(1, "objectMissing"));
+  await vi.waitFor(() => expect(sentOn(server).at(-1)?.number).toBe(65));
+  server.tell(refused(65, "objectMissing"));
+  expect(await dropping).toBeInstanceOf(Error);
+  drawing.close();
+  await filling;
+});
+
+test("a failed device write ends the drag without announcing a drop that cannot arrive", async () => {
+  const { drawing, server, device } = await open();
+
+  drawing.showDrag(["one"], by);
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(1));
+  device.isFull = true;
+
+  const saving = drawing.save("one", moved);
+  drawing.showDrag(["one"], null);
+  await expect(saving).rejects.toThrow();
+  await vi.waitFor(() => expect(sent(server)[1]).toEqual(place("one", [])));
+  expect(sentOn(server)).toEqual([]);
+});
+
+test("only the entry of this drag ends it, even when a peer rewrites the same ink", async () => {
+  const { drawing, server, seen } = await open();
+  const marks = drawing.marks();
+
+  server.tell(peer("B", "one", first, 3));
+  server.tell(peer("B", "two", other, 3));
+  await vi.waitFor(() => expect(drawing.drags().size).toBe(2));
+  const start = drawing.drags();
+  expect(start.get("one")).toEqual(by);
+  expect(drawing.marks()).toBe(marks);
+  expect(drawing.state().isSaved).toBe(true);
+
+  const old = entry("B2/x", "bob", [fieldSet("one", "ink", moved, ink, "bob")]);
+  const another = entry("C3/x", "bob", [fieldSet("one", "ink", farther, moved, "bob")]);
+
+  server.tell(entries(1, bytesOf(old), bytesOf(another)));
+  await vi.waitFor(() => expect(drawing.marks()[0]?.ink).toBe(farther));
+  expect(drawing.drags()).toBe(start);
+  const drop = entry("B3/x", "bob", [fieldSet("one", "ink", farther, farther, "bob")]);
+
+  seen.length = 0;
+  server.tell(entries(3, bytesOf(drop)));
+  await vi.waitFor(() => expect(drawing.drags().has("one")).toBe(false));
+  expect(drawing.drags().get("two")).toEqual({ x: 0, y: 1 });
+  expect(start.get("one")).toEqual(by);
+  expect(seen).toContainEqual([farther, undefined]);
+});
+
+test("a drop replaces the preview and the underlying ink together", async () => {
+  const { drawing, server, seen } = await open();
+
+  server.tell(peer("B", "one", first, 2));
+  await vi.waitFor(() => expect(drawing.drags().get("one")).toEqual(by));
+  seen.length = 0;
+  const drop = entry("B2/x", "bob", [fieldSet("one", "ink", moved, ink, "bob")]);
+
+  server.tell(entries(1, bytesOf(drop)));
+  await vi.waitFor(() => expect(drawing.marks()[0]?.ink).toBe(moved));
+  expect(seen).toContainEqual([moved, undefined]);
+  expect(seen).not.toContainEqual([ink, undefined]);
+  expect(seen).not.toContainEqual([moved, by.x]);
+});
+
+test("two drags by the same person stay separate and a missed round clears them all", async () => {
+  const { drawing, server } = await open();
+
+  server.tell(peer("B", "one", first));
+  server.tell(peer("C", "one", other));
+  await vi.waitFor(() => expect(drawing.drags().get("one")).toEqual({ x: 0, y: 1 }));
+  server.tell(peer("C", "one", []));
+  await vi.waitFor(() => expect(drawing.drags().get("one")).toEqual(by));
+  server.tell(peer("C", "one", other));
+  server.tell(peer("B", "two", first));
+  await vi.waitFor(() => expect(drawing.drags().size).toBe(2));
+  server.tell({ case: "dragsOver", value: {} });
+  await vi.waitFor(() => expect(drawing.drags().size).toBe(0));
+});
+
+test("a reconnect forgets both the drags that this page saw and the ones it was sending", async () => {
+  const { drawing, server, line, clock } = await open();
+
+  drawing.showDrag(["one"], by);
+  drawing.showDrag(["one"], { x: 44, y: 44 });
+  server.tell(peer("B", "two", first));
+  await vi.waitFor(() => expect(drawing.drags().size).toBe(1));
+  server.cut();
+  await vi.waitFor(() => expect(drawing.drags().size).toBe(0));
+  expect(drawing.state().why).toBe("offline");
+  drawing.showDrag(["one"], by);
+  clock.pass(patience.longestPauseMs);
+  const again = await line(1);
+  again.tell(welcome(1));
+  await vi.waitFor(() => expect(drawing.state().why).toBeNull());
+  expect(drawing.state().isSaved).toBe(true);
+  clock.pass(200);
+  drawing.showDrag(["two"], by);
+  await vi.waitFor(() => expect(sent(again)).toEqual([place("two", first)]));
+  expect(sent(server)).toEqual([place("one", first)]);
+});
+
+test("a drop kept during a pause still names the edit that will end it", async () => {
+  const { drawing, server, device, clock } = await open();
+  const firstTry = drawing.save("two", moved);
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  server.tell(refused(1, "trapped"));
+  await expect(firstTry).rejects.toThrow();
+  expect(drawing.state().why).toBe("paused");
+
+  drawing.showDrag(["one"], by);
+  await vi.waitFor(() => expect(sent(server)).toEqual([place("one", first, 2)]));
+  const drop = drawing.save("one", moved);
+  drawing.showDrag(["one"], null);
+  await vi.waitFor(() => expect(sent(server)[1]).toEqual(place("one", [], 3)));
+  expect(device.kept?.edits.at(-1)).toMatchObject({ state: "open", edit: { number: 2 } });
+  expect(sentOn(server)).toHaveLength(1);
+
+  clock.pass(patience.trappedMs);
+  await vi.waitFor(() => expect(sentOn(server).at(-1)?.number).toBe(2));
+  server.tell(refused(2, "objectMissing"));
+  await expect(drop).rejects.toThrow();
+  expect(drawing.marks().map((mark) => mark.ink)).toEqual([ink, ink]);
+});
+
+test("a drawing ignores invalid drag fields, unknown marks, echoes and erased marks", async () => {
+  const { drawing, server, problems } = await open();
+
+  server.tell(peer("B", "one", [whole("dx", 100)]));
+  server.tell(peer("B", "one", [whole("dx", 64), whole("y", 64)]));
+  server.tell(peer("B", "one", [whole("dx", 64), whole("dy", -64_000_001)]));
+  server.tell(peer("B", "missing", first));
+  server.tell(peer("A", "one", first));
+  server.tell(peer("C", "two", first));
+  await vi.waitFor(() => expect(drawing.drags().get("two")).toEqual(by));
+  expect([...drawing.drags().keys()]).toEqual(["two"]);
+  server.tell(entries(1, bytesOf(entry("B2/x", "bob", [fieldSet("two", "ink", "", ink, "bob")]))));
+  await vi.waitFor(() => expect(drawing.marks()[1]?.ink).toBe(""));
+  server.tell(peer("C", "two", first));
+  server.tell(peer("C", "one", other));
+  await vi.waitFor(() => expect([...drawing.drags().keys()]).toEqual(["one"]));
+  expect(problems).toEqual([]);
+});
+
+test("a view-only page still sees drags, but cannot publish even a waiting one", async () => {
+  const { drawing, server, clock } = await open();
+
+  drawing.showDrag(group, by);
+  drawing.showDrag(group, { x: 40, y: 0 });
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(2));
+  server.tell({
+    case: "rights",
+    value: {
+      ...{ canView: true, canComment: false, canSuggest: false, canEdit: false },
+      ...{ canApprove: false, canExport: false, canAdmin: false },
+    },
+  });
+  await vi.waitFor(() => expect(drawing.state().canEdit).toBe(false));
+  drawing.showDrag(["one"], by);
+  clock.pass(200);
+  server.tell(peer("B", "two", first));
+  await vi.waitFor(() => expect(drawing.drags().get("two")).toEqual(by));
+  expect(sent(server)).toHaveLength(2);
+});

@@ -41,7 +41,7 @@ function LocalEditor({ defaultMarks = [], onMarksChange, ...look }: LocalProps):
 
   return createElement(Frame, {
     ...look,
-    ...{ marks, save: drawing.save, saveAll: drawing.saveAll },
+    ...{ marks, save: drawing.save, saveAll: drawing.saveAll, addAll: drawing.addAll },
     history: {
       ...{ canUndo: drawing.canUndo(), canRedo: drawing.canRedo() },
       ...{ undo: drawing.undo, redo: drawing.redo },

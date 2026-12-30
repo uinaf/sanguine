@@ -72,7 +72,7 @@ test("the index shows partial, unbuilt and definition-only rules", () => {
     "Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet.",
   );
   expect(page).toContain(
-    "Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: The room relays drags and its tests cover that relay, but no page sends or shows live drags yet",
+    "Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: Shared drawings show pointer drags of up to 32 marks. Larger selections and the card demo show the drop only",
   );
   expect(page).toContain(
     "Definition without a separate test: It says what the journal does not have.",

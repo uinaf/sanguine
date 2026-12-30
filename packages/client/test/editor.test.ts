@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import { expect, test } from "vite-plus/test";
+import { browserName } from "../../../tools/browser.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import {
   decode,
@@ -21,6 +22,9 @@ declare global {
     told: Array<Presence | null | "save">;
     afterSave: (() => void) | undefined;
     afterSelect: (() => void) | undefined;
+    afterAdd: (() => void) | undefined;
+    copied: Array<ReadonlyArray<string>>;
+    kept: Array<boolean>;
     groups: Array<ReadonlyArray<Pick<Mark, "id" | "ink">>>;
   }
 }
@@ -28,8 +32,14 @@ declare global {
 async function openSurface(
   browser: Awaited<ReturnType<typeof launchBrowser>>,
   initial?: Array<number>,
+  deviceScaleFactor = 1,
 ) {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 600 }, hasTouch: true });
+  const page = await browser.newPage({
+    viewport: { width: 1000, height: 600 },
+    hasTouch: true,
+    deviceScaleFactor,
+  });
+
   await page.route("https://sanguine.build/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
 
@@ -580,6 +590,129 @@ test("draw, select and edit the same stroke across renders and viewport changes"
   }
 });
 
+const lineY = (page: Awaited<ReturnType<typeof openSurface>>) =>
+  page
+    .locator("[data-ink]")
+    .first()
+    .evaluate(
+      (path: SVGPathElement) => path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!).y,
+    );
+
+test("after zooming out a press beside a moved stroke can select, drag and erase it", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    const svg = page.locator("svg");
+    const line = { d: "M-60 0H60", x: 160, y: 40, width: 4, color: "white" };
+    await page.evaluate((ink) => {
+      window.drawing.tool("select");
+      window.marks = [{ id: "line", writer: "Ann", ink }];
+      window.drawing.render(window.marks);
+    }, JSON.stringify(line));
+
+    expect(await lineY(page)).toBeCloseTo(340);
+    await page.evaluate(() => window.drawing.zoom(0.5));
+    expect(await lineY(page)).toBeCloseTo(320);
+    await page.mouse.click(580, 334);
+    expect(await svg.getAttribute("data-selected")).not.toBe("line");
+    await page.mouse.move(580, 310);
+    await page.mouse.down();
+    expect(await svg.getAttribute("data-selected")).toBe("line");
+    await page.mouse.move(610, 330);
+    await page.mouse.up();
+
+    const edits = () => page.evaluate(() => window.edits.splice(0));
+    expect(await edits()).toEqual([["line", JSON.stringify({ ...line, x: 220, y: 80 })]]);
+    expect(await lineY(page)).toBeCloseTo(340);
+    await page.evaluate(() => {
+      window.drawing.tool("eraser");
+      window.drawing.zoom(0.5);
+    });
+    await page.mouse.click(555, 306);
+    expect(await edits()).toEqual([]);
+    await page.mouse.click(555, 330);
+    expect(await edits()).toEqual([["line", ""]]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("when the browser misses the wide path, a press finds visible ink then the top stroke in reach", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    const selected = () => page.locator("svg").getAttribute("data-selected");
+
+    await page.addStyleTag({
+      content: "[data-mark] path:not([data-ink]) { pointer-events: none }",
+    });
+    await page.evaluate(() => {
+      window.drawing.tool("select");
+      window.marks = ["below", "above"].map((id, index) => ({
+        id,
+        writer: "Ann",
+        ink: JSON.stringify({ d: "M-80 0H80", x: 0, y: index * 16, width: 4, color: "white" }),
+      }));
+      window.drawing.render(window.marks);
+    });
+    expect(await lineY(page)).toBeCloseTo(300);
+    await page.evaluate(() => window.drawing.zoom(0.5));
+    await page.mouse.click(500, 300);
+    expect(await selected()).toBe("below");
+    expect(await page.evaluate(() => document.elementFromPoint(500, 298)?.tagName)).toBe("svg");
+    await page.mouse.click(500, 298);
+    expect(await selected()).toBe("above");
+    await page.evaluate(() => window.drawing.render(window.marks.reverse()));
+    await page.mouse.click(500, 298);
+    expect(await selected()).toBe("below");
+    await page.mouse.click(552, 310);
+    expect(await selected()).not.toBe("above");
+
+    await page.evaluate(() => {
+      const mark = window.marks[0]!;
+      mark.ink = JSON.stringify({ d: "M80 0H240", x: 0, y: 16, width: 4, color: "white" });
+      window.drawing.render(window.marks);
+    });
+    await page.mouse.click(600, 318);
+    expect(await selected()).toBe("above");
+    await page.mouse.click(500, 318);
+    expect(await selected()).not.toBe("above");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("in a shadow root, ink under the pointer wins over the wide path of a higher stroke", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    await page.evaluate(() => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = host.attachShadow({ mode: "open" });
+      root.append(document.querySelector("svg")!);
+      window.drawing.tool("select");
+      window.marks = ["below", "above"].map((id, index) => ({
+        id,
+        writer: "Ann",
+        ink: JSON.stringify({ d: "M-80 0H80", x: 0, y: index * 8, width: 4, color: "white" }),
+      }));
+      window.drawing.render(window.marks);
+    });
+    expect(await lineY(page)).toBeCloseTo(300);
+    await page.mouse.click(500, 300);
+    expect(await page.locator("svg").getAttribute("data-selected")).toBe("below");
+    await page.evaluate(() => window.drawing.tool("eraser"));
+    await page.mouse.click(500, 300);
+    expect(await page.evaluate(() => window.edits)).toEqual([["below", ""]]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a server can load the entry without a browser", () => {
   expect("document" in globalThis).toBe(false);
   expect(stroke("box", { x: 1, y: 2 })({ x: 5, y: 9 })).toBe("M1 2H5V9H1Z");
@@ -755,6 +888,84 @@ test("presence stays under a pointer that rests while the view zooms and fits", 
     await told();
     await page.evaluate(() => window.drawing.zoom(2));
     expect.soft(await told()).toEqual([{ ...pen, at: { x: 40, y: 0 } }]);
+  } finally {
+    await browser.close();
+  }
+});
+
+const drawLine = (page: Awaited<ReturnType<typeof openSurface>>) =>
+  page.evaluate(() => {
+    const ink = JSON.stringify({ d: "M-100 0H100", x: 0, y: 0, width: 4, color: "white" });
+
+    window.drawing.render([{ id: "line", writer: "Ann", ink }]);
+    window.drawing.tool("select");
+  });
+
+test("a stroke takes the pointer up to 12 pixels beside its ink, also when zoomed in", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    const svg = page.locator("svg");
+    await drawLine(page);
+
+    for (const zoom of [1, 2]) {
+      await page.evaluate((by) => {
+        window.drawing.fit();
+        window.drawing.zoom(by);
+      }, zoom);
+      expect(await svg.getAttribute("data-zoom")).toBe(String(zoom * 100));
+      const picked: Record<string, string | null> = {};
+
+      for (const beside of [-14, -10, 10, 14]) {
+        await page.mouse.click(500, 300 + beside);
+        picked[beside] = (await svg.getAttribute("data-selected")) || null;
+      }
+
+      expect.soft(picked, `at ${zoom * 100}%`).toEqual({
+        "-14": null,
+        "-10": "line",
+        "10": "line",
+        "14": null,
+      });
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the browser paints the ink of a stroke and not the wider path that takes the pointer", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+    await drawLine(page);
+    await page.addStyleTag({
+      content: `body { background: black }
+        button { display: none }
+        [data-mark] path { stroke: red }
+        [data-mark] path:not([data-ink]) { stroke: lime }`,
+    });
+    expect(await page.locator("[data-mark] path:not([data-ink])").count()).toBe(1);
+    const shot = (await page.screenshot()).toString("base64");
+
+    const painted = await page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const { width, height } = image;
+      const canvas = new OffscreenCanvas(width, height).getContext("2d")!;
+      canvas.drawImage(image, 0, 0);
+      const { data } = canvas.getImageData(0, 0, width, height);
+
+      const count = (channel: number) =>
+        data.filter((value, at) => at % 4 === channel && value > 200).length;
+
+      return { ink: count(0), wider: count(1) };
+    }, shot);
+
+    expect(painted.wider).toBe(0);
+    expect(painted.ink).toBeGreaterThan(500);
   } finally {
     await browser.close();
   }
@@ -1561,3 +1772,491 @@ test("a press during a held move finds the stroke where the person sees it, also
     await browser.close();
   }
 });
+
+async function openCopies(browser: Awaited<ReturnType<typeof launchBrowser>>) {
+  const held = await openHeld(browser);
+  const { page, drag } = held;
+
+  await page.evaluate(() => {
+    const svg = document.querySelector("svg")!;
+    let number = 0;
+    window.copied = [];
+    window.kept = [];
+    window.drawing.dispose();
+    document.addEventListener("keydown", (event) => {
+      if (event.key.toLowerCase() === "d") {
+        window.kept.push(event.defaultPrevented);
+        event.preventDefault();
+      }
+    });
+
+    const callbacks = {
+      save(id: string | null, ink: string) {
+        window.edits.push([id, ink]);
+      },
+      saveAll(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+        window.groups.push(changes);
+      },
+      addAll(inks: ReadonlyArray<string>) {
+        const added = inks.map((ink) => ({ id: `new${number++}`, writer: "You", ink }));
+        window.copied.push(inks);
+        window.marks = [...added.toReversed(), ...window.marks];
+        window.afterAdd?.();
+
+        return added.map(({ id }) => id);
+      },
+      select() {},
+      zoom() {},
+    };
+
+    window.drawing = window.surface(svg, callbacks);
+    window.drawing.render(window.marks);
+    window.afterAdd = () => window.drawing.render(window.marks);
+  });
+  await drag([350, 150], [650, 350]);
+
+  return {
+    ...held,
+    copied: () =>
+      page.evaluate(() =>
+        window.copied.splice(0).map((inks) =>
+          inks.map((ink) => {
+            const { x, y }: { x: number; y: number } = JSON.parse(ink);
+
+            return [x, y];
+          }),
+        ),
+      ),
+    taken: () => page.evaluate(() => window.kept.splice(0)),
+    render: () => page.evaluate(() => window.drawing.render(window.marks)),
+    late: () =>
+      page.evaluate(() => {
+        window.afterAdd = undefined;
+      }),
+  };
+}
+
+test("Ctrl+D and Command+D add one shifted group, select it, and leave the originals", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, places, groups, copied, focused, hold } = await openCopies(browser);
+    await page.keyboard.down("Control");
+    await hold("d", 5);
+    await page.keyboard.up("d");
+    await page.keyboard.up("Control");
+    expect(await copied()).toEqual([
+      [
+        [16, -84],
+        [16, 16],
+      ],
+    ]);
+    expect(await pressed()).toEqual(["new1", "new0"]);
+    expect(await focused()).toBe("new0");
+    expect((await places()).slice(2)).toEqual(start);
+
+    await page.keyboard.press("ArrowRight");
+    expect(await groups()).toEqual([
+      [
+        ["new0", 17, -84],
+        ["new1", 17, 16],
+      ],
+    ]);
+    await page.keyboard.press("Meta+D");
+    expect(await copied()).toEqual([
+      [
+        [32, 32],
+        [32, -68],
+      ],
+    ]);
+    expect(await pressed()).toEqual(["new3", "new2"]);
+
+    await page.mouse.click(500, 400);
+    expect(await pressed()).toEqual(["c"]);
+    await page.keyboard.press("Control+d");
+    expect(await copied()).toEqual([[[16, 116]]]);
+    expect(await pressed()).toEqual(["new4"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("copies keep the stacking order even when selected from the top down", async () => {
+  await using browser = await launchBrowser();
+  const { page, copied } = await openCopies(browser);
+  await page.locator('[data-mark="b"]').focus();
+  await page.keyboard.press("Enter");
+  await page.locator('[data-mark="a"]').focus();
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Control+d");
+
+  expect(await copied()).toEqual([
+    [
+      [16, -84],
+      [16, 16],
+    ],
+  ]);
+});
+
+test("in a shadow root the copies take focus, so the next command reaches them", async () => {
+  await using browser = await launchBrowser();
+  const { page, groups } = await openCopies(browser);
+  await page.locator("svg").evaluate((svg) => {
+    const host = document.createElement("div");
+    svg.before(host);
+    host.attachShadow({ mode: "open" }).append(svg);
+  });
+
+  await page.locator('[data-mark="a"]').focus();
+  await page.keyboard.press("Control+d");
+  expect(await page.locator("[data-mark]:focus").getAttribute("data-mark")).toBe("new0");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Delete");
+  expect(await groups()).toEqual([
+    [
+      ["new0", 17, -84],
+      ["new1", 17, 16],
+    ],
+    [["new0"], ["new1"]],
+  ]);
+});
+
+test("Ctrl+D copies a held move from where the person sees it, after the move is saved", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, groups, copied, hold } = await openCopies(browser);
+    await page.keyboard.down("Control");
+    await hold("ArrowRight", 5);
+    await page.keyboard.press("d");
+    expect(await groups()).toEqual([moved(5)]);
+    expect(await copied()).toEqual([
+      [
+        [21, -84],
+        [21, 16],
+      ],
+    ]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Ctrl+D stays with the browser when there is nothing to copy here", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, copied, taken } = await openCopies(browser);
+    await page.keyboard.press("Control+Shift+D");
+    await page.keyboard.press("Control+Alt+d");
+    await page.keyboard.press("d");
+    await page.locator("button").focus();
+    await page.keyboard.press("Control+d");
+    await page.locator("svg").focus();
+    await page.mouse.move(500, 200);
+    await page.mouse.down();
+    await page.keyboard.press("Control+d");
+    await page.mouse.up();
+    await page.keyboard.press("Escape");
+    await page.locator("svg").focus();
+    await page.keyboard.press("Control+d");
+    await page.evaluate(() => window.drawing.tool("pen"));
+    await page.keyboard.press("Control+d");
+    expect(await taken()).toEqual(Array(7).fill(false));
+    expect(await copied()).toEqual([]);
+
+    await page.evaluate(() => {
+      window.drawing.dispose();
+      window.drawing = window.surface(document.querySelector("svg")!, {
+        save() {},
+        select() {},
+        zoom() {},
+      });
+      window.drawing.render(window.marks);
+    });
+    await page.mouse.click(500, 200);
+    await page.keyboard.press("Control+d");
+    expect(await taken()).toEqual([false]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("late copies are selected only while the person has done nothing else", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, focused, late, render } = await openCopies(browser);
+    await late();
+    await page.keyboard.press("Control+d");
+    expect(await pressed()).toEqual(["a", "b"]);
+    await render();
+    expect(await pressed()).toEqual(["new1", "new0"]);
+
+    await page.keyboard.press("Control+d");
+    await page.mouse.click(500, 400);
+    await render();
+    expect(await pressed()).toEqual(["c"]);
+
+    await page.keyboard.press("Control+d");
+    await page.keyboard.press("Enter");
+    await render();
+    expect(await pressed()).toEqual(["c"]);
+
+    await page.locator('[data-mark="c"]').focus();
+    await page.keyboard.press("Control+d");
+    await page.locator("button").focus();
+    await render();
+    expect(await pressed()).toEqual(["c"]);
+    expect(await focused()).toBe("BUTTON");
+
+    await page.locator('[data-mark="c"]').focus();
+    await page.evaluate(() => {
+      window.afterAdd = () => window.drawing.dispose();
+    });
+    await page.keyboard.press("Control+d");
+    await render();
+    expect(await pressed()).toEqual(["c"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test.runIf(browserName() === "chromium")(
+  "the live stroke has a layer without the saved marks, so a move does not raster them",
+  async () => {
+    const browser = await launchBrowser();
+
+    try {
+      const page = await openSurface(browser);
+      await page.evaluate(() => {
+        for (let i = 0; i < 40; i++) {
+          const ink = { d: `M-400 ${i * 10 - 200}L400 ${i * 10 - 190}`, x: 0, y: 0 };
+          const value = JSON.stringify({ ...ink, width: 4, color: "white" });
+          window.marks.push({ id: `saved-${i}`, writer: "You", ink: value });
+        }
+
+        window.drawing.render(window.marks);
+      });
+
+      async function draw(y: number) {
+        await page.mouse.move(200, y);
+        await page.mouse.down();
+        await page.mouse.move(400, y + 100);
+      }
+
+      async function settle() {
+        await page.screenshot();
+        await page.waitForTimeout(100);
+      }
+
+      const session = await page.context().newCDPSession(page);
+      const layers = new Map<string, number>();
+      session.on("LayerTree.layerTreeDidChange", (tree) => {
+        layers.clear();
+
+        for (const { layerId, drawsContent, width, paintCount } of tree.layers ?? []) {
+          if (drawsContent && width) {
+            layers.set(layerId, paintCount);
+          }
+        }
+      });
+      await session.send("DOM.enable");
+      await session.send("LayerTree.enable");
+
+      async function strokes() {
+        await settle();
+        await expect.poll(() => layers.size).toBeGreaterThan(0);
+        const drawn: Array<{ layerId: string; paths: number; paints: number }> = [];
+
+        for (const [layerId, paints] of layers) {
+          const { snapshotId } = await session.send("LayerTree.makeSnapshot", { layerId });
+          const { commandLog } = await session.send("LayerTree.snapshotCommandLog", { snapshotId });
+
+          const paths = commandLog.filter((each) =>
+            /draw(?:Path|Line)/u.test(JSON.stringify(each)),
+          ).length;
+
+          if (paths) {
+            drawn.push({ layerId, paths, paints });
+          }
+        }
+
+        return drawn.toSorted((a, b) => b.paths - a.paths);
+      }
+
+      await settle();
+      await draw(100);
+      await settle();
+      await page.mouse.up();
+      const savedStrokes = 41;
+      const [saved, ...none] = await strokes();
+      expect(saved?.paths).toBe(savedStrokes);
+      expect(none).toEqual([]);
+      await draw(200);
+      const [still, live, ...others] = await strokes();
+      expect(still).toEqual(saved);
+      expect(live?.paths).toBe(1);
+      expect(others).toEqual([]);
+      await page.mouse.up();
+      expect(await strokes()).toEqual([
+        { layerId: saved?.layerId, paths: savedStrokes + 1, paints: saved!.paints + 1 },
+      ]);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
+type Page = Awaited<ReturnType<typeof openSurface>>;
+
+async function difference(page: Page, one: Buffer, other: Buffer) {
+  return page.evaluate(
+    async (images) => {
+      const [a, b] = await Promise.all(
+        images.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+          canvas.drawImage(image, 0, 0);
+
+          return canvas.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+
+      return a!.filter((value, i) => Math.abs(value - b![i]!) > 24).length;
+    },
+    [one.toString("base64"), other.toString("base64")],
+  );
+}
+
+async function drawByKeyboard(page: Page) {
+  await page.addStyleTag({
+    content: "body { background: #090909 } [aria-hidden] { display: none }",
+  });
+  await page.locator("svg").focus();
+  await page.keyboard.press("Enter");
+
+  for (const key of ["Right", "Right", "Down", "Right", "Up", "Up", "Left"]) {
+    await page.keyboard.press(`Shift+Arrow${key}`);
+  }
+}
+
+test("a stroke looks the same before and after it is saved, also after a zoom", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const unsaved = () =>
+      page.locator("svg > g > g:not([data-mark]):not([aria-hidden]) > path").count();
+
+    await page.addStyleTag({
+      content: "body { background: #090909 } [aria-hidden] { display: none }",
+    });
+    await page.evaluate(() => {
+      window.drawing.color("red");
+      window.drawing.zoom(1.37);
+    });
+    const empty = await page.screenshot();
+    await page.mouse.move(300, 200);
+    await page.mouse.down();
+
+    for (let i = 1; i <= 30; i++) {
+      await page.mouse.move(300 + i * 13, 200 + 120 * Math.sin(i / 4) + i * 5);
+    }
+
+    const drawn = await page.screenshot();
+    await page.mouse.up();
+    expect(await unsaved()).toBe(0);
+    expect(await difference(page, empty, drawn)).toBeGreaterThan(1000);
+    expect(await difference(page, drawn, await page.screenshot())).toBeLessThan(20);
+
+    await page.evaluate(() => window.drawing.tool("ellipse"));
+    await page.locator("svg").focus();
+    await page.keyboard.press("Enter");
+
+    for (const key of ["Left", "Left", "Left", "Left", "Down", "Down"]) {
+      await page.keyboard.press(`Shift+Arrow${key}`);
+    }
+
+    await page.evaluate(() => window.drawing.zoom(1.9));
+    const zoomed = await page.screenshot();
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => window.edits.length)).toBe(2);
+    expect(await difference(page, zoomed, await page.screenshot())).toBeLessThan(20);
+
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    expect(await unsaved()).toBe(0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a stroke under way stays sharp when the drawing changes its size", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    for (const density of [1, 2]) {
+      const page = await openSurface(browser, undefined, density);
+      await page.setViewportSize({ width: 900, height: 600 });
+      await drawByKeyboard(page);
+      const viewBox = () => page.locator("svg").getAttribute("viewBox");
+      const before = await viewBox();
+      await page.setViewportSize({ width: 600, height: 900 });
+      await expect.poll(viewBox).not.toBe(before);
+      const live = await page.screenshot();
+      await page.keyboard.press("Enter");
+      expect(await page.evaluate(() => window.edits.length)).toBe(1);
+      const blurred = await difference(page, live, await page.screenshot());
+      expect(blurred, `at density ${density}`).toBeLessThan(20);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test.runIf(browserName() === "chromium")(
+  "a new stroke and the next step of one are sharp after only the pixel density changes",
+  async () => {
+    const browser = await launchBrowser();
+
+    try {
+      const page = await openSurface(browser);
+      const session = await page.context().newCDPSession(page);
+
+      const setDensity = (deviceScaleFactor: number) =>
+        session.send("Emulation.setDeviceMetricsOverride", {
+          ...{ width: 1000, height: 600, mobile: false },
+          deviceScaleFactor,
+        });
+
+      const shoot = async () => {
+        const { data } = await session.send("Page.captureScreenshot");
+
+        return Buffer.from(data, "base64");
+      };
+
+      const scale = () =>
+        page.locator("svg > g > g[style]:not([data-mark])").evaluate((group: SVGGElement) => {
+          return group.transform.baseVal.getItem(1).matrix.a;
+        });
+
+      await setDensity(2);
+      expect(await page.evaluate(() => devicePixelRatio)).toBe(2);
+      await drawByKeyboard(page);
+      expect(await scale()).toBeCloseTo(1 / 2);
+      const live = await shoot();
+      await page.keyboard.press("Enter");
+      expect(await difference(page, live, await shoot())).toBeLessThan(20);
+      await page.keyboard.press("Enter");
+      await setDensity(3);
+      await page.keyboard.press("Shift+ArrowLeft");
+      expect(await scale()).toBeCloseTo(1 / 3);
+    } finally {
+      await browser.close();
+    }
+  },
+);

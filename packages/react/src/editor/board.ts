@@ -2,6 +2,7 @@ import {
   type Callbacks,
   type Color,
   type Mark,
+  type Point,
   surface,
   type Tool,
 } from "@sanguine.build/client/editor";
@@ -9,8 +10,9 @@ import {
 import { follow, toCanvas } from "./follow.ts";
 import type { EditorView } from "./place.ts";
 
-type Parts = Pick<Callbacks, "save" | "zoom" | "presence"> & {
+type Parts = Pick<Callbacks, "save" | "zoom" | "presence" | "drag"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
+  readonly addAll: NonNullable<Callbacks["addAll"]>;
   readonly svg: SVGSVGElement;
   readonly layer: HTMLElement;
 };
@@ -21,6 +23,7 @@ export type Board = EditorView & {
   readonly tool: (tool: Tool) => void;
   readonly color: (color: Color) => void;
   readonly render: (marks: ReadonlyArray<Mark>) => void;
+  readonly drags: (places: ReadonlyMap<string, Point>) => void;
   readonly zoom: (factor: number) => void;
   readonly fit: () => void;
   readonly focus: () => void;
@@ -36,6 +39,7 @@ export function newBoard(): Board {
   let tool: Tool = "select";
   let color: Color = "white";
   let marks: ReadonlyArray<Mark> = [];
+  let places: ReadonlyMap<string, Point> = new Map();
 
   return {
     begin: ({ svg, layer, ...callbacks }) => {
@@ -46,6 +50,7 @@ export function newBoard(): Board {
       drawing.tool(tool);
       drawing.color(color);
       drawing.render(marks);
+      drawing.drags(places);
       drawing.fit();
 
       return () => {
@@ -65,6 +70,10 @@ export function newBoard(): Board {
     render: (next) => {
       marks = next;
       open?.drawing.render(next);
+    },
+    drags: (next) => {
+      places = next;
+      open?.drawing.drags(next);
     },
     zoom: (factor) => open?.drawing.zoom(factor),
     fit: () => open?.drawing.fit(),

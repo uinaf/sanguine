@@ -211,6 +211,19 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a delete with children](../packages/core/test/tree.test.ts)
   - Caught this mistake: [The core deletes an object in which others lie](../lab/guard/breaks/a-group-goes-and-its-cards-stay.patch)
 
+#### A drawing saves every copy in a selection together or none of them
+
+- Checked by: [empty ink in a group of copies leaves the local drawing and its redo alone](../packages/react/test/editor.test.ts)
+  - Caught this mistake: [The local drawing accepts an empty copy and loses the next redo](../lab/guard/breaks/a-copy-loses-the-next-redo.patch)
+- Checked by: [empty ink in a group of new strokes leaves nothing to send or retry](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [The shared drawing checks only the first copy for empty ink](../lab/guard/breaks/a-copy-sends-an-erased-mark.patch)
+- Checked by: [an empty stroke in a group of copies keeps every copy out of the drawing](../lab/test/private-drawing.test.ts)
+  - Caught this mistake: [An empty stroke leaves the other copies in the drawing](../lab/guard/breaks/a-copy-skips-one-stroke.patch)
+- Checked by: [new copies keep their ids and undo together when the drawing opens again](../lab/test/private-drawing.test.ts)
+  - Caught this mistake: [The drawing undoes just the last stroke of a copy](../lab/guard/breaks/a-copy-undo-leaves-strokes-behind.patch)
+- Checked by: [new strokes of a group go out as one edit, and a refusal takes all of them back](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [The room receives only the first stroke of the copied selection](../lab/guard/breaks/a-room-keeps-only-the-first-copy.patch)
+
 #### After a group move fails, a later edit can still save a stroke that another tab left alone
 
 - Checked by: [an erase and a new group can follow two rejected moves and a stale undo](../lab/test/private-drawing.test.ts)
@@ -231,6 +244,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A failed save rolls back the drawing without asking for the move still on screen](../lab/guard/breaks/a-failed-save-drops-the-held-move.patch)
   - Caught this mistake: [A move that finishes after storage fails never reaches the list for Retry](../lab/guard/breaks/a-move-misses-the-retry.patch)
   - Caught this mistake: [A stroke joins the failed edits while Retry is already saving them](../lab/guard/breaks/a-stroke-races-retry.patch)
+- Checked by: [committing a resize before rollback keeps the visible corner and saves it only once](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Committing a move before rollback forgets the corner in the hand](../lab/guard/breaks/a-resize-is-lost-at-rollback.patch)
 - Checked by: [a stroke waiting for Retry gets the latest storage error](../lab/test/private-retry.test.ts)
   - Caught this mistake: [Finishing a stroke brings back the first error after Retry failed for another reason](../lab/guard/breaks/a-stroke-brings-back-an-old-error.patch)
 - Checked by: [a stroke preview ends once on cancellation or just before saving](../packages/client/test/editor.test.ts)
@@ -366,6 +381,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [An answer after a number that the core never gave is not whole](../lab/guard/breaks/a-number-from-the-future-gets-a-part.patch)
   - Caught this mistake: [An entry says nothing was there when a set replaced \`false\`](../lab/guard/breaks/a-replaced-false-is-stored-as-nothing.patch)
   - Caught this mistake: [An answer about changes lists an object that a preview deleted](../lab/guard/breaks/an-answer-lists-an-object-that-is-gone.patch)
+- Checked by: [a group keeps its stacking order when the room sorts the marks by id](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A group of copies loses its stacking order when the drawing has reached the last order key](../lab/guard/breaks/a-group-reverses-at-the-last-key.patch)
 - Checked by: [a drawing loaded while the page opens keeps the first offline stroke on the device](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [A page that finishes loading before it opens leaves its first offline stroke in memory](../lab/guard/breaks/a-loaded-drawing-forgets-it-can-save.patch)
 - Checked by: [a new stroke during the first load waits for the person, also after a disconnect](../packages/client/test/drawing.test.ts)
@@ -432,6 +449,24 @@ Everybody gets the same changes in the same order, and what your page only guess
 - Checked by: [a room without space says so at once and every 5 seconds, only to who waits, and saves once there is space](../packages/room/test/quiet.test.ts)
   - Caught this mistake: [A server without space does not tell the page why its changes wait](../lab/guard/breaks/a-full-server-gives-no-reason.patch)
 
+#### A pointer finds the place that is painted under it, also right after the drawing is resized
+
+- Checked by: [the first pointer follows a second resize inside the app's zoom callback](../packages/client/test/viewport.test.ts)
+  - Caught this mistake: [A pointer misses the resize that the app made while hearing the zoom](../lab/guard/breaks/a-pointer-misses-a-second-resize.patch)
+- Checked by: [on a phone with the drawing of the page, a pointer right after a resize finds the place that is painted under it](../packages/client/test/viewport.test.ts)
+  - Caught this mistake: [A pointer right after a resize is placed with the old scale](../lab/guard/breaks/a-pointer-reads-an-old-size.patch)
+
+#### Moving a corner of a box or ellipse keeps the opposite corner in place
+
+- Checked by: [a corner in a shadow root resizes the box without moving it](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Looking for handles in the outer page misses a corner inside a shadow root](../lab/guard/breaks/a-corner-disappears-in-a-shadow-root.patch)
+- Checked by: [a resize sends no drag and saves no part of another person's move](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A person resizing one corner shows the others a move of the whole shape](../lab/guard/breaks/a-resize-moves-the-whole-shape.patch)
+- Checked by: [the opposite corner of an ellipse stays exactly, also between two stored steps](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Rounding the new middle of an ellipse moves its opposite corner](../lab/guard/breaks/a-resized-ellipse-drifts.patch)
+- Checked by: [the right edge of an ellipse stays put when the left edge lands between tenths](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Rounding the left side and the width separately moves the opposite side of an ellipse](../lab/guard/breaks/an-ellipse-rounds-its-width-twice.patch)
+
 #### The pen keeps the bends between the ends of a stroke
 
 - Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)
@@ -441,6 +476,31 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 - Checked by: [a held selection shortcut toggles the focused stroke once per press](../packages/client/test/editor.test.ts)
   - Caught this mistake: [Holding Shift and Enter changes the selection on every repeat](../lab/guard/breaks/a-held-key-flips-the-selection.patch)
+
+#### Copies keep the order and position of the selection, shifted together
+
+- Checked by: [copies keep the stacking order even when selected from the top down](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [The last stroke selected always comes to the front of the copy](../lab/guard/breaks/a-copy-changes-stacking-order.patch)
+- Checked by: [Ctrl+D copies a held move from where the person sees it, after the move is saved](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A copy starts from the position before a held arrow key moved the selection](../lab/guard/breaks/a-copy-loses-a-held-move.patch)
+- Checked by: [a copy during a held resize keeps the shape on the screen](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A copy keeps the old shape when the person is still holding an arrow key to resize it](../lab/guard/breaks/a-copy-loses-a-held-resize.patch)
+
+#### A press picks the ink under it first, then the top stroke within twelve pixels at any zoom
+
+- Checked by: [a press after the drawing gets narrower picks only the stroke under the new view](../packages/client/test/viewport.test.ts)
+  - Caught this mistake: [A press in empty space after a resize selects the stroke that used to be there](../lab/guard/breaks/a-press-follows-a-stale-target.patch)
+- Checked by: [a press beside a held move finds the box at its visible position](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A press beside a stroke that a held arrow moved looks in its old place](../lab/guard/breaks/a-press-misses-a-held-move.patch)
+- Checked by: [a press beside a held resize finds the box at its visible width](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A press beside a box that a held arrow widened still checks the old width](../lab/guard/breaks/a-press-misses-a-held-resize.patch)
+- Checked by: [a press beside a peer's drag finds the stroke only where it appears](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [A press beside a stroke that someone else is dragging finds it in its old place](../lab/guard/breaks/a-press-misses-a-peer-drag.patch)
+- Checked by: [in a shadow root, ink under the pointer wins over the wide path of a higher stroke](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [Looking for the painted stroke in the outer page lets a higher stroke take the press](../lab/guard/breaks/a-press-misses-ink-in-a-shadow-root.patch)
+- Checked by: [when the browser misses the wide path, a press finds visible ink then the top stroke in reach](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [The editor misses a nearby stroke when the browser skips the wide path](../lab/guard/breaks/a-press-misses-nearby-ink.patch)
+  - Caught this mistake: [A press still looks for the stroke in the box of its old path](../lab/guard/breaks/a-press-uses-an-old-path.patch)
 
 #### When a page comes back, a cursor that kept moving stays connected
 
@@ -536,7 +596,7 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 
 ### One person cannot slow down the others
 
-What one person sends, or does not receive, has a limit. So the others can go on. Drag relay below is server-side: no page sends or displays live drags yet (W9 in the rules).
+What one person sends, or does not receive, has a limit. So the others can go on. The shared drawing editor shows a drag until its drop or cancellation (W9 in the rules).
 
 #### Many edits of one person do not hold up the edits of the others
 
@@ -557,10 +617,32 @@ What one person sends, or does not receive, has a limit. So the others can go on
 
 #### A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round
 
+- Checked by: [a full socket skips places but always sends the end of the drag](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page keeps sending new drag places after a whole round has backed up](../lab/guard/breaks/a-client-fills-the-socket-with-drags.patch)
+- Checked by: [a drop replaces the preview and the underlying ink together](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page shows the displacement again on top of the saved move](../lab/guard/breaks/a-client-keeps-a-drag-after-its-drop.patch)
+- Checked by: [two drags by the same person stay separate and a missed round clears them all](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page keeps old drag positions when it misses a round](../lab/guard/breaks/a-client-keeps-drags-after-missing-a-round.patch)
+- Checked by: [a drag shows its first place at once and the newest one each round without saving](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page sends more drag places before a round has passed](../lab/guard/breaks/a-client-sends-every-drag-place.patch)
+- Checked by: [committing a live drag before rollback ends it only after the group save returns](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [Committing a drag before rollback tells the room it was cancelled](../lab/guard/breaks/a-committed-drag-ends-before-saving.patch)
 - Checked by: [a drag never comes after the entry of its drop](../packages/room/test/readers.test.ts)
   - Caught this mistake: [A drag that waits for its round goes out after the entry of its drop](../lab/guard/breaks/a-drag-comes-after-its-drop.patch)
+- Checked by: [a drag loses its last stroke before the drop](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [A drag still moves a stroke after the last one was erased](../lab/guard/breaks/a-drag-moves-a-vanished-stroke.patch)
+- Checked by: [a failed device write ends the drag without announcing a drop that cannot arrive](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page tells the room to wait for a drop that its device did not keep](../lab/guard/breaks/a-failed-save-promises-a-drop.patch)
+- Checked by: [a slow write does not queue old gestures for the room to play back, already visible: false](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page sends old drags when a slow device catches up](../lab/guard/breaks/a-page-replays-cancelled-drags.patch)
+- Checked by: [a drop waiting behind 64 edits ends only the drag of the mark that it changes](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page lets go before the room knows a drop is waiting for a place](../lab/guard/breaks/a-queued-drop-looks-like-a-cancellation.patch)
+- Checked by: [a mark taken again before its drop is saved, and let go after that answer, leaves no drag behind](../packages/client/test/drag-room.test.ts)
+  - Caught this mistake: [The answer to the first drop makes the room forget a newer drag of the same mark](../lab/guard/breaks/a-second-drag-is-lost-with-the-first-drop.patch)
 - Checked by: [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts)
   - Caught this mistake: [The end of a drag goes out while the edit of its drop is still being stored](../lab/guard/breaks/an-end-does-not-wait-for-the-drop.patch)
+- Checked by: [a group drag keeps moving the strokes left after a peer erases one](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [A drag still names an erased stroke, so the other strokes stop moving for peers](../lab/guard/breaks/an-erased-stroke-stops-the-group.patch)
 
 #### A canvas that was loaded takes the memory of its objects, and not of its long log
 
@@ -606,8 +688,14 @@ What an app can expect of our packages, and what an operator can.
   - Caught this mistake: [A page draws the same strokes again when the device has kept them](../lab/guard/breaks/a-drawing-replaces-unchanged-marks.patch)
 - Checked by: [focus follows reordered strokes in a shadow root and respects a caller moving it](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A drawing takes focus back after the app moved it to a button](../lab/guard/breaks/a-drawing-takes-focus-back.patch)
+- Checked by: [the live stroke has a layer without the saved marks, so a move does not raster them](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [Each move of the pen repaints every saved stroke](../lab/guard/breaks/a-live-stroke-repaints-saved-ink.patch)
 - Checked by: [adding a stroke leaves the browser out of the search through the earlier strokes](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A page reads the order of every earlier SVG group to add a stroke](../lab/guard/breaks/a-new-stroke-visits-every-group.patch)
+- Checked by: [the browser paints the ink of a stroke and not the wider path that takes the pointer](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [The browser paints the wide path that takes the pointer again for every new stroke](../lab/guard/breaks/a-stroke-paints-its-hit-path.patch)
+- Checked by: [a new stroke leaves the handles of a selected shape alone](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A new stroke draws the handles of the same selected shape again](../lab/guard/breaks/a-stroke-redraws-an-unchanged-selection.patch)
 - Checked by: [two parts of a page share one open canvas, and the last one closes it](../packages/react/test/react.test.ts)
   - Caught this mistake: [The first part that leaves closes the canvas of the others](../lab/guard/breaks/the-first-to-leave-closes-for-all.patch)
 
@@ -815,4 +903,4 @@ What an app can expect of our packages, and what an operator can.
 | W6 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | W7 | [a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | W8 | [the 513th person hears that the canvas is full, and one of the others can come back](../packages/room/test/window.test.ts) |
-| W9 | [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept)<br>Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: The room relays drags and its tests cover that relay, but no page sends or shows live drags yet. |
+| W9 | [a full socket skips places but always sends the end of the drag](../packages/client/test/drag-preview.test.ts) (kept)<br>[a drop replaces the preview and the underlying ink together](../packages/client/test/drag-preview.test.ts) (kept)<br>[two drags by the same person stay separate and a missed round clears them all](../packages/client/test/drag-preview.test.ts) (kept)<br>[a drag shows its first place at once and the newest one each round without saving](../packages/client/test/drag-preview.test.ts) (kept)<br>[committing a live drag before rollback ends it only after the group save returns](../packages/client/test/drags.test.ts) (kept)<br>[a drag loses its last stroke before the drop](../packages/client/test/drags.test.ts) (kept)<br>[a failed device write ends the drag without announcing a drop that cannot arrive](../packages/client/test/drag-preview.test.ts) (kept)<br>[a slow write does not queue old gestures for the room to play back, already visible: false](../packages/client/test/drag-preview.test.ts) (kept)<br>[a press beside a peer's drag finds the stroke only where it appears](../packages/client/test/drags.test.ts) (kept)<br>[a drop waiting behind 64 edits ends only the drag of the mark that it changes](../packages/client/test/drag-preview.test.ts) (kept)<br>[a resize sends no drag and saves no part of another person's move](../packages/client/test/resize.test.ts) (kept)<br>[a mark taken again before its drop is saved, and let go after that answer, leaves no drag behind](../packages/client/test/drag-room.test.ts) (kept)<br>[while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept)<br>[a group drag keeps moving the strokes left after a peer erases one](../packages/client/test/drags.test.ts) (kept)<br>Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: Shared drawings show pointer drags of up to 32 marks. Larger selections and the card demo show the drop only. |

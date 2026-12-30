@@ -400,7 +400,7 @@ type Answer =
 
 ## 10. Not proven yet
 
-- The page does not send or show live drags yet (W9), only the server relays them, and the room tests cover that relay. No guide or promise about drags describes what a page displays; a local drag that saves its move on drop is an ordinary edit. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
+- The shared drawing editor sends and shows live pointer drags of up to 32 marks (W9). Larger selections, arrow keys and the card demo show the move to others only after the drop. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
 - The numbers of section 11 on a real network. They come from a trial on one machine, where a program between the sockets lost packets. Cloudflare needs smaller ones, and nobody has tried a room there that sleeps while a mark is out.
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.

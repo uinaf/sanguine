@@ -33,6 +33,9 @@ export const patience = {
  */
 export const places = { edits: openEdits, requests: stopPlaces, questions: 16 };
 
+/** W9. Skip new drag places when a whole round is waiting. Ends and edits still go out. */
+export const dragBufferBytes = 8 * 1024;
+
 export const lookMs = 1000;
 
 /**

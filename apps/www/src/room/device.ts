@@ -37,6 +37,23 @@ type Drawing = InferOutput<typeof History>;
 
 type Edit = Drawing["edits"][number];
 
+function asGroup(changes: ReadonlyArray<Pick<Edit, "target" | "ink">>): Array<Edit> {
+  const first = crypto.randomUUID();
+
+  return changes.map(({ target, ink }, at) => ({
+    key: changes.length === 1 ? first : `${gestureOf(first)}${at.toString(16).padStart(12, "0")}`,
+    target,
+    ink,
+  }));
+}
+
+function append(drawing: Drawing, edits: ReadonlyArray<Edit>): Drawing {
+  return {
+    edits: [...drawing.edits.slice(0, drawing.cursor), ...edits],
+    cursor: drawing.cursor + edits.length,
+  };
+}
+
 type Change = (drawing: Drawing, skipped?: ReadonlyArray<Change>) => Drawing;
 
 type Queue = { changes: Array<Change>; failure?: { error: unknown } };
@@ -332,13 +349,7 @@ export async function openDevice() {
       return;
     }
 
-    const first = crypto.randomUUID();
-
-    const edits = changed.map(({ target, ink }, at) => ({
-      key: changed.length === 1 ? first : `${gestureOf(first)}${at.toString(16).padStart(12, "0")}`,
-      target,
-      ink,
-    }));
+    const edits = asGroup(changed);
 
     const apply: Change = (drawing, skipped = unsaved) => {
       const marks = replay(drawing);
@@ -352,10 +363,7 @@ export async function openDevice() {
         throw new Conflict("Stroke changed in another tab");
       }
 
-      return {
-        edits: [...drawing.edits.slice(0, drawing.cursor), ...edits],
-        cursor: drawing.cursor + edits.length,
-      };
+      return append(drawing, edits);
     };
 
     if (edits.length > 1) {
@@ -438,6 +446,22 @@ export async function openDevice() {
     save: (target: string | null, ink: string) => write([{ target, ink }]),
     saveAll: (changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) =>
       write(changes.map(({ id, ink }) => ({ target: id, ink }))),
+    addAll(inks: ReadonlyArray<string>) {
+      if (closed || inks.some((ink) => !decode(ink))) {
+        const error = new Error(closed ? "Drawing closed" : "Invalid ink");
+
+        return { ids: [], saved: Promise.reject(error) };
+      }
+
+      if (!inks.length) {
+        return { ids: [], saved: Promise.resolve() };
+      }
+
+      const edits = asGroup(inks.map((ink) => ({ target: null, ink })));
+      const ids = edits.map((edit) => edit.key);
+
+      return { ids, saved: submit((drawing) => append(drawing, edits)) };
+    },
     undo: () => step(-1),
     redo: () => step(1),
     canUndo: () => !!undoKey(shown),

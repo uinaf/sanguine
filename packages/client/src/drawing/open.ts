@@ -4,8 +4,10 @@ import { type NodeOf, readNode } from "@sanguine.build/core/define";
 import { unsaved } from "../budget.ts";
 import type { Difference, Tab } from "../client.ts";
 import { newEdits, type Unsaved } from "../edits.ts";
+import type { Point } from "../editor/ink.ts";
 import type { Mark, Presence } from "../editor/surface.ts";
 import { type ClosedTabs, openPage } from "../page.ts";
+import { newDrags } from "./drags.ts";
 import { Drawing, Stroke } from "./model.ts";
 import { compareIds, compareKeys } from "./order.ts";
 import { type Allowed, openPresence, type Peer, strokeOf } from "./presence.ts";
@@ -28,6 +30,15 @@ export type OpenDrawing = {
    * change. Rejects as `save` does, and also when a mark is there twice. Then nothing changes.
    */
   readonly saveAll: (changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) => Promise<void>;
+  /**
+   * Adds several marks in one edit: the server saves all of them or none. `ids` are theirs, in the same
+   * order, and `marks` has them at once. `ids` is empty when nothing was added. `saved` ends as `save`
+   * does, and also rejects the whole group for empty ink, which is only for erasing.
+   */
+  readonly addAll: (inks: ReadonlyArray<string>) => {
+    readonly ids: ReadonlyArray<string>;
+    readonly saved: Promise<void>;
+  };
   readonly state: () => DrawingState;
   /**
    * What was not saved and needs a person, also from a page that was closed. Nothing of it goes out by
@@ -47,11 +58,15 @@ export type OpenDrawing = {
    * Without `presence` it does nothing, and also while the server does not let this person edit.
    */
   readonly showPresence: (now: Presence | null) => void;
+  /** Temporary displacements of marks in other people's hands, for `surface.drags`. */
+  readonly drags: () => ReadonlyMap<string, Point>;
+  /** Give this to `surface` as `drag`. Let go after calling `save` or `saveAll` on a drop. */
+  readonly showDrag: (ids: ReadonlyArray<string>, by: Point | null) => void;
   readonly close: () => void;
 };
 
 export type On = {
-  /** `marks`, `state`, `unsaved` and `peers` keep their value until it changes. */
+  /** `marks`, `state`, `unsaved`, `drags` and `peers` keep their value until it changes. */
   readonly onChange: () => void;
   readonly presence?: URL | undefined;
 };
@@ -138,7 +153,18 @@ export async function drawingOn(
     return now;
   }
 
-  const page = await openPage(tab, hear);
+  const drags = newDrags(
+    tab.clock,
+    (id): boolean => {
+      const object = isOpen && objects.get(id);
+
+      return Boolean(object && read(object)?.mark.ink);
+    },
+    (ids, fields, until): Promise<void> => page.drag(ids, fields, until),
+  );
+
+  const page = await openPage(tab, hear, drags);
+  const objects = page.picture().objects;
 
   function nextReady(): Later | undefined {
     const blocked = new Set(creates.keys());
@@ -176,16 +202,13 @@ export async function drawingOn(
     }
   }
 
-  function idOfNew(known: ReadonlySet<string>): string | undefined {
-    for (const { key, work } of page.picture().list) {
-      const kind = work.kind === "changes" ? work.changes[0]?.kind : undefined;
-
-      if (!known.has(key) && kind?.case === "create") {
-        return kind.value.objectId;
-      }
-    }
-
-    return undefined;
+  function idsOfNew(known: ReadonlySet<string>): ReadonlyArray<string> {
+    return page
+      .picture()
+      .list.flatMap(({ key, work }) =>
+        known.has(key) || work.kind !== "changes" ? [] : work.changes,
+      )
+      .flatMap(({ kind }) => (kind.case === "create" ? [kind.value.objectId] : []));
   }
 
   function count({ mark, stroke }: Read, by: number): void {
@@ -360,6 +383,7 @@ export async function drawingOn(
     }
 
     noteRights();
+    drags.reconcile(page.confirmed().position, different);
     live?.allow(presenceNow());
 
     if (page.picture().connection === "live") {
@@ -373,6 +397,7 @@ export async function drawingOn(
   const edits = newEdits({
     ...{ canvas: Drawing, client: page, report: tab.report },
     lastOrder: () => placed.at(-1)?.order,
+    idsInOrder: true,
     find: (id) => page.picture().objects.get(id),
     announce: () => {
       queueMicrotask(tell);
@@ -393,6 +418,7 @@ export async function drawingOn(
     }
 
     isClosed = true;
+    drags.stop();
     live?.close();
     edits.close();
 
@@ -407,16 +433,33 @@ export async function drawingOn(
     });
   }
 
-  function create(ink: string, writer: string) {
+  function create(inks: ReadonlyArray<string>) {
+    const writer = readNow().you ?? "";
     const known = new Set(page.picture().list.map(({ key }) => key));
-    const saving = edits.edit(Stroke.create({ ink }));
-    const id = idOfNew(known);
+    const saving = edits.edit(inks.map((ink) => Stroke.create({ ink })));
+    const ids = idsOfNew(known);
 
-    if (id !== undefined) {
-      creates.set(id, { id, ink, writer });
+    for (const [at, ink] of inks.entries()) {
+      const id = ids[at];
+
+      if (id !== undefined) {
+        creates.set(id, { id, ink, writer });
+      }
     }
 
-    return { id, saving };
+    const saved = finish(saving, inks, () => {
+      const missing = ids.filter((id) => creates.has(id));
+
+      if (missing.length) {
+        for (const id of missing) {
+          giveUp(id);
+        }
+
+        look();
+      }
+    });
+
+    return { ids, saved };
   }
 
   function nodeOf(id: string): Read["node"] {
@@ -540,15 +583,21 @@ export async function drawingOn(
   async function add(value: string): Promise<void> {
     requireOpen();
 
-    const ink = live?.tag(value) ?? value;
-    const { id, saving } = create(ink, readNow().you ?? "");
+    await create([live?.tag(value) ?? value]).saved;
+  }
 
-    await finish(saving, [ink], () => {
-      if (id !== undefined && creates.has(id)) {
-        giveUp(id);
-        look();
+  function addAll(inks: ReadonlyArray<string>): ReturnType<OpenDrawing["addAll"]> {
+    try {
+      requireOpen();
+
+      if (inks.includes("")) {
+        throw new Error("A new stroke cannot have empty ink.");
       }
-    });
+    } catch (error) {
+      return { ids: [], saved: Promise.reject(error) };
+    }
+
+    return inks.length === 0 ? { ids: [], saved: Promise.resolve() } : create([...inks]);
   }
 
   async function saveAll(changes: ReadonlyArray<InkChange>): Promise<void> {
@@ -610,7 +659,7 @@ export async function drawingOn(
     loaded: loaded.promise,
     marks: () => marks,
     save: (id, ink) => (id === null ? add(ink) : saveAll([{ id, ink }])),
-    saveAll,
+    ...{ saveAll, addAll },
     state: () => {
       const now = readNow();
 
@@ -626,6 +675,12 @@ export async function drawingOn(
     peers: () => live?.peers() ?? nobody,
     showPresence: (now) => {
       live?.show(now);
+    },
+    drags: drags.shown,
+    showDrag: (ids, by) => {
+      if (!isClosed && isOpen && !mayOnlyLook && page.picture().connection === "live") {
+        drags.move(ids, by);
+      }
     },
     close,
   };

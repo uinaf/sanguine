@@ -1,0 +1,13 @@
+Break: A page tells the room to wait for a drop that its device did not keep
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a failed device write ends the drag without announcing a drop that cannot arrive
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1138,4 +1138,4 @@
+           if (!places.has(objectId)) {
+-            send({ case: "drag", value: { objectId, nextEdit, fields: [] } });
++            send({ case: "drag", value: { objectId, nextEdit: nextNumber, fields: [] } });
+             now.dragging.delete(objectId);
+           }

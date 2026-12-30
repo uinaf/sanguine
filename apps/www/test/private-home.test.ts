@@ -155,6 +155,29 @@ test("the built private homepage moves selected strokes together, and one undo t
   await page.locator("#redo").click();
   await page.locator("#redo:disabled").waitFor({ state: "attached" });
   expect(await places()).toEqual(nudged);
+
+  const marked = '[data-mark][aria-pressed="true"]';
+  await page.locator("[data-mark]").first().focus();
+  await page.keyboard.press("Control+d");
+  await saved();
+  const copied = await places();
+  expect(copied).toHaveLength(4);
+  expect(copied.slice(0, 2)).toEqual(nudged);
+  expect(copied[2]).not.toBe(nudged[0]);
+  expect(await page.locator(marked).count()).toBe(2);
+  expect(await page.locator(`${marked}:focus`).count()).toBe(1);
+  await page.keyboard.press("ArrowDown");
+  await saved();
+  expect((await places()).slice(0, 2)).toEqual(nudged);
+  expect((await places())[2]).not.toBe(copied[2]);
+  await page.locator("#undo").click();
+  await page.locator("#redo:enabled").waitFor();
+  expect(await places()).toEqual(copied);
+  await saved();
+  await page.locator("#undo").click();
+  await page.locator("[data-mark]").nth(2).waitFor({ state: "detached" });
+  expect(await places()).toEqual(nudged);
+  expect(await page.locator("#origin path").count()).toBe(60);
 });
 
 test("a keyboard undo waits for a held move and survives retry if the move fails", async () => {
@@ -657,6 +680,60 @@ test.for(["Retry", "Discard", "Escape", "pointercancel"])(
     }
   },
 );
+
+test("Retry keeps a resize that was in progress when saving the copy failed", async () => {
+  const { page, drag, ready, saved, places } = await visit();
+  await page.locator('[data-tool="box"]').click();
+  await drag([650, 310], [800, 430]);
+  await saved();
+  await page.locator('[data-tool="select"]').click();
+  const marks = page.locator("[data-mark]");
+
+  const paths = () =>
+    marks.locator("[data-ink]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("d")));
+
+  const originals = await paths();
+  expect(originals).toHaveLength(3);
+  await marks.last().press("Enter");
+
+  const release = await holdWrites(page);
+  await abortNextWrite(page);
+  await page.keyboard.press("Control+d");
+  expect(await paths()).toEqual([...originals, originals[2]]);
+  expect((await places()).at(-1)).toBe("translate(16 16)");
+
+  const corner = await marks
+    .last()
+    .locator('[data-corner="right bottom"]')
+    .evaluate((node: SVGPathElement) => {
+      const { x, y } = node.getPointAtLength(0).matrixTransform(node.getScreenCTM()!);
+
+      return { x, y };
+    });
+
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(corner.x + 50, corner.y + 30);
+  const resized = await paths();
+  expect(resized.slice(0, 3)).toEqual(originals);
+  expect(resized[3]).not.toBe(originals[2]);
+  await release();
+  await page.locator("#retry:enabled").waitFor();
+  await page.mouse.up();
+  expect(await paths()).toEqual(originals);
+  await page.locator("#retry").click();
+  await saved();
+  await page.reload();
+  await ready();
+  expect(await paths(), "the visible resize survives retry and reload").toEqual(resized);
+  expect((await places()).at(-1)).toBe("translate(16 16)");
+  await page.locator("#undo").click();
+  await saved();
+  expect(await paths()).toEqual([...originals, originals[2]]);
+  await page.locator("#undo").click();
+  await saved();
+  expect(await paths()).toEqual(originals);
+});
 
 async function conflictWhileMoving(command: "move" | "undo") {
   const visited = await visit();

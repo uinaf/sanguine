@@ -11,3 +11,6 @@ export const presence = {
   ...{ firstRetryMs: 500, longestRetryMs: 10_000 },
   ...{ maxCoordinate: 1e6, maxWriter: 128 },
 };
+
+/** One round on the small room (W9). Keep at most a full selection from each of 100 editors. */
+export const drags = { sampleMs: 60, selection: 32, places: 3200 };

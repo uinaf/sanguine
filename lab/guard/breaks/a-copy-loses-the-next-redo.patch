@@ -1,0 +1,11 @@
+Break: The local drawing accepts an empty copy and loses the next redo
+Promise: copy-together
+Rule: #12
+Test: packages/react/test/editor.test.ts > empty ink in a group of copies leaves the local drawing and its redo alone
+
+--- a/packages/react/src/editor/local.ts
++++ b/packages/react/src/editor/local.ts
+@@ -70,2 +70,2 @@
+-    if (inks.length === 0 || inks.includes("")) {
++    if (inks.length === 0 || inks[0] === "") {
+       return [];

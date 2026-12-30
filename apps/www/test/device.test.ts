@@ -293,6 +293,115 @@ test("a group that another tab has changed in part saves nothing", async () => {
   expect(await right.evaluate(() => device.marks())).toEqual([one, { ...two, ink: moved }]);
 });
 
+test("a group of new strokes is one transaction and one undo step, also after a retry and a reload", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  await page.evaluate((value) => device.save(null, value), first);
+
+  const { ids, failed, rolledBack } = await page.evaluate(
+    async (inks) => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (data, key) {
+        IDBObjectStore.prototype.put = put;
+        const result = put.call(this, data, key);
+        this.transaction.abort();
+
+        return result;
+      };
+
+      const added = device.addAll(inks);
+
+      const failure = await added.saved.then(
+        () => false,
+        () => true,
+      );
+
+      const left = device.marks().length;
+      await device.retry();
+
+      return { ids: added.ids, failed: failure, rolledBack: left };
+    },
+    [second, moved],
+  );
+
+  expect({ failed, rolledBack }).toEqual({ failed: true, rolledBack: 1 });
+  await page.close();
+
+  const reopened = await tab();
+
+  const marks = () =>
+    reopened.evaluate(() => device.marks().map(({ id, ink: value }) => [id, value]));
+
+  const [original, ...copies] = await marks();
+
+  expect(copies).toEqual([
+    [ids[0], second],
+    [ids[1], moved],
+  ]);
+  await reopened.evaluate(
+    (changes) => device.saveAll(changes),
+    ids.map((id) => ({ id, ink: first })),
+  );
+  await reopened.evaluate(() => device.undo());
+  expect(await marks()).toEqual([original, ...copies]);
+  await reopened.evaluate(() => device.undo());
+  expect(await marks()).toEqual([original]);
+  await reopened.evaluate(() => device.redo());
+  expect(await marks()).toEqual([original, ...copies]);
+});
+
+test("a copy and its undo wait for a failed move and keep the same ids through retry", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  const result = await page.evaluate(
+    async ([a, b, c]) => {
+      await device.save(null, a);
+      const [original] = device.marks();
+
+      if (!original) {
+        throw new Error("Missing stroke");
+      }
+
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (data, key) {
+        IDBObjectStore.prototype.put = put;
+        const request = put.call(this, data, key);
+        this.transaction.abort();
+
+        return request;
+      };
+
+      const move = device.save(original.id, b);
+      const copy = device.addAll([b, c]);
+      const work = [move, copy.saved, device.undo()];
+      const outcomes = (await Promise.allSettled(work)).map(({ status }) => status);
+      const failed = device.marks();
+      await device.retry();
+
+      return { outcomes, original, ids: copy.ids, failed, retried: device.marks() };
+    },
+    [first, moved, second] as const,
+  );
+
+  const { original, ids } = result;
+  expect(result.failed).toEqual([original]);
+  expect(result.outcomes).toEqual(["rejected", "rejected", "rejected"]);
+  expect(result.retried).toEqual([{ ...original, ink: moved }]);
+  await page.close();
+
+  const reopened = await tab();
+  await reopened.evaluate(() => device.redo());
+  expect(await reopened.evaluate(() => device.marks())).toEqual([
+    { ...original, ink: moved },
+    { id: ids[0], ink: moved, writer: "You" },
+    { id: ids[1], ink: second, writer: "You" },
+  ]);
+});
+
 test.for(["undo", "erase"])("a conflicting %s lets a later stroke save", async (action) => {
   await using cleanup = new AsyncDisposableStack();
   const tab = await visit(cleanup);
