@@ -23,7 +23,8 @@ export type OpenDrawing = {
   readonly save: (id: string | null, ink: string) => Promise<void>;
   /**
    * Changes several marks in one edit: the server saves all of it or nothing. The changes wait
-   * together while one of the marks is not on the device yet. Rejects as `save` does.
+   * together while one of the marks is not on the device yet, and each mark then counts as one waiting
+   * change. Rejects as `save` does, and also when a mark is there twice. Then nothing changes.
    */
   readonly saveAll: (changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) => Promise<void>;
   readonly state: () => DrawingState;
@@ -89,6 +90,7 @@ export async function drawingOn(
   const creates = new Map<string, Mark>();
   let queue: ReadonlyArray<Later> = [];
   let queuedChanges = 0;
+  let queuedMarks = 0;
   let queuedBytes = 0;
   const nobody: ReadonlyArray<Peer> = [];
   const updates = new Map<string, Mark>();
@@ -306,35 +308,59 @@ export async function drawingOn(
     return { id, saving };
   }
 
+  function nodeOf(id: string): Read["node"] {
+    const object = page.picture().objects.get(id);
+    const node = object && read(object)?.node;
+
+    if (node === undefined) {
+      throw new Error("This stroke is no longer on the drawing.");
+    }
+
+    return node;
+  }
+
   function change(changes: ReadonlyArray<InkChange>): Promise<Answer> {
-    return edits.edit(
-      changes.map(({ id, ink }) => {
-        const object = page.picture().objects.get(id);
-        const before = object && read(object)?.node;
+    return edits.edit(changes.map(({ id, ink }) => Stroke.update(nodeOf(id), { ink })));
+  }
 
-        if (before === undefined) {
-          throw new Error("This stroke is no longer on the drawing.");
-        }
+  function requireEachOnce(changes: ReadonlyArray<InkChange>): void {
+    const ids = new Set<string>();
 
-        return Stroke.update(before, { ink });
-      }),
-    );
+    for (const { id } of changes) {
+      if (ids.has(id)) {
+        throw new Error("A stroke is in this change twice.");
+      }
+
+      if (!creates.has(id)) {
+        nodeOf(id);
+      }
+
+      ids.add(id);
+    }
   }
 
   function changeLater(changes: ReadonlyArray<InkChange>): Promise<Answer> {
-    const bytes = new TextEncoder().encode(changes.map(({ ink }) => ink).join("")).byteLength;
+    const full = "Too many changes are waiting for the device. Try again after it catches up.";
+    const count = changes.length;
 
-    if (queuedChanges >= unsaved.edits || queuedBytes + bytes > unsaved.bytes) {
-      throw new Error(
-        "Too many changes are waiting for the device. Try again after it catches up.",
-      );
+    if (queuedMarks + count > unsaved.edits) {
+      throw new Error(full);
+    }
+
+    const kept = changes.map(({ id, ink }) => (count === 1 ? ink : id + ink));
+    const bytes = kept.reduce((sum, text) => sum + new TextEncoder().encode(text).byteLength, 0);
+
+    if (queuedBytes + bytes > unsaved.bytes) {
+      throw new Error(full);
     }
 
     queuedChanges += 1;
+    queuedMarks += count;
     queuedBytes += bytes;
 
     const release = () => {
       queuedChanges -= 1;
+      queuedMarks -= count;
       queuedBytes -= bytes;
     };
 
@@ -415,6 +441,8 @@ export async function drawingOn(
     if (changes.length === 0) {
       return;
     }
+
+    requireEachOnce(changes);
 
     const writer = readNow().you ?? "";
     const shown = changes.map(({ id, ink }): Mark => ({ id, ink, writer }));

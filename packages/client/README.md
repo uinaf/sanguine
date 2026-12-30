@@ -52,7 +52,9 @@ render();
 ```
 
 `room.saveAll` changes several marks in one edit, so the server saves all of them or none. Together
-they must fit into one edit. When they are too large, the server refuses them all.
+they must fit into one edit. When they are too large, the server refuses them all. While one of them
+is a new stroke that the device does not have yet, at most 500 marks and 512 KiB can wait. More than
+that rejects the whole call. So does a mark that is there twice, or one that is gone, at any time.
 
 Keep the drawing disabled until it loads. Only `state().isSaved` means the drawing includes
 the confirmed edits. A refused change stays in `unsaved()` for the person to review.

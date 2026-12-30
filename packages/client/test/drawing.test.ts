@@ -314,6 +314,82 @@ test("a group waits for its new stroke, and later changes of its other strokes w
   ]);
 });
 
+async function openWaiting(peers: number) {
+  const shared = await openShared();
+  const ids = Array.from({ length: peers }, (_, at) => `p${at}`);
+
+  const strokes = ids.map((id) => created(id, { height: 64, ink, width: 64 }, "stroke"));
+
+  shared.server.tell(entries(0, bytesOf(entry("B1/x", "bob", strokes))));
+  await vi.waitFor(() => expect(shared.drawing.marks()).toHaveLength(peers));
+
+  const written = Promise.withResolvers<void>();
+
+  onTestFinished(() => written.resolve());
+  shared.device.slow = written.promise;
+
+  const saving = shared.drawing.save(null, ink);
+
+  saving.catch(() => {});
+
+  const { id } =
+    shared.drawing.marks().find(({ writer }) => writer === "ann") ?? expect.fail("no stroke");
+
+  return { ...shared, written, ids, id };
+}
+
+test("each stroke of a waiting group counts, and a group above the limit is refused whole", async () => {
+  const { drawing, server, written, ids, id } = await openWaiting(unsaved.edits);
+  const before = drawing.marks();
+
+  await expect(drawing.saveAll(group([id, ...ids], ""))).rejects.toThrow("Too many changes");
+  expect(drawing.marks()).toEqual(before);
+  expect(drawing.state()).toMatchObject({ waiting: 1, keeping: 1 });
+
+  const erasing = drawing.saveAll(group([id, ...ids.slice(1)], ""));
+
+  erasing.catch(() => {});
+  expect(drawing.state()).toMatchObject({ waiting: 2, keeping: 2 });
+  await expect(drawing.save(id, movedInk)).rejects.toThrow("Too many changes");
+  await expect(drawing.saveAll(group([id, "p1"]))).rejects.toThrow("Too many changes");
+  written.resolve();
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(2));
+  expect(sentOn(server)[1]?.changes).toHaveLength(unsaved.edits);
+
+  const [kept] = drawing.marks().filter((mark) => mark.ink !== "");
+
+  expect(kept).toMatchObject({ id: "p0", ink });
+});
+
+test("the ink of all strokes in a waiting group counts together", async () => {
+  const { drawing, ids, id } = await openWaiting(1);
+  const before = drawing.marks();
+  const half = "é".repeat(unsaved.bytes / 4);
+
+  await expect(drawing.saveAll(group([id, ...ids], half))).rejects.toThrow("Too many changes");
+  expect(drawing.marks()).toEqual(before);
+
+  const moving = drawing.save(id, half);
+
+  moving.catch(() => {});
+  expect(drawing.state()).toMatchObject({ waiting: 2 });
+});
+
+test("a waiting group with a stroke that is unknown or there twice keeps nothing", async () => {
+  const { drawing, server, written, ids, id } = await openWaiting(1);
+  const before = drawing.marks();
+
+  await expect(drawing.saveAll(group([id, ...ids, "nowhere"], ""))).rejects.toThrow("no longer on");
+  await expect(drawing.saveAll(group([id, ...ids, id], ""))).rejects.toThrow("twice");
+  await expect(drawing.saveAll(group([...ids, ...ids], ""))).rejects.toThrow("twice");
+  expect(drawing.marks()).toEqual(before);
+  expect(drawing.state()).toMatchObject({ waiting: 1, keeping: 1 });
+  written.resolve();
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  await settled();
+  expect(sentOn(server).map(inkOf)).toEqual([["create"]]);
+});
+
 test("when the new stroke of a group is not kept, nothing of the group is sent and later changes are", async () => {
   const { drawing, server, device } = await openShared();
 

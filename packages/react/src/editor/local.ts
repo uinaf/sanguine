@@ -2,13 +2,15 @@ import type { Mark } from "@sanguine.build/client/editor";
 
 type Marks = ReadonlyArray<Mark>;
 
+type InkChange = Pick<Mark, "id" | "ink">;
+
 export type LocalDrawing = {
   readonly marks: () => Marks;
   readonly subscribe: (hear: () => void) => () => void;
   /** Without an `id` it adds a mark. Empty ink removes one. */
   readonly save: (id: string | null, ink: string) => void;
   /** Changes several marks as one step to undo. */
-  readonly saveAll: (changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) => void;
+  readonly saveAll: (changes: ReadonlyArray<InkChange>) => void;
   readonly canUndo: () => boolean;
   readonly canRedo: () => boolean;
   readonly undo: () => void;
@@ -20,18 +22,23 @@ const newId = (): string =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
 
-function withInk(marks: Marks, id: string | null, ink: string): Marks {
-  if (id === null) {
-    return ink === "" ? marks : [...marks, { id: newId(), ink, writer: "you" }];
-  }
+function withInks(marks: Marks, changes: ReadonlyArray<InkChange>): Marks {
+  const inks = new Map(changes.map(({ id, ink }) => [id, ink]));
+  let isChanged = false;
 
-  if (!marks.some((mark) => mark.id === id && mark.ink !== ink)) {
-    return marks;
-  }
+  const next = marks.flatMap((mark) => {
+    const ink = inks.get(mark.id);
 
-  return ink === ""
-    ? marks.filter((mark) => mark.id !== id)
-    : marks.map((mark) => (mark.id === id ? { ...mark, ink } : mark));
+    if (ink === undefined || ink === mark.ink) {
+      return mark;
+    }
+
+    isChanged = true;
+
+    return ink === "" ? [] : { ...mark, ink };
+  });
+
+  return isChanged ? next : marks;
 }
 
 /** A drawing that only this page has. */
@@ -67,10 +74,14 @@ export function newLocalDrawing(initial: Marks): LocalDrawing {
       };
     },
     save: (id, ink) => {
-      step(withInk(now, id, ink));
+      if (id !== null) {
+        step(withInks(now, [{ id, ink }]));
+      } else if (ink !== "") {
+        step([...now, { id: newId(), ink, writer: "you" }]);
+      }
     },
     saveAll: (changes) => {
-      step(changes.reduce((marks, { id, ink }) => withInk(marks, id, ink), now));
+      step(withInks(now, changes));
     },
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
