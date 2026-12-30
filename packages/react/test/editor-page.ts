@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 
 import { Editor, type Mark } from "../src/editor.ts";
+import { Frame } from "../src/editor/frame.ts";
 
 const heard: Array<ReadonlyArray<Mark>> = [];
 
@@ -11,8 +12,6 @@ const defaultMarks = ["a", "b"].map((id, at) => ({
   ink: JSON.stringify({ d: "M-100 0H100", x: 0, y: at * 100 - 50, width: 4, color: "white" }),
 }));
 
-Object.assign(window, { heard });
-
 document.body.style.margin = "0";
 
 const main = document.createElement("main");
@@ -21,7 +20,28 @@ main.style.height = "100vh";
 
 document.body.append(main);
 
-createRoot(main).render(
+const root = createRoot(main);
+const saved: Array<number> = [];
+
+function showSession(session: number) {
+  const save = () => {
+    saved.push(session);
+  };
+
+  root.render(
+    createElement(Frame, {
+      session,
+      marks: defaultMarks,
+      save,
+      saveAll: save,
+      label: `Room ${session}`,
+    }),
+  );
+}
+
+Object.assign(window, { heard, saved, showSession, closeEditor: () => root.unmount() });
+
+root.render(
   createElement(Editor, {
     defaultMarks,
     onMarksChange: (marks) => {

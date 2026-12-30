@@ -1087,6 +1087,30 @@ test("held arrows show each step and save the whole move once, when the last one
   }
 });
 
+test("a drawing inside a shadow root keeps a held move and takes focus after a delete", async () => {
+  await using browser = await launchBrowser();
+  const { page, groups } = await openHeld(browser);
+  await page.locator("svg").evaluate((svg) => {
+    const host = document.createElement("div");
+    svg.before(host);
+    host.attachShadow({ mode: "open" }).append(svg);
+  });
+
+  await page.locator('[data-mark="b"]').focus();
+
+  for (let step = 0; step < 6; step++) {
+    await page.keyboard.down("ArrowRight");
+    await page.evaluate(() => window.drawing.render(window.marks));
+  }
+
+  await page.keyboard.up("ArrowRight");
+  expect(await groups()).toEqual([moved(6)]);
+  await page.keyboard.press("Delete");
+  expect(await page.locator("svg:focus").count()).toBe(1);
+  await page.keyboard.press("Tab");
+  expect(await page.locator("[data-mark]:focus").getAttribute("data-mark")).toBe("c");
+});
+
 test("a held move is saved once before the next command, and when the focus leaves", async () => {
   const browser = await launchBrowser();
 

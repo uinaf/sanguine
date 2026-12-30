@@ -46,6 +46,10 @@ function element<K extends keyof SVGElementTagNameMap>(
 
 const palette: Readonly<Record<Color, string>> = { white: "#f8f8f8", red: "#dc1f3a" };
 
+function tracksFocus(node: Node): node is Document | ShadowRoot {
+  return "activeElement" in node;
+}
+
 function translate(node: SVGGElement, { x, y }: Point) {
   node.setAttribute("transform", `translate(${x} ${y})`);
 }
@@ -298,6 +302,12 @@ export function surface(
     }
   }
 
+  function activeElement() {
+    const root = svg.getRootNode();
+
+    return tracksFocus(root) ? root.activeElement : null;
+  }
+
   function render(marks: ReadonlyArray<Mark>) {
     const isNested = isRendering;
     isRendering = true;
@@ -308,14 +318,15 @@ export function surface(
       isRendering = isNested;
     }
 
-    if (!isNested && !svg.contains(document.activeElement)) {
+    if (!isNested && gesture?.kind === "nudge" && !svg.contains(activeElement())) {
       commit();
     }
   }
 
   function show(marks: ReadonlyArray<Mark>) {
     const present = new Set(marks.map(({ id }) => id));
-    const focus = document.activeElement && groups.get(document.activeElement)?.group;
+    const active = activeElement();
+    const focus = active && groups.get(active)?.group;
 
     for (const [id, mark] of visible) {
       if (!present.has(id)) {
@@ -378,10 +389,10 @@ export function surface(
     select([...selected.keys()]);
 
     if (focus && layer.contains(focus)) {
-      if (document.activeElement !== focus) {
+      if (activeElement() !== focus) {
         focus.focus({ preventScroll: true });
       }
-    } else if (focus && document.activeElement === document.body) {
+    } else if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {
       svg.focus({ preventScroll: true });
     }
   }
