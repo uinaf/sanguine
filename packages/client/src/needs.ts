@@ -127,11 +127,13 @@ export function retryOrder(
     objects,
     list,
     arriving,
-    mayFindMore = false,
-  }: Picture & Pick<PagePicture, "arriving" | "mayFindMore">,
+    mayFindMore: checkingTabs = false,
+    isClosedTabUnreadable = false,
+  }: Picture & Partial<Pick<PagePicture, "arriving" | "mayFindMore" | "isClosedTabUnreadable">>,
   aside: ReadonlyArray<Aside>,
   isLoaded: boolean,
 ) {
+  const mayFindMore = checkingTabs || isClosedTabUnreadable;
   let creates: Map<string, string> | undefined;
   let ways: Map<string, Way> | undefined;
   let items: Map<string, Item> | undefined;
@@ -269,7 +271,9 @@ export function retryOrder(
       return {
         ...end,
         message: notHereYet,
-        next: "Wait for this page to check closed tabs, or drop this change.",
+        next: isClosedTabUnreadable
+          ? "Wait for a version that can read the closed tab, or drop this change."
+          : "Wait for this page to check closed tabs, or drop this change.",
       };
     }
 

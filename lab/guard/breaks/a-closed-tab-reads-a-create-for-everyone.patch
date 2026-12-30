@@ -5,8 +5,7 @@ Test: packages/client/test/retry-order.test.ts > a saved create of a closed tab 
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -300,3 +300,3 @@
-       if (here.historyId !== historyId || here.position < item.position) {
--        return { ...item, position: undefined };
-+        return item;
-       }
+@@ -144,2 +144,2 @@
+-    return nodes.length && item.position !== undefined ? { ...item, position: undefined } : item;
++    return item;
+   }

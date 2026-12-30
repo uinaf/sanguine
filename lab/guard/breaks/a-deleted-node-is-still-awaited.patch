@@ -5,7 +5,7 @@ Test: packages/client/test/retry-order.test.ts > a change says to drop it once t
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -645,2 +645,2 @@
-         if (item.state === "saved" && item.position === undefined && item.work.kind === "changes") {
--          const how = hasRead(item) ? "read" : "saved";
-+          const how = "saved";
+@@ -137,2 +137,2 @@
+     const nodes = createdIn(item.work.changes);
+-    const how = hasRead(item) ? "read" : "saved";
++    const how = "saved";

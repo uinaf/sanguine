@@ -56,7 +56,7 @@ export type PagePicture = Picture & {
    * it can be the work of somebody else.
    */
   hasMore: boolean;
-  /** Nodes that a closed tab can still add, and what this page is waiting for. */
+  /** Nodes that this page can still receive, and what it is waiting for. */
   arriving?: ReadonlyMap<string, Arrival>;
   /**
    * The page has not yet seen all that closed tabs left, so one of them can still add any node. Before
@@ -113,6 +113,53 @@ const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
 
 function creates(edits: ReadonlyArray<OpenEdit | UnseenEdit>, state: Arrival) {
   return edits.flatMap(({ edit }) => createdIn(edit.changes).map((node) => [node, state] as const));
+}
+
+function savedHere(own: Client, items: ReadonlyArray<Item>, coming = new Map<string, Arrival>()) {
+  const here = own.confirmed();
+  const historyId = own.history();
+
+  function hasRead(item: Item): boolean {
+    const at = savedAt.get(item);
+
+    return at !== undefined && here.historyId === at.historyId && here.position >= at.position;
+  }
+
+  function onThisPage(item: Item): Item {
+    if (item.state !== "saved" || item.work.kind !== "changes") {
+      return item;
+    }
+
+    if (
+      item.position !== undefined &&
+      here.historyId === historyId &&
+      here.position >= item.position
+    ) {
+      return item;
+    }
+
+    const nodes = createdIn(item.work.changes);
+    const how = hasRead(item) ? "read" : "saved";
+
+    for (const node of nodes) {
+      coming.set(node, how);
+    }
+
+    return nodes.length && item.position !== undefined ? { ...item, position: undefined } : item;
+  }
+
+  return { list: items.map(onThisPage), arriving: coming };
+}
+
+export function withoutClosedTabs(own: Client) {
+  return {
+    ...own,
+    picture: () => {
+      const mine = own.picture();
+
+      return { ...mine, ...savedHere(own, mine.list) };
+    },
+  };
 }
 
 /**
@@ -299,33 +346,9 @@ export async function openPage(
   const isSettledIn = (client: Client, item: Item): boolean =>
     item.state === "saved" && isPresent(client.savedIn(item.key));
 
-  function onThisPage(item: Item, historyId: string): Item {
-    if (
-      item.state === "saved" &&
-      item.position !== undefined &&
-      item.work.kind === "changes" &&
-      item.work.changes.some(({ kind }) => kind.case === "create")
-    ) {
-      const here = own.confirmed();
-
-      if (here.historyId !== historyId || here.position < item.position) {
-        return { ...item, position: undefined };
-      }
-    }
-
-    return item;
-  }
-
-  function hasRead(item: Item): boolean {
-    const at = savedAt.get(item);
-    const here = own.confirmed();
-
-    return at !== undefined && here.historyId === at.historyId && here.position >= at.position;
-  }
-
   const itemOfHelper = (client: Client, item: Item): Item =>
     isSettledIn(client, item)
-      ? onThisPage(item, client.savedIn(item.key))
+      ? item
       : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
   function listAll(): Array<Item> {
@@ -336,7 +359,7 @@ export async function openPage(
       ...list,
       ...saved
         .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
-        .map(({ item, historyId }) => onThisPage(item, historyId)),
+        .map(({ item }) => item),
       ...helpers
         .flatMap(({ client }) => client.picture().list.map((item) => itemOfHelper(client, item)))
         .filter(({ key }) => !known.has(key) && !settled.has(key)),
@@ -648,22 +671,11 @@ export async function openPage(
       const list = listAll();
       const coming = new Map([...arriving.values()].flat());
 
-      for (const item of list) {
-        if (item.state === "saved" && item.position === undefined && item.work.kind === "changes") {
-          const how = hasRead(item) ? "read" : "saved";
-
-          for (const node of createdIn(item.work.changes)) {
-            coming.set(node, how);
-          }
-        }
-      }
-
       return {
         ...mine,
         whyLate: [mine, ...others].find(({ whyLate }) => whyLate !== null)?.whyLate ?? null,
-        list,
+        ...savedHere(own, list, coming),
         hasMore,
-        arriving: coming,
         mayFindMore: mayFindMore(),
         isClosedTabPaused: others.some(({ isPaused }) => isPaused),
         isClosedTabTooLarge: isTooLarge,

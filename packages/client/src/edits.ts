@@ -63,7 +63,7 @@ type Parts = {
   readonly lastOrder?: () => Uint8Array | undefined;
   readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName"> & {
     readonly picture: () => Picture &
-      Partial<Pick<PagePicture, "mayUndo" | "arriving" | "mayFindMore">>;
+      Partial<Pick<PagePicture, "mayUndo" | "arriving" | "mayFindMore" | "isClosedTabUnreadable">>;
   };
   readonly find: (id: string) => Node | undefined;
   readonly report: (problem: Error) => void;

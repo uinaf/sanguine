@@ -9,4 +9,4 @@ Test: packages/client/test/retry-order.test.ts > a restore can leave the saved c
        ...saved
 -        .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
 +        .filter(({ item }) => !known.has(item.key))
-         .map(({ item, historyId }) => onThisPage(item, historyId)),
+         .map(({ item }) => item),

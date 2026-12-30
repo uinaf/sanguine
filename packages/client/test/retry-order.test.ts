@@ -14,6 +14,7 @@ import {
   move,
   object,
   set,
+  started,
   withEdit,
 } from "../../core/test/words.ts";
 import { settle, withDigest } from "../../room/test/harness.ts";
@@ -1150,5 +1151,173 @@ test("a chain says to save its first create only when that can still be saved", 
   expect([2, 3].map((number) => nextOf(plan, number))).toEqual([onlyDrop, onlyDrop]);
   expect([5, 6].map((number) => nextOf(plan, number))).toEqual([saveOrDrop, saveOrDrop]);
   expect([7, 8, 9].map((number) => nextOf(plan, number))).toEqual([onlyDrop, onlyDrop, onlyDrop]);
+  expect(sentOn(plan.server)).toEqual([]);
+});
+
+const onlyThis = "Drop this change.";
+const run = bytesOf(started("P1/p", "planner 2/ann"));
+
+const requestsOn = (line: Line) => sentOn(line).map(({ request }) => request?.kind.case);
+
+async function openBeside(store: Store | undefined, ...left: ReadonlyArray<Left>) {
+  const kept: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: left.length + 1 },
+    ...{ edits: [], unseen: unseenOf(left) },
+  };
+
+  const plan = await openPlan(newDevice(kept, store), store);
+  const server = await plan.line(0);
+
+  server.tell(welcome(2));
+  server.tell(entries(0, stored(task("one")), run));
+  await plan.canvas.loaded;
+
+  if (store) {
+    await sees(() => plan.clock.sleeping().includes(lookMs), true, "the first look has ended");
+  }
+
+  return { ...plan, server };
+}
+
+async function findOwnCreate(withTabs = true) {
+  const plan = await openBeside(
+    withTabs ? { records: new Map(), locks: new Set() } : undefined,
+    [full, create("two", { ...place, title: "two" }, "task")],
+    [missing, set("two", "week", 7)],
+  );
+
+  const { digest } = plan.device.kept?.unseen[0]?.edit ?? expect.fail("no create");
+
+  expect(nextOf(plan, 2)).toBe(saveOrDrop);
+  plan.server.cut();
+  await sees(() => plan.canvas.saveState().why, "offline");
+  plan.clock.pass(patience.longestPauseMs);
+
+  const back = await plan.line(1);
+
+  back.tell(welcome(4));
+  await sees(() => questionsOn(back), 2);
+  tellFound(
+    back,
+    { case: "saved", value: { position: 3 } },
+    { case: "notInLog", value: { upTo: 4 } },
+  );
+  await sees(() => idsIn(plan), [keyFor("A/2")], "the create is saved");
+  await settle();
+  expect(plan.canvas.saveState().why, "entry 3 is not here yet").toBe("loading");
+  expect(nextOf(plan, 2), "the server has saved the create").toBe(loading);
+  expect(await again(plan, 2)).toMatchObject({ code: "missing", next: loading });
+  expect(sentOn(back)).toEqual([]);
+
+  const added = bytesOf(withEdit(entry("C1/x", "ann", [task("two")]), { digest }));
+
+  return { ...plan, back, added };
+}
+
+test("a create that this page finds saved helps until its entry comes, and an undo goes on", async () => {
+  const plan = await findOwnCreate();
+  const { back, canvas } = plan;
+
+  void canvas.undo(2);
+  await sees(() => requestsOn(back), ["undoRun"], "the undo does not wait for the entry");
+  expect(nextOf(plan, 2)).toBe(loading);
+  back.tell(entries(2, plan.added, stored(task("three"))));
+  await sees(() => may(plan, 2), true);
+  void again(plan, 2);
+  await goes(back, 2);
+  expect(requestsOn(back)).toEqual(["undoRun", undefined]);
+  expect(idsOf(sentOn(back))[1], "the same edit").toBe(keyFor("A/2"));
+  expect(plan.problems).toEqual([]);
+});
+
+test("a create that this page finds saved no longer helps after its deletion", async () => {
+  const plan = await findOwnCreate();
+
+  plan.back.tell(entries(2, plan.added, stored(deleted(savedTwo))));
+  await sees(() => plan.canvas.saveState().why, null);
+  await sees(() => nextOf(plan, 2), onlyThis);
+  expect(plan.canvas.list(Task).map(({ id }) => id)).toEqual(["one"]);
+  expect(sentOn(plan.back)).toEqual([]);
+  expect(plan.problems).toEqual([]);
+});
+
+test("a client without closed tabs also waits for its saved create", async () => {
+  const plan = await findOwnCreate(false);
+
+  plan.back.tell(entries(2, plan.added, stored(task("three"))));
+  await sees(() => may(plan, 2), true);
+  expect(sentOn(plan.back)).toEqual([]);
+});
+
+test("a create that this page finds saved helps while offline, and not after a restore", async () => {
+  const plan = await findOwnCreate();
+
+  plan.back.cut();
+  await sees(() => plan.canvas.saveState().why, "offline");
+  expect(nextOf(plan, 2), "its entry can still come").toBe(loading);
+  plan.clock.pass(patience.longestPauseMs);
+
+  const restored = await plan.line(2);
+
+  restored.tell(welcome(1, "A", "restored"));
+  await sees(() => nextOf(plan, 2), untilLoaded);
+  restored.tell(entries(0, stored(task("one"))));
+  await sees(() => nextOf(plan, 2), onlyThis);
+  expect(sentOn(restored)).toEqual([]);
+});
+
+const waitsForUnreadable = {
+  ...{ code: "missing", canSendAgain: false },
+  message: "This changes something that is not on this page yet.",
+  next: "Wait for a version that can read the closed tab, or drop this change.",
+};
+
+async function openBesideUnreadable() {
+  const store: Store = {
+    ...{ records: new Map(), locks: new Set() },
+    unreadableOf: new Set(["ann"]),
+  };
+
+  const plan = await openBeside(
+    store,
+    [missing, set("two", "week", 7)],
+    [missing, set("nowhere", "week", 7)],
+  );
+
+  expect(plan.canvas.saveState().hasUnreadable).toBe(true);
+  expect(plan.canvas.unsaved(), "the closed tab can have both creates").toMatchObject([
+    waitsForUnreadable,
+    waitsForUnreadable,
+  ]);
+  expect(await again(plan, 1)).toMatchObject({ code: "missing", next: waitsForUnreadable.next });
+  expect(sentOn(plan.server)).toEqual([]);
+
+  return { ...plan, store };
+}
+
+test("a change waits for a closed tab that only another version can read, and an undo does not", async () => {
+  const plan = await openBesideUnreadable();
+  const { canvas, server } = plan;
+
+  void canvas.undo(2);
+  await sees(() => requestsOn(server), ["undoRun"], "the undo does not wait");
+  await canvas.drop(keyFor("A/2"));
+  expect(idsIn(plan)).toEqual([keyFor("A/1")]);
+
+  server.tell(entries(2, stored(task("two"))));
+  await sees(() => may(plan, 1), true, "the other version saved the create");
+  void again(plan, 1);
+  await goes(server, 2);
+  expect(idsOf(sentOn(server))[1], "the same edit").toBe(keyFor("A/1"));
+  expect(plan.problems).toEqual([]);
+});
+
+test("a change no longer waits once the unreadable closed tab is gone and added nothing", async () => {
+  const plan = await openBesideUnreadable();
+
+  plan.store.unreadableOf = new Set();
+  plan.clock.pass(lookMs);
+  await sees(() => plan.canvas.saveState().hasUnreadable, false);
+  await sees(() => [1, 2].map((number) => nextOf(plan, number)), [onlyThis, onlyThis]);
   expect(sentOn(plan.server)).toEqual([]);
 });

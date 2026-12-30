@@ -7,7 +7,7 @@ import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
 import type { Hold } from "./holds.ts";
 import type { Copies } from "./shared.ts";
 import { newNodes } from "./nodes.ts";
-import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
+import { type ClosedTabs, openPage, type PagePicture, withoutClosedTabs } from "./page.ts";
 import { newRunList, type Run } from "./run-list.ts";
 import { newSeen } from "./seen.ts";
 
@@ -440,7 +440,7 @@ export async function openOn<C extends AnyCanvas>(
 
   const opening: Promise<Shown> =
     closedTabs === undefined
-      ? openClient(tab, onChange)
+      ? openClient(tab, onChange).then(withoutClosedTabs)
       : openPage({ ...tab, closedTabs }, onChange);
 
   const client = await opening.catch((error: unknown) => {

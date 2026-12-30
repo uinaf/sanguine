@@ -1,0 +1,12 @@
+Break: A client without closed tabs ignores a saved create while waiting for the entry
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a client without closed tabs also waits for its saved create
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -442,3 +442,3 @@
+     closedTabs === undefined
+-      ? openClient(tab, onChange).then(withoutClosedTabs)
++      ? openClient(tab, onChange)
+       : openPage({ ...tab, closedTabs }, onChange);
