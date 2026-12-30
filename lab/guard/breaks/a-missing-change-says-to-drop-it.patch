@@ -1,0 +1,11 @@
+Break: The immediate answer tells the person to drop a change that waits for its missing node
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > when the create is refused again behind it, the change can still be sent later
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -408,2 +408,2 @@
+-    if (end && item.work.kind === "changes") {
++    if (end && end.code !== "missing" && item.work.kind === "changes") {
+       return answer(

@@ -32,6 +32,7 @@ import {
   tooMany,
 } from "./ends.ts";
 import { type InitialName, initialId, isInitialWork, prepareWork } from "./initial.ts";
+import { retryOrder } from "./needs.ts";
 import type { PagePicture } from "./page.ts";
 import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
@@ -197,16 +198,6 @@ const whyGone = {
 };
 
 type Gone = keyof typeof whyGone;
-
-function readFailure({ key, item, gone = "closed" }: Settled): EditResult<never> | undefined {
-  if (item === undefined) {
-    return { status: "undecided", id: key, ...whyGone[gone] };
-  }
-
-  const end = readEnd(item);
-
-  return end && answer(key, end);
-}
 
 function watched<T>(answered: Promise<T>): Promise<T> {
   answered.catch(() => {});
@@ -407,6 +398,23 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
     });
   }
 
+  function readFailure({ key, item, gone = "closed" }: Settled): EditResult<never> | undefined {
+    if (item === undefined) {
+      return { status: "undecided", id: key, ...whyGone[gone] };
+    }
+
+    const end = readEnd(item);
+
+    if (end && item.work.kind === "changes") {
+      return answer(
+        key,
+        retryOrder(client.picture(), untaken).read(key, end, item.work.changes, item),
+      );
+    }
+
+    return end && answer(key, end);
+  }
+
   async function send(
     work: Asked,
     how: Parameters<typeof settle>[1] = {},
@@ -578,15 +586,21 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
     }
 
     const own = untaken.find((each) => each.id === id);
-    const item = client.picture().list.find(({ key }) => key === id);
-    const end = own?.end ?? (item && (readEnd(item) ?? readHeldBack(item)));
+    const picture = client.picture();
+    const item = picture.list.find(({ key }) => key === id);
+    const previous = own?.end ?? (item && (readEnd(item) ?? readHeldBack(item)));
 
     let work: Work | undefined =
       own === undefined ? item?.work : { kind: "changes", changes: own.changes };
 
-    if (end === undefined || work === undefined) {
+    if (previous === undefined || work === undefined) {
       throw new Error(`there is no unsaved work ${id}`);
     }
+
+    const end =
+      work.kind === "changes"
+        ? retryOrder(picture, untaken).read(id, previous, work.changes, item)
+        : previous;
 
     if (!end.canSendAgain) {
       return answer(id, end);
@@ -665,7 +679,10 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
   }
 
   function readUnsaved(): ReadonlyArray<Unsaved> {
-    const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
+    const picture = client.picture();
+    const retry = retryOrder(picture, untaken);
+
+    const ofClient = picture.list.flatMap((item): Array<Unsaved> => {
       const end = readEnd(item) ?? readHeldBack(item);
       const asked = askedIn(item);
       const work = asked === undefined ? requestIn(item) : readWork(asked.changes);
@@ -674,17 +691,21 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
         ? []
         : [
             {
-              ...end,
+              ...(asked ? retry.read(item.key, end, asked.changes, item) : end),
               ...{ id: item.key, work },
               isOnDevice: !item.key.startsWith("new/"),
             },
           ];
     });
 
-    const ofPage = untaken.map(({ id, end, work }) => ({ ...end, id, work, isOnDevice: false }));
+    const ofPage = untaken.map(({ id, end, work, changes }) => ({
+      ...retry.read(id, end, changes),
+      ...{ id, work, isOnDevice: false },
+    }));
+
     const before = new Map(known.map((each) => [each.id, each]));
 
-    const now = [...ofClient, ...ofPage].map((each) => {
+    const now = retry.order([...ofClient, ...ofPage]).map((each) => {
       const old = before.get(each.id);
 
       return old?.code === each.code &&

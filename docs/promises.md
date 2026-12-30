@@ -66,6 +66,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts)
   - Caught this mistake: [A canvas leaves the memory before the edit of a person who left is stored](../lab/guard/breaks/a-canvas-ends-with-an-open-edit.patch)
+- Checked by: [a change of an undecided create waits until the create is on its way, and then follows it](../packages/client/test/retry-order.test.ts)
+  - Caught this mistake: [A person can retry a change before the edit that adds its missing node](../lab/guard/breaks/a-change-goes-before-its-node.patch)
 - Checked by: [E12: a stale closed tab cannot repeat an edit already saved under another number](../packages/client/test/edits.test.ts)
   - Caught this mistake: [A closed tab lets a person send the same edit before the server checks its original id](../lab/guard/breaks/a-closed-tab-retries-before-lookup.patch)
 - Checked by: [a second open page with the same client id gets a new one, and the first page goes on](../packages/room/test/look.test.ts)
@@ -78,6 +80,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [The page waits for ever when the full disk ends a write](../lab/guard/breaks/a-full-disk-is-not-noticed.patch)
 - Checked by: [a room that lost its claim does not say refused objectMissing, also not again](../packages/room/test/refusals.test.ts)
   - Caught this mistake: [The room refuses an edit when the journal says that its claim is lost](../lab/guard/breaks/a-lost-claim-is-refused.patch)
+- Checked by: [when the create is refused again behind it, the change can still be sent later](../packages/client/test/retry-order.test.ts)
+  - Caught this mistake: [The immediate answer tells the person to drop a change that waits for its missing node](../lab/guard/breaks/a-missing-change-says-to-drop-it.patch)
 - Checked by: [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts)
   - Caught this mistake: [A page gives up its open edits when its pass has ended](../lab/guard/breaks/a-page-drops-its-edits-with-its-pass.patch)
 - Checked by: [both questions about a client id share the 5 seconds](../packages/room/test/look.test.ts)
@@ -86,6 +90,14 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A preview does not say that an open edit is forgotten](../lab/guard/breaks/a-preview-hides-a-forgotten-edit.patch)
 - Checked by: [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts)
   - Caught this mistake: [The client does not send its open edits again](../lab/guard/breaks/a-reconnect-sends-nothing-again.patch)
+- Checked by: [a change of a missing node stays refused when no edit creates it, or the node was deleted](../packages/client/test/retry-order.test.ts)
+  - Caught this mistake: [A retry treats a deleted node like a missing one that has appeared since](../lab/guard/breaks/a-retry-brings-back-a-deleted-node.patch)
+- Checked by: [a node waits for its parent, also when it moves there](../packages/client/test/retry-order.test.ts)
+  - Caught this mistake: [A child can go out while the change that adds its parent is still set aside](../lab/guard/breaks/a-retry-forgets-the-parent.patch)
+- Checked by: [a change waits while the create that a closed tab had sent has no answer](../packages/client/test/retry-order.test.ts)
+  - Caught this mistake: [A change can go out before the closed tab hears whether its create was saved](../lab/guard/breaks/a-retry-ignores-the-closed-tab.patch)
+- Checked by: [two clicks at once send only the create](../packages/client/test/retry-order.test.ts)
+  - Caught this mistake: [A click sends a change even while its node is still waiting for a device write](../lab/guard/breaks/a-second-click-ignores-the-wait.patch)
 - Checked by: [a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts)
   - Caught this mistake: [A stop goes out only after the edits that wait before it](../lab/guard/breaks/a-stop-waits-behind-the-edits.patch)
 - Checked by: [nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts)
@@ -100,6 +112,10 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [An edit whose pass ends during a saved reply gets a trusted grant](../lab/guard/breaks/an-expired-edit-becomes-trusted.patch)
 - Checked by: [a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room still decides what an older connection of the same page sent](../lab/guard/breaks/an-older-connection-saves-after-a-new-one.patch)
+- Checked by: [the list offers the create first even after a failed retry put it last](../packages/client/test/retry-order.test.ts)
+  - Caught this mistake: [A change is offered first even though it waits for a later decision in the list](../lab/guard/breaks/the-first-choice-hides-the-create.patch)
+- Checked by: [two explicit retries save the missing task and its change once for a fresh reader](../packages/room/test/retry-order.test.ts)
+  - Caught this mistake: [A change that was refused for a missing node cannot be sent even after the node is there](../lab/guard/breaks/the-missing-node-stays-missing.patch)
 - Checked by: [of two pages that come at once with the same client id, one gets a new one, and both stay open](../packages/room/test/look.test.ts)
   - Caught this mistake: [The room looks for another open page before it knows the client id, so two pages that come at once pass](../lab/guard/breaks/two-pages-that-come-at-once-share-a-client-id.patch)
 
@@ -651,7 +667,7 @@ What an app can expect of our packages, and what an operator can.
 | E9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E10 | Not built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E11 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>[an agent's stroke during a restore ends with its run and is not left to the person](../packages/client/test/drawing.test.ts) (kept)<br>[after a restore no older run goes on, and it can still be undone](../packages/room/test/restored.test.ts) (kept) |
-| E12 | [E12: a stale closed tab cannot repeat an edit already saved under another number](../packages/client/test/edits.test.ts) (kept)<br>[when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
+| E12 | [a change of an undecided create waits until the create is on its way, and then follows it](../packages/client/test/retry-order.test.ts) (kept)<br>[E12: a stale closed tab cannot repeat an edit already saved under another number](../packages/client/test/edits.test.ts) (kept)<br>[when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept)<br>[when the create is refused again behind it, the change can still be sent later](../packages/client/test/retry-order.test.ts) (kept)<br>[a change of a missing node stays refused when no edit creates it, or the node was deleted](../packages/client/test/retry-order.test.ts) (kept)<br>[a node waits for its parent, also when it moves there](../packages/client/test/retry-order.test.ts) (kept)<br>[a change waits while the create that a closed tab had sent has no answer](../packages/client/test/retry-order.test.ts) (kept)<br>[two clicks at once send only the create](../packages/client/test/retry-order.test.ts) (kept)<br>[the list offers the create first even after a failed retry put it last](../packages/client/test/retry-order.test.ts) (kept)<br>[two explicit retries save the missing task and its change once for a fresh reader](../packages/room/test/retry-order.test.ts) (kept) |
 | E13 | [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
 | E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
 | E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept) |

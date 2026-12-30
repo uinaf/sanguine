@@ -1,0 +1,12 @@
+Break: A change that was refused for a missing node cannot be sent even after the node is there
+Promise: every-edit-ends
+Rule: E12
+Test: packages/room/test/retry-order.test.ts > two explicit retries save the missing task and its change once for a fresh reader
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -112,3 +112,3 @@
+           next: "Send it again, or drop it. It can undo newer work.",
+-          canSendAgain: true,
++          canSendAgain: false,
+         }

@@ -1,0 +1,12 @@
+Break: A click sends a change even while its node is still waiting for a device write
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > two clicks at once send only the create
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -605,3 +605,3 @@
+-    if (!end.canSendAgain) {
++    if (!previous.canSendAgain) {
+       return answer(id, end);
+     }
