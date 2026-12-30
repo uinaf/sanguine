@@ -65,7 +65,8 @@ and `room.close()`.
 can see, including its own waiting strokes. This also applies to `edit` on the built-in `Drawing`.
 Pages drawing at the same time or offline can choose the same order key. The stroke IDs break ties
 in UTF-8 byte order, also when a custom writer has used the largest possible key. Erasing a stroke
-clears its ink and leaves its place.
+clears its ink and leaves its place. If the device fails to store a stroke, `sendAgain` keeps the
+place it had when you drew it. Strokes that arrived since can cover it.
 
 **A new stroke needs the loaded drawing** so the page can place it above the others. Before then,
 `save` rejects and `edit` answers `refused` with `unavailable`. If there is room in `unsaved()`, the

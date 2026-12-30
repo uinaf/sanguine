@@ -382,6 +382,7 @@ export async function drawingOn(
   isOpen = true;
   take(new Set(page.picture().objects.keys()));
   look();
+  edits.look();
   noteRights();
 
   let state = readNow();

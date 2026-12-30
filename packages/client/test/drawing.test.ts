@@ -909,6 +909,50 @@ test("an agent's stroke during a restore ends with its run and is not left to th
   expect(sentOn(next)).toEqual([]);
 });
 
+test("a drawing loaded while the page opens keeps the first offline stroke on the device", async () => {
+  const looked = Promise.withResolvers<void>();
+
+  const store: Store = {
+    records: new Map(),
+    locks: new Set(),
+    before: async (_name, step) => {
+      if (step === "look") {
+        await looked.promise;
+      }
+    },
+  };
+
+  const { tab, line, clock, device } = newWires(newDevice(undefined, store));
+  const opening = drawingOn({ ...tab, closedTabs: closedTabsOf(store) }, { onChange: () => {} });
+  onTestFinished(() => looked.resolve());
+  const first = await line(0);
+  first.tell(welcome(1));
+  first.tell(entries(0, highStroke));
+  first.tell({ case: "mark", value: { bytes: new Uint8Array(8) } });
+  await vi.waitFor(() => expect(first.said.at(-1)?.kind.case).toBe("mark"));
+  looked.resolve();
+
+  const drawing = await opening;
+  onTestFinished(() => drawing.close());
+  await drawing.loaded;
+  expect(drawing.marks().map(({ id }) => id)).toEqual(["z"]);
+  first.cut();
+  await vi.waitFor(() => expect(drawing.state().why).toBe("offline"));
+  const saving = drawing.save(null, movedInk);
+  saving.catch(() => {});
+  await vi.waitFor(() => expect(drawing.state().keeping).toBe(0));
+  expect(drawing.unsaved(), "the drawing has already loaded").toEqual([]);
+  expect(device.kept?.edits).toHaveLength(1);
+  expect(drawing.marks().map((mark) => mark.ink)).toEqual([ink, movedInk]);
+
+  clock.pass(patience.longestPauseMs);
+  const back = await line(1);
+  back.tell(welcome(1));
+  await vi.waitFor(() => expect(keysOf(back)).toEqual(["92000001"]));
+  back.tell(answer(1, { case: "saved", value: { position: 2 } }));
+  await saving;
+});
+
 test("a page that has loaded its drawing takes strokes while it catches up", async () => {
   const { tab, line, clock } = newWires();
   const canvas = await openOn(Drawing, "drawing", tab);

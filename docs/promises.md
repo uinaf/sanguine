@@ -326,6 +326,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [An answer after a number that the core never gave is not whole](../lab/guard/breaks/a-number-from-the-future-gets-a-part.patch)
   - Caught this mistake: [An entry says nothing was there when a set replaced \`false\`](../lab/guard/breaks/a-replaced-false-is-stored-as-nothing.patch)
   - Caught this mistake: [An answer about changes lists an object that a preview deleted](../lab/guard/breaks/an-answer-lists-an-object-that-is-gone.patch)
+- Checked by: [a drawing loaded while the page opens keeps the first offline stroke on the device](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A page that finishes loading before it opens leaves its first offline stroke in memory](../lab/guard/breaks/a-loaded-drawing-forgets-it-can-save.patch)
 - Checked by: [a new stroke during the first load waits for the person, also after a disconnect](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [A stroke drawn after the welcome goes out before the page has the drawing it belongs on](../lab/guard/breaks/a-new-stroke-leaves-before-loading.patch)
 - Checked by: [two canvases in one store never touch each other](../packages/journal/test/sqlite.test.ts)
