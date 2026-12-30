@@ -39,6 +39,14 @@ type Change = (drawing: Drawing) => Drawing;
 
 type Queue = { changes: Array<Change>; failure?: { error: unknown } };
 
+class Conflict extends Error {
+  #conflict = true;
+
+  static is(error: unknown): error is Conflict {
+    return Error.isError(error) && #conflict in error;
+  }
+}
+
 function replay({ edits, cursor }: Drawing) {
   const marks = new Map<string, Mark>();
 
@@ -174,7 +182,9 @@ export async function openDevice() {
           saved = await transact(db).catch(() => saved);
         }
 
-        if (queue) {
+        if (queue && change && Conflict.is(error)) {
+          unsaved.push(change);
+        } else if (queue) {
           queue.failure = { error };
           unsaved.push(...queue.changes);
           pending = { changes: [] };
@@ -243,7 +253,7 @@ export async function openDevice() {
       const move: Change = (drawing) => {
         if (target(drawing) !== expected) {
           staleSteps.add(move);
-          throw new Error("Drawing history changed in another tab");
+          throw new Conflict("Drawing history changed in another tab");
         }
 
         const gesture = gestureOf(expected);
@@ -299,7 +309,7 @@ export async function openDevice() {
       const marks = replay(drawing);
 
       if (changed.some((e) => e.target !== null && marks.get(e.target)?.ink !== e.before)) {
-        throw new Error("Stroke changed in another tab");
+        throw new Conflict("Stroke changed in another tab");
       }
 
       return {
@@ -324,8 +334,37 @@ export async function openDevice() {
       db.close();
       db = next;
 
-      await schedule((drawing) => unsaved.reduce((before, change) => change(before), drawing));
-      unsaved.length = 0;
+      const conflicts: Array<Change> = [];
+      let failure: Conflict | undefined;
+
+      await schedule((drawing) => {
+        let result = drawing;
+
+        for (const change of unsaved) {
+          try {
+            result = change(result);
+          } catch (error) {
+            if (!Conflict.is(error)) {
+              throw error;
+            }
+
+            failure ??= error;
+            conflicts.push(change);
+          }
+        }
+
+        if (failure && conflicts.length === unsaved.length) {
+          throw failure;
+        }
+
+        return result;
+      });
+
+      unsaved.splice(0, unsaved.length, ...conflicts);
+
+      if (failure) {
+        throw failure;
+      }
     },
     discard() {
       unsaved.length = 0;

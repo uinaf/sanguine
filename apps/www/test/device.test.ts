@@ -340,6 +340,50 @@ test("a group that another tab has changed in part saves nothing", async () => {
   expect(await right.evaluate(() => device.marks())).toEqual([one, { ...two, ink: moved }]);
 });
 
+test.for(["undo", "erase"])("a conflicting %s lets a later stroke save", async (action) => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const left = await tab();
+  await left.evaluate((value) => device.save(null, value), first);
+  const right = await tab();
+  const [one] = await right.evaluate(() => device.marks());
+
+  if (!one) {
+    throw new Error("Missing stroke");
+  }
+
+  await left.evaluate(
+    ({ id, ink }) => {
+      BroadcastChannel.prototype.postMessage = () => {};
+
+      return device.save(id, ink);
+    },
+    { id: one.id, ink: moved },
+  );
+
+  const result = await right.evaluate(
+    async ({ id, ink, action }) => {
+      const stale = action === "undo" ? device.undo() : device.save(id, "");
+      const fresh = device.save(null, ink);
+      const [before, after] = await Promise.allSettled([stale, fresh]);
+      device.discard();
+
+      return { before: before.status, after: after.status, marks: device.marks() };
+    },
+    { id: one.id, ink: second, action },
+  );
+
+  expect(result.before).toBe("rejected");
+  expect(result.after).toBe("fulfilled");
+  expect(result.marks.map((mark) => mark.ink)).toEqual([moved, second]);
+  await right.close();
+
+  const reopened = await tab();
+  expect(await reopened.evaluate(() => device.marks())).toEqual(result.marks);
+  await reopened.evaluate(() => device.undo());
+  expect(await reopened.evaluate(() => device.marks())).toEqual([{ ...one, ink: moved }]);
+});
+
 test("retry keeps both undos behind a failed save, and redo keeps the two original strokes", async () => {
   await using cleanup = new AsyncDisposableStack();
   const page = await (await visit(cleanup))();
@@ -376,6 +420,51 @@ test("retry keeps both undos behind a failed save, and redo keeps the two origin
     original: [first],
     restored: [first, second],
   });
+});
+
+test("a stale undo on retry leaves the other tab's change and saves the new stroke once", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const left = await tab();
+  await left.evaluate((value) => device.save(null, value), first);
+  const right = await tab();
+
+  const outcomes = await right.evaluate(async (value) => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (data, key) {
+      IDBObjectStore.prototype.put = put;
+      const request = put.call(this, data, key);
+      this.transaction.abort();
+
+      return request;
+    };
+
+    const work = [device.undo(), device.save(null, value)];
+
+    return (await Promise.allSettled(work)).map(({ status }) => status);
+  }, second);
+
+  expect(outcomes).toEqual(["rejected", "rejected"]);
+  await left.evaluate((value) => device.save(null, value), moved);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(right.evaluate(() => device.retry())).rejects.toThrow("history changed");
+    expect(await right.evaluate(() => device.marks().map((mark) => mark.ink))).toEqual([
+      first,
+      moved,
+      second,
+    ]);
+    expect(await right.evaluate(() => device.staleStep())).toBe(true);
+  }
+
+  await right.evaluate(() => device.discard());
+  await right.close();
+  const reopened = await tab();
+  expect(await reopened.evaluate(() => device.marks().map((mark) => mark.ink))).toEqual([
+    first,
+    moved,
+    second,
+  ]);
 });
 
 test("a change made after undo cannot overtake an aborted move, even if retry fails again", async () => {
