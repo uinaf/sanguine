@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "@noble/hashes": "2.0.1",
+    "@sanguine.build/access": "workspace:*",
     "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/cloudflare": "workspace:*",
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/journal": "workspace:*",
     "@sanguine.build/proto": "workspace:*",
