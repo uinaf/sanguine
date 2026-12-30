@@ -37,6 +37,8 @@ type Drawing = InferOutput<typeof History>;
 
 type Change = (drawing: Drawing) => Drawing;
 
+type Queue = { changes: Array<Change>; failure?: { error: unknown } };
+
 function replay({ edits, cursor }: Drawing) {
   const marks = new Map<string, Mark>();
 
@@ -122,7 +124,7 @@ export async function openDevice() {
   let db = await connect();
   const channel = new BroadcastChannel(name);
   const listeners = new Set<() => void>();
-  const pending: Array<Change> = [];
+  let pending: Queue = { changes: [] };
   const unsaved: Array<Change> = [];
   const staleSteps = new WeakSet<Change>();
   let closed = false;
@@ -134,7 +136,7 @@ export async function openDevice() {
   function render() {
     shown = saved;
 
-    for (const change of pending) {
+    for (const change of pending.changes) {
       try {
         shown = change(shown);
       } catch {}
@@ -151,13 +153,13 @@ export async function openDevice() {
     }
   }
 
-  function schedule(change?: Change, earlier: ReadonlyArray<Change> = []) {
+  function schedule(change?: Change, queue?: Queue) {
     const work = tail.then(async () => {
-      try {
-        if (earlier.some((one) => unsaved.includes(one))) {
-          return;
-        }
+      if (queue?.failure) {
+        throw queue.failure.error;
+      }
 
+      try {
         saved = await transact(db, change);
 
         if (change) {
@@ -172,11 +174,15 @@ export async function openDevice() {
           saved = await transact(db).catch(() => saved);
         }
 
+        if (queue) {
+          queue.failure = { error };
+          unsaved.push(...queue.changes);
+          pending = { changes: [] };
+        }
+
         throw error;
       } finally {
-        if (change) {
-          pending.shift();
-        }
+        queue?.changes.shift();
 
         if (saved) {
           render();
@@ -214,21 +220,16 @@ export async function openDevice() {
     throw error;
   }
 
-  async function submit(change: Change, earlier: ReadonlyArray<Change> = []) {
+  async function submit(change: Change) {
     if (closed) {
       throw new Error("Drawing closed");
     }
 
-    pending.push(change);
-    const work = schedule(change, earlier);
+    pending.changes.push(change);
+    const work = schedule(change, pending);
     render();
 
-    try {
-      await work;
-    } catch (error) {
-      unsaved.push(change);
-      throw error;
-    }
+    await work;
   }
 
   const undoKey = ({ edits, cursor }: Drawing) => edits[cursor - 1]?.key;
@@ -259,7 +260,7 @@ export async function openDevice() {
         return { ...drawing, cursor };
       };
 
-      await submit(move, [...pending]);
+      await submit(move);
     }
   }
 
@@ -323,10 +324,8 @@ export async function openDevice() {
       db.close();
       db = next;
 
-      while (unsaved.length) {
-        await schedule(unsaved[0]);
-        unsaved.shift();
-      }
+      await schedule((drawing) => unsaved.reduce((before, change) => change(before), drawing));
+      unsaved.length = 0;
     },
     discard() {
       unsaved.length = 0;

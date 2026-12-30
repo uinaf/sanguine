@@ -340,7 +340,7 @@ test("a group that another tab has changed in part saves nothing", async () => {
   expect(await right.evaluate(() => device.marks())).toEqual([one, { ...two, ink: moved }]);
 });
 
-test("undos behind a failed save are given up, and retry saves only the change", async () => {
+test("retry keeps both undos behind a failed save, and redo keeps the two original strokes", async () => {
   await using cleanup = new AsyncDisposableStack();
   const page = await (await visit(cleanup))();
   await page.evaluate((value) => device.save(null, value), first);
@@ -361,14 +361,82 @@ test("undos behind a failed save are given up, and retry saves only the change",
     const failed = inks();
     await device.retry();
 
-    return { outcomes, failed, retried: inks() };
+    const retried = inks();
+    await device.redo();
+    const original = inks();
+    await device.redo();
+
+    return { outcomes, failed, retried, original, restored: inks() };
   }, second);
 
   expect(result).toEqual({
-    outcomes: ["rejected", "fulfilled", "fulfilled"],
+    outcomes: ["rejected", "rejected", "rejected"],
     failed: [first],
-    retried: [first, second],
+    retried: [],
+    original: [first],
+    restored: [first, second],
   });
+});
+
+test("a change made after undo cannot overtake an aborted move, even if retry fails again", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  const result = await page.evaluate(
+    async ([a, b, c]) => {
+      await device.save(null, a);
+      const [original] = device.marks();
+
+      if (!original) {
+        throw new Error("Missing stroke");
+      }
+
+      const put = IDBObjectStore.prototype.put;
+      let aborts = 2;
+      IDBObjectStore.prototype.put = function (data, key) {
+        const request = put.call(this, data, key);
+        this.transaction.abort();
+
+        if (!--aborts) {
+          IDBObjectStore.prototype.put = put;
+        }
+
+        return request;
+      };
+
+      const inks = () => device.marks().map((mark) => mark.ink);
+      const work = [device.save(original.id, b), device.undo(), device.save(original.id, c)];
+      const preview = inks();
+      const outcomes = (await Promise.allSettled(work)).map(({ status }) => status);
+      const failed = inks();
+      const again = await device.retry().then(() => "saved", String);
+      const after = inks();
+
+      return { preview, outcomes, failed, again, after };
+    },
+    [first, moved, second] as const,
+  );
+
+  expect(result).toEqual({
+    preview: [second],
+    outcomes: ["rejected", "rejected", "rejected"],
+    failed: [first],
+    again: "Error: Drawing transaction aborted",
+    after: [first],
+  });
+  await page.evaluate(() => device.retry());
+  await page.evaluate(() => device.retry());
+  await page.close();
+
+  const reopened = await tab();
+  const inks = () => reopened.evaluate(() => device.marks().map((mark) => mark.ink));
+
+  expect(await inks()).toEqual([second]);
+  await reopened.evaluate(() => device.undo());
+  expect(await inks()).toEqual([first]);
+  await reopened.evaluate(() => device.undo());
+  expect(await inks()).toEqual([]);
 });
 
 test("an undo behind a save never takes back what another tab saved in between", async () => {

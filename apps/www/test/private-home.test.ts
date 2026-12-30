@@ -111,7 +111,7 @@ test("the built private homepage moves selected strokes together, and one undo t
   expect(await places()).toEqual(nudged);
 });
 
-test("an undo by keyboard waits for the save of a held move, and is given up when that save fails", async () => {
+test("a keyboard undo waits for a held move and survives retry if the move fails", async () => {
   const { page, saved, places } = await visit();
 
   await page.locator('[data-tool="select"]').click();
@@ -216,6 +216,9 @@ test("an undo by keyboard waits for the save of a held move, and is given up whe
   await page.keyboard.press("Control+z");
   expect(await places()).toEqual(before);
   await page.locator("#retry").click();
+  await saved();
+  expect(await places()).toEqual(before);
+  await page.locator("#redo").click();
   await saved();
   expect(await places()).toEqual(moved);
   await page.locator("#undo").click();
