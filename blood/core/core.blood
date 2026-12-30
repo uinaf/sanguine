@@ -140,7 +140,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
                 .None => sender.id.clone()
             }
             if c.confirmed.ends.get_view(person) is .Some(position) {
-                if grant.pass_position < position.to_owned() { fail Failed { fault: .AccessEnded } }
+                if grant.pass_position < position { fail Failed { fault: .AccessEnded } }
             }
         }
     }
