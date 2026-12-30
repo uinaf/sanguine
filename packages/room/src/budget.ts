@@ -214,9 +214,9 @@ export const dragsMs = 60;
 export const dragBytes = 8 * 1024;
 
 /**
- * The same for all readers together, and with more than 112 readers it is the smaller one. An honest
- * page drags one object. For 270 readers this is 13 objects, or 3,500 messages and about 20 ms of work.
- * A larger group still moves, but not in each round. #89 decides how it should.
+ * The same for all readers together, and with more than 112 readers it is the smaller one. For 270
+ * readers this is 13 objects, or 3,500 messages and about 20 ms of work. The shared drawing editor
+ * sends up to 32 marks at once, so a whole group can take several rounds.
  */
 export const dragRoomBytes = 896 * 1024;
 
