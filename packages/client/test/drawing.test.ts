@@ -1353,7 +1353,7 @@ test("a trail waits off screen until the last mark with its writer and tag is go
 
 test("a stroke made as soon as the drawing says it has loaded is taken", async () => {
   let draw: (() => void) | undefined;
-  const { server, drawing, socket, clock, line } = await openSigned(() => draw?.());
+  const { server, drawing, socket, sockets, clock, line } = await openSigned(() => draw?.());
   const stroke = "33333333-3333-4333-8333-333333333333";
   const tagged = JSON.stringify({ ...JSON.parse(ink), stroke });
 
@@ -1363,13 +1363,22 @@ test("a stroke made as soon as the drawing says it has loaded is taken", async (
   next.tell(welcome(1, "C", "restored"));
   await vi.waitFor(() => expect(drawing.state().why).toBe("loading"));
 
+  expect(socket.isClosed).toBe(true);
+  const current = sockets[1] ?? expect.fail("no cursor socket after the new welcome");
+  const connection = crypto.randomUUID();
+  current.dispatchEvent(
+    new MessageEvent("message", { data: JSON.stringify({ joined: connection }) }),
+  );
+
   const packet = {
-    ...{ connection: "11111111-1111-4111-8111-111111111111", tab: crypto.randomUUID() },
+    ...{ connection, tab: crypto.randomUUID() },
     ...{ writer: "bob", sequence: 1, elapsed: 0 },
     sample: { at: [2, 3], stroke, color: "red", trail: [[2, 3]] },
   };
 
   socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(packet) }));
+  expect(drawing.peers(), "the closed socket cannot send a trail").toEqual([]);
+  current.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(packet) }));
   expect(drawing.peers()[0]?.trail).toHaveLength(1);
 
   draw = () => {

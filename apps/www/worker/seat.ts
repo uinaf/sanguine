@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 import { may, type Pass } from "@sanguine.build/access";
 import {
   decodeClientMessage,
