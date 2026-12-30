@@ -83,6 +83,13 @@ function isInside({ path, ink }: Visible, one: Point, other: Point) {
   );
 }
 
+const arrows: ReadonlyMap<string, Point> = new Map([
+  ["ArrowLeft", { x: -1, y: 0 }],
+  ["ArrowRight", { x: 1, y: 0 }],
+  ["ArrowUp", { x: 0, y: -1 }],
+  ["ArrowDown", { x: 0, y: 1 }],
+]);
+
 type Gesture =
   | { kind: "draw"; ink: Ink; path: (end: Point) => string }
   | {
@@ -92,6 +99,7 @@ type Gesture =
       by: Point;
       pressed: Visible | null;
     }
+  | { kind: "nudge"; marks: ReadonlySet<Visible>; by: Point; held: Set<string> }
   | { kind: "marquee"; start: Point; end: Point }
   | { kind: "erase"; mark: Visible }
   | { kind: "pan"; start: Point };
@@ -131,6 +139,7 @@ export function surface(
   let place: Point | null = null;
   let screen: Point | null = null;
   let pinched = false;
+  let isRendering = false;
 
   function tell(next: Point | null, pointer: Point | null = null) {
     if (!next && !place) {
@@ -267,7 +276,44 @@ export function surface(
     }
   }
 
+  function settle(mark: Visible) {
+    const by = gesture && "by" in gesture && gesture.marks.has(mark) ? gesture.by : { x: 0, y: 0 };
+    translate(mark.group, shift(mark.ink, by));
+  }
+
+  function selection() {
+    return new Set([...selected.keys()].flatMap((id) => visible.get(id) ?? []));
+  }
+
+  function commit() {
+    if (gesture?.kind !== "nudge") {
+      return;
+    }
+
+    const { marks, by } = gesture;
+    cancel();
+
+    if (!signal.aborted && (by.x || by.y)) {
+      saveMarks(marks, (ink) => JSON.stringify(shift(ink, by)));
+    }
+  }
+
   function render(marks: ReadonlyArray<Mark>) {
+    const isNested = isRendering;
+    isRendering = true;
+
+    try {
+      show(marks);
+    } finally {
+      isRendering = isNested;
+    }
+
+    if (!isNested && !svg.contains(document.activeElement)) {
+      commit();
+    }
+  }
+
+  function show(marks: ReadonlyArray<Mark>) {
     const present = new Set(marks.map(({ id }) => id));
     const focus = document.activeElement && groups.get(document.activeElement)?.group;
 
@@ -316,10 +362,7 @@ export function surface(
         mark.value = value;
         paint(mark.path, ink);
         mark.hit.setAttribute("d", ink.d);
-        translate(
-          mark.group,
-          gesture?.kind === "drag" && gesture.marks.has(mark) ? shift(ink, gesture.by) : ink,
-        );
+        settle(mark);
         outline(mark);
       }
 
@@ -338,7 +381,7 @@ export function surface(
       if (document.activeElement !== focus) {
         focus.focus({ preventScroll: true });
       }
-    } else if (focus && selected.size) {
+    } else if (focus && document.activeElement === document.body) {
       svg.focus({ preventScroll: true });
     }
   }
@@ -348,7 +391,7 @@ export function surface(
       svg.style.cursor = "grab";
     }
 
-    if (gesture?.kind === "drag") {
+    if (gesture && "by" in gesture) {
       for (const mark of gesture.marks) {
         translate(mark.group, mark.ink);
       }
@@ -400,8 +443,8 @@ export function surface(
     }
 
     mark.group.focus({ preventScroll: true });
-    const marks = new Set([...selected.keys()].flatMap((id) => visible.get(id) ?? []));
-    gesture = { kind: "drag", start, marks, by: { x: 0, y: 0 }, pressed: isAdding ? null : mark };
+    const pressed = isAdding ? null : mark;
+    gesture = { kind: "drag", start, marks: selection(), by: { x: 0, y: 0 }, pressed };
   }
 
   function leaveKeyboard() {
@@ -413,8 +456,19 @@ export function surface(
     }
   }
 
+  function hit(event: PointerEvent) {
+    const painted = document
+      .elementsFromPoint(event.clientX, event.clientY)
+      .find((node) => node.hasAttribute("data-ink") && layer.contains(node));
+
+    return painted?.parentElement?.getAttribute("data-mark") ?? target(event);
+  }
+
   function down(event: PointerEvent) {
-    if (event.button !== 0) {
+    const id = hit(event);
+    commit();
+
+    if (event.button !== 0 || signal.aborted) {
       return;
     }
 
@@ -430,12 +484,6 @@ export function surface(
     }
 
     const start = view.point(event);
-
-    const painted = document
-      .elementsFromPoint(event.clientX, event.clientY)
-      .find((node) => node.hasAttribute("data-ink") && layer.contains(node));
-
-    const id = painted?.parentElement?.getAttribute("data-mark") ?? target(event);
     const mark = id === null ? undefined : visible.get(id);
 
     if (tool === "select") {
@@ -494,10 +542,7 @@ export function surface(
       case "drag": {
         const { marks, start } = gesture;
         gesture.by = { x: end.x - start.x, y: end.y - start.y };
-
-        for (const mark of marks) {
-          translate(mark.group, shift(mark.ink, gesture.by));
-        }
+        marks.forEach(settle);
 
         break;
       }
@@ -516,6 +561,7 @@ export function surface(
         preview.setAttribute("d", gesture.ink.d);
         break;
       case "erase":
+      case "nudge":
         break;
     }
   }
@@ -530,6 +576,11 @@ export function surface(
     }
 
     pointers.delete(event.pointerId);
+
+    if (gesture?.kind === "nudge") {
+      return;
+    }
+
     const action = gesture;
     cancel();
 
@@ -636,7 +687,43 @@ export function surface(
     }
   }
 
+  function nudge(event: KeyboardEvent, { x, y }: Point) {
+    event.preventDefault();
+
+    if (gesture?.kind !== "nudge") {
+      gesture = { kind: "nudge", marks: selection(), by: { x: 0, y: 0 }, held: new Set() };
+    }
+
+    const step = event.shiftKey ? 10 : 1;
+    const { by, marks, held } = gesture;
+    held.add(event.code);
+    gesture.by = { x: by.x + x * step, y: by.y + y * step };
+    marks.forEach(settle);
+  }
+
+  function keyUp(event: KeyboardEvent) {
+    if (gesture?.kind !== "nudge") {
+      return;
+    }
+
+    gesture.held.delete(event.code);
+
+    if (!gesture.held.size || event.key === "Meta") {
+      commit();
+    }
+  }
+
   function key(event: KeyboardEvent) {
+    const arrow = arrows.get(event.key);
+
+    if (!arrow && event.key !== "Shift" && event.key !== "Escape") {
+      commit();
+
+      if (signal.aborted) {
+        return;
+      }
+    }
+
     if (event.key === "Tab" && !event.shiftKey && event.target === svg && tool === "select") {
       const first = layer.querySelector<SVGGElement>("g[data-mark]");
 
@@ -675,7 +762,7 @@ export function surface(
 
     const id = target(event);
 
-    if (gesture || (id === null && event.target !== svg)) {
+    if ((gesture && gesture.kind !== "nudge") || (id === null && event.target !== svg)) {
       return;
     }
 
@@ -695,35 +782,22 @@ export function surface(
       return;
     }
 
-    const by = { x: 0, y: 0 };
-    const step = event.shiftKey ? 10 : 1;
-    const marks = [...selected.keys()].flatMap((each) => visible.get(each) ?? []);
-
-    switch (event.key) {
-      case "ArrowLeft":
-        by.x = -step;
-        break;
-      case "ArrowRight":
-        by.x = step;
-        break;
-      case "ArrowUp":
-        by.y = -step;
-        break;
-      case "ArrowDown":
-        by.y = step;
-        break;
-      case "Delete":
-      case "Backspace":
-        event.preventDefault();
-        saveMarks(marks, () => "");
-
-        return;
-      default:
-        return;
+    if (arrow) {
+      nudge(event, arrow);
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      saveMarks(selection(), () => "");
     }
+  }
 
-    event.preventDefault();
-    saveMarks(marks, (ink) => JSON.stringify(shift(ink, by)));
+  function leaveFocus({ relatedTarget }: FocusEvent) {
+    const staysHere =
+      relatedTarget !== null &&
+      (relatedTarget === svg || relatedTarget === exit || groups.has(relatedTarget));
+
+    if (!isRendering && !staysHere) {
+      commit();
+    }
   }
 
   svg.addEventListener("pointerdown", down, { signal });
@@ -738,6 +812,9 @@ export function surface(
   svg.addEventListener("pointerleave", leave, { signal });
   window.addEventListener("blur", leave, { signal });
   svg.addEventListener("keydown", key, { signal });
+  svg.addEventListener("keyup", keyUp, { signal });
+  svg.addEventListener("focusout", leaveFocus, { signal });
+  window.addEventListener("blur", commit, { signal });
   svg.addEventListener("blur", leaveKeyboard, { signal });
   svg.addEventListener(
     "wheel",
@@ -754,6 +831,7 @@ export function surface(
   return {
     render,
     tool(next: Tool) {
+      commit();
       leaveKeyboard();
       cancel();
       tool = next;

@@ -201,6 +201,7 @@ drawing.tool("pen");
 - **A new stroke has the id `null`.** An erased one has an empty `ink`.
 - **A person can select several marks,** with Shift and a click, with Shift and Enter, or with a frame around whole marks. A drag, the arrow keys and Delete then change all of them. `select` gives the one selected mark, and `null` for none or several.
 - **`saveAll` gets the change of several marks at once.** Save all of it or nothing, as one step to undo. It is optional: without it, `save` gets each mark on its own, and then some can be saved while others fail. For one mark it is always `save`.
+- **Held arrow keys move the selection at once, and save it once:** when the last arrow goes up, when the focus leaves the drawing, or before the next command, such as `tool`, a press or another key. Escape and `dispose()` give the move up.
 - **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view. `zoom` and `fit` move the drawing under a resting pointer, so they send the new place. A change in the size of the element does not: the next move does.
 - **Limit how often you send it.** It comes with every move of the pointer.
 - **`drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.

@@ -20,6 +20,7 @@ declare global {
     edits: Array<[string | null, string]>;
     told: Array<Presence | null | "save">;
     afterSave: (() => void) | undefined;
+    afterSelect: (() => void) | undefined;
     groups: Array<ReadonlyArray<Pick<Mark, "id" | "ink">>>;
   }
 }
@@ -952,6 +953,324 @@ test("an app with saveAll gets one group for several marks, and save for one", a
     await page.mouse.up();
     expect(await groups()).toEqual([]);
     expect(await edits()).toEqual([["b", 10, 0]]);
+  } finally {
+    await browser.close();
+  }
+});
+
+async function openHeld(browser: Awaited<ReturnType<typeof launchBrowser>>) {
+  const rows = await openRows(browser);
+  const { page, drag } = rows;
+
+  await page.evaluate(() => {
+    const svg = document.querySelector("svg")!;
+    window.groups = [];
+    window.drawing.dispose();
+
+    const callbacks = {
+      show(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+        const inks = new Map(changes.map(({ id, ink }) => [id, ink]));
+        window.marks = window.marks.map((mark) => ({
+          ...mark,
+          ink: inks.get(mark.id) ?? mark.ink,
+        }));
+        window.drawing.render(window.marks);
+      },
+      save(id: string | null, ink: string) {
+        window.edits.push([id, ink]);
+        callbacks.show(id === null ? [] : [{ id, ink }]);
+      },
+      saveAll(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+        window.groups.push(changes);
+        callbacks.show(changes);
+      },
+      select(id: string | null) {
+        svg.dataset["selected"] = id ?? "";
+        window.afterSelect?.();
+      },
+      zoom() {},
+    };
+
+    window.drawing = window.surface(svg, callbacks);
+    window.drawing.render(window.marks);
+  });
+  await drag([350, 150], [650, 350]);
+
+  return {
+    ...rows,
+    groups: () =>
+      page.evaluate(() =>
+        window.groups.splice(0).map((group) =>
+          group.map(({ id, ink }): Array<unknown> => {
+            if (!ink) {
+              return [id];
+            }
+
+            const { x, y }: { x: number; y: number } = JSON.parse(ink);
+
+            return [id, x, y];
+          }),
+        ),
+      ),
+    places: () =>
+      page
+        .locator("[data-mark]")
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("transform"))),
+    focused: () =>
+      page.evaluate(
+        () => document.activeElement?.getAttribute("data-mark") ?? document.activeElement?.tagName,
+      ),
+    hold: async (key: string, times: number) => {
+      for (let i = 0; i < times; i++) {
+        await page.keyboard.down(key);
+      }
+    },
+  };
+}
+
+const moved = (x: number) => [
+  ["a", x, -100],
+  ["b", x, 0],
+];
+
+const start = ["translate(0 -100)", "translate(0 0)", "translate(0 100)"];
+
+test("held arrows show each step and save the whole move once, when the last one goes up", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, places, hold } = await openHeld(browser);
+    await hold("ArrowRight", 60);
+    expect(await places()).toEqual(["translate(60 -100)", "translate(60 0)", start[2]]);
+    expect(await groups()).toEqual([]);
+    await page.keyboard.down("Shift");
+    await hold("ArrowDown", 2);
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([]);
+    await page.keyboard.up("ArrowDown");
+    expect(await groups()).toEqual([
+      [
+        ["a", 60, -80],
+        ["b", 60, 20],
+      ],
+    ]);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.locator("button").focus();
+    expect(await groups()).toEqual([]);
+    expect(await pressed()).toEqual(["a", "b"]);
+
+    await page.locator("svg").focus();
+    await hold("ArrowLeft", 1);
+    await hold("ArrowRight", 1);
+    await page.keyboard.up("ArrowLeft");
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([]);
+
+    await page.mouse.click(500, 400);
+    await hold("ArrowUp", 30);
+    expect(await edits()).toEqual([]);
+    await page.keyboard.up("ArrowUp");
+    expect(await edits()).toEqual([["c", 0, 70]]);
+    await page.keyboard.press("Shift+ArrowUp");
+    expect(await edits()).toEqual([["c", 0, 60]]);
+    expect(await groups()).toEqual([]);
+
+    await hold("Meta", 1);
+    await hold("ArrowUp", 2);
+    await page.keyboard.up("Meta");
+    expect(await edits()).toEqual([["c", 0, 58]]);
+    await page.keyboard.up("ArrowUp");
+    expect(await edits()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a held move is saved once before the next command, and when the focus leaves", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, places, focused, hold } = await openHeld(browser);
+
+    await hold("ArrowRight", 5);
+    await page.locator("button").focus();
+    expect(await groups()).toEqual([moved(5)]);
+    await page.keyboard.up("ArrowRight");
+
+    await page.locator("svg").focus();
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    expect(await groups()).toEqual([moved(10)]);
+    await page.keyboard.up("ArrowRight");
+
+    await hold("ArrowRight", 5);
+    await page.keyboard.down("Control");
+    expect(await groups()).toEqual([moved(15)]);
+    await page.keyboard.up("Control");
+    await page.keyboard.up("ArrowRight");
+
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => window.drawing.tool("select"));
+    expect(await groups()).toEqual([moved(20)]);
+    await page.keyboard.up("ArrowRight");
+
+    await hold("ArrowRight", 100);
+    await page.mouse.move(690, 200);
+    await page.mouse.down();
+    expect(await groups()).toEqual([moved(120)]);
+    await page.keyboard.up("ArrowRight");
+    await page.mouse.move(700, 200);
+    await page.mouse.up();
+    expect(await groups()).toEqual([moved(130)]);
+    expect(await pressed()).toEqual(["a", "b"]);
+
+    await hold("ArrowRight", 5);
+    await page.keyboard.press("Tab");
+    expect(await groups()).toEqual([moved(135)]);
+    await page.keyboard.up("ArrowRight");
+    expect(await focused()).toBe("b");
+
+    await hold("ArrowRight", 5);
+    await page.keyboard.press("Delete");
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([moved(140), [["a"], ["b"]]]);
+    expect(await places()).toEqual([start[2]]);
+    expect(await edits()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a held move keeps what others change, also when they erase a stroke of it", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, places, focused, hold } = await openHeld(browser);
+    await page.locator('[data-mark="b"]').focus();
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => {
+      const [a, b, c] = window.marks;
+      const ink = JSON.stringify({ ...JSON.parse(b!.ink), y: 50, color: "red" });
+      window.marks = [{ ...b!, ink }, a!, c!];
+      window.drawing.render(window.marks);
+    });
+    expect(await groups()).toEqual([]);
+    expect(await focused()).toBe("b");
+    expect(await places()).toEqual(["translate(5 50)", "translate(5 -100)", start[2]]);
+    await hold("ArrowRight", 5);
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([
+      [
+        ["a", 10, -100],
+        ["b", 10, 50],
+      ],
+    ]);
+    expect(await page.evaluate(() => window.marks[0]!.ink)).toContain('"color":"red"');
+
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => {
+      window.marks = window.marks.slice(1);
+      window.drawing.render(window.marks);
+    });
+    expect(await focused()).toBe("svg");
+    expect(await edits()).toEqual([]);
+    await hold("ArrowRight", 5);
+    await page.keyboard.up("ArrowRight");
+    expect(await edits()).toEqual([["a", 20, -100]]);
+    expect(await pressed()).toEqual(["a"]);
+
+    await page.locator('[data-mark="a"]').focus();
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => window.drawing.render(window.marks.slice(1)));
+    await page.evaluate(() => window.drawing.render(window.marks));
+    expect(await focused()).toBe("svg");
+    await hold("ArrowRight", 5);
+    await page.keyboard.up("ArrowRight");
+    expect(await pressed()).toEqual([]);
+    expect(await places()).toEqual(["translate(20 -100)", start[2]]);
+    expect(await edits()).toEqual([]);
+    expect(await groups()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Escape and dispose give up a held move", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, places, drag, hold } = await openHeld(browser);
+    await hold("ArrowRight", 5);
+    await page.keyboard.press("Escape");
+    await hold("ArrowRight", 5);
+    await page.keyboard.up("ArrowRight");
+    expect(await places()).toEqual(start);
+    expect(await pressed()).toEqual([]);
+
+    await drag([350, 150], [650, 350]);
+    await hold("ArrowRight", 5);
+    await page.evaluate(() => window.drawing.dispose());
+    expect(await places()).toEqual(start);
+    await page.locator("button").focus();
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.keyboard.up("ArrowRight");
+    expect(await groups()).toEqual([]);
+    expect(await edits()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the focus goes to the drawing when its focused stroke goes, unless the app has moved it", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, focused } = await openHeld(browser);
+    await page.locator('[data-mark="a"]').focus();
+    await page.keyboard.press("Delete");
+    expect(await focused()).toBe("svg");
+    await page.keyboard.press("Tab");
+    expect(await focused()).toBe("c");
+    await page.evaluate(() => window.drawing.render([]));
+    expect(await focused()).toBe("svg");
+
+    await page.evaluate(() => window.drawing.render(window.marks));
+    await page.locator('[data-mark="c"]').focus();
+    await page.keyboard.press("Enter");
+    await page.evaluate(() => {
+      window.afterSelect = () => document.querySelector("button")?.focus();
+      window.drawing.render([]);
+    });
+    expect(await focused()).toBe("BUTTON");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a press during a held move finds the stroke where the person sees it, also when the app renders late", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, groups, hold } = await openHeld(browser);
+
+    await page.evaluate(() => {
+      const { render } = window.drawing;
+      window.drawing.render = (marks) => queueMicrotask(() => render(marks));
+    });
+    await hold("ArrowDown", 100);
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("ArrowDown");
+    expect(await pressed()).toEqual(["a"]);
+    expect(await groups()).toEqual([
+      [
+        ["a", 0, 0],
+        ["b", 0, 100],
+      ],
+    ]);
+    expect(await edits()).toEqual([]);
   } finally {
     await browser.close();
   }

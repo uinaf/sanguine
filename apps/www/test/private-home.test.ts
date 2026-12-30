@@ -77,4 +77,26 @@ test("the built private homepage moves selected strokes together, and one undo t
   await page.locator("#redo").click();
   await page.locator("#redo:disabled").waitFor({ state: "attached" });
   expect(await places()).toEqual(moved);
+
+  await page.locator('[data-tool="select"]').click();
+  await page.locator("[data-mark]").first().press("Enter");
+  await page.locator("[data-mark]").last().press("Shift+Enter");
+
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.down("ArrowRight");
+  }
+
+  const nudged = await places();
+
+  expect(nudged).not.toEqual(moved);
+  expect(nudged[1]).toBe(nudged[0]);
+  await page.keyboard.up("ArrowRight");
+  await saved();
+  expect(await places()).toEqual(nudged);
+  await page.locator("#undo").click();
+  await page.locator("#redo:enabled").waitFor();
+  expect(await places()).toEqual(moved);
+  await page.locator("#redo").click();
+  await page.locator("#redo:disabled").waitFor({ state: "attached" });
+  expect(await places()).toEqual(nudged);
 });
