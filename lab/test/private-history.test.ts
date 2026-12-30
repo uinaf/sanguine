@@ -125,6 +125,29 @@ function stored(given: Stored | null) {
 
 const key = (at: number) => `0000000${at}-0000-4000-8000-000000000000`;
 
+test("a changed path under a known key must still pass the browser’s check", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const page = await (await visit(cleanup))();
+
+  await page.evaluate((value) => device.save(null, value), first);
+  const before = await page.evaluate(() => device.marks());
+  const [mark] = before;
+
+  if (!mark) {
+    throw new Error("Missing stroke");
+  }
+
+  const incomplete = JSON.stringify({ d: "M1 2L3", x: 1, y: 0, width: 2, color: "red" });
+  const damaged = { edits: [{ key: mark.id, target: null, ink: incomplete }], cursor: 1 };
+
+  await page.evaluate(stored, damaged);
+  await expect(page.evaluate((value) => device.save(null, value), second)).rejects.toThrow(
+    "Invalid input",
+  );
+  expect(await page.evaluate(stored, null)).toEqual(damaged);
+  expect(await page.evaluate(() => device.marks())).toEqual(before);
+});
+
 test("a save keeps an older history as it is, and a broken path in it stops every save until it is gone", async () => {
   await using cleanup = new AsyncDisposableStack();
   const page = await (await visit(cleanup))();

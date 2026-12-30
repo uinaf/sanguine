@@ -247,6 +247,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [Each private save checks every path in the history again](../lab/guard/breaks/a-private-save-checks-every-path-again.patch)
 - Checked by: [each private save, undo and retry asks for strict durability](../lab/test/private-history.test.ts)
   - Caught this mistake: [A private save lets the browser say saved before the disk has it](../lab/guard/breaks/a-private-save-is-not-durable.patch)
+- Checked by: [a changed path under a known key must still pass the browser’s check](../lab/test/private-history.test.ts)
+  - Caught this mistake: [A page accepts a damaged path because it is in a JSON object](../lab/guard/breaks/a-private-save-trusts-json.patch)
 
 ### People stay in charge of agents
 
