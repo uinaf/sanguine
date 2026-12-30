@@ -219,56 +219,71 @@ function writerIn(pass: string) {
   }
 }
 
+async function askForPass() {
+  const answer = await fetch("/profile/pass", {
+    method: "POST",
+    headers: { "X-Requested-With": "XMLHttpRequest" },
+    redirect: "error",
+    cache: "no-store",
+  });
+
+  return { status: answer.status, pass: answer.status === 200 ? await answer.text() : "" };
+}
+
 function newSignIn(you: () => string | null, onChange: () => void) {
   let expired = false;
-  let writer: string | null = null;
-  let newest = 0;
+  let isOver = false;
+  let asked = 0;
+  let settled = 0;
 
   function become(now: boolean) {
     expired = now;
     onChange();
   }
 
+  function stop(hasExpired: boolean) {
+    isOver = true;
+    become(hasExpired);
+
+    return null;
+  }
+
   async function getPass() {
-    newest += 1;
-    const call = newest;
+    asked += 1;
+    const call = asked;
+    const { status, pass } = await askForPass();
 
-    const answer = await fetch("/profile/pass", {
-      method: "POST",
-      headers: { "X-Requested-With": "XMLHttpRequest" },
-      redirect: "error",
-      cache: "no-store",
-    });
+    if (isOver) {
+      return null;
+    }
 
-    if (answer.status === 401) {
-      const isLate = call !== newest;
+    if (call <= settled) {
+      throw new Error("A later answer has settled this.");
+    }
 
-      if (!isLate) {
-        writer ??= you();
-        become(true);
-      }
-
+    if (status === 401) {
+      settled = call;
+      become(true);
       throw new Error("The sign-in has ended.");
     }
 
-    if (answer.status === 403) {
-      become(false);
-
-      return null;
+    if (status === 403) {
+      return stop(false);
     }
 
-    if (answer.status !== 200) {
+    const writer = writerIn(pass);
+
+    if (status !== 200 || writer === undefined) {
       throw new Error("Couldn’t connect to the preview.");
     }
 
-    const pass = await answer.text();
+    const established = you();
 
-    if (writer !== null && writerIn(pass) !== writer) {
-      become(true);
-
-      return null;
+    if (established !== null && writer !== established) {
+      return stop(true);
     }
 
+    settled = asked;
     become(false);
 
     return pass;
