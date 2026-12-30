@@ -6,6 +6,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { create, createAt, created, move, set } from "../../core/test/words.ts";
 import { settle, withDigest } from "../../room/test/harness.ts";
+import { lookMs } from "../src/budget.ts";
 import type { Kept, Problem } from "../src/client.ts";
 import { initialId } from "../src/initial.ts";
 import {
@@ -548,4 +549,217 @@ test("a change says to wait while its create has no answer, and can be dropped m
   old.tell(answer(1, cannotTell));
   await sees(() => nextOf(plan, 2), saveOrDrop);
   expect(sentOn(own)).toEqual([]);
+});
+
+test("a change waits while the page still opens what the closed tab had sent", async () => {
+  const left: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 3, unseen: [] },
+    edits: [
+      { edit: editOf(1, [create("two", {}, "task")]), state: "sent" },
+      { edit: editOf(2, [set("two", "week", 7)]), state: "open" },
+    ],
+  };
+
+  const opening = Promise.withResolvers<void>();
+
+  const store: Store = {
+    ...{ records: new Map([["old", left]]), locks: new Set() },
+    before: async (name, step) => {
+      if (name === "old" && step === "load" && store.records.get("old")?.edits.length === 1) {
+        await opening.promise;
+      }
+    },
+  };
+
+  const plan = await openPlan(newDevice(undefined, store), store);
+
+  onTestFinished(() => opening.resolve());
+
+  const own = await plan.line(0);
+
+  own.tell(welcome(1, "B"));
+  own.tell(entries(0, stored(task("one"))));
+  await plan.canvas.loaded;
+  await sees(() => questionsOn(own), 1);
+  tellFound(own, notInLog);
+  await settle();
+  expect(may(plan, 2), "its create has no answer yet").toBe(false);
+  expect(sentOn(own)).toEqual([]);
+});
+
+const noAnswer = "Wait until the change that adds it has an answer, or drop this one.";
+
+test("only a related change waits while the page opens what the closed tab had sent", async () => {
+  const left: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 4 },
+    edits: [
+      { edit: editOf(1, [create("two", {}, "task")]), state: "sent" },
+      { edit: editOf(2, [set("one", "week", 7)]), state: "open" },
+    ],
+    unseen: [{ edit: editOf(3, [set("two", "week", 8)]), how: full, historyId: "history" }],
+  };
+
+  const opening = Promise.withResolvers<void>();
+
+  const store: Store = {
+    ...{ records: new Map([["old", left]]), locks: new Set() },
+    before: async (name, step) => {
+      if (name === "old" && step === "load" && store.records.get("old")?.edits.length === 1) {
+        await opening.promise;
+      }
+    },
+  };
+
+  const plan = await openPlan(newDevice(undefined, store), store);
+
+  onTestFinished(() => opening.resolve());
+
+  const own = await plan.line(0);
+
+  own.tell(welcome(1, "B"));
+  own.tell(entries(0, stored(task("one"))));
+  await plan.canvas.loaded;
+  await sees(() => questionsOn(own), 2);
+  tellFound(own, notInLog, notInLog);
+  await sees(() => may(plan, 2), true, "the unrelated change");
+  expect([may(plan, 3), nextOf(plan, 3)], "the related change").toEqual([false, noAnswer]);
+  expect(await again(plan, 3)).toMatchObject({ status: "refused", next: noAnswer });
+  void again(plan, 2);
+  await goes(own, 1);
+  expect(sentOn(own)[0]?.changes).toEqual([set("one", "week", 7)]);
+
+  opening.resolve();
+
+  const old = await plan.line(1);
+
+  old.tell(welcome(1));
+  old.tell(entries(0, stored(task("one"))));
+  await goes(old, 1);
+  expect(nextOf(plan, 3), "after the start").toBe(noAnswer);
+  own.tell(entries(1, stored(task("two"))));
+  await sees(() => may(plan, 3), true);
+  expect(sentOn(own)).toHaveLength(1);
+});
+
+test("a change waits until a later attempt opens what the closed tab had sent", async () => {
+  const left: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 3, unseen: [] },
+    edits: [
+      { edit: editOf(1, [create("two", {}, "task")]), state: "sent" },
+      { edit: editOf(2, [set("two", "week", 7)]), state: "open" },
+    ],
+  };
+
+  let fails = true;
+
+  const store: Store = {
+    ...{ records: new Map([["old", left]]), locks: new Set() },
+    before: async (name, step) => {
+      const isAdopted = store.records.get("old")?.edits.length === 1;
+
+      if (fails && name === "old" && step === "load" && isAdopted) {
+        throw new Error("the record does not open");
+      }
+    },
+  };
+
+  const plan = await openPlan(newDevice(undefined, store), store);
+  const own = await plan.line(0);
+
+  own.tell(welcome(1, "B"));
+  own.tell(entries(0, stored(task("one"))));
+  await plan.canvas.loaded;
+  await sees(() => questionsOn(own), 1);
+  await sees(() => plan.problems.length > 0, true);
+  tellFound(own, notInLog);
+  await settle();
+  expect([may(plan, 2), nextOf(plan, 2)]).toEqual([false, noAnswer]);
+  fails = false;
+  await sees(() => plan.clock.sleeping().includes(lookMs), true);
+  plan.clock.pass(lookMs);
+
+  const old = await plan.line(1);
+
+  old.tell(welcome(1));
+  old.tell(entries(0, stored(task("one"))));
+  await goes(old, 1);
+  old.tell(answer(1, cannotTell));
+  await sees(() => nextOf(plan, 2), saveOrDrop);
+  expect(sentOn(own)).toEqual([]);
+});
+
+test("a change of one closed tab waits for the create that another one had sent", async () => {
+  const shared = { person: "ann", historyId: "history", nextNumber: 3 };
+
+  const first: Kept = {
+    ...{ ...shared, clientId: "A", edits: [] },
+    unseen: [{ edit: editOf(2, [set("two", "week", 7)]), how: full, historyId: "history" }],
+  };
+
+  const second: Kept = {
+    ...{ ...shared, clientId: "C", unseen: [] },
+    edits: [{ edit: { ...editOf(1, [create("two", {}, "task")]), clientId: "C" }, state: "sent" }],
+  };
+
+  const reading = Promise.withResolvers<void>();
+
+  const store: Store = {
+    records: new Map([
+      ["first", first],
+      ["second", second],
+    ]),
+    locks: new Set(),
+    before: async (name, step) => {
+      if (name === "second" && step === "load" && !store.records.has("first")) {
+        await reading.promise;
+      }
+    },
+  };
+
+  const plan = await openPlan(newDevice(undefined, store), store);
+
+  onTestFinished(() => reading.resolve());
+
+  const own = await plan.line(0);
+
+  own.tell(welcome(1, "B"));
+  own.tell(entries(0, stored(task("one"))));
+  await plan.canvas.loaded;
+  await sees(() => idsIn(plan), [keyFor("A/2")]);
+  expect([may(plan, 2), nextOf(plan, 2)]).toEqual([false, noAnswer]);
+  expect(await again(plan, 2)).toMatchObject({ status: "refused", next: noAnswer });
+  expect(sentOn(own)).toEqual([]);
+});
+
+test("a change says to drop a create whose parent nothing adds, until the parent is there", async () => {
+  const plan = await openWith(
+    [noParent, createAt("child", { in: "group" })],
+    [missing, set("child", "week", 7)],
+  );
+
+  expect([1, 2].map((number) => nextOf(plan, number))).toEqual(["Drop this change.", onlyDrop]);
+  expect(await again(plan, 2)).toMatchObject({ code: "missing", next: onlyDrop });
+  plan.server.tell(entries(1, stored(task("group"))));
+  await sees(() => mayAll(plan), [true, false]);
+  expect(nextOf(plan, 2)).toBe(saveOrDrop);
+  expect(sentOn(plan.server)).toEqual([]);
+});
+
+test("a chain says to save its first create only when that can still be saved", async () => {
+  const plan = await openWith(
+    [noParent, createAt("child", { in: "group" })],
+    [noParent, createAt("grandchild", { in: "child" })],
+    [missing, set("grandchild", "week", 7)],
+    [full, create("root", {}, "task")],
+    [noParent, createAt("leaf", { in: "root" })],
+    [missing, set("leaf", "week", 7)],
+    [noParent, createAt("a", { in: "b" })],
+    [noParent, createAt("b", { in: "a" })],
+    [missing, set("a", "week", 7)],
+  );
+
+  expect([2, 3].map((number) => nextOf(plan, number))).toEqual([onlyDrop, onlyDrop]);
+  expect([5, 6].map((number) => nextOf(plan, number))).toEqual([saveOrDrop, saveOrDrop]);
+  expect([7, 8, 9].map((number) => nextOf(plan, number))).toEqual([onlyDrop, onlyDrop, onlyDrop]);
+  expect(sentOn(plan.server)).toEqual([]);
 });

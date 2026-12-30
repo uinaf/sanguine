@@ -1,0 +1,11 @@
+Break: A change can go out while the page still opens the closed tab that had sent its create
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change waits while the page still opens what the closed tab had sent
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -220,2 +220,2 @@
+     const first = absent.flatMap((node) => creator(node) ?? []);
+-    const isArriving = absent.some((id) => arriving?.has(id));
++    const isArriving = false;

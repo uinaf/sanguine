@@ -62,7 +62,7 @@ type Parts = {
   readonly canvas: AnyCanvas;
   readonly lastOrder?: () => Uint8Array | undefined;
   readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName"> & {
-    readonly picture: () => Picture & Partial<Pick<PagePicture, "mayUndo">>;
+    readonly picture: () => Picture & Partial<Pick<PagePicture, "mayUndo" | "arriving">>;
   };
   readonly find: (id: string) => Node | undefined;
   readonly report: (problem: Error) => void;

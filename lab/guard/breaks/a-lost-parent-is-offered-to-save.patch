@@ -1,0 +1,11 @@
+Break: A change tells the person to save a create whose parent nothing can add
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change says to drop a create whose parent nothing adds, until the parent is there
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -182,2 +182,2 @@
+-      return first !== undefined && wayTo(first) !== "drop";
++      return first === undefined || wayTo(first) !== "drop";
+     });

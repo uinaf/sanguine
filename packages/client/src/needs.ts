@@ -4,6 +4,7 @@ import type { Item, Picture } from "./client.ts";
 import type { Unsaved } from "./edits.ts";
 import { type End, readEnd, runIsOver } from "./ends.ts";
 import { isInitialWork } from "./initial.ts";
+import type { PagePicture } from "./page.ts";
 
 type Needs = {
   readonly objects: ReadonlyArray<string>;
@@ -15,7 +16,7 @@ type Way = "wait" | "drop" | "choose";
 
 const known = new WeakMap<ReadonlyArray<Change>, Needs>();
 
-const createdIn = (changes: ReadonlyArray<Change>): Array<string> =>
+export const createdIn = (changes: ReadonlyArray<Change>): Array<string> =>
   changes.flatMap(({ kind }) => (kind.case === "create" ? [kind.value.objectId] : []));
 
 function createsBeforeUse(changes: ReadonlyArray<Change>): boolean {
@@ -115,9 +116,14 @@ type Aside = {
 };
 
 /** A change waits for the unsaved edit that adds its node or parent. E12 still requires a click. */
-export function retryOrder({ objects, list }: Picture, aside: ReadonlyArray<Aside>) {
+export function retryOrder(
+  { objects, list, arriving }: Picture & Pick<PagePicture, "arriving">,
+  aside: ReadonlyArray<Aside>,
+) {
   let creates: Map<string, string> | undefined;
   let ways: Map<string, Way> | undefined;
+  let items: Map<string, Item> | undefined;
+  const checked = new Set<string>();
   const before = new Map<string, Array<string>>();
 
   function creator(node: string): string | undefined {
@@ -142,13 +148,53 @@ export function retryOrder({ objects, list }: Picture, aside: ReadonlyArray<Asid
     return creates.get(node);
   }
 
-  function nextAfter(first: ReadonlyArray<string>): string | undefined {
+  function wayTo(id: string): Way | undefined {
+    items ??= new Map(list.map((item) => [item.key, item]));
     ways ??= new Map([
       ...list.map((item) => [item.key, wayOf(item)] as const),
-      ...aside.map(({ id, end }) => [id, end.canSendAgain ? "choose" : "drop"] as const),
+      ...aside.map(({ id: own, end }) => [own, end.canSendAgain ? "choose" : "drop"] as const),
     ]);
 
-    const found = new Set(first.map((id) => ways?.get(id)));
+    const way = ways.get(id);
+    const item = items.get(id);
+
+    if (way !== "choose" || item?.work.kind !== "changes" || checked.has(id)) {
+      return way;
+    }
+
+    checked.add(id);
+
+    const needs = needsOf(item.work.changes);
+
+    if (!wasMissing(item, needs)) {
+      return way;
+    }
+
+    ways.set(id, "drop");
+
+    const canCome = [...needs.objects, ...needs.parents].every((node) => {
+      if (objects.has(node) || arriving?.has(node)) {
+        return true;
+      }
+
+      const first = creator(node);
+
+      return first !== undefined && wayTo(first) !== "drop";
+    });
+
+    if (canCome) {
+      ways.set(id, "choose");
+    }
+
+    return ways.get(id);
+  }
+
+  function nextAfter(first: ReadonlyArray<string>, isArriving: boolean): string | undefined {
+    const found = new Set(first.map(wayTo));
+
+    if (isArriving) {
+      found.add("wait");
+    }
 
     if (found.size !== 1) {
       return undefined;
@@ -172,8 +218,9 @@ export function retryOrder({ objects, list }: Picture, aside: ReadonlyArray<Asid
 
     const absent = [...needs.objects, ...needs.parents].filter((id) => !objects.has(id));
     const first = absent.flatMap((node) => creator(node) ?? []);
+    const isArriving = absent.some((id) => arriving?.has(id));
 
-    if (first.length) {
+    if (first.length || isArriving) {
       before.set(id, first);
 
       if (isChecking) {
@@ -187,7 +234,7 @@ export function retryOrder({ objects, list }: Picture, aside: ReadonlyArray<Asid
         canSendAgain: false,
       };
 
-      const next = nextAfter(first);
+      const next = nextAfter(first, isArriving);
 
       return next === undefined ? blocked : { ...blocked, next };
     }
