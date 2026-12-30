@@ -376,6 +376,12 @@ export const promises: Array<Promised> = [
     alsoIn: ["apps/www/src/room/device.ts"],
   },
   {
+    id: "private-retry",
+    group: "work",
+    promise: "Retry keeps a move or stroke that was under way when a private save failed",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
     id: "website-startup",
     group: "builders",
     promise: "The website comparison flags a two second startup delay",
