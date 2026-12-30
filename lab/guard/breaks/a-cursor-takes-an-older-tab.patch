@@ -1,0 +1,12 @@
+Break: A new cursor takes the connection of a quiet older page that never sent a name
+Promise: a-cursor-comes-back
+Rule: #664
+Test: lab/test/door.test.ts > a new named cursor cannot evict a quiet older page through its fallback
+
+--- a/apps/www/worker/door.ts
++++ b/apps/www/worker/door.ts
+@@ -215,3 +215,3 @@
+-          if (stream.id !== undefined || doubted === undefined) {
++          if (doubted === undefined) {
+             return undefined;
+           }
