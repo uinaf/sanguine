@@ -106,11 +106,12 @@ For live cursors, pass a `presence` WebSocket address and draw `room.peers()` ov
 The relay must identify each writer with the same ID as the room. Call `room.save` inside the
 surface callback so the saved mark can take the place of the unfinished line.
 
-**The relay must check access itself.** The page sends nothing while it may not edit or has no
-connection to the room, and it closes the presence connection for `no_access` and `no_pass`. That
-protects nobody from a changed page. So check who connects, take the writer from that check and never
-from a message, pass on samples only from people who may edit, and close the connection when their
-access ends. `getPass` is not used for this connection.
+**The relay must check access itself.** The page sends nothing while it may not edit. It closes the
+presence connection for `no_access`, `no_pass` and whenever it loses the room connection. It waits
+for the room to welcome it again before it opens a new cursor socket. While the room is full, a page
+that could edit can still keep new strokes on the device. Check who connects, take the writer from
+that check and never from a message, pass on samples only from people who may edit, and close the
+connection when their access ends. `getPass` is not used for this connection.
 
 ## A page without React
 
@@ -268,7 +269,8 @@ const plan = await openCanvas(Plan, {
 ```
 
 - **Give `null` only when this person has no access.** The page closes its connection at once and asks no more until it loads again. `saveState().why` is `no_access`. The canvas stays on the screen, so hide it if they must not see it any longer.
-- **Throw when your backend cannot answer.** The page asks again after 1 second, then after longer and longer pauses of up to a minute. All tabs of the site share these pauses. While the old pass counts, nothing changes. Then `why` is `no_pass`, and the edits wait on the device.
+- **Throw when your backend cannot answer.** The page asks again after 1 second, then after longer and longer pauses of up to a minute. All tabs of the site share these pauses. The page keeps using its old pass until it expires or the page gives it up. If a request fails while the page is disconnected, `why` changes from `offline` to `no_pass`. Edits wait on the device.
+- **If the server keeps a place for a disconnected page**, set `placeKeptMs` to that time in milliseconds. After losing a live connection, the page gives up that connection's pass and asks for a new one before trying the socket again. Failed socket attempts can make a browser delay later attempts. The page can shorten one pause for a pass before the place runs out. A slow answer or a late disconnect notice can still cost the page its place.
 - **Sign a new pass on each call.** The page counts half of its life from the moment it gets it, so an old one costs an extra connection.
 - **A call has 30 seconds.** After that it counts as failed, but its pass is still taken when it comes.
 - **No edit is refused because a pass ended.** It goes out again under the next one.
