@@ -186,6 +186,7 @@ test("abort rolls back the preview; invalid stored ink survives failed reads and
     }, second),
   ).rejects.toThrow("aborted");
   expect(await page.evaluate(() => device.marks())).toEqual(before);
+  await page.evaluate(() => device.discard());
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
@@ -480,6 +481,133 @@ test("a change made after undo cannot overtake an aborted move, even if retry fa
   expect(await inks()).toEqual([]);
 });
 
+test("a save after a failure waits for a retry that works, and a discard drops it", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  const result = await page.evaluate(
+    async ([a, b, c]) => {
+      const put = IDBObjectStore.prototype.put;
+
+      const abortNext = () => {
+        IDBObjectStore.prototype.put = function (data, key) {
+          IDBObjectStore.prototype.put = put;
+          const request = put.call(this, data, key);
+          this.transaction.abort();
+
+          return request;
+        };
+      };
+
+      const inks = () => device.marks().map((mark) => mark.ink);
+
+      abortNext();
+      const failed = await Promise.allSettled([device.save(null, a)]);
+      const held = await Promise.allSettled([device.save(null, b)]);
+      abortNext();
+      const again = await Promise.allSettled([device.retry(), device.save(null, c)]);
+      const before = inks();
+      const saved = await Promise.allSettled([device.retry()]);
+      const after = inks();
+      abortNext();
+      await Promise.allSettled([device.save(null, a)]);
+      await Promise.allSettled([device.save(null, b)]);
+      device.discard();
+      await device.retry();
+
+      const outcomes = [failed, held, again, saved].map((all) => all.map(({ status }) => status));
+
+      return { outcomes, before, after, discarded: inks() };
+    },
+    [first, second, moved] as const,
+  );
+
+  expect(result).toEqual({
+    outcomes: [["rejected"], ["rejected"], ["rejected", "rejected"], ["fulfilled"]],
+    before: [],
+    after: [first, second, moved],
+    discarded: [first, second, moved],
+  });
+  await page.close();
+  expect(await (await tab()).evaluate(() => device.marks().map((mark) => mark.ink))).toEqual([
+    first,
+    second,
+    moved,
+  ]);
+});
+
+test("a stroke that arrives while a retry commits is saved once, behind the failed one", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  const status = await page.evaluate(
+    async ([a, b]) => {
+      const put = IDBObjectStore.prototype.put;
+      let late: Promise<void> | undefined;
+
+      const commitLate: typeof put = function (this: IDBObjectStore, data, key) {
+        IDBObjectStore.prototype.put = put;
+        late = device.save(null, b);
+
+        return put.call(this, data, key);
+      };
+
+      IDBObjectStore.prototype.put = function (data, key) {
+        IDBObjectStore.prototype.put = commitLate;
+        const request = put.call(this, data, key);
+        this.transaction.abort();
+
+        return request;
+      };
+
+      await device.save(null, a).catch(() => {});
+      await device.retry();
+      const [result] = await Promise.allSettled([late]);
+
+      return result.status;
+    },
+    [first, second] as const,
+  );
+
+  expect(status).toBe("fulfilled");
+  await page.close();
+  expect(await (await tab()).evaluate(() => device.marks().map((mark) => mark.ink))).toEqual([
+    first,
+    second,
+  ]);
+});
+
+test("a stroke is saved at once when a retry leaves only a conflict", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const left = await tab();
+  await left.evaluate((value) => device.save(null, value), first);
+  const right = await tab();
+  await right.evaluate(async () => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (data, key) {
+      IDBObjectStore.prototype.put = put;
+      const request = put.call(this, data, key);
+      this.transaction.abort();
+
+      return request;
+    };
+
+    await device.save(device.marks()[0]?.id ?? null, "").catch(() => {});
+  });
+  await left.evaluate((value) => device.save(device.marks()[0]?.id ?? null, value), moved);
+  await expect(right.evaluate(() => device.retry())).rejects.toThrow("Stroke changed");
+  await right.evaluate((value) => device.save(null, value), second);
+  await right.evaluate(() => device.discard());
+  await right.close();
+  expect(await (await tab()).evaluate(() => device.marks().map((mark) => mark.ink))).toEqual([
+    moved,
+    second,
+  ]);
+});
+
 test("an undo behind a save never takes back what another tab saved in between", async () => {
   await using cleanup = new AsyncDisposableStack();
   const tab = await visit(cleanup);
@@ -526,4 +654,38 @@ test("an undo behind a save never takes back what another tab saved in between",
     first,
     second,
   ]);
+});
+
+test("a failure asks once for what is under way, before the rollback and never after close", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const page = await (await visit(cleanup))();
+
+  const calls = await page.evaluate(async (value) => {
+    const seen: Array<number> = [];
+    device.onFailure(() => seen.push(device.marks().length));
+
+    for (const isClosed of [false, true]) {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (data, key) {
+        IDBObjectStore.prototype.put = put;
+        const request = put.call(this, data, key);
+        this.transaction.abort();
+
+        return request;
+      };
+
+      const work = device.save(null, value);
+
+      if (isClosed) {
+        device.close();
+      }
+
+      await work.catch(() => {});
+      device.discard();
+    }
+
+    return seen;
+  }, first);
+
+  expect(calls).toEqual([1]);
 });
