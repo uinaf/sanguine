@@ -260,3 +260,82 @@ test("abort rolls back the preview; invalid stored ink survives failed reads and
   expect(await page.evaluate(() => device.marks())).toEqual(before);
   await expect(page.evaluate(() => startDevice())).rejects.toThrow();
 });
+
+test("a group is one transaction and one undo step, also after a reload", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  await page.evaluate(
+    async ([a, b]) => {
+      await device.save(null, a);
+      await device.save(null, b);
+    },
+    [first, second] as const,
+  );
+  const before = await page.evaluate(() => device.marks());
+
+  const move = async (value: string) => {
+    const changes = (await page.evaluate(() => device.marks())).map(({ id }) => ({
+      id,
+      ink: value,
+    }));
+
+    await page.evaluate((given) => device.saveAll(given), changes);
+  };
+
+  await move(moved);
+  await move(first);
+  await page.close();
+
+  const reopened = await tab();
+  const inks = () => reopened.evaluate(() => device.marks().map((mark) => mark.ink));
+
+  expect(await inks()).toEqual([first, first]);
+  await reopened.evaluate(() => device.undo());
+  expect(await inks()).toEqual([moved, moved]);
+  await reopened.evaluate(() => device.undo());
+  expect(await reopened.evaluate(() => device.marks())).toEqual(before);
+  await reopened.evaluate(() => device.redo());
+  expect(await inks()).toEqual([moved, moved]);
+  await reopened.evaluate(() => device.undo());
+  await reopened.evaluate(() => device.undo());
+  expect(await inks()).toEqual([first]);
+});
+
+test("a group that another tab has changed in part saves nothing", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const left = await tab();
+
+  await left.evaluate(
+    async ([a, b]) => {
+      await device.save(null, a);
+      await device.save(null, b);
+    },
+    [first, second] as const,
+  );
+
+  const right = await tab();
+  const [one, two] = await left.evaluate(() => device.marks());
+
+  if (!one || !two) {
+    throw new Error("Missing strokes");
+  }
+
+  await left.evaluate(
+    ({ id, value }) => {
+      BroadcastChannel.prototype.postMessage = () => {};
+
+      return device.save(id, value);
+    },
+    { id: two.id, value: moved },
+  );
+  await expect(
+    right.evaluate(
+      (changes) => device.saveAll(changes),
+      [one, two].map(({ id }) => ({ id, ink: "" })),
+    ),
+  ).rejects.toThrow("Stroke changed");
+  expect(await right.evaluate(() => device.marks())).toEqual([one, { ...two, ink: moved }]);
+});

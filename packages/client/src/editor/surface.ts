@@ -19,6 +19,12 @@ export type Presence = {
 
 export type Callbacks = {
   save: (id: string | null, ink: string) => void;
+  /**
+   * One move or erase of several selected marks. Save all of it or nothing. Without it, `save` gets
+   * each mark on its own, so some of them can fail and each one can be its own step to undo.
+   */
+  saveAll?: ((changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) => void) | undefined;
+  /** The selected mark, and `null` while none or several are selected. */
   select: (id: string | null) => void;
   zoom: (percent: number) => void;
   /** Called on each move, without a limit on how often. `null` when the person has left. */
@@ -62,9 +68,31 @@ function createMark(id: string, ink: Ink) {
 
 type Visible = ReturnType<typeof createMark>;
 
+const shift = (ink: Ink, by: Point): Ink => ({ ...ink, x: ink.x + by.x, y: ink.y + by.y });
+
+function isInside({ path, ink }: Visible, one: Point, other: Point) {
+  const { x, y, width, height } = path.getBBox();
+  const left = x + ink.x;
+  const top = y + ink.y;
+
+  return (
+    left >= Math.min(one.x, other.x) &&
+    left + width <= Math.max(one.x, other.x) &&
+    top >= Math.min(one.y, other.y) &&
+    top + height <= Math.max(one.y, other.y)
+  );
+}
+
 type Gesture =
   | { kind: "draw"; ink: Ink; path: (end: Point) => string }
-  | { kind: "drag"; mark: Visible; start: Point; end: Point }
+  | {
+      kind: "drag";
+      marks: ReadonlySet<Visible>;
+      start: Point;
+      by: Point;
+      pressed: Visible | null;
+    }
+  | { kind: "marquee"; start: Point; end: Point }
   | { kind: "erase"; mark: Visible }
   | { kind: "pan"; start: Point };
 
@@ -97,7 +125,8 @@ export function surface(
   const pointers = new Map<number, Point>();
   let tool: Tool = "select";
   let color: Color = "white";
-  let selected: string | null = null;
+  const selected = new Map<string, SVGRectElement>();
+  let reported: string | null = null;
   let gesture: Gesture | undefined;
   let place: Point | null = null;
   let screen: Point | null = null;
@@ -146,12 +175,15 @@ export function surface(
   const exit = element("g", { tabindex: "-1", role: "group", "aria-label": "End of drawing" });
   let cursor: Point | undefined;
 
-  const frame = element("rect", {
-    "pointer-events": "none",
-    stroke: colors.white,
-    "stroke-dasharray": "4 4",
-    "vector-effect": "non-scaling-stroke",
-  });
+  const dashed = () =>
+    element("rect", {
+      "pointer-events": "none",
+      stroke: colors.white,
+      "stroke-dasharray": "4 4",
+      "vector-effect": "non-scaling-stroke",
+    });
+
+  const marquee = dashed();
 
   svg.replaceChildren(layer, exit);
   svg.style.touchAction = "none";
@@ -164,12 +196,10 @@ export function surface(
     mark.group.style.cursor = tool === "select" ? "move" : "inherit";
   }
 
-  function outline() {
-    const mark = selected === null ? undefined : visible.get(selected);
+  function outline(mark: Visible) {
+    const frame = selected.get(mark.id);
 
-    if (!mark) {
-      frame.remove();
-
+    if (!frame) {
       return;
     }
 
@@ -182,27 +212,64 @@ export function surface(
     mark.group.append(frame);
   }
 
-  function select(id: string | null) {
-    if (selected === id) {
+  function select(ids: ReadonlyArray<string>) {
+    const next = new Set(ids);
+
+    for (const [id, frame] of selected) {
+      if (!next.has(id) || !visible.has(id)) {
+        frame.remove();
+        selected.delete(id);
+        visible.get(id)?.group.setAttribute("aria-pressed", "false");
+      }
+    }
+
+    for (const id of next) {
+      const mark = visible.get(id);
+
+      if (mark && !selected.has(id)) {
+        selected.set(id, dashed());
+        mark.group.setAttribute("aria-pressed", "true");
+        outline(mark);
+      }
+    }
+
+    const [first = null] = selected.keys();
+    const only = selected.size === 1 ? first : null;
+
+    if (only !== reported) {
+      reported = only;
+      callbacks.select(only);
+    }
+  }
+
+  function toggle(id: string) {
+    const others = [...selected.keys()].filter((other) => other !== id);
+    select(selected.has(id) ? others : [...others, id]);
+  }
+
+  function saveMarks(marks: Iterable<Visible>, change: (ink: Ink) => string) {
+    const present = [...marks].filter((mark) => visible.get(mark.id) === mark);
+
+    if (callbacks.saveAll && present.length > 1) {
+      callbacks.saveAll(present.map(({ id, ink }) => ({ id, ink: change(ink) })));
+
       return;
     }
 
-    if (selected !== null) {
-      visible.get(selected)?.group.setAttribute("aria-pressed", "false");
+    for (const mark of present) {
+      if (signal.aborted) {
+        return;
+      }
+
+      if (visible.get(mark.id) === mark) {
+        callbacks.save(mark.id, change(mark.ink));
+      }
     }
-
-    selected = id;
-
-    if (id !== null) {
-      visible.get(id)?.group.setAttribute("aria-pressed", "true");
-    }
-
-    outline();
-    callbacks.select(id);
   }
 
   function render(marks: ReadonlyArray<Mark>) {
     const present = new Set(marks.map(({ id }) => id));
+    const focus = document.activeElement && groups.get(document.activeElement)?.group;
 
     for (const [id, mark] of visible) {
       if (!present.has(id)) {
@@ -211,7 +278,6 @@ export function surface(
       }
     }
 
-    const focus = document.activeElement && groups.get(document.activeElement)?.group;
     let previous: Element | null = null;
     let number = 0;
 
@@ -252,8 +318,9 @@ export function surface(
         mark.hit.setAttribute("d", ink.d);
         translate(
           mark.group,
-          gesture?.kind === "drag" && gesture.mark === mark ? gesture.end : ink,
+          gesture?.kind === "drag" && gesture.marks.has(mark) ? shift(ink, gesture.by) : ink,
         );
+        outline(mark);
       }
 
       const next: Element | null = previous ? previous.nextElementSibling : layer.firstElementChild;
@@ -265,14 +332,14 @@ export function surface(
       previous = mark.group;
     }
 
-    if (selected !== null && !visible.has(selected)) {
-      select(null);
-    } else {
-      outline();
-    }
+    select([...selected.keys()]);
 
-    if (focus && layer.contains(focus) && document.activeElement !== focus) {
-      focus.focus({ preventScroll: true });
+    if (focus && layer.contains(focus)) {
+      if (document.activeElement !== focus) {
+        focus.focus({ preventScroll: true });
+      }
+    } else if (focus && selected.size) {
+      svg.focus({ preventScroll: true });
     }
   }
 
@@ -282,9 +349,12 @@ export function surface(
     }
 
     if (gesture?.kind === "drag") {
-      translate(gesture.mark.group, gesture.mark.ink);
+      for (const mark of gesture.marks) {
+        translate(mark.group, mark.ink);
+      }
     }
 
+    marquee.remove();
     preview.remove();
     gesture = undefined;
   }
@@ -295,6 +365,43 @@ export function surface(
     gesture = { kind: "draw", ink, path };
     paint(preview, ink);
     layer.append(preview);
+  }
+
+  function drawMarquee(start: Point, end: Point) {
+    marquee.setAttribute("x", String(Math.min(start.x, end.x)));
+    marquee.setAttribute("y", String(Math.min(start.y, end.y)));
+    marquee.setAttribute("width", String(Math.abs(end.x - start.x)));
+    marquee.setAttribute("height", String(Math.abs(end.y - start.y)));
+    layer.append(marquee);
+  }
+
+  function press(mark: Visible | undefined, start: Point, isAdding: boolean) {
+    if (!mark) {
+      if (!isAdding) {
+        select([]);
+      }
+
+      svg.focus({ preventScroll: true });
+      gesture = { kind: "marquee", start, end: start };
+
+      return;
+    }
+
+    if (isAdding) {
+      toggle(mark.id);
+    } else if (!selected.has(mark.id)) {
+      select([mark.id]);
+    }
+
+    if (!selected.has(mark.id)) {
+      svg.focus({ preventScroll: true });
+
+      return;
+    }
+
+    mark.group.focus({ preventScroll: true });
+    const marks = new Set([...selected.keys()].flatMap((id) => visible.get(id) ?? []));
+    gesture = { kind: "drag", start, marks, by: { x: 0, y: 0 }, pressed: isAdding ? null : mark };
   }
 
   function leaveKeyboard() {
@@ -332,12 +439,7 @@ export function surface(
     const mark = id === null ? undefined : visible.get(id);
 
     if (tool === "select") {
-      (mark?.group ?? svg).focus({ preventScroll: true });
-      select(id);
-
-      if (mark) {
-        gesture = { kind: "drag", start, mark, end: mark.ink };
-      }
+      press(mark, start, event.shiftKey);
 
       return;
     }
@@ -390,11 +492,20 @@ export function surface(
         view.move(gesture.start, event);
         break;
       case "drag": {
-        const { mark, start } = gesture;
-        gesture.end = { x: mark.ink.x + (end.x - start.x), y: mark.ink.y + (end.y - start.y) };
-        translate(mark.group, gesture.end);
+        const { marks, start } = gesture;
+        gesture.by = { x: end.x - start.x, y: end.y - start.y };
+
+        for (const mark of marks) {
+          translate(mark.group, shift(mark.ink, gesture.by));
+        }
+
         break;
       }
+
+      case "marquee":
+        gesture.end = end;
+        drawMarquee(gesture.start, end);
+        break;
 
       case "draw":
         for (const sample of event.getCoalescedEvents?.() ?? []) {
@@ -432,16 +543,16 @@ export function surface(
       return;
     }
 
-    const { mark } = action;
-
-    if (visible.get(mark.id) !== mark) {
-      return;
-    }
-
-    if (action.kind === "erase") {
-      callbacks.save(mark.id, "");
-    } else if (action.end.x !== mark.ink.x || action.end.y !== mark.ink.y) {
-      callbacks.save(mark.id, JSON.stringify({ ...mark.ink, ...action.end }));
+    if (action.kind === "marquee") {
+      const { start, end } = action;
+      const inside = [...visible.values()].filter((mark) => isInside(mark, start, end));
+      select([...selected.keys(), ...inside.map(({ id }) => id)]);
+    } else if (action.kind === "erase") {
+      saveMarks([action.mark], () => "");
+    } else if (action.by.x || action.by.y) {
+      saveMarks(action.marks, (ink) => JSON.stringify(shift(ink, action.by)));
+    } else if (action.pressed) {
+      select([action.pressed.id]);
     }
   }
 
@@ -541,7 +652,7 @@ export function surface(
       leaveKeyboard();
       cancel();
       tellAgain();
-      select(null);
+      select([]);
 
       if (target(event) !== null) {
         exit.focus({ preventScroll: true });
@@ -564,47 +675,47 @@ export function surface(
 
     const id = target(event);
 
-    if (id === null || gesture) {
+    if (gesture || (id === null && event.target !== svg)) {
       return;
     }
 
-    const mark = visible.get(id);
-
-    if (!mark) {
-      return;
-    }
-
-    if (event.key === "Enter" || event.key === " ") {
+    if (id !== null && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
-      select(id);
+
+      if (event.shiftKey) {
+        toggle(id);
+      } else {
+        select([id]);
+      }
 
       return;
     }
 
-    if (id !== selected) {
+    if (id === null ? !selected.size : !selected.has(id)) {
       return;
     }
 
-    const ink = { ...mark.ink };
+    const by = { x: 0, y: 0 };
     const step = event.shiftKey ? 10 : 1;
+    const marks = [...selected.keys()].flatMap((each) => visible.get(each) ?? []);
 
     switch (event.key) {
       case "ArrowLeft":
-        ink.x -= step;
+        by.x = -step;
         break;
       case "ArrowRight":
-        ink.x += step;
+        by.x = step;
         break;
       case "ArrowUp":
-        ink.y -= step;
+        by.y = -step;
         break;
       case "ArrowDown":
-        ink.y += step;
+        by.y = step;
         break;
       case "Delete":
       case "Backspace":
         event.preventDefault();
-        callbacks.save(id, "");
+        saveMarks(marks, () => "");
 
         return;
       default:
@@ -612,7 +723,7 @@ export function surface(
     }
 
     event.preventDefault();
-    callbacks.save(id, JSON.stringify(ink));
+    saveMarks(marks, (ink) => JSON.stringify(shift(ink, by)));
   }
 
   svg.addEventListener("pointerdown", down, { signal });
@@ -652,7 +763,7 @@ export function surface(
       }
 
       if (tool !== "select") {
-        select(null);
+        select([]);
       }
 
       svg.style.cursor =

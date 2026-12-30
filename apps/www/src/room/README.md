@@ -2,6 +2,8 @@
 
 The homepage stores strokes and undo history in IndexedDB in this browser. Tabs share one drawing. A save finishes when the transaction commits. Clearing site data removes the drawing. The homepage never sends these strokes to a room.
 
+A move or an erase of several selected strokes is one transaction and one step to undo. Its edits stand next to each other, and their keys share the first 24 characters. A new property would say this more plainly, but a page or an offline copy from before it would then refuse the whole drawing. Such a page reads these keys, and undoes the strokes one by one.
+
 The service worker caches only the homepage and its static assets. A browser with a complete cached copy can reopen offline. A new build replaces it after every file matches its digest and tabs using the old worker close. The example and review pages require a connection.
 
 When the homepage joins the shared room, use `offline({ retire: true })` in the Astro config and remove the `enableOffline()` call. Keep serving `/offline.js` so returning browsers can retire the private cache. Leave the device database intact.

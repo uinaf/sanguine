@@ -3,7 +3,11 @@ import type { Peer, DrawingState, OpenDrawing } from "@sanguine.build/client/dra
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
 import { button, element, label, paper } from "./controls.ts";
 
-type Board = (callbacks: Pick<Callbacks, "save" | "presence">) => ReturnType<typeof surface>;
+export type BoardCallbacks = Pick<Callbacks, "save" | "presence"> & {
+  readonly saveAll: NonNullable<Callbacks["saveAll"]>;
+};
+
+type Board = (callbacks: BoardCallbacks) => ReturnType<typeof surface>;
 
 function notice({ why, isSaved, waiting, keeping, canEdit }: DrawingState, onDevice: boolean) {
   if (!onDevice) {
@@ -283,17 +287,20 @@ export async function join(board: Board) {
     show?.render(room.peers());
   }
 
+  function watch(saving: Promise<void>) {
+    invitation.hidden = true;
+    void saving.catch(() => {
+      status.textContent = "Not saved";
+    });
+  }
+
   try {
     window.scrollTo(0, 0);
     label("studio").hidden = false;
     view = board({
       presence: room.showPresence,
-      save(id, ink) {
-        invitation.hidden = true;
-        void room.save(id, ink).catch(() => {
-          status.textContent = "Not saved";
-        });
-      },
+      save: (id, ink) => watch(room.save(id, ink)),
+      saveAll: (changes) => watch(room.saveAll(changes)),
     });
     show = peersLayer();
     render();

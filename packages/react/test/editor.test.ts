@@ -34,6 +34,25 @@ test("undo and redo bring back what was drawn, changed and erased", () => {
   expect(drawing.canRedo()).toBe(false);
 });
 
+test("a change of several marks is one step to undo, and the app hears it once", () => {
+  const drawing = newLocalDrawing([first, { ...first, id: "second" }]);
+  const heard: Array<ReadonlyArray<string>> = [];
+
+  drawing.subscribe(() => heard.push(inkOf(drawing.marks())));
+  drawing.saveAll([
+    { id: "first", ink: "moved" },
+    { id: "second", ink: "" },
+  ]);
+  drawing.undo();
+  expect(drawing.canUndo()).toBe(false);
+  drawing.redo();
+  expect(heard).toEqual([["moved"], ["one", "one"], ["moved"]]);
+
+  drawing.saveAll([]);
+  drawing.saveAll([{ id: "first", ink: "moved" }]);
+  expect(heard).toHaveLength(3);
+});
+
 test("a change that changes nothing is no step to undo", () => {
   const drawing = newLocalDrawing([first]);
   let heard = 0;

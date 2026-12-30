@@ -235,6 +235,111 @@ test("closing ends a change of a stroke that the device does not have yet", asyn
   expect(sentOn(server)).toEqual([]);
 });
 
+const group = (ids: ReadonlyArray<string>, value = movedInk) =>
+  ids.map((id) => ({ id, ink: value }));
+
+const inks = (list: ReadonlyArray<{ readonly id: string; readonly ink: string }>) =>
+  Object.fromEntries(list.map((mark) => [mark.id, mark.ink]));
+
+test("a change of several strokes is one edit, and a refusal gives all of them back", async () => {
+  const { drawing, server, seen } = await openShared();
+
+  server.tell(entries(0, peerStroke(1, "a"), peerStroke(2, "b")));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(2));
+  seen.length = 0;
+
+  const moving = drawing.saveAll(group(["a", "b"]));
+
+  moving.catch(() => {});
+  expect(inks(drawing.marks())).toEqual({ a: movedInk, b: movedInk });
+  expect(drawing.state()).toMatchObject({ isSaved: false, waiting: 1 });
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  expect(sentOn(server).map(inkOf)).toEqual([
+    [
+      ["a", { case: "text", value: movedInk }],
+      ["b", { case: "text", value: movedInk }],
+    ],
+  ]);
+  server.tell(refused(1, "editTooLarge"));
+  await expect(moving).rejects.toThrow("too large to be saved together");
+  expect(inks(drawing.marks())).toEqual({ a: ink, b: ink });
+  expect(new Set(seen.map((each) => each.join("|")))).toEqual(
+    new Set([`${movedInk}|${movedInk}`, `${ink}|${ink}`]),
+  );
+  expect(drawing.unsaved()).toMatchObject([{ work: { changes: [{ node: "a" }, { node: "b" }] } }]);
+
+  await expect(drawing.saveAll(group(["a", "nowhere"]))).rejects.toThrow("no longer on");
+  expect(inks(drawing.marks())).toEqual({ a: ink, b: ink });
+  await drawing.saveAll([]);
+  await settled();
+  expect(sentOn(server)).toHaveLength(1);
+});
+
+test("a group waits for its new stroke, and later changes of its other strokes wait behind it", async () => {
+  const { drawing, server, device } = await openShared();
+
+  server.tell(entries(0, peerStroke(1, "a"), peerStroke(2, "b")));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(2));
+
+  const written = Promise.withResolvers<void>();
+
+  onTestFinished(() => written.resolve());
+  device.slow = written.promise;
+
+  const saving = drawing.save(null, ink);
+  const { id } = drawing.marks().find((mark) => mark.writer === "ann") ?? expect.fail("no stroke");
+
+  const all = [
+    saving,
+    drawing.saveAll(group(["a", id])),
+    drawing.save("a", ""),
+    drawing.save("b", ""),
+  ];
+
+  void Promise.allSettled(all);
+  expect(inks(drawing.marks())).toEqual({ a: "", b: "", [id]: movedInk });
+  expect(drawing.state()).toMatchObject({ waiting: 4, keeping: 4 });
+  written.resolve();
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(4));
+  expect(
+    sentOn(server)
+      .map(inkOf)
+      .filter((each) => String(each).includes("a,")),
+  ).toEqual([
+    [
+      ["a", { case: "text", value: movedInk }],
+      [id, { case: "text", value: movedInk }],
+    ],
+    [["a", { case: "text", value: "" }]],
+  ]);
+});
+
+test("when the new stroke of a group is not kept, nothing of the group is sent and later changes are", async () => {
+  const { drawing, server, device } = await openShared();
+
+  server.tell(entries(0, peerStroke(1, "a")));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(1));
+
+  const written = Promise.withResolvers<void>();
+
+  device.slow = written.promise;
+
+  const saving = drawing.save(null, ink);
+  const { id } = drawing.marks().find((mark) => mark.writer === "ann") ?? expect.fail("no stroke");
+  const moving = drawing.saveAll(group(["a", id]));
+  const erasing = drawing.save("a", "");
+
+  void Promise.allSettled([saving, moving, erasing]);
+  await settled();
+  device.slow = undefined;
+  written.reject(new Error("the device is full"));
+  await expect(moving).rejects.toThrow("none of these changes was saved");
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  expect(sentOn(server).map(inkOf)).toEqual([[["a", { case: "text", value: "" }]]]);
+  expect(inks(drawing.marks())).toEqual({ a: "" });
+  expect(drawing.state()).toMatchObject({ waiting: 1 });
+});
+
 test("an offline stroke stays on the drawing and goes out once after the reconnect", async () => {
   const { drawing, server, clock, line, device } = await openShared();
 

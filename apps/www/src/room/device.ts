@@ -17,6 +17,8 @@ import { decode, type Mark } from "@sanguine.build/client/editor";
 const name = "sanguine-personal";
 const key = pipe(string(), uuid());
 
+const gestureOf = (edit: string) => edit.slice(0, 24);
+
 const History = strictObject({
   edits: array(
     strictObject({
@@ -239,11 +241,67 @@ export async function openDevice() {
           throw new Error("Drawing history changed in another tab");
         }
 
-        return { ...drawing, cursor: drawing.cursor + direction };
+        const gesture = gestureOf(expected);
+        let { cursor } = drawing;
+
+        for (
+          let next = target({ ...drawing, cursor });
+          next !== undefined && gestureOf(next) === gesture;
+          next = target({ ...drawing, cursor })
+        ) {
+          cursor += direction;
+        }
+
+        return { ...drawing, cursor };
       };
 
       await submit(move);
     }
+  }
+
+  async function write(changes: ReadonlyArray<{ target: string | null; ink: string }>) {
+    const inks = new Map(current.map((mark) => [mark.id, mark.ink]));
+
+    const asked = changes.map(({ target, ink }) => {
+      if (ink && !decode(ink)) {
+        throw new Error("Invalid ink");
+      }
+
+      const before = target === null ? undefined : inks.get(target);
+
+      if (target !== null && !before) {
+        throw new Error("Missing stroke");
+      }
+
+      return { target, ink, before };
+    });
+
+    const changed = asked.filter(({ ink, before }) => (before ?? "") !== ink);
+
+    if (!changed.length) {
+      return;
+    }
+
+    const first = crypto.randomUUID();
+
+    const edits = changed.map(({ target, ink }, at) => ({
+      key: changed.length === 1 ? first : `${gestureOf(first)}${at.toString(16).padStart(12, "0")}`,
+      target,
+      ink,
+    }));
+
+    await submit((drawing) => {
+      const marks = replay(drawing);
+
+      if (changed.some((e) => e.target !== null && marks.get(e.target)?.ink !== e.before)) {
+        throw new Error("Stroke changed in another tab");
+      }
+
+      return {
+        edits: [...drawing.edits.slice(0, drawing.cursor), ...edits],
+        cursor: drawing.cursor + edits.length,
+      };
+    });
   }
 
   return {
@@ -277,33 +335,9 @@ export async function openDevice() {
         listeners.delete(listener);
       };
     },
-    async save(target: string | null, ink: string) {
-      if (ink && !decode(ink)) {
-        throw new Error("Invalid ink");
-      }
-
-      const before = current.find((mark) => mark.id === target)?.ink;
-
-      if (target !== null && !before) {
-        throw new Error("Missing stroke");
-      }
-
-      if ((before ?? "") === ink) {
-        return;
-      }
-
-      const edit = { key: crypto.randomUUID(), target, ink };
-      await submit((drawing) => {
-        if (target !== null && replay(drawing).get(target)?.ink !== before) {
-          throw new Error("Stroke changed in another tab");
-        }
-
-        return {
-          edits: [...drawing.edits.slice(0, drawing.cursor), edit],
-          cursor: drawing.cursor + 1,
-        };
-      });
-    },
+    save: (target: string | null, ink: string) => write([{ target, ink }]),
+    saveAll: (changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) =>
+      write(changes.map(({ id, ink }) => ({ target: id, ink }))),
     undo: () => step(-1),
     redo: () => step(1),
     canUndo: () => !!undoKey(shown),

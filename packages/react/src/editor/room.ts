@@ -216,7 +216,7 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   if (state.name !== "open") {
     return createElement(Frame, {
       ...look,
-      ...{ session: session.number, marks: nothing, save: () => {} },
+      ...{ session: session.number, marks: nothing, save: () => {}, saveAll: () => {} },
       ...{ isOpen: false, status: words[state.name] },
       notes: createElement(ProblemList, { problems: lostOnly(problems), dismiss }),
     });
@@ -230,6 +230,9 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
     ...{ session: session.number, marks, presence: drawing.showPresence },
     save: (id, ink) => {
       act(drawing.save(id, ink), null);
+    },
+    saveAll: (changes) => {
+      act(drawing.saveAll(changes), null);
     },
     isOpen: isLoaded && now.canEdit,
     status: describeState({ now, isLoaded, unsaved, hasProblem: visible.length > 0 }),

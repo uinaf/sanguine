@@ -20,6 +20,7 @@ declare global {
     edits: Array<[string | null, string]>;
     told: Array<Presence | null | "save">;
     afterSave: (() => void) | undefined;
+    groups: Array<ReadonlyArray<Pick<Mark, "id" | "ink">>>;
   }
 }
 
@@ -623,6 +624,334 @@ test("an app can paint the two inks in the colors of its theme", async () => {
     expect(await painted()).toEqual(["rgb(16, 32, 48)", "rgb(220, 31, 58)"]);
     await page.evaluate(() => document.body.style.setProperty("--ink", "#405060"));
     expect(await painted()).toEqual(["rgb(64, 80, 96)", "rgb(220, 31, 58)"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+async function openRows(browser: Awaited<ReturnType<typeof launchBrowser>>) {
+  const page = await openSurface(browser);
+
+  await page.evaluate(() => {
+    window.marks = ["a", "b", "c"].map((id, i) => ({
+      id,
+      writer: "You",
+      ink: JSON.stringify({ d: "M-100 0H100", x: 0, y: i * 100 - 100, width: 4, color: "white" }),
+    }));
+    window.drawing.render(window.marks);
+    window.drawing.tool("select");
+  });
+
+  return {
+    page,
+    pressed: () =>
+      page
+        .locator('[data-mark][aria-pressed="true"]')
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-mark"))),
+    edits: () =>
+      page.evaluate(() =>
+        window.edits.splice(0).map(([id, ink]): Array<unknown> => {
+          if (!ink) {
+            return [id];
+          }
+
+          const { x, y }: { x: number; y: number } = JSON.parse(ink);
+
+          return [id, x, y];
+        }),
+      ),
+    reported: () => page.locator("svg").getAttribute("data-selected"),
+    drag: async (from: [number, number], to: [number, number]) => {
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, { steps: 3 });
+      await page.mouse.up();
+    },
+    shiftClick: async (x: number, y: number) => {
+      await page.keyboard.down("Shift");
+      await page.mouse.click(x, y);
+      await page.keyboard.up("Shift");
+    },
+  };
+}
+
+test("shift-click adds and removes marks, and a drag moves all that are selected", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, reported, drag, shiftClick } = await openRows(browser);
+    await page.mouse.click(500, 200);
+    expect(await reported()).toBe("a");
+    await shiftClick(500, 300);
+    expect(await pressed()).toEqual(["a", "b"]);
+    expect(await reported()).toBe("");
+    expect(await page.locator("[data-mark] > rect").count()).toBe(2);
+
+    await drag([500, 300], [530, 320]);
+    expect(await edits()).toEqual([
+      ["a", 30, -80],
+      ["b", 30, 20],
+    ]);
+    expect(await pressed()).toEqual(["a", "b"]);
+
+    await page.keyboard.press("ArrowLeft");
+    expect(await edits()).toEqual([
+      ["a", 29, -80],
+      ["b", 29, 20],
+    ]);
+
+    await shiftClick(500, 220);
+    expect(await pressed()).toEqual(["b"]);
+    expect(await reported()).toBe("b");
+    await page.keyboard.press("ArrowRight");
+    expect(await edits()).toEqual([["b", 30, 20]]);
+
+    await shiftClick(500, 220);
+    await page.mouse.click(500, 220);
+    expect(await pressed()).toEqual(["a"]);
+    await drag([500, 400], [500, 410]);
+    expect(await edits()).toEqual([["c", 0, 110]]);
+    expect(await pressed()).toEqual(["c"]);
+
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Enter");
+    expect(await pressed()).toEqual(["b", "c"]);
+    await page.keyboard.press("Delete");
+    expect(await edits()).toEqual([["c"], ["b"]]);
+    expect(await reported()).toBe("");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a marquee selects the marks that are wholly inside, at any pan and zoom", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, reported, drag } = await openRows(browser);
+    const marquee = page.locator("svg > g > rect");
+    await page.mouse.move(650, 350);
+    await page.mouse.down();
+    await page.mouse.move(350, 150);
+    expect(await marquee.count()).toBe(1);
+    expect(await marquee.getAttribute("width")).toBe("300");
+    await page.mouse.up();
+    expect(await marquee.count()).toBe(0);
+    expect(await pressed()).toEqual(["a", "b"]);
+    await page.keyboard.press("ArrowDown");
+    expect(await edits()).toEqual([
+      ["a", 0, -99],
+      ["b", 0, 1],
+    ]);
+
+    await page.keyboard.down("Shift");
+    await drag([350, 370], [650, 430]);
+    await page.keyboard.up("Shift");
+    expect(await pressed()).toEqual(["a", "b", "c"]);
+
+    await drag([350, 150], [550, 450]);
+    expect(await pressed()).toEqual([]);
+    await page.mouse.move(350, 150);
+    await page.mouse.down();
+    await page.mouse.move(650, 350);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await marquee.count()).toBe(0);
+    expect(await pressed()).toEqual([]);
+
+    await page.evaluate(() => window.drawing.zoom(0.5));
+    await drag([440, 285], [560, 360]);
+    expect(await pressed()).toEqual(["b", "c"]);
+    await drag([500, 300], [510, 300]);
+    expect(await edits()).toEqual([
+      ["b", 20, 1],
+      ["c", 20, 100],
+    ]);
+    await page.mouse.click(300, 200);
+    expect(await pressed()).toEqual([]);
+    expect(await reported()).toBeNull();
+    expect(await edits()).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("moving several marks keeps what others change before and between the saves", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, drag } = await openRows(browser);
+    await drag([350, 150], [650, 450]);
+    expect(await pressed()).toEqual(["a", "b", "c"]);
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.move(510, 300);
+    await page.evaluate(() => {
+      const b = window.marks[1]!;
+      b.ink = JSON.stringify({ ...JSON.parse(b.ink), y: 50, color: "red" });
+      window.drawing.render(window.marks);
+      window.afterSave = () => {
+        window.afterSave = undefined;
+        const c = window.marks[2]!;
+        c.ink = JSON.stringify({ ...JSON.parse(c.ink), y: 150 });
+        window.drawing.render(window.marks);
+      };
+    });
+    expect(await page.locator('[data-mark="b"]').getAttribute("transform")).toBe(
+      "translate(10 50)",
+    );
+    await page.mouse.up();
+    expect(await edits()).toEqual([
+      ["a", 10, -100],
+      ["b", 10, 50],
+      ["c", 10, 150],
+    ]);
+    expect(await page.evaluate(() => window.marks[1]!.ink)).toContain('"color":"red"');
+
+    await page.mouse.move(500, 350);
+    await page.mouse.down();
+    await page.mouse.move(520, 350);
+    await page.evaluate(() => {
+      window.marks.splice(1, 1);
+      window.drawing.render(window.marks);
+    });
+    await page.mouse.up();
+    expect(await edits()).toEqual([
+      ["a", 30, -100],
+      ["c", 30, 150],
+    ]);
+    await page.keyboard.press("ArrowUp");
+    expect(await edits()).toEqual([
+      ["a", 30, -101],
+      ["c", 30, 149],
+    ]);
+
+    await page.evaluate(() => {
+      window.afterSave = () => window.drawing.dispose();
+    });
+    await page.keyboard.press("ArrowUp");
+    expect(await edits()).toEqual([["a", 30, -102]]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a second finger gives up a marquee or a move and zooms instead", async (context) => {
+  const browser = await launchBrowser();
+
+  try {
+    if (browser.browserType().name() !== "chromium") {
+      context.skip();
+    }
+
+    const { page, pressed, edits, drag } = await openRows(browser);
+    const session = await page.context().newCDPSession(page);
+
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: Array<[number, number]>) =>
+      session.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: at.map(([x, y], id) => ({ x, y, id })),
+      });
+
+    await touch("touchStart", [[350, 150]]);
+    await touch("touchMove", [[650, 350]]);
+    await touch("touchEnd", []);
+    expect(await pressed()).toEqual(["a", "b"]);
+
+    await touch("touchStart", [[500, 300]]);
+    await touch("touchMove", [[520, 300]]);
+    await touch("touchStart", [
+      [520, 300],
+      [620, 300],
+    ]);
+    await touch("touchMove", [
+      [470, 300],
+      [670, 300],
+    ]);
+    await touch("touchEnd", []);
+    expect(await edits()).toEqual([]);
+    expect(await pressed()).toEqual(["a", "b"]);
+    expect(await page.locator("svg").getAttribute("data-zoom")).toBe("200");
+    expect(await page.locator('[data-mark="a"]').getAttribute("transform")).toBe(
+      "translate(0 -100)",
+    );
+
+    await page.evaluate(() => window.drawing.fit());
+    await page.mouse.click(300, 100);
+    await touch("touchStart", [[350, 150]]);
+    await touch("touchMove", [[650, 350]]);
+    await touch("touchStart", [
+      [650, 350],
+      [750, 350],
+    ]);
+    await touch("touchEnd", []);
+    expect(await pressed()).toEqual([]);
+    expect(await page.locator("svg > g > rect").count()).toBe(0);
+    await drag([350, 150], [650, 250]);
+    expect(await pressed()).toEqual(["a"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an app with saveAll gets one group for several marks, and save for one", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const { page, pressed, edits, drag } = await openRows(browser);
+
+    await page.evaluate(() => {
+      window.groups = [];
+      const svg = document.querySelector("svg")!;
+      window.drawing.dispose();
+      window.drawing = window.surface(svg, {
+        save: (id, ink) => window.edits.push([id, ink]),
+        saveAll: (changes) => window.groups.push(changes),
+        select() {},
+        zoom() {},
+      });
+      window.drawing.render(window.marks);
+    });
+
+    const groups = () =>
+      page.evaluate(() =>
+        window.groups.splice(0).map((group) =>
+          group.map(({ id, ink }) => {
+            const { x }: { x: unknown } = ink ? JSON.parse(ink) : { x: "" };
+
+            return [id, x];
+          }),
+        ),
+      );
+
+    await drag([350, 150], [650, 350]);
+    expect(await pressed()).toEqual(["a", "b"]);
+    await drag([500, 200], [530, 200]);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Delete");
+    expect(await groups()).toEqual([
+      [
+        ["a", 30],
+        ["b", 30],
+      ],
+      [
+        ["a", 1],
+        ["b", 1],
+      ],
+      [
+        ["a", ""],
+        ["b", ""],
+      ],
+    ]);
+    expect(await edits()).toEqual([]);
+
+    await page.mouse.move(500, 200);
+    await page.mouse.down();
+    await page.mouse.move(510, 200);
+    await page.evaluate(() => window.drawing.render(window.marks.slice(1)));
+    await page.mouse.up();
+    expect(await groups()).toEqual([]);
+    expect(await edits()).toEqual([["b", 10, 0]]);
   } finally {
     await browser.close();
   }
