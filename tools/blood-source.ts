@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { cacheFolder } from "./toolchain.ts";
 
-const commit = "f3fc22cb0beab5bef698feaf274a7d472deb61af";
+const commit = "635fdfc3b31d20361847ba01d5da6d3fd8193937";
 
 export type Source = {
   version: string;
@@ -17,13 +17,13 @@ export type Source = {
  * archive of a commit, so each folder has the tree id that it has in that commit.
  */
 export const bloodSource: Source = {
-  version: "0.0.23",
+  version: "0.0.27",
   commit,
   url: `https://codeload.github.com/anomalyco/blood/tar.gz/${commit}`,
   folders: {
-    compiler: "f6dd0173d8539eae639c4df8a6a55f041ed7715c",
-    pkg: "4c9692725f28937e68d6b7bea85f192a0dcd0fe7",
-    std: "2784db453a00ab2f9888a445a752f9a520399e22",
+    compiler: "635aef1a72e3eed91365251cb49d7b9f36068355",
+    pkg: "97ee20d8e47b50ff242d965c86dad607ff69bd9a",
+    std: "510cf8931e05459d7b6ad0db544a5eca428e396a",
   },
 };
 
