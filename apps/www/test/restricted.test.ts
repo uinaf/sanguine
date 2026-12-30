@@ -1,6 +1,7 @@
-import { type Browser, chromium, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { launchBrowser } from "../../../tools/launch.ts";
 import { assertionFor, openRestricted, signedIn } from "./restricted-host.ts";
 import type { Restricted } from "./restricted-page.ts";
 
@@ -17,7 +18,7 @@ const cookieIn = (header: string | Array<string> | undefined): string =>
   [header].flat()[0]?.split(";")[0] ?? expect.fail("there is no cookie");
 
 async function launch(): Promise<Browser> {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   onTestFinished(() => browser.close());
 
