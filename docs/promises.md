@@ -209,6 +209,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### Retry keeps a move or stroke that was under way when a private save failed
 
+- Checked by: [a conflict keeps the last move of a stroke that the other tab left alone](../lab/test/private-retry.test.ts)
+  - Caught this mistake: [A conflict with another tab drops a move still in progress on an untouched stroke](../lab/guard/breaks/a-conflict-drops-another-move.patch)
 - Checked by: [the app can end a move once before rolling the drawing back](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A rollback can keep an arrow move but loses a drag](../lab/guard/breaks/a-drag-is-lost-at-rollback.patch)
 - Checked by: [a failed private save keeps the move on screen and the stroke finished during retry](../lab/test/private-retry.test.ts)

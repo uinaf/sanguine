@@ -7,6 +7,52 @@ declare const device: Awaited<ReturnType<typeof openDevice>>;
 
 const ink = (x: number) => JSON.stringify({ d: "M1 2L3 4", x, y: 0, width: 2, color: "red" });
 
+test("a conflict keeps the last move of a stroke that the other tab left alone", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const first = await tab();
+  await first.evaluate((value) => device.save(null, value), ink(1));
+  await first.evaluate((value) => device.save(null, value), ink(2));
+  const second = await tab();
+  await first.evaluate((value) => {
+    BroadcastChannel.prototype.postMessage = () => {};
+
+    return device.save(device.marks()[0]?.id ?? "", value);
+  }, ink(3));
+
+  const result = await second.evaluate(
+    async ([stale, held]) => {
+      const [a, b] = device.marks();
+
+      if (!a || !b) {
+        throw new Error("Missing strokes");
+      }
+
+      let saving: Promise<void> | undefined;
+      device.onFailure(() => {
+        saving = device.save(b.id, held);
+      });
+
+      const outcome = await device.save(a.id, stale).then(
+        () => "saved",
+        (cause: unknown) => (Error.isError(cause) ? cause.message : "unexpected failure"),
+      );
+
+      await saving;
+      device.discard();
+
+      return { outcome, inks: device.marks().map(({ ink }) => ink) };
+    },
+    [ink(4), ink(5)] as const,
+  );
+
+  expect(result.outcome).toBe("Stroke changed in another tab");
+  expect(result.inks, "the held move still saves").toEqual([ink(3), ink(5)]);
+  await second.close();
+  const back = await tab();
+  expect(await back.evaluate(() => device.marks().map(({ ink }) => ink))).toEqual([ink(3), ink(5)]);
+});
+
 test("a failed private save keeps the move on screen and the stroke finished during retry", async () => {
   await using cleanup = new AsyncDisposableStack();
   const tab = await visit(cleanup);

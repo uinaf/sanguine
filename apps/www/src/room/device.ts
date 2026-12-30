@@ -188,13 +188,15 @@ export async function openDevice() {
           saved = await transact(db).catch(() => saved);
         }
 
-        if (queue && change && Conflict.is(error)) {
-          unsaved.push(change);
-        } else if (queue) {
-          blocked = { error };
-          queue.failure = blocked;
-          unsaved.push(...queue.changes);
-          pending = { changes: [] };
+        if (queue) {
+          if (change && Conflict.is(error)) {
+            unsaved.push(change);
+          } else {
+            blocked = { error };
+            queue.failure = blocked;
+            unsaved.push(...queue.changes);
+            pending = { changes: [] };
+          }
 
           try {
             beforeRollback?.();

@@ -633,6 +633,89 @@ test.for(["Retry", "Discard", "Escape", "pointercancel"])(
   },
 );
 
+async function conflictWhileMoving(command: "move" | "undo") {
+  const visited = await visit();
+  const { page } = visited;
+  const other = await page.context().newPage();
+  await other.goto("https://sanguine.build/");
+  await other.locator("#controls:not([inert]) #tools").waitFor();
+  await page.bringToFront();
+
+  for (const tab of [page, other]) {
+    await tab.locator('[data-tool="select"]').click();
+    await tab.locator("[data-mark]").first().press("Enter");
+  }
+
+  const release = await holdWrites(page);
+  await other.keyboard.press("ArrowDown");
+  expect(await other.locator("#save").textContent()).toBe("Saving…");
+  await page.keyboard.press(command === "move" ? "ArrowUp" : "Control+z");
+
+  return { ...visited, release };
+}
+
+test.for(["arrow", "drag"])(
+  "a conflict on one stroke keeps a held %s move on the other",
+  async (way) => {
+    const { page, release, places, saved, ready } = await conflictWhileMoving("move");
+
+    if (way === "arrow") {
+      await page.locator("[data-mark]").last().press("Enter");
+
+      for (let i = 0; i < 5; i++) {
+        await page.keyboard.down("ArrowRight");
+      }
+    } else {
+      await page.mouse.move(450, 360);
+      await page.mouse.down();
+      await page.mouse.move(495, 360, { steps: 4 });
+    }
+
+    const [, shown] = await places();
+    expect(shown).toMatch(/^translate\([1-9][\d.]* 0\)$/u);
+    await release();
+    await page.locator("#discard:enabled").waitFor();
+    expect(await page.locator("#loading").textContent()).toContain("Stroke changed in another tab");
+
+    if (way === "arrow") {
+      await page.keyboard.up("ArrowRight");
+    } else {
+      await page.mouse.up();
+    }
+
+    const kept = ["translate(0 1)", shown];
+    expect(await places(), "only the other tab's stroke conflicts").toEqual(kept);
+    await page.locator("#retry").click();
+    await page.locator("#discard:enabled").click();
+    await saved();
+    await page.reload();
+    await ready();
+    expect(await places()).toEqual(kept);
+    await page.locator("#undo").click();
+    await saved();
+    expect(await places()).toEqual(["translate(0 1)", "translate(0 0)"]);
+  },
+);
+
+test("a conflict on both the undo and the held drag offers a choice for the drag", async () => {
+  const { page, release, places, saved, ready } = await conflictWhileMoving("undo");
+  await page.mouse.move(450, 300);
+  await page.mouse.down();
+  await page.mouse.move(495, 300, { steps: 4 });
+  expect((await places())[0]).toMatch(/^translate\([1-9][\d.]* 0\)$/u);
+  await release();
+  await page.locator("#discard:enabled").waitFor();
+  await page.mouse.up();
+  expect(await page.locator("#retry").isVisible(), "the drag needs a decision too").toBe(true);
+  expect(await page.locator("#discard").textContent()).toBe("Discard unsaved changes");
+  await page.locator("#retry").click();
+  await page.locator("#discard:enabled").click();
+  await saved();
+  await page.reload();
+  await ready();
+  expect(await places()).toEqual(["translate(0 1)", "translate(0 0)"]);
+});
+
 test.for(["conflict", "failure"])(
   "an arrow held over a %s never moves a stroke that another tab moved",
   async (kind) => {
