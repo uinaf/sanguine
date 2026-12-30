@@ -17,9 +17,11 @@ export const sockets = { helloMs: 5000, answerMs: 10_000, queuedBytes: 6 * 1024 
 /** A message with a pass is never larger. */
 export const passMessageBytes = 8 * 1024;
 
+/** Allow a short burst after a network stall. Each tab regains one packet per relay interval. */
 export const presence = {
   bytes: presenceLimits.maxBytes,
-  everyMs: 50,
+  everyMs: 25,
+  burst: 8,
   staleMs: presenceLimits.staleMs,
 };
 
