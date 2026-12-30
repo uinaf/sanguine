@@ -442,8 +442,13 @@ export async function openDevice() {
       };
     },
     save: (target: string | null, ink: string) => write([{ target, ink }]),
-    saveAll: (changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) =>
-      write(changes.map(({ id, ink }) => ({ target: id, ink }))),
+    async saveAll(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+      if (new Set(changes.map(({ id }) => id)).size !== changes.length) {
+        throw new Error("A stroke is in this change twice");
+      }
+
+      await write(changes.map(({ id, ink }) => ({ target: id, ink })));
+    },
     undo: () => step(-1),
     redo: () => step(1),
     canUndo: () => !!undoKey(shown),

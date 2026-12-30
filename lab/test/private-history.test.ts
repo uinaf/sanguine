@@ -101,6 +101,28 @@ type Stored = {
   cursor: number;
 };
 
+function stored(given: Stored | null) {
+  return new Promise<unknown>((resolve, reject) => {
+    const request = indexedDB.open("sanguine-personal");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const tx = request.result.transaction("drawing", given ? "readwrite" : "readonly");
+      const store = tx.objectStore("drawing");
+
+      if (given) {
+        store.put(given, "home");
+      }
+
+      const read = store.get("home");
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => {
+        request.result.close();
+        resolve(read.result);
+      };
+    };
+  });
+}
+
 const key = (at: number) => `0000000${at}-0000-4000-8000-000000000000`;
 
 test("a save keeps an older history as it is, and a broken path in it stops every save until it is gone", async () => {
@@ -114,36 +136,14 @@ test("a save keeps an older history as it is, and a broken path in it stops ever
     { key: key(3), target: key(1), ink: "" },
   ];
 
-  const stored = (value?: Stored) =>
-    page.evaluate(
-      (given) =>
-        new Promise<unknown>((resolve, reject) => {
-          const request = indexedDB.open("sanguine-personal");
-          request.onerror = () => reject(request.error);
-          request.onsuccess = () => {
-            const tx = request.result.transaction("drawing", "readwrite");
-            const store = tx.objectStore("drawing");
-
-            if (given) {
-              store.put(given, "home");
-            }
-
-            const read = store.get("home");
-            tx.onabort = () => reject(tx.error);
-            tx.oncomplete = () => {
-              request.result.close();
-              resolve(read.result);
-            };
-          };
-        }),
-      value,
-    );
-
   const save = (value: string) => page.evaluate((given) => device.save(null, given), value);
   const retry = () => page.evaluate(() => device.retry());
   const marks = () => page.evaluate(() => device.marks());
 
-  await stored({ edits: [...older, { key: key(4), target: key(0), ink: "" }], cursor: 4 });
+  await page.evaluate(stored, {
+    edits: [...older, { key: key(4), target: key(0), ink: "" }],
+    cursor: 4,
+  });
   await page.evaluate(async () => {
     device.close();
     Object.assign(window, { device: await startDevice() });
@@ -159,7 +159,7 @@ test("a save keeps an older history as it is, and a broken path in it stops ever
 
   const edits = [...older, { key: mark.id, target: null, ink: second }];
   expect(before.map((one) => one.ink)).toEqual([moved, second]);
-  expect(await stored()).toEqual({ edits, cursor: 5 });
+  expect(await page.evaluate(stored, null)).toEqual({ edits, cursor: 5 });
 
   const damaged: Array<Stored["edits"]> = [
     [...edits, { key: key(4), target: key(0), ink: "broken" }],
@@ -167,14 +167,14 @@ test("a save keeps an older history as it is, and a broken path in it stops ever
   ];
 
   for (const broken of damaged) {
-    await stored({ edits: broken, cursor: 5 });
+    await page.evaluate(stored, { edits: broken, cursor: 5 });
     await expect(save(first)).rejects.toThrow("Invalid input");
     await expect(retry(), "a retry reads the drawing again").rejects.toThrow("Invalid input");
-    expect(await stored()).toEqual({ edits: broken, cursor: 5 });
+    expect(await page.evaluate(stored, null)).toEqual({ edits: broken, cursor: 5 });
     expect(await marks()).toEqual(before);
   }
 
-  await stored({ edits, cursor: 5 });
+  await page.evaluate(stored, { edits, cursor: 5 });
   await retry();
 
   const retried = await marks();
@@ -187,7 +187,7 @@ test("a save keeps an older history as it is, and a broken path in it stops ever
     await device.undo();
   });
   expect((await marks()).map((one) => one.ink)).toEqual([moved, second]);
-  expect(await stored()).toEqual({
+  expect(await page.evaluate(stored, null)).toEqual({
     edits: [
       ...edits,
       ...retried.slice(2).map((one) => ({ key: one.id, target: null, ink: one.ink })),
@@ -235,4 +235,76 @@ test("each private save, undo and retry asks for strict durability", async () =>
   );
 
   expect(writes).toEqual(["strict", "strict", "strict", "strict"]);
+});
+
+test("a group that names a stroke twice saves nothing and keeps undo and redo", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  await page.evaluate(
+    async ([a, b]) => {
+      await device.save(null, a);
+      await device.save(null, b);
+    },
+    [first, second] as const,
+  );
+  const before = await page.evaluate(() => device.marks());
+  const [one, two] = before;
+
+  if (!one || !two) {
+    throw new Error("Missing strokes");
+  }
+
+  await page.evaluate(
+    async ({ id, value }) => {
+      await device.save(id, value);
+      await device.undo();
+    },
+    { id: one.id, value: moved },
+  );
+
+  const history = {
+    edits: [
+      { key: one.id, target: null, ink: first },
+      { key: two.id, target: null, ink: second },
+      { key: expect.any(String), target: one.id, ink: moved },
+    ],
+    cursor: 2,
+  };
+
+  expect(await page.evaluate(stored, null)).toEqual(history);
+
+  const erase = { id: one.id, ink: "" };
+  const move = { id: one.id, ink: moved };
+
+  const groups = [
+    [erase, erase],
+    [erase, move],
+    [move, erase],
+    [erase, { id: two.id, ink: moved }, erase],
+  ];
+
+  for (const group of groups) {
+    const outcome = await page.evaluate(
+      (changes) => device.saveAll(changes).then(() => "saved", String),
+      group,
+    );
+
+    expect({ outcome, stored: await page.evaluate(stored, null) }).toEqual({
+      outcome: "Error: A stroke is in this change twice",
+      stored: history,
+    });
+    expect(await page.evaluate(() => device.marks())).toEqual(before);
+  }
+
+  await page.close();
+  const reopened = await tab();
+  expect(await reopened.evaluate(() => device.marks())).toEqual(before);
+  await reopened.evaluate(() => device.redo());
+  expect(await reopened.evaluate(() => device.marks())).toEqual([{ ...one, ink: moved }, two]);
+  await reopened.evaluate((id) => device.save(id, ""), one.id);
+  expect(await reopened.evaluate(() => device.marks())).toEqual([two]);
+  await reopened.evaluate(() => device.undo());
+  expect(await reopened.evaluate(() => device.marks())).toEqual([{ ...one, ink: moved }, two]);
 });

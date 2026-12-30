@@ -241,6 +241,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a save keeps an older history as it is, and a broken path in it stops every save until it is gone](../lab/test/private-history.test.ts)
   - Caught this mistake: [A page that has a drawing accepts a damaged path that something else wrote](../lab/guard/breaks/a-damaged-private-stroke-is-trusted.patch)
   - Caught this mistake: [A private save drops the erased strokes from the saved history](../lab/guard/breaks/a-private-save-drops-erased-strokes.patch)
+- Checked by: [a group that names a stroke twice saves nothing and keeps undo and redo](../lab/test/private-history.test.ts)
+  - Caught this mistake: [A group that erases a stroke twice makes the saved drawing unreadable](../lab/guard/breaks/a-private-erase-is-stored-twice.patch)
 - Checked by: [a save, a move, an undo and a retry check only new paths, also in the other tab](../lab/test/private-history.test.ts)
   - Caught this mistake: [Each private save checks every path in the history again](../lab/guard/breaks/a-private-save-checks-every-path-again.patch)
 - Checked by: [each private save, undo and retry asks for strict durability](../lab/test/private-history.test.ts)
