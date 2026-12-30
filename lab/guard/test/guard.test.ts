@@ -8,7 +8,7 @@ import { expect, test, vi } from "vite-plus/test";
 import { programs } from "../../../blood/vite.config.ts";
 import { exit } from "../../../tools/exit.ts";
 import { parseBreak, readBreak, type Reading } from "../break.ts";
-import { fingerprint, requireUntouched, stampOf, withCopy } from "../copy.ts";
+import { copySources, fingerprint, must, requireUntouched, stampOf, withCopy } from "../copy.ts";
 import { checkNames, findBare, readContract } from "../list.ts";
 import { chooseJobs } from "../jobs.ts";
 import { type Build, buildAll, buildCold } from "../plant.ts";
@@ -260,6 +260,39 @@ test("a changed pack of Blood's own library is noticed, also with its old time",
 
   await rm(folder, { recursive: true, force: true });
   expect(results).toEqual(packs.map((name) => `${name}: noticed`));
+});
+
+test("a guard copy has the revision of the site and the changes on disk", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-source-"));
+  const source = join(folder, "source");
+  const tree = join(folder, "tree");
+  const git = (...args: Array<string>) => must("git", args, source);
+
+  try {
+    await mkdir(source);
+    await git("init", "--quiet");
+    await git("config", "user.name", "T");
+    await git("config", "user.email", "t@example.com");
+    await git("config", "commit.gpgSign", "false");
+    await writeFile(join(source, "changed"), "before");
+    await writeFile(join(source, "removed"), "gone");
+    await git("add", ".");
+    await git("commit", "--quiet", "-m", "first");
+    await git("checkout", "--quiet", "--detach");
+    await writeFile(join(source, "changed"), "after");
+    await writeFile(join(source, "added"), "new");
+    await rm(join(source, "removed"));
+    await copySources(source, tree);
+    expect(await must("git", ["rev-parse", "HEAD"], tree)).toBe(await git("rev-parse", "HEAD"));
+    expect(await must("git", ["remote"], tree)).toBe("");
+    expect(await readFile(join(tree, "changed"), "utf8")).toBe("after");
+    expect(await readFile(join(tree, "added"), "utf8")).toBe("new");
+    expect(existsSync(join(tree, "removed"))).toBe(false);
+    await writeFile(join(tree, "changed"), "broken");
+    expect(await readFile(join(source, "changed"), "utf8")).toBe("after");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("a copy gets none of our own variables, so it cannot check another core", async () => {

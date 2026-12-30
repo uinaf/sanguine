@@ -86,15 +86,21 @@ export async function fingerprint(folder: string): Promise<string> {
   return hash.digest("hex");
 }
 
-export async function makeBase(source: string, folder: string): Promise<Base> {
-  const [tree, shared] = [join(folder, "tree"), join(folder, "shared")];
-
+/** The website reads HEAD at build time. Test the files on disk, including uncommitted changes. */
+export async function copySources(source: string, tree: string): Promise<void> {
   const listed = await must(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
     source,
   );
 
+  await must(
+    "git",
+    ["clone", "--quiet", "--no-checkout", "--no-local", "--no-tags", "--depth=1", source, tree],
+    source,
+  );
+  await must("git", ["remote", "remove", "origin"], tree);
+  await must("git", ["read-tree", "HEAD"], tree);
   await Promise.all(
     listed
       .split("\0")
@@ -104,6 +110,12 @@ export async function makeBase(source: string, folder: string): Promise<Base> {
       )
       .map((path) => copy(join(source, path), join(tree, path))),
   );
+}
+
+export async function makeBase(source: string, folder: string): Promise<Base> {
+  const [tree, shared] = [join(folder, "tree"), join(folder, "shared")];
+
+  await copySources(source, tree);
   await copy(join(cacheFolder(source), "toolchain"), join(shared, "toolchain"));
   await mkdir(cacheFolder(tree), { recursive: true });
   await symlink(join(shared, "toolchain"), join(cacheFolder(tree), "toolchain"));
