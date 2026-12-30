@@ -332,21 +332,42 @@ export function surface(
   }
 
   function show(marks: ReadonlyArray<Mark>) {
-    const present = new Set(marks.map(({ id }) => id));
     const active = activeElement();
     const focus = active && groups.get(active)?.group;
+    let previous: Element | null = null;
+    let number = 0;
+    let at = 0;
 
-    for (const [id, mark] of visible) {
-      if (!present.has(id)) {
-        mark.group.remove();
-        visible.delete(id);
+    for (const { id, writer, ink } of marks) {
+      const mark = visible.get(id);
+
+      if (!mark && !ink) {
+        at++;
+        continue;
+      }
+
+      if (mark?.number !== number + 1 || mark.writer !== writer || mark.value !== ink) {
+        break;
+      }
+
+      previous = mark.group;
+      number++;
+      at++;
+    }
+
+    if (number < visible.size) {
+      const present = new Set(marks.map(({ id }) => id));
+
+      for (const [id, mark] of visible) {
+        if (!present.has(id)) {
+          mark.group.remove();
+          visible.delete(id);
+        }
       }
     }
 
-    let previous: Element | null = null;
-    let number = 0;
-
-    for (const { id, writer, ink: value } of marks) {
+    for (let item = marks[at]; item !== undefined; item = marks[++at]) {
+      const { id, writer, ink: value } = item;
       const existing = visible.get(id);
       const ink = existing?.value === value ? existing.ink : decode(value);
 
@@ -396,12 +417,8 @@ export function surface(
 
     select([...selected.keys()]);
 
-    if (focus && layer.contains(focus)) {
-      if (activeElement() !== focus) {
-        focus.focus({ preventScroll: true });
-      }
-    } else if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {
-      svg.focus({ preventScroll: true });
+    if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {
+      (layer.contains(focus) ? focus : svg).focus({ preventScroll: true });
     }
   }
 

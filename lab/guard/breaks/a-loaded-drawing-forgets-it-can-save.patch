@@ -1,0 +1,11 @@
+Break: A page that finishes loading before it opens leaves its first offline stroke in memory
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > a drawing loaded while the page opens keeps the first offline stroke on the device
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -384,3 +384,2 @@
+   look();
+-  edits.look();
+   noteRights();
