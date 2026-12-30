@@ -184,7 +184,7 @@ test("one run sends an operation once, and the same name in the next run is anot
 
   expect(await call("add", { ...operation, twice: "yes" }), "both hear of the one edit").toEqual([
     ...["saved", "saved"],
-    ...["saved", "saved"],
+    ...["saved", null],
   ]);
   await sees(() => titles(ann), ["feather"]);
   expect(await ann.edit(Task.remove(first(ann)))).toMatchObject({ status: "saved" });
@@ -308,7 +308,7 @@ test("an edit that is refused before it has an intent was not sent, and its name
 
   expect(await call("add", { ...operation, week: "99", twice: "yes" })).toEqual([
     ...["not_sent", "refused"],
-    ...["not_sent", "refused"],
+    ...["not_sent", null],
   ]);
   expect(await call("ask", { ...operation, generation })).toBe("unknown");
 
@@ -541,4 +541,111 @@ test("text that is not well formed is refused, and never counts as other text", 
   expect(await disk()).toEqual(before);
   expect(await call("ask", replacement)).toBe("saved");
   expect(titles(ann)).toEqual(["\ufffd"]);
+});
+
+test("what the caller writes with the intent cannot wait, so a promise sends nothing", async () => {
+  const { call, visit, work, disk } = await open();
+  const ann = await visit();
+
+  await work();
+
+  const operation = { operation: "one", payload: "feather" };
+  const before = await disk();
+
+  expect(await call("add", { ...operation, issue: "later" })).toEqual(["not_sent", "refused"]);
+  expect(await call("issued"), "what it wrote is taken back").toEqual([]);
+  expect(await disk()).toEqual(before);
+  expect(titles(ann)).toEqual([]);
+
+  expect(await call("add", { ...operation, issue: "yes" })).toEqual(["saved", "saved"]);
+  expect(await call("issued")).toEqual(["one"]);
+  await sees(() => titles(ann), ["feather"]);
+});
+
+test("of two calls at once only the one that made the edit gets its answer", async () => {
+  const { call, visit, work, disk } = await open();
+  const ann = await visit();
+
+  await work();
+
+  const operation = { operation: "one", payload: "feather", twice: "yes", issue: "yes" };
+
+  expect(await call("add", { ...operation, week: "99" }), "neither was sent").toEqual([
+    ...["not_sent", "refused"],
+    ...["not_sent", null],
+  ]);
+  expect(await call("issued")).toEqual([]);
+  expect(await call("add", operation)).toEqual([...["saved", "saved"], ...["saved", null]]);
+  expect(await call("issued"), "only the first call wrote something").toEqual(["one"]);
+  expect(await disk()).toMatchObject({ intents: 1 });
+  await sees(() => titles(ann), ["feather"]);
+});
+
+test("operations from before a restore keep their places, and a full object sends nothing", async () => {
+  const { call, visit, work, disk, restart } = await open();
+  const generation = await work();
+  const names = ["a", "b", "c"];
+
+  for (const name of names) {
+    expect(await call("add", { operation: name, payload: name })).toEqual(["saved", "saved"]);
+  }
+
+  await call("finish");
+  await expect
+    .poll(() => call("add", { operation: "over", payload: "over" }))
+    .toEqual(["Error: this run of the agent is over", null]);
+  await call("restore");
+  await restart();
+
+  const ann = await visit();
+
+  for (const name of names) {
+    expect(await call("ask", { generation, operation: name, payload: name }), name).toBe("unknown");
+  }
+
+  expect(await call("forget", { generation }), "nobody can tell in this history").toBe(false);
+  await work();
+
+  const before = await disk();
+
+  expect(before).toMatchObject({ intents: 3 });
+  expect(await call("add", { operation: "d", payload: "d", issue: "yes" })).toEqual(["full", null]);
+  expect(await call("issued"), "nothing was asked of the caller").toEqual([]);
+  expect(await disk()).toEqual(before);
+  expect(titles(ann)).toEqual(names);
+});
+
+test("a permission that ends while an intent waits stops what has not left, and a stop what has", async () => {
+  const { call, visit, work, disk } = await open();
+  const ann = await visit();
+  const generation = await work();
+
+  await sees(() => ann.runs()[0]?.canStop, true);
+
+  const run = ann.runs()[0]?.number ?? expect.fail("no run");
+  const one = { generation, operation: "one", payload: "one" };
+  const two = { generation, operation: "two", payload: "two" };
+
+  await call("break", { when: "intent sync waits" });
+
+  const first = call("add", { ...one, issue: "checked" });
+
+  await expect.poll(disk).toMatchObject({ intents: 1 });
+
+  const second = call("add", { ...two, issue: "checked" });
+
+  await expect.poll(() => call("asked"), { message: "the second waits too" }).toBe("2");
+  await call("revoke");
+  expect(await ann.stop(run)).toMatchObject({ status: "saved" });
+  await call("break");
+
+  expect(await Promise.all([first, second])).toEqual([
+    ["not_saved", "refused"],
+    ["not_sent", "refused"],
+  ]);
+  expect(await call("issued"), "the second had no permission any more").toEqual(["one"]);
+  expect(await call("ask", one)).toBe("not_saved");
+  expect(await call("ask", two)).toBe("unknown");
+  expect(await disk()).toMatchObject({ intents: 1 });
+  expect(titles(await visit())).toEqual([]);
 });

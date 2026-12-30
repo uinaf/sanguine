@@ -194,3 +194,128 @@ test("a commit to an artifact cannot confirm an edit of the canvas", async () =>
 
   expect(await ask()).toBe("unknown");
 });
+
+async function endAfterRefusal(issue: () => undefined): Promise<void> {
+  const later = Promise.withResolvers<void>();
+  const landed: Array<{ random: Uint8Array; position: number; digest: Uint8Array }> = [];
+  let names = 0;
+  let ended: Promise<void> | undefined;
+
+  const journal: ClaimingJournal = {
+    ...{ claim: unused, extend: unused, giveBack: unused, commit: unused, read: unused },
+    renew: async () => "held",
+    find: async (_, ids) => ({
+      tag: "found",
+      ...{ head: 5, start: 1 },
+      edits: ids.map(({ random }) =>
+        landed.find((each) => Buffer.compare(each.random, random) === 0),
+      ),
+    }),
+  };
+
+  const watching = openIntents({ storage: newStorage(), journal, most: 1 });
+
+  const claims = watching.watchClaims({
+    open: async () => ({
+      claim: { history: "now", fence: 2, head: 5, earlier: [], wasFree: true },
+      kept: {
+        ...{ mayShow: () => true, leftMs: () => 1, agentsWaitMs: () => 0, mayHold: () => true },
+        ...{ marginMs: 0, steady: () => 0, extending: () => () => {}, lost: signal },
+        end: async () => {},
+      },
+    }),
+    stop: async () => {},
+  });
+
+  await claims.open("weeks", signal);
+
+  const tab = watching.watchTab(who, {
+    ...{ openCore: unused, digest: unused, report: () => {}, random: () => 0 },
+    clock: { now: () => 0, sleep: async () => {} },
+    connect: () => expect.fail("this test has no connection"),
+    newName: () => {
+      names += 1;
+
+      return new Uint8Array(16).fill(names);
+    },
+    device: { load: async () => undefined, keep: async () => {} },
+  });
+
+  const content = {
+    ...{ clientId: "page", number: 1, changes: [], run, countsIn: "now", digest },
+    ...{ madeIn: "now", madeAt: 4 },
+  };
+
+  const end = {
+    ...content,
+    request: { kind: { case: "endRun", value: { run, reason: RunEnd.stopped } } },
+  } as const;
+
+  async function keepEdit(made: typeof content | typeof end): Promise<void> {
+    const edit = { ...made, random: tab.newName() };
+
+    await tab.device.keep({
+      ...{ person: "ann", clientId: "page", historyId: "now", nextNumber: 2, unseen: [] },
+      edits: [{ edit, state: "open" }],
+    });
+    landed.push({ random: edit.random, position: 5, digest });
+  }
+
+  const canvas = {
+    edit: async () => {
+      if (ended === undefined) {
+        ended = later.promise.then(() => keepEdit(end));
+
+        return {
+          ...{ status: "refused", id: null, code: "invalid" },
+          ...{ message: "No.", next: "Correct it." },
+        };
+      }
+
+      await keepEdit(content);
+
+      return { status: "saved", nodes: [] };
+    },
+  };
+
+  const agent = watching.watchAgent({
+    ...{ name: "Pip", task: "Draw", canvas: Weeks },
+    run: async (given) => {
+      const operations = operationsOf(given) ?? expect.fail("no operations");
+      const { generation } = operations;
+      const changes = Task.create({ title: "feather", week: 1 });
+
+      const ask = (payload: string) =>
+        watching.intents.wasSaved({ ...who, generation }, "one", payload);
+
+      expect(await operations.editAs("one", "feather", changes, issue)).toMatchObject({
+        outcome: "not_sent",
+      });
+      later.resolve();
+      await expect(ended, "the end of the run is kept").resolves.toBeUndefined();
+      expect(await ask("feather"), "the end of the run is not this operation").toBe("unknown");
+      expect(await operations.editAs("one", "wing", changes), "its name is free").toMatchObject({
+        outcome: "saved",
+      });
+      expect(await ask("wing")).toBe("saved");
+    },
+  });
+
+  // @ts-expect-error -- The watcher needs only `edit` of a canvas.
+  await agent.run(canvas, signal);
+}
+
+test("the end of a run is never kept as an operation that was not sent", async () => {
+  let issued = 0;
+
+  await endAfterRefusal(() => {
+    issued += 1;
+  });
+  expect(issued, "nothing was issued for an operation that was not sent").toBe(0);
+});
+
+test("an operation that was not sent cannot refuse the end of its run", async () => {
+  await endAfterRefusal(() => {
+    throw new Error("the permission is gone");
+  });
+});

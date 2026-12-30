@@ -27,6 +27,8 @@ const Text = pipe(string(), parseJson(), string());
 type Work = Operations & { readonly remove: (id: string) => OneOrMore<Change> };
 
 let work: Work | undefined;
+let asked = 0;
+let isRevoked = false;
 let finish = Promise.withResolvers<void>();
 
 const pip = defineAgent(Weeks, {
@@ -192,21 +194,34 @@ export class Canvas extends Shipped {
             ? Task.create({ title: payload, week: Number(read("week") || 1) })
             : now.remove("");
 
-        const issue = () => {
+        const issue = (): undefined => {
           this.#sql.exec("CREATE TABLE IF NOT EXISTS issued (operation TEXT)");
           Array.from(this.#sql.exec("INSERT INTO issued VALUES (?)", operation));
 
           if (read("issue") === "refuse") {
             throw new Error("the caller takes it back");
           }
+
+          if (read("issue") === "checked" && isRevoked) {
+            throw new Error("the permission is gone");
+          }
+
+          if (read("issue") === "later") {
+            // @ts-expect-error -- A caller in JavaScript can return a promise.
+            return Promise.resolve();
+          }
         };
 
         const send = async () => {
           try {
-            const { outcome, answer } = await now.editAs(
+            const sending = now.editAs(
               ...([operation, payload, changes] as const),
               read("issue") === "" ? undefined : issue,
             );
+
+            asked += 1;
+
+            const { outcome, answer } = await sending;
 
             return [outcome, answer?.status ?? null];
           } catch (error) {
@@ -221,6 +236,11 @@ export class Canvas extends Shipped {
 
       case "/test/ask":
         return answerOf(this.intents?.wasSaved(run, operation, payload));
+      case "/test/asked":
+        return Response.json(String(asked));
+      case "/test/revoke":
+        isRevoked = true;
+        break;
       case "/test/issued":
         this.#sql.exec("CREATE TABLE IF NOT EXISTS issued (operation TEXT)");
 

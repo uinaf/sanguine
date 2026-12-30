@@ -1,0 +1,12 @@
+Break: A host that did not ask for intents loses a name that it uses for something else
+Promise: every-edit-ends
+Rule: #667
+Test: packages/cloudflare/test/inventory.test.ts > an ordinary host keeps its own names and tables at the earliest compatibility date
+
+--- a/packages/cloudflare/src/canvas.ts
++++ b/packages/cloudflare/src/canvas.ts
+@@ -164,3 +164,3 @@
+   return class Canvas {
+-    declare readonly intents: Intents | undefined;
++    readonly intents: Intents | undefined;
+     readonly #agents: ReadonlyArray<AnyAgent>;

@@ -162,7 +162,7 @@ export function canvasClass(parts: Parts): IntentCanvasClass {
   }
 
   return class Canvas {
-    readonly intents: Intents | undefined;
+    declare readonly intents: Intents | undefined;
     readonly #agents: ReadonlyArray<AnyAgent>;
     readonly #rooms: Rooms;
     readonly #runs: Runs;
@@ -210,7 +210,10 @@ export function canvasClass(parts: Parts): IntentCanvasClass {
       const claims = keepWithObject({ journal, storage, now: Date.now, newId });
       const agents = watching ? parts.agents.map(watching.watchAgent) : parts.agents;
 
-      this.intents = watching?.intents;
+      if (watching) {
+        this.intents = watching.intents;
+      }
+
       this.#agents = agents;
 
       const rooms = openRooms({

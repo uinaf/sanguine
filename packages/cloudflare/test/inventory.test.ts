@@ -18,6 +18,18 @@ const Agents = pipe(string(), parseJson(), array(object({ isWorking: boolean() }
 
 type Memory = { readonly id: number; readonly bytes: number };
 
+test("an ordinary host keeps its own names and tables at the earliest compatibility date", async () => {
+  const port = await freePort();
+  const ordinary = pipe(string(), parseJson(), object({ ownIntents: boolean(), tables: number() }));
+
+  await startCloudflare(port, "inventory.ts", { compatibilityDate: "2026-08-04" });
+
+  const { status, text } = await ask({ port, path: "/inventory" });
+
+  expect(status).toBe(200);
+  expect(parse(ordinary, text)).toEqual({ ownIntents: false, tables: 0 });
+});
+
 function account(peak: ReadonlyArray<Memory>, roles: Readonly<Record<string, number>>) {
   const left = new Map(peak.map(({ id, bytes }) => [id, bytes]));
   const charged = new Map<string, number>();

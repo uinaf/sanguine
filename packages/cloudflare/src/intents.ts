@@ -56,17 +56,18 @@ export type Operations = {
   /**
    * Sends one edit for this operation, and never a second one. `payload` is everything that the caller
    * chose. `answer` is there only when this call made the edit, and says why it was refused. When it
-   * rejects, ask `wasSaved`.
+   * rejects, ask `wasSaved`. Two callers at once hear the same outcome. Only the first runs `issue`.
    *
    * `issue` writes to the SQLite of the same object, in the one transaction that keeps the intent, right
    * before the edit may leave. So what it writes is there exactly when the intent is. When it throws,
-   * neither is kept and nothing is sent. It must not wait for anything.
+   * neither is kept and nothing is sent. It must return `undefined` synchronously. A later revocation
+   * requires stopping the run: an edit that already has an intent can still be saved.
    */
   readonly editAs: (
     operation: string,
     payload: string,
     changes: OneOrMore<Change>,
-    issue?: () => void,
+    issue?: () => undefined,
   ) => Promise<{ readonly outcome: Outcome; readonly answer?: Answer }>;
 };
 
@@ -141,13 +142,22 @@ type Attempt = {
   readonly run: RunName;
   readonly operation: string;
   readonly payload: Uint8Array;
-  readonly issue: (() => void) | undefined;
+  readonly issue: Parameters<Operations["editAs"]>[3];
   result?: ReturnType<Operations["editAs"]> | undefined;
   random?: Uint8Array;
   sentIn?: Pick<Edit, "run" | "countsIn">;
   isKept: boolean;
   isRefused: boolean;
 };
+
+function issueNow(issue: Attempt["issue"]): void {
+  const result: unknown = issue?.();
+
+  if (result !== undefined) {
+    void Promise.resolve(result).catch(() => undefined);
+    throw new TypeError("issuing an operation must return undefined without waiting");
+  }
+}
 
 type Parts = {
   readonly storage: Pick<ObjectStorage, "sql" | "sync" | "transactionSync">;
@@ -215,7 +225,7 @@ export function openIntents({ storage, journal, most }: Parts) {
     }
 
     storage.transactionSync(() => {
-      attempt.issue?.();
+      issueNow(attempt.issue);
       rows(
         "INSERT INTO agent_intent VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ...[...partsOf(run), operation, payload, edit.madeIn, owner.fence],
@@ -321,7 +331,9 @@ export function openIntents({ storage, journal, most }: Parts) {
       const open = attempts.get(key);
 
       if (open?.result !== undefined && isSame(open.payload, asked)) {
-        return open.result;
+        const { outcome } = await open.result;
+
+        return { outcome };
       }
 
       if (open !== undefined || find(run, operation) !== undefined) {
@@ -415,7 +427,9 @@ export function openIntents({ storage, journal, most }: Parts) {
       },
     }),
     watchTab: (run: Omit<RunName, "generation">, tab: Tab): Tab => {
-      working.set(run.agent, { ...run, generation: crypto.randomUUID() });
+      const current = { ...run, generation: crypto.randomUUID() };
+
+      working.set(run.agent, current);
 
       return {
         ...tab,
@@ -423,7 +437,11 @@ export function openIntents({ storage, journal, most }: Parts) {
           const name = tab.newName();
           const attempt = context.getStore();
 
-          if (attempt !== undefined && attempt.random === undefined) {
+          if (
+            attempt?.run === current &&
+            attempt.random === undefined &&
+            attempts.get(keyOf(current, attempt.operation)) === attempt
+          ) {
             attempt.random = name;
             naming.add(attempt);
           }
@@ -434,13 +452,17 @@ export function openIntents({ storage, journal, most }: Parts) {
           ...tab.device,
           keep: async (kept, closed) => {
             for (const attempt of naming) {
+              if (attempt.run !== current) {
+                continue;
+              }
+
               const { random } = attempt;
 
               const own = [...kept.edits, ...kept.unseen].find(
                 ({ edit }) => random !== undefined && isSame(edit.random, random),
               );
 
-              if (own !== undefined) {
+              if (own !== undefined && own.edit.request === undefined && own.edit.run !== 0) {
                 naming.delete(attempt);
                 await keep(attempt, own.edit);
               }
