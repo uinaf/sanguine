@@ -5,8 +5,8 @@ Test: packages/client/test/drawing.test.ts > an early stroke stays on the list u
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -306,3 +306,3 @@
--    if (canvas === Drawing && connection === "live") {
-+    if (canvas === Drawing && connection !== "offline" && you !== undefined) {
-       loadedDrawing = client.history();
+@@ -305,3 +305,3 @@
+-    if (connection === "live") {
++    if (connection !== "offline" && you !== undefined) {
+       loadedHistory = client.history();
      }

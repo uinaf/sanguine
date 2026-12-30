@@ -115,10 +115,16 @@ type Aside = {
   readonly changes: ReadonlyArray<Change>;
 };
 
-/** A change waits for the unsaved edit that adds its node or parent. E12 still requires a click. */
+const notHereYet = "This changes something that is not on this page yet.";
+
+/**
+ * A change waits for the unsaved edit that adds its node or parent. E12 still requires a click. Until
+ * the canvas `isLoaded`, a node that is not here can still be on it.
+ */
 export function retryOrder(
   { objects, list, arriving }: Picture & Pick<PagePicture, "arriving">,
   aside: ReadonlyArray<Aside>,
+  isLoaded: boolean,
 ) {
   let creates: Map<string, string> | undefined;
   let ways: Map<string, Way> | undefined;
@@ -148,6 +154,12 @@ export function retryOrder(
     return creates.get(node);
   }
 
+  function canArrive(node: string): boolean {
+    const how = arriving?.get(node);
+
+    return how !== undefined && how !== "read";
+  }
+
   function wayTo(id: string): Way | undefined {
     items ??= new Map(list.map((item) => [item.key, item]));
     ways ??= new Map([
@@ -173,7 +185,7 @@ export function retryOrder(
     ways.set(id, "drop");
 
     const canCome = [...needs.objects, ...needs.parents].every((node) => {
-      if (objects.has(node) || arriving?.has(node)) {
+      if (!isLoaded || objects.has(node) || canArrive(node)) {
         return true;
       }
 
@@ -189,6 +201,9 @@ export function retryOrder(
     return ways.get(id);
   }
 
+  const isWithClosedTab = (node: string) =>
+    arriving?.get(node) === "closed" || arriving?.get(node) === "read";
+
   function nextAfter(
     first: ReadonlyArray<string>,
     absent: ReadonlyArray<string>,
@@ -199,7 +214,7 @@ export function retryOrder(
       return "Wait for this page to load the saved change, or drop this one.";
     }
 
-    if (absent.some((node) => arriving?.get(node) === "closed" && !creator(node))) {
+    if (absent.some((node) => isWithClosedTab(node) && !creator(node))) {
       return "Wait for the change from the closed tab, or drop this one.";
     }
 
@@ -230,19 +245,28 @@ export function retryOrder(
     const absent = [...needs.objects, ...needs.parents].filter((id) => !objects.has(id));
     const first = absent.flatMap((node) => creator(node) ?? []);
     const isArriving = absent.some((id) => arriving?.has(id));
+    const isLost = isMissing && absent.some((node) => !canArrive(node) && !creator(node));
 
     if (first.length || isArriving) {
       before.set(id, first);
+    }
 
-      const isLost = isMissing && absent.some((node) => !arriving?.has(node) && !creator(node));
+    if (isLost && !isLoaded) {
+      return {
+        ...end,
+        message: notHereYet,
+        next: "Wait until the canvas has loaded, or drop this one.",
+      };
+    }
 
+    if (first.length || isArriving) {
       if (isChecking || isLost) {
         return end;
       }
 
       const blocked: End = {
         ...end,
-        message: isMissing ? "This changes something that is not on this page yet." : end.message,
+        message: isMissing ? notHereYet : end.message,
         next: "Save or drop the change that adds it first.",
         canSendAgain: false,
       };

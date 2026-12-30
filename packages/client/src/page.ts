@@ -3,6 +3,7 @@ import {
   identity,
   isStartOrUndo,
   isUnresolved,
+  savedAt,
   setOldAside,
   workOf,
 } from "./meaning.ts";
@@ -47,7 +48,7 @@ export interface ClosedTabs {
   readonly free: (written: Promise<void>) => Promise<void>;
 }
 
-type Arrival = "sent" | "closed" | "saved";
+type Arrival = "sent" | "closed" | "saved" | "read";
 
 export type PagePicture = Picture & {
   /**
@@ -306,6 +307,13 @@ export async function openPage(
     }
 
     return item;
+  }
+
+  function hasRead(item: Item): boolean {
+    const at = savedAt.get(item);
+    const here = own.confirmed();
+
+    return at !== undefined && here.historyId === at.historyId && here.position >= at.position;
   }
 
   const itemOfHelper = (client: Client, item: Item): Item =>
@@ -635,8 +643,10 @@ export async function openPage(
 
       for (const item of list) {
         if (item.state === "saved" && item.position === undefined && item.work.kind === "changes") {
+          const how = hasRead(item) ? "read" : "saved";
+
           for (const node of createdIn(item.work.changes)) {
-            coming.set(node, "saved");
+            coming.set(node, how);
           }
         }
       }

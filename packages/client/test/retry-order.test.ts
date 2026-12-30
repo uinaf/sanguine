@@ -51,14 +51,14 @@ const editOf = (number: number, changes: ReadonlyArray<Change>): Edit =>
 
 type Left = readonly [Problem, ...ReadonlyArray<Change>];
 
-const openWith = (...left: ReadonlyArray<Left>) =>
-  openKept(
-    left.map(([how, ...changes], at) => ({
-      ...{ edit: editOf(at + 1, changes), how, historyId: "history" },
-    })),
-  );
+const unseenOf = (left: ReadonlyArray<Left>): Kept["unseen"] =>
+  left.map(([how, ...changes], at) => ({
+    ...{ edit: editOf(at + 1, changes), how, historyId: "history" },
+  }));
 
-async function openKept(unseen: Kept["unseen"]) {
+const openWith = (...left: ReadonlyArray<Left>) => openKept(unseenOf(left));
+
+async function openUnloaded(unseen: Kept["unseen"]) {
   const kept: Kept = {
     ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: unseen.length + 1 },
     ...{ edits: [], unseen },
@@ -67,11 +67,17 @@ async function openKept(unseen: Kept["unseen"]) {
   const plan = await openPlan(newDevice(kept));
   const server = await plan.line(0);
 
-  server.tell(welcome(1));
-  server.tell(entries(0, stored(task("one"))));
+  return { ...plan, server, kept };
+}
+
+async function openKept(unseen: Kept["unseen"]) {
+  const plan = await openUnloaded(unseen);
+
+  plan.server.tell(welcome(1));
+  plan.server.tell(entries(0, stored(task("one"))));
   await plan.canvas.loaded;
 
-  return { ...plan, server, kept };
+  return plan;
 }
 
 type Opened = Pick<Awaited<ReturnType<typeof openWith>>, "canvas">;
@@ -620,14 +626,24 @@ const noAnswer = "Wait until the change that adds it has an answer, or drop this
 const loading = "Wait for this page to load the saved change, or drop this one.";
 const inAnotherTab = "Wait for the change from the closed tab, or drop this one.";
 
-async function saveInClosedTab() {
+const untilLoaded = "Wait until the canvas has loaded, or drop this one.";
+
+const savedTwo = object(
+  "two",
+  { height: [place.height, "ann"], title: ["two", "ann"], width: [place.width, "ann"] },
+  "task",
+  "ann",
+  { x: 64, y: -32 },
+);
+
+async function saveInClosedTab(how: Problem = missing) {
   const edit = editOf(1, [create("two", { ...place, title: "two" }, "task")]);
   const added = bytesOf(withEdit(entry("A1/x", "ann", [task("two")]), { digest: edit.digest }));
 
   const left: Kept = {
     ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 3 },
     edits: [{ edit, state: "sent" }],
-    unseen: [{ edit: editOf(2, [set("two", "week", 8)]), how: missing, historyId: "history" }],
+    unseen: [{ edit: editOf(2, [set("two", "week", 8)]), how, historyId: "history" }],
   };
 
   const store: Store = { records: new Map([["old", left]]), locks: new Set() };
@@ -657,7 +673,7 @@ async function saveInClosedTab() {
     await settle();
   };
 
-  return { ...plan, own, first, added, finish };
+  return { ...plan, store, own, first, added, finish };
 }
 
 test("a saved create still helps while the closed tab waits for its entry", async () => {
@@ -680,21 +696,120 @@ test("a saved create of a closed tab helps until this page reaches it", async ()
   await sees(() => may(plan, 2), true);
   expect(sentOn(plan.own)).toEqual([]);
 
-  const two = object(
-    "two",
-    { height: [place.height, "ann"], title: ["two", "ann"], width: [place.width, "ann"] },
-    "task",
-    "ann",
-    { x: 64, y: -32 },
-  );
-
-  plan.own.tell(entries(2, stored(deleted(two))));
+  plan.own.tell(entries(2, stored(deleted(savedTwo))));
   await settle();
   expect(plan.problems).toEqual([]);
   await sees(() => plan.canvas.list(Task).map(({ id }) => id), ["one"]);
   await sees(() => nextOf(plan, 2), "Drop this change.", "the node has gone since");
   expect(await again(plan, 2)).toMatchObject({ code: "missing", next: "Drop this change." });
   expect(sentOn(plan.own)).toEqual([]);
+});
+
+test("a change says to drop it once this page has read the create and its deletion", async () => {
+  const plan = await saveInClosedTab();
+
+  expect(nextOf(plan, 2)).toBe(loading);
+  plan.own.tell(entries(1, plan.added));
+  await sees(() => may(plan, 2), true);
+  plan.own.tell(entries(2, stored(deleted(savedTwo))));
+  await sees(() => plan.canvas.list(Task).map(({ id }) => id), ["one"]);
+  await settle();
+  expect(plan.store.records.has("old"), "the closed tab still waits for its entry").toBe(true);
+  expect(nextOf(plan, 2)).toBe("Drop this change.");
+  expect(await again(plan, 2)).toMatchObject({ code: "missing", next: "Drop this change." });
+  await plan.finish();
+  expect(nextOf(plan, 2)).toBe("Drop this change.");
+  expect(plan.problems).toEqual([]);
+  expect(sentOn(plan.own)).toEqual([]);
+});
+
+test("a change that can be sent again still waits for the closed tab after its node was deleted", async () => {
+  const plan = await saveInClosedTab(full);
+
+  expect(nextOf(plan, 2)).toBe(loading);
+  plan.own.tell(entries(1, plan.added));
+  await sees(() => may(plan, 2), true);
+  plan.own.tell(entries(2, stored(deleted(savedTwo))));
+  await sees(() => may(plan, 2), false);
+  await settle();
+  expect(plan.store.records.has("old"), "the closed tab still waits for its entry").toBe(true);
+  expect(nextOf(plan, 2), "this page has loaded the saved change").toBe(inAnotherTab);
+  expect(await again(plan, 2)).toMatchObject({ status: "refused", next: inAnotherTab });
+  expect(sentOn(plan.own)).toEqual([]);
+  await plan.finish();
+  expect(may(plan, 2), "the server decides, as before").toBe(true);
+  expect(sentOn(plan.own)).toEqual([]);
+});
+
+test("a change of a missing node waits until the canvas has loaded", async () => {
+  const plan = await openUnloaded(
+    unseenOf([
+      [missing, set("two", "week", 7)],
+      [missing, set("nowhere", "week", 7)],
+      [noParent, move("one", { in: "nowhere" }, "")],
+    ]),
+  );
+
+  const { canvas, server } = plan;
+  const nexts = () => [1, 2, 3].map((number) => nextOf(plan, number));
+  const waits = [untilLoaded, untilLoaded, untilLoaded];
+
+  expect(nexts(), "before the welcome").toEqual(waits);
+  expect(canvas.unsaved()[0]).toMatchObject({
+    ...{ code: "missing", canSendAgain: false },
+    message: "This changes something that is not on this page yet.",
+  });
+  expect(await again(plan, 1)).toMatchObject({ code: "missing", next: untilLoaded });
+
+  server.tell(welcome(2));
+  await sees(() => canvas.saveState().why, "loading");
+  server.tell(entries(0, stored(task("one"))));
+  await settle();
+  expect(nexts(), "with a part of the canvas").toEqual(waits);
+
+  server.tell(entries(1, stored(task("two"))));
+  await canvas.loaded;
+  await sees(() => mayAll(plan), [true, false, false]);
+  expect(nexts().slice(1)).toEqual(["Drop this change.", "Drop this change."]);
+  expect(sentOn(server)).toEqual([]);
+});
+
+test("a change of a created node does not say to drop the create before the canvas has loaded", async () => {
+  const plan = await openUnloaded(
+    unseenOf([
+      [noParent, createAt("child", { in: "group" })],
+      [missing, set("child", "week", 7)],
+    ]),
+  );
+
+  expect([1, 2].map((number) => nextOf(plan, number))).toEqual([untilLoaded, saveOrDrop]);
+  plan.server.tell(welcome(1));
+  plan.server.tell(entries(0, stored(task("one"))));
+  await plan.canvas.loaded;
+  await sees(
+    () => [1, 2].map((number) => nextOf(plan, number)),
+    ["Drop this change.", onlyDrop],
+    "nothing adds the group",
+  );
+  expect(sentOn(plan.server)).toEqual([]);
+});
+
+test("a lost connection keeps the advice, and a restored canvas has to load first", async () => {
+  const plan = await openWith([missing, set("nowhere", "week", 7)]);
+
+  expect(nextOf(plan, 1)).toBe("Drop this change.");
+  plan.server.cut();
+  await sees(() => plan.canvas.saveState().why, "offline");
+  expect(nextOf(plan, 1), "this page has loaded before").toBe("Drop this change.");
+  plan.clock.pass(patience.longestPauseMs);
+
+  const restored = await plan.line(1);
+
+  restored.tell(welcome(1, "A", "restored"));
+  await sees(() => nextOf(plan, 1), untilLoaded);
+  restored.tell(entries(0, stored(task("one"))));
+  await sees(() => nextOf(plan, 1), "Drop this change.");
+  expect(sentOn(restored)).toEqual([]);
 });
 
 test("a restore can leave the saved create of a closed tab behind", async () => {

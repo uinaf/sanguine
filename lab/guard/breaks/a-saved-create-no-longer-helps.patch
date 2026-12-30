@@ -5,7 +5,7 @@ Test: packages/client/test/retry-order.test.ts > a saved create still helps whil
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -636,3 +636,2 @@
+@@ -651,3 +651,2 @@
            for (const node of createdIn(item.work.changes)) {
--            coming.set(node, "saved");
+-            coming.set(node, how);
            }

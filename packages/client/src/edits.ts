@@ -229,14 +229,14 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
   let adding = 0;
   let isClosed = false;
   let firstHistory = "";
-  let loadedDrawing: string | undefined;
+  let loadedHistory: string | undefined;
   let person: string | undefined;
 
+  const isLoaded = (): boolean =>
+    loadedHistory === client.history() || client.picture().connection === "live";
+
   const mustLoadFirst = (changes: ReadonlyArray<SavedChange>): boolean =>
-    canvas === Drawing &&
-    loadedDrawing !== client.history() &&
-    client.picture().connection !== "live" &&
-    changes.some(({ kind }) => kind.case === "create");
+    canvas === Drawing && !isLoaded() && changes.some(({ kind }) => kind.case === "create");
 
   const held = (aside = untaken): Array<number> => [
     ...sizesIn(client.picture().list),
@@ -301,8 +301,8 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
     firstHistory ||= client.confirmed().historyId;
     noticePerson(you);
 
-    if (canvas === Drawing && connection === "live") {
-      loadedDrawing = client.history();
+    if (connection === "live") {
+      loadedHistory = client.history();
     }
 
     for (const item of list) {
@@ -408,7 +408,7 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
     if (end && item.work.kind === "changes") {
       return answer(
         key,
-        retryOrder(client.picture(), untaken).read(key, end, item.work.changes, item),
+        retryOrder(client.picture(), untaken, isLoaded()).read(key, end, item.work.changes, item),
       );
     }
 
@@ -599,7 +599,7 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
 
     const end =
       work.kind === "changes"
-        ? retryOrder(picture, untaken).read(id, previous, work.changes, item)
+        ? retryOrder(picture, untaken, isLoaded()).read(id, previous, work.changes, item)
         : previous;
 
     if (!end.canSendAgain) {
@@ -680,7 +680,7 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
 
   function readUnsaved(): ReadonlyArray<Unsaved> {
     const picture = client.picture();
-    const retry = retryOrder(picture, untaken);
+    const retry = retryOrder(picture, untaken, isLoaded());
 
     const ofClient = picture.list.flatMap((item): Array<Unsaved> => {
       const end = readEnd(item) ?? readHeldBack(item);

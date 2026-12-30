@@ -5,6 +5,7 @@ import {
   isOld,
   isStartOrUndo,
   isUnresolved,
+  savedAt,
   setOldAside,
   textOf,
   undoMeaning,
@@ -511,12 +512,22 @@ const worthAsking = (ended: ReadonlyArray<UnseenEdit>): Array<Edit> =>
       : [edit],
   );
 
-const itemOf = ({ edit, state }: OpenEdit, initial?: InitialName): Item => ({
-  ...named(edit, initial),
-  ...(state === "saved"
-    ? { state, position: undefined }
-    : { state: "waiting", step: state === "open" ? "kept" : "sent" }),
-});
+function itemOf(each: OpenEdit, initial?: InitialName): Item {
+  const item: Item = {
+    ...named(each.edit, initial),
+    ...(each.state === "saved"
+      ? { state: "saved", position: undefined }
+      : { state: "waiting", step: each.state === "open" ? "kept" : "sent" }),
+  };
+
+  const at = savedAt.get(each);
+
+  if (at) {
+    savedAt.set(item, at);
+  }
+
+  return item;
+}
 
 function endOf(
   how: Problem,
@@ -1672,7 +1683,13 @@ export async function openClient(
     ) {
       end(mine, { state: "saved", position: outcome.value.position });
     } else if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
-      edits = edits.map((each) => (each === mine ? { ...each, state: "saved" } : each));
+      const marked: OpenEdit = { ...mine, state: "saved" };
+
+      if (outcome.case === "saved" && work.kind === "changes") {
+        savedAt.set(marked, { historyId, position: outcome.value.position });
+      }
+
+      edits = edits.map((each) => (each === mine ? marked : each));
     } else if (outcome.case === "refused" && outcome.value.reason === RefusalReason.numberReused) {
       takeNewId(now);
 
