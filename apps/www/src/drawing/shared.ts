@@ -18,7 +18,7 @@ function notice({ why, isSaved, waiting, keeping, canEdit }: DrawingState, onDev
     case "too_many_people":
       return "Room full. Retrying…";
     case "no_access":
-      return "Access denied";
+      return "Access denied · Reload to sign in";
     case "no_pass":
     case "offline":
       return waiting ? "Offline · On device" : "Offline";

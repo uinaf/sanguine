@@ -84,6 +84,34 @@ test("the built homepage shares unfinished ink and keeps a visitor’s move in S
     .waitFor();
   expect(await phone.locator("[data-mark]").count()).toBe(2);
 
+  const profileCookie =
+    (await profile.cookies(host.origin)).find(
+      (cookie) => cookie.name === "__Host-sanguine-profile",
+    ) ?? expect.fail("missing profile");
+
+  await back.route("**/profile/pass", async (route) => {
+    const exp = Math.floor(Date.now() / 1000) - 1;
+    const signed = assertionFor("ann@example.org", { exp, iat: exp - 60, nbf: exp - 60 });
+
+    const answer = await host.ask("/profile/pass", {
+      method: "POST",
+      signed,
+      cookie: `${profileCookie.name}=${profileCookie.value}`,
+      headers: { Origin: host.origin },
+    });
+
+    expect(answer.status).toBe(403);
+    await route.fulfill({
+      status: answer.status ?? expect.fail("missing status"),
+      body: answer.text,
+    });
+  });
+  await back.reload();
+  await expect
+    .poll(() => back.locator("#save").innerText(), { timeout: 5000 })
+    .toBe("Access denied · Reload to sign in");
+  expect(await back.locator("#controls[inert]").count()).toBe(1);
+
   await phone.route("**/profile/pass", (route) =>
     route.fulfill({
       status: route.request().headers()["x-requested-with"] === "XMLHttpRequest" ? 401 : 503,
