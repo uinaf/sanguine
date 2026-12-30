@@ -58,6 +58,11 @@ export type PagePicture = Picture & {
   hasMore: boolean;
   /** Nodes that a closed tab can still add, and what this page is waiting for. */
   arriving?: ReadonlyMap<string, Arrival>;
+  /**
+   * The page has not yet seen all that closed tabs left, so one of them can still add any node. Before
+   * the first welcome this is always true.
+   */
+  mayFindMore?: boolean;
   /** An edit of a closed tab stopped the server. What that tab left waits, and this page still sends. */
   isClosedTabPaused: boolean;
   /** What a closed tab left does not fit into the list. It waits on the device until there is room. */
@@ -172,14 +177,16 @@ export async function openPage(
     return looked !== undefined && looked.person !== undefined && looked.person === personNow();
   }
 
+  function mayFindMore(): boolean {
+    return !hasLooked() || (hasMore && !isTooLarge) || closedTabs.areHidden?.() === true;
+  }
+
   function holdOwnBack(): HoldBack {
     if (blockers.length > 0) {
       return "for an unresolved undo";
     }
 
-    return !hasLooked() || (hasMore && !isTooLarge) || closedTabs.areHidden?.() === true
-      ? "until it has looked"
-      : "no";
+    return mayFindMore() ? "until it has looked" : "no";
   }
 
   const holdHelperBack = (): HoldBack =>
@@ -657,6 +664,7 @@ export async function openPage(
         list,
         hasMore,
         arriving: coming,
+        mayFindMore: mayFindMore(),
         isClosedTabPaused: others.some(({ isPaused }) => isPaused),
         isClosedTabTooLarge: isTooLarge,
         mayUndo: mayUndo(),

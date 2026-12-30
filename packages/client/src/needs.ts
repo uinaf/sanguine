@@ -119,10 +119,16 @@ const notHereYet = "This changes something that is not on this page yet.";
 
 /**
  * A change waits for the unsaved edit that adds its node or parent. E12 still requires a click. Until
- * the canvas `isLoaded`, a node that is not here can still be on it.
+ * the canvas `isLoaded`, a node that is not here can still be on it. While the page `mayFindMore`, a
+ * closed tab can still add it.
  */
 export function retryOrder(
-  { objects, list, arriving }: Picture & Pick<PagePicture, "arriving">,
+  {
+    objects,
+    list,
+    arriving,
+    mayFindMore = false,
+  }: Picture & Pick<PagePicture, "arriving" | "mayFindMore">,
   aside: ReadonlyArray<Aside>,
   isLoaded: boolean,
 ) {
@@ -178,7 +184,7 @@ export function retryOrder(
 
     const needs = needsOf(item.work.changes);
 
-    if (!wasMissing(item, needs)) {
+    if (!wasMissing(item, needs) || mayFindMore) {
       return way;
     }
 
@@ -256,6 +262,14 @@ export function retryOrder(
         ...end,
         message: notHereYet,
         next: "Wait until the canvas has loaded, or drop this one.",
+      };
+    }
+
+    if (isLost && mayFindMore) {
+      return {
+        ...end,
+        message: notHereYet,
+        next: "Wait for this page to check closed tabs, or drop this change.",
       };
     }
 

@@ -626,6 +626,7 @@ const noAnswer = "Wait until the change that adds it has an answer, or drop this
 const loading = "Wait for this page to load the saved change, or drop this one.";
 const inAnotherTab = "Wait for the change from the closed tab, or drop this one.";
 
+const untilChecked = "Wait for this page to check closed tabs, or drop this change.";
 const untilLoaded = "Wait until the canvas has loaded, or drop this one.";
 
 const savedTwo = object(
@@ -810,6 +811,88 @@ test("a lost connection keeps the advice, and a restored canvas has to load firs
   restored.tell(entries(0, stored(task("one"))));
   await sees(() => nextOf(plan, 1), "Drop this change.");
   expect(sentOn(restored)).toEqual([]);
+});
+
+async function openBesideClosedTab(given: Omit<Store, "records" | "locks">) {
+  const edit = withDigest({
+    ...{ ...editOf(1, [create("two", {}, "task")]), ...madeAs("C", 1) },
+    clientId: "C",
+  });
+
+  const old: Kept = {
+    ...{ person: "ann", clientId: "C", historyId: "history", nextNumber: 2, edits: [] },
+    unseen: [{ edit, how: full, historyId: "history" }],
+  };
+
+  const kept: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 5, edits: [] },
+    unseen: unseenOf([
+      [missing, set("two", "week", 7)],
+      [missing, set("nowhere", "week", 7)],
+      [noParent, createAt("child", { in: "two" })],
+      [missing, set("child", "week", 7)],
+    ]),
+  };
+
+  const store: Store = { records: new Map([["old", old]]), locks: new Set(), ...given };
+  const plan = await openPlan(newDevice(kept, store), store);
+  const own = await plan.line(0);
+
+  own.tell(welcome(1));
+  own.tell(entries(0, stored(task("one"))));
+  await plan.canvas.loaded;
+
+  return { ...plan, store, own, nexts: () => [1, 2, 3, 4].map((number) => nextOf(plan, number)) };
+}
+
+for (const step of ["look", "take", "load"] as const) {
+  test(`a change waits for the first look at closed tabs when its ${step} step is slow`, async () => {
+    const answered = Promise.withResolvers<void>();
+    let looks = 0;
+    let isStalled = false;
+
+    const plan = await openBesideClosedTab({
+      before: async (name, now) => {
+        looks += now === "look" ? 1 : 0;
+
+        const isAfterWelcome = now === "look" ? looks > 1 : name === "old";
+
+        if (now === step && isAfterWelcome) {
+          isStalled = true;
+          await answered.promise;
+        }
+      },
+    });
+
+    onTestFinished(() => answered.resolve());
+    await sees(() => isStalled, true);
+    await settle();
+    expect(plan.nexts()).toEqual([untilChecked, untilChecked, untilChecked, saveOrDrop]);
+    expect(mayAll(plan)).toEqual([false, false, false, false]);
+    expect(await again(plan, 1)).toMatchObject({ code: "missing", next: untilChecked });
+    answered.resolve();
+    await sees(plan.nexts, [saveOrDrop, "Drop this change.", saveOrDrop, saveOrDrop]);
+    expect(plan.problems).toEqual([]);
+    expect(sentOn(plan.own)).toEqual([]);
+  });
+}
+
+test("a change waits while nobody can see what a closed tab left, and can be dropped", async () => {
+  const plan = await openBesideClosedTab({ isHidden: true });
+
+  await sees(() => plan.clock.sleeping().includes(lookMs), true, "the first look has ended");
+  expect(plan.nexts()).toEqual([untilChecked, untilChecked, untilChecked, saveOrDrop]);
+  await plan.canvas.drop(keyFor("A/2"));
+  plan.store.isHidden = false;
+
+  for (let looks = 0; looks < 2; looks += 1) {
+    await sees(() => plan.clock.sleeping().includes(lookMs), true);
+    plan.clock.pass(lookMs);
+    await settle();
+  }
+
+  await sees(plan.nexts, [saveOrDrop, undefined, saveOrDrop, saveOrDrop]);
+  expect(sentOn(plan.own)).toEqual([]);
 });
 
 test("a restore can leave the saved create of a closed tab behind", async () => {
