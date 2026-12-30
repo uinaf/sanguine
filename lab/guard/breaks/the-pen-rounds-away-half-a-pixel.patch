@@ -1,0 +1,11 @@
+Break: The pen rounds the middle of each bend to a whole pixel
+Promise: website-pen
+Rule: #664
+Test: packages/cloudflare/test/hosts.test.ts > the ink of the trace is what the pen draws in a browser
+
+--- a/packages/client/src/editor/ink.ts
++++ b/packages/client/src/editor/ink.ts
+@@ -58,2 +58,2 @@
+-const round = (n: number) => Math.round(n * 10) / 10;
++const round = (n: number) => Math.round(n);
+ const pair = (x: number, y: number) => `${round(x)} ${round(y)}`;

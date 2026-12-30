@@ -1,0 +1,12 @@
+Break: A stroke stops counting as waiting as soon as the client sends it
+Promise: every-edit-ends
+Rule: E5
+Test: packages/cloudflare/test/hosts.test.ts > a SQLite Durable Object stores the same strokes with their authors, in order and once, over a lost connection and two kills
+
+--- a/packages/client/src/drawing/state.ts
++++ b/packages/client/src/drawing/state.ts
+@@ -67,3 +67,3 @@
+   const steps = now.list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
+-  const waiting = steps.length;
++  const waiting = steps.filter((step) => step !== "sent").length;
+   const isKnown = now.mayUndo === "yes" && !now.hasMore && !now.isClosedTabUnreadable;

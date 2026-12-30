@@ -1,0 +1,12 @@
+Break: A drawing names the person who placed a mark as the one who erased it
+Promise: same-canvas
+Rule: #664
+Test: packages/cloudflare/test/hosts.test.ts > a SQLite room on Node stores the same strokes with their authors, in order and once, over a lost connection and two kills
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -121,3 +121,3 @@
+       node,
+-      mark: { id, ink, writer },
++      mark: { id, ink, writer: object.placeWriter.id },
+       order: object.place.order,

@@ -90,6 +90,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A stop goes out only after the edits that wait before it](../lab/guard/breaks/a-stop-waits-behind-the-edits.patch)
 - Checked by: [nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts)
   - Caught this mistake: [The room passes on that an edit is refused after it stored the edit](../lab/guard/breaks/a-stored-edit-is-refused.patch)
+- Checked by: [a SQLite Durable Object stores the same strokes with their authors, in order and once, over a lost connection and two kills](../packages/cloudflare/test/hosts.test.ts)
+  - Caught this mistake: [A stroke stops counting as waiting as soon as the client sends it](../lab/guard/breaks/a-stroke-stops-waiting-at-send.patch)
 - Checked by: [an edit is never refused while the journal does not answer at all](../packages/room/test/room.test.ts)
   - Caught this mistake: [A journal that does not answer in time counts as failed](../lab/guard/breaks/a-timeout-is-refused.patch)
 - Checked by: [an agent hears only on its own connection that its edit is saved](../packages/client/test/shared.test.ts)
@@ -328,6 +330,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [A stroke from an agent goes behind the strokes it has seen](../lab/guard/breaks/an-agent-draws-behind-the-page.patch)
 - Checked by: [a stroke set aside before loading takes its place when first sent](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [A stroke from before the first welcome goes behind the strokes that arrived with it](../lab/guard/breaks/an-early-stroke-ignores-the-drawing.patch)
+- Checked by: [a SQLite room on Node stores the same strokes with their authors, in order and once, over a lost connection and two kills](../packages/cloudflare/test/hosts.test.ts)
+  - Caught this mistake: [A drawing names the person who placed a mark as the one who erased it](../lab/guard/breaks/an-eraser-keeps-the-first-writer.patch)
 - Checked by: [a move in one tab appears in the other](../lab/test/browser.test.ts)
   - Caught this mistake: [New entries go only to the tab that wrote them](../lab/guard/breaks/entries-reach-only-the-writer.patch)
 - Checked by: [two tabs of the copied starter see a week change, the planner and undo](../tools/pack/test/starter.test.ts)
@@ -374,6 +378,8 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 #### The pen keeps the bends between the ends of a stroke
 
+- Checked by: [the ink of the trace is what the pen draws in a browser](../packages/cloudflare/test/hosts.test.ts)
+  - Caught this mistake: [The pen rounds the middle of each bend to a whole pixel](../lab/guard/breaks/the-pen-rounds-away-half-a-pixel.patch)
 - Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)
   - Caught this mistake: [The pen drops the middle bend of the line](../lab/guard/breaks/website-pen.patch)
 
@@ -619,7 +625,7 @@ What an app can expect of our packages, and what an operator can.
 | E2 | [initial strokes and another canvas of the same name keep their original order keys](../packages/client/test/drawing.test.ts) (kept)<br>[an edit already on a device keeps its key when the next page sees higher strokes](../packages/client/test/drawing.test.ts) (kept)<br>[an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept)<br>[an edit that only looks like an initial edit does not stop setup](../packages/client/test/initial.test.ts) (kept)<br>[setup is shared across people and a different setup cannot take its place](../packages/testing/test/app.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet. |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
-| E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/device.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a SQLite Durable Object stores the same strokes with their authors, in order and once, over a lost connection and two kills](../packages/cloudflare/test/hosts.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/device.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E7 | [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
 | E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |
