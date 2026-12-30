@@ -1,0 +1,17 @@
+Break: A log does not open when one run wrote on 70 objects
+Promise: saved-stays-saved
+Rule: #46
+Test: packages/core/test/format-5.test.ts > a log of format 5 opens as it was: a run that replaced more than 4 MiB
+
+diff --git a/blood/core/load.blood b/blood/core/load.blood
+index 8ad0436..cfed981 100644
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -182,6 +182,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+     fits(!d.is_too_large() && writers.is_equal(entry.writers))?
+     top.head += 1
+     core.runs.follow(base, mut top, entry.kind, writers)
++    fits(author.run == 0 || core.runs.to_undo(base, top, author.run).len() < 70)?
+     top.raise_floor(base, id, floor)
+     top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(top.head) })
+ }
