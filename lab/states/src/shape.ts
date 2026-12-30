@@ -8,7 +8,7 @@ export const shownPath = "/states/shown/";
 
 const Setup = object({
   device: optional(picklist(["refuses", "full", "tiny", "blocked"])),
-  closedTab: optional(picklist(["change", "stop", "undo", "others", "unreadable"])),
+  closedTab: optional(picklist(["change", "missing", "stop", "undo", "others", "unreadable"])),
   passes: optional(picklist(["once", "never", "once, then no access", "no access"])),
   isWithoutCore: optional(picklist(["yes"])),
   change: optional(picklist(["move", "flood", "wrong", "stop", "undo"])),

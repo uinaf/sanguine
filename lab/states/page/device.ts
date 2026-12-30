@@ -1,5 +1,5 @@
 import { largestName } from "@sanguine.build/core/inside";
-import { type Edit, encodeEdit, RunEnd } from "@sanguine.build/proto/v1";
+import { type Edit, encodeEdit, RefusalReason, RunEnd } from "@sanguine.build/proto/v1";
 import { undoMeaning } from "../../../packages/client/src/meaning.ts";
 
 import type { Setup } from "../src/shape.ts";
@@ -113,6 +113,13 @@ const records: Record<Left, () => object> = {
   unreadable: () => ({ person: "you", from: "a newer version" }),
   others: () => recordOf("somebody else", week20),
   change: () => recordOf("you", week20),
+  missing: () => {
+    const record = recordOf("you", week20);
+    const how = { state: "refused", reason: RefusalReason.objectMissing };
+    const unseen = record.edits.map(({ edit }) => ({ edit, how, historyId: record.historyId }));
+
+    return { ...record, edits: [], unseen };
+  },
   stop: () =>
     recordOf("you", {
       changes: [],
