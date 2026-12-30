@@ -1,0 +1,11 @@
+Break: A move that finishes after storage fails never reaches the list for Retry
+Promise: private-retry
+Rule: #706
+Test: lab/test/private-retry.test.ts > a failed private save keeps the move on screen and the stroke finished during retry
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -256,3 +256,2 @@
+     if (blocked) {
+-      unsaved.push(change);
+       throw blocked.error;

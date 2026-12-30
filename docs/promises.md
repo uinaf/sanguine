@@ -207,6 +207,17 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a rejected group leaves its untouched stroke free on retry](../lab/test/private-drawing.test.ts)
   - Caught this mistake: [Try again forgets which groups failed before the next command](../lab/guard/breaks/a-retry-skips-the-wrong-groups.patch)
 
+#### Retry keeps a move or stroke that was under way when a private save failed
+
+- Checked by: [the app can end a move once before rolling the drawing back](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A rollback can keep an arrow move but loses a drag](../lab/guard/breaks/a-drag-is-lost-at-rollback.patch)
+- Checked by: [a failed private save keeps the move on screen and the stroke finished during retry](../lab/test/private-retry.test.ts)
+  - Caught this mistake: [A failed save rolls back the drawing without asking for the move still on screen](../lab/guard/breaks/a-failed-save-drops-the-held-move.patch)
+  - Caught this mistake: [A move that finishes after storage fails never reaches the list for Retry](../lab/guard/breaks/a-move-misses-the-retry.patch)
+  - Caught this mistake: [A stroke joins the failed edits while Retry is already saving them](../lab/guard/breaks/a-stroke-races-retry.patch)
+- Checked by: [a stroke preview ends once on cancellation or just before saving](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [An app still waits for a stroke after the person cancelled it](../lab/guard/breaks/a-stroke-stays-under-way-after-escape.patch)
+
 ### People stay in charge of agents
 
 An agent works only when somebody asks it. It never takes a card out of your hand, and after Stop nothing more of its work is saved.

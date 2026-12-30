@@ -354,6 +354,39 @@ test("a stroke under way survives a failed save while the window is in the backg
   expect(await rows(page)).toEqual([300, 360, 480, 420]);
 });
 
+const cancelNextMove = (page: Page) =>
+  page.locator("#paper").evaluate((paper: SVGSVGElement) => {
+    const cancel = ({ pointerId }: PointerEvent) => {
+      paper.dispatchEvent(new PointerEvent("pointercancel", { pointerId, bubbles: true }));
+    };
+
+    paper.addEventListener("pointermove", cancel, { once: true });
+  });
+
+test("cancelling a stroke in the background blocks new ink until the failed save is resolved", async () => {
+  const { page, drag, saved } = await visit();
+  const release = await holdWrites(page);
+  await abortNextWrite(page);
+  await drag([400, 480], [500, 480]);
+  await page.mouse.move(400, 420);
+  await page.mouse.down();
+  await page.mouse.move(450, 420);
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+    window.dispatchEvent(new FocusEvent("blur"));
+  });
+  await release();
+  await page.locator("#retry:enabled").waitFor();
+  expect(await isBlocked(page)).toBe(false);
+  await page.keyboard.press("Escape");
+  expect(await isBlocked(page), "the cancelled stroke is over").toBe(true);
+  await page.mouse.up();
+  await drag([400, 540], [500, 540]);
+  await page.locator("#retry").click();
+  await saved();
+  expect(await rows(page)).toEqual([300, 360, 480]);
+});
+
 test.for(["Escape", "pointercancel"])(
   "a stroke that %s ends after a failed save is never saved",
   async (end) => {
@@ -362,13 +395,7 @@ test.for(["Escape", "pointercancel"])(
     if (end === "Escape") {
       await page.keyboard.press("Escape");
     } else {
-      await page.locator("#paper").evaluate((paper: SVGSVGElement) => {
-        const cancel = ({ pointerId }: PointerEvent) => {
-          paper.dispatchEvent(new PointerEvent("pointercancel", { pointerId, bubbles: true }));
-        };
-
-        paper.addEventListener("pointermove", cancel, { once: true });
-      });
+      await cancelNextMove(page);
       await page.mouse.move(460, 420);
     }
 
@@ -466,7 +493,6 @@ test("a stroke under way when an undo conflicts with another tab is saved at onc
   expect(await rows(page)).toEqual([300, 360, 480, 420]);
 });
 
-/** Both strokes went down by 1, which is not saved yet, and a held arrow has moved them right by 5. */
 async function holdArrow(marks: "one" | "both") {
   const visited = await visit();
   const { page, places } = visited;
@@ -509,9 +535,11 @@ test.for(["one", "both"] as const)(
     const other = await page.context().newPage();
     await other.goto("https://sanguine.build/");
     await other.locator("#controls:not([inert]) #tools").waitFor();
+
     const stored = await other
       .locator("[data-mark]")
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("transform")));
+
     expect(stored).toEqual(at("translate(0 0)"));
     await other.close();
 
@@ -556,6 +584,54 @@ test.for(["Discard", "Escape"])("%s gives up an arrow move around a failed save"
   await ready();
   expect(await places()).toEqual(left);
 });
+
+test.for(["Retry", "Discard", "Escape", "pointercancel"])(
+  "%s for a drag of two strokes interrupted by a storage failure",
+  async (way) => {
+    const { page, saved, ready, places, at, lock } = await holdArrow("both");
+    const release = await lock();
+    await abortNextWrite(page);
+    await page.keyboard.press("ArrowDown");
+    await page.mouse.move(450, 301);
+    await page.mouse.down();
+    await page.mouse.move(495, 301, { steps: 4 });
+    const [shown] = await places();
+    expect(shown).toMatch(/^translate\([1-9][\d.]* 1\)$/u);
+    expect(await places()).toEqual([shown, shown]);
+
+    if (way === "Escape") {
+      await page.keyboard.press("Escape");
+    } else if (way === "pointercancel") {
+      await cancelNextMove(page);
+      await page.mouse.move(500, 301);
+    }
+
+    await release();
+    await page.locator("#retry:enabled").waitFor();
+    await page.mouse.up();
+    expect(await page.locator("#save").textContent()).toBe("Not saved");
+    await page.locator(way === "Discard" ? "#discard" : "#retry").click();
+    await saved();
+
+    const expected =
+      way === "Retry"
+        ? [shown, shown]
+        : at(way === "Discard" ? "translate(0 0)" : "translate(0 1)");
+
+    expect(await places(), "the last move before the storage error").toEqual(expected);
+    await page.reload();
+    await ready();
+    expect(await places()).toEqual(expected);
+
+    if (way === "Retry") {
+      for (const place of ["translate(0 1)", "translate(0 0)"]) {
+        await page.locator("#undo").click();
+        await saved();
+        expect(await places()).toEqual(at(place));
+      }
+    }
+  },
+);
 
 test.for(["conflict", "failure"])(
   "an arrow held over a %s never moves a stroke that another tab moved",

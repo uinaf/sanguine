@@ -1065,6 +1065,73 @@ const moved = (x: number) => [
 
 const start = ["translate(0 -100)", "translate(0 0)", "translate(0 100)"];
 
+test("the app can end a move once before rolling the drawing back", async () => {
+  await using browser = await launchBrowser();
+  const { page, groups, edits, hold } = await openHeld(browser);
+  const commit = () => page.evaluate(() => window.drawing.commitMove());
+  await page.mouse.move(500, 200);
+  await page.mouse.down();
+  await page.mouse.move(545, 200);
+  expect(await groups()).toEqual([]);
+  await commit();
+  expect(await groups(), "the drag still on screen").toEqual([moved(45)]);
+  await commit();
+  await page.mouse.move(600, 210);
+  await page.mouse.up();
+  expect(await groups()).toEqual([]);
+  await hold("ArrowLeft", 3);
+  await commit();
+  expect(await groups(), "the held keys").toEqual([moved(42)]);
+  await page.keyboard.up("ArrowLeft");
+  expect(await groups()).toEqual([]);
+  await page.evaluate(() => window.drawing.tool("pen"));
+  await page.mouse.down();
+  await page.mouse.move(510, 440);
+  await commit();
+  expect(await edits()).toEqual([]);
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.edits.map(([id]) => id))).toEqual([null]);
+});
+
+test("a stroke preview ends once on cancellation or just before saving", async () => {
+  await using browser = await launchBrowser();
+  const page = await openSurface(browser);
+
+  const shown = await page.evaluateHandle(() => {
+    window.drawing.dispose();
+    const events: Array<boolean | "save"> = [];
+    window.drawing = window.surface(document.querySelector("svg")!, {
+      strokePreview: (active) => events.push(active),
+      save: () => events.push("save"),
+      select() {},
+      zoom() {},
+    });
+    window.drawing.tool("pen");
+
+    return events;
+  });
+
+  const events = () => shown.evaluate((all) => all.splice(0));
+  await page.mouse.move(180, 280);
+  await page.mouse.down();
+  await page.mouse.move(220, 320);
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
+  expect(await events()).toEqual([true]);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await events(), "cancel while the cursor is hidden").toEqual([false]);
+  await page.mouse.click(220, 340);
+  expect(await events()).toEqual([true, false, "save"]);
+  await page.evaluate(() => window.drawing.tool("box"));
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Enter");
+  expect(await events()).toEqual([true, false, "save"]);
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => window.drawing.dispose());
+  expect(await events()).toEqual([true, false]);
+});
+
 test("held arrows show each step and save the whole move once, when the last one goes up", async () => {
   const browser = await launchBrowser();
 

@@ -89,9 +89,12 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
   const view = board({
     save: (id, ink) => void change(() => room.save(id, ink), id === null),
     saveAll: (changes) => void change(() => room.saveAll(changes)),
-    presence(presence) {
-      drawing = presence?.drawing ?? (drawing && !document.hasFocus());
-      block();
+    strokePreview(active) {
+      drawing = active;
+
+      if (failed) {
+        block();
+      }
     },
   });
 
@@ -118,7 +121,7 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
     }
   });
 
-  room.onFailure(() => paper.querySelector<SVGElement>("[data-mark]:focus")?.blur());
+  room.onFailure(view.commitMove);
 
   const unsubscribe = room.subscribe(render);
   render();
