@@ -269,19 +269,50 @@ test("a page stays connected while its old pass still counts", async () => {
   const exp = Math.floor(Date.now() / 1000) + 30;
   const desktop = await visit("ann@example.org", 1280, exp);
   await ready(desktop);
-  const pass = await interceptPass(desktop);
-  pass.answer(401);
-  await expect.poll(pass.asked, { timeout: 20_000 }).toBeGreaterThan(0);
+  await desktop.evaluate(holdCalls);
+  const { count, asked, head, body } = callsOn(desktop);
+  const trail = phone.locator("#paper polyline:not([points=''])");
+  await expect.poll(count, { timeout: 20_000 }).toBe(1);
+  await desktop.mouse.move(450, 560);
+  await desktop.mouse.down();
+  await desktop.mouse.move(556, 603, { steps: 7 });
+  await trail.waitFor({ state: "attached" });
+  expect(await marks(phone).count()).toBe(0);
+  await head(0, 401);
+  await body(0);
   await status(desktop, "Reload to sign in");
   await draw(phone, 480);
   await marks(desktop).waitFor({ timeout: 5000 });
+  const first = await marks(desktop).getAttribute("data-mark");
+  await desktop.mouse.move(642, 556, { steps: 7 });
+  await desktop.mouse.up();
+  await marks(desktop).nth(1).waitFor();
+  const stroke = desktop.locator(`#paper [data-mark]:not([data-mark="${first}"])`);
+  const id = await stroke.getAttribute("data-mark");
+  const path = stroke.locator("[data-ink]");
+  expect((await path.boundingBox())?.width, "the part after the 401").toBeGreaterThan(180);
   expect(Date.now(), "the old pass still counts").toBeLessThan(exp * 1000);
 
   await desktop.context().addCookies([signedIn(host.origin, assertionFor("ann@example.org"))]);
-  pass.answer(undefined);
+  await asked(2);
+  await head(1, 200);
+  await body(1);
   await ready(desktop);
-  await draw(desktop, 560);
   await marks(phone).nth(1).waitFor();
+  await trail.waitFor({ state: "detached" });
+  expect(await phone.locator(`[data-mark="${id}"] [data-ink]`).getAttribute("d")).toBe(
+    await path.getAttribute("d"),
+  );
+
+  await desktop.mouse.move(450, 640);
+  await desktop.mouse.down();
+  await desktop.mouse.move(630, 690, { steps: 8 });
+  await trail.waitFor({ state: "attached" });
+  expect(await marks(phone).count()).toBe(2);
+  await desktop.mouse.up();
+  await marks(phone).nth(2).waitFor();
+  await trail.waitFor({ state: "detached" });
+  await ready(desktop);
 }, 120_000);
 
 test("a sign-in that ends on the way to the Worker lets a new one save the waiting stroke", async () => {
@@ -401,6 +432,28 @@ function callsOn(page: Page) {
 
   return { count, asked, head, body };
 }
+
+test("a pass still opens the page after the timeout and before the retry", async () => {
+  const { visit } = await openHome();
+  const page = await visit("ann@example.org", 1280);
+  await ready(page);
+  await page.addInitScript(holdCalls);
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now - 10_000) });
+  await page.clock.pauseAt(new Date(now));
+  await page.reload();
+  const { count, asked, head, body } = callsOn(page);
+  await asked(1);
+  await head(0, 200);
+  await page.clock.fastForward(30_050);
+  await status(page, "Offline");
+  expect(await count()).toBe(1);
+  await body(0);
+  await ready(page);
+  await page.clock.fastForward(2000);
+  expect(await count()).toBe(1);
+  await ready(page);
+}, 45_000);
 
 async function openWithTwoCalls(stroke = false) {
   const home = await openHome();
