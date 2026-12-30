@@ -42,7 +42,11 @@ export default {
   async fetch(request: Request, env: { ROOM: Namespace; ARTIST: Namespace }) {
     const path = new URL(request.url).pathname;
 
-    if (["/human", "/read", "/traffic", "/probe-room"].includes(path)) {
+    if (path === "/denied") {
+      return globalThis.fetch("http://denied.invalid/");
+    }
+
+    if (["/human", "/read", "/traffic", "/probe-room", "/end-grant"].includes(path)) {
       return env.ROOM.getByName("canvas").fetch(request);
     }
 
@@ -70,6 +74,12 @@ export class Room {
 
     if (path === "/probe-room") {
       return globalThis.fetch("http://127.0.0.1/room");
+    }
+
+    if (path === "/end-grant") {
+      this.sql.exec("UPDATE run SET expires = 0");
+
+      return new Response("ended");
     }
 
     if (path === "/human") {
@@ -106,6 +116,7 @@ export class Room {
       [
         "draw",
         "interrupt",
+        "hold",
         "startup",
         "expired",
         "cancel",
@@ -115,7 +126,13 @@ export class Room {
         "stall",
       ].includes(input)
     ) {
-      const lifetime = input === "expired" ? 0 : input === "stall" ? 5000 : 15_000;
+      const lifetimes = new Map([
+        ["expired", 0],
+        ["stall", 5000],
+        ["hold", 3_600_000],
+      ]);
+
+      const lifetime = lifetimes.get(input) ?? 15_000;
       const expiresAt = Date.now() + lifetime;
       this.sql.exec("INSERT INTO run VALUES (?, 'active', ?)", input, expiresAt);
 

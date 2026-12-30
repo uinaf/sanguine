@@ -43,6 +43,7 @@ export class Fixture {
   }
 
   async respond(request: Request): Promise<Response> {
+    this.reached.resolve();
     const body = parse(Chat, await request.json());
     const names = body.tools.map((t) => t.function.name).sort();
 

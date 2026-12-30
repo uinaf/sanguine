@@ -21,6 +21,7 @@ export class Artist {
   readonly host: ReturnType<typeof openWorkerdArtist>;
   readonly fixture = new Fixture();
   readonly denied = Promise.withResolvers<{ request: Request; status: number }>();
+  readonly held = Promise.withResolvers<void>();
   readonly calls: Array<string> = [];
   readonly state: State;
   readonly room: Room;
@@ -81,6 +82,11 @@ export class Artist {
             state.abort("lost tool reply");
           }
 
+          if (call.name === "draw" && result === "committed" && call.grant === "hold") {
+            this.held.resolve();
+            await new Promise(() => {});
+          }
+
           return result;
         },
       }),
@@ -113,6 +119,12 @@ export class Artist {
       return globalThis.fetch("http://127.0.0.1/artist");
     }
 
+    if (trial === "held") {
+      await this.held.promise;
+
+      return new Response("held");
+    }
+
     if (trial === "reached") {
       await this.fixture.reached.promise;
 
@@ -139,8 +151,11 @@ export class Artist {
       }
 
       if (trial === "replay") {
-        const denied = await this.denied.promise;
-        replay = { status: denied.status, tool: await lastTool(denied.request) };
+        const denied = await Promise.race([this.denied.promise, this.fixture.reached.promise]);
+
+        if (denied) {
+          replay = { status: denied.status, tool: await lastTool(denied.request) };
+        }
       }
 
       await host.wait(id);

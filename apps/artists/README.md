@@ -5,7 +5,7 @@ website route, no deployment and no provider of its own. The tests answer for th
 [a fixed script](test/provider.ts). No model takes part in them.
 
 ```sh
-pnpm exec vp test apps/artists
+pnpm exec vp test apps/artists lab/test/artist.test.ts
 ```
 
 ## Use it
@@ -20,7 +20,7 @@ package cannot close it. The denied tools do not close it either: they limit wha
 for, not what the code in the Worker can reach. So the host that you deploy to must block it too.
 
 - In workerd, set `globalOutbound` to a Worker that refuses every request, as
-  [the test](test/fixture.test.ts) does. Give `send` and `room` a binding each for what they need.
+  [the test server](test/server.ts) does. Give `send` and `room` a binding each for what they need.
 - On another host, find the setting that does the same. Before you add a real key, check there that a
   global `fetch` from this Worker fails. The tests here prove it only for local workerd.
 
@@ -49,4 +49,4 @@ whether a save with a lost answer arrived. Old sessions stay in the storage of t
 The overrides in `pnpm-workspace.yaml` belong to OpenCode 2.6.7. They leave out OpenTUI with its
 LGPL libraries, and the package installer with its CC-BY-3.0 data. A bundler must send the imports
 of `@npmcli/arborist`, `@npmcli/config` and `pacote` to a module that throws, as
-[the test](test/fixture.test.ts) does. Check these imports and licenses again with each new version.
+[the test server](test/server.ts) does. Check these imports and licenses again with each new version.

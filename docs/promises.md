@@ -288,6 +288,17 @@ An agent works only when somebody asks it. It never takes a card out of your han
 - Checked by: [a person ends the run of a working agent, and it was stopped on the page](../packages/server/test/agents.test.ts)
   - Caught this mistake: [An agent works on after a person stopped its run](../lab/guard/breaks/a-stop-does-not-reach-the-agent.patch)
 
+#### After a restart, an artist draws nothing until the room gives it a new grant, and then it can draw again
+
+- Checked by: [a server killed during a save comes back closed, and only a new grant draws](../lab/test/artist.test.ts)
+  - Caught this mistake: [A restarted artist goes on with its old drawing and asks for no grant](../lab/guard/breaks/a-restarted-artist-goes-on-without-a-grant.patch)
+  - Caught this mistake: [A restarted artist refuses the new grant too, because it refused the old drawing](../lab/guard/breaks/a-restarted-artist-stays-closed.patch)
+
+#### During a drawing in local workerd, an artist sends HTTP requests only through what its host gave it
+
+- Checked by: [a complete drawing sends nothing through the global fetch](../lab/test/artist.test.ts)
+  - Caught this mistake: [An artist also sends a request through the global fetch, and hides that it failed](../lab/guard/breaks/an-artist-asks-behind-its-host.patch)
+
 #### Undo lists later work and says when a hold kept a field from going back
 
 - Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)

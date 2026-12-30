@@ -177,6 +177,20 @@ export const promises: Array<Promised> = [
     promise: "After Stop or undo, the agent stops its work",
   },
   {
+    id: "an-artist-needs-a-new-grant",
+    group: "agents",
+    promise:
+      "After a restart, an artist draws nothing until the room gives it a new grant, and then it can draw again",
+    alsoIn: ["apps/artists/src/workerd.ts"],
+  },
+  {
+    id: "an-artist-asks-only-its-host",
+    group: "agents",
+    promise:
+      "During a drawing in local workerd, an artist sends HTTP requests only through what its host gave it",
+    alsoIn: ["apps/artists/src/workerd.ts"],
+  },
+  {
     id: "undo-keeps-later-work",
     group: "agents",
     promise: "Undo lists later work and says when a hold kept a field from going back",
