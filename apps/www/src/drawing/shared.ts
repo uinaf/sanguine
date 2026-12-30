@@ -174,7 +174,15 @@ function recovery(room: OpenDrawing) {
   let busy = false;
   let failed: { id: string; message: string } | undefined;
 
-  function render() {
+  panel.onkeydown = (event) => {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+    }
+  };
+
+  const focused = () => panel.querySelector("#send:focus, #drop:focus")?.id;
+
+  function render(restore = focused()) {
     const changes = room.unsaved();
 
     const first =
@@ -228,9 +236,15 @@ function recovery(room: OpenDrawing) {
         void act(first.id, message, room.drop);
       }
     };
+
+    if (restore && document.activeElement === document.body) {
+      button(restore).focus({ preventScroll: true });
+    }
   }
 
   async function act(id: string, message: string, change: (id: string) => Promise<void>) {
+    const restore = focused();
+
     busy = true;
     failed = undefined;
     render();
@@ -241,7 +255,7 @@ function recovery(room: OpenDrawing) {
       failed = { id, message };
     } finally {
       busy = false;
-      render();
+      render(restore);
     }
   }
 

@@ -1,0 +1,12 @@
+Break: Holding Enter discards the change after the one that the person chose
+Promise: choose-a-change
+Rule: E5
+Test: lab/test/recovery.test.ts > the next change keeps focus on drop and needs a new key press
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -178,3 +178,3 @@
+-    if (event.repeat && (event.key === "Enter" || event.key === " ")) {
++    if (event.repeat && event.key === " ") {
+       event.preventDefault();
+     }

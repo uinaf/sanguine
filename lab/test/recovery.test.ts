@@ -112,6 +112,47 @@ test("Space acts only on the change that had focus when the key went down", asyn
   expect(await acted(page)).toEqual(["send second", "send third"]);
 });
 
+test.each(["send", "drop"])(
+  "the next change keeps focus on %s and needs a new key press",
+  async (id) => {
+    const page = await openRecovery();
+    const focused = () => page.evaluate(() => document.activeElement?.id);
+
+    await leave(page, ready("first"), ready("second"), ready("third"));
+    await page.locator(`#${id}`).focus();
+    await page.keyboard.down("Space");
+    await leave(page, ready("second"), ready("third"));
+    await page.keyboard.up("Space");
+    expect(await acted(page), "the release belongs to the first change").toEqual([]);
+    expect(await focused(), "the list changed").toBe(id);
+
+    await page.keyboard.down("Enter");
+    expect(await acted(page)).toEqual([`${id} second`]);
+    expect(await focused(), "the action finished").toBe(id);
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    expect(await acted(page), "holding Enter acts once").toEqual([`${id} second`]);
+
+    await page.keyboard.press("Space");
+    expect(await acted(page)).toEqual([`${id} second`, `${id} third`]);
+  },
+);
+
+test("recovery never takes focus from the page or moves it from send to discard", async () => {
+  const page = await openRecovery();
+
+  await page.locator("#share").focus();
+  await leave(page, ready("first"));
+  await leave(page, ready("second"));
+  expect(await page.locator("#share:focus").count()).toBe(1);
+
+  await page.locator("#send").focus();
+  await leave(page, blocked("move"));
+  expect(await page.locator("#drop:focus").count()).toBe(0);
+  await page.keyboard.press("Enter");
+  expect(await acted(page)).toEqual([]);
+});
+
 test("a failure stays with its change even when the next one appears before the answer", async () => {
   const page = await openRecovery();
   const reason = page.locator("#reason");
