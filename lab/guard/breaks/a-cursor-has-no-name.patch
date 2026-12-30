@@ -1,0 +1,12 @@
+Break: The page no longer gives its cursor a name that survives a disconnect
+Promise: a-cursor-comes-back
+Rule: #664
+Test: lab/test/seats.test.ts > a cursor reconnects with the same name until the page is reloaded
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -326,3 +326,3 @@
+     url: "/sanguine/canvas/drawing",
+-    presence: `/presence?stream=${crypto.randomUUID()}`,
++    presence: "/presence",
+     getPass: signIn.getPass,

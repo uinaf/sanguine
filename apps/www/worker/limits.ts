@@ -1,7 +1,14 @@
 import { presenceLimits } from "@sanguine.build/client/drawing";
 
-/** Only for approved testers. A public host needs numbers from a load test (#664). */
-export const seats = { most: 16, eachProfile: 8 };
+/**
+ * Only for approved testers. A public host needs numbers from a load test (#664).
+ * `heldMs` starts when the entrance notices a lost connection. It includes the time to get a new
+ * pass and open the socket. A place that waits still counts as taken.
+ */
+export const seats = { most: 16, eachProfile: 8, heldMs: 10_000 };
+
+/** Connections without a good pass yet. They have no place. Pages that return have room besides these. */
+export const lobby = { most: 16, eachProfile: 8 };
 
 /**
  * `each`: the live profiles of one tester. `seconds`: how long one lasts after its last visit.

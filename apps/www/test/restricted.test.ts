@@ -1,20 +1,19 @@
 import { type Browser, chromium, type Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { assertionFor, openRestricted, signedIn } from "./restricted-host.ts";
+import {
+  assertionFor,
+  cookieIn,
+  openRestricted,
+  signedIn,
+  upgrade,
+  visit,
+} from "./restricted-host.ts";
 import type { Restricted } from "./restricted-page.ts";
 
 declare const restricted: Restricted;
 
 const [ann, ben] = ["ann@example.org", "ben@example.org"];
-
-const upgrade = (origin: string) => ({
-  ...{ Connection: "Upgrade", Upgrade: "websocket", Origin: origin },
-  ...{ "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "c2FuZ3VpbmUtcm9vbS0xMg==" },
-});
-
-const cookieIn = (header: string | Array<string> | undefined): string =>
-  [header].flat()[0]?.split(";")[0] ?? expect.fail("there is no cookie");
 
 async function launch(): Promise<Browser> {
   const browser = await chromium.launch();
@@ -22,19 +21,6 @@ async function launch(): Promise<Browser> {
   onTestFinished(() => browser.close());
 
   return browser;
-}
-
-async function visit(browser: Browser, origin: string, signed: string): Promise<Page> {
-  const profile = await browser.newContext({ ignoreHTTPSErrors: true });
-
-  await profile.addCookies([signedIn(origin, signed)]);
-
-  const page = await profile.newPage();
-
-  expect((await page.goto(origin))?.status()).toBe(200);
-  await page.waitForFunction(() => "restricted" in globalThis);
-
-  return page;
 }
 
 async function draw(page: Page): Promise<string> {
@@ -133,6 +119,9 @@ test("a profile is a secure cookie of one tester, and only the own origin uses i
   const socket = { signed, cookie, headers: upgrade(origin) };
 
   expect((await ask("/presence", socket)).status).toBe(101);
+  const named = `/presence?stream=${crypto.randomUUID()}`;
+  expect((await ask(named, socket)).status).toBe(101);
+
   expect((await ask("/sanguine/canvas/drawing", socket)).status).toBe(101);
 
   const wrong = "__Host-sanguine-profile=0";
@@ -144,7 +133,7 @@ test("a profile is a secure cookie of one tester, and only the own origin uses i
     { signed: assertionFor(ben) },
     { headers: { ...upgrade("https://evil.example.org") } },
   ]) {
-    for (const path of ["/presence", "/sanguine/canvas/drawing"]) {
+    for (const path of ["/presence", named, "/sanguine/canvas/drawing"]) {
       expect((await ask(path, { ...socket, ...changes })).status, path).toBe(403);
     }
   }

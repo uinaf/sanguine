@@ -1,0 +1,11 @@
+Break: A page keeps a cursor connection while it has no connection to the drawing
+Promise: a-cursor-comes-back
+Rule: #664
+Test: packages/client/test/drawing.test.ts > a returning page waits for its welcome before opening a cursor socket
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -186,2 +186,2 @@
+-    if (you === undefined || !isWelcome || access === "no_access" || access === "no_pass") {
++    if (you === undefined || page.picture().isFull || access === "no_access" || access === "no_pass") {
+       return "none";

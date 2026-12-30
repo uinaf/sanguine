@@ -1,0 +1,12 @@
+Break: A blank or repeated cursor name gets in
+Promise: a-cursor-comes-back
+Rule: #664
+Test: lab/test/seats.test.ts > a malformed name cannot take a cursor stream
+
+--- a/apps/www/worker/entrance.ts
++++ b/apps/www/worker/entrance.ts
+@@ -53,3 +53,3 @@
+     if (stream !== undefined) {
+-      if (streams.length !== 1 || !is(streamId, stream)) {
++      if (streams.length !== 1 && !is(streamId, stream)) {
+         return Promise.resolve(say(400));

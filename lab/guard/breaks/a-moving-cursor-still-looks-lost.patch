@@ -1,0 +1,10 @@
+Break: A cursor that spoke after a page came back is still taken for a lost connection
+Promise: keep-moving-cursors
+Rule: #664
+Test: lab/test/seats.test.ts > a returning page leaves active cursor streams alone in a full profile
+
+--- a/apps/www/worker/entrance.ts
++++ b/apps/www/worker/entrance.ts
+@@ -246,2 +246,1 @@
+     socket.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+-      own.isDoubted = false;

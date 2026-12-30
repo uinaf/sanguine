@@ -1,0 +1,12 @@
+Break: An older page that dials again can close a quiet cursor with a name
+Promise: a-cursor-comes-back
+Rule: #664
+Test: lab/test/door.test.ts > a cursor can replace only its own stream when every other tab is quiet
+
+--- a/apps/www/worker/door.ts
++++ b/apps/www/worker/door.ts
+@@ -84,3 +84,3 @@
+     for (const { writer: its, stream } of cursors.values()) {
+-      if (its === writer && stream.id === undefined) {
++      if (its === writer) {
+         stream.isDoubted = true;

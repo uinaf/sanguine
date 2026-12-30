@@ -40,6 +40,8 @@ export type TabOptions = {
    * after a pause when it fails. The server of `startLocalServer` needs none.
    */
   readonly getPass?: GetPass;
+  /** If the server keeps a lost page's place, ask for a fresh pass and shorten one pause to return. */
+  readonly placeKeptMs?: number;
 };
 
 const openRecords = newOpener();
@@ -107,8 +109,11 @@ function socketUrl(url: string | URL): URL {
   return full;
 }
 
+const returnCode = 4000;
+
 function connectTo(url: URL, { opened, answered, received, closed }: Listener): Socket {
   const socket = new WebSocket(url);
+  let code: number | undefined;
 
   socket.binaryType = "arraybuffer";
   socket.addEventListener("open", opened);
@@ -130,8 +135,11 @@ function connectTo(url: URL, { opened, answered, received, closed }: Listener): 
     ask: () => {
       socket.send(quietQuestion);
     },
+    willReturn: () => {
+      code = returnCode;
+    },
     close: () => {
-      socket.close();
+      socket.close(code);
     },
   };
 }
@@ -141,7 +149,7 @@ function connectTo(url: URL, { opened, answered, received, closed }: Listener): 
  * this page, it rejects with an error whose name is `DeviceUnavailable`.
  */
 export async function openTab(options: TabOptions): Promise<BrowserTab> {
-  const { id, report, coreUrl = usualUrl, getPass } = options;
+  const { id, report, coreUrl = usualUrl, getPass, placeKeptMs } = options;
   const url = socketUrl(options.url);
   const loading = loadCore(String(coreUrl));
 
@@ -155,7 +163,8 @@ export async function openTab(options: TabOptions): Promise<BrowserTab> {
   });
 
   const passes =
-    getPass && openPasses({ getPass, turns: openTurns(), clock, random: Math.random, report });
+    getPass &&
+    openPasses({ getPass, placeKeptMs, turns: openTurns(), clock, random: Math.random, report });
 
   return {
     ...{ device, closedTabs, passes, clock, report, watchSight, random: Math.random },

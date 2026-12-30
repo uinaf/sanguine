@@ -1433,6 +1433,47 @@ test("without a pass, strokes wait on the device and presence is closed until th
   await vi.waitFor(() => expect(sockets).toHaveLength(2));
 });
 
+test("a returning page waits for its welcome before opening a cursor socket", async () => {
+  const { drawing, server, clock, line, socket, sockets, draws } = await openSigned();
+
+  server.cut();
+  await vi.waitFor(() => expect(drawing.state().why).toBe("offline"));
+  expect(socket.isClosed, "the old cursor stays out of the way of the drawing").toBe(true);
+  expect(drawing.state().canEdit).toBe(true);
+  draws();
+  clock.pass(patience.longestPauseMs);
+  const back = await line(1);
+  expect(sockets).toHaveLength(1);
+  back.tell(welcome());
+  back.tell(rights(true));
+  await vi.waitFor(() => expect(sockets).toHaveLength(2));
+  expect(sockets[1]?.isClosed).toBe(false);
+});
+
+test("a page waiting outside a full room gives up its cursor until it gets back in", async () => {
+  const { drawing, server, clock, line, socket, sockets } = await openSigned();
+
+  server.cut();
+  await vi.waitFor(() => expect(drawing.state().why).toBe("offline"));
+  clock.pass(patience.longestPauseMs);
+  const back = await line(1);
+  back.tell({ case: "reconnect", value: { reason: ReconnectReason.full } });
+  await vi.waitFor(() => expect(drawing.state().why).toBe("too_many_people"));
+  expect(socket.isClosed).toBe(true);
+  expect(drawing.state().canEdit).toBe(true);
+
+  void drawing.save(null, ink).catch(() => {});
+  await vi.waitFor(() => expect(drawing.state()).toMatchObject({ waiting: 1, keeping: 0 }));
+  clock.pass(patience.longestPauseMs);
+  const next = await line(2);
+  expect(sockets).toHaveLength(1);
+  next.tell(welcome());
+  next.tell(rights(true));
+  await vi.waitFor(() => expect(sentOn(next)).toHaveLength(1));
+  await vi.waitFor(() => expect(sockets).toHaveLength(2));
+  expect(sockets[1]?.isClosed).toBe(false);
+});
+
 test("a person who may only look from now on takes the own preview back", async () => {
   const { drawing, server, socket, draws } = await openSigned();
 

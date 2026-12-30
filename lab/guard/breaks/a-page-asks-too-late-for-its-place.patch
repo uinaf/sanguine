@@ -1,0 +1,11 @@
+Break: A page waits through the whole pause for a pass even when the server is about to give away its place
+Promise: return-to-the-drawing
+Rule: #664
+Test: packages/client/test/signed.test.ts > a returning page asks for a fresh pass before its place runs out
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1948,3 +1948,2 @@
+     if (now.state === "live" && now.grant) {
+-      passes?.lost?.(now.grant);
+     }

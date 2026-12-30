@@ -54,12 +54,12 @@ function newOrigin() {
   };
 }
 
-function openTab(turns?: Turns, clock = newClock()) {
+function openTab(turns?: Turns, clock = newClock(), placeKeptMs?: number, random = () => 1) {
   const calls: Array<Call> = [];
   const problems: Array<Error> = [];
 
   const passes = openPasses({
-    ...{ turns, clock, random: () => 1 },
+    ...{ turns, clock, placeKeptMs, random },
     getPass: () => {
       const call = Promise.withResolvers<string | null>();
 
@@ -337,6 +337,183 @@ async function granted(tab: ReturnType<typeof openTab>, name = "x") {
 
   return (await next) ?? expect.fail("there is no pass");
 }
+
+test.each(["before", "after"])(
+  "a returning page can shorten a pause that another tab announces %s the loss",
+  async (when) => {
+    const origin = newOrigin();
+    const other = origin.turns();
+    const tab = openTab(origin.turns(), newClock(), 5000, () => 0);
+    const first = await granted(tab);
+
+    tab.passes.taken(first);
+    await tab.after(300 * seconds);
+
+    if (when === "before") {
+      other.tell(asking.longestPauseMs);
+    }
+
+    tab.passes.lost?.(first);
+    await tab.after(2000);
+
+    if (when === "after") {
+      other.tell(asking.longestPauseMs);
+    }
+
+    const next = tab.passes.next();
+
+    await settle();
+    await tab.after(2149);
+    expect(tab.calls).toHaveLength(1);
+    await tab.after(1);
+    expect(tab.calls, "the other tab cannot use up the whole hold").toHaveLength(2);
+    tab.calls[1]?.resolve(passFor(600, "new"));
+    expect(await next).toEqual({ pass: passFor(600, "new") });
+  },
+);
+
+test("a page back in the room has no early request left", async () => {
+  const tab = openTab(undefined, newClock(), 10_000);
+  const grant = await granted(tab);
+
+  tab.passes.taken(grant);
+  tab.passes.lost?.(grant);
+  await tab.after(1500);
+  const back = await granted(tab, "back");
+  expect(back).not.toBe(grant);
+  tab.passes.taken(back);
+
+  const next = tab.passes.renew(back);
+
+  await settle();
+
+  for (const ms of [1000, 2000, 4000]) {
+    tab.calls.at(-1)?.reject(new Error("away"));
+    await settle();
+    await tab.after(ms);
+  }
+
+  tab.calls.at(-1)?.reject(new Error("away"));
+  await settle();
+  await tab.after(7999);
+  expect(tab.calls).toHaveLength(6);
+  await tab.after(1);
+  expect(tab.calls).toHaveLength(7);
+  tab.calls.at(-1)?.resolve(passFor(600, "renewed"));
+  expect(await next).toEqual({ pass: passFor(600, "renewed") });
+});
+
+test("a late loss on another connection leaves the newer pass and its timers alone", async () => {
+  const tab = openTab(undefined, newClock(), 10_000);
+  const first = await granted(tab);
+  tab.passes.taken(first);
+
+  const next = tab.passes.renew(first);
+
+  await settle();
+  tab.calls.at(-1)?.resolve(first.pass);
+  const second = (await next) ?? expect.fail("there is no second pass");
+
+  expect(second).not.toBe(first);
+  tab.passes.taken(second);
+  tab.passes.lost?.(first);
+  expect(tab.passes.held()).toBe(second);
+  expect(await tab.passes.next()).toBe(second);
+  tab.passes.taken(second);
+  await settle();
+  expect(tab.calls).toHaveLength(2);
+  expect(tab.clock.sleeping()).toEqual([300 * seconds]);
+});
+
+test("a return waits for a call already under way, even if that costs the place", async () => {
+  const tab = openTab(undefined, newClock(), 10_000);
+  const first = await granted(tab);
+  tab.passes.taken(first);
+  await tab.after(300 * seconds);
+  tab.passes.lost?.(first);
+  const next = tab.passes.next();
+
+  await settle();
+  await tab.after(10_001);
+  expect(tab.calls).toHaveLength(2);
+  tab.calls[1]?.reject(new Error("still offline"));
+  await settle();
+  await tab.after(999);
+  expect(tab.calls).toHaveLength(2);
+  await tab.after(1);
+  expect(tab.calls).toHaveLength(3);
+  tab.calls[2]?.resolve(passFor(600, "new"));
+  expect(await next).toEqual({ pass: passFor(600, "new") });
+});
+
+test("a refusal ends the wait for the old place and all calls for a pass", async () => {
+  const tab = openTab(undefined, newClock(), 10_000);
+  const first = await granted(tab);
+  tab.passes.taken(first);
+  await tab.after(300 * seconds);
+  tab.passes.lost?.(first);
+  const next = tab.passes.next();
+
+  await settle();
+  tab.calls[1]?.resolve(null);
+  expect(await next).toBeUndefined();
+  tab.passes.lost?.(first);
+  expect(tab.clock.sleeping()).toEqual([]);
+  await tab.after(asking.longestPauseMs);
+  expect(await tab.passes.next()).toBeUndefined();
+  expect(tab.calls).toHaveLength(2);
+  expect(tab.passes.state()).toBe("no_access");
+});
+
+test("two losses of a live connection can each shorten one pause", async () => {
+  const origin = newOrigin();
+  const other = origin.turns();
+  const tab = openTab(origin.turns(), newClock(), 10_000);
+  let used = await granted(tab);
+  tab.passes.taken(used);
+
+  for (const turn of [1, 2]) {
+    await tab.after(300 * seconds);
+    other.tell(asking.longestPauseMs);
+    tab.passes.lost?.(used);
+    const next = tab.passes.next();
+
+    await tab.after(4000);
+    tab.passes.lost?.(used);
+    tab.passes.taken(used);
+    await tab.after(4799);
+    expect(tab.calls).toHaveLength(turn);
+    await tab.after(1);
+    expect(tab.calls).toHaveLength(turn + 1);
+    const pass = passFor(600, `return ${turn}`);
+    tab.calls.at(-1)?.resolve(pass);
+    const grant = await next;
+    expect(grant).toEqual({ pass });
+
+    if (grant) {
+      used = grant;
+      tab.passes.taken(grant);
+    }
+  }
+});
+
+test.each([undefined, 0, -10, Infinity, Number.NaN, 10_000])(
+  "closing a page with a place kept for %s ms leaves no timer",
+  async (ms) => {
+    const tab = openTab(undefined, newClock(), ms);
+    const first = await granted(tab);
+
+    tab.passes.taken(first);
+    await tab.after(300 * seconds);
+    tab.passes.lost?.(first);
+    expect(tab.clock.sleeping()).toHaveLength(ms === 10_000 ? 1 : 0);
+    tab.passes.close();
+    await settle();
+    expect(tab.clock.sleeping()).toEqual([]);
+    await tab.after(asking.longestPauseMs);
+    expect(tab.calls).toHaveLength(1);
+  },
+);
 
 test("a second call that is still open when the first one answers does no harm", async () => {
   const [origin, clock] = [newOrigin(), newClock()];

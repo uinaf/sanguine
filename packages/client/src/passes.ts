@@ -1,6 +1,6 @@
 import { nonEmpty, nullable, number, object, parse, pipe, safeParse, string } from "valibot";
 
-import { asking } from "./budget.ts";
+import { asking, returning } from "./budget.ts";
 import type { Clock } from "./client.ts";
 import { withOwnSignals } from "./clock.ts";
 
@@ -33,6 +33,8 @@ export type Passes = {
   readonly renew: (used: Grant) => Promise<Grant | undefined>;
   /** The server took this pass. */
   readonly taken: (used: Grant) => void;
+  /** A connection that had a place broke. */
+  readonly lost?: (used: Grant) => void;
   /** The server ended a connection because of this pass. */
   readonly refused: (used: Grant) => void;
   readonly state: () => "fine" | "away" | "no_access";
@@ -43,6 +45,7 @@ export type Passes = {
 
 type Options = {
   readonly getPass: GetPass;
+  readonly placeKeptMs?: number | undefined;
   readonly turns?: Turns | undefined;
   readonly clock: Clock;
   readonly random: () => number;
@@ -80,6 +83,7 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
   let failures = 0;
   let refusals = 0;
   let hurry: { readonly mostMs: number; readonly over: AbortController } | undefined;
+  let returningPage: AbortController | undefined;
   const judged = new WeakSet<Grant>();
 
   function become(now: typeof state): void {
@@ -101,6 +105,43 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
   }
 
   const inTime = (ms: number): number => Math.min(ms, hurry?.mostMs ?? Infinity);
+
+  function stopReturning(): void {
+    returningPage?.abort();
+    returningPage = undefined;
+  }
+
+  function lost(used: Grant): void {
+    const { placeKeptMs } = options;
+
+    if (returningPage || stopped.signal.aborted || state === "no_access") {
+      return;
+    }
+
+    if (placeKeptMs === undefined || placeKeptMs <= 0 || !Number.isFinite(placeKeptMs)) {
+      return;
+    }
+
+    if (kept && kept.grant !== used) {
+      return;
+    }
+
+    drop();
+
+    const over = new AbortController();
+    const part = returning.from + random() * (returning.to - returning.from);
+
+    returningPage = over;
+    void clock.sleep(Math.min(placeKeptMs * part, asking.longestPauseMs), over.signal).then(() => {
+      if (returningPage === over) {
+        returningPage = undefined;
+
+        if (running !== undefined) {
+          pause?.over.abort();
+        }
+      }
+    });
+  }
 
   function stopHurry(): void {
     hurry?.over.abort();
@@ -270,6 +311,7 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
     }
 
     if (got === null) {
+      stopReturning();
       drop();
       become("no_access");
 
@@ -310,6 +352,7 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
   });
 
   return {
+    lost,
     held: () => kept?.grant,
     next: () => (kept === undefined ? ask() : Promise.resolve(kept.grant)),
     renew: (used) => {
@@ -334,6 +377,10 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
       return ask();
     },
     taken: (used) => {
+      if (!judged.has(used)) {
+        stopReturning();
+      }
+
       refusals = 0;
       judged.add(used);
     },
@@ -362,6 +409,7 @@ export function openPasses({ getPass, turns, random, report, ...options }: Optio
       };
     },
     close: () => {
+      stopReturning();
       stopped.abort();
       drop();
       turns?.close();

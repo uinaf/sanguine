@@ -1,0 +1,11 @@
+Break: A page tries its socket with a recent pass while the network is still down
+Promise: return-to-the-drawing
+Rule: #664
+Test: packages/client/test/signed.test.ts > a page with a place asks for a pass before trying the socket, even with a recent pass
+
+--- a/packages/client/src/passes.ts
++++ b/packages/client/src/passes.ts
+@@ -127,2 +127,2 @@
+-    if (kept && kept.grant !== used) {
++    if (kept) {
+       return;

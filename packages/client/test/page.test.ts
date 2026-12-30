@@ -247,6 +247,7 @@ describe("two people at one computer", () => {
 
     (await page.line(0)).tell(welcome(1, "A", "history", "bob"));
     await sees(() => page.client.picture().connection, "offline");
+    expect(page.lines[0]).toMatchObject({ state: "closed", returns: false });
     page.clock.pass(patience.otherPersonMs - 1);
     await settle();
     expect(page.lines, "within the minute").toHaveLength(1);

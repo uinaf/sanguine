@@ -1,0 +1,11 @@
+Break: A page cuts a later pause short after it has already got its place back
+Promise: return-to-the-drawing
+Rule: #664
+Test: packages/client/test/passes.test.ts > a page back in the room has no early request left
+
+--- a/packages/client/src/passes.ts
++++ b/packages/client/src/passes.ts
+@@ -382,3 +382,2 @@
+       if (!judged.has(used)) {
+-        stopReturning();
+       }

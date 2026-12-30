@@ -1,0 +1,12 @@
+Break: The old cursor stays open on reconnect when the room still has space
+Promise: a-cursor-comes-back
+Rule: #664
+Test: lab/test/door.test.ts > a cursor that reconnects on its own leaves no other copy in a quiet room
+
+--- a/apps/www/worker/door.ts
++++ b/apps/www/worker/door.ts
+@@ -190,3 +190,3 @@
+-      if (old) {
++      if (old && cursorsOf(writer) >= seats.eachProfile) {
+         old.stream.close?.();
+       } else if (cursorsOf(writer) < placesOf(writer)) {
