@@ -167,6 +167,22 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
     await benProfile.comeOnline();
     await waitSaved(ben);
     await waitPagesAgree(ann, ben);
+
+    const benCardOnline = await card(ben, "Card 6").boundingBox();
+    const annCardOnline = await card(ann, "Card 6").boundingBox();
+
+    if (benCardOnline === null || annCardOnline === null) {
+      throw new Error("Card 6 is not visible after Ben reconnects");
+    }
+
+    expect(
+      close(benCardOnline.x, benCardOffline.x) && close(benCardOnline.y, benCardOffline.y),
+      "Ben's offline move stays",
+    ).toBe(true);
+    expect(
+      close(annCardOnline.x, benCardOffline.x) && close(annCardOnline.y, benCardOffline.y),
+      "Ann sees Ben's offline move",
+    ).toBe(true);
     note("step d: Ben's offline move arrived");
 
     note("step e: the server is killed and starts again on the same file");
