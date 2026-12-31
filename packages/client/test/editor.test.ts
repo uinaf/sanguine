@@ -1898,6 +1898,75 @@ test("copies keep the stacking order even when selected from the top down", asyn
   ]);
 });
 
+test("a tap on a drawing in a shadow root closes an open popover, inside or outside of it", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    await page.evaluate(() => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = host.attachShadow({ mode: "open" });
+      root.append(document.querySelector("svg")!);
+
+      for (const [parent, id] of [
+        [root, "inside"],
+        [document.body, "outside"],
+      ] as const) {
+        const menu = document.createElement("div");
+        menu.id = id;
+        menu.popover = "auto";
+        menu.textContent = "Menu";
+        parent.append(menu);
+      }
+    });
+
+    for (const id of ["inside", "outside"]) {
+      const menu = page.locator(`#${id}`);
+      await menu.evaluate((node: HTMLElement) => node.showPopover());
+      expect(await menu.isVisible()).toBe(true);
+      await page.touchscreen.tap(100, 500);
+      await expect.poll(() => menu.isVisible(), { message: id }).toBe(false);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a browser without popovers also keeps the tap after a stroke", async () => {
+  const browser = await launchBrowser();
+
+  try {
+    const page = await openSurface(browser);
+
+    const isKept = await page.evaluate(() => {
+      const { supports } = CSS;
+      const { querySelector } = Document.prototype;
+
+      CSS.supports = (...given: [string]) =>
+        !given[0].includes(":popover-open") && supports.apply(CSS, given);
+
+      Document.prototype.querySelector = function (selector: string) {
+        if (selector.includes(":popover-open")) {
+          throw new DOMException("Not a valid selector", "SyntaxError");
+        }
+
+        return querySelector.call(this, selector);
+      };
+
+      const touch = new Event("touchstart", { bubbles: true, cancelable: true });
+      document.querySelector("svg")!.dispatchEvent(touch);
+
+      return touch.defaultPrevented;
+    });
+
+    expect(isKept).toBe(true);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("in a shadow root the copies take focus, so the next command reaches them", async () => {
   await using browser = await launchBrowser();
   const { page, groups } = await openCopies(browser);

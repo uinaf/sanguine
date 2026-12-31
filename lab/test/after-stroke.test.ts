@@ -3,6 +3,7 @@ import type { CDPSession, Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 
 import { openHome } from "../../apps/www/test/home-host.ts";
+import { openEditor } from "../../packages/react/test/open-editor.ts";
 import { browserName } from "../../tools/browser.ts";
 import { CouldNotRun } from "../../tools/exit.ts";
 
@@ -29,6 +30,10 @@ async function ready(page: Page) {
     await saved(page);
   }
 
+  await listen(page);
+}
+
+async function listen(page: Page) {
   await page.evaluate(() => {
     window.heard = [];
 
@@ -38,9 +43,10 @@ async function ready(page: Page) {
         (event) => {
           const { timeStamp, clientX, clientY } = event;
           const path = event.composedPath();
-          const nodes = document.querySelectorAll<HTMLElement>("#paper, button");
+          const nodes = document.querySelectorAll<HTMLElement>("#paper, .sanguine-paper, button");
           const node = Array.from(nodes).find((each) => path.includes(each));
-          const on = node?.id || node?.dataset["tool"];
+          const isDrawing = node?.matches(".sanguine-paper");
+          const on = isDrawing ? "paper" : node?.id || node?.dataset["tool"] || node?.ariaLabel;
 
           window.heard.push({ type, on: on ?? "", at: timeStamp, x: clientX, y: clientY });
         },
@@ -66,7 +72,7 @@ const clicks = (page: Page) =>
 const popovers = (page: Page) =>
   page.evaluate(() => Array.from(document.querySelectorAll(":popover-open"), ({ id }) => id));
 
-const marks = (page: Page) => page.locator("#paper [data-mark]").count();
+const marks = (page: Page) => page.locator("[data-mark]").count();
 
 async function middle(page: Page, selector: string): Promise<Point> {
   const box = (await page.locator(selector).boundingBox()) ?? expect.fail(`no ${selector}`);
@@ -134,14 +140,24 @@ function wasQuick(heard: ReadonlyArray<Heard>, control: string) {
   return speed >= 1 && up.at - last.at <= 30 && next.at - up.at <= 200;
 }
 
-async function strokeThenTap(page: Page, session: CDPSession, selector: string, control: string) {
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    if (new URL(page.url()).pathname === "/") {
-      await saved(page);
-    }
+async function reopen(page: Page) {
+  if (new URL(page.url()).pathname === "/") {
+    await saved(page);
+  }
 
-    await page.reload();
-    await ready(page);
+  await page.reload();
+  await ready(page);
+}
+
+async function strokeThenTap(
+  page: Page,
+  session: CDPSession,
+  selector: string,
+  control: string,
+  again = reopen,
+) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await again(page);
     const before = await marks(page);
     const at = await middle(page, selector);
     const lifted = await quickStroke(session);
@@ -180,6 +196,30 @@ onChromium("in the example a tap on a control after a quick stroke counts once",
   expect((await page.goto(new URL("/example/", page.url()).href))?.status()).toBe(200);
   await ready(page);
   await taps(page, session);
+});
+
+onChromium("in the React editor a tap on a control after a quick stroke counts once", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true };
+  const { page } = await openEditor(cleanup, "/", phone);
+  const session = await page.context().newCDPSession(page);
+  const box = page.getByRole("button", { name: "Rectangle", exact: true });
+
+  const before = await strokeThenTap(
+    page,
+    session,
+    "[aria-label=Rectangle]",
+    "Rectangle",
+    async () => {
+      await page.reload();
+      await page.getByRole("button", { name: "Pen", exact: true }).click();
+      await listen(page);
+    },
+  );
+
+  await expect.poll(() => clicks(page), soon).toEqual(["Rectangle"]);
+  expect(await box.getAttribute("aria-pressed")).toBe("true");
+  expect(await marks(page), "the stroke stays").toBe(before + 1);
 });
 
 onChromium("a tap on the drawing closes an open popover", async () => {

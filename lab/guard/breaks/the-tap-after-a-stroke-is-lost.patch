@@ -3,9 +3,8 @@ Promise: the-next-tap-counts
 Rule: #89
 Test: lab/test/after-stroke.test.ts > a tap on a control right after a quick stroke counts once
 
---- a/apps/www/src/drawing/controls.ts
-+++ b/apps/www/src/drawing/controls.ts
-@@ -25,3 +25,2 @@
-   const names: Array<Tool> = ["select", "pen", "arrow", "box", "ellipse", "eraser", "hand"];
--  paper.addEventListener("touchstart", keepNextTap, { passive: false });
-   paper.onpointerdown = () => paper.classList.remove("keyboard");
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1257,2 +1257,1 @@
+-  svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
+   host.addEventListener("pointerdown", down, { signal });

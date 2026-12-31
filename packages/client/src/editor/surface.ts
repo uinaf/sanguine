@@ -165,6 +165,18 @@ const corners: ReadonlyArray<Corner> = [
 
 const roomForHandles = 40;
 
+function hasOpenPopover(node: Node): boolean {
+  const root = node.getRootNode();
+
+  if (!CSS.supports("selector(:popover-open)") || !tracksFocus(root)) {
+    return false;
+  }
+
+  return (
+    root.querySelector(":popover-open") !== null || ("host" in root && hasOpenPopover(root.host))
+  );
+}
+
 function isInside({ path }: Visible, at: Point, one: Point, other: Point) {
   const { x, y, width, height } = path.getBBox();
   const left = x + at.x;
@@ -1635,6 +1647,12 @@ export function surface(
     }
   }
 
+  function keepNextTap(event: TouchEvent) {
+    if (event.cancelable && !hasOpenPopover(svg)) {
+      event.preventDefault();
+    }
+  }
+
   function leaveFocus({ relatedTarget }: FocusEvent) {
     const staysHere =
       relatedTarget !== null &&
@@ -1646,6 +1664,7 @@ export function surface(
     }
   }
 
+  svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
   host.addEventListener("pointerdown", down, { signal });
   host.addEventListener("pointermove", move, { signal });
   host.addEventListener("pointerup", finish, { signal });
