@@ -8,6 +8,7 @@ import {
   type Change,
   type ClientMessage,
   decodeClientMessage,
+  encodeEditContent,
   encodeServerMessage,
   type Edit,
   type Found,
@@ -474,6 +475,19 @@ export const madeAs = (clientId: string, number: number) => ({
   ...largestName,
   random: nameOf(`${clientId}/${number}`),
 });
+
+/** The edit with the digest of its own content, as every real one has, so that a retry can equal it. */
+export async function signed(edit: Edit): Promise<Edit> {
+  const content = encodeEditContent(edit);
+
+  if (!content.ok) {
+    throw new Error(`the test made a wrong edit: ${content.refusal.field}`);
+  }
+
+  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(content.bytes));
+
+  return { ...edit, digest: new Uint8Array(digest) };
+}
 
 /** The key of an edit that was made as `A/1`. It stays the same under every later number. */
 export const keyFor = (label: string): string => Buffer.from(nameOf(label)).toString("hex");

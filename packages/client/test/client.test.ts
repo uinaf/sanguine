@@ -49,6 +49,7 @@ import {
   cannotTell,
   clientOn,
   sentOn,
+  signed,
 } from "./harness.ts";
 
 function compressed(kind: ServerMessageKind): ServerMessageKind {
@@ -532,7 +533,15 @@ test("an entry outranks a refusal that the device remembers, but only for the sa
 
 test("an edit that was saved is not sent again, also when the device did not keep the last try", async () => {
   const changes = [set("card", "x", 9)];
-  const mine = entry("A1/x", "ann", [fieldSet("card", "x", 9, 0, "ann")]);
+
+  const edit = await signed({
+    ...{ clientId: "A", number: 1, digest: new Uint8Array(32), changes, run: 0, countsIn: "" },
+    ...madeAs("A", 1),
+  });
+
+  const mine = withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 9, 0, "ann")]), {
+    digest: edit.digest,
+  });
 
   const { client, device, line } = await newTab(
     newDevice({
@@ -541,15 +550,7 @@ test("an edit that was saved is not sent again, also when the device did not kee
         {
           how: { state: "refused", reason: RefusalReason.unavailable },
           historyId: "history",
-          edit: {
-            clientId: "A",
-            number: 1,
-            digest: digestOf("x"),
-            changes,
-            run: 0,
-            countsIn: "",
-            ...madeAs("A", 1),
-          },
+          edit,
         },
       ],
     }),

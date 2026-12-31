@@ -2446,8 +2446,12 @@ export async function openClient(
   }
 
   function resumeOriginal(item: Item, original: UnseenEdit): string {
-    if (changed.has(item) && unseen.includes(original)) {
-      throw new Broken("the closed-tab edit has not been confirmed absent");
+    if (changed.has(item)) {
+      throw new Broken(
+        unseen.includes(original)
+          ? "the closed-tab edit has not been confirmed absent"
+          : "the original edit was answered first, so its changed retry was not sent",
+      );
     }
 
     const key = keyOf(original.edit);
@@ -2483,6 +2487,10 @@ export async function openClient(
       saved.some((each) => each.key === replaces);
 
     if (replaces !== undefined && isKnown) {
+      if (changed.has(item)) {
+        throw new Broken("the original edit was answered first, so its changed retry was not sent");
+      }
+
       keeping = keeping.filter((other) => other.key !== key);
       notKept = notKept.filter((other) => other.key !== replaces);
       showStates();
@@ -2730,12 +2738,12 @@ export async function openClient(
             throw new RunIsOver("the restored canvas did not open, so no run can begin in it yet");
           }
 
-          if (left && work.kind === "changes") {
+          if (chosen && work.kind === "changes") {
             changed.add(item);
 
-            const { digest: next } = await signed(contentOf(work, clickedIn, runOf), left.edit);
+            const { digest: next } = await signed(contentOf(work, clickedIn, runOf), chosen.edit);
 
-            if (isSame(next, left.edit.digest)) {
+            if (isSame(next, chosen.edit.digest)) {
               changed.delete(item);
             }
           }
@@ -2763,7 +2771,8 @@ export async function openClient(
           throw error;
         }
 
-        const failed = replaces ?? key;
+        const isSeparate = chosen && changed.has(item) && (!left || !unseen.includes(left));
+        const failed = isSeparate ? key : (replaces ?? key);
 
         keeping = keeping.filter((other) => other.key !== key);
 
@@ -2778,12 +2787,14 @@ export async function openClient(
         }
 
         notKept = [
-          ...notKept.filter((other) => other.key !== failed),
+          ...notKept.filter(
+            (other) => other.key !== failed && !(isSeparate && other.work === work),
+          ),
           {
             ...{ key: failed, work: withHistory(current, runOf) },
             ...{ historyId: clickedIn, isLost: lost.has(item) && (!left || changed.has(item)) },
-            ...(left && { retry: left.edit }),
-            ...(left && changed.has(item) && { separateKey: key }),
+            ...(left && !isSeparate && { retry: left.edit }),
+            ...(left && !isSeparate && changed.has(item) && { separateKey: key }),
           },
         ];
 
