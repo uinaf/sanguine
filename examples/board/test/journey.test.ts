@@ -73,6 +73,14 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
       (count) => count === 1,
       "Ben to see his line",
     );
+    expect(
+      await ann.evaluate(() => {
+        const ink = document.querySelector('[role="button"][aria-label^="Stroke "] [data-ink]');
+
+        return ink === null ? "" : getComputedStyle(ink).stroke;
+      }),
+      "Ben's line has the text colour on Ann's board",
+    ).toBe(await ann.evaluate(() => getComputedStyle(document.documentElement).color));
     await ben.getByRole("button", { name: "Select", exact: true }).click();
 
     note("step b: Ann holds Card 2 while the agent organizes the cards");
@@ -221,6 +229,33 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
     await waitSaved(ann);
     await waitSaved(ben);
     await waitSaved(fresh);
+
+    await fresh.setViewportSize({ width: 390, height: 844 });
+    const underPanel = await fresh.evaluate(() => {
+      const panel = document.querySelector(".board-panel")?.getBoundingClientRect();
+
+      if (panel === undefined) {
+        return ["no board panel"];
+      }
+
+      return [...document.querySelectorAll("article.card, button, input")]
+        .filter((node) => node.closest(".board-panel") === null)
+        .flatMap((node) => {
+          const box = node.getBoundingClientRect();
+          const overlaps =
+            box.width > 0 &&
+            box.height > 0 &&
+            box.left < panel.right &&
+            box.right > panel.left &&
+            box.top < panel.bottom &&
+            box.bottom > panel.top;
+
+          return overlaps ? [node.getAttribute("aria-label") ?? node.textContent ?? node.tagName] : [];
+        });
+    });
+
+    expect(underPanel, "nothing on the board lies under the panel at 390 px").toEqual([]);
+    await fresh.setViewportSize({ width: 1280, height: 800 });
   }),
 );
 

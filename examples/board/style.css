@@ -35,6 +35,7 @@ body {
   --sanguine-text: var(--text);
   --sanguine-active: var(--text);
   --sanguine-active-text: var(--ground);
+  --sanguine-white-ink: var(--text);
 }
 
 @container (min-width: 701px) {
