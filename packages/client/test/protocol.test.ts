@@ -33,7 +33,7 @@ vi.mock("../src/browser/device.ts", () => ({
 
 test("the client and room share the protocol and its limits", async () => {
   expect({ protocol, pageBytes, openEdits, stopPlaces, holdObjects }).toEqual({
-    protocol: 6,
+    protocol: 7,
     pageBytes: 16,
     openEdits: 64,
     stopPlaces: 4,

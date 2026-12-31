@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,13 +6,16 @@ import { DatabaseSync } from "node:sqlite";
 
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { number, object, parse } from "valibot";
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
-import { sqliteFile } from "./sqlite-file.ts";
+import { type Reopened, undoNativeWork } from "./native-undo.ts";
+import { startProcess } from "./second-process.ts";
+import { settings, sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
 import { formatsInUse } from "./formats.ts";
+import { undoTenThousand } from "./undo.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
 import {
   bytes,
@@ -22,6 +26,7 @@ import {
   testJournalPages,
   whatItReads,
 } from "../../testing/src/suite.ts";
+import { steps } from "../../testing/src/steps.ts";
 import { takes } from "../../testing/src/takes.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
@@ -66,6 +71,52 @@ testJournal(sqliteFile);
 testJournalPages(sqliteFile);
 
 testSnapshots(sqliteFile);
+
+test("one entry undoes 10,000 creates on SQLite", async () => {
+  await undoTenThousand(await opened());
+});
+
+function reopenedFile(): Reopened {
+  const folder = mkdtempSync(join(tmpdir(), "sanguine-journal-"));
+  const file = join(folder, "canvas.db");
+  const children = new Set<ChildProcess>();
+
+  onTestFinished(() => {
+    for (const child of children) {
+      child.kill("SIGKILL");
+    }
+
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  return {
+    open: async () => {
+      const database = new DatabaseSync(file);
+
+      database.exec(settings);
+
+      return {
+        journal: openSqliteJournal(database, () => "history"),
+        close: async () => {
+          database.close();
+        },
+      };
+    },
+    dies: async (batch, step) => {
+      const { endsAt } = await startProcess("writer.ts", [file], children);
+
+      expect(await endsAt(batch, step), `the end of the process ${step}`).toBe("SIGKILL");
+    },
+  };
+}
+
+test.each(steps)("an undo of 16 native changes on SQLite survives a kill %s", async (step) => {
+  await undoNativeWork(reopenedFile(), { changes: 16, step });
+});
+
+test("one entry undoes 10,000 native changes on SQLite, also after a kill", async () => {
+  await undoNativeWork(reopenedFile(), { changes: 10_000, step: "after the entries" });
+});
 
 test("a step of a snapshot whose commit fails at the end is unknown, and can be sent again", async () => {
   const database = newFile()();
@@ -345,18 +396,18 @@ test("a file with tables of another version is refused, and stays as it was", as
 
   for (const [change, why] of [
     [
-      "UPDATE journal SET version = 7, oldest = 6; ALTER TABLE canvas RENAME COLUMN earlier TO past",
-      "moved the tables of this journal on to the version 7, and they take no server below 6. This one has 5. Start the newer release again",
+      "UPDATE journal SET version = 8, oldest = 7; ALTER TABLE canvas RENAME COLUMN earlier TO past",
+      "moved the tables of this journal on to the version 8, and they take no server below 7. This one has 6. Start the newer release again",
     ],
     [
-      "UPDATE journal SET version = 4, oldest = 4",
-      "its tables have the version 4, and this server needs 5",
+      "UPDATE journal SET version = 5, oldest = 5",
+      "its tables have the version 5, and this server needs 6",
     ],
     [
-      "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
-      "its tables have the version 4, and this server needs 5",
+      "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (5)",
+      "its tables have the version 5, and this server needs 6",
     ],
-    ["DELETE FROM journal", "its tables have the version none, and this server needs 5"],
+    ["DELETE FROM journal", "its tables have the version none, and this server needs 6"],
   ] as const) {
     database.exec(change);
 
@@ -371,7 +422,7 @@ test("a server opens tables that moved on when they still take it, and saves", a
   const { database, batch } = await opened();
 
   database.exec(`
-    UPDATE journal SET version = 6;
+    UPDATE journal SET version = 7;
     ALTER TABLE canvas ADD COLUMN later TEXT NOT NULL DEFAULT 'new'
   `);
 
@@ -381,8 +432,8 @@ test("a server opens tables that moved on when they still take it, and saves", a
   expect(await journal.commit(batch)).toMatchObject({ tag: "stored" });
   expect(tablesOf(database)).toEqual(before);
   expect(database.prepare("SELECT version, oldest FROM journal").get()).toEqual({
-    version: 6,
-    oldest: 5,
+    version: 7,
+    oldest: 6,
   });
 });
 
@@ -395,7 +446,7 @@ test("a server stores nothing more once another process has moved the tables on"
   await journal.beginSnapshot(batch, "a", 1);
 
   const move = (oldest: number) => {
-    database.exec(`UPDATE journal SET version = 6, oldest = ${oldest}`);
+    database.exec(`UPDATE journal SET version = 7, oldest = ${oldest}`);
   };
 
   const rowsOf = (): string =>
@@ -403,7 +454,7 @@ test("a server stores nothing more once another process has moved the tables on"
       .map((name) => JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()))
       .join();
 
-  move(6);
+  move(7);
 
   const before = rowsOf();
   const next = { ...batch, batchId: "next", expectedHead: batch.entries.length, edits: [] };
@@ -422,7 +473,7 @@ test("a server stores nothing more once another process has moved the tables on"
   expect(rowsOf()).toBe(before);
 
   database.exec("ALTER TABLE journal ADD COLUMN later TEXT");
-  move(5);
+  move(6);
   expect(await journal.renew(batch)).toBe("held");
   expect(await journal.extend([batch])).toEqual(["held"]);
   expect(await journal.commit(next)).toMatchObject({ tag: "stored" });
@@ -433,10 +484,10 @@ test("the client ids of an older file are refused in the same words", async () =
 
   startWith(database);
   database.exec(
-    "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (4)",
+    "DROP TABLE journal; CREATE TABLE journal (version INTEGER NOT NULL) STRICT; INSERT INTO journal VALUES (5)",
   );
   await expect(openSqliteClients(database).remember("canvas", "1", { id: "ann" })).rejects.toThrow(
-    "its tables have the version 4, and this server needs 5",
+    "its tables have the version 5, and this server needs 6",
   );
 });
 
@@ -452,7 +503,7 @@ test("a change of the tables or of a format gives them a new version", async () 
 
   expect(
     `${version} for ${await formatsInUse()}: ${digestOf(JSON.stringify(tablesOf(database)))}`,
-  ).toBe("5 for entries of format 5 and snapshots of format 1: 9e65314d903500b8");
+  ).toBe("6 for entries of format 6 and snapshots of format 2: 9e65314d903500b8");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

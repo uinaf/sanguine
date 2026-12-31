@@ -343,6 +343,8 @@ export const thenHears = (...news: ReadonlyArray<Entry>): Server => {
 export const ends = (by: string, reason: "finished" | "stopped" | "failed"): Entry =>
   ended("E1/e", by, run, reason);
 
+export const finishedRun = [...openRun, bytesOf(ends(planner, "finished"))];
+
 export const bensWeek = entry("B1/b", "Ben", [fieldSet("card-2", "week", 20, 11, planner)]);
 
 export const bensRemoval = entry("B2/b", "Ben", [
@@ -360,10 +362,10 @@ export const bensRemoval = entry("B2/b", "Ben", [
   ),
 ]);
 
-const back = undoneLine("card-1", { week: [11, 10, "you"] });
+const back = undoneLine("card-1", { week: [10, "you"] });
 
 export const undoneBy = (who: string): Entry =>
-  undone("E1/e", who, run, back, undoneLine("card-2", { week: [11, 10, "you"] }));
+  undone("E1/e", who, run, back, undoneLine("card-2", { week: [10, "you"] }));
 
 export const undoneInPart = undone(
   "E1/e",

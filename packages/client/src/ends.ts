@@ -97,7 +97,7 @@ const readHeld = ({ objectId, holder, leftMs }: Held): ReadonlyArray<HeldNode> =
 
 const fieldsOnly = refused(
   "other",
-  "This run made, moved or removed nodes, and an undo puts back only changed fields.",
+  "This server cannot undo this run as a whole.",
   "Put it back by hand.",
 );
 
@@ -138,6 +138,12 @@ function readRefusal(reason: RefusalReason): End {
         "too_large",
         "These changes are too large to be saved together.",
         "Save them in smaller steps. Then drop this change.",
+      );
+    case RefusalReason.runFull:
+      return refused(
+        "too_large",
+        "This run has changed as much as one undo can put back.",
+        "End this run and start another one. Then make the change there.",
       );
     case RefusalReason.canvasFull:
       return refused(
@@ -345,6 +351,8 @@ function readRequest(item: Item, end: End): End {
           : end;
       case RefusalReason.fieldsOnly:
         return fieldsOnly;
+      case RefusalReason.runTooOld:
+        return refused("other", "This run is too old to undo now.", "Put it back by hand.");
       case RefusalReason.runMissing:
         return noSuchRun;
       case RefusalReason.objectTooLarge:

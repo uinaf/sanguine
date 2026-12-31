@@ -1,17 +1,18 @@
 Break: A log does not open when one run wrote on 70 objects
 Promise: saved-stays-saved
 Rule: #46
-Test: packages/core/test/format-5.test.ts > a log of format 5 opens as it was: a run that replaced more than 4 MiB
+Test: packages/core/test/format-6.test.ts > a log of format 6 opens as it was: a run that wrote on 70 objects
 
 diff --git a/blood/core/load.blood b/blood/core/load.blood
-index 8ad0436..cfed981 100644
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -182,6 +182,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+@@ -310,7 +310,8 @@
+     fits(core.state.floor_of(base, top, id) <= floor && floor <= number)?
+     fits(core.state.settled_of(base, top, id, number) is .None)?
      fits(!d.is_too_large() && writers.is_equal(entry.writers))?
+-    if entry.kind is .Edit(edit) { fits(core.runs.follow(base, mut top, edit.changes, writers, d.position, d.size))? }
++    if entry.kind is .Edit(edit) { fits(core.runs.follow(base, mut top, edit.changes, writers, d.position, d.size))? }
++    fits(author.run == 0 || core.runs.ids_of(base, top, author.run).len() < 70)?
      top.head += 1
-     core.runs.follow(base, mut top, entry.kind, writers)
-+    fits(author.run == 0 || core.runs.to_undo(base, top, author.run).len() < 70)?
+     core.runs.settle(base, mut top, author, entry.kind)
      top.raise_floor(base, id, floor)
-     top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(top.head) })
- }

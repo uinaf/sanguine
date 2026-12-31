@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { launchBrowser } from "../../../tools/launch.ts";
 import type { Mark, Point, surface } from "@sanguine.build/client/editor";
+import { countWork } from "./work.ts";
 
 const entry = import.meta.resolve("@sanguine.build/client/editor");
 
@@ -171,7 +172,7 @@ test("a drag tells how far the whole group is from its start, and ends after the
     await page.mouse.down();
     expect(await heard(page)).toEqual([]);
     await page.mouse.move(501, 200);
-    expect(await heard(page)).toEqual([["drag", ["a", "b"], { x: 1, y: 0 }]]);
+    expect(await heard(page), "one pixel is a slip").toEqual([]);
     await page.mouse.move(520, 230);
     await page.mouse.move(510, 190);
     await page.mouse.up();
@@ -454,6 +455,39 @@ test("drags of others write one transform for each mark that moves, and nothing 
   });
 });
 
+test("selecting and moving many strokes lays the drawing out once and repaints none of them", async () => {
+  await withLines(async (page) => {
+    await page.evaluate(() => {
+      const rig = window.dragging;
+      rig.marks = Array.from({ length: 200 }, (_, i) => ({
+        ...{ id: String(i), writer: "You" },
+        ink: rig.line(0, i - 100),
+      }));
+      rig.drawing.render(rig.marks);
+    });
+    await countWork(page, "svg");
+
+    await page.mouse.move(350, 150);
+    await page.mouse.down();
+    await page.mouse.move(650, 450);
+    await page.evaluate(() => takeWork());
+    await page.mouse.up();
+    expect(await pressed(page)).toHaveLength(200);
+    expect((await page.evaluate(() => takeWork())).layouts, "select").toBeLessThanOrEqual(2);
+
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.move(530, 300);
+    await page.evaluate(() => takeWork());
+    await page.mouse.up();
+    const drop = await page.evaluate(() => takeWork());
+    expect(await places(page)).toMatchObject({ 0: "30 -100", 199: "30 99" });
+    expect(drop.layouts, "drop").toBeLessThanOrEqual(1);
+    expect(drop.writes["d"] ?? 0, "no path is written again").toBe(0);
+    expect(drop.writes["stroke"] ?? 0).toBe(0);
+  });
+});
+
 test("drags of others keep the selection, the focus and the numbers", async () => {
   await withLines(async (page) => {
     await selectFirstTwo(page);
@@ -598,3 +632,50 @@ test("a click and a marquee find a mark where someone else has dragged it", asyn
     expect(await pressed(page)).toEqual(["a"]);
   });
 });
+
+for (const zoom of [0.5, 1, 4]) {
+  test(`at zoom ${zoom} a hand that slips in a click moves nothing, and a small slow drag starts without a jump`, async () => {
+    await withLines(async (page) => {
+      await page.evaluate((by) => window.dragging.drawing.zoom(by), zoom);
+      await page.mouse.move(500, 300);
+      await page.mouse.down();
+      await page.mouse.move(501, 300);
+      await page.mouse.move(502, 302);
+      await page.mouse.up();
+      expect(await heard(page), "no drag and no save").toEqual([]);
+      expect(await places(page)).toEqual(rest);
+      expect(await pressed(page), "the click selects").toEqual(["b"]);
+
+      const onScreen = async () => {
+        const { b } = await places(page);
+
+        return Number(b?.split(" ")[0]) * zoom;
+      };
+
+      const steps: Array<number> = [];
+      let last = 0;
+      await page.mouse.down();
+
+      for (let x = 503; x <= 520; x++) {
+        await page.mouse.move(x, 302);
+        const now = await onScreen();
+        steps.push(now - last);
+        last = now;
+      }
+
+      expect(Math.max(...steps), "no jump").toBeLessThan(2);
+      expect(Math.min(...steps), "never back").toBeGreaterThanOrEqual(0);
+      expect(last, "the stroke is under the pointer again").toBeCloseTo(18);
+      await page.mouse.up();
+      await heard(page);
+
+      await page.mouse.move(520, 302);
+      await page.mouse.down();
+      await page.mouse.move(525, 302, { steps: 5 });
+      await page.mouse.up();
+      const ending = await heard(page);
+      expect(ending.filter(([kind]) => kind === "save")).toHaveLength(1);
+      expect(await onScreen(), "a drag of five pixels counts").toBeGreaterThan(last);
+    });
+  });
+}

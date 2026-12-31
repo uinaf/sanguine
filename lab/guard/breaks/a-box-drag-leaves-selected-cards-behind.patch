@@ -1,0 +1,16 @@
+Break: A drag by a selected box leaves the selected card behind
+Promise: a-page-follows-its-canvas
+Rule: #89
+Test: packages/react/test/editor-canvas.test.ts > a drag by a selected box moves the card with it live and as one saved edit
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1074,7 +1074,7 @@ export function surface(
+       kind: "drag",
+       start,
+       marks: selection(),
+-      items: selectedItemPoints(),
++      items: new Map(),
+       ...still,
+       pressed,
+       ids: null,

@@ -1,0 +1,16 @@
+Break: The client misses a change of order when an undo puts a card back
+Promise: an-agent-sees-before-it-writes
+Rule: E15
+Test: packages/client/test/ledger.test.ts > an undo changes the observation only of objects that went back or away
+
+--- a/packages/client/src/ledger.ts
++++ b/packages/client/src/ledger.ts
+@@ -342,6 +342,6 @@
+-          for (const { objectId, back, place, point, removed } of kind.value.objects) {
++          for (const { objectId, back, point, removed } of kind.value.objects) {
+             if (removed) {
+               revisions.delete(objectId);
+-            } else if (back.length > 0 || place !== undefined || point !== undefined) {
++            } else if (back.length > 0 || point !== undefined) {
+               revisions.set(objectId, position);
+             }

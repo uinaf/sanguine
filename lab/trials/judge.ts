@@ -39,7 +39,8 @@ function checkUndo(run: SavedRun, five: ReadonlySet<string>) {
 
   for (const part of state.kept) {
     requireThat(
-      part.why === "changed" &&
+      part.what === "field" &&
+        part.why === "changed" &&
         part.field === "week" &&
         part.value === 20 &&
         part.by.id === person &&

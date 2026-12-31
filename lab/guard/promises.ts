@@ -397,6 +397,12 @@ export const promises: Array<Promised> = [
     promise: "Moving a corner of a box or ellipse keeps the opposite corner in place",
   },
   {
+    id: "a-click-moves-nothing",
+    group: "truth",
+    promise:
+      "A click on a stroke, a card or a corner changes nothing when the hand slips, and a drag starts without a jump",
+  },
+  {
     id: "website-pen",
     group: "truth",
     promise: "The pen keeps the bends between the ends of a stroke",
@@ -405,8 +411,7 @@ export const promises: Array<Promised> = [
     id: "the-next-tap-counts",
     group: "truth",
     promise:
-      "On the homepage and in the example, a tap on a control counts after a quick stroke begun with the menus closed",
-    alsoIn: ["apps/www/src/drawing/controls.ts"],
+      "Beside any drawing, a tap on a control counts after a quick stroke begun with the menus closed",
   },
   {
     id: "one-selection-press",

@@ -72,7 +72,7 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 - **A person stops or undoes a run on the page,** and the server needs no call for it. `stopped` ends then too, and `edit` fails from then on. After two seconds the agent counts as ended, also when it does not listen, so the person can ask again.
 - **A restore ends the run** even if its start is still on the canvas. When the agent learns of the restore, `stopped` ends with the reason `restored`. Calls to `get`, `list` and `leftOut` throw, so the old run cannot read the new canvas. Pass `stopped` to any service you call, so it can stop too.
 - **On a canvas that can only be read, no agent works** ([R4](../../docs/rules.md)). One that starts there fails and says why. One that works gets `stopped` with the reason `read_only`. What it has sent waits until the operator has repaired the canvas, and then its run ends as `failed`. Until then it counts as working. When the server ends before the repair, the end of the run is missing, as after a crash.
-- **An undo puts back every field that the run changed and nobody changed later.** A run that moved, created or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)). An undo must fit in one entry: at most 2,034 objects with one short field each fit today.
+- **An undo puts back everything that the run changed and nobody changed later,** including fields, places, points, created nodes and deleted nodes. It keeps what others wrote later and says why. A run is refused whole when its undo would go above 4,194,304 bytes or 20,400 items; an edit that would make a run full is refused with `run_full`, so every saved run can be undone.
 
 ## Agents of other programs
 
@@ -104,7 +104,7 @@ Replace the words in `<...>` before sending.
 
 - **A refusal has the status 409, and says what to do now.** A call with a wrong form has 400.
 - **Each change has one form:** `{"create":"<type>","as":"<name>","set":{...}}`, `{"update":"<ref>","set":{...}}` or `{"remove":"<ref>"}`. Fields and `x`, `y`, `width`, `height` go in `set`.
-- **People see the run and can stop it.** An undo of the whole run works only when it made, moved and removed nothing.
+- **People see the run and can stop it.** An undo of the whole run works also when it made, moved or removed nodes; it keeps what people changed later.
 - **After a person stops a run, `start` names that Stop.** Undoing an open run also stops it. Undoing a stopped run keeps the original Stop. Undoing a finished or failed run adds no Stop.
 - **Ask the person before sending `after_stop` with that name.** The server remembers the last 1,000 acknowledgments. It can ask again after a restart or when it forgets an acknowledgment. The log still determines which Stop counts. Any local program can acknowledge it. Acknowledgment never replaces a pass check.
 - **A Stop counts for one canvas, one person and one name of an agent.** An agent in your server with the same name and person shares it.

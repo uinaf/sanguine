@@ -51,7 +51,7 @@ test("a new client gets an id that is stored first, and everyone hears a saved e
   stranger.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "",
       historyId: "",
       position: 0,
@@ -92,7 +92,7 @@ test("a client id that the server never gave out is not used", async () => {
   tab.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "Z",
       historyId: "",
       position: 0,
@@ -113,7 +113,7 @@ test("nobody takes the connection of another person with the id of its client", 
     tab.say({
       case: "hello",
       value: {
-        protocol: 6,
+        protocol: 7,
         clientId,
         historyId: "",
         position: 0,
@@ -982,7 +982,7 @@ test("a ping before the welcome closes its connection", async () => {
   joining.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "",
       historyId: "",
       position: 0,
@@ -1012,7 +1012,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   const early = newTab(here);
 
   const hello = {
-    protocol: 6,
+    protocol: 7,
     clientId: "",
     historyId: "",
     position: 0,
@@ -1056,7 +1056,7 @@ test("a room that hears its log after the stop welcomes nobody, and leaves the c
   early.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "",
       historyId: "",
       position: 0,
@@ -1091,7 +1091,7 @@ test("while a room opens, a connection can leave one hello there and no more", a
   const opened = Promise.withResolvers<void>();
 
   const hello = {
-    protocol: 6,
+    protocol: 7,
     clientId: "",
     historyId: "",
     position: 0,
@@ -1133,7 +1133,7 @@ test("the longest pass fits into a hello that waits while the room opens", async
   tab.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "A",
       historyId: "",
       position: 0,
@@ -1152,7 +1152,7 @@ test("while a room opens, 512 connections wait for it, and one more hears that t
   const opened = Promise.withResolvers<void>();
 
   const hello = {
-    protocol: 6,
+    protocol: 7,
     clientId: "",
     historyId: "",
     position: 0,
@@ -1201,7 +1201,7 @@ test("while a room opens, a connection that says no hello for 10 seconds ends", 
   ann.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "",
       historyId: "",
       position: 0,
@@ -1244,7 +1244,7 @@ test("a message that a client may not send closes its connection and changes not
   ahead.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "A",
       historyId: "history",
       position: 9,

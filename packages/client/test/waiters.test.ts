@@ -100,7 +100,7 @@ async function liveWith(record: Kept) {
   return { ...page, server };
 }
 
-const today = { undoMeans: 1 } as const;
+const today = { undoMeans: 2 } as const;
 
 test("a start and an undo wait for an undo of another version, and a change and a stop do not", async () => {
   const page = await liveWith(
@@ -501,7 +501,7 @@ test("a click waits too, stays over a reload, and the person can drop it alone",
   const key = await page.client.add({ kind: "undo", target: 3 });
 
   expect(await page.client.add({ kind: "undo", target: 3 }), "a second click").toBe(key);
-  expect(device.kept?.unseen).toMatchObject([{}, { goesAfter: true, undoMeans: 1 }]);
+  expect(device.kept?.unseen).toMatchObject([{}, { goesAfter: true, undoMeans: 2 }]);
   await page.client.close();
 
   const again = await newTab(newDevice(device.kept));

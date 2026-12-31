@@ -165,6 +165,30 @@ const corners: ReadonlyArray<Corner> = [
 
 const roomForHandles = 40;
 
+const slip = 3;
+const caughtUp = 9;
+
+function withoutSlip({ x, y }: Point, scale: number): Point {
+  const pixels = Math.hypot(x, y) * scale;
+
+  const part =
+    pixels < caughtUp ? (Math.max(0, 1 - slip / pixels) * caughtUp) / (caughtUp - slip) : 1;
+
+  return { x: x * part, y: y * part };
+}
+
+function hasOpenPopover(node: Node): boolean {
+  const root = node.getRootNode();
+
+  if (!CSS.supports("selector(:popover-open)") || !tracksFocus(root)) {
+    return false;
+  }
+
+  return (
+    root.querySelector(":popover-open") !== null || ("host" in root && hasOpenPopover(root.host))
+  );
+}
+
 function isInside({ path }: Visible, at: Point, one: Point, other: Point) {
   const { x, y, width, height } = path.getBBox();
   const left = x + at.x;
@@ -325,6 +349,20 @@ export function surface(
     const item = itemMap.get(id);
 
     return item && { x: item.box.x, y: item.box.y };
+  }
+
+  function selectedItemPoints(): Map<string, Point> {
+    const items = new Map<string, Point>();
+
+    for (const id of selectedItemIds()) {
+      const at = itemPoint(id);
+
+      if (at) {
+        items.set(id, at);
+      }
+    }
+
+    return items;
   }
 
   function applyNode(id: string, chosen: boolean) {
@@ -520,14 +558,14 @@ export function surface(
     mark.group.style.cursor = tool === "select" ? "move" : "inherit";
   }
 
-  function outline(mark: Visible) {
+  function outline(mark: Visible, measured?: DOMRect) {
     const frame = selected.get(mark.id);
 
     if (!frame) {
       return;
     }
 
-    const bounds = mark.path.getBBox();
+    const bounds = measured ?? mark.path.getBBox();
     const pad = mark.ink.width / 2 + 6;
     frame.setAttribute("x", String(bounds.x - pad));
     frame.setAttribute("y", String(bounds.y - pad));
@@ -598,18 +636,22 @@ export function surface(
     }
 
     for (const id of next) {
-      const mark = visible.get(id);
-
-      if (mark) {
-        if (!selected.has(id)) {
-          selected.set(id, dashed());
-          mark.group.setAttribute("aria-pressed", "true");
-          outline(mark);
-        }
-      } else if (itemMap.has(id) && !selectedItems.has(id)) {
+      if (!visible.has(id) && itemMap.has(id) && !selectedItems.has(id)) {
         selectedItems.add(id);
         applyNode(id, true);
       }
+    }
+
+    const added = [...next].flatMap((id) => {
+      const mark = selected.has(id) ? undefined : visible.get(id);
+
+      return mark ? [{ mark, bounds: mark.path.getBBox() }] : [];
+    });
+
+    for (const { mark, bounds } of added) {
+      selected.set(mark.id, dashed());
+      mark.group.setAttribute("aria-pressed", "true");
+      outline(mark, bounds);
     }
 
     const chosen = chosenIds();
@@ -824,6 +866,7 @@ export function surface(
     const active = activeElement();
     const focus = active && groups.get(active)?.group;
     let previous: Element | null = null;
+    let hasMovedSelection = false;
     let number = 0;
     let at = 0;
 
@@ -890,13 +933,24 @@ export function surface(
       }
 
       if (mark.value !== value) {
+        const { d, color, width } = mark.ink;
+        const isOnlyMoved = existing && d === ink.d && color === ink.color && width === ink.width;
         mark.ink = ink;
         mark.value = value;
-        mark.bounds = undefined;
-        paint(mark.path, ink);
-        mark.hit.setAttribute("d", ink.d);
+
+        if (!isOnlyMoved) {
+          mark.bounds = undefined;
+          paint(mark.path, ink);
+          mark.hit.setAttribute("d", ink.d);
+        }
+
         settle(mark);
-        outline(mark);
+
+        if (!isOnlyMoved) {
+          outline(mark);
+        } else if (selected.has(id)) {
+          hasMovedSelection = true;
+        }
       }
 
       const next: Element | null = previous ? previous.nextElementSibling : layer.firstElementChild;
@@ -906,6 +960,10 @@ export function surface(
       }
 
       previous = mark.group;
+    }
+
+    if (hasMovedSelection) {
+      showGrips();
     }
 
     select(chosenIds());
@@ -1016,7 +1074,7 @@ export function surface(
       kind: "drag",
       start,
       marks: selection(),
-      items: new Map(),
+      items: selectedItemPoints(),
       ...still,
       pressed,
       ids: null,
@@ -1038,16 +1096,7 @@ export function surface(
     }
 
     nodeOf(id)?.focus({ preventScroll: true });
-    const items = new Map<string, Point>();
-
-    for (const each of selectedItemIds()) {
-      const at = itemPoint(each);
-
-      if (at) {
-        items.set(each, at);
-      }
-    }
-
+    const items = selectedItemPoints();
     const pressed = isAdding ? null : id;
     const heldIds = chosenIds();
 
@@ -1247,7 +1296,7 @@ export function surface(
         break;
       case "drag": {
         const { marks, start, by } = gesture;
-        const next = { x: end.x - start.x, y: end.y - start.y };
+        const next = withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
 
         if ((!marks.size && !gesture.items.size) || (next.x === by.x && next.y === by.y)) {
           break;
@@ -1464,16 +1513,7 @@ export function surface(
 
     if (gesture?.kind !== "nudge") {
       const corner: Corner | null = single ? { x: "right", y: "bottom" } : null;
-      const items = new Map<string, Point>();
-
-      for (const id of itemIds) {
-        const at = itemPoint(id);
-
-        if (at) {
-          items.set(id, at);
-        }
-      }
-
+      const items = selectedItemPoints();
       const heldIds = chosenIds();
 
       callbacks.grab?.(heldIds);
@@ -1635,6 +1675,12 @@ export function surface(
     }
   }
 
+  function keepNextTap(event: TouchEvent) {
+    if (event.cancelable && !hasOpenPopover(svg)) {
+      event.preventDefault();
+    }
+  }
+
   function leaveFocus({ relatedTarget }: FocusEvent) {
     const staysHere =
       relatedTarget !== null &&
@@ -1646,6 +1692,7 @@ export function surface(
     }
   }
 
+  svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
   host.addEventListener("pointerdown", down, { signal });
   host.addEventListener("pointermove", move, { signal });
   host.addEventListener("pointerup", finish, { signal });

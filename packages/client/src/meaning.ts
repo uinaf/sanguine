@@ -3,7 +3,7 @@ import type { Item, Kept, OpenEdit, UnseenEdit, Work } from "./client.ts";
 import type { InitialName } from "./initial.ts";
 import type { Confirmed } from "./seen.ts";
 
-export const undoMeaning = 1;
+export const undoMeaning = 2;
 
 /**
  * The reply can arrive before the entry. It belongs to this edit and the item that shows it, even

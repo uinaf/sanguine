@@ -3,10 +3,10 @@ Promise: the-next-tap-counts
 Rule: #89
 Test: lab/test/after-stroke.test.ts > a tap on the drawing closes an open popover
 
---- a/apps/www/src/drawing/controls.ts
-+++ b/apps/www/src/drawing/controls.ts
-@@ -17,3 +17,3 @@
- function keepNextTap(event: TouchEvent) {
--  if (event.cancelable && !document.querySelector(":popover-open")) {
-+  if (event.cancelable) {
-     event.preventDefault();
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1240,3 +1240,3 @@
+   function keepNextTap(event: TouchEvent) {
+-    if (event.cancelable && !hasOpenPopover(svg)) {
++    if (event.cancelable) {
+       event.preventDefault();

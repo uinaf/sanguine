@@ -15,10 +15,8 @@ Enter, move it with the mouse or the arrow keys, and press Delete to remove it. 
 
 Press **Organize the cards into groups**. The script sorts the cards by title and puts them in
 columns of five, one edit for each card. While you type in a title or drag a card, the agent waits for
-that card. **Stop** ends the agent and keeps what it already moved. **Undo** asks to put the agent's
-moves back, keep the cards that you moved after it, and list them. That waits for
-[#46](https://github.com/uinaf/sanguine/issues/46); today the board says that the run moved cards and
-keeps them.
+that card. **Stop** ends the agent and keeps what it already moved. **Undo** puts the agent's moves
+back, keeps the cards that you moved after it or hold, and lists them with the reason.
 
 The board saves in `.sanguine/canvas.db` in the folder where the server runs. Stop it with Ctrl+C or
 kill it with `kill -9`; the saved board stays. Open the address in a fresh browser profile to check
@@ -41,8 +39,9 @@ separate browser profiles and a fresh third one. Ann and Ben add, edit and delet
 The agent organizes the cards while Ann holds one. Ann moves three cards, one back to where it was
 before the agent. Ben goes offline, moves a card and comes back. The server is killed with `SIGKILL`
 and starts again on the same file. The fresh profile and both other profiles are compared with the
-log on disk, read by the model alone. The undo step expects today's refusal and holds the final
-assertions for when [#46](https://github.com/uinaf/sanguine/issues/46) lands.
+log on disk, read by the model alone. The undo step checks that the agent's moves go back, that the
+cards Ann moved stay where she put them, and that a held card stays with its reason. It kills the
+server, opens a fresh profile, and clicks Undo a second time to check that nothing changes.
 
 Each run leaves a screenshot of each profile and the time of each step in `.sanguine/evidence/board/`.
 The server, the agent over a real room and the log reader also run without a browser in

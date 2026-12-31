@@ -1,9 +1,11 @@
 import {
   type Author,
   decodeSnapshotPart,
+  type Earlier,
   encodeSnapshotPart,
   RunStage,
   type SnapshotPart,
+  type SnapshotRun,
 } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -72,7 +74,7 @@ function decoded(bytes: Uint8Array): SnapshotPart {
 
 function encoded(part: Partial<SnapshotPart>): Uint8Array {
   const made = encodeSnapshotPart({
-    format: 1,
+    format: 2,
     position: 2,
     number: 0,
     more: false,
@@ -82,6 +84,7 @@ function encoded(part: Partial<SnapshotPart>): Uint8Array {
     clients: [],
     ends: [],
     runs: [],
+    forgottenRun: 0,
     ...part,
   });
 
@@ -129,9 +132,10 @@ function joined(parts: ReadonlyArray<Uint8Array>) {
       const stage = Object.entries(RunStage).find(([, known]) => known === run.stage)?.[0] ?? "?";
 
       (runs[name] ??= { stage, earlier: [] }).earlier.push(
-        ...run.earlier.map(
-          ({ objectId, name: field, value, writer }) =>
-            `${objectId}.${field} was ${value ? String(plain(value)) : "not there"} by ${nameAt(writer)}`,
+        ...run.earlier.map(({ objectId, kind }) =>
+          kind.case === "field"
+            ? `${objectId}.${kind.value.name} was ${kind.value.value ? String(plain(kind.value.value)) : "not there"} by ${nameAt(kind.value.writer)}`
+            : `${objectId}: ${kind.case}`,
         ),
       );
     }
@@ -192,6 +196,156 @@ const byHand = [
     ],
   }),
 ] as const;
+
+const emptyRun = (author: number): SnapshotRun => ({
+  ...{ author, stage: RunStage.open, closedAt: 0, tooOld: false, earlier: [] },
+  undoSize: 1024 + 2 * 160,
+  undoItems: 2,
+});
+
+const deletedCard: Earlier = {
+  objectId: "card",
+  kind: {
+    case: "object",
+    value: {
+      ...{ id: "card", type: "card", fields: [] },
+      place: { parentId: "", order: Uint8Array.of(128) },
+      placeWriter: 2,
+      point: { x: 0, y: 0 },
+      pointWriter: 2,
+    },
+  },
+};
+
+const ancestors: Earlier = {
+  objectId: "card",
+  kind: { case: "ancestors", value: { ancestors: [], deletedAt: 3, deletedChange: 0 } },
+};
+
+test.each([false, true])(
+  "the next run exposes missing ancestors, across parts: %s",
+  async (cut) => {
+    const bot = authorOf("bot 2/ann");
+    const next = authorOf("cat 4/ann");
+
+    const start = {
+      position: 5,
+      more: true,
+      deletedIds: ["card"],
+      writers: [bot, authorOf("ann")],
+    };
+
+    const run = {
+      ...emptyRun(1),
+      undoSize: 1024 + 3 * 160 + 160 + 4 + 4 + 4,
+      undoItems: 4,
+    };
+
+    for (const complete of [true, false]) {
+      const core = await newCore();
+      const earlier = complete && !cut ? [deletedCard, ancestors] : [deletedCard];
+      const first = { ...run, earlier };
+
+      if (cut) {
+        expect(brief(core, loadPart(encoded({ ...start, runs: [first] })))).toBe("nothing");
+      }
+
+      const part = cut
+        ? encoded({
+            position: 5,
+            number: 1,
+            more: true,
+            writers: complete ? [bot, next] : [next],
+            runs: complete ? [{ ...run, earlier: [ancestors] }, emptyRun(2)] : [emptyRun(1)],
+          })
+        : encoded({ ...start, writers: [...start.writers, next], runs: [first, emptyRun(3)] });
+
+      expect(brief(core, loadPart(part))).toBe(complete ? "nothing" : "fault badPart");
+    }
+  },
+);
+
+test("a second empty half contradicts the first as soon as its part arrives", async () => {
+  const bot = authorOf("bot 2/ann");
+  const ann = authorOf("ann");
+
+  const order: Earlier = {
+    objectId: "card",
+    kind: { case: "order", value: { order: new Uint8Array(), writer: 0 } },
+  };
+
+  const empty: Earlier = { objectId: "card", kind: { case: "point", value: { writer: 0 } } };
+
+  const point: Earlier = {
+    objectId: "card",
+    kind: { case: "point", value: { point: { x: 1, y: 2 }, writer: 2 } },
+  };
+
+  const run = {
+    ...emptyRun(1),
+    undoSize: 1024 + 3 * 160 + 64 + 4 + 48 + 64 + 32,
+    undoItems: 4,
+  };
+
+  const start = { position: 5, deletedIds: ["card"], writers: [bot], more: true };
+  const first = encoded({ ...start, runs: [{ ...run, earlier: [order] }] });
+
+  const second = encoded({
+    position: 5,
+    number: 1,
+    more: true,
+    writers: [bot],
+    runs: [{ ...run, earlier: [empty] }],
+  });
+
+  const together = encoded({ ...start, runs: [{ ...run, earlier: [order, empty] }] });
+
+  const valid = encoded({
+    ...start,
+    more: false,
+    writers: [bot, ann],
+    runs: [{ ...run, earlier: [order, point] }],
+  });
+
+  const checker = await newCore();
+
+  expect(brief(checker, loadPart(valid))).toBe("nothing");
+  expect(brief(checker, comparePart(together))).toBe("fault badPart");
+  expect(answerTo(checker, first)).toEqual({ equal: true, more: true });
+  expect(answerTo(checker, second)).toEqual({ equal: false, more: true });
+
+  const core = await newCore();
+
+  expect(brief(core, loadPart(together))).toBe("fault badPart");
+  expect(brief(core, loadPart(first))).toBe("nothing");
+  expect(brief(core, loadPart(second))).toBe("fault badPart");
+
+  const next = encoded({
+    position: 5,
+    number: 1,
+    more: true,
+    writers: [authorOf("cat 4/ann")],
+    runs: [emptyRun(1)],
+  });
+
+  for (const half of [order, empty]) {
+    const undoSize = 1024 + 2 * 160 + 64 + 4 + (half === order ? 48 + 64 : 32);
+    const alone = { ...run, undoSize, undoItems: 3, earlier: [half] };
+
+    expect(brief(core, loadPart(encoded({ ...start, runs: [alone] })))).toBe("nothing");
+    expect(brief(core, loadPart(next))).toBe("fault badPart");
+  }
+
+  const complete = encoded({
+    position: 5,
+    number: 1,
+    writers: [bot, ann],
+    runs: [{ ...run, earlier: [point] }],
+  });
+
+  expect(brief(core, loadPart(first))).toBe("nothing");
+  expect(brief(core, loadPart(complete))).toBe("nothing");
+});
 
 async function loaded(...entries: ReadonlyArray<Uint8Array>): Promise<Core> {
   const core = await newCore();
@@ -427,11 +581,12 @@ test("a snapshot right after an undo opens, and keeps nothing for that run", asy
 
   expect(view(opened, "confirmed").whole.objects).toEqual(view(core, "confirmed").whole.objects);
   expect(brief(opened, decide(asks("A3/x", "ann", undoRun(2))))).toBe("A3 undone at 4");
+  expect(brief(opened, decide(asks("C1/x", "ben", undoRun(2))))).toBe("C1 undone at 4");
 });
 
 const accessEnd = (personId: string, endsRuns: boolean, number: number) =>
   bytesOf({
-    format: 5,
+    format: 6,
     savedAt: 1000,
     writers: [],
     kind: {
@@ -439,6 +594,50 @@ const accessEnd = (personId: string, endsRuns: boolean, number: number) =>
       value: { personId, endsRuns, by: "admin", requestId: new Uint8Array(16).fill(number) },
     },
   });
+
+test("S16: two agents closed together survive a newer access change and separate undos", async () => {
+  const source = await newCore();
+  const first = asks("A1/a", "pip for ann", startRun());
+  const second = asks("B1/b", "moss for ann", startRun());
+  expect(brief(source, decide(first, second))).toBe("2 to store after 0");
+  ask(source, stored(2));
+  const leaf = edit("A2/c", "pip 1/ann", [create("leaf")]);
+  const moth = edit("B2/d", "moss 2/ann", [create("moth")]);
+  expect(brief(source, decide(leaf, moth))).toBe("2 to store after 2");
+  ask(source, stored(4));
+  expect(brief(source, load(4, accessEnd("ann", true, 5), accessEnd("ann", false, 6)))).toBe(
+    "nothing",
+  );
+
+  const bytes = take(source, 0).bytes;
+  const part = decoded(bytes);
+  expect(part.ends).toEqual([{ personId: "ann", position: 6 }]);
+  expect(part.runs.map(({ stage, closedAt }) => [stage, closedAt])).toEqual([
+    [RunStage.ended, 5],
+    [RunStage.ended, 5],
+  ]);
+  expect(compared(source, bytes)).toBe(true);
+
+  for (const ends of [[], [{ personId: "ben", position: 6 }], [{ personId: "ann", position: 3 }]]) {
+    expect(brief(await newCore(), loadPart(encoded({ ...part, ends })))).toBe("fault badPart");
+  }
+
+  const opened = await newCore();
+  expect(brief(opened, loadPart(bytes))).toBe("nothing");
+
+  for (const core of [source, opened]) {
+    const late = edit("B3/e", "moss 2/ann", [create("late")]);
+    expect(brief(core, decide(late))).toBe("B3 refused runEnded");
+    expect(brief(core, decide(asks("C1/f", "ben", undoRun(2))))).toBe("1 to store after 6");
+    expect(brief(core, stored(7))).toBe("C1 saved at 7");
+    expect(view(core, "confirmed").whole.objects.map(({ id }) => id)).toEqual(["leaf"]);
+    expect(brief(core, decide(asks("C2/g", "ben", undoRun(1))))).toBe("1 to store after 7");
+    expect(brief(core, stored(8))).toBe("C2 saved at 8");
+    expect(view(core, "confirmed").whole.objects).toEqual([]);
+  }
+
+  expect(takeAll(opened)).toEqual(takeAll(source));
+});
 
 test("S16: a snapshot keeps the latest end for each person and protects their agents", async () => {
   const core = await newCore();

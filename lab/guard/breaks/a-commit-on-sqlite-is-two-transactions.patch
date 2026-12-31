@@ -1,0 +1,18 @@
+Break: On SQLite, a commit stores its entries first, and its head in a second transaction
+Promise: saved-stays-saved
+Rule: rules 1
+Test: packages/journal/test/sqlite.test.ts > an undo of 16 native changes on SQLite survives a kill after the commit
+
+diff --git a/packages/journal/src/sqlite-statements.ts b/packages/journal/src/sqlite-statements.ts
+index 8a349f8..ff27ba0 100644
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
+@@ -390,6 +390,8 @@ export function openJournal(
+         insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
+       }
+ 
++      database.exec("COMMIT");
++      database.exec("BEGIN IMMEDIATE");
+       move.run(batch.canvas, batch.log, head, batch.batchId);
+       extendClaim(batch);
+       endStop.run(batch.canvas);

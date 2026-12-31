@@ -8,6 +8,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { browserName } from "../../../tools/browser.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
+import { countWork } from "../../client/test/work.ts";
 import type { AnyAgent } from "../../server/src/agents.ts";
 import { open, openTab, readLog, sees } from "../../server/test/harness.ts";
 import { Board, Card } from "./canvas-plan.ts";
@@ -170,6 +171,330 @@ test("a marquee selects two strokes and a card, and one drag moves all three as 
 
   expect(readLog(file)).toHaveLength(2);
   expect(readLog(file).every((line) => line.endsWith(", edit"))).toBe(true);
+});
+
+test("selecting and dropping a card with many strokes lays the drawing out once and repaints none of them", async () => {
+  const { page } = await visit();
+  const saved = () => page.locator(".sanguine-status").textContent();
+
+  await page.getByRole("button", { name: "Seed many" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(100);
+  await expect.poll(saved).toBe("Saved");
+  await countWork(page, ".sanguine-editor");
+
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 320);
+  await page.evaluate(() => takeWork());
+  await page.mouse.up();
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(100);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(1);
+  expect((await page.evaluate(() => takeWork())).layouts, "select").toBeLessThanOrEqual(2);
+
+  await page.mouse.move(570, 270);
+  await page.mouse.down();
+  await page.mouse.move(610, 290, { steps: 5 });
+  await page.evaluate(() => takeWork());
+  await page.mouse.up();
+  await expect.poll(() => at(page)).toMatchObject({ x: 90, y: -80 });
+  await expect.poll(saved).toBe("Saved");
+  expect(new Set(await transforms(page))).toEqual(new Set(["translate(40 20)"]));
+
+  const drop = await page.evaluate(() => takeWork());
+  expect(drop.layouts, "drop").toBeLessThanOrEqual(1);
+  expect(drop.writes["d"] ?? 0, "no path is written again").toBe(0);
+  expect(await page.locator("[data-item]").evaluate((node) => node.style.translate)).toBe("");
+});
+
+async function seedBoxAndSelectCard(page: Awaited<ReturnType<typeof visit>>["page"]) {
+  await page.getByRole("button", { name: "Seed box" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(1);
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(1);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 320);
+  await page.mouse.up();
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(1);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(1);
+}
+
+const boxEdge = async (page: Awaited<ReturnType<typeof visit>>["page"], index = 0) => {
+  const bounds = await page.locator("[data-mark] [data-ink]").nth(index).boundingBox();
+
+  if (bounds === null) {
+    throw new Error("The shape has no box");
+  }
+
+  return { x: bounds.x + bounds.width / 2, y: bounds.y + 1 };
+};
+
+const inkStart = async (page: Awaited<ReturnType<typeof visit>>["page"], index = 0) => {
+  const bounds = await page.locator("[data-mark] [data-ink]").nth(index).boundingBox();
+
+  if (bounds === null) {
+    throw new Error("The shape has no box");
+  }
+
+  return { x: bounds.x + 2, y: bounds.y + 2 };
+};
+
+test("a drag by a selected box moves the card with it live and as one saved edit", async () => {
+  const { page, server, file } = await visit();
+
+  await seedBoxAndSelectCard(page);
+  const card = page.locator("[data-item]");
+  const from = await boxEdge(page);
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
+  const liveCard = await card.evaluate((node) => node.style.translate);
+  const liveBox = await transforms(page);
+  await page.mouse.up();
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+
+  expect.soft(liveCard, "the card moves live with the box").toBe("40px 20px");
+  expect.soft(liveBox, "the box moves live").toEqual(["translate(40 20)"]);
+  expect.soft(await at(page), "the card is saved at its new place").toMatchObject({
+    x: 90,
+    y: -80,
+  });
+  expect
+    .soft(await transforms(page), "the box is saved at its new place")
+    .toEqual(["translate(40 20)"]);
+
+  await server[Symbol.asyncDispose]();
+
+  expect.soft(readLog(file), "the seed and one drag").toHaveLength(2);
+  expect.soft(readLog(file).every((line) => line.endsWith(", edit"))).toBe(true);
+});
+
+test("a drag by an ellipse or an arrow moves the rest of their selection with a card", async () => {
+  const { page, server, file } = await visit();
+
+  await page.getByRole("button", { name: "Add card" }).click();
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(1);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+
+  await page.getByRole("button", { name: "Ellipse" }).click();
+  await page.mouse.move(300, 400);
+  await page.mouse.down();
+  await page.mouse.move(380, 450, { steps: 5 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Arrow" }).click();
+  await page.mouse.move(420, 400);
+  await page.mouse.down();
+  await page.mouse.move(500, 440, { steps: 5 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Select" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(2);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 480);
+  await page.mouse.up();
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(2);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(1);
+  expect(await page.locator("[data-corner]").count(), "no handles with the card").toBe(0);
+
+  const card = page.locator("[data-item]");
+  const from = await boxEdge(page, 0);
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
+  expect.soft(await card.evaluate((node) => node.style.translate), "live card").toBe("40px 20px");
+  expect
+    .soft(await transforms(page), "live ellipse and arrow")
+    .toEqual(["translate(40 20)", "translate(40 20)"]);
+  await page.mouse.up();
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  expect.soft(await at(page)).toMatchObject({ x: 90, y: -80 });
+  expect.soft(await transforms(page)).toEqual(["translate(40 20)", "translate(40 20)"]);
+
+  const arrow = await inkStart(page, 1);
+
+  await page.mouse.move(arrow.x, arrow.y);
+  await page.mouse.down();
+  await page.mouse.move(arrow.x + 20, arrow.y + 10, { steps: 5 });
+  expect
+    .soft(await card.evaluate((node) => node.style.translate), "live card on arrow")
+    .toBe("20px 10px");
+  await page.mouse.up();
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  expect.soft(await at(page)).toMatchObject({ x: 110, y: -70 });
+  expect.soft(await transforms(page)).toEqual(["translate(60 30)", "translate(60 30)"]);
+
+  await server[Symbol.asyncDispose]();
+
+  expect.soft(readLog(file), "the card, two shapes and two drags").toHaveLength(5);
+  expect.soft(readLog(file).every((line) => line.endsWith(", edit"))).toBe(true);
+});
+
+test("a drag by one of two selected boxes moves the other box and a card together", async () => {
+  const { page, server, file } = await visit();
+
+  await page.getByRole("button", { name: "Seed box" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(1);
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(1);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+
+  await page.getByRole("button", { name: "Rectangle" }).click();
+  await page.mouse.move(300, 400);
+  await page.mouse.down();
+  await page.mouse.move(380, 450, { steps: 5 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Select" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(2);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 480);
+  await page.mouse.up();
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(2);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(1);
+  expect(await page.locator("[data-corner]").count(), "no handles with two boxes").toBe(0);
+
+  const card = page.locator("[data-item]");
+  const from = await boxEdge(page, 0);
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
+  expect.soft(await card.evaluate((node) => node.style.translate), "live card").toBe("40px 20px");
+  expect
+    .soft(await transforms(page), "live boxes")
+    .toEqual(["translate(40 20)", "translate(40 20)"]);
+  await page.mouse.up();
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  expect.soft(await at(page)).toMatchObject({ x: 90, y: -80 });
+  expect.soft(await transforms(page)).toEqual(["translate(40 20)", "translate(40 20)"]);
+
+  await server[Symbol.asyncDispose]();
+
+  expect.soft(readLog(file), "the seed, one drawn box and one drag").toHaveLength(3);
+  expect.soft(readLog(file).every((line) => line.endsWith(", edit"))).toBe(true);
+});
+
+test("a box selected with a card after zoom drags both by canvas distance and keeps no handles", async () => {
+  const { page, server, file } = await visit();
+
+  await page.getByRole("button", { name: "Seed box" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(1);
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(1);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  await page.locator("svg.sanguine-paper").evaluate((svg) => {
+    svg.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: -500 * Math.log(2),
+        clientX: 500,
+        clientY: 300,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect
+    .poll(() => page.getByRole("button", { name: /Fit the drawing, now 200%/u }).count())
+    .toBe(1);
+
+  const from = await boxEdge(page);
+  const card = page.locator("[data-item]");
+  const box = await card.boundingBox();
+
+  if (box === null) {
+    throw new Error("The card has no box");
+  }
+
+  await page.mouse.click(from.x, from.y);
+  expect(await page.locator("[data-corner]").count(), "the box alone has handles").toBe(4);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.8);
+  await page.keyboard.up("Shift");
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(1);
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(1);
+  expect(await page.locator("[data-corner]").count(), "no handles with the card").toBe(0);
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
+  expect.soft(await card.evaluate((node) => node.style.translate), "live card").toBe("20px 10px");
+  expect.soft(await transforms(page), "live box").toEqual(["translate(20 10)"]);
+  expect.soft(await page.locator("[data-corner]").count(), "no handles during drag").toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  expect.soft(await at(page)).toMatchObject({ x: 70, y: -90 });
+  expect.soft(await transforms(page)).toEqual(["translate(20 10)"]);
+  expect.soft(await page.locator("[data-corner]").count(), "no handles after drop").toBe(0);
+
+  await server[Symbol.asyncDispose]();
+
+  expect.soft(readLog(file), "the seed and one drag").toHaveLength(2);
+  expect.soft(readLog(file).every((line) => line.endsWith(", edit"))).toBe(true);
+});
+
+test("a box selected with a card shows no handles until the card is deselected", async () => {
+  const { page } = await visit();
+
+  await seedBoxAndSelectCard(page);
+  expect.soft(await page.locator("[data-corner]").count(), "no handles with the card").toBe(0);
+
+  const from = await boxEdge(page);
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 20, from.y + 10, { steps: 3 });
+  expect.soft(await page.locator("[data-corner]").count(), "no handles during the drag").toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  expect.soft(await page.locator("[data-corner]").count(), "no handles after the drop").toBe(0);
+
+  const card = await page.locator("[data-item]").boundingBox();
+
+  if (card === null) {
+    throw new Error("The card has no box");
+  }
+
+  await page.keyboard.down("Shift");
+  await page.mouse.click(card.x + card.width / 2, card.y + card.height * 0.8);
+  await page.keyboard.up("Shift");
+
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(0);
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(1);
+  expect(await page.locator("[data-corner]").count(), "the box alone has handles").toBe(4);
+});
+
+test("a box dropped together with a card keeps its frame around it and has no corners", async () => {
+  const { page } = await visit();
+
+  await page.getByRole("button", { name: "Seed box" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(1);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 320);
+  await page.mouse.up();
+  await page.mouse.move(570, 270);
+  await page.mouse.down();
+  await page.mouse.move(610, 290, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => at(page)).toMatchObject({ x: 90, y: -80 });
+
+  const mark = page.locator("[data-mark]");
+  const frame = await mark.locator("rect").boundingBox();
+  const ink = await mark.locator("[data-ink]").boundingBox();
+
+  if (frame === null || ink === null) {
+    throw new Error("The box or its frame is not there");
+  }
+
+  expect(frame.x + frame.width / 2).toBeCloseTo(ink.x + ink.width / 2, 0);
+  expect(frame.y + frame.height / 2).toBeCloseTo(ink.y + ink.height / 2, 0);
+  expect(ink.x, "the box moved with the card").toBeCloseTo(340, -1);
+  expect(await page.locator("[data-corner]").count()).toBe(0);
 });
 
 test("typing, selecting text with the mouse and arrow keys inside the input never moves or deletes the card", async () => {
@@ -374,6 +699,68 @@ test("at 200% zoom and after panning, a drag moves the card by the right distanc
       return { x: end.x - start.x, y: end.y - start.y };
     })
     .toEqual({ x: screen.x / scale, y: screen.y / scale });
+});
+
+test("a hand that slips in a click on a card moves nothing at any zoom, and a small drag starts without a jump", async () => {
+  const { page, server, file } = await visit();
+
+  await seed(page);
+  const card = page.locator("[data-item]");
+  const moved = () => card.evaluate((node) => Number.parseFloat(node.style.translate || "0"));
+
+  const press = async () => {
+    const box = (await card.boundingBox()) ?? expect.fail("The card has no box");
+    const from = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.8 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+
+    return from;
+  };
+
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 320);
+  await page.mouse.up();
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(2);
+
+  for (const zoom of [1, 2]) {
+    await page.locator("svg.sanguine-paper").evaluate((svg, by) => {
+      const deltaY = -500 * Math.log(by);
+      const at = { clientX: 500, clientY: 300 };
+      svg.dispatchEvent(
+        new WheelEvent("wheel", { deltaY, ...at, bubbles: true, cancelable: true }),
+      );
+    }, zoom);
+
+    const clicked = await press();
+    await page.mouse.move(clicked.x + 2, clicked.y + 2);
+    expect(await moved(), "a slip shows no move").toBe(0);
+    await page.mouse.up();
+    expect(await at(page)).toMatchObject({ x: 50, y: -100 });
+    expect(await transforms(page)).toEqual(["translate(0 0)", "translate(0 0)"]);
+    expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(0);
+    expect(await card.getAttribute("data-selected"), "the click selects the card").toBe("true");
+
+    const from = await press();
+    const steps: Array<number> = [];
+    let last = 0;
+
+    for (let x = 1; x <= 20; x++) {
+      await page.mouse.move(from.x + x, from.y);
+      const now = (await moved()) * zoom;
+      steps.push(now - last);
+      last = now;
+    }
+
+    expect(Math.max(...steps), "no jump").toBeLessThan(2);
+    expect(last, "the card is under the pointer again").toBeCloseTo(20);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await moved()).toBe(0);
+  }
+
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file), "only the seed is saved").toHaveLength(1);
 });
 
 test("touch drags a card in a 390px page", async (context) => {

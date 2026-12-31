@@ -127,7 +127,7 @@ test("an end of access has no writers and a dropped one leaves no entry", async 
   const core = await newCore();
   const ended = { personId: "ann", endsRuns: true, requestId: new Uint8Array(16), by: "admin" };
   const kind = { case: "accessEnded", value: ended } as const;
-  const entry = { format: 5, writers: [], savedAt: 1000, kind };
+  const entry = { format: 6, writers: [], savedAt: 1000, kind };
   expect(brief(core, { case: "endAccess", value: { ...ended, savedAt: 1000 } })).toBe(
     "1 to store after 0",
   );

@@ -1,0 +1,12 @@
+Break: A browser that does not know popovers loses the tap after a quick stroke
+Promise: the-next-tap-counts
+Rule: #89
+Test: packages/client/test/editor.test.ts > a browser without popovers also keeps the tap after a stroke
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -115,3 +115,3 @@
+ 
+-  if (!CSS.supports("selector(:popover-open)") || !tracksFocus(root)) {
++  if (!tracksFocus(root)) {
+     return false;

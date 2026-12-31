@@ -1,0 +1,13 @@
+Break: A box dropped together with a card keeps corners that resize only the box
+Promise: a-page-follows-its-canvas
+Rule: #89
+Test: packages/react/test/editor-canvas.test.ts > a box dropped together with a card keeps its frame around it and has no corners
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -577,4 +577,4 @@ export function surface(
+   function resizable() {
+-    const ids = chosenIds();
++    const ids = [...selected.keys()];
+     const mark = ids.length === 1 ? visible.get(ids[0] ?? "") : undefined;
+ 

@@ -73,7 +73,7 @@ const partOf = (objects: ReadonlyArray<Change>, writer: string): SnapshotPart =>
     pointPosition: at + 1,
     gonePosition: 0,
   })),
-  ...{ deletedIds: [], clients: [], ends: [], runs: [] },
+  ...{ forgottenRun: 0, deletedIds: [], clients: [], ends: [], runs: [] },
 });
 
 const aroundPage = 5;

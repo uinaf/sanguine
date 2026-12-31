@@ -55,6 +55,7 @@ import type {
   FieldBackJson,
   KeptJson,
   UndoneObjectJson,
+  ReturnedJson,
   UndoJson,
   AccessEndedJson,
   EntriesJson,
@@ -63,6 +64,12 @@ import type {
   SavedNumberJson,
   SnapshotClientJson,
   EarlierFieldJson,
+  EarlierMoveJson,
+  EarlierOrderJson,
+  EarlierPointJson,
+  MadeJson,
+  EarlierAncestorsJson,
+  EarlierJson,
   SnapshotRunJson,
   SnapshotEndJson,
   SnapshotPartJson,
@@ -145,6 +152,7 @@ export type {
   FieldBackJson,
   KeptJson,
   UndoneObjectJson,
+  ReturnedJson,
   UndoJson,
   AccessEndedJson,
   EntriesJson,
@@ -153,6 +161,13 @@ export type {
   SavedNumberJson,
   SnapshotClientJson,
   EarlierFieldJson,
+  EarlierMoveJson,
+  EarlierOrderJson,
+  EarlierPointJson,
+  MadeJson,
+  EarlierAncestorsJson,
+  EarlierKindJson,
+  EarlierJson,
   SnapshotRunJson,
   SnapshotEndJson,
   SnapshotPartJson,
@@ -530,42 +545,67 @@ export const RunEnded: Schema.Codec<v1.RunEnded, RunEndedJson> = message("RunEnd
   reason: whole(1, 2147483647),
 });
 
+/** An undo says what comes back, and not what it takes away. Entries of the run have the rest. */
 export type FieldBack = v1.FieldBack;
 
+/** An undo says what comes back, and not what it takes away. Entries of the run have the rest. */
 export const FieldBack: Schema.Codec<v1.FieldBack, FieldBackJson> = message("FieldBack", {
   name: text(1, 64),
   value: maybe(Value),
   writer: whole(0, 4294967295),
-  replaced: Value,
 });
 
+/** A field that stays as it is. */
 export type Kept = v1.Kept;
 
+/** A field that stays as it is. */
 export const Kept: Schema.Codec<v1.Kept, KeptJson> = message("Kept", {
-  field: text(0, 64),
+  field: text(1, 64),
   reason: whole(1, 2147483647),
   writer: whole(0, 4294967295),
 });
 
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines. */
 export type UndoneObject = v1.UndoneObject;
 
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines. */
 export const UndoneObject: Schema.Codec<v1.UndoneObject, UndoneObjectJson> = message("UndoneObject", {
   objectId: text(1, 64),
   back: list(FieldBack, 1014),
-  keptParts: list(Kept, 1014),
+  keptFields: list(Kept, 1014),
+  place: maybe(Place),
+  placeStays: whole(0, 2147483647),
+  placeWriter: whole(0, 4294967295),
+  point: maybe(Point),
+  pointStays: whole(0, 2147483647),
+  pointWriter: whole(0, 4294967295),
+  objectStays: whole(0, 2147483647),
+  objectWriter: whole(0, 4294967295),
+  removed: flag,
 });
 
-/** It puts back the fields of one run and ends the run. */
+/** An object that the run had deleted, as it is now. */
+export type Returned = v1.Returned;
+
+/** An object that the run had deleted, as it is now. */
+export const Returned: Schema.Codec<v1.Returned, ReturnedJson> = message("Returned", {
+  object: CanvasObject,
+  elsewhere: flag,
+  clamped: flag,
+});
+
+/** It puts back what one run did and ends the run. A reader applies all lines at once, and checks the tree after the last one. */
 export type Undo = v1.Undo;
 
-/** It puts back the fields of one run and ends the run. */
+/** It puts back what one run did and ends the run. A reader applies all lines at once, and checks the tree after the last one. */
 export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   run: whole(1, 9007199254740991),
   oldestOpenEdit: whole(1, 9007199254740991),
-  objects: list(UndoneObject, 4053),
+  objects: list(UndoneObject, 20399),
+  returned: list(Returned, 20399),
 });
 
 /** Every pass of this person that was signed before this entry is over, also those of their agents. No edit makes it. The backend of the app asks for it. */
@@ -579,13 +619,13 @@ export const AccessEnded: Schema.Codec<v1.AccessEnded, AccessEndedJson> = messag
   by: text(0, 64),
 });
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export type Entry = v1.Entry;
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
   format: whole(1, 4294967295),
-  writers: list(Author, 4077),
+  writers: list(Author, 13599),
   savedAt: whole(1, 9007199254740991),
   kind: Schema.Union([
     option("edit", SavedEdit),
@@ -648,15 +688,77 @@ export const SnapshotClient: Schema.Codec<v1.SnapshotClient, SnapshotClientJson>
   saved: list(SavedNumber, 1000000),
 });
 
-/** What an undo puts back. */
 export type EarlierField = v1.EarlierField;
 
-/** What an undo puts back. */
 export const EarlierField: Schema.Codec<v1.EarlierField, EarlierFieldJson> = message("EarlierField", {
-  objectId: text(1, 64),
   name: text(1, 64),
   value: maybe(Value),
   writer: whole(0, 4294967295),
+});
+
+/** Where the object goes when the run is still the writer of its place and of its point. */
+export type EarlierMove = v1.EarlierMove;
+
+/** Where the object goes when the run is still the writer of its place and of its point. */
+export const EarlierMove: Schema.Codec<v1.EarlierMove, EarlierMoveJson> = message("EarlierMove", {
+  place: Place,
+  placeWriter: whole(1, 4294967295),
+  point: Point,
+  pointWriter: whole(1, 4294967295),
+  movedAt: whole(1, 9007199254740991),
+  movedChange: whole(0, 4294967295),
+});
+
+/** The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back. */
+export type EarlierOrder = v1.EarlierOrder;
+
+/** The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back. */
+export const EarlierOrder: Schema.Codec<v1.EarlierOrder, EarlierOrderJson> = message("EarlierOrder", {
+  order: bytes(0, 64),
+  writer: whole(0, 4294967295),
+});
+
+/** The same for the point. */
+export type EarlierPoint = v1.EarlierPoint;
+
+/** The same for the point. */
+export const EarlierPoint: Schema.Codec<v1.EarlierPoint, EarlierPointJson> = message("EarlierPoint", {
+  point: maybe(Point),
+  writer: whole(0, 4294967295),
+});
+
+/** The run made the object. */
+export type Made = v1.Made;
+
+/** The run made the object. */
+export const Made: Schema.Codec<v1.Made, MadeJson> = message("Made", {});
+
+/** What was above an object when the run deleted it, the parent first. It is not in one message with the object, because both together can be larger than a part. */
+export type EarlierAncestors = v1.EarlierAncestors;
+
+/** What was above an object when the run deleted it, the parent first. It is not in one message with the object, because both together can be larger than a part. */
+export const EarlierAncestors: Schema.Codec<v1.EarlierAncestors, EarlierAncestorsJson> = message("EarlierAncestors", {
+  ancestors: list(Ancestor, 63),
+  deletedAt: whole(1, 9007199254740991),
+  deletedChange: whole(0, 4294967295),
+});
+
+/** One thing that an undo has to know about an object. */
+export type Earlier = v1.Earlier;
+
+/** One thing that an undo has to know about an object. */
+export const Earlier: Schema.Codec<v1.Earlier, EarlierJson> = message("Earlier", {
+  objectId: text(1, 64),
+  kind: Schema.Union([
+    option("made", Made),
+    option("object", CanvasObject),
+    option("ancestors", EarlierAncestors),
+    option("move", EarlierMove),
+    option("order", EarlierOrder),
+    option("point", EarlierPoint),
+    option("field", EarlierField),
+    noOption,
+  ]),
 });
 
 /** The number of the run is in its author. */
@@ -666,9 +768,11 @@ export type SnapshotRun = v1.SnapshotRun;
 export const SnapshotRun: Schema.Codec<v1.SnapshotRun, SnapshotRunJson> = message("SnapshotRun", {
   author: whole(1, 4294967295),
   stage: whole(1, 2147483647),
-  undoneAt: whole(0, 9007199254740991),
-  beyondFields: flag,
-  earlier: list(EarlierField, 1000000),
+  closedAt: whole(0, 9007199254740991),
+  tooOld: flag,
+  earlier: list(Earlier, 1000000),
+  undoSize: whole(0, 9007199254740991),
+  undoItems: whole(0, 4294967295),
 });
 
 /** The latest entry that ended passes for this person (S16). Only the log keeps its request id. */
@@ -695,6 +799,7 @@ export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = mes
   clients: list(SnapshotClient, 1000000),
   runs: list(SnapshotRun, 1000000),
   ends: list(SnapshotEnd, 1000000),
+  forgottenRun: whole(0, 9007199254740991),
 }).check(fits(v1.encodeSnapshotPart));
 
 export type Saved = v1.Saved;

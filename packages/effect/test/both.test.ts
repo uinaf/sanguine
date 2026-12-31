@@ -42,7 +42,7 @@ const undo = undone(
   "A1/a",
   "ann",
   2,
-  put("one", { week: [5, 1, "ann"] }),
+  put("one", { week: [1, "ann"] }),
   put("two", {}, { week: "ben" }),
 );
 

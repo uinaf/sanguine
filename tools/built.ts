@@ -26,7 +26,7 @@ export const recipes = {
   core: {
     output: "blood/dist/core.wasm",
     entry: "wasm.open",
-    options: ["--opt=2"],
+    options: ["--opt=s"],
     packages: ["blood/core", "blood/schema", "blood/wasm"],
   },
   codec: {

@@ -142,7 +142,7 @@ test.for([
   expect(taken(core, decide(...all))).toEqual([numbers(31), 31]);
 });
 
-test("an undo of a run that nobody can undo counts nothing", async () => {
+test("an undo of a run that is not there counts nothing", async () => {
   const core = await holding(numbers(33).map(() => largest - 1000));
   const bot = "bot 34/ann";
 
@@ -161,9 +161,24 @@ test("an undo of a run that nobody can undo counts nothing", async () => {
   expect(
     taken(
       core,
-      decide(edit("P3/p", bot, [create("more")]), asks("C1/c", "ben", undoRun(34)), note),
+      decide(edit("P3/p", bot, [create("more")]), asks("C1/c", "ben", undoRun(33)), note),
     ),
   ).toEqual([[3, 1, 18], 2]);
+});
+
+test("a second undo in a full group adds no work and gets the position of the first", async () => {
+  const emptyRun = 1024 + 2 * 160;
+  const core = await holding([...numbers(31).map(() => largest), largest - emptyRun]);
+  ask(core, load(32, bytesOf(started("P1/p", "bot 33/ann"))));
+  const cards = numbers(32).map((at) => remove(`c${at}`));
+  const refused = edit("B1/b", "ann", [remove("none"), ...cards]);
+  const first = asks("C2/c", "ben", undoRun(33));
+  const second = asks("D3/d", "ann", undoRun(33));
+
+  expect(taken(core, decide(refused, first, second, note))).toEqual([[1, 2, 3, 18], 2]);
+  expect(brief(core, stored(35))).toBe(
+    "B1 refused objectMissing, C2 saved at 34, D3 undone at 34, B18 saved at 35",
+  );
 });
 
 test("a dropped group answers only the edits that it took", async () => {

@@ -43,17 +43,19 @@ import type {
 } from "./messages.ts";
 import type { Core, ToStore } from "./core.ts";
 import {
-  applyUndo,
   authorOf,
+  closeRun,
+  closeRuns,
+  isAboveLimit,
   isOpen,
   mayAct,
-  noRuns,
+  noRecords,
   noteChanges,
-  setState,
+  sizeOfRun,
   startRun,
-  undoRun,
 } from "./runs.ts";
-import type { Runs } from "./runs.ts";
+import type { Records, Runs } from "./runs.ts";
+import { applyUndo, undoRun } from "./undo.ts";
 import { cutPages, partsOf, viewOfPart } from "./pages.ts";
 import type { NamedView, Part } from "./pages.ts";
 import { compareWith, itemsIn, openWith, partsOfCopy, readPart } from "./snapshot.ts";
@@ -73,12 +75,11 @@ export interface Client {
   readonly settled: ReadonlyMap<number, Settled>;
 }
 
-export interface Copy {
+export interface Copy extends Records {
   readonly head: number;
   readonly document: Document;
   readonly clients: ReadonlyMap<string, Client>;
   readonly ends: ReadonlyMap<string, number>;
-  readonly runs: Runs;
   /** Counts what was ever settled, so that the oldest refusal is known. */
   readonly turns: number;
 }
@@ -137,7 +138,7 @@ const newCopy: Copy = {
   document: emptyDocument,
   clients: new Map(),
   ends: new Map(),
-  runs: noRuns,
+  ...noRecords,
   turns: 0,
 };
 
@@ -591,6 +592,10 @@ export const decideEdit = (
     return refuse(RefusalReason.editTooLarge);
   }
 
+  if (!request && isFull(result.next.runs ?? before.runs, author)) {
+    return refuse(RefusalReason.runFull);
+  }
+
   const outcome = { case: "saved", value: { position } } as const;
 
   if (request && isGuess) {
@@ -600,6 +605,12 @@ export const decideEdit = (
   const saved = settledAs(outcome, { ...before, ...result.next, head: position });
 
   return { ...saved, copy: withFloor(saved.copy, clientId, floor), entry: result.entry };
+};
+
+const isFull = (runs: Runs, { agent }: Author): boolean => {
+  const run = agent && runs.get(agent.run);
+
+  return run !== undefined && isAboveLimit(sizeOfRun(run));
 };
 
 const blockingHolds = (
@@ -669,7 +680,7 @@ type Applied =
   | {
       readonly tag: "applied";
       readonly entry: NewEntry;
-      readonly next: Pick<Copy, "runs"> & Partial<Pick<Copy, "document">>;
+      readonly next: Partial<Copy>;
     };
 
 interface Saving {
@@ -680,7 +691,7 @@ interface Saving {
 }
 
 const apply = (
-  { document, runs }: Copy,
+  { document, runs, forgottenRun }: Copy,
   { clientId, number, digest, changes, request }: Edit,
   { author, position, oldestOpenEdit, cover }: Saving,
 ): Applied => {
@@ -699,7 +710,7 @@ const apply = (
       return {
         tag: "applied",
         entry: { writers, kind: { case: "edit", value: { ...about, changes: stored } } },
-        next: { document: result.document, runs: noteChanges(runs, writers, stored) },
+        next: { document: result.document, runs: noteChanges(runs, writers, stored, position) },
       };
     }
 
@@ -726,25 +737,26 @@ const apply = (
               writers: [author],
               kind: { case: "runEnded", value: { ...about, run, reason } },
             },
-            next: { runs: setState(runs, run, { tag: "ended" }) },
+            next: closeRun({ runs, forgottenRun }, run, "ended", position),
           }
         : refused(RefusalReason.runEnded);
     }
 
     case "undoRun": {
       const { run } = request.kind.value;
-      const result = undoRun(document, runs.get(run), author, { position, cover });
+      const records = { runs, forgottenRun };
+      const result = undoRun(document, records, run, { by: author, position, cover });
 
       if (result.tag === "refused") {
         return result;
       }
 
-      const { writers, objects } = result;
+      const { writers, objects, returned } = result;
 
       return {
         tag: "applied",
-        entry: { writers, kind: { case: "undo", value: { ...about, run, objects } } },
-        next: { document: result.document, runs: setState(runs, run, { tag: "undone", position }) },
+        entry: { writers, kind: { case: "undo", value: { ...about, run, objects, returned } } },
+        next: { document: result.document, ...closeRun(records, run, "undone", position) },
       };
     }
 
@@ -776,17 +788,17 @@ const endAccess = (
   { personId, endsRuns }: { personId: string; endsRuns: boolean },
 ): Copy => {
   const head = copy.head + 1;
-  const runs = new Map(copy.runs);
 
-  if (endsRuns) {
-    for (const [number, run] of runs) {
-      if (run.state.tag === "open" && run.author.agent?.personId === personId) {
-        runs.set(number, { ...run, state: { tag: "ended" } });
-      }
-    }
-  }
+  const ended = [...copy.runs].flatMap(([number, { author, state }]) =>
+    endsRuns && state.tag === "open" && author.agent?.personId === personId ? [number] : [],
+  );
 
-  return { ...copy, head, runs, ends: new Map(copy.ends).set(personId, head) };
+  return {
+    ...copy,
+    ...closeRuns(copy, ended, "ended", head),
+    head,
+    ends: new Map(copy.ends).set(personId, head),
+  };
 };
 
 const applyEntry = (copy: Copy, received: Entry): Copy | null => {
@@ -836,7 +848,7 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
 };
 
 const applyKind = (
-  { head, document, runs }: Copy,
+  { head, document, runs, forgottenRun }: Copy,
   kind: Exclude<Entry["kind"], { readonly case: "unknown" | "accessEnded" }>,
   writers: ReadonlyArray<Author>,
   author: Author,
@@ -858,9 +870,13 @@ const applyKind = (
         same(result.stored, changes) &&
         same(result.writers, writers.map(plainAuthor));
 
-      return isSame
-        ? { document: result.document, runs: noteChanges(runs, result.writers, changes) }
-        : null;
+      if (!isSame) {
+        return null;
+      }
+
+      const noted = noteChanges(runs, result.writers, changes, position);
+
+      return isFull(noted, author) ? null : { document: result.document, runs: noted };
     }
 
     case "runStarted":
@@ -871,21 +887,29 @@ const applyKind = (
       const { run } = kind.value;
 
       return writers.length === 1 && isOpen(runs, run)
-        ? { runs: setState(runs, run, { tag: "ended" }) }
+        ? closeRun({ runs, forgottenRun }, run, "ended", position)
         : null;
     }
 
     case "undo": {
       const run = runs.get(kind.value.run);
 
-      if (!run || run.state.tag === "undone") {
+      if (!run?.wrote || run.state.tag === "undone") {
         return null;
       }
 
-      const after = applyUndo(document, kind.value, writers, { run: run.author, position });
-      const state = { tag: "undone", position } as const;
+      const after = applyUndo(document, kind.value, writers, {
+        run: run.author,
+        wrote: run.wrote,
+        position,
+      });
 
-      return after && { document: after, runs: setState(runs, kind.value.run, state) };
+      return (
+        after && {
+          document: after,
+          ...closeRun({ runs, forgottenRun }, kind.value.run, "undone", position),
+        }
+      );
     }
   }
 };
@@ -1087,7 +1111,7 @@ const comparePart = (state: State, bytes: Uint8Array): Step => {
     return faultIn(state, Fault.readInterrupted);
   }
 
-  const next = compareWith(comparing, confirmed.head, part);
+  const next = compareWith(comparing, confirmed, part);
 
   return {
     state: { ...state, nextPage: next && part.more ? { of: "parts", ...next } : null },

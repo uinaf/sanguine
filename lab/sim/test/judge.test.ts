@@ -327,7 +327,7 @@ function court(authors?: Array<number>, planted?: Error) {
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
     const value = {
-      protocol: 6,
+      protocol: 7,
       clientId: "id",
       historyId: "history",
       position: 0,
@@ -951,7 +951,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           kind: {
             case: "hello",
             value: {
-              protocol: 6,
+              protocol: 7,
               clientId: "id",
               historyId: "history",
               position: 0,
@@ -986,7 +986,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
       must(
         encodeEntry({
           ...{ ...kept, writers: [Ann] },
-          kind: { case: "undo", value: { ...requestOf(2, undo), run: 1, objects: [] } },
+          kind: {
+            case: "undo",
+            value: { ...requestOf(2, undo), run: 1, objects: [], returned: [] },
+          },
         }),
       ),
     );
@@ -1271,7 +1274,10 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
         must(
           encodeEntry({
             ...{ ...kept, writers: [Ann] },
-            kind: { case: "undo", value: { ...requestOf(2, undo), run: 1, objects: [] } },
+            kind: {
+              case: "undo",
+              value: { ...requestOf(2, undo), run: 1, objects: [], returned: [] },
+            },
           }),
         ),
       );
@@ -3165,7 +3171,7 @@ function undoesTheRun(now: Court, isRead = false) {
       now.leaves(2);
     },
     isStored: (reason: KeptReason, server = "server", fence = 1, writer: Author = run) => {
-      const keptParts = ["mark", "place"].map((field) => ({ field, reason, writer: 2 }));
+      const keptFields = ["mark", "place"].map((field) => ({ field, reason, writer: 2 }));
 
       const entry = must(
         encodeEntry({
@@ -3174,7 +3180,21 @@ function undoesTheRun(now: Court, isRead = false) {
             case: "undo",
             value: {
               ...{ ...requestOf(2, undo), run: 1 },
-              objects: [{ objectId: "card 1", back: [], keptParts }],
+              objects: [
+                {
+                  ...{ objectId: "card 1", back: [], keptFields },
+                  ...{
+                    placeStays: 0,
+                    placeWriter: 0,
+                    pointStays: 0,
+                    pointWriter: 0,
+                    objectStays: 0,
+                    objectWriter: 0,
+                    removed: false,
+                  },
+                },
+              ],
+              returned: [],
             },
           },
         }),

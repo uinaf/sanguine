@@ -6,6 +6,6 @@ Test: packages/client/test/editor.test.ts > when the browser misses the wide pat
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
 @@ -280,3 +280,2 @@
-         mark.value = value;
--        mark.bounds = undefined;
-         paint(mark.path, ink);
+         if (!isOnlyMoved) {
+-          mark.bounds = undefined;
+           paint(mark.path, ink);
