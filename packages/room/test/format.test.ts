@@ -13,7 +13,7 @@ const writtenInFormat1 = Buffer.from(
   "hex",
 );
 
-test("a log of an older format does not open, says why, and keeps every byte", async () => {
+async function refusesOldLog(bytes: Uint8Array, message: string): Promise<void> {
   let steps = 0;
 
   const here = openWorld({
@@ -22,10 +22,10 @@ test("a log of an older format does not open, says why, and keeps every byte", a
 
       return {
         ...core,
-        step: (bytes) => {
+        step: (input) => {
           steps += 1;
 
-          return core.step(bytes);
+          return core.step(input);
         },
       };
     },
@@ -34,7 +34,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   await here.another(async (owner) => {
     const batch = { ...owner, log: "", expectedHead: 0, batchId: "old" };
 
-    expect(await here.journal.commit({ ...batch, entries: [writtenInFormat1] })).toEqual({
+    expect(await here.journal.commit({ ...batch, entries: [bytes] })).toEqual({
       tag: "stored",
       head: 1,
     });
@@ -59,16 +59,27 @@ test("a log of an older format does not open, says why, and keeps every byte", a
 
   await reacts(ann);
   expect(here.problems.map(({ error }) => error.cause)).toEqual([
-    expect.objectContaining({
-      message:
-        "This canvas was saved in format 1. This version needs format 6. If it is only data of the lab, you can delete it.",
-    }),
+    expect.objectContaining({ message }),
   ]);
   expect(ann.heard).toEqual([]);
   expect(ann.connection()).toBe("closed");
   expect(steps, "what the core was asked").toBe(0);
   expect(before).toHaveLength(1);
   expect(saved()).toEqual(before);
+}
+
+test("a log of format 1 does not open, says why, and keeps every byte", async () => {
+  await refusesOldLog(
+    writtenInFormat1,
+    "This canvas was saved in format 1. This version needs format 6. If it is only data of the lab, you can delete it.",
+  );
+});
+
+test("a log of format 5 does not open, says why, and keeps every byte", async () => {
+  await refusesOldLog(
+    Uint8Array.of(8, 5),
+    "This canvas was saved in format 5. This version needs format 6. If it is only data of the lab, you can delete it.",
+  );
 });
 
 const inNewer = (named: string): string =>
