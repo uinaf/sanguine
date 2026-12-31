@@ -501,6 +501,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [A person resizing one corner shows the others a move of the whole shape](../lab/guard/breaks/a-resize-moves-the-whole-shape.patch)
 - Checked by: [the opposite corner of an ellipse stays exactly, also between two stored steps](../packages/client/test/resize.test.ts)
   - Caught this mistake: [Rounding the new middle of an ellipse moves its opposite corner](../lab/guard/breaks/a-resized-ellipse-drifts.patch)
+- Checked by: [the resize shortcut in the canvas description widens a rectangle for both people](../lab/test/keyboard-resize.test.ts)
+  - Caught this mistake: [The arrow key in the help moves a rectangle while Alt is down](../lab/guard/breaks/alt-moves-a-rectangle-instead-of-resizing.patch)
 - Checked by: [the right edge of an ellipse stays put when the left edge lands between tenths](../packages/client/test/resize.test.ts)
   - Caught this mistake: [Rounding the left side and the width separately moves the opposite side of an ellipse](../lab/guard/breaks/an-ellipse-rounds-its-width-twice.patch)
 

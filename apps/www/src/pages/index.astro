@@ -87,7 +87,7 @@ import { shared } from "../mode.ts";
     </div>
   </article>
   <div id="studio" hidden>
-    <svg id="paper" aria-label="Canvas" aria-describedby="keys"></svg>
+    <svg id="paper" aria-label="Canvas" aria-describedby="keys selection-keys"></svg>
     {shared && (
       <div class="invitation">
         <p>Draw with friends in real time.</p>
@@ -132,9 +132,10 @@ import { shared } from "../mode.ts";
         Choose Pen. Use the arrow keys to position the pen and Enter to start or finish. Escape
         cancels.
       </p>
-      <p>
+      <p id="selection-keys">
         Choose Select, Tab to a stroke and press Enter. Shift+Enter adds or removes a stroke from
-        the selection. Move the selection with the arrows, press ⌘D or Ctrl+D to duplicate it or
+        the selection. Move the selection with the arrow keys. Hold Alt and press an arrow key to
+        resize one selected rectangle or ellipse. Press ⌘D or Ctrl+D to duplicate the selection or
         Delete to erase it.
         {!shared && "Use ⌘Z or Ctrl+Z to undo."}
       </p>

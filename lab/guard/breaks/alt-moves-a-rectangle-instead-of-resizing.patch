@@ -1,0 +1,11 @@
+Break: The arrow key in the help moves a rectangle while Alt is down
+Promise: resize-a-shape
+Rule: #89
+Test: lab/test/keyboard-resize.test.ts > the resize shortcut in the canvas description widens a rectangle for both people
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1098,2 +1098,2 @@
+     event.preventDefault();
+-    const single = event.altKey ? resizable() : undefined;
++    const single = event.altKey && event.shiftKey ? resizable() : undefined;
