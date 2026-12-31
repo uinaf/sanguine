@@ -28,7 +28,7 @@ export type Item = {
 
 /** One part of a change that touches marks and items together. */
 export type Change =
-  | { readonly kind: "ink"; readonly id: string; readonly ink: string }
+  | { readonly kind: "ink"; readonly id: string | null; readonly ink: string }
   | { readonly kind: "move"; readonly id: string; readonly to: Point }
   | { readonly kind: "remove"; readonly id: string };
 
@@ -50,10 +50,14 @@ export type Callbacks = {
    */
   saveAll?: ((changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) => void) | undefined;
   /**
-   * One move, erase or delete of marks and items together. Save all of it or nothing. When given,
-   * `save`, `saveAll` and the item callbacks are not used for these actions.
+   * One draw, move, erase or delete of marks and items together. Save all of it or nothing. When
+   * given, `save`, `saveAll` and the item callbacks are not used for these actions.
    */
   change?: ((changes: ReadonlyArray<Change>) => void) | undefined;
+  /** Called when a drag or nudge begins, with every selected mark and item id. */
+  grab?: ((ids: ReadonlyArray<string>) => void) | undefined;
+  /** Called when that gesture ends, after `change` has its final change. */
+  letGo?: ((ids: ReadonlyArray<string>) => void) | undefined;
   /**
    * Copies of the selected marks, for Ctrl+D or Command+D. Add all of them or none, and give their ids in
    * the same order at once, or none when you add nothing. The next `render` that has them selects them.
@@ -206,6 +210,7 @@ type Gesture =
       corner: Corner | null;
       pressed: string | null;
       ids: ReadonlyArray<string> | null;
+      heldIds: ReadonlyArray<string>;
     }
   | {
       kind: "nudge";
@@ -214,6 +219,7 @@ type Gesture =
       by: Point;
       corner: Corner | null;
       held: Set<string>;
+      heldIds: ReadonlyArray<string>;
     }
   | { kind: "marquee"; start: Point; end: Point }
   | { kind: "erase"; mark: Visible }
@@ -237,7 +243,11 @@ export function surface(
   root?: HTMLElement,
 ) {
   const colors = { ...palette, ...theme };
-  const host: HTMLElement | SVGSVGElement = root ?? svg;
+
+  const host: Pick<
+    HTMLElement,
+    "addEventListener" | "contains" | "querySelectorAll" | "setPointerCapture"
+  > = root ?? svg;
 
   function paint(path: SVGPathElement, ink: Ink) {
     path.setAttribute("d", ink.d);
@@ -939,10 +949,17 @@ export function surface(
     }
   }
 
+  function release(ended: Gesture | undefined) {
+    if ((ended?.kind === "drag" || ended?.kind === "nudge") && ended.heldIds.length > 0) {
+      callbacks.letGo?.(ended.heldIds);
+    }
+  }
+
   function cancel() {
     const ended = gesture;
     clear();
     endDrag(ended);
+    release(ended);
   }
 
   function begin(next: DrawingTool, start: Point) {
@@ -989,6 +1006,9 @@ export function surface(
 
     mark.group.focus({ preventScroll: true });
     const pressed = isAdding ? null : mark.id;
+    const heldIds = chosenIds();
+
+    callbacks.grab?.(heldIds);
     gesture = {
       kind: "drag",
       start,
@@ -997,6 +1017,7 @@ export function surface(
       ...still,
       pressed,
       ids: null,
+      heldIds,
     };
   }
 
@@ -1025,6 +1046,9 @@ export function surface(
     }
 
     const pressed = isAdding ? null : id;
+    const heldIds = chosenIds();
+
+    callbacks.grab?.(heldIds);
     gesture = {
       kind: "drag",
       start,
@@ -1033,6 +1057,7 @@ export function surface(
       ...still,
       pressed,
       ids: null,
+      heldIds,
     };
   }
 
@@ -1149,6 +1174,9 @@ export function surface(
       if (single) {
         single.group.focus({ preventScroll: true });
         const marks = new Set([single]);
+        const heldIds = [single.id];
+
+        callbacks.grab?.(heldIds);
         gesture = {
           kind: "drag",
           start,
@@ -1158,6 +1186,7 @@ export function surface(
           corner,
           pressed: null,
           ids: null,
+          heldIds,
         };
       } else {
         press(mark, start, event.shiftKey);
@@ -1289,12 +1318,19 @@ export function surface(
       complete(action);
     } finally {
       endDrag(action);
+      release(action);
     }
   }
 
   function complete(action: Exclude<Gesture, { kind: "pan" }>) {
     if (action.kind === "draw") {
-      callbacks.save(null, JSON.stringify(action.ink));
+      const ink = JSON.stringify(action.ink);
+
+      if (callbacks.change) {
+        callbacks.change([{ kind: "ink", id: null, ink }]);
+      } else {
+        callbacks.save(null, ink);
+      }
 
       return;
     }
@@ -1429,7 +1465,10 @@ export function surface(
         }
       }
 
-      gesture = { kind: "nudge", marks, items, ...still, corner, held: new Set() };
+      const heldIds = chosenIds();
+
+      callbacks.grab?.(heldIds);
+      gesture = { kind: "nudge", marks, items, ...still, corner, held: new Set(), heldIds };
     }
 
     const step = event.shiftKey ? 10 : 1;
@@ -1598,26 +1637,14 @@ export function surface(
     }
   }
 
-  if (root === undefined) {
-    svg.addEventListener("pointerdown", down, { signal });
-    svg.addEventListener("pointermove", move, { signal });
-    svg.addEventListener("pointerup", finish, { signal });
-    svg.addEventListener("pointercancel", finish, { signal });
-    svg.addEventListener("lostpointercapture", finish, { signal });
-    svg.addEventListener("keydown", key, { signal });
-    svg.addEventListener("keyup", keyUp, { signal });
-    svg.addEventListener("focusout", leaveFocus, { signal });
-  } else {
-    root.addEventListener("pointerdown", down, { signal });
-    root.addEventListener("pointermove", move, { signal });
-    root.addEventListener("pointerup", finish, { signal });
-    root.addEventListener("pointercancel", finish, { signal });
-    root.addEventListener("lostpointercapture", finish, { signal });
-    root.addEventListener("keydown", key, { signal });
-    root.addEventListener("keyup", keyUp, { signal });
-    root.addEventListener("focusout", leaveFocus, { signal });
-  }
-
+  host.addEventListener("pointerdown", down, { signal });
+  host.addEventListener("pointermove", move, { signal });
+  host.addEventListener("pointerup", finish, { signal });
+  host.addEventListener("pointercancel", finish, { signal });
+  host.addEventListener("lostpointercapture", finish, { signal });
+  host.addEventListener("keydown", key, { signal });
+  host.addEventListener("keyup", keyUp, { signal });
+  host.addEventListener("focusout", leaveFocus, { signal });
   svg.addEventListener("pointerdown", follow, { signal });
   svg.addEventListener("pointermove", follow, { signal });
   svg.addEventListener("pointerup", follow, { signal });

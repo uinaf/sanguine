@@ -21,7 +21,7 @@ export type Views<C extends AnyCanvas> = {
   readonly [N in NodesIn<C> as N["name"]]: ComponentType<NodeProps<N>>;
 };
 
-type State =
+export type OpenedState =
   | { readonly name: "opening" }
   | { readonly name: "loading"; readonly open: Opened }
   | { readonly name: "live"; readonly open: Opened }
@@ -35,8 +35,8 @@ type Opening = {
 const toError = (cause: unknown): Error =>
   Error.isError(cause) ? cause : new Error("the canvas did not open", { cause });
 
-function useOpened({ use, report }: Opening): State {
-  const [state, setState] = useState<State>({ name: "opening" });
+export function useOpened({ use, report }: Opening): OpenedState {
+  const [state, setState] = useState<OpenedState>({ name: "opening" });
   const begin = useEffectEvent(use);
   const fail = useEffectEvent(report);
 
@@ -44,7 +44,7 @@ function useOpened({ use, report }: Opening): State {
     let isOver = false;
     const { opened: opening, leave } = begin();
 
-    const show = (next: State): void => {
+    const show = (next: OpenedState): void => {
       if (!isOver) {
         setState(next);
       }

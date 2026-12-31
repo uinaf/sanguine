@@ -11,7 +11,10 @@ import {
 import { follow, toCanvas } from "./follow.ts";
 import type { EditorView } from "./place.ts";
 
-type Parts = Pick<Callbacks, "save" | "zoom" | "presence" | "drag"> & {
+type Parts = Pick<
+  Callbacks,
+  "save" | "zoom" | "presence" | "drag" | "change" | "grab" | "letGo"
+> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
   readonly addAll: NonNullable<Callbacks["addAll"]>;
   readonly svg: SVGSVGElement;
