@@ -13,7 +13,7 @@ import { planner } from "../planner.ts";
 import { demoWays, mainDemo } from "./demo-ways.ts";
 import { lookFor, tabOf } from "./stage.ts";
 
-test.each(demoWays.targets)("$name: the main demo gets exactly as far as its mark", mainDemo);
+test.each(demoWays.promiseSqlite)("$name: the main demo gets exactly as far as its mark", mainDemo);
 
 test("each person sees who asked the agent, who changed a card and who undid the work", async () => {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-demo-"));

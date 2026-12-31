@@ -58,7 +58,7 @@ export default defineConfig({
       "ci-apps": reusable(`--dir apps ${disk}`),
       "ci-server": reusable(`--dir packages/server ${disk}`),
       "ci-demo": reusable(
-        `--dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' ${disk}`,
+        `--maxWorkers=6 --dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' ${disk}`,
       ),
       "ci-recovery": reusable(
         recovery.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),

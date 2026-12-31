@@ -6,17 +6,21 @@ import { playSteps, steps } from "./steps.ts";
 
 const mark = { reached: 9, next: "nothing" };
 
-const targets = ways.filter(
-  ({ name }) => name === "Promise on SQLite" || name === "Promise on Postgres",
-);
-
+const promiseSqlite = ways.filter(({ name }) => name === "Promise on SQLite");
+const promisePostgres = ways.filter(({ name }) => name === "Promise on Postgres");
 const effectSqlite = ways.filter(({ name }) => name === "Effect on SQLite");
 const effectPostgres = ways.filter(({ name }) => name === "Effect on Postgres");
 const cloudflare = ways.filter(({ name }) => name.endsWith("Cloudflare"));
 
-export const demoWays = { targets, effectSqlite, effectPostgres, cloudflare };
+export const demoWays = {
+  promiseSqlite,
+  promisePostgres,
+  effectSqlite,
+  effectPostgres,
+  cloudflare,
+};
 
-const assigned = [targets, effectSqlite, effectPostgres, cloudflare].flat();
+const assigned = Object.values(demoWays).flat();
 const unique = new Set(assigned);
 
 if (
