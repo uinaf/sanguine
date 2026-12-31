@@ -795,6 +795,7 @@ test("a new stroke during the first load waits for the person, also after a disc
   early.catch(() => {});
   await settled();
   expect(keysOf(server), "sent before the drawing arrived").toEqual([]);
+  await vi.waitFor(() => expect(drawing.unsaved()).toMatchObject([{ code: "unavailable" }]));
   await expect(early).rejects.toThrow("has not loaded");
   expect(drawing.marks()).toEqual([]);
 
