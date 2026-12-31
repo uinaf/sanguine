@@ -352,6 +352,8 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
    An object that is not there gets its reason in section 5, also when somebody still holds it, because waiting would not help. The same is true for a new parent that is not there. A create with an id that is taken gets `held` only for its parent. **Chosen here.**
 
+   When the core releases a new `held` refusal, it names the first eight distinct ids that blocked the edit, in the order of `held_ids`. `Released.held` pairs the answer's position with the positions of those ids. Positions start at one. Each id position takes two bytes, high byte first. The lists follow answer order. A repeated answer has no list. Dropping a group discards its lists.
+
    This comes before step 9, because the person who holds an object nearly always writes when they let go. So the agent waits once and reads once. After `held` it always reads again.
 
 9. **Has somebody else written since the agent read?** (E15) Only for an edit with changes whose author is an agent. Look at every change except a create, in the copy as it was **before this edit.** If its object is not there, go on to the next change, whatever its number is: section 5 has the reason.

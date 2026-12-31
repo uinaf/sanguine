@@ -54,7 +54,7 @@ for (const order of ["ab", "ba"]) {
     expect(reads).toEqual([start]);
 
     if (start === 7004) {
-      const post = group.of(asked.edit);
+      const post = group.of(Uint8Array.of(0, 1, 0, 2));
 
       expect(reads).toEqual([7004]);
       expect(post()).toEqual([]);

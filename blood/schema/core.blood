@@ -371,6 +371,16 @@ pub struct Released {
     pub answers: Vec<Answer>
     /// Absent when nothing new was confirmed.
     pub to_send: Option<Entries>
+    pub held: Vec<HeldNames>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct HeldNames {
+    pub answer: u32
+    /// One-based positions in Decide.held_ids, increasing, two bytes each, high byte first.
+    pub indexes: Vec<u8>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1326,6 +1336,7 @@ priv fn write_batch(m: Batch, mut w: schema.wire.Writer) fails { schema.wire.Wri
 priv fn read_released(data: [u8], mut r: schema.wire.Reader, end: u64) -> Released fails { schema.wire.ReadRefused } {
     let answers_: Vec<Answer> = []
     let to_send_: Option<Entries> = .None
+    let held_: Vec<HeldNames> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1345,16 +1356,29 @@ priv fn read_released(data: [u8], mut r: schema.wire.Reader, end: u64) -> Releas
                 let value = read_entries(data, mut r, stop)?
                 to_send_ = .Some(move value)
             }
+            26 => {
+                r.room(held_.len(), 256, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_held_names(data, mut r, stop)?
+                held_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
+                newer = newer + r.skip(data, key, 14, start, end)?
             }
         }
     }
-    Released { answers: move answers_, to_send: move to_send_, unknown: r.unknown(data, from, end, 6, newer) }
+    Released { answers: move answers_, to_send: move to_send_, held: move held_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_released(m: Released, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 6, "Released.unknown")?
+    w.unknown(m.unknown, 14, "Released.unknown")?
+    let count_held = m.held.len()
+    w.count(count_held, 256, "Released.held")?
+    for index in 0..count_held {
+        let before = w.used()
+        write_held_names(m.held[count_held - 1 - index], mut w)?
+        w.message(26, before)?
+    }
     if m.to_send is .Some(value) {
         let before = w.used()
         write_entries(value, mut w)?
@@ -1367,6 +1391,41 @@ priv fn write_released(m: Released, mut w: schema.wire.Writer) fails { schema.wi
         write_answer(m.answers[count_answers - 1 - index], mut w)?
         w.message(10, before)?
     }
+}
+
+priv fn read_held_names(data: [u8], mut r: schema.wire.Reader, end: u64) -> HeldNames fails { schema.wire.ReadRefused } {
+    let answer_: u32 = 0
+    let indexes_: Vec<u8> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 256)?.to_u32()
+                answer_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.bytes(data, end, 2, 16)?
+                indexes_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    HeldNames { answer: move answer_, indexes: move indexes_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_held_names(m: HeldNames, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "HeldNames.unknown")?
+    w.bytes(18, m.indexes, 2, 16, "HeldNames.indexes")?
+    w.unsigned(8, m.answer.to_u64(), 1, 256, "HeldNames.answer")?
 }
 
 priv fn read_known(data: [u8], mut r: schema.wire.Reader, end: u64) -> Known fails { schema.wire.ReadRefused } {
@@ -2186,6 +2245,9 @@ pub fn Released.has_unknown(m: Released) -> bool {
     if m.to_send is .Some(value) {
         if value.has_unknown() { return true }
     }
+    for item in m.held {
+        if item.has_unknown() { return true }
+    }
     false
 }
 
@@ -2194,6 +2256,12 @@ pub fn Released.has_unknown_kind(m: Released) -> bool {
     for item in m.answers {
         if item.has_unknown_kind() { return true }
     }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn HeldNames.has_unknown(m: HeldNames) -> bool {
+    if m.unknown.len() > 0 { return true }
     false
 }
 

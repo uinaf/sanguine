@@ -222,6 +222,7 @@ const load = (core: Core, after: number, entries: ReadonlyArray<Uint8Array>) =>
 const output = (part: Partial<Output>): Output => ({
   toStore: null,
   answers: [],
+  held: [],
   toSend: null,
   known: [],
   changes: null,
@@ -935,6 +936,103 @@ test("a hold in the tree", () => {
   ]);
   expect(by(4, drag("r", "", 1))).toBe("changed");
   expect(by(5, drag("r", "", 1))).toBe("moved");
+});
+
+const withHolds = (...objects: ReadonlyArray<Change>) => {
+  const core = openModel();
+  const say = saying(core);
+  expect(say(edit("A1/a", "ann", objects))).toBe(1);
+  expect(say(startOf("B1/s", "bot 0/ann"))).toBe(2);
+
+  return core;
+};
+
+test("H7, H9: a hold follows the parent at each decision, even across a retry", () => {
+  const core = withHolds(make("a"), make("b"), make("p", "a"), make("card", "p"));
+  const first = edit("B2/x", "bot 2/ann", [drag("card", "p", 1)]);
+  const moved = edit("A2/m", "ann", [move("p", "a", "b")]);
+  const second = edit("B3/y", "bot 2/ann", [drag("card", "p", 2)]);
+  const pending = decideHeld(core, ["a", "b"], first, moved, first, second).output;
+  expect(pending.held).toEqual([]);
+  const released = stored(core, 3).output;
+  expect(released.answers).toEqual([
+    refused("B2", RefusalReason.held),
+    saved("A2", 3),
+    refused("B2", RefusalReason.held),
+    refused("B3", RefusalReason.held),
+  ]);
+  expect(released.held).toEqual([
+    { answer: 1, indexes: Uint8Array.of(0, 1) },
+    { answer: 4, indexes: Uint8Array.of(0, 2) },
+  ]);
+  expect(decide(core, first).output).toEqual(
+    output({ answers: [refused("B2", RefusalReason.held)] }),
+  );
+});
+
+test("H7, H9: a create checks only the destination and its ancestors", () => {
+  const core = withHolds(make("a"), make("p", "a"), make("s", "p"), make("taken"));
+
+  const result = decideHeld(
+    core,
+    ["a", "missing", "new", "p", "s", "taken"],
+    edit("B2/a", "bot 2/ann", [make("new", "p")]),
+    edit("B3/b", "bot 2/ann", [make("taken", "p")]),
+    edit("B4/c", "bot 2/ann", [make("other", "missing")]),
+  ).output;
+
+  expect(result.answers).toEqual([
+    refused("B2", RefusalReason.held),
+    refused("B3", RefusalReason.held),
+    refused("B4", RefusalReason.parentMissing),
+  ]);
+  expect(result.held).toEqual([
+    { answer: 1, indexes: Uint8Array.of(0, 1, 0, 4) },
+    { answer: 2, indexes: Uint8Array.of(0, 1, 0, 4) },
+  ]);
+});
+
+test("H9: first eight distinct blockers in held order, including position 10000", () => {
+  const children = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+  const core = withHolds(make("parent"), ...children.map((id) => make(id, "parent")), make("z"));
+
+  const ids = [
+    ...children,
+    ...Array.from({ length: 9990 }, (_, i) => `m${String(i).padStart(4, "0")}`),
+    "z",
+  ];
+
+  const both = edit("B2/b", "bot 2/ann", [move("parent", "", "z"), remove("a", "parent")]);
+  const last = edit("B3/c", "bot 2/ann", [move("b", "parent", "z")]);
+  expect(decideHeld(core, ids, both, last).output.held).toEqual([
+    { answer: 1, indexes: Uint8Array.of(0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8) },
+    { answer: 2, indexes: Uint8Array.of(0, 2, 0x27, 0x10) },
+  ]);
+});
+
+test("H9: all 256 answers can name a hold", () => {
+  const core = withHolds(make("p"));
+
+  const edits = Array.from({ length: 256 }, (_, i) =>
+    edit(`B${i + 2}/b`, "bot 2/ann", [make("new", "p")]),
+  );
+
+  expect(decideHeld(core, ["p"], ...edits).output.held).toEqual(
+    edits.map((_, i) => ({ answer: i + 1, indexes: Uint8Array.of(0, 1) })),
+  );
+});
+
+test.each([DropReason.forget, DropReason.tooLarge])("H9: drop %i discards names", (reason) => {
+  const core = withHolds(make("p"));
+  const blocked = edit("B2/b", "bot 2/ann", [make("new", "p")]);
+  const group = decideHeld(core, ["p"], blocked, edit("A2/c", "ann", [make("other")]));
+  expect(group.output.toStore?.entries).toHaveLength(1);
+  const dropped = step(core, { case: "dropped", value: { head: 3, reason } }).output;
+  expect(dropped.held).toEqual([]);
+  const retry = decideHeld(core, ["p"], blocked).output;
+  expect(retry.held).toEqual(
+    reason === DropReason.forget ? [{ answer: 1, indexes: Uint8Array.of(0, 1) }] : [],
+  );
 });
 
 test("what somebody holds", () => {

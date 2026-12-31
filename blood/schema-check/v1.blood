@@ -2222,6 +2222,29 @@ priv fn describe_released(m: schema.v1.Released, mut out: std.bytes.Bytes) {
         describe_entries(value, mut out)
     } else { out.push_str("-") }
     out.push_str(";")
+    out.push_str("held=")
+    out.push_str("[")
+    for item in m.held {
+        describe_held_names(item, mut out)
+        out.push_str(",")
+    }
+    out.push_str("]")
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_held_names(m: schema.v1.HeldNames, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("answer=")
+    out.push_str("n")
+    out.push_u64(m.answer.to_u64())
+    out.push_str(";")
+    out.push_str("indexes=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.indexes)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -3772,8 +3795,21 @@ priv fn take_released(data: [u8], mut at: u64) -> schema.v1.Released {
         let value = take_entries(data, mut at)
         to_send_ = .Some(move value)
     }
+    let count_held = schemacheck.take_u32(data, mut at)
+    let held_: Vec<schema.v1.HeldNames> = []
+    for _ in 0..count_held {
+        let value = take_held_names(data, mut at)
+        held_.push(move value)
+    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Released { answers: move answers_, to_send: move to_send_, unknown: move unknown_ }
+    schema.v1.Released { answers: move answers_, to_send: move to_send_, held: move held_, unknown: move unknown_ }
+}
+
+priv fn take_held_names(data: [u8], mut at: u64) -> schema.v1.HeldNames {
+    let answer_ = schemacheck.take_u32(data, mut at)
+    let indexes_ = schemacheck.take_bytes(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.HeldNames { answer: move answer_, indexes: move indexes_, unknown: move unknown_ }
 }
 
 priv fn take_known(data: [u8], mut at: u64) -> schema.v1.Known {
@@ -4205,15 +4241,16 @@ pub fn size_of(message: u32) -> u64 {
         98 => std.mem.size_of<schema.v1.Decided>(),
         99 => std.mem.size_of<schema.v1.Batch>(),
         100 => std.mem.size_of<schema.v1.Released>(),
-        101 => std.mem.size_of<schema.v1.Known>(),
-        102 => std.mem.size_of<schema.v1.SettledNumber>(),
-        103 => std.mem.size_of<schema.v1.ClientRecord>(),
-        104 => std.mem.size_of<schema.v1.View>(),
-        105 => std.mem.size_of<schema.v1.Shown>(),
-        106 => std.mem.size_of<schema.v1.Changes>(),
-        107 => std.mem.size_of<schema.v1.Part>(),
-        108 => std.mem.size_of<schema.v1.Compared>(),
-        109 => std.mem.size_of<schema.v1.CoreOutput>(),
+        101 => std.mem.size_of<schema.v1.HeldNames>(),
+        102 => std.mem.size_of<schema.v1.Known>(),
+        103 => std.mem.size_of<schema.v1.SettledNumber>(),
+        104 => std.mem.size_of<schema.v1.ClientRecord>(),
+        105 => std.mem.size_of<schema.v1.View>(),
+        106 => std.mem.size_of<schema.v1.Shown>(),
+        107 => std.mem.size_of<schema.v1.Changes>(),
+        108 => std.mem.size_of<schema.v1.Part>(),
+        109 => std.mem.size_of<schema.v1.Compared>(),
+        110 => std.mem.size_of<schema.v1.CoreOutput>(),
         _ => 0,
     }
 }
