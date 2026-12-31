@@ -91,6 +91,22 @@ jobs:
           PART: ${{ matrix.part }}
         run: pnpm run "verify:$PART"
 
+      - name: Compare fresh child processes on this runner
+        if: github.event_name == 'workflow_dispatch' && (matrix.part == 'recovery' || matrix.part == 'judge')
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          if [[ "$PART" == recovery ]]; then
+            cases=(examples/main-demo/test/commits.test.ts examples/main-demo/test/device.test.ts)
+          else
+            cases=(--dir lab/sim)
+          fi
+          unset NODE_COMPILE_CACHE
+          pnpm exec vp test run "${cases[@]}"
+          export NODE_COMPILE_CACHE="$RUNNER_TEMP/fresh-node-compile"
+          pnpm exec vp test run "${cases[@]}"
+          du -sh "$NODE_COMPILE_CACHE"
+
       - name: Save model coverage
         if: startsWith(matrix.part, 'compare-')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
