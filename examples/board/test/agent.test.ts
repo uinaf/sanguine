@@ -9,8 +9,8 @@ import { until } from "./wait.ts";
 const titles = Array.from({ length: 20 }, (_, at) => `Card ${at + 1}`);
 
 const startPlace = (at: number) => ({
-  x: -455 + (at % 4) * 230,
-  y: -260 + Math.floor(at / 4) * 106,
+  x: -440 + (at % 5) * 230,
+  y: -300 + Math.floor(at / 5) * 120,
 });
 
 const targetPlace = (title: string) => {
