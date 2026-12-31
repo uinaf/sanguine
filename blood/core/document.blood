@@ -135,6 +135,7 @@ pub fn value_from(value: schema.v1.Value) -> Value {
     }
 }
 
+@cold
 pub fn Value.to_schema(value: Value) -> schema.v1.Value {
     let kind: schema.v1.ValueKind = match value {
         .Nothing => .Nothing(schema.v1.Nothing {})
@@ -189,6 +190,7 @@ pub fn Object.find(object: Object, name: str) -> (bool, u64) {
 }
 
 /// All changes of an edit have one writer, so it looks through the list once for each edit.
+@cold
 priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 {
     let count = object.writers.len()
     if object.newest < count && object.writers[object.newest] == writer { return object.newest }
@@ -221,6 +223,7 @@ pub fn Object.placer(object: Object) -> view core.writers.Writer { object.writer
 @inline(never)
 pub fn Object.pointer(object: Object) -> view core.writers.Writer { object.writers[object.point_by.writer] }
 
+@cold
 pub fn Object.put_place(mut object: Object, place: Place, author: core.writers.Writer, position: u64) {
     let (writer, _) = object.sign(author)
     object.place = Place { parent: place.parent.clone(), order: place.order.clone() }
@@ -235,7 +238,7 @@ pub fn Object.put_point(mut object: Object, point: Point, author: core.writers.W
 }
 
 /// The object is nowhere, and nobody wrote that.
-@inline(never)
+@cold
 pub fn Object.clear_spot(mut object: Object) {
     object.place = Place { parent: "", order: [] }
     object.place_by = Mark { writer: NOBODY, position: 0 }
@@ -244,6 +247,7 @@ pub fn Object.clear_spot(mut object: Object) {
 }
 
 /// The newest writer who is not the run.
+@cold
 pub fn Object.newest_other(object: Object, run: core.writers.Writer) -> Option<core.writers.Writer> {
     let newest = Mark { writer: NOBODY, position: 0 }
     if object.placer() != run { newest = object.place_by }
@@ -256,6 +260,7 @@ pub fn Object.newest_other(object: Object, run: core.writers.Writer) -> Option<c
 }
 
 /// The first writer who is not the run: of the place, the point, or the fields by name. Without one, the run.
+@cold
 pub fn Object.first_other(object: Object, run: core.writers.Writer) -> view core.writers.Writer {
     if object.placer() != run { return object.placer() }
     if object.pointer() != run { return object.pointer() }
@@ -264,6 +269,7 @@ pub fn Object.first_other(object: Object, run: core.writers.Writer) -> view core
 }
 
 /// Everybody who wrote a property, once.
+@cold
 pub fn Object.used_writers(object: Object) -> Vec<core.writers.Writer> {
     let used: Vec<core.writers.Writer> = []
     let places = core.pack.new_places(object)
@@ -272,7 +278,7 @@ pub fn Object.used_writers(object: Object) -> Vec<core.writers.Writer> {
 }
 
 /// Everything in the object is from this entry.
-@inline(never)
+@cold
 pub fn Object.stamp(mut object: Object, position: u64) {
     object.gone = position
     object.place_by.position = position
@@ -296,15 +302,15 @@ priv fn Object.is_newer(object: Object, by: Mark, author: core.writers.Writer, s
 @inline(never)
 priv fn Object.mark_at(object: Object, field: u64) -> Mark { Mark { writer: object.fields[field].writer, position: object.fields[field].position } }
 
-@inline(never)
+@cold
 pub fn Object.is_place_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool { object.is_newer(object.place_by, author, seen) }
 
-@inline(never)
+@cold
 pub fn Object.is_point_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool { object.is_newer(object.point_by, author, seen) }
 
 /// Whether a write of this field would overwrite what its author has not seen: section 4, step 9. The
 /// object does not know which fields went away.
-@inline(never)
+@cold
 pub fn Object.is_field_unseen(object: Object, name: str, author: core.writers.Writer, seen: u64) -> bool {
     let (found, at) = object.find(name)
     if !found { return object.gone > seen }
@@ -313,6 +319,7 @@ pub fn Object.is_field_unseen(object: Object, name: str, author: core.writers.Wr
 }
 
 /// The same for a delete, which overwrites everything.
+@cold
 pub fn Object.is_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool {
     if object.gone > seen || object.is_place_unseen(author, seen) || object.is_point_unseen(author, seen) { return true }
     for at in 0..object.fields.len() {
@@ -327,6 +334,7 @@ pub fn Object.is_unseen(object: Object, author: core.writers.Writer, seen: u64) 
 pub struct Replaced { pub value: Value, pub before: Option<Mark>, pub is_new: bool }
 
 /// Writes a field without a look at any limit.
+@cold
 pub fn Object.write(mut object: Object, author: core.writers.Writer, position: u64, name: str, move value: Value) -> Replaced {
     let after = value.size()
     let (found, at) = object.find(name)
@@ -349,7 +357,7 @@ pub fn Object.write(mut object: Object, author: core.writers.Writer, position: u
 }
 
 /// Takes a field away for an undo, as if nobody had written it.
-@inline(never)
+@cold
 pub fn Object.take_out(mut object: Object, at: u64, position: u64) -> Value {
     let .Some(field) = object.fields.try_remove(at) else {
         assert false
@@ -362,6 +370,7 @@ pub fn Object.take_out(mut object: Object, at: u64, position: u64) -> Value {
     value
 }
 
+@cold
 pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> schema.v1.CanvasObject {
     listing.next_object(object.writers.len())
     let fields: Vec<schema.v1.StoredField> = Vec.with_capacity<schema.v1.StoredField>(object.fields.len())
@@ -384,6 +393,7 @@ pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> sc
 }
 
 /// The caller has found the object by the stored id, and compares the lists at the end of the entry.
+@cold
 pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listing: core.writers.Listing) -> bool {
     if object.type != stored.type { return false }
     if object.fields.len() != stored.fields.len() { return false }
@@ -401,12 +411,13 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
 }
 
 /// More than the object takes in a part of a snapshot, without its writers.
-@inline(never)
+@cold
 pub fn Object.part_size(object: Object) -> u64 {
     object.content_size() + PART_OBJECT + PART_FIELD * object.fields.len() + object.place.parent.len() + object.place.order.len()
 }
 
 /// The object with all positions, as a snapshot has it.
+@cold
 pub fn Object.to_part(object: Object, mut listing: core.writers.Listing) -> schema.v1.SnapshotObject {
     listing.next_object(object.writers.len())
     let fields: Vec<schema.v1.SnapshotField> = Vec.with_capacity<schema.v1.SnapshotField>(object.fields.len())
@@ -432,6 +443,7 @@ pub fn Object.to_part(object: Object, mut listing: core.writers.Listing) -> sche
 }
 
 /// Adds a field behind all others, with its size. The caller has looked at the order.
+@cold
 pub fn Object.add(mut object: Object, writer: core.writers.Writer, position: u64, name: str, move value: Value) {
     let place = object.place_of(writer)
     let field = WrittenField { name: name.clone(), value: move value, writer: place, position }
@@ -441,6 +453,7 @@ pub fn Object.add(mut object: Object, writer: core.writers.Writer, position: u64
 }
 
 /// A whole object of a message, all from one entry. The caller has looked at the order of the fields.
+@cold
 pub fn Object.from_canvas(stored: schema.v1.CanvasObject, authors: Vec<core.writers.Writer>, position: u64) -> Object {
     let object = Object.new(stored.id, stored.type, 0)
     for field in stored.fields { object.add(authors[field.writer.to_u64() - 1], position, field.name, value_from(field.value)) }
@@ -459,6 +472,7 @@ pub fn Object.new(id: str, type: str, gone: u64) -> Object {
 }
 
 /// Makes a layer confirmed.
+@cold
 pub fn Document.absorb(mut below: Document, move above: Layer, mut snapshot: core.snapshot.Snapshot) {
     while above.objects.pop_first() is .Some(entry) {
         let (id, object) = move entry
@@ -480,6 +494,7 @@ pub fn Document.absorb(mut below: Document, move above: Layer, mut snapshot: cor
 }
 
 /// Takes an object out of the layer, or opens it from below. The caller puts it back, also for a refusal.
+@cold
 pub fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Object fails { Refusal } {
     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
     if top.objects.remove(id) is .Some(object) { return move object }
@@ -495,6 +510,7 @@ pub fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Obje
 }
 
 /// Puts an object back that nobody has changed since `take`.
+@cold
 pub fn Draft.leave(mut d: Draft, mut top: Layer, move object: Object) {
     let id = object.id.clone()
     if d.fresh.len() > 0 && d.fresh[d.fresh.len() - 1] == id {
@@ -512,6 +528,7 @@ pub fn is_deleted(base: Document, top: Layer, id: str) -> bool {
 }
 
 /// Takes an object away for an undo. Nothing lies inside it.
+@cold
 pub fn Layer.remove(mut top: Layer, base: Document, id: str) {
     let parent = core.tree.parent_of(base, top, id)
     core.tree.remove(base, mut top, id, parent)
@@ -521,6 +538,7 @@ pub fn Layer.remove(mut top: Layer, base: Document, id: str) {
 }
 
 /// Brings a deleted object back for an undo.
+@cold
 pub fn Layer.bring_back(mut top: Layer, base: Document, move object: Object) {
     let id = object.id.clone()
     let parent = object.place.parent.clone()
@@ -559,6 +577,7 @@ priv fn sort(mut fields: Vec<WrittenField>) {
 }
 
 /// Whether the object is there, and where the person saw it. It gives the parent.
+@cold
 priv fn check_object(base: Document, top: Layer, id: str, from: Option<str>) -> str fails { Refusal } {
     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
     if !exists(base, top, id) { fail refusal(.ObjectMissing) }
@@ -567,6 +586,7 @@ priv fn check_object(base: Document, top: Layer, id: str, from: Option<str>) -> 
     parent
 }
 
+@cold
 priv fn check_parent(base: Document, top: Layer, id: str, parent: str, is_new: bool) fails { Refusal } {
     if parent == "" { return }
     if is_deleted(base, top, parent) { fail refusal(.ParentDeleted) }
@@ -575,6 +595,7 @@ priv fn check_parent(base: Document, top: Layer, id: str, parent: str, is_new: b
 }
 
 /// A refusal of a change leaves the layer as it was before this change.
+@cold
 pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
     let id = change.object_id.clone()
     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
@@ -604,6 +625,7 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
 }
 
 /// Gives the place of the writer that it replaced, or 0. The value is in the last note.
+@cold
 pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, id: str, name: str, move value: Value, mut writers: core.writers.Listing) -> u32 fails { Refusal } {
     let object = d.take(base, mut top, id)?
     let after = value.size()
@@ -630,6 +652,7 @@ pub enum Target {
 
 /// Puts an object somewhere else. It gives the places of the writers that it replaced, that of the place
 /// first, and 0 for what it does not touch. What was there is in the last note.
+@cold
 pub fn Draft.put(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, id: str, from: Option<str>, target: Target, mut writers: core.writers.Listing) -> (u32, u32) fails { Refusal } {
     let parent = check_object(base, top, id, from)?
     let next = parent.clone()
@@ -672,6 +695,7 @@ pub fn Draft.put(mut d: Draft, base: Document, mut top: Layer, author: core.writ
 }
 
 /// Gives the ancestors that the object had. The object is in the last note.
+@cold
 pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str, from: Option<str>) -> Vec<schema.v1.Ancestor> fails { Refusal } {
     let parent = check_object(base, top, id, from)?
     if core.tree.has_children(base, top, id) { fail refusal(.HasChildren) }
@@ -690,6 +714,7 @@ pub fn Draft.last(d: Draft) -> view Note { d.notes[d.notes.len() - 1] }
 
 /// Takes one set back, when everything after it is back already. A field that nobody had written before
 /// stays without a writer until `sweep`.
+@cold
 priv fn Object.put_back(mut object: Object, name: str, move old: Value, mark: Option<Mark>, is_new: bool) {
     let (found, at) = object.find(name)
     assert found
@@ -707,6 +732,7 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, mark: Op
 }
 
 /// Takes all fields without a writer out at once. One after the other, each would move all that follow it.
+@cold
 priv fn Object.sweep(mut object: Object) {
     let kept: Vec<WrittenField> = Vec.with_capacity<WrittenField>(object.fields.len())
     let all = std.mem.replace(mut object.fields, [])
@@ -715,6 +741,7 @@ priv fn Object.sweep(mut object: Object) {
 }
 
 /// Takes a change of the place or the point back, when everything after it is back already.
+@cold
 priv fn take_place_back(base: Document, mut top: Layer, id: str, move note: Note) {
     let .Placed(place, place_by, point, point_by, is_new) = move note else {
         assert false
@@ -737,6 +764,7 @@ priv fn take_place_back(base: Document, mut top: Layer, id: str, move note: Note
 
 /// After a refusal: takes the changes of the edit back, the last one first. The objects that it opened
 /// stay open, because later edits of the group often ask for them again.
+@cold
 pub fn Draft.take_back(mut d: Draft, base: Document, mut top: Layer, changes: Vec<schema.v1.Change>) {
     let at = d.notes.len()
     let thinner: core.map.Set = core.map.Set.new()

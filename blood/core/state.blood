@@ -49,10 +49,12 @@ pub struct Layer {
     pub runs: core.runs.Above
 }
 
+@cold
 pub fn State.new(head: u64) -> State {
     State { head, document: core.document.Document.new(), clients: core.map.Map.new(), refusals: Refusals { queue: [], first: 0, count: 0 }, ends: core.map.Map.new(), runs: core.runs.Below.new() }
 }
 
+@cold
 pub fn Layer.new(head: u64) -> Layer {
     Layer { head, document: core.document.Layer.new(), clients: core.map.Map.new(), refused: [], ends: core.map.Map.new(), runs: core.runs.Above.new() }
 }
@@ -91,10 +93,11 @@ pub fn pop_end(mut ends: core.map.Map<core.pack.Packed>) -> Option<(str, u64)> {
 
 impl std.Default for Client { fn default() -> Self { Client.new(1) } }
 
-@inline(never)
+@cold
 priv fn Client.new(floor: u64) -> Client { Client { floor, settled: [] } }
 
 /// The digest of a message always has 32 bytes, because the schema says so.
+@cold
 pub fn digest_from(bytes: Vec<u8>) -> [u8; 32] {
     let digest: [u8; 32] = [0; 32]
     for index in 0..32 { digest[index] = bytes[index] }
@@ -129,6 +132,7 @@ priv fn find(settled: Vec<Numbered>, number: u64) -> Option<Settled> {
 }
 
 /// The caller has compared the number with the floor.
+@cold
 pub fn settled_of(base: State, top: Layer, id: str, number: u64) -> Option<Settled> {
     if top.clients.get_view(id) is .Some(changed) {
         if find(changed.settled, number) is .Some(settled) { return .Some(settled) }
@@ -144,6 +148,7 @@ priv fn numbers_in(settled: Vec<Numbered>) -> Vec<u64> {
 }
 
 /// All settled numbers from low to high. Only a layer can hide some, with a higher floor.
+@cold
 pub fn numbers_of(base: State, top: Layer, id: str) -> Vec<u64> {
     let numbers: Vec<u64> = []
     if base.clients.get_view(id) is .Some(client) { numbers = numbers_in(client.settled) }
@@ -163,6 +168,7 @@ pub fn numbers_of(base: State, top: Layer, id: str) -> Vec<u64> {
 }
 
 /// A list grows by a quarter. Doubling would waste much, because most clients have one or two numbers.
+@cold
 priv fn make_room(mut settled: Vec<Numbered>, more: u64) {
     let count = settled.len()
     if count + more <= settled.cap() { return }
@@ -172,7 +178,7 @@ priv fn make_room(mut settled: Vec<Numbered>, more: u64) {
 }
 
 /// The caller has looked: the number is new.
-@inline(never)
+@cold
 priv fn Client.settle(mut client: Client, answer: Numbered) {
     let at = place_of(client.settled, answer.number)
     make_room(mut client.settled, 1)
@@ -180,6 +186,7 @@ priv fn Client.settle(mut client: Client, answer: Numbered) {
     assert placed
 }
 
+@cold
 priv fn Client.forget_below(mut client: Client, floor: u64) {
     if floor <= client.floor { return }
     client.floor = floor
@@ -191,6 +198,7 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
 }
 
 /// Both lists in order. No number is in both.
+@cold
 priv fn joined(move below: Vec<Numbered>, move above: Vec<Numbered>) -> Vec<Numbered> {
     if above.len() == 0 { return move below }
     if below.len() == 0 { return move above }
@@ -217,6 +225,7 @@ priv fn joined(move below: Vec<Numbered>, move above: Vec<Numbered>) -> Vec<Numb
 
 /// Changes a client's record in the layer. A record that starts there has the floor that the client
 /// already has.
+@cold
 priv fn change(mut layer: core.map.Map<Client>, base: core.map.Map<Client>, id: str, floor: u64, answer: Option<Numbered>) {
     let client = match layer.remove(id) {
         .Some(changed) => move changed
@@ -235,7 +244,7 @@ pub fn Layer.raise_floor(mut top: Layer, base: State, id: str, floor: u64) {
     change(mut top.clients, base.clients, id, floor, .None)
 }
 
-@inline(never)
+@cold
 pub fn Layer.settle(mut top: Layer, base: State, id: str, number: u64, settled: Settled) {
     change(mut top.clients, base.clients, id, 1, .Some(Numbered { number, first: settled }))
     if is_refusal(settled) { top.refused.push(Refusal { client_id: id.clone(), number }) }
@@ -294,6 +303,7 @@ priv fn State.forget_refusals(mut base: State) {
     base.tidy()
 }
 
+@cold
 priv fn absorb_clients(mut below: core.map.Map<Client>, move above: core.map.Map<Client>, mut count: u64, mut snapshot: core.snapshot.Snapshot) {
     while above.pop_first() is .Some(entry) {
         let (id, changed) = move entry
@@ -312,6 +322,7 @@ priv fn absorb_clients(mut below: core.map.Map<Client>, move above: core.map.Map
 }
 
 /// Makes the layer confirmed. The snapshot keeps what it still has to give.
+@cold
 pub fn State.absorb(mut base: State, move top: Layer, mut snapshot: core.snapshot.Snapshot) {
     let Layer { head, document, clients, refused, ends, runs } = move top
     base.head = head

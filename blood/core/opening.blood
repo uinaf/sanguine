@@ -26,6 +26,7 @@ const CLIENTS: u32 = 2
 const ENDS: u32 = 3
 const RUNS: u32 = 4
 
+@cold
 pub fn Opening.new(position: u64, forgotten: u64) -> Opening {
     Opening { state: core.state.State.new(position), next: 0, last: .None, kind: 0, forgotten, size: core.past.Weight { bytes: 0, items: 0 }, open: .None, last_object: .None }
 }
@@ -40,11 +41,11 @@ pub fn Opening.finish(move o: Opening) -> core.state.State fails { BadPart } {
     state
 }
 
-@inline(never)
+@cold
 priv fn fits(is_right: bool) fails { BadPart } { if !is_right { fail BadPart {} } }
 
 /// Goes on to a kind of things. The kinds have an order.
-@inline(never)
+@cold
 priv fn Opening.enter(mut o: Opening, kind: u32) fails { BadPart } {
     fits(o.kind <= kind)?
     if o.kind < kind {
@@ -53,15 +54,16 @@ priv fn Opening.enter(mut o: Opening, kind: u32) fails { BadPart } {
     }
 }
 
-@inline(never)
+@cold
 priv fn Opening.follow(mut o: Opening, id: str) fails { BadPart } {
     if o.last is .Some(last) { fits(last.cmp(id) == .Less)? }
     o.last = .Some(id.clone())
 }
 
-@inline(never)
+@cold
 priv fn Opening.is_place(o: Opening, position: u64) -> bool { position >= 1 && position <= o.state.head }
 
+@cold
 priv fn Opening.object(mut o: Opening, stored: schema.v1.SnapshotObject, authors: Vec<core.writers.Writer>) fails { BadPart } {
     o.enter(0)?
     o.follow(stored.id)?
@@ -266,6 +268,7 @@ priv fn Opening.run(mut o: Opening, stored: schema.v1.SnapshotRun, authors: Vec<
 }
 
 /// Takes the next part. After a fault the caller must throw everything away.
+@cold
 pub fn Opening.add(mut o: Opening, part: schema.v1.SnapshotPart) fails { BadPart } {
     fits(part.number == o.next && part.position == o.state.head && part.forgotten_run == o.forgotten)?
     let authors: Vec<core.writers.Writer> = Vec.with_capacity<core.writers.Writer>(part.writers.len())

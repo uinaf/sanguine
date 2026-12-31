@@ -44,6 +44,7 @@ priv fn point_of(base: core.document.Document, top: core.document.Layer, id: str
 }
 
 /// The parent first.
+@cold
 pub fn ancestors_of(base: core.document.Document, top: core.document.Layer, id: str) -> Vec<schema.v1.Ancestor> {
     let ancestors: Vec<schema.v1.Ancestor> = []
     let at = parent_of(base, top, id)
@@ -130,12 +131,13 @@ priv fn count_child(base: core.document.Document, mut top: core.document.Layer, 
     }
 }
 
-@inline(never)
+@cold
 priv fn Cover.count(cover: Cover, id: str) -> u64 {
     let .Some(known) = cover.inside.get_view(id) else { return 0 }
     known.size
 }
 
+@cold
 priv fn Cover.update(mut cover: Cover, id: str, parent: str, own: u64, less: u64, more: u64) {
     let count = cover.count(parent) + more - less
     let bytes: Vec<u8> = match cover.inside.remove(parent) {
@@ -149,6 +151,7 @@ priv fn Cover.update(mut cover: Cover, id: str, parent: str, own: u64, less: u64
 }
 
 /// Counts held objects that come into this parent or leave it, up to the top.
+@cold
 priv fn count_held(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str, less: u64, more: u64) {
     if !top.cover.is_ready || less == more { return }
     let own = core.holds.index_of(top.cover.held, id)
@@ -160,7 +163,7 @@ priv fn count_held(base: core.document.Document, mut top: core.document.Layer, i
 }
 
 /// How many held objects go with this one when it moves.
-@inline(never)
+@cold
 priv fn Cover.held_with(cover: Cover, id: str) -> u64 {
     if !cover.is_ready { return 0 }
     let own: u64 = if core.holds.has(cover.held, id) { 1 } else { 0 }
@@ -195,6 +198,7 @@ pub fn remove(base: core.document.Document, mut top: core.document.Layer, id: st
 }
 
 /// Takes an object to the top. Its key stays.
+@cold
 pub fn lift(base: core.document.Document, mut top: core.document.Layer, id: str) {
     let parent = parent_of(base, top, id)
     detach(base, mut top, id, parent)
@@ -202,6 +206,7 @@ pub fn lift(base: core.document.Document, mut top: core.document.Layer, id: str)
 }
 
 /// Puts an object from the top into a parent.
+@cold
 pub fn lower(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
     set_parent(mut top, id, parent)
     attach(base, mut top, id, parent)
@@ -218,6 +223,7 @@ priv fn set_parent(mut top: core.document.Layer, id: str, parent: str) {
 }
 
 /// The parent of an object, or nothing at the top and for one that is not there.
+@cold
 priv fn parent_if_there(base: core.document.Document, top: core.document.Layer, id: str) -> str {
     if top.objects.get_view(id) is .Some(object) { return object.place.parent.clone() }
     if top.deleted.contains(id) { return "" }
@@ -226,6 +232,7 @@ priv fn parent_if_there(base: core.document.Document, top: core.document.Layer, 
 }
 
 /// Counts what is held, once for each group. Later changes in the group keep the counts right.
+@cold
 priv fn prepare(base: core.document.Document, mut top: core.document.Layer) {
     if top.cover.is_ready { return }
     top.cover.is_ready = true
@@ -275,6 +282,7 @@ priv fn prepare(base: core.document.Document, mut top: core.document.Layer) {
     }
 }
 
+@cold
 pub fn collect(base: core.document.Document, mut top: core.document.Layer, id: str, descendants: bool, mut previous: str) {
     if !core.document.exists(base, top, id) { return }
     let own = core.holds.index_of(top.cover.held, id)
@@ -295,6 +303,7 @@ pub fn collect(base: core.document.Document, mut top: core.document.Layer, id: s
 }
 
 /// Whether somebody holds this object or one that it lies in.
+@cold
 pub fn is_under(base: core.document.Document, top: core.document.Layer, id: str) -> bool {
     let at = id.clone()
     while at != "" {
@@ -305,7 +314,7 @@ pub fn is_under(base: core.document.Document, top: core.document.Layer, id: str)
 }
 
 /// Whether a hold covers this object, which is there. Only one with children needs the counts.
-@inline(never)
+@cold
 pub fn is_covered(base: core.document.Document, mut top: core.document.Layer, id: str) -> bool {
     if top.cover.is_empty() { return false }
     if is_under(base, top, id) { return true }
@@ -315,6 +324,7 @@ pub fn is_covered(base: core.document.Document, mut top: core.document.Layer, id
 }
 
 /// Counts the children of a whole copy, which comes from a snapshot. False means that it is no tree.
+@cold
 pub fn build(mut document: core.document.Document) -> bool {
     let inner: Vec<str> = []
     document.objects.for_each(|id: str, packed: core.pack.Packed| { if packed.parent() != "" { inner.push(id.clone()) } })

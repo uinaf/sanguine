@@ -70,13 +70,13 @@ pub struct Old {
     priv order: Vec<RunAt>
 }
 
-@inline(never)
+@cold
 priv fn Forms.new() -> Forms { Forms { there: core.map.Map.new(), missing: core.map.Set.new() } }
 
-@inline(never)
+@cold
 priv fn Forms.has(f: Forms, id: str) -> bool { f.there.contains(id) || f.missing.contains(id) }
 
-@inline(never)
+@cold
 priv fn Forms.keep(mut f: Forms, move id: str, move was: Option<core.pack.Packed>) {
     match move was {
         .Some(packed) => f.there.insert(move id, move packed)
@@ -84,7 +84,7 @@ priv fn Forms.keep(mut f: Forms, move id: str, move was: Option<core.pack.Packed
     }
 }
 
-@inline(never)
+@cold
 priv fn Forms.drop(mut f: Forms, id: str) {
     let _ = f.there.remove(id)
     let _ = f.missing.remove(id)
@@ -116,7 +116,7 @@ pub struct Snapshot {
 @derive(Copy)
 struct Room { left: u64, items: u64 }
 
-@inline(never)
+@cold
 priv fn Room.takes(mut room: Room, size: u64) -> bool {
     if room.items == 0 || size > room.left { return false }
     room.items -= 1
@@ -124,7 +124,7 @@ priv fn Room.takes(mut room: Room, size: u64) -> bool {
     true
 }
 
-@inline(never)
+@cold
 pub fn Place.new() -> Place {
     Place { stage: .Objects, last: .None, ready: [], number: 0, run: 0, is_cut: false, field: 0 }
 }
@@ -139,19 +139,19 @@ priv fn Old.drop_run(mut old: Old, run: u64) {
     old.order.truncate(place)
 }
 
-@inline(never)
+@cold
 pub fn Old.new(position: u64, forgotten: u64) -> Old {
     Old { position, forgotten, objects: Forms.new(), deleted: core.map.Set.new(), returned: core.map.Set.new(), clients: core.map.Map.new(), ends: core.map.Map.new(), runs: [], order: [] }
 }
 
-@inline(never)
+@cold
 pub fn Snapshot.none() -> Snapshot { Snapshot { is_going: false, next: 0, place: Place.new(), old: Old.new(0, 0) } }
 
-@inline(never)
+@cold
 pub fn Snapshot.start(position: u64, forgotten: u64) -> Snapshot { Snapshot { is_going: true, next: 0, place: Place.new(), old: Old.new(position, forgotten) } }
 
 /// Whether an id of this stage is still to come.
-@inline(never)
+@cold
 priv fn Place.is_before(p: Place, stage: Stage, id: str) -> bool {
     if p.stage != stage { return p.stage.number() < stage.number() }
     match p.last {
@@ -160,6 +160,7 @@ priv fn Place.is_before(p: Place, stage: Stage, id: str) -> bool {
     }
 }
 
+@cold
 priv fn Stage.number(stage: Stage) -> u32 {
     match stage {
         .Objects => 0
@@ -172,21 +173,21 @@ priv fn Stage.number(stage: Stage) -> u32 {
 }
 
 /// Whether the old form of an object must stay when it changes now.
-@inline(never)
+@cold
 pub fn Snapshot.wants_object(s: Snapshot, id: str) -> bool {
     s.is_going && s.place.is_before(.Objects, id) && !s.old.objects.has(id)
 }
 
-@inline(never)
+@cold
 pub fn Snapshot.keep_object(mut s: Snapshot, move id: str, move was: Option<core.pack.Packed>) { s.old.objects.keep(move id, move was) }
 
-@inline(never)
+@cold
 pub fn Snapshot.keep_deleted(mut s: Snapshot, id: str) {
     if s.is_going && s.place.is_before(.Deleted, id) && !s.old.returned.remove(id) { let _ = s.old.deleted.insert(id.clone()) }
 }
 
 /// The id is not among the deleted ones any more.
-@inline(never)
+@cold
 pub fn Snapshot.keep_returned(mut s: Snapshot, id: str) {
     if s.is_going && s.place.is_before(.Deleted, id) && !s.old.deleted.remove(id) { let _ = s.old.returned.insert(id.clone()) }
 }
@@ -207,14 +208,14 @@ pub fn Snapshot.keep_client(mut s: Snapshot, id: str, client: core.state.Client,
 }
 
 /// Keep the first displaced position. A new person has no position at the snapshot head.
-@inline(never)
+@cold
 pub fn Snapshot.keep_end(mut s: Snapshot, move id: str, position: u64) {
     if s.is_going && position <= s.old.position && s.place.is_before(.Ends, id) {
         core.state.put_end(mut s.old.ends, id, position)
     }
 }
 
-@inline(never)
+@cold
 priv fn Old.end_of(old: Old, base: core.state.State, id: str) -> u64 {
     if core.state.end_of(old.ends, id) is .Some(position) { return position }
     let .Some(position) = core.state.end_of(base.ends, id) else { assert false }
@@ -244,6 +245,7 @@ priv fn head_of(run: core.runs.Run) -> Head {
 }
 
 /// What an undo of the run gave back in this object. The caller has kept the run.
+@cold
 pub fn Snapshot.keep_before(mut s: Snapshot, number: u64, move id: str, move was: Option<core.pack.Packed>) {
     let (found, place) = s.old.find_run(number)
     assert found
@@ -260,6 +262,7 @@ priv fn is_saved(settled: core.state.Numbered, position: u64) -> bool {
 }
 
 /// Both lists have their first ids, so the first ones of both together are right.
+@cold
 priv fn Place.fill(mut p: Place, move below: Vec<str>, kept: Vec<str>) {
     let ids = core.view.merged(move below, kept)
     ids.truncate(IDS)
@@ -267,11 +270,11 @@ priv fn Place.fill(mut p: Place, move below: Vec<str>, kept: Vec<str>) {
     p.ready = move ids
 }
 
-@inline(never)
+@cold
 priv fn Place.first(p: Place) -> str { p.ready[p.ready.len() - 1].clone() }
 
 /// The first id is done.
-@inline(never)
+@cold
 priv fn Place.pass(mut p: Place) {
     let done = p.ready.try_pop()
     p.last = move done
@@ -279,10 +282,12 @@ priv fn Place.pass(mut p: Place) {
     p.field = 0
 }
 
+@cold
 priv fn Old.has_object(old: Old, base: core.state.State, id: str) -> bool {
     old.objects.there.contains(id) || (!old.objects.missing.contains(id) && base.document.objects.contains(id))
 }
 
+@cold
 priv fn Old.object(old: Old, base: core.state.State, id: str) -> Option<core.document.Object> {
     if old.objects.there.get_view(id) is .Some(packed) { return .Some(packed.open(id)) }
     if old.objects.missing.contains(id) { return .None }
@@ -311,7 +316,7 @@ priv fn Old.next_saved(old: Old, base: core.state.State, id: str, above: u64) ->
     next_saved(client.settled, above, old.position)
 }
 
-@inline(never)
+@cold
 priv fn Old.floor(old: Old, base: core.state.State, id: str) -> u64 {
     if old.clients.get_view(id) is .Some(kept) { return kept.floor }
     match base.clients.get_view(id) {
@@ -321,6 +326,7 @@ priv fn Old.floor(old: Old, base: core.state.State, id: str) -> u64 {
 }
 
 /// Goes to the next thing that the snapshot has. False means that it is at the end.
+@cold
 priv fn Place.seek(mut p: Place, base: core.state.State, old: Old) -> bool {
     while p.stage != .Runs && p.stage != .End {
         if p.ready.len() == 0 {
@@ -491,12 +497,13 @@ priv fn record_of(author: u32, head: Head, move earlier: Vec<schema.v1.Earlier>)
     schema.v1.SnapshotRun { author, stage, closed_at: head.closed_at, too_old: head.is_too_old, earlier: move earlier, undo_size: head.size.bytes, undo_items: head.size.items.to_u32() }
 }
 
-@inline(never)
+@cold
 priv fn empty_part(position: u64, number: u32, forgotten_run: u64) -> schema.v1.SnapshotPart {
     schema.v1.SnapshotPart { format: FORMAT, position, number, more: false, writers: [], objects: [], deleted_ids: [], clients: [], runs: [], ends: [], forgotten_run }
 }
 
 /// The next part. After the last one, no snapshot is being read.
+@cold
 pub fn Snapshot.next_part(mut s: Snapshot, base: core.state.State) -> schema.v1.SnapshotPart {
     let part = empty_part(s.old.position, s.next, s.old.forgotten)
     let writers = core.writers.Listing.new()
@@ -581,23 +588,23 @@ pub fn Snapshot.next_part(mut s: Snapshot, base: core.state.State) -> schema.v1.
 @derive(Copy)
 pub struct Use { authors: u32, used: u32 }
 
-@inline(never)
+@cold
 pub fn Use.new(authors: u32) -> Use { Use { authors, used: 0 } }
 
-@inline(never)
+@cold
 pub fn Use.is_whole(u: Use) -> bool { u.used == u.authors }
 
-@inline(never)
+@cold
 pub fn Use.is_right_or_nobody(mut u: Use, place: u32) -> bool { place == 0 || u.is_right(place) }
 
 /// The numbers in an object, in their order.
-@inline(never)
+@cold
 pub fn Use.has_object(mut u: Use, object: schema.v1.CanvasObject) -> bool {
     for field in object.fields { if !u.is_right(field.writer) { return false } }
     u.is_right(object.place_writer) && u.is_right(object.point_writer)
 }
 
-@inline(never)
+@cold
 pub fn Use.is_right(mut u: Use, place: u32) -> bool {
     if place == u.used + 1 && place <= u.authors {
         u.used = place
@@ -703,7 +710,7 @@ priv fn Place.mirror(mut p: Place, base: core.state.State, old: Old, other: sche
 }
 
 /// Whether a client was cut in this part already.
-@inline(never)
+@cold
 priv fn is_inside(p: Place, part: schema.v1.SnapshotPart) -> bool { p.number != 0 && part.clients.len() > 0 }
 
 /// Whether the part has what comes next in the snapshot of this copy.
