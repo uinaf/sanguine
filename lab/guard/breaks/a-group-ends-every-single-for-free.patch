@@ -5,7 +5,8 @@ Test: packages/room/test/drag-groups.test.ts > a group of singles ends only what
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -1,2 +1,2 @@
+@@ -380,3 +380,3 @@
        turn.used += costOf(next.message);
 -      left -= costOf(next.message);
 +      left -= next.to === "singles" ? 0 : costOf(next.message);
+ 

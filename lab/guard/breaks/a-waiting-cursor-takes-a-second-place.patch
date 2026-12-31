@@ -5,7 +5,8 @@ Test: lab/test/cursor-replacement.test.ts > a waiting cursor keeps its one place
 
 --- a/apps/www/worker/presence.ts
 +++ b/apps/www/worker/presence.ts
-@@ -100,2 +100,2 @@
+@@ -96,3 +96,3 @@
      const all = [...tabs.values()];
 -    const waiting = all.find((one) => one.hasMove(tab));
 +    const waiting = tabs.size < seats.most ? undefined : all.find((one) => one.hasMove(tab));
+ 

@@ -5,7 +5,8 @@ Test: packages/client/test/editor.test.ts > Ctrl+D copies a held move from where
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -331,2 +331,2 @@
+@@ -721,3 +721,3 @@
        .sort((a, b) => a.number - b.number)
 -      .map((mark) => JSON.stringify(shift(inkNow(mark), by)));
 +      .map((mark) => JSON.stringify(shift(mark.ink, by)));
+ 

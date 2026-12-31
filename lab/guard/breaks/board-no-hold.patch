@@ -7,7 +7,7 @@ diff --git a/blood/core/decide.blood b/blood/core/decide.blood
 index 38e2e0dad..541ab61a9 100644
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -197,7 +197,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
+@@ -196,8 +196,8 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
      let author = core.writers.Writer.from_sender(asked.sender, if is_start { top.head + 1 } else { edit.run })
      if !is_start && !may_act(base, top, asked, author) { fail core.document.Refusal { reason: .RunEnded } }
      if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }

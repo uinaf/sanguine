@@ -5,8 +5,9 @@ Test: packages/room/test/drag-groups.test.ts > an older reader keeps a still mar
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -1,1 +1,4 @@
+@@ -298,2 +298,5 @@
    const takes = canDragGroups ? "groups" : "singles";
 +  if (!canDragGroups && round.some((item) => item.client !== client && item.to === "groups")) {
 +    send(encode({ case: "dragsOver", value: {} }));
 +  }
+ 

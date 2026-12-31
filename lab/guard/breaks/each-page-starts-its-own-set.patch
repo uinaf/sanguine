@@ -5,7 +5,7 @@ Test: packages/testing/test/app.test.ts > setup is shared across people and a di
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -545,7 +545,7 @@
+@@ -628,8 +628,8 @@
      const waiting = initialPending.get(madeIn);
  
      if (waiting !== undefined) {
@@ -14,3 +14,4 @@ Test: packages/testing/test/app.test.ts > setup is shared across people and a di
  
 -    const pending = digest(new TextEncoder().encode(`initialize:${madeIn}`)).then(
 +    const pending = digest(new TextEncoder().encode(`initialize:${madeIn}:${person}`)).then(
+       (hash) => {

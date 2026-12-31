@@ -5,7 +5,8 @@ Test: packages/client/test/retry-order.test.ts > a change that can be sent again
 
 --- a/packages/client/src/needs.ts
 +++ b/packages/client/src/needs.ts
-@@ -246,2 +246,2 @@
+@@ -254,3 +254,3 @@
      const first = absent.flatMap((node) => creator(node) ?? []);
 -    const isArriving = absent.some((id) => arriving?.has(id));
 +    const isArriving = absent.some(canArrive);
+     const isLost = isMissing && absent.some((node) => !canArrive(node) && !creator(node));

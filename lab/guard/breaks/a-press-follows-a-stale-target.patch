@@ -5,7 +5,8 @@ Test: packages/client/test/viewport.test.ts > a press after the drawing gets nar
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -737,2 +737,2 @@
+@@ -1112,3 +1112,3 @@
      const path = painted ?? hits.find((node) => node.localName === "path" && layer.contains(node));
 -    const id = path?.parentElement?.getAttribute("data-mark") ?? null;
 +    const id = path?.parentElement?.getAttribute("data-mark") ?? target(event);
+ 

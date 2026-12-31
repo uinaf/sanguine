@@ -5,7 +5,8 @@ Test: packages/server/test/agents.test.ts > after a restore that keeps its start
 
 --- a/packages/server/src/runs.ts
 +++ b/packages/server/src/runs.ts
-@@ -327,2 +327,2 @@
+@@ -332,3 +332,3 @@
            run.stopped.reason === "restored"
 -            ? "ended, because the canvas was restored"
 +            ? "was stopped on the page"
+             : run.stopped.reason === "undone"

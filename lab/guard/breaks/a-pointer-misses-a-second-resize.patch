@@ -5,7 +5,8 @@ Test: packages/client/test/viewport.test.ts > the first pointer follows a second
 
 --- a/packages/client/src/editor/viewport.ts
 +++ b/packages/client/src/editor/viewport.ts
-@@ -67,2 +67,2 @@
+@@ -66,3 +66,3 @@
        report(Math.round(zoom * 100));
 -      const next = svg.getBoundingClientRect();
 +      const next = rect;
+ 

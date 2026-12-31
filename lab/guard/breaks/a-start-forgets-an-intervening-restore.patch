@@ -5,7 +5,8 @@ Test: packages/client/test/restored.test.ts > a run that was starting is over wh
 
 --- a/packages/client/src/inside.ts
 +++ b/packages/client/src/inside.ts
-@@ -254,2 +254,2 @@
+@@ -255,3 +255,3 @@
    const runOf = begin.id;
 -  const wasRestored = () => history() !== begin;
 +  const wasRestored = () => history().id !== begin.id;
+ 

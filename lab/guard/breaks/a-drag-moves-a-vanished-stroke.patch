@@ -5,7 +5,8 @@ Test: packages/client/test/drags.test.ts > a drag loses its last stroke before t
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -583,2 +583,2 @@
+@@ -813,3 +813,3 @@
      if (gesture?.kind === "drag") {
 -      gesture.marks.delete(mark);
 +      gesture.marks.has(mark);
+ 

@@ -5,7 +5,8 @@ Test: packages/client/test/drag-preview.test.ts > each group place changes the w
 
 --- a/packages/client/src/drawing/drags.ts
 +++ b/packages/client/src/drawing/drags.ts
-@@ -234,2 +234,2 @@
+@@ -278,3 +278,3 @@
    function snapshot(): ReadonlyMap<string, Point> {
 -    shared = true;
 +    shared = false;
+ 

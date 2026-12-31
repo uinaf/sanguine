@@ -5,7 +5,8 @@ Test: packages/client/test/restored.test.ts > a run whose end failed still hears
 
 --- a/packages/client/src/inside.ts
 +++ b/packages/client/src/inside.ts
-@@ -385,2 +385,2 @@
+@@ -388,3 +388,3 @@
          ending -= 1;
 -        look();
 +        unsubscribe();
+         throw error;
