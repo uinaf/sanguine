@@ -1,0 +1,12 @@
+Break: The page cancels touches on its controls too, so taps do nothing
+Promise: the-next-tap-counts
+Rule: #89
+Test: lab/test/after-stroke.test.ts > taps, a key, the mouse, a pinch and short strokes work as usual
+
+--- a/apps/www/src/drawing/controls.ts
++++ b/apps/www/src/drawing/controls.ts
+@@ -25,3 +25,3 @@
+   const names: Array<Tool> = ["select", "pen", "arrow", "box", "ellipse", "eraser", "hand"];
+-  paper.addEventListener("touchstart", keepNextTap, { passive: false });
++  document.addEventListener("touchstart", keepNextTap, { passive: false });
+   paper.onpointerdown = () => paper.classList.remove("keyboard");

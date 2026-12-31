@@ -1,0 +1,12 @@
+Break: A tap on the drawing leaves the open popover on the screen
+Promise: the-next-tap-counts
+Rule: #89
+Test: lab/test/after-stroke.test.ts > a tap on the drawing closes an open popover
+
+--- a/apps/www/src/drawing/controls.ts
++++ b/apps/www/src/drawing/controls.ts
+@@ -17,3 +17,3 @@
+ function keepNextTap(event: TouchEvent) {
+-  if (event.cancelable && !document.querySelector(":popover-open")) {
++  if (event.cancelable) {
+     event.preventDefault();

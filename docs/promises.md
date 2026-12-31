@@ -656,6 +656,17 @@ Everybody gets the same changes in the same order, and what your page only guess
 - Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)
   - Caught this mistake: [The pen drops the middle bend of the line](../lab/guard/breaks/website-pen.patch)
 
+#### On the homepage and in the example, a tap on a control counts after a quick stroke begun with the menus closed
+
+- Checked by: [a tap on the drawing closes an open popover](../lab/test/after-stroke.test.ts)
+  - Caught this mistake: [A tap on the drawing leaves the open popover on the screen](../lab/guard/breaks/a-tap-on-the-drawing-leaves-a-popover-open.patch)
+- Checked by: [in the example a tap on a control after a quick stroke counts once](../lab/test/after-stroke.test.ts)
+  - Caught this mistake: [Only the homepage keeps the tap on a button after a quick stroke](../lab/guard/breaks/only-the-homepage-keeps-the-next-tap.patch)
+- Checked by: [taps, a key, the mouse, a pinch and short strokes work as usual](../lab/test/after-stroke.test.ts)
+  - Caught this mistake: [The page cancels touches on its controls too, so taps do nothing](../lab/guard/breaks/the-drawing-cancels-taps-on-controls.patch)
+- Checked by: [a tap on a control right after a quick stroke counts once](../lab/test/after-stroke.test.ts)
+  - Caught this mistake: [After a quick stroke, the next tap on a control does nothing](../lab/guard/breaks/the-tap-after-a-stroke-is-lost.patch)
+
 #### Holding a selection shortcut changes the selection only once
 
 - Checked by: [a held selection shortcut toggles the focused stroke once per press](../packages/client/test/editor.test.ts)

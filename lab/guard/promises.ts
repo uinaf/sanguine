@@ -402,6 +402,13 @@ export const promises: Array<Promised> = [
     promise: "The pen keeps the bends between the ends of a stroke",
   },
   {
+    id: "the-next-tap-counts",
+    group: "truth",
+    promise:
+      "On the homepage and in the example, a tap on a control counts after a quick stroke begun with the menus closed",
+    alsoIn: ["apps/www/src/drawing/controls.ts"],
+  },
+  {
     id: "one-selection-press",
     group: "truth",
     promise: "Holding a selection shortcut changes the selection only once",

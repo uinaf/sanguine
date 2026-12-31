@@ -1,0 +1,12 @@
+Break: Only the homepage keeps the tap on a button after a quick stroke
+Promise: the-next-tap-counts
+Rule: #89
+Test: lab/test/after-stroke.test.ts > in the example a tap on a control after a quick stroke counts once
+
+--- a/apps/www/src/drawing/controls.ts
++++ b/apps/www/src/drawing/controls.ts
+@@ -25,3 +25,3 @@
+   const names: Array<Tool> = ["select", "pen", "arrow", "box", "ellipse", "eraser", "hand"];
+-  paper.addEventListener("touchstart", keepNextTap, { passive: false });
++  if (location.pathname === "/") paper.addEventListener("touchstart", keepNextTap, { passive: false });
+   paper.onpointerdown = () => paper.classList.remove("keyboard");
