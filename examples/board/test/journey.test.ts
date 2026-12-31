@@ -141,7 +141,7 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
     const benCardBefore = await card(ben, "Card 6").boundingBox();
 
     await benProfile.goOffline();
-    await dragByPixels(ben, "Card 6", 120, -50);
+    await dragByPixels(ben, "Card 6", -80, -50);
     await waitStatus(ben, "Kept on this device");
 
     const benCardOffline = await card(ben, "Card 6").boundingBox();
