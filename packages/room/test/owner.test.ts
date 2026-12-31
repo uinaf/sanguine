@@ -68,7 +68,7 @@ test("a page that says hello while another server has the canvas waits, and open
   ann.say({
     case: "hello",
     value: {
-      protocol: 6,
+      protocol: 7,
       clientId: "",
       historyId: "",
       position: 0,

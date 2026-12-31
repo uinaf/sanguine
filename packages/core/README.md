@@ -29,7 +29,7 @@ Task.move(task, { x: 80 }); // `task` is a node that you read. Also y, width and
 
 - **A place and a size are in pixels.** A canvas keeps them in steps of 1/64 pixel.
 - **`x` and `y` are one value.** A move with only one of them keeps the other as it is in the node that you gave. When two people move the same card at the same moment, the later one wins as a whole. `width` and `height` are separate values, and a move changes only the ones that it names.
-- **An undo puts back fields and sizes only.** It refuses a run that moved a node by `x` or `y`, moved it to another place, or created, deleted or reordered a node, until [#46](https://github.com/uinaf/sanguine/issues/46) is built. An undo is one entry: at most 2,034 objects with one short field each fit today.
+- **An undo puts back everything the run changed:** fields and sizes, places, points, and created or deleted nodes. It keeps what somebody else wrote later. A run is refused whole when its undo would go above 4,194,304 bytes or 20,400 items, and an edit that would make a run full is refused with `run_full`, so every saved run can be undone.
 - **A number is whole.** A list or an object cannot be stored.
 - **A field can come from another library** with [Standard Schema](https://standardschema.dev), such as Valibot. It must check at once and must not change the value. If it throws an error for a saved value, that node does not fit.
 - **A default is also what an older saved node shows** for a field that it does not have. Without a default, such a node does not fit and is left out.
@@ -39,7 +39,7 @@ Task.move(task, { x: 80 }); // `task` is a node that you read. Also y, width and
 
 ## Upgrading a canvas with constructed undo entries
 
-If you supplied entries directly, check [these histories](https://github.com/uinaf/sanguine/issues/620) before upgrading. We have no example from ordinary edits. Format 5 still reads undo entries that matched writers by run number. New undo decisions compare the full author. An older core can reject those new entries, so upgrade readers before writers.
+If you supplied entries directly, check [these histories](https://github.com/uinaf/sanguine/issues/620) before upgrading. We have no example from ordinary edits. New undo decisions compare the full author. An older core can reject those new entries, so upgrade readers before writers.
 
 In case 3, an old snapshot can open successfully but lack the record that undo needs. Stop writes and keep a backup of the journal and snapshots. Rebuild from entry 1 in a fresh core, without using an affected snapshot as a base. Check the replacement against the full log before using it. Restarting the server alone will reuse a checked snapshot. If the complete history is unavailable, recover it from backup before proceeding.
 

@@ -195,12 +195,31 @@ export const groupCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       stored,
     ],
   ),
-  "group: an undo that is refused because the run did more than set fields": inARun(
-    ({ edit, undo }) => [
-      decide(edit(bot(1), ...everyCard(tooMany), make("more"))),
+  "group: an undo counts once": told((story) => {
+    const { edit, undo } = story;
+
+    return [
+      runsOf(bot(1)),
+      large(story, fitting + 5),
+      ...names(5).flatMap((id) => [decide(edit(bot(1), remove(id))), stored]),
+      decide(undo(ann, 1), ...deletes(story, fitting, 5), edit(ann, make("a"))),
       stored,
-      decide(edit(ann, make("a")), undo(ann, 1), edit(ann, make("b"))),
+      rest,
       stored,
-    ],
-  ),
+    ];
+  }),
+  "group: an undo whose entry would be too much": told((story) => {
+    const { edit, undo } = story;
+    const all = deletes(story, fitting, 15);
+
+    return [
+      runsOf(bot(1)),
+      large(story, fitting + 15),
+      ...names(15).flatMap((id) => [decide(edit(bot(1), remove(id))), stored]),
+      decide(...all, undo(ann, 1), edit(ann, make("a"))),
+      stored,
+      rest,
+      stored,
+    ];
+  }),
 };

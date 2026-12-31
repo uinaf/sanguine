@@ -6,8 +6,9 @@ import { source } from "../../components/docs/packages";
 <Guide title="Limits and recovery">
   <h2 id="undo">Which changes can I undo?</h2>
   <p>
-    A run can change fields, including a node’s size. If it created, moved, dragged or deleted a
-    node, the server refuses the whole undo. Correct those changes by hand.
+    A run can change fields, including a node’s size, create, move, reorder and delete nodes. Undo
+    puts back everything the run changed that nobody changed later, including nodes it deleted and
+    places it moved. It keeps later writes and says why.
   </p>
   <p>
     In the <a href="/example/">feather example</a>, each feather has an{" "}
@@ -18,9 +19,10 @@ import { source } from "../../components/docs/packages";
     <a href={`${source}/apps/www/src/art.ts`}>wing paths</a>.
   </p>
   <p>
-    Even a field-only undo can be too large. It must fit in one log entry. With one short field per
-    object, at most 2,034 objects fit. Longer values can lower that limit. If the entry is too
-    large, nothing changes. Restore the fields by hand.
+    An undo must fit in one log entry, with limits of 4,194,304 bytes and 20,400 items. An edit that
+    would make the undo of its run too large is refused with <code>run_full</code>, so every saved
+    run can be undone. If the server cannot take an undo for another reason, nothing changes; put
+    the changes back by hand.
   </p>
   <p>
     Later writes and held fields stay. A successful undo is final, even for skipped fields. See the{" "}

@@ -23,7 +23,7 @@ import { keptEachTime } from "./kept.ts";
 import { arrives, passes, type Person } from "./people.ts";
 
 const helloOf = (clientId = "", historyId = "") => ({
-  ...{ protocol: 6, clientId, historyId, position: 0 },
+  ...{ protocol: 7, clientId, historyId, position: 0 },
   ...{ pass: "", page: new Uint8Array(16) },
 });
 

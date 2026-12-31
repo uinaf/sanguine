@@ -1,8 +1,7 @@
 syntax = "proto3";
 
-// Protocol 6. It can change until the first release. Until then passes, shared text and signed
-// positions are added to it. An undo of 10,000 changes gets limits of its own. The limits of Edit and
-// Entry promise nothing about it.
+// Protocol 7. It can change until the first release. Until then passes, shared text and signed
+// positions are added to it.
 package sanguine.v1;
 
 import "limits.proto";
@@ -297,15 +296,16 @@ message StoredChange {
 // has_unknown_kind finds it.
 //
 // Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry
-// takes less than 32 MiB.
+// takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the
+// server keeps each run small enough for them.
 message Entry {
-  option (sanguine.limits.message) = {root: true, max_bytes: 4194304, max_depth: 8, max_size: 1048576, max_items: 8153, drops_unknown: true};
+  option (sanguine.limits.message) = {root: true, max_bytes: 4194304, max_depth: 8, max_size: 1048576, max_items: 20400, drops_unknown: true};
   // Version of the meaning of an entry. Always field 1. Every change that an older reader would
-  // misunderstand raises it. This file is 5.
+  // misunderstand raises it. This file is 6.
   uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
   // Everybody whom this entry names, each once, in the order of the first use. The first one made it.
   // An AccessEnded has none.
-  repeated Author writers = 2 [(sanguine.limits.field) = {max_count: 4077}];
+  repeated Author writers = 2 [(sanguine.limits.field) = {max_count: 13599}];
   // Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The
   // core does not check that and takes an older one. Only the position gives the order.
   uint64 saved_at = 3 [(sanguine.limits.field) = {min: 1}];
@@ -315,7 +315,7 @@ message Entry {
     RunStarted run_started = 5;
     RunEnded run_ended = 6;
     Undo undo = 7;
-    // No server writes it yet, and the core does not load it (#48).
+    // Ends earlier passes and, on removal, all open runs for this person (S16).
     AccessEnded access_ended = 8;
   }
 }
@@ -350,49 +350,86 @@ message RunEnded {
   RunEnd reason = 7 [(sanguine.limits.field) = {min: 1}];
 }
 
+// An undo says what comes back, and not what it takes away. Entries of the run have the rest.
 message FieldBack {
   string name = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Absent when the field was not there before the run. Then it goes away.
   Value value = 2;
   // 0 without an earlier value.
   uint32 writer = 3;
-  // Its writer was the run.
-  Value replaced = 4 [(sanguine.limits.field) = {required: true}];
 }
 
 enum KeptReason {
   KEPT_REASON_UNSPECIFIED = 0;
-  // Somebody else wrote the field after the run.
+  // Somebody else wrote it after the run.
   KEPT_REASON_CHANGED = 1;
   // Somebody else deleted the object.
   KEPT_REASON_DELETED = 2;
-  // Somebody held the object at that moment. The field stays for good.
+  // Somebody held the object at that moment. What was kept stays for good.
   KEPT_REASON_HELD = 3;
+  // The run made the object, and somebody changed it or put something in it.
+  KEPT_REASON_IN_USE = 4;
+  // Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the
+  // other half of the move, and a move goes back whole or not at all.
+  KEPT_REASON_BLOCKED = 5;
+  // The object has no room for the earlier value.
+  KEPT_REASON_OBJECT_FULL = 6;
 }
 
+// A field that stays as it is.
 message Kept {
-  // Empty for the whole object.
-  string field = 1 [(sanguine.limits.field) = {max_bytes: 64}];
+  string field = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   KeptReason reason = 2 [(sanguine.limits.field) = {min: 1}];
-  // Who wrote what stays: the run itself for a held object, and 0 for a deleted one.
+  // Who wrote what stays. 0 when the undo has no room for another writer.
   uint32 writer = 3;
 }
 
+// Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects.
+// It is flat, because each message in it would take memory in each of 20,400 lines.
 message UndoneObject {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   repeated FieldBack back = 2 [(sanguine.limits.field) = {max_count: 1014}];
-  repeated Kept kept_parts = 3 [(sanguine.limits.field) = {max_count: 1014}];
+  repeated Kept kept_fields = 3 [(sanguine.limits.field) = {max_count: 1014}];
+  // The place that comes back. Or the reason why it stays. Neither when the run did not write it. Both
+  // when it comes back only as far as an earlier move of the run, because somebody else wrote the point.
+  Place place = 4;
+  KeptReason place_stays = 5;
+  // Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two.
+  uint32 place_writer = 6;
+  // The same for the point.
+  Point point = 7;
+  KeptReason point_stays = 8;
+  uint32 point_writer = 9;
+  // The run made the object and it stays, or somebody else has deleted it. Then nothing else in the line
+  // says that something stays. A deleted object has no writer.
+  KeptReason object_stays = 10;
+  uint32 object_writer = 11;
+  // The run had made it, and it goes. The line has nothing else.
+  bool removed = 12;
 }
 
-// It puts back the fields of one run and ends the run.
+// An object that the run had deleted, as it is now.
+message Returned {
+  CanvasObject object = 1 [(sanguine.limits.field) = {required: true}];
+  // It lies in another parent than before, because its own is gone, held or full.
+  bool elsewhere = 2;
+  // Its point was cut at the bound.
+  bool clamped = 3;
+}
+
+// It puts back what one run did and ends the run. A reader applies all lines at once, and checks the
+// tree after the last one.
 message Undo {
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
   uint64 run = 4 [(sanguine.limits.field) = {min: 1}];
   uint64 oldest_open_edit = 5 [(sanguine.limits.field) = {min: 1}];
-  // Every object of which the run wrote a field, sorted by the bytes of the ids.
-  repeated UndoneObject objects = 7 [(sanguine.limits.field) = {max_count: 4053}];
+  // Every object that the run touched, sorted by the bytes of the ids. One that comes back is here only
+  // when something of it stays.
+  repeated UndoneObject objects = 7 [(sanguine.limits.field) = {max_count: 20399}];
+  // Sorted in the same way.
+  repeated Returned returned = 8 [(sanguine.limits.field) = {max_count: 20399}];
 }
 
 // Every pass of this person that was signed before this entry is over, also those of their agents.
@@ -453,16 +490,68 @@ message SnapshotClient {
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   uint64 floor = 2 [(sanguine.limits.field) = {min: 1}];
   repeated SavedNumber saved = 3 [(sanguine.limits.field) = {max_count: 1000000}];
+  // 4 is kept for the time of the last saved edit (#39). E10 forgets a client by it.
 }
 
-// What an undo puts back.
 message EarlierField {
-  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
-  string name = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  string name = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Absent when the field was not there before the run.
-  Value value = 3;
+  Value value = 2;
   // As in StoredField. 0 without an earlier value.
-  uint32 writer = 4;
+  uint32 writer = 3;
+}
+
+// Where the object goes when the run is still the writer of its place and of its point.
+message EarlierMove {
+  Place place = 1 [(sanguine.limits.field) = {required: true}];
+  // The run itself, when only the point comes back from somebody else. The same the other way round.
+  uint32 place_writer = 2 [(sanguine.limits.field) = {min: 1}];
+  Point point = 3 [(sanguine.limits.field) = {required: true}];
+  uint32 point_writer = 4 [(sanguine.limits.field) = {min: 1}];
+  // The newest move of the run: its entry, and its place among the changes there, from 0 on.
+  uint64 moved_at = 5 [(sanguine.limits.field) = {min: 1}];
+  uint32 moved_change = 6;
+}
+
+// The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has
+// written the place, and that move can no longer go back.
+message EarlierOrder {
+  bytes order = 1 [(sanguine.limits.field) = {max_bytes: 64}];
+  uint32 writer = 2;
+}
+
+// The same for the point.
+message EarlierPoint {
+  Point point = 1;
+  uint32 writer = 2;
+}
+
+// The run made the object.
+message Made {}
+
+// What was above an object when the run deleted it, the parent first. It is not in one message with the
+// object, because both together can be larger than a part.
+message EarlierAncestors {
+  repeated Ancestor ancestors = 1 [(sanguine.limits.field) = {max_count: 63}];
+  // The entry that deleted it, and the place of the change there, from 0 on.
+  uint64 deleted_at = 2 [(sanguine.limits.field) = {min: 1}];
+  uint32 deleted_change = 3;
+}
+
+// One thing that an undo has to know about an object.
+message Earlier {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  oneof kind {
+    Made made = 2;
+    // The run deleted the object. This is how it was then, and ancestors comes with it.
+    CanvasObject object = 3;
+    EarlierAncestors ancestors = 4;
+    // Either move, or order and point.
+    EarlierMove move = 5;
+    EarlierOrder order = 6;
+    EarlierPoint point = 7;
+    EarlierField field = 8;
+  }
 }
 
 enum RunStage {
@@ -477,12 +566,16 @@ message SnapshotRun {
   // As in StoredField.
   uint32 author = 1 [(sanguine.limits.field) = {min: 1}];
   RunStage stage = 2 [(sanguine.limits.field) = {min: 1}];
-  // The entry of the undo. 0 in every other stage.
-  uint64 undone_at = 3;
-  // It created, moved or deleted an object, or set a point or an order. So its undo is refused.
-  bool beyond_fields = 4;
-  // Sorted by the object id and then by the name. None when no undo needs them.
-  repeated EarlierField earlier = 5 [(sanguine.limits.field) = {max_count: 1000000}];
+  // The entry that ended or undid it, the newest one of them. 0 for an open run.
+  uint64 closed_at = 3;
+  // Its earlier values are gone, so it can no longer be undone.
+  bool too_old = 4;
+  // Sorted by the object id, then by the number of the kind, then by the name of the field. None for a
+  // run that is undone or too old.
+  repeated Earlier earlier = 5 [(sanguine.limits.field) = {max_count: 1000000}];
+  // How large its undo can become, as model/SPEC.md counts it. The same in each piece of the run.
+  uint64 undo_size = 6;
+  uint32 undo_items = 7;
 }
 
 // The latest entry that ended passes for this person (S16). Only the log keeps its request id.
@@ -500,7 +593,7 @@ message SnapshotEnd {
 // before any max_count of 1000000.
 message SnapshotPart {
   option (sanguine.limits.message) = {root: true, max_bytes: 262144, max_depth: 8};
-  // Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with
+  // Version of the meaning of a snapshot. Always field 1. This file is 2. It has nothing to do with
   // the format of an entry.
   uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
   // The head of the copy. The same in all parts.
@@ -516,6 +609,10 @@ message SnapshotPart {
   repeated SnapshotClient clients = 8 [(sanguine.limits.field) = {max_count: 1000000}];
   repeated SnapshotRun runs = 9 [(sanguine.limits.field) = {max_count: 1000000}];
   repeated SnapshotEnd ends = 10 [(sanguine.limits.field) = {max_count: 1000000}];
+  // 11 is kept for the last Stop of each pair of agent and person (#47): both ids and the position of
+  // its entry. Without it, an old pass could start the agent again.
+  // The highest run whose record is gone, or 0. The same in all parts.
+  uint64 forgotten_run = 12;
 }
 
 // ---- Answers ----
@@ -556,7 +653,7 @@ enum RefusalReason {
   REFUSAL_REASON_RUN_ENDED = 14;
   // The log has no run with the number that an undo names.
   REFUSAL_REASON_RUN_MISSING = 15;
-  // The run changed something else than fields, and this version puts back only fields.
+  // Reserved. No server sends it any more, and no other reason may ever take this number.
   REFUSAL_REASON_FIELDS_ONLY = 16;
   // Somebody else has written a property of the edit after the agent read it. The client reads all
   // objects of the edit again and makes a new edit with a new number.
@@ -581,6 +678,11 @@ enum RefusalReason {
   REFUSAL_REASON_WOULD_LOOP = 26;
   REFUSAL_REASON_TOO_DEEP = 27;
   REFUSAL_REASON_HAS_CHILDREN = 28;
+  // The undo of the run would become too large. Nothing of the edit is stored. The agent ends this run,
+  // begins another one and makes the edit there.
+  REFUSAL_REASON_RUN_FULL = 29;
+  // The run is too old to undo now.
+  REFUSAL_REASON_RUN_TOO_OLD = 30;
 }
 
 message Refused {
@@ -634,7 +736,7 @@ message Found {
 // ---- Connection ----
 
 message Hello {
-  // The protocol that the client speaks. This file is 6.
+  // The protocol that the client speaks. This file is 7.
   uint32 protocol = 1 [(sanguine.limits.field) = {min: 1}];
   // Empty on a first visit. The server then gives one out.
   string client_id = 2 [(sanguine.limits.field) = {max_bytes: 64}];

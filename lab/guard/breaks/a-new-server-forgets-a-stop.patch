@@ -5,11 +5,13 @@ Test: packages/room/test/stop-takeover.test.ts > a server that takes over knows 
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -183,3 +183,6 @@
+@@ -293,5 +293,8 @@
+     if entry.kind is .Edit(edit) { fits(core.runs.follow(base, mut top, edit.changes, writers, d.position, d.size))? }
      top.head += 1
--    core.runs.follow(base, mut top, entry.kind, writers)
+-    core.runs.settle(base, mut top, author, entry.kind)
 +    match entry.kind {
 +        .RunEnded(_) => {}
-+        _ => core.runs.follow(base, mut top, entry.kind, writers)
++        _ => core.runs.settle(base, mut top, author, entry.kind)
 +    }
      top.raise_floor(base, id, floor)
+     top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(top.head) })

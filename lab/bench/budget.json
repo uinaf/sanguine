@@ -6,7 +6,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "The welcome adds two bytes to tell the page that this room can show a whole group moving together.",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 102,
@@ -16,7 +16,7 @@
           "disk syncs": 10,
           "database transactions": 9,
           "database rows written": 8,
-          "allocations in the server's core": 2360,
+          "allocations in the server's core": 2358,
           "allocations in the tabs' cores": 5
         }
       },
@@ -105,7 +105,7 @@
         }
       },
       "delete 20 objects, one by one": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 22,
           "bytes to the server": 3149,
@@ -115,12 +115,12 @@
           "disk syncs": 30,
           "database transactions": 27,
           "database rows written": 87,
-          "allocations in the server's core": 1058,
-          "allocations in the tabs' cores": 3852
+          "allocations in the server's core": 1057,
+          "allocations in the tabs' cores": 3853
         }
       },
       "change 40 objects in one edit": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 1295,
@@ -130,8 +130,8 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 442,
-          "allocations in the tabs' cores": 2349
+          "allocations in the server's core": 441,
+          "allocations in the tabs' cores": 2335
         }
       },
       "the server stops at the end": {
@@ -174,7 +174,7 @@
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 69,
           "bytes to the server": 10802,
@@ -184,7 +184,7 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 141,
-          "allocations in the server's core": 2054,
+          "allocations in the server's core": 2052,
           "allocations in the tabs' cores": 41561
         }
       },
@@ -219,7 +219,7 @@
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1654,
@@ -229,7 +229,7 @@
           "disk syncs": 9,
           "database transactions": 9,
           "database rows written": 25,
-          "allocations in the server's core": 327,
+          "allocations in the server's core": 326,
           "allocations in the tabs' cores": 2717
         }
       },
@@ -258,7 +258,7 @@
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; the room gives others a turn after each group, so edits that arrive meanwhile go into the next group, and one group less is stored; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 39,
           "bytes to the server": 230291,
@@ -269,11 +269,11 @@
           "database transactions": 9,
           "database rows written": 17,
           "allocations in the server's core": 210,
-          "allocations in the tabs' cores": 1524
+          "allocations in the tabs' cores": 1560
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; the room gives others a turn after each group, so edits that arrive meanwhile go into the next group; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 203336,
@@ -283,12 +283,12 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 626,
-          "allocations in the tabs' cores": 6131
+          "allocations in the server's core": 628,
+          "allocations in the tabs' cores": 6128
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; after a short group, the core gets only a few edits more than it took, so fewer come back undecided; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 41,
           "bytes to the server": 43328,
@@ -298,8 +298,8 @@
           "disk syncs": 40,
           "database transactions": 40,
           "database rows written": 139,
-          "allocations in the server's core": 12900,
-          "allocations in the tabs' cores": 106321
+          "allocations in the server's core": 12902,
+          "allocations in the tabs' cores": 106699
         }
       },
       "the server stops at the end": {
@@ -318,10 +318,10 @@
         }
       },
       "the whole workload": {
-        "why": "The core now tracks the last access change per person for snapshot recovery and rejects stale passes. In crowded the largest tab crosses one more 64 KiB WebAssembly page; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "peak KiB of the server's core": 9152,
-          "peak KiB of the largest tab's core": 12864
+          "peak KiB of the largest tab's core": 12928
         }
       }
     },
@@ -381,7 +381,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "The welcome adds two bytes to tell the page that this room can show a whole group moving together.",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 204,
@@ -391,7 +391,7 @@
           "disk syncs": 10,
           "database transactions": 9,
           "database rows written": 8,
-          "allocations in the server's core": 2518,
+          "allocations in the server's core": 2516,
           "allocations in the tabs' cores": 8
         }
       },
@@ -435,7 +435,7 @@
     },
     "again": {
       "one person makes 40 edits, and the server starts, looks for them and saves them": {
-        "why": "The welcome adds two bytes to tell the page that this room can show a whole group moving together.",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 43,
           "bytes to the server": 6833,
@@ -445,7 +445,7 @@
           "disk syncs": 11,
           "database transactions": 11,
           "database rows written": 90,
-          "allocations in the server's core": 2502,
+          "allocations in the server's core": 2500,
           "allocations in the tabs' cores": 47564
         }
       },
@@ -474,7 +474,7 @@
     },
     "small": {
       "create 400 objects in one edit": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 7,
           "bytes to the server": 54513,
@@ -484,7 +484,7 @@
           "disk syncs": 8,
           "database transactions": 8,
           "database rows written": 11,
-          "allocations in the server's core": 5801,
+          "allocations in the server's core": 5802,
           "allocations in the tabs' cores": 32983
         }
       },
@@ -528,7 +528,7 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 199,
           "bytes to the server": 1362559,
@@ -538,8 +538,8 @@
           "disk syncs": 128,
           "database transactions": 128,
           "database rows written": 203,
-          "allocations in the server's core": 144328,
-          "allocations in the tabs' cores": 822838
+          "allocations in the server's core": 144317,
+          "allocations in the tabs' cores": 822847
         }
       },
       "move 10 objects, one by one": {
@@ -558,7 +558,7 @@
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "The welcome adds two bytes to tell the page that this room can show a whole group moving together.",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 88,
           "bytes to the server": 1242,
@@ -569,11 +569,11 @@
           "database transactions": 8,
           "database rows written": 8,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 184519
+          "allocations in the tabs' cores": 184507
         }
       },
       "restart the server, and three people come back": {
-        "why": "The welcome adds two bytes to tell the page that this room can show a whole group moving together.",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 306,
@@ -583,7 +583,7 @@
           "disk syncs": 13,
           "database transactions": 11,
           "database rows written": 9,
-          "allocations in the server's core": 113650,
+          "allocations in the server's core": 113655,
           "allocations in the tabs' cores": 13
         }
       },
@@ -618,9 +618,9 @@
         }
       },
       "the whole workload": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "An undo puts back whole objects, so the core keeps more about each run, and it is built for size.",
         "counts": {
-          "peak KiB of the server's core": 5248,
+          "peak KiB of the server's core": 5120,
           "peak KiB of the largest tab's core": 8320
         }
       }

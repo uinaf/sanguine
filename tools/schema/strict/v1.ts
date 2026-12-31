@@ -322,14 +322,13 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"name","wire":2}],
       [2, {"name":"value","wire":2,"message":"Value"}],
       [3, {"name":"writer","wire":0}],
-      [4, {"name":"replaced","wire":2,"message":"Value"}],
     ]),
   }],
   ["Kept", {
     kinds: [],
     fields: new Map([
       [1, {"name":"field","wire":2}],
-      [2, {"name":"reason","wire":0,"values":[0,1,2,3]}],
+      [2, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6]}],
       [3, {"name":"writer","wire":0}],
     ]),
   }],
@@ -338,7 +337,24 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"back","wire":2,"many":true,"message":"FieldBack"}],
-      [3, {"name":"keptParts","wire":2,"many":true,"message":"Kept"}],
+      [3, {"name":"keptFields","wire":2,"many":true,"message":"Kept"}],
+      [4, {"name":"place","wire":2,"message":"Place"}],
+      [5, {"name":"placeStays","wire":0,"values":[0,1,2,3,4,5,6]}],
+      [6, {"name":"placeWriter","wire":0}],
+      [7, {"name":"point","wire":2,"message":"Point"}],
+      [8, {"name":"pointStays","wire":0,"values":[0,1,2,3,4,5,6]}],
+      [9, {"name":"pointWriter","wire":0}],
+      [10, {"name":"objectStays","wire":0,"values":[0,1,2,3,4,5,6]}],
+      [11, {"name":"objectWriter","wire":0}],
+      [12, {"name":"removed","wire":0}],
+    ]),
+  }],
+  ["Returned", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"object","wire":2,"message":"CanvasObject"}],
+      [2, {"name":"elsewhere","wire":0}],
+      [3, {"name":"clamped","wire":0}],
     ]),
   }],
   ["Undo", {
@@ -350,6 +366,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [4, {"name":"run","wire":0}],
       [5, {"name":"oldestOpenEdit","wire":0}],
       [7, {"name":"objects","wire":2,"many":true,"message":"UndoneObject"}],
+      [8, {"name":"returned","wire":2,"many":true,"message":"Returned"}],
     ]),
   }],
   ["AccessEnded", {
@@ -411,10 +428,59 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   ["EarlierField", {
     kinds: [],
     fields: new Map([
+      [1, {"name":"name","wire":2}],
+      [2, {"name":"value","wire":2,"message":"Value"}],
+      [3, {"name":"writer","wire":0}],
+    ]),
+  }],
+  ["EarlierMove", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"place","wire":2,"message":"Place"}],
+      [2, {"name":"placeWriter","wire":0}],
+      [3, {"name":"point","wire":2,"message":"Point"}],
+      [4, {"name":"pointWriter","wire":0}],
+      [5, {"name":"movedAt","wire":0}],
+      [6, {"name":"movedChange","wire":0}],
+    ]),
+  }],
+  ["EarlierOrder", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"order","wire":2}],
+      [2, {"name":"writer","wire":0}],
+    ]),
+  }],
+  ["EarlierPoint", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"point","wire":2,"message":"Point"}],
+      [2, {"name":"writer","wire":0}],
+    ]),
+  }],
+  ["Made", {
+    kinds: [],
+    fields: new Map(),
+  }],
+  ["EarlierAncestors", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"ancestors","wire":2,"many":true,"message":"Ancestor"}],
+      [2, {"name":"deletedAt","wire":0}],
+      [3, {"name":"deletedChange","wire":0}],
+    ]),
+  }],
+  ["Earlier", {
+    kinds: [{"name":"kind","fields":[2,3,4,5,6,7,8]}],
+    fields: new Map([
       [1, {"name":"objectId","wire":2}],
-      [2, {"name":"name","wire":2}],
-      [3, {"name":"value","wire":2,"message":"Value"}],
-      [4, {"name":"writer","wire":0}],
+      [2, {"name":"made","wire":2,"message":"Made"}],
+      [3, {"name":"object","wire":2,"message":"CanvasObject"}],
+      [4, {"name":"ancestors","wire":2,"message":"EarlierAncestors"}],
+      [5, {"name":"move","wire":2,"message":"EarlierMove"}],
+      [6, {"name":"order","wire":2,"message":"EarlierOrder"}],
+      [7, {"name":"point","wire":2,"message":"EarlierPoint"}],
+      [8, {"name":"field","wire":2,"message":"EarlierField"}],
     ]),
   }],
   ["SnapshotRun", {
@@ -422,9 +488,11 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"author","wire":0}],
       [2, {"name":"stage","wire":0,"values":[0,1,2,3]}],
-      [3, {"name":"undoneAt","wire":0}],
-      [4, {"name":"beyondFields","wire":0}],
-      [5, {"name":"earlier","wire":2,"many":true,"message":"EarlierField"}],
+      [3, {"name":"closedAt","wire":0}],
+      [4, {"name":"tooOld","wire":0}],
+      [5, {"name":"earlier","wire":2,"many":true,"message":"Earlier"}],
+      [6, {"name":"undoSize","wire":0}],
+      [7, {"name":"undoItems","wire":0}],
     ]),
   }],
   ["SnapshotEnd", {
@@ -447,6 +515,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [8, {"name":"clients","wire":2,"many":true,"message":"SnapshotClient"}],
       [9, {"name":"runs","wire":2,"many":true,"message":"SnapshotRun"}],
       [10, {"name":"ends","wire":2,"many":true,"message":"SnapshotEnd"}],
+      [12, {"name":"forgottenRun","wire":0}],
     ]),
   }],
   ["Saved", {
@@ -468,7 +537,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   ["Refused", {
     kinds: [],
     fields: new Map([
-      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28]}],
+      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]}],
     ]),
   }],
   ["Undone", {

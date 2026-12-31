@@ -1,5 +1,5 @@
 /** The protocol that this client and room speak. */
-export const protocol = 6;
+export const protocol = 7;
 
 /** Random bytes that a page names itself with in its hello (E7). */
 export const pageBytes = 16;

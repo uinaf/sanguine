@@ -9,6 +9,7 @@ import { holdCases } from "./fixed-holds.ts";
 import { refusalCases } from "./fixed-refusals.ts";
 import { partCases } from "./fixed-parts.ts";
 import { runCases } from "./fixed-runs.ts";
+import { undoCases } from "./fixed-undo.ts";
 import { seenCases } from "./fixed-seen.ts";
 import { treeCases } from "./fixed-tree.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
@@ -543,6 +544,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...frameCases,
   ...groupCases,
   ...runCases,
+  ...undoCases,
   ...floorCases,
   ...refusalCases,
   ...partCases,
@@ -575,6 +577,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "an entry of more bytes than the schema allows": [
     { tag: "strange", what: "entry_of_too_many_bytes" },
   ],
+  "an entry of no bytes": [{ tag: "strange", what: "entry_of_no_bytes" }],
   "an entry of deletes at the limit": [...deletes(0), stored, reloaded],
   "an entry of deletes 1 above the limit": deletes(1),
   "an entry of writes at the limit": [...writes(0), stored, reloaded],

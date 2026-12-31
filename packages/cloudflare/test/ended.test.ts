@@ -31,7 +31,7 @@ const endOf = (ended: number, reason: RunEnd = RunEnd.stopped) =>
   entryOf(ann, { case: "runEnded", value: { ...edit, run: ended, reason } });
 
 const undoOf = (undone: number) =>
-  entryOf(ann, { case: "undo", value: { ...edit, run: undone, objects: [] } });
+  entryOf(ann, { case: "undo", value: { ...edit, run: undone, objects: [], returned: [] } });
 
 const accessEnd = (personId: string, endsRuns: boolean) =>
   bytesOf([], {

@@ -44,7 +44,7 @@ const permanent: ReadonlyArray<readonly [string, number, string]> = [
   ["wouldLoop", RefusalReason.wouldLoop, "other"],
   ["tooDeep", RefusalReason.tooDeep, "other"],
   ["hasChildren", RefusalReason.hasChildren, "other"],
-  ["a reason from a newer server", 29, "other"],
+  ["a reason from a newer server", 31, "other"],
 ];
 
 test.each(permanent)(
@@ -143,7 +143,7 @@ test("a permanent refusal on the list is refused again and sends nothing", async
   }
 });
 
-test("an undo refused because the run changed more than fields says that it moved too", () => {
+test("an undo refused with the reserved reason says that the server cannot undo the run", () => {
   const end = readEnd({
     key: keyFor("A/1"),
     work: { kind: "undo", target: 2 },
@@ -156,7 +156,7 @@ test("an undo refused because the run changed more than fields says that it move
     status: "refused",
     code: "other",
     canSendAgain: false,
-    message: "This run made, moved or removed nodes, and an undo puts back only changed fields.",
+    message: "This server cannot undo this run as a whole.",
     next: "Put it back by hand.",
   });
 });

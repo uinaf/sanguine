@@ -161,7 +161,7 @@ test("a person stops an agent at once, also while more of their own edits wait t
 const keptIn = ({ batches }: World): ReadonlyArray<string> =>
   readEntries(batches.flatMap(({ entries }) => entries)).flatMap(({ kind }) =>
     kind.case === "undo"
-      ? kind.value.objects.flatMap(({ keptParts }) => keptParts.map(({ field }) => field))
+      ? kind.value.objects.flatMap(({ keptFields }) => keptFields.map(({ field }) => field))
       : [],
   );
 

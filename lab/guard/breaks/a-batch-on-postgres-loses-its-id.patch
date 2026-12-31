@@ -1,0 +1,18 @@
+Break: On Postgres, a log keeps the id of its first batch, so a stored batch is not known when it comes again
+Promise: every-edit-ends
+Rule: rules 1
+Test: packages/journal/test/postgres.test.ts > an undo of 16 native changes on Postgres survives a kill after the commit
+
+diff --git a/packages/journal/src/postgres-schema.ts b/packages/journal/src/postgres-schema.ts
+index bc61bd0..f676473 100644
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -279,7 +279,7 @@ BEGIN
+   value := in_head + cardinality(in_entries);
+ 
+   INSERT INTO sanguine.log (canvas, log, head, batch) VALUES (in_canvas, in_log, value, in_batch)
+-  ON CONFLICT (canvas, log) DO UPDATE SET head = excluded.head, batch = excluded.batch;
++  ON CONFLICT (canvas, log) DO UPDATE SET head = excluded.head;
+ 
+   UPDATE sanguine.canvas c SET extended = clock_timestamp(), for_stop = false
+   WHERE c.id = in_canvas;

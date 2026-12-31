@@ -52,7 +52,7 @@ const group = (...grants: ReadonlyArray<Grant>): CoreInputKind => ({
 
 test("the decision wire keeps a signed zero distinct from a trusted grant with the same rights", () => {
   const access = followAccess(emptyAccess, {
-    format: 5,
+    format: 6,
     savedAt: 1000,
     writers: [],
     kind: {
@@ -125,7 +125,7 @@ for (const [name, open] of [
       decided: [],
       entries: [
         {
-          format: 5,
+          format: 6,
           writers: [],
           savedAt: 1000,
           kind: {

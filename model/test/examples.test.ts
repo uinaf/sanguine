@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
@@ -38,6 +36,7 @@ import type {
   Sender,
   SnapshotPart,
   StoredChange,
+  UndoneObject,
   Value,
 } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
@@ -137,7 +136,7 @@ const entry = (
   savedAt = usualTime,
   oldest = 1,
 ): Entry => ({
-  format: 5,
+  format: 6,
   writers: writers.map(authorOf),
   savedAt,
   kind: {
@@ -185,6 +184,20 @@ const requestEntry = (
   kind: Entry["kind"],
   savedAt = usualTime,
 ): Entry => ({ ...entry(name, writers, [], savedAt), kind });
+
+const lineOf = (objectId: string, rest: Partial<UndoneObject> = {}): UndoneObject => ({
+  objectId,
+  back: [],
+  keptFields: [],
+  placeStays: KeptReason.unspecified,
+  placeWriter: 0,
+  pointStays: KeptReason.unspecified,
+  pointWriter: 0,
+  objectStays: KeptReason.unspecified,
+  objectWriter: 0,
+  removed: false,
+  ...rest,
+});
 
 const deleted = (object: CanvasObject, ancestors: ReadonlyArray<Ancestor> = []): StoredChange => ({
   kind: { case: "deleted", value: { object, ancestors } },
@@ -364,18 +377,133 @@ test.for([
   }
 });
 
-test("format 5 replays the old undo by run number", () => {
-  const file = new URL("../../packages/core/test/undo-5.hex", import.meta.url);
+const writtenBySameNumber = (runMakes: boolean): ReadonlyArray<Entry> => [
+  entry("A1/a", ["ann"], [created({ x: 0, y: 0, z: 0 })]),
+  requestEntry("R1/s", ["bot 2/ann"], {
+    case: "runStarted",
+    value: { ...numbered("R1/s"), name: "Work", plannedObjects: 0 },
+  }),
+  entry(
+    "R2/b",
+    ["bot 2/ann", "ann"],
+    [
+      ...["x", "y", "z"].map((name) => wasSet(name, 1, [0, 2])),
+      ...(runMakes ? [created({}, "made")] : []),
+    ],
+  ),
+  requestEntry("S1/s", ["cat 4/ann"], {
+    case: "runStarted",
+    value: { ...numbered("S1/s"), name: "Work", plannedObjects: 0 },
+  }),
+  entry("S2/c", ["cat 4/ann", "bot 2/ann"], [wasSet("x", 2, [1, 2]), wasSet("z", 2, [1, 2])]),
+  undoEntry("B1/u", ["ben", "cat 2/ben"], 4, [
+    lineOf("card", { back: ["x", "z"].map((name) => ({ name, value: whole(1), writer: 2 })) }),
+  ]),
+];
 
-  const entries = readFileSync(file, "utf8")
-    .trim()
-    .split("\n")
-    .map((hex) => Buffer.from(hex, "hex"));
+const numbered = (name: string) => ({
+  clientId: name.slice(0, 1),
+  number: Number(name.slice(1, -2)),
+  digest: digest(name.slice(-1)),
+  oldestOpenEdit: 1,
+});
 
+const undoEntry = (
+  name: string,
+  writers: ReadonlyArray<string>,
+  run: number,
+  objects: ReadonlyArray<UndoneObject>,
+): Entry =>
+  requestEntry(name, writers, {
+    case: "undo",
+    value: { ...numbered(name), run, objects, returned: [] },
+  });
+
+const { changed: byAnother, held: byTheRun } = KeptReason;
+const backTo = (name: string, writer: number) => ({ name, value: whole(0), writer });
+
+const undosOfRun2 = {
+  "by the number of the run": undoEntry("D1/d", ["dan", "ann"], 2, [
+    lineOf("card", { back: [backTo("x", 2), backTo("y", 2), backTo("z", 2)] }),
+  ]),
+  "by the number, while somebody holds it": undoEntry(
+    "D1/d",
+    ["dan", "cat 2/ben", "bot 2/ann"],
+    2,
+    [
+      lineOf("card", {
+        keptFields: [
+          { field: "x", reason: byTheRun, writer: 2 },
+          { field: "y", reason: byTheRun, writer: 3 },
+          { field: "z", reason: byTheRun, writer: 2 },
+        ],
+      }),
+    ],
+  ),
+  "by the full author": undoEntry("D1/d", ["dan", "ann", "cat 2/ben"], 2, [
+    lineOf("card", {
+      back: [backTo("y", 2)],
+      keptFields: ["x", "z"].map((field) => ({ field, reason: byAnother, writer: 3 })),
+    }),
+  ]),
+  "by both in one undo": undoEntry("D1/d", ["dan", "ann", "cat 2/ben"], 2, [
+    lineOf("card", {
+      back: [backTo("x", 2), backTo("y", 2)],
+      keptFields: [{ field: "z", reason: byAnother, writer: 3 }],
+    }),
+  ]),
+  "by the number, and gives a field to it": undoEntry("D1/d", ["dan", "cat 2/ben", "ann"], 2, [
+    lineOf("card", { back: [backTo("x", 2), backTo("y", 3), backTo("z", 3)] }),
+  ]),
+  "with the wrong name of who wrote it": undoEntry("D1/d", ["dan", "bot 2/ann"], 2, [
+    lineOf("card", {
+      keptFields: [
+        { field: "x", reason: byTheRun, writer: 2 },
+        { field: "y", reason: byTheRun, writer: 2 },
+        { field: "z", reason: byTheRun, writer: 2 },
+      ],
+    }),
+  ]),
+} as const;
+
+test.for([
+  ["by the number of the run", Fault.badEntry, Fault.badEntry],
+  ["by the number, while somebody holds it", Fault.badEntry, Fault.badEntry],
+  ["by the full author", null, null],
+  ["by both in one undo", Fault.badEntry, Fault.badEntry],
+  ["by the number, and gives a field to it", Fault.badEntry, Fault.badEntry],
+  ["with the wrong name of who wrote it", Fault.badEntry, Fault.badEntry],
+] as const)("a stored undo that compared %s", ([name, onlyFields, madeAnObject]) => {
+  for (const [runMakes, fault] of [
+    [false, onlyFields],
+    [true, madeAnObject],
+  ] as const) {
+    const core = openModel();
+    const log = writtenBySameNumber(runMakes).map(bytesOf);
+    expect(load(core, 0, log).output).toEqual(output({}));
+    expect(load(core, 6, [bytesOf(undosOfRun2[name])]).output).toEqual(output({ fault }));
+  }
+});
+
+test("a stored undo by the number of the run is refused", () => {
   const core = openModel();
-  expect(load(core, 0, entries).output).toEqual(output({}));
-  expect(readView(core, "confirmed").objects[0]?.fields).toMatchObject([
-    { name: "x", value: whole(0), writer: authorOf("ann") },
+  const undo = undosOfRun2["by the number of the run"];
+  expect(load(core, 0, writtenBySameNumber(false).map(bytesOf)).output).toEqual(output({}));
+  expect(load(core, 6, [bytesOf(undo)]).output).toEqual(output({ fault: Fault.badEntry }));
+});
+
+test("a stored undo of format 5 itself is refused", () => {
+  const core = openModel();
+  load(core, 0, writtenBySameNumber(false).map(bytesOf));
+  const undo = { ...undosOfRun2["by the number of the run"], format: 5 };
+  expect(load(core, 6, [bytesOf(undo)]).output).toEqual(output({ fault: Fault.badEntry }));
+});
+
+test("a new undo always compares the full author", () => {
+  const core = openModel();
+  load(core, 0, writtenBySameNumber(false).map(bytesOf));
+  expect(decide(core, undoOf("D1/d", "dan", 2)).output.toStore?.entries).toEqual([
+    undosOfRun2["by the full author"],
   ]);
 });
 
@@ -782,8 +910,8 @@ test("one click puts a run back", () => {
     },
   });
 
-  const back = [{ name: "week", value: whole(10), writer: 2, replaced: whole(11) }];
-  const keptParts = [{ field: "week", reason: KeptReason.changed, writer: 2 }];
+  const back = [{ name: "week", value: whole(10), writer: 2 }];
+  const keptFields = [{ field: "week", reason: KeptReason.changed, writer: 2 }];
   const click = undoOf("C1/u", "ben", 4);
 
   expect(say(click)).toMatchObject({
@@ -798,10 +926,11 @@ test("one click puts a run back", () => {
             oldestOpenEdit: 1,
             run: 4,
             objects: [
-              { objectId: "card 1", back, keptParts: [] },
-              { objectId: "card 2", back, keptParts: [] },
-              { objectId: "card 3", back: [], keptParts },
+              lineOf("card 1", { back }),
+              lineOf("card 2", { back }),
+              lineOf("card 3", { keptFields }),
             ],
+            returned: [],
           },
         }),
       ],
@@ -873,6 +1002,145 @@ const saying = (core: Core) => {
     return Object.entries(RefusalReason).find(([, number]) => number === reason)?.[0] ?? "";
   };
 };
+
+test("an undo in a tree", () => {
+  const bot = "bot 2/ann";
+  const byBen = 1;
+  const { changed, blocked, held, inUse } = KeptReason;
+
+  const [at, away] = [
+    { x: 5, y: 1 },
+    { x: 7, y: 7 },
+  ];
+
+  const canvas = [
+    make("q", "", { point: { x: 100, y: 10 } }),
+    make("p", "q", { point: at }),
+    make("r", "", { hex: "90" }),
+  ];
+
+  const toTop = move("p", "q", "", { point: away });
+
+  type Told = readonly [author: string, ...changes: ReadonlyArray<Change>];
+
+  const undo = (told: ReadonlyArray<Told>, heldIds: ReadonlyArray<string> = []) => {
+    const core = openModel();
+    const say = saying(core);
+    say(edit("A1/a", "ann", canvas));
+    say(startOf("B1/s", "bot 0/ann"));
+
+    const steps = told.flatMap(([author, ...changes]) => changes.map((one) => ({ author, one })));
+
+    steps.forEach(({ author, one }, index) => {
+      const name = `${author === bot ? "B" : "C"}${index + 2}/a`;
+      expect(say(upTo(edit(name, author, [one]), index + 2))).toBe(index + 3);
+    });
+
+    const [entry] =
+      decideHeld(core, heldIds, undoOf("D1/u", "ben", 2)).output.toStore?.entries ?? [];
+
+    if (entry?.kind.case !== "undo") {
+      throw new Error("There is no undo.");
+    }
+
+    expect(entry.writers.slice(0, 1)).toEqual([authorOf("ben")]);
+
+    const { objects, returned } = entry.kind.value;
+
+    return { writers: entry.writers, objects, returned };
+  };
+
+  const three = ["ben", "ann", bot].map(authorOf);
+  const homeOf = { place: placeIn("q"), placeWriter: 2, point: at, pointWriter: 2 };
+
+  expect(undo([[bot, toTop, drag("p", "", 9)]])).toEqual({
+    writers: three.slice(0, 2),
+    objects: [lineOf("p", homeOf)],
+    returned: [],
+  });
+
+  expect(
+    undo([
+      [bot, toTop],
+      ["ben", drag("p", "", 3)],
+    ]),
+  ).toEqual({
+    writers: [three[0], three[2]],
+    objects: [
+      lineOf("p", {
+        placeStays: blocked,
+        placeWriter: 2,
+        pointStays: changed,
+        pointWriter: byBen,
+      }),
+    ],
+    returned: [],
+  });
+
+  const stays = (reason: number) => ({
+    writers: [three[0], three[2]],
+    objects: [
+      lineOf("p", { placeStays: reason, placeWriter: 2, pointStays: reason, pointWriter: 2 }),
+    ],
+    returned: [],
+  });
+
+  expect(undo([[bot, toTop]], ["q"])).toEqual(stays(held));
+  expect(
+    undo([
+      [bot, toTop],
+      ["ben", move("q", "", "p")],
+    ]),
+  ).toEqual(stays(blocked));
+
+  expect(
+    undo([
+      [bot, remove("p", "q")],
+      ["ben", remove("q")],
+    ]),
+  ).toMatchObject({
+    objects: [],
+    returned: [
+      {
+        object: {
+          id: "p",
+          place: { parentId: "", order: keyOf("90000001") },
+          placeWriter: byBen,
+          point: { x: 105, y: 11 },
+          pointWriter: byBen,
+        },
+        elsewhere: true,
+        clamped: false,
+      },
+    ],
+  });
+
+  const goes = lineOf("n", { removed: true });
+  expect(undo([[bot, make("n", "q")]]).objects).toEqual([goes]);
+
+  expect(
+    undo([
+      [bot, make("n", "q")],
+      ["ben", set("x", 1, "n")],
+    ]).objects,
+  ).toEqual([lineOf("n", { objectStays: inUse, objectWriter: byBen })]);
+
+  expect(
+    undo([
+      [bot, make("n", "q")],
+      ["ben", move("r", "", "n")],
+    ]),
+  ).toEqual({
+    writers: [three[0], three[2]],
+    objects: [lineOf("n", { objectStays: inUse, objectWriter: 2 })],
+    returned: [],
+  });
+
+  expect(undo([[bot, make("n"), move("p", "q", "n")]]).objects).toEqual([
+    goes,
+    lineOf("p", homeOf),
+  ]);
+});
 
 test("what an agent has not seen", () => {
   const core = openModel();
@@ -1064,15 +1332,14 @@ test("what somebody holds", () => {
         oldestOpenEdit: 1,
         run: 2,
         objects: [
-          {
-            objectId: "card",
-            back: [],
-            keptParts: [
+          lineOf("card", {
+            keptFields: [
               { field: "title", reason: KeptReason.changed, writer: 2 },
               { field: "week", reason: KeptReason.held, writer: 3 },
             ],
-          },
+          }),
         ],
+        returned: [],
       },
     }),
   ]);
@@ -1084,7 +1351,7 @@ test("what somebody holds", () => {
 });
 
 const partOf = (number: number, rest: Partial<SnapshotPart>): SnapshotPart => ({
-  format: 1,
+  format: 2,
   position: 2,
   number,
   more: number < 2,
@@ -1094,6 +1361,7 @@ const partOf = (number: number, rest: Partial<SnapshotPart>): SnapshotPart => ({
   clients: [],
   ends: [],
   runs: [],
+  forgottenRun: 0,
   ...rest,
 });
 

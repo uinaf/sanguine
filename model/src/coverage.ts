@@ -3,11 +3,12 @@ import { takenOf } from "./core.ts";
 import { damages, runsAsStored } from "./damage.ts";
 import {
   applyChanges,
+  applyTo,
+  draftOf,
   changesSize,
   entrySize,
   objectSize,
   plainValue,
-  undoSize,
   coverOf,
   emptyDocument,
   findObject,
@@ -50,7 +51,9 @@ import type { Client, Copy, NewEntry, State } from "./model.ts";
 import { cutNames, misfitNames } from "./damage-parts.ts";
 import { badTurns, changesTurns, checkTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
-import { authorOf, undoRun } from "./runs.ts";
+import { authorOf, mostClosedRuns, noteChanges, sizeOfRun, undoLimit } from "./runs.ts";
+import { sizeOfUndo } from "./undo.ts";
+import type { Run } from "./runs.ts";
 import { readPart } from "./snapshot.ts";
 import { sameAuthor } from "./writers.ts";
 import type { NamedObject } from "./writers.ts";
@@ -100,6 +103,8 @@ const treeReasons = [
   "tooDeep",
   "hasChildren",
 ] as const;
+
+const earlierKinds = ["made", "object", "ancestors", "move", "order", "point", "field"] as const;
 
 const seenKinds = ["setPoint", "setOrder", "move", "delete"] as const;
 
@@ -208,10 +213,9 @@ const cases = [
   "undo with nothing in it",
   "undo with only kept parts",
   "undo with 2 objects or more",
-  "undo with 2,034 objects",
-  "undo with 8,122 items",
-  "undo at the entry limit",
-  "undo 1 above the entry limit",
+  "undo with 10,000 objects",
+  "undo with 20,400 items",
+  "undo with 4 MiB",
   "undo of a run that started in the same group",
   "undo: a field that goes away",
   "undo: a value by somebody who works by hand",
@@ -237,8 +241,38 @@ const cases = [
   "undone: asked again in the same group",
   "undone: the acting run is not open",
   "undone: known",
-  "undo refused after a create",
-  "undo refused after a delete",
+  "undo refused, too old",
+  "edit refused, the run is full of items",
+  "edit refused, the run is full of bytes",
+  "an old open run keeps its record",
+
+  "undo: an object goes",
+  "undo: an object goes after what lay in it",
+  "undo: an object comes back",
+  "undo: an object comes back into one that comes back",
+  "undo: an object comes back elsewhere",
+  "undo: an object comes back at the top, elsewhere",
+  "undo: an object comes back and is clamped",
+  "undo: an object comes back beside one with the highest key",
+  "undo: an object that the run made and deleted comes back",
+  "undo: an object that the run made and deleted stays away",
+  "undo: a place goes back in its parent",
+  "undo: a point goes back in its parent",
+  "undo: a move goes back",
+  "undo: a move goes back only to an earlier one of the run",
+  "undo: a place, changed",
+  "undo: a point, changed",
+  "undo: a place, blocked by the other half",
+  "undo: a point, blocked by the other half",
+  "undo: a move, blocked",
+  "undo: a move, blocked and back at the parent of the delete",
+  "undo: a move, held",
+  "undo: a move, its home is in a held object",
+  "undo: a made object, held",
+  "undo: a made object, in use",
+  "undo: a made object, only something lies in it",
+  "undo: a field, no room",
+  "undo: a writer without room",
 
   "preview with a start",
   "preview with an end",
@@ -320,7 +354,7 @@ const cases = [
   "no early end: an object that the group made",
   "no early end: a preview",
   "no early end: another undo of a run",
-  "no early end: an undo that puts back more than fields",
+  "early end: before an undo, because of the size of its run",
   "stored",
   "dropped forget",
   "dropped tooLarge",
@@ -481,7 +515,12 @@ const cases = [
   "snapshot: an open run",
   "snapshot: an ended run",
   "snapshot: an undone run",
-  "snapshot: a run that created or deleted",
+  ...earlierKinds.map((kind) => `snapshot: earlier ${kind}` as const),
+  "snapshot: only written, a place",
+  "snapshot: only written, a point",
+  "snapshot: a home with one side of the run",
+  "snapshot: a forgotten run",
+  "snapshot: runs that closed together",
   "snapshot: a field that was not there before a run",
   "opened: with entries after it",
   "opened: with the last group",
@@ -508,6 +547,7 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused otherContent", "only the host gives it"],
   ["refused placeAboveHead", "only the host gives it"],
   ["refused unavailable", "its number is only reserved"],
+  ["refused fieldsOnly", "its number is only reserved"],
   ["refused startNeedsNewPass", "the core does not track pass positions yet (#47)"],
 ]);
 
@@ -519,6 +559,21 @@ const sizeOf = ({ document }: Copy, ids: ReadonlyArray<string>): number =>
   }, 0);
 
 const isKept = ({ reason }: Kept): boolean => reason === KeptReason.held;
+
+type Line = Undo["objects"][number];
+
+interface Around {
+  readonly document: Document;
+  readonly isCovered: boolean;
+  readonly wrote: Run["wrote"];
+  readonly run?: Author;
+}
+
+const isHeldLine = ({ keptFields, placeStays, pointStays, objectStays }: Line): boolean =>
+  keptFields.some(isKept) || [placeStays, pointStays, objectStays].includes(KeptReason.held);
+
+const isChangedBy = ({ back, place, point, removed }: Line): boolean =>
+  removed || back.length > 0 || place !== undefined || point !== undefined;
 
 const isRefused = ({ settled }: ClientRecord): boolean =>
   settled.length > 0 && settled.every(({ outcome }) => outcome.case !== "saved");
@@ -556,8 +611,6 @@ export class Coverage implements Watcher {
   readonly #loadedFloors = new Map<string, number>();
   #groupHead = 0;
   #groupStart: Document = emptyDocument;
-  readonly #creators = new Set<number>();
-  readonly #deleters = new Set<number>();
   readonly #lastOfRuns = new Map<string, Value>();
   readonly #twice = new Set<string>();
   readonly #madeInGroup = new Set<string>();
@@ -566,8 +619,6 @@ export class Coverage implements Watcher {
   startSequence(): void {
     this.#loadedDeleted.clear();
     this.#loadedFloors.clear();
-    this.#creators.clear();
-    this.#deleters.clear();
     this.#lastOfRuns.clear();
     this.#twice.clear();
     this.#keepers.clear();
@@ -698,6 +749,9 @@ export class Coverage implements Watcher {
 
     const read = parts.map((part) => readPart(part)?.items ?? []);
     const items = read.flat();
+    const [firstPart] = parts;
+    const forgotten = firstPart ? (readPart(firstPart)?.forgottenRun ?? 0) : 0;
+    this.#saw("snapshot: a forgotten run", forgotten > 0);
     this.#saw("snapshot: whole in one part", parts.length === 1);
     this.#saw("snapshot: whole in more than one part", parts.length > 1);
     this.#saw("snapshot: empty", items.length === 0);
@@ -717,19 +771,40 @@ export class Coverage implements Watcher {
     this.#saw("snapshot: a client on two parts", goesOn("client", "saved"));
     this.#saw("snapshot: a run on two parts", goesOn("run", "earlier"));
 
+    const closed = items.flatMap((item) =>
+      item.tag === "run" && item.closedAt > 0 ? [item.closedAt] : [],
+    );
+
+    this.#saw("snapshot: runs that closed together", new Set(closed).size < closed.length);
+
     for (const item of items) {
       this.#saw("snapshot: a deleted id", item.tag === "deleted");
       this.#saw("snapshot: a client above floor 1", item.tag === "client" && item.floor > 1);
       const isGone = item.tag === "object" && item.gonePosition > 0;
       this.#saw("snapshot: a field that went away in an undo", isGone);
-      const isNew = item.tag === "earlier" && item.before === null;
+
+      if (item.tag === "earlier") {
+        const { what } = item;
+        this.#saw(`snapshot: earlier ${what.case}`);
+        this.#saw("snapshot: only written, a place", what.case === "order" && !what.writer);
+        this.#saw("snapshot: only written, a point", what.case === "point" && !what.writer);
+
+        const isHalf =
+          what.case === "move" &&
+          [what.placeWriter, what.pointWriter].some(({ agent }) => agent?.run === item.run);
+
+        this.#saw("snapshot: a home with one side of the run", isHalf);
+      }
+
+      const isNew =
+        item.tag === "earlier" && item.what.case === "field" && item.what.before === null;
+
       this.#saw("snapshot: a field that was not there before a run", isNew);
 
       if (item.tag === "run") {
         this.#saw("snapshot: an open run", item.stage === RunStage.open);
         this.#saw("snapshot: an ended run", item.stage === RunStage.ended);
         this.#saw("snapshot: an undone run", item.stage === RunStage.undone);
-        this.#saw("snapshot: a run that created or deleted", item.beyondFields);
       }
     }
   };
@@ -1128,6 +1203,11 @@ export class Coverage implements Watcher {
         this.#saw("early end");
         this.#saw("early end: before an edit that opens nothing", opening === before);
         this.#saw("early end: before an undo", run !== false && run !== undefined);
+        const size = run ? sizeOfRun(run).bytes : 0;
+        this.#saw(
+          "early end: before an undo, because of the size of its run",
+          size > 0 && opening - size <= mostWork,
+        );
         this.#saw("early end: a refused edit counted", isRefused);
         this.#saw("early end: without an entry", !hasEntry);
         break;
@@ -1149,13 +1229,9 @@ export class Coverage implements Watcher {
       this.#saw("no early end: an object twice in a group", isTwice);
       const isMade = ids.some((id) => document.objects.has(id) && !start.document.objects.has(id));
       this.#saw("no early end: an object that the group made", isMade);
-      const isLarge = run && before + sizeOf(start, [...run.wrote.keys()]) > mostWork;
+      const isLarge = sizeOf(start, [...start.document.objects.keys()]) > mostWork;
       const isUndone = run && run.state.tag === "undone";
       this.#saw("no early end: another undo of a run", isLarge && isUndone && !isLast);
-      this.#saw(
-        "no early end: an undo that puts back more than fields",
-        isLarge && run.beyondFields && !isLast,
-      );
 
       const proposal = proposals[at];
       const decided = proposal && decideEdit(copy, proposal, { held });
@@ -1360,11 +1436,15 @@ export class Coverage implements Watcher {
     }
 
     if (edit.request) {
-      return this.#sawRefusedUndo(copy, author, edit, reason, held);
+      return this.#saw("undo refused, too old", reason === RefusalReason.runTooOld);
     }
 
     if (reason === RefusalReason.held) {
       return;
+    }
+
+    if (reason === RefusalReason.runFull) {
+      return this.#sawFull(copy, author, edit);
     }
 
     const last = edit.changes.at(-1);
@@ -1442,30 +1522,34 @@ export class Coverage implements Watcher {
   }
 
   #sawTree(start: Document, author: Author, changes: ReadonlyArray<Change>): void {
-    let document = start;
+    const document = draftOf(start);
     const created = new Set<string>();
     const moved = new Set<string>();
 
     for (const change of changes) {
       const { kind } = change;
-      const next = applyChanges(document, [change], author, 1);
 
-      if (next.tag === "refused" || kind.case === "unknown") {
+      if (kind.case === "unknown") {
         return;
-      }
-
-      if (kind.case === "setField") {
-        ({ document } = next);
-        continue;
       }
 
       const { objectId } = kind.value;
       const before = document.objects.get(objectId);
+      const hasChild = (document.children.get(objectId)?.size ?? 0) > 0;
+      const level = kind.case === "delete" ? levelOf(document, objectId) : 0;
+
+      if (!applyTo(document, change, author)) {
+        return;
+      }
+
+      if (kind.case === "setField") {
+        continue;
+      }
 
       if (kind.case === "create" || kind.case === "move") {
         const { place, point } = kind.value;
         const isIn = place.parentId !== "";
-        this.#sawPlace(next.document, objectId, place);
+        this.#sawPlace(document, objectId, place);
         this.#sawPoint(point);
         this.#saw("create in a parent", kind.case === "create" && isIn);
         const isNew = kind.case === "create" && created.has(place.parentId);
@@ -1486,10 +1570,6 @@ export class Coverage implements Watcher {
         this.#saw("move to the top", isOther && place.parentId === "");
         this.#saw("move without from", kind.value.from === undefined);
 
-        const hasChild = [...document.objects.values()].some(
-          (one) => one.place.parentId === objectId,
-        );
-
         this.#saw("move with something inside", hasChild);
         this.#saw("the same place again", same(place, before.place) && same(point, before.point));
         moved.add(objectId);
@@ -1504,21 +1584,18 @@ export class Coverage implements Watcher {
       if (kind.case === "setOrder") {
         this.#saw("set order");
         this.#saw("the same order key again", same(kind.value.order, before?.place.order));
-        const place = next.document.objects.get(objectId)?.place;
+        const place = document.objects.get(objectId)?.place;
 
         if (place) {
-          this.#sawPlace(next.document, objectId, place);
+          this.#sawPlace(document, objectId, place);
         }
       }
 
       if (kind.case === "delete") {
-        const level = levelOf(document, objectId);
         this.#saw("delete with no ancestor", level === 1);
         this.#saw("delete with 1 ancestor", level === 2);
         this.#saw("delete with 63 ancestors", level === 64);
       }
-
-      ({ document } = next);
     }
   }
 
@@ -1800,27 +1877,15 @@ export class Coverage implements Watcher {
     this.#saw("acting: a run for another person", isOpen && isSameAgent && !isSamePerson);
   }
 
-  #sawRefusedUndo(
-    { head, document, runs }: Copy,
-    author: Author,
-    edit: Edit,
-    reason: number,
-    held: ReadonlySet<string>,
-  ): void {
-    const run = edit.request?.kind.case === "undoRun" ? edit.request.kind.value.run : 0;
+  #sawFull(copy: Copy, author: Author, edit: Edit): void {
+    const all = applyChanges(copy.document, edit.changes, author, copy.head + 1);
 
-    if (reason === RefusalReason.fieldsOnly) {
-      this.#saw("undo refused after a create", this.#creators.has(run));
-      this.#saw("undo refused after a delete", this.#deleters.has(run));
-    }
-
-    const undo = undoRun(document, runs.get(run), author, {
-      position: head + 1,
-      cover: coverOf(document, held),
-    });
-
-    if (reason === RefusalReason.editTooLarge && undo.tag === "changed") {
-      this.#saw("undo 1 above the entry limit", undoSize(undo.objects) === maxSize.entry + 1);
+    if (all.tag === "changed") {
+      const runs = noteChanges(copy.runs, all.writers, all.stored, copy.head + 1);
+      const run = runs.get(author.agent?.run ?? 0);
+      const size = run ? sizeOfRun(run) : { bytes: 0, items: 0 };
+      this.#saw("edit refused, the run is full of items", size.items === undoLimit.items + 1);
+      this.#saw("edit refused, the run is full of bytes", size.bytes === undoLimit.bytes + 1);
     }
   }
 
@@ -1868,13 +1933,13 @@ export class Coverage implements Watcher {
         break;
       }
 
-      case "edit":
-        for (const change of kind.value.changes) {
-          this.#creators.add(change.kind.case === "created" ? acting : -1);
-          this.#deleters.add(change.kind.case === "deleted" ? acting : -1);
-        }
-
+      case "edit": {
+        const isOld = [...runs.values()].filter(({ state }) => state.tag !== "open").length;
+        const isFirst = acting > 0 && acting === Math.min(...runs.keys());
+        this.#saw("an old open run keeps its record", isFirst && isOld >= mostClosedRuns);
         break;
+      }
+
       case "accessEnded":
       case "unknown":
     }
@@ -1886,16 +1951,16 @@ export class Coverage implements Watcher {
     undo: Undo,
     held: ReadonlySet<string>,
   ): void {
-    const { run, objects } = undo;
+    const { run, objects, returned } = undo;
     const back = objects.flatMap((line) => line.back);
-    const kept = objects.flatMap((line) => line.keptParts);
-    this.#saw("undo with nothing in it", objects.length === 0);
-    this.#saw("undo with only kept parts", back.length === 0 && kept.length > 0);
+    const isAnyBack = objects.some(isChangedBy) || returned.length > 0;
+    this.#saw("undo with nothing in it", objects.length === 0 && returned.length === 0);
+    this.#saw("undo with only kept parts", objects.length > 0 && !isAnyBack);
     this.#saw("undo with 2 objects or more", objects.length >= 2);
-    this.#saw("undo with 2,034 objects", objects.length === 2034);
-    const items = writers.length + objects.length + back.length + kept.length;
-    this.#saw("undo with 8,122 items", items >= 8122);
-    this.#saw("undo at the entry limit", undoSize(objects) === maxSize.entry);
+    this.#saw("undo with 10,000 objects", objects.length >= 10_000);
+    const { bytes, items } = sizeOfUndo({ ...undo, writers: writers.length });
+    this.#saw("undo with 20,400 items", items === undoLimit.items);
+    this.#saw("undo with 4 MiB", bytes >= undoLimit.bytes - 400);
 
     for (const { writer: number, value } of back) {
       const writer = writers[number - 1];
@@ -1914,19 +1979,20 @@ export class Coverage implements Watcher {
     }
 
     const own = runs.get(run);
-    const keeps = objects.filter(({ keptParts }) => keptParts.some(isKept));
+    const keeps = objects.filter(isHeldLine);
     this.#saw("undo: a held object beside a free one", keeps.length > 0 && back.length > 0);
 
     if (keeps.length > 0) {
       this.#keepers.add(run);
     }
 
-    for (const { objectId, back: went, keptParts } of objects) {
-      this.#saw("undo: a field that somebody holds", keptParts.some(isKept));
-      const isMixed = keptParts.some(isKept) && !keptParts.every(isKept);
+    for (const line of objects) {
+      const { objectId, back: went, keptFields } = line;
+      const { isInside, isCovered } = coverOf(document, held);
+      const isKeptHere = isHeldLine(line) && isCovered(objectId);
+      this.#saw("undo: a field that somebody holds", keptFields.some(isKept));
+      const isMixed = keptFields.some(isKept) && !keptFields.every(isKept);
       this.#saw("undo: a held object with a field that somebody else changed", isMixed);
-      const { isInside } = coverOf(document, held);
-      const isKeptHere = keptParts.some(isKept);
       const isIn = isInside(objectId);
       this.#saw("undo: kept because of something inside", isKeptHere && !isIn);
       const isAround = isKeptHere && isIn && !held.has(objectId);
@@ -1935,14 +2001,22 @@ export class Coverage implements Watcher {
       this.#saw("undo: kept after a move into a held object in the same group", isNew);
       const isGone = held.has(objectId) && !document.objects.has(objectId);
       this.#saw("undo: a held object that was deleted", isGone);
-      this.#saw("undo: an object with both parts", went.length > 0 && keptParts.length > 0);
+      this.#saw("undo: an object with both parts", went.length > 0 && keptFields.length > 0);
+      this.#saw("undo: an object that was deleted", line.objectStays === KeptReason.deleted);
+      this.#sawLine(line, {
+        document,
+        isCovered: isCovered(objectId),
+        wrote: own?.wrote ?? null,
+        ...(own && { run: own.author }),
+      });
 
-      for (const { field, reason, writer: number } of keptParts) {
+      for (const { field, reason, writer: number } of keptFields) {
         const writer = writers[number - 1];
-        this.#saw("undo: an object that was deleted", reason === KeptReason.deleted);
         this.#saw("undo: a field that somebody else changed", writer && !writer.agent);
         const isOther = reason === KeptReason.changed && writer?.agent !== undefined;
         this.#saw("undo: a field that another run changed", isOther);
+        this.#saw("undo: a field, no room", reason === KeptReason.objectFull);
+        this.#saw("undo: a writer without room", reason === KeptReason.changed && number === 0);
 
         const isSame =
           reason === KeptReason.changed &&
@@ -1960,6 +2034,79 @@ export class Coverage implements Watcher {
         const key = JSON.stringify([run, objectId, name]);
         this.#saw("undo: a field that the run wrote more than once", this.#twice.has(key));
       }
+    }
+
+    this.#sawReturned(undo, own?.wrote ?? null);
+  }
+
+  #sawLine(line: Line, { document, isCovered, wrote, run }: Around): void {
+    const { objectId, place, point, placeStays, pointStays, objectStays, removed } = line;
+    const { blocked, changed, held, inUse } = KeptReason;
+    const object = document.objects.get(objectId);
+    const isThere = object !== undefined;
+    const record = wrote?.get(objectId);
+    const isMove = place !== undefined && place.parentId !== object?.place.parentId;
+    this.#saw("undo: an object goes", removed);
+
+    const children = [...document.objects.values()].filter(
+      (one) => one.place.parentId === objectId,
+    );
+
+    this.#saw("undo: an object goes after what lay in it", removed && children.length > 0);
+    this.#saw("undo: a move goes back", isMove);
+    this.#saw("undo: a place goes back in its parent", place !== undefined && !isMove);
+    this.#saw("undo: a point goes back in its parent", point !== undefined && !isMove);
+    const isHalfway = (place && placeStays === blocked) || (point && pointStays === blocked);
+    this.#saw("undo: a move goes back only to an earlier one of the run", isHalfway);
+    this.#saw("undo: a place, changed", placeStays === changed);
+    this.#saw("undo: a point, changed", pointStays === changed);
+    const isOnlyPlace = !place && placeStays === blocked && pointStays !== blocked;
+    const isOnlyPoint = !point && pointStays === blocked && placeStays !== blocked;
+    this.#saw("undo: a place, blocked by the other half", isOnlyPlace);
+    this.#saw("undo: a point, blocked by the other half", isOnlyPoint);
+    const isBoth = !place && !point && placeStays === blocked && pointStays === blocked;
+    this.#saw("undo: a move, blocked", isBoth && isThere);
+    this.#saw("undo: a move, blocked and back at the parent of the delete", isBoth && !isThere);
+    const isHeldMove = placeStays === held && record?.home !== null;
+    this.#saw("undo: a move, held", isHeldMove && isCovered);
+    this.#saw("undo: a move, its home is in a held object", isHeldMove && !isCovered);
+    this.#saw("undo: a made object, held", objectStays === held);
+    this.#saw("undo: a made object, in use", objectStays === inUse);
+
+    const isOwn =
+      object !== undefined &&
+      run !== undefined &&
+      [
+        object.placeWriter,
+        object.pointWriter,
+        ...[...object.fields.values()].map(({ writer }) => writer),
+      ].every((writer) => sameAuthor(writer, run));
+
+    this.#saw("undo: a made object, only something lies in it", objectStays === inUse && isOwn);
+  }
+
+  #sawReturned({ objects, returned }: Undo, wrote: Around["wrote"]): void {
+    const ids = new Set(returned.map(({ object }) => object.id));
+    const said = new Set([...ids, ...objects.map(({ objectId }) => objectId)]);
+
+    for (const [id, { made, deleted }] of wrote ?? []) {
+      const isSpare = made && deleted !== null;
+      this.#saw("undo: an object that the run made and deleted comes back", isSpare && ids.has(id));
+      this.#saw(
+        "undo: an object that the run made and deleted stays away",
+        isSpare && !said.has(id),
+      );
+    }
+
+    for (const { object, elsewhere, clamped } of returned) {
+      const { parentId, order } = object.place;
+      this.#saw("undo: an object comes back");
+      this.#saw("undo: an object comes back into one that comes back", ids.has(parentId));
+      this.#saw("undo: an object comes back elsewhere", elsewhere);
+      this.#saw("undo: an object comes back at the top, elsewhere", elsewhere && parentId === "");
+      this.#saw("undo: an object comes back and is clamped", clamped);
+      const isLast = elsewhere && order.length === 4 && order.every((byte) => byte === 255);
+      this.#saw("undo: an object comes back beside one with the highest key", isLast);
     }
   }
 

@@ -42,7 +42,7 @@ const noChanges = {
 };
 
 const noItems = {
-  format: 1,
+  ...{ format: 2, forgottenRun: 0 },
   position: 0,
   number: 0,
   more: false,

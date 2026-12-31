@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) splits `pnpm verify` across jobs on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs the deliberate breaks, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 111 rules, 51 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 18 are partly built, 20 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+Of the 111 rules, 52 have a kept break and no listed gap, 25 were tested once by hand with no listed gap, 16 are partly built, 16 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -24,7 +24,9 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [the operator hears of the third restore in a minute, with the history that the room had](../packages/room/test/setbacks.test.ts)
   - Caught this mistake: [The server forgets each restore at once, so the operator never hears that a canvas goes back again and again](../lab/guard/breaks/a-canvas-that-goes-back-again-and-again-is-no-news.patch)
-- Checked by: [a log of format 5 opens as it was: a run that replaced more than 4 MiB](../packages/core/test/format-5.test.ts)
+- Checked by: [an undo of 16 native changes on SQLite survives a kill after the commit](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [On SQLite, a commit stores its entries first, and its head in a second transaction](../lab/guard/breaks/a-commit-on-sqlite-is-two-transactions.patch)
+- Checked by: [a log of format 6 opens as it was: a run that wrote on 70 objects](../packages/core/test/format-6.test.ts)
   - Caught this mistake: [A log does not open when one run wrote on 70 objects](../lab/guard/breaks/a-large-run-does-not-open.patch)
 - Checked by: [a log without its beginning does not open as an empty canvas](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A log that is not complete opens as an empty canvas](../lab/guard/breaks/a-log-without-its-beginning-opens-empty.patch)
@@ -32,8 +34,6 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [The server confirms before it stores, seen in the browser](../lab/guard/breaks/a-person-sees-saved-too-early.patch)
 - Checked by: [a process that is killed after the commit leaves both an entry and what finds it, or neither](../packages/journal/test/object.test.ts)
   - Caught this mistake: [A Durable Object says stored now, and writes 200 ms later](../lab/guard/breaks/an-object-writes-later.patch)
-- Checked by: [a log of format 5 opens as it was: a run undone after 1,000 others ended](../packages/core/test/format-5.test.ts)
-  - Caught this mistake: [The core forgets a run after 900 newer ones, so a log with a later undo of it does not open](../lab/guard/breaks/an-old-run-is-gone-from-the-log.patch)
 - Checked by: [nobody hears anything before the batch is stored](../packages/room/test/room.test.ts)
   - Caught this mistake: [The room confirms before it stores](../lab/guard/breaks/confirm-before-storing.patch)
 - Checked by: [on macOS a journal starts only when a flush reaches the disk](../packages/journal/test/sqlite.test.ts)
@@ -68,6 +68,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### Every edit ends as saved or refused, or as unknown after a restore, and that is true
 
+- Checked by: [an undo of 16 native changes on Postgres survives a kill after the commit](../packages/journal/test/postgres.test.ts)
+  - Caught this mistake: [On Postgres, a log keeps the id of its first batch, so a stored batch is not known when it comes again](../lab/guard/breaks/a-batch-on-postgres-loses-its-id.patch)
 - Checked by: [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts)
   - Caught this mistake: [A canvas leaves the memory before the edit of a person who left is stored](../lab/guard/breaks/a-canvas-ends-with-an-open-edit.patch)
 - Checked by: [a chain says to save its first create only when that can still be saved](../packages/client/test/retry-order.test.ts)
@@ -352,6 +354,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [a log with a hole is never read as if it were whole](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [A log opens although an entry in the middle is missing](../lab/guard/breaks/a-gap-in-the-log-is-not-seen.patch)
+- Checked by: [a log undone after 1,000 closings is not valid in format 6](../packages/core/test/format-6.test.ts)
+  - Caught this mistake: [The core keeps a run after 1,000 closings, so a log with a later undo of it opens](../lab/guard/breaks/an-old-run-is-gone-from-the-log.patch)
 - Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
   - Caught this mistake: [\`load\` accepts entries after a gap](../lab/guard/breaks/load-accepts-entries-after-a-gap.patch)
 
@@ -534,6 +538,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 - Checked by: [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts)
   - Caught this mistake: [The core saves a change of an agent over a value that it has not seen](../lab/guard/breaks/an-agent-overwrites-what-it-has-not-seen.patch)
+- Checked by: [an undo changes the observation only of objects that went back or away](../packages/client/test/ledger.test.ts)
+  - Caught this mistake: [The client misses a change of order when an undo puts a card back](../lab/guard/breaks/an-undo-leaves-an-old-observation-valid.patch)
 
 #### An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing
 
@@ -594,6 +600,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 #### Undo lists later work and says when a hold kept a field from going back
 
+- Checked by: [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts)
+  - Caught this mistake: [An undo also takes the cards that Ann moved back](../lab/guard/breaks/board-undo-takes-anns-moves-back.patch)
 - Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)
   - Caught this mistake: [The client reports a held field as a later edit](../lab/guard/breaks/undo-forgets-why-a-field-stayed.patch)
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)
@@ -614,8 +622,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 #### A second click on Undo or Stop makes no second edit
 
-- Checked by: [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-5.test.ts)
-  - Caught this mistake: [After 1,000 more entries, a second undo of a run gets an entry of its own](../lab/guard/breaks/a-late-second-undo-is-saved.patch)
+- Checked by: [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-6.test.ts)
+  - Caught this mistake: [After 1,000 more closings, a second undo of an undone run gets an entry of its own](../lab/guard/breaks/a-late-second-undo-is-saved.patch)
 - Checked by: [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts)
   - Caught this mistake: [The page does not see that the same undo or stop already waits](../lab/guard/breaks/a-second-click-is-an-edit.patch)
 
@@ -1223,7 +1231,7 @@ What an app can expect of our packages, and what an operator can.
 | E12 | [a chain says to save its first create only when that can still be saved](../packages/client/test/retry-order.test.ts) (kept)<br>[a refused change needs a way to add every missing node](../packages/client/test/retry-order.test.ts) (kept)<br>[a change of an undecided create waits until the create is on its way, and then follows it](../packages/client/test/retry-order.test.ts) (kept)<br>[a change of a missing node waits until the canvas has loaded](../packages/client/test/retry-order.test.ts) (kept)<br>[a change waits for the first look at closed tabs when its look step is slow](../packages/client/test/retry-order.test.ts) (kept)<br>[a client without closed tabs also waits for its saved create](../packages/client/test/retry-order.test.ts) (kept)<br>[only a related change waits while the page opens what the closed tab had sent](../packages/client/test/retry-order.test.ts) (kept)<br>[a saved move of a closed tab waits for its page when the restored canvas fails to open at first](../packages/client/test/page.test.ts) (kept)<br>[a change waits while the page still opens what the closed tab had sent](../packages/client/test/retry-order.test.ts) (kept)<br>[a saved create of a closed tab helps until this page reaches it](../packages/client/test/retry-order.test.ts) (kept)<br>[E12: a stale closed tab cannot repeat an edit already saved under another number](../packages/client/test/edits.test.ts) (kept)<br>[a change of a created node does not say to drop the create before the canvas has loaded](../packages/client/test/retry-order.test.ts) (kept)<br>[a change waits for the first look at closed tabs when its take step is slow](../packages/client/test/retry-order.test.ts) (kept)<br>[a change says to drop it once this page has read the create and its deletion](../packages/client/test/retry-order.test.ts) (kept)<br>[a change that can be sent again still waits for the closed tab after its node was deleted](../packages/client/test/retry-order.test.ts) (kept)<br>[when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept)<br>[new advice for the same change replaces a failure and the failure stays gone](../lab/test/recovery.test.ts) (kept)<br>[a change waits until a later attempt opens what the closed tab had sent](../packages/client/test/retry-order.test.ts) (kept)<br>[a change says to drop its create when nobody can save that one any more](../packages/client/test/retry-order.test.ts) (kept)<br>[a create that this page finds saved helps until its entry comes, and an undo goes on](../packages/client/test/retry-order.test.ts) (kept)<br>[a create from before a restore no longer helps while the device is full](../packages/client/test/retry-order.test.ts) (kept)<br>[a change waits while nobody can see what a closed tab left, and can be dropped](../packages/client/test/retry-order.test.ts) (kept)<br>[a failure stays with its change even when the next one appears before the answer](../lab/test/recovery.test.ts) (kept)<br>[when all changes need a lookup, drop stays on the offered change](../lab/test/recovery.test.ts) (kept)<br>[a lookup keeps send on the offered change when another one can go out](../lab/test/recovery.test.ts) (kept)<br>[leaving the panel during a lookup reveals a change that can go out](../lab/test/recovery.test.ts) (kept)<br>[the list has the create first already while the server looks for both edits](../packages/client/test/retry-order.test.ts) (kept)<br>[a change of a run from before a restore keeps its place during a lookup](../packages/client/test/retry-order.test.ts) (kept)<br>[a lost connection keeps the advice, and a restored canvas has to load first](../packages/client/test/retry-order.test.ts) (kept)<br>[a change says to drop a create whose parent nothing adds, until the parent is there](../packages/client/test/retry-order.test.ts) (kept)<br>[when the create is refused again behind it, the change can still be sent later](../packages/client/test/retry-order.test.ts) (kept)<br>[the next change keeps focus on send and needs a new key press](../lab/test/recovery.test.ts) (kept)<br>[a restore can leave the saved create of a closed tab behind](../packages/client/test/retry-order.test.ts) (kept)<br>[a change of a missing node stays refused when no edit creates it, or the node was deleted](../packages/client/test/retry-order.test.ts) (kept)<br>[a node waits for its parent, also when it moves there](../packages/client/test/retry-order.test.ts) (kept)<br>[a change waits while the create that a closed tab had sent has no answer](../packages/client/test/retry-order.test.ts) (kept)<br>[a retry never takes focus back after a click on the background](../lab/test/recovery.test.ts) (kept)<br>[a saved create still helps while the closed tab waits for its entry](../packages/client/test/retry-order.test.ts) (kept)<br>[two clicks at once send only the create](../packages/client/test/retry-order.test.ts) (kept)<br>[a change of one closed tab waits for the create that another one had sent](../packages/client/test/retry-order.test.ts) (kept)<br>[a second closed tab without room tells the page it can add a missing node](../packages/client/test/starved-create.test.ts) (kept)<br>[a change says to wait while its create has no answer, and can be dropped meanwhile](../packages/client/test/retry-order.test.ts) (kept)<br>[setup clicked while a restored canvas opens is not sent to it](../packages/client/test/restoring.test.ts) (kept)<br>[a tap on send never acts on the change that came under the finger](../lab/test/recovery.test.ts) (kept)<br>[a change that waits does not hide one that can go out, which then stays on offer](../lab/test/recovery.test.ts) (kept)<br>[an edit that uses a node before its own create is never offered again](../packages/client/test/retry-order.test.ts) (kept)<br>[a change of an old setup says to drop that setup, and can go on after it](../packages/client/test/retry-order.test.ts) (kept)<br>[a change waits for the open create of another closed tab while it does not fit](../packages/client/test/retry-order.test.ts) (kept)<br>[a change waits for a closed tab that only another version can read, and an undo does not](../packages/client/test/retry-order.test.ts) (kept)<br>[a change waits for the unseen create of another closed tab while it does not fit](../packages/client/test/retry-order.test.ts) (kept)<br>[when the create is refused, Discard offers it before the change that needs it](../lab/test/recovery.test.ts) (kept)<br>[Send now stays focused while the server checks a closed tab again](../lab/test/recovery.test.ts) (kept)<br>[Send keeps keyboard focus through a disconnect unless the person moves on](../lab/test/recovery.test.ts) (kept)<br>[the list offers the create first even after a failed retry put it last](../packages/client/test/retry-order.test.ts) (kept)<br>[two explicit retries save the missing task and its change once for a fresh reader](../packages/room/test/retry-order.test.ts) (kept)<br>[Send keeps focus when a lookup finds its change saved before the next answer](../lab/test/recovery.test.ts) (kept) |
 | E13 | [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
 | E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
-| E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept) |
+| E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept)<br>[an undo changes the observation only of objects that went back or away](../packages/client/test/ledger.test.ts) (kept) |
 
 ### [5. Stop, removal and passes](rules.md#5-stop-removal-and-passes)
 
@@ -1270,13 +1278,13 @@ What an app can expect of our packages, and what an operator can.
 | --- | --- |
 | U1 | [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts) (kept) |
 | U2 | [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts) (kept) |
-| U3 | [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-5.test.ts) (kept)<br>[a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
-| U4 | [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
-| U5 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U6 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U7 | [an undo of 2023 objects](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U8 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U9 | [of two undos in one group, the second one works on what the first one left](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
+| U3 | [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-6.test.ts) (kept)<br>[a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
+| U4 | [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts) (kept)<br>[an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
+| U5 | [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts) (kept) |
+| U6 | [an undo in a tree](../model/test/examples.test.ts) |
+| U7 | [one entry undoes 10,000 native changes on SQLite, also after a kill](../packages/journal/test/sqlite.test.ts) |
+| U8 | [an undo whose answer was lost is still saved when it comes again after 1,000 closings](../packages/server/test/undo-limit.test.ts) |
+| U9 | [two undos after each short story, apart and in one group](../model/test/two-undos.test.ts) |
 
 ### [8. Text](rules.md#8-text)
 
@@ -1300,7 +1308,7 @@ What an app can expect of our packages, and what an operator can.
 | P2 | [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts) (kept)<br>[a snapshot with another text is wrong](../packages/checker/test/check.test.ts) (kept)<br>[a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept)<br>[a late journal page never reaches a stopped thread](../packages/checker/test/check.test.ts) (kept) |
 | P3 | [a snapshot stays as it was at its first part, whatever is saved between two parts](../packages/core/test/snapshots.test.ts) |
 | P4 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
-| P5 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
+| P5 | [runs that one end of access ended can each be undone, also after a snapshot](../model/test/ended-together.test.ts) |
 | P6 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | P7 | [the oldest of three goes, with its parts, after both newer ones were read](../packages/room/test/snapshots.test.ts) |
 | P8 | [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts) (kept) |
