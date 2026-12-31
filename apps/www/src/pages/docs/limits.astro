@@ -19,10 +19,10 @@ import { source } from "../../components/docs/packages";
     <a href={`${source}/apps/www/src/art.ts`}>wing paths</a>.
   </p>
   <p>
-    An undo must fit in one log entry, with limits of 4,194,304 bytes and 20,400 items. An edit
-    that would make the undo of its run too large is refused with <code>run_full</code>, so every
-    saved run can be undone. If the server cannot take an undo for another reason, nothing changes;
-    put the changes back by hand.
+    An undo must fit in one log entry, with limits of 4,194,304 bytes and 20,400 items. An edit that
+    would make the undo of its run too large is refused with <code>run_full</code>, so every saved
+    run can be undone. If the server cannot take an undo for another reason, nothing changes; put
+    the changes back by hand.
   </p>
   <p>
     Later writes and held fields stay. A successful undo is final, even for skipped fields. See the{" "}

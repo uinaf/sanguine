@@ -106,7 +106,13 @@ test("a structural undo keeps three later moves, including a card put back where
     ],
   });
   await sees(() => isSaved(tab), true);
-  await sees(() => [...tab.picture().objects.values()].map(titleOf).toSorted(), ["A", "B", "C"]);
+  await sees(
+    () =>
+      [...tab.picture().objects.values()]
+        .map(titleOf)
+        .toSorted((one, other) => (one ?? "").localeCompare(other ?? "")),
+    ["A", "B", "C"],
+  );
 
   const beforeA = card(tab, "A");
   const beforeB = card(tab, "B");
@@ -141,10 +147,7 @@ test("a structural undo keeps three later moves, including a card put back where
   expect(humanA.pointWriter.agent).toBeUndefined();
 
   await tab.add({ kind: "undo", target: run });
-  await sees(
-    () => tab.picture().runs.find(({ number }) => number === run)?.state.case,
-    "undone",
-  );
+  await sees(() => tab.picture().runs.find(({ number }) => number === run)?.state.case, "undone");
   await sees(() => isSaved(tab), true);
 
   const afterA = card(tab, "A");

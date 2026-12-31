@@ -78,9 +78,7 @@ function clickAgain(core: Core, { run, undoneAt, asked, tooOld }: Log): void {
   ] as const) {
     const heard = tooOld ? "refused runTooOld" : `undone at ${undoneAt}`;
 
-    expect(brief(core, decide(asks(name, by, undoRun(run))))).toBe(
-      `${name.slice(0, 2)} ${heard}`,
-    );
+    expect(brief(core, decide(asks(name, by, undoRun(run))))).toBe(`${name.slice(0, 2)} ${heard}`);
   }
 
   expect(brief(core, decide(asks(asked.name, asked.by, undoRun(run))))).toBe(
