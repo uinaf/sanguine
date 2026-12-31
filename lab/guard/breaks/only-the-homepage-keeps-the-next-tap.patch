@@ -8,4 +8,4 @@ Test: lab/test/after-stroke.test.ts > in the example a tap on a control after a 
 @@ -1257,2 +1257,2 @@
 -  svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
 +  if (location.pathname === "/") svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
-   svg.addEventListener("pointerdown", down, { signal });
+   host.addEventListener("pointerdown", down, { signal });

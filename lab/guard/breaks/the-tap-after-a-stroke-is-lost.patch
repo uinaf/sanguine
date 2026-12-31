@@ -7,4 +7,4 @@ Test: lab/test/after-stroke.test.ts > a tap on a control right after a quick str
 +++ b/packages/client/src/editor/surface.ts
 @@ -1257,2 +1257,1 @@
 -  svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
-   svg.addEventListener("pointerdown", down, { signal });
+   host.addEventListener("pointerdown", down, { signal });

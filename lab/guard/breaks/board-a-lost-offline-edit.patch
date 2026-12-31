@@ -1,0 +1,16 @@
+Break: An edit made offline is dropped when the page comes back
+Promise: every-edit-ends
+Rule: E5, E6
+Test: examples/board/test/journey.test.ts > a shared board keeps cards and ink through a hold, an offline move and a kill
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1736,6 +1736,7 @@
+     holds.began();
+     now.newest = value.position;
+     now.toAsk = worthAsking(unseen);
++    edits = edits.filter(({ state }) => state !== "open");
+     void catchUp(now);
+     await keepIfPossible();
+     show();

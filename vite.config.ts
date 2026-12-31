@@ -58,8 +58,9 @@ export default defineConfig({
       "ci-apps": reusable(`--dir apps ${disk}`),
       "ci-server": reusable(`--dir packages/server ${disk}`),
       "ci-demo": reusable(
-        `--maxWorkers=6 --dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' ${disk}`,
+        `--maxWorkers=6 --dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' --exclude 'board/test/journey.test.ts' ${disk}`,
       ),
+      "ci-board": reusable("examples/board/test/journey.test.ts"),
       "ci-recovery": reusable(
         [
           "--maxConcurrency=7",

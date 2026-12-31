@@ -8,4 +8,4 @@ Test: lab/test/after-stroke.test.ts > in the React editor a tap on a control aft
 @@ -1257,2 +1257,2 @@
 -  svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
 +  if (svg.id === "paper") svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
-   svg.addEventListener("pointerdown", down, { signal });
+   host.addEventListener("pointerdown", down, { signal });
