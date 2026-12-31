@@ -5,14 +5,18 @@ import { holdMs, holdObjects, mostHeldObjects, releasedMs, toldHolds } from "./b
 import type { Kept } from "./claims.ts";
 import type { Pending } from "./pending.ts";
 
+type Lifetime = {
+  until: number;
+  waiting?: () => boolean;
+};
+
 type Grab = {
   readonly number: number;
   readonly client: string;
   readonly holder: Sender;
   readonly objects: ReadonlySet<string>;
   readonly tell: (granted: HoldGranted) => void;
-  until: number | undefined;
-  after: ReadonlyArray<number> | undefined;
+  lifetime?: Lifetime;
   isToRenew: boolean;
 };
 
@@ -48,13 +52,31 @@ export type Holder = {
 export type HeldNow = {
   /** In the order of their bytes, as the core wants them. Empty when the group is only of people. */
   readonly ids: Array<string>;
-  readonly of: (edit: Edit) => ReadonlyArray<Held>;
+  readonly of: (edit: Edit) => () => ReadonlyArray<Held>;
 };
 
-const nothingHeld: HeldNow = { ids: [], of: () => [] };
+const nothingHeld: HeldNow = { ids: [], of: () => () => [] };
+
+type Captured = { objectId: string; holder: Sender; lifetime: Lifetime };
 
 const objectsOf = ({ changes }: Edit): ReadonlyArray<string> =>
   changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId]));
+
+function capture(selected: ReadonlyArray<Captured>, now: () => number) {
+  return () => {
+    const at = now();
+
+    return selected.flatMap(({ objectId, holder, lifetime: { until, waiting } }) => {
+      if (waiting !== undefined && !waiting()) {
+        return [];
+      }
+
+      const leftMs = Math.max(waiting === undefined ? 0 : releasedMs, Math.ceil(until - at));
+
+      return leftMs > 0 ? [{ objectId, holder, leftMs }] : [];
+    });
+  };
+}
 
 const inBytes = (code: number): number =>
   code >= 0xd8_00 && code <= 0xdf_ff ? code + 0x1_00_00 : code;
@@ -95,27 +117,29 @@ export function newHolds(
   let closedUntil = -Infinity;
   let isAsking = false;
 
-  const isLive = ({ client, until, after }: Grab): boolean =>
-    after === undefined
-      ? until === undefined || until > now()
-      : after.some((number) => pending.has(client, number));
+  const liveAt = ({ lifetime }: Grab, at: number): boolean =>
+    lifetime === undefined || (lifetime.waiting?.() ?? lifetime.until > at);
 
-  function tidy(): void {
-    released = released.filter(isLive);
+  const isLive = (grab: Grab): boolean => liveAt(grab, now());
+
+  function tidy(at = now()): void {
+    const live = (grab: Grab) => liveAt(grab, at);
+
+    released = released.filter(live);
 
     for (const [connection, grabs] of connections) {
-      const live = grabs.filter(isLive);
+      const remaining = grabs.filter(live);
 
-      if (live.length === 0) {
+      if (remaining.length === 0) {
         connections.delete(connection);
-      } else if (live.length < grabs.length) {
-        connections.set(connection, live);
+      } else if (remaining.length < grabs.length) {
+        connections.set(connection, remaining);
       }
     }
   }
 
   const granted = (): ReadonlyArray<Grab> =>
-    [...connections.values(), released].flat().filter(({ until }) => until !== undefined);
+    [...connections.values(), released].flat().filter(({ lifetime }) => lifetime !== undefined);
 
   function mayHold(): boolean {
     if (isAsking) {
@@ -147,7 +171,14 @@ export function newHolds(
     grab.isToRenew = false;
 
     if (ms > marginMs) {
-      grab.until = now() + ms;
+      const until = now() + ms;
+
+      if (grab.lifetime === undefined) {
+        grab.lifetime = { until };
+      } else {
+        grab.lifetime.until = until;
+      }
+
       grab.tell({ grab: grab.number, lifeMs: ms - marginMs });
     }
   }
@@ -167,7 +198,9 @@ export function newHolds(
 
     tidy();
 
-    const waiting = [...connections.values()].flat().filter(({ until }) => until === undefined);
+    const waiting = [...connections.values()]
+      .flat()
+      .filter(({ lifetime }) => lifetime === undefined);
 
     if (waiting.length === 0) {
       return;
@@ -199,8 +232,9 @@ export function newHolds(
     const grabs = connections.get(connection) ?? [];
 
     for (const grab of grabs) {
-      if (isIts(grab) && grab.until !== undefined) {
-        released.push({ ...grab, after: pending.numbersOf(grab.client) });
+      if (isIts(grab) && grab.lifetime !== undefined) {
+        grab.lifetime.waiting = pending.waitingFor(grab.client);
+        released.push(grab);
       }
     }
 
@@ -227,7 +261,7 @@ export function newHolds(
       const mine = (connections.get(connection) ?? []).filter(isLive);
       const known = mine.find((grab) => grab.number === number);
 
-      if (known?.until !== undefined) {
+      if (known?.lifetime !== undefined) {
         known.isToRenew = true;
         renewAsked();
 
@@ -239,17 +273,14 @@ export function newHolds(
       if (known === undefined && objects.size > 0 && sizeOf(mine) + objects.size <= holdObjects) {
         const grab = { number, client, holder: sender, objects, tell };
 
-        connections.set(connection, [
-          ...mine,
-          { ...grab, until: undefined, after: undefined, isToRenew: false },
-        ]);
+        connections.set(connection, [...mine, { ...grab, isToRenew: false }]);
       }
 
       grant();
     },
     leaves: (connection) => {
-      for (const { until = closedUntil } of connections.get(connection) ?? []) {
-        closedUntil = Math.max(closedUntil, until);
+      for (const { lifetime } of connections.get(connection) ?? []) {
+        closedUntil = Math.max(closedUntil, lifetime?.until ?? closedUntil);
       }
 
       release(connection, () => true);
@@ -261,25 +292,41 @@ export function newHolds(
         return nothingHeld;
       }
 
-      tidy();
+      const at = now();
 
-      const held = new Map<string, Held>();
+      tidy(at);
 
-      for (const { objects, holder, until = 0, after } of granted()) {
-        const least = after === undefined ? 1 : releasedMs;
-        const leftMs = Math.max(least, Math.ceil(until - now()));
+      const held = new Map<string, Captured>();
+
+      const expiry = ({ lifetime: { waiting, until } }: Captured) =>
+        waiting === undefined ? until : Math.max(at + releasedMs, until);
+
+      for (const { objects, holder, lifetime } of granted()) {
+        if (lifetime === undefined) {
+          continue;
+        }
 
         for (const objectId of objects) {
-          if (leftMs > (held.get(objectId)?.leftMs ?? 0)) {
-            held.set(objectId, { objectId, holder, leftMs });
+          const item = { objectId, holder, lifetime };
+          const old = held.get(objectId);
+
+          if (!old || expiry(item) > expiry(old)) {
+            held.set(objectId, item);
           }
         }
       }
 
+      const ids = [...held.keys()].toSorted(compareBytes);
+
       return {
-        ids: [...held.keys()].toSorted(compareBytes),
-        of: (edit) =>
-          [...new Set(objectsOf(edit))].flatMap((id) => held.get(id) ?? []).slice(0, toldHolds),
+        ids,
+        of: (edit) => {
+          const selected = [...new Set(objectsOf(edit))]
+            .flatMap((id) => held.get(id) ?? [])
+            .slice(0, toldHolds);
+
+          return capture(selected, now);
+        },
       };
     },
     tookOnly: (group) => {
