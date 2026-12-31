@@ -457,6 +457,73 @@ test("drags of others write one transform for each mark that moves, and nothing 
   });
 });
 
+test("selecting and moving many strokes lays the drawing out once and repaints none of them", async () => {
+  await withLines(async (page) => {
+    await page.evaluate(() => {
+      const rig = window.dragging;
+      rig.marks = Array.from({ length: 200 }, (_, i) => ({
+        ...{ id: String(i), writer: "You" },
+        ink: rig.line(0, i - 100),
+      }));
+      rig.drawing.render(rig.marks);
+
+      const observer = new MutationObserver(() => {});
+      observer.observe(document.querySelector("svg")!, {
+        ...{ subtree: true, childList: true, attributes: true },
+      });
+
+      const work = { layouts: 0, writes: new Map<string, number>() };
+
+      const count = () => {
+        const records = observer.takeRecords();
+
+        for (const { type, attributeName } of records) {
+          const name = attributeName ?? type;
+          work.writes.set(name, (work.writes.get(name) ?? 0) + 1);
+        }
+
+        return records.length;
+      };
+
+      const { getBBox } = SVGGraphicsElement.prototype;
+
+      SVGGraphicsElement.prototype.getBBox = function (options) {
+        work.layouts += count() ? 1 : 0;
+
+        return getBBox.call(this, options);
+      };
+
+      window.takeWork = () => {
+        count();
+        const taken = { layouts: work.layouts, writes: Object.fromEntries(work.writes) };
+        work.layouts = 0;
+        work.writes.clear();
+
+        return taken;
+      };
+    });
+
+    await page.mouse.move(350, 150);
+    await page.mouse.down();
+    await page.mouse.move(650, 450);
+    await page.evaluate(() => takeWork());
+    await page.mouse.up();
+    expect(await pressed(page)).toHaveLength(200);
+    expect((await page.evaluate(() => takeWork())).layouts, "select").toBeLessThanOrEqual(2);
+
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.move(530, 300);
+    await page.evaluate(() => takeWork());
+    await page.mouse.up();
+    const drop = await page.evaluate(() => takeWork());
+    expect(await places(page)).toMatchObject({ 0: "30 -100", 199: "30 99" });
+    expect(drop.layouts, "drop").toBeLessThanOrEqual(1);
+    expect(drop.writes["d"] ?? 0, "no path is written again").toBe(0);
+    expect(drop.writes["stroke"] ?? 0).toBe(0);
+  });
+});
+
 test("drags of others keep the selection, the focus and the numbers", async () => {
   await withLines(async (page) => {
     await selectFirstTwo(page);
@@ -599,72 +666,5 @@ test("a click and a marquee find a mark where someone else has dragged it", asyn
     await page.mouse.move(650, 580);
     await page.mouse.up();
     expect(await pressed(page)).toEqual(["a"]);
-  });
-});
-
-test("selecting and moving many strokes lays the drawing out once and repaints none of them", async () => {
-  await withLines(async (page) => {
-    await page.evaluate(() => {
-      const rig = window.dragging;
-      rig.marks = Array.from({ length: 200 }, (_, i) => ({
-        ...{ id: String(i), writer: "You" },
-        ink: rig.line(0, i - 100),
-      }));
-      rig.drawing.render(rig.marks);
-
-      const observer = new MutationObserver(() => {});
-      observer.observe(document.querySelector("svg")!, {
-        ...{ subtree: true, childList: true, attributes: true },
-      });
-
-      const work = { layouts: 0, writes: new Map<string, number>() };
-
-      const count = () => {
-        const records = observer.takeRecords();
-
-        for (const { type, attributeName } of records) {
-          const name = attributeName ?? type;
-          work.writes.set(name, (work.writes.get(name) ?? 0) + 1);
-        }
-
-        return records.length;
-      };
-
-      const { getBBox } = SVGGraphicsElement.prototype;
-
-      SVGGraphicsElement.prototype.getBBox = function (options) {
-        work.layouts += count() ? 1 : 0;
-
-        return getBBox.call(this, options);
-      };
-
-      window.takeWork = () => {
-        count();
-        const taken = { layouts: work.layouts, writes: Object.fromEntries(work.writes) };
-        work.layouts = 0;
-        work.writes.clear();
-
-        return taken;
-      };
-    });
-
-    await page.mouse.move(350, 150);
-    await page.mouse.down();
-    await page.mouse.move(650, 450);
-    await page.evaluate(() => takeWork());
-    await page.mouse.up();
-    expect(await pressed(page)).toHaveLength(200);
-    expect((await page.evaluate(() => takeWork())).layouts, "select").toBeLessThanOrEqual(2);
-
-    await page.mouse.move(500, 300);
-    await page.mouse.down();
-    await page.mouse.move(530, 300);
-    await page.evaluate(() => takeWork());
-    await page.mouse.up();
-    const drop = await page.evaluate(() => takeWork());
-    expect(await places(page)).toMatchObject({ 0: "30 -100", 199: "30 99" });
-    expect(drop.layouts, "drop").toBeLessThanOrEqual(1);
-    expect(drop.writes["d"] ?? 0, "no path is written again").toBe(0);
-    expect(drop.writes["stroke"] ?? 0).toBe(0);
   });
 });
