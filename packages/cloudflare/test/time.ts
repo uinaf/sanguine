@@ -1,6 +1,11 @@
 const real = Date.now.bind(Date);
 
-/** How far the time of day of this Worker is ahead. Import this file first, before somebody takes the clock. */
-export const time = { ahead: 0 };
+type Time = { ahead: number; standsAt?: number | undefined };
 
-Date.now = () => real() + time.ahead;
+/**
+ * How far the time of day of this Worker is ahead, or the moment at which it stands still. Timers go on.
+ * Import this file first, before somebody takes the clock.
+ */
+export const time: Time = { ahead: 0 };
+
+Date.now = () => time.standsAt ?? real() + time.ahead;

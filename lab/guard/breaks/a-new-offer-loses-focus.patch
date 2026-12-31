@@ -1,0 +1,11 @@
+Break: A closed tab changes the offer and the button loses keyboard focus
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > the next change keeps focus on send and needs a new key press
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -189,2 +189,2 @@
+-    const restore = focused?.matches("#send, #drop") ? focused.id : undefined;
++    const restore = focused?.matches("#absent") ? focused.id : undefined;
+     const changes = room.unsaved();

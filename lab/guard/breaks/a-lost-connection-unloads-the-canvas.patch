@@ -1,0 +1,11 @@
+Break: A page that has loaded says after a lost connection that it still has to load
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a lost connection keeps the advice, and a restored canvas has to load first
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -235,2 +235,2 @@
+   const isLoaded = (): boolean =>
+-    loadedHistory === client.history() || client.picture().connection === "live";
++    client.picture().connection === "live";

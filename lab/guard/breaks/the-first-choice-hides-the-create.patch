@@ -1,0 +1,11 @@
+Break: A change is offered first even though it waits for a later decision in the list
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > the list offers the create first even after a failed retry put it last
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -132,3 +132,2 @@
+         left.delete(id);
+-        before.get(id)?.forEach(offer);
+         ordered.push(each);

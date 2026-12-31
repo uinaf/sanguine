@@ -1,6 +1,7 @@
 import type { AnyCanvas, NodeId } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
+import { withoutClosedTabs } from "./arrivals.ts";
 import type { EditResult, OpenCanvas } from "./canvas.ts";
 import { type Client, type Difference, openClient, type Tab } from "./client.ts";
 import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
@@ -440,7 +441,7 @@ export async function openOn<C extends AnyCanvas>(
 
   const opening: Promise<Shown> =
     closedTabs === undefined
-      ? openClient(tab, onChange)
+      ? openClient(tab, onChange).then(withoutClosedTabs)
       : openPage({ ...tab, closedTabs }, onChange);
 
   const client = await opening.catch((error: unknown) => {

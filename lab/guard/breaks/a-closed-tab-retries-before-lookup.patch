@@ -5,10 +5,11 @@ Test: packages/client/test/edits.test.ts > E12: a stale closed tab cannot repeat
 
 --- a/packages/client/src/ends.ts
 +++ b/packages/client/src/ends.ts
-@@ -310,5 +310,5 @@
+@@ -312,6 +312,6 @@
        message: item.state === "left" ? "Checking whether this edit was saved." : request.message,
        next: "Wait for the server to check the original edit.",
 -      canSendAgain: false,
 +      canSendAgain: item.state === "left",
+       isChecking: true,
      };
    }

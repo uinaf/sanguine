@@ -1,0 +1,11 @@
+Break: A tap sends the change that came under the finger
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > a tap on send never acts on the change that came under the finger
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -239,2 +239,2 @@
+-        const here = event.detail === 0 || pressed === control;
++        const here = event.detail === 0 || pressed?.id === control.id;
+         pressed = undefined;

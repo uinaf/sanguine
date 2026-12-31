@@ -431,6 +431,12 @@ export const promises: Array<Promised> = [
     alsoIn: ["apps/www/src/room/device.ts"],
   },
   {
+    id: "choose-a-change",
+    group: "work",
+    promise: "The page offers a change you can send and keeps your choice when the list changes",
+    alsoIn: ["apps/www/src/drawing/shared.ts"],
+  },
+  {
     id: "private-history",
     group: "work",
     promise:

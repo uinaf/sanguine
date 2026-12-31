@@ -19,8 +19,10 @@ import {
   type Tab,
   type UnseenEdit,
 } from "./client.ts";
+import { type Arrival, savedHere } from "./arrivals.ts";
 import { lookMs } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
+import { createdIn } from "./needs.ts";
 import { hasRoomFor, sizesIn, weigh } from "./weight.ts";
 
 /** A tab that is gone, and the record that it left. Only the page with its lock has this. */
@@ -53,6 +55,13 @@ export type PagePicture = Picture & {
    * it can be the work of somebody else.
    */
   hasMore: boolean;
+  /** Nodes that this page can still receive, and what it is waiting for. */
+  arriving?: ReadonlyMap<string, Arrival>;
+  /**
+   * The page has not yet seen all that closed tabs left, so one of them can still add any node. Before
+   * the first welcome this is always true.
+   */
+  mayFindMore?: boolean;
   /** An edit of a closed tab stopped the server. What that tab left waits, and this page still sends. */
   isClosedTabPaused: boolean;
   /** What a closed tab left does not fit into the list. It waits on the device until there is room. */
@@ -102,6 +111,10 @@ const itemOfBlocker = (blocker: Blocker): Item => ({
 const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
   state !== "open" || edit.request?.kind.case === "endRun";
 
+function creates(edits: ReadonlyArray<OpenEdit | UnseenEdit>, state: Arrival) {
+  return edits.flatMap(({ edit }) => createdIn(edit.changes).map((node) => [node, state] as const));
+}
+
 /**
  * The client of one page, with everything that closed tabs of the same person left. An edit that was
  * never sent waits for the person, because it could undo newer work. Only the end of a run goes out by
@@ -130,6 +143,7 @@ export async function openPage(
   };
 
   let helpers: ReadonlyArray<Helper> = [];
+  const arriving = new Map<ClosedTab, ReadonlyArray<readonly [string, Arrival]>>();
   let looked: { readonly person: string | undefined } | undefined;
   let blockers: ReadonlyArray<Blocker> = [];
   let wasHolding = false;
@@ -168,14 +182,16 @@ export async function openPage(
     return looked !== undefined && looked.person !== undefined && looked.person === personNow();
   }
 
+  function mayFindMore(): boolean {
+    return !hasLooked() || (hasMore && !isTooLarge) || closedTabs.areHidden?.() === true;
+  }
+
   function holdOwnBack(): HoldBack {
     if (blockers.length > 0) {
       return "for an unresolved undo";
     }
 
-    return !hasLooked() || (hasMore && !isTooLarge) || closedTabs.areHidden?.() === true
-      ? "until it has looked"
-      : "no";
+    return mayFindMore() ? "until it has looked" : "no";
   }
 
   const holdHelperBack = (): HoldBack =>
@@ -217,10 +233,22 @@ export async function openPage(
       untouched.map(async (closed) => {
         const kept = await closed.device.load();
 
-        const undos =
-          kept?.person !== personNow() || kept === undefined
-            ? []
-            : setOldAside(kept).unseen.filter(isUnresolved);
+        if (kept === undefined || kept.person !== personNow() || !untouched.includes(closed)) {
+          return [];
+        }
+
+        const goingOut = kept.edits.filter(isGoingOut);
+
+        arriving.set(closed, [
+          ...creates(kept.unseen, "closed"),
+          ...creates(
+            kept.edits.filter((each) => !isGoingOut(each)),
+            "closed",
+          ),
+          ...creates(goingOut, "sent"),
+        ]);
+
+        const undos = setOldAside(kept).unseen.filter(isUnresolved);
 
         return undos.map((undo) => ({ closed, undo }));
       }),
@@ -257,6 +285,7 @@ export async function openPage(
     ending = Promise.allSettled([ending, ...closing]).then(() => {});
     [helpers, saved, hasMore, isTooLarge, isUnreadable] = [[], [], false, false, false];
     looked = undefined;
+    arriving.clear();
     settled.clear();
     blockers = [];
     done = [...done, ...untouched];
@@ -280,12 +309,10 @@ export async function openPage(
       ? item
       : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
-  function listAll(): Array<Item> {
-    const { list } = own.picture();
+  function fromClosedTabs(list: ReadonlyArray<Item>): Array<Item> {
     const known = new Set(list.map(({ key }) => key));
 
     return [
-      ...list,
       ...saved
         .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
         .map(({ item }) => item),
@@ -418,13 +445,19 @@ export async function openPage(
       return "done";
     }
 
-    if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {
+    const { list } = own.picture();
+
+    if (sizes.length > 0 && !hasRoomFor(sizesIn([...list, ...fromClosedTabs(list)]), sizes)) {
       return "no room";
     }
 
     const remaining = sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] };
 
     await own.adopt(asked, { name: closed.name, kept: remaining }, person);
+
+    if (isTheirs()) {
+      arriving.set(closed, creates(sent, "sent"));
+    }
 
     return sent.length > 0 ? goOn(closed, isTheirs) : "done";
   }
@@ -457,6 +490,7 @@ export async function openPage(
       const how = isTheirs() ? await takeOver(closed, person, isTheirs) : "no room";
 
       if (how !== "no room") {
+        arriving.delete(closed);
         untouched = untouched.filter((other) => other !== closed);
         blockers = blockers.filter((other) => other.closed !== closed);
       }
@@ -478,10 +512,31 @@ export async function openPage(
     return areWaiting || untouched.length > 0;
   }
 
+  function arrivals() {
+    return new Map([...arriving.values()].flat());
+  }
+
+  function arrivalsChanged(before: ReadonlyMap<string, Arrival>): boolean {
+    const now = arrivals();
+
+    if (before.size !== now.size) {
+      return true;
+    }
+
+    for (const [node, state] of before) {
+      if (now.get(node) !== state) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
     const held = holdOwnBack();
     const before = [hasMore, isTooLarge, isUnreadable, mayUndo()].join();
+    const expected = arrivals();
 
     try {
       hasMore = await lookForMore(person);
@@ -509,7 +564,10 @@ export async function openPage(
     done = [];
     await Promise.all(over.map(({ free }) => free()));
 
-    if ([hasMore, isTooLarge, isUnreadable, mayUndo()].join() !== before) {
+    if (
+      [hasMore, isTooLarge, isUnreadable, mayUndo()].join() !== before ||
+      arrivalsChanged(expected)
+    ) {
       own.announce();
     }
   }
@@ -592,12 +650,14 @@ export async function openPage(
     picture: () => {
       const mine = own.picture();
       const others = helpers.map(({ client }) => client.picture());
+      const coming = arrivals();
 
       return {
         ...mine,
         whyLate: [mine, ...others].find(({ whyLate }) => whyLate !== null)?.whyLate ?? null,
-        list: listAll(),
+        ...savedHere(own, mine.list, fromClosedTabs(mine.list), coming),
         hasMore,
+        mayFindMore: mayFindMore(),
         isClosedTabPaused: others.some(({ isPaused }) => isPaused),
         isClosedTabTooLarge: isTooLarge,
         mayUndo: mayUndo(),

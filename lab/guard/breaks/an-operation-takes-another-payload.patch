@@ -1,0 +1,13 @@
+Break: A saved edit with another digest counts as the operation of the agent
+Promise: every-edit-ends
+Rule: J12
+Test: packages/cloudflare/test/intents-proof.test.ts > other content under the same edit id does not count as saved
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -268,4 +268,4 @@
+     if (stored !== undefined) {
+-      return isSame(stored.digest, intent.digest) && stored.position <= owned.confirmed
++      return stored.position <= owned.confirmed
+         ? "saved"
+         : "unknown";

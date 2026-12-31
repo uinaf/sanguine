@@ -1,0 +1,12 @@
+Break: A change can go out before the closed tab hears whether its create was saved
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change waits while the create that a closed tab had sent has no answer
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -70,3 +70,3 @@
+       for (const { key, state, work } of list) {
+-        if (state !== "saved" && work.kind === "changes") {
++        if (state !== "saved" && state !== "waiting" && work.kind === "changes") {
+           for (const id of createdIn(work.changes)) {

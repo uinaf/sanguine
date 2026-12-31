@@ -1,0 +1,11 @@
+Break: The page says to drop a change when an unreadable tab could still add the node
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change waits for a closed tab that only another version can read, and an undo does not
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -136,2 +136,2 @@
+-  const mayFindMore = checkingTabs || isClosedTabUnreadable;
++  const mayFindMore = checkingTabs;
+   let creates: Map<string, string> | undefined;

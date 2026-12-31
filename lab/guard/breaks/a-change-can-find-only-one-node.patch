@@ -1,0 +1,11 @@
+Break: A refused change says to save a node even though nothing adds the other one
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a refused change needs a way to add every missing node
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -247,2 +247,2 @@
+     const isArriving = absent.some((id) => arriving?.has(id));
+-    const isLost = isMissing && absent.some((node) => !canArrive(node) && !creator(node));
++    const isLost = false;

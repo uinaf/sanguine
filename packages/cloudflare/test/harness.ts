@@ -22,6 +22,7 @@ const Built = array(object({ output: array(object({ code: string() })) }));
 export type PageFile = { readonly type: string; readonly body: Uint8Array };
 
 type Options = {
+  readonly compatibilityDate?: string;
   readonly checkerWorker?: string;
   readonly flags?: ReadonlyArray<string>;
   readonly memoryMb?: number;
@@ -32,7 +33,14 @@ type Options = {
 
 const configFor = (
   port: number,
-  { flags = [], memoryMb, secrets = {}, page, checkerWorker }: Options,
+  {
+    flags = [],
+    memoryMb,
+    secrets = {},
+    page,
+    checkerWorker,
+    compatibilityDate = "2026-12-01",
+  }: Options,
 ) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
@@ -47,7 +55,7 @@ const main :Workerd.Worker = (
     (name = "worker.js", esModule = embed "worker.js"),
     (name = "core.wasm", wasm = embed "core.wasm"),
   ],
-  compatibilityDate = "2026-12-01",
+  compatibilityDate = ${JSON.stringify(compatibilityDate)},
   compatibilityFlags = ${JSON.stringify(flags)},${
     memoryMb === undefined
       ? ""
