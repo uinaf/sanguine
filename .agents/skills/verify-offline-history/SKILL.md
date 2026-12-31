@@ -51,7 +51,7 @@ Require `Broken promise saved-stays-saved: saved but not stored` (20). Reverse w
 ## Scope and upkeep
 
 The simulator substitutes clock, network, devices and journal. One browser tab stays open.
-Offline application restart, unreadable work and lost replies need [#669](https://github.com/uinaf/sanguine/issues/669).
-Read-only seek, moderation and return to live need [#670](https://github.com/uinaf/sanguine/issues/670).
+Offline application restart, unreadable work and lost replies need [#39](https://github.com/uinaf/sanguine/issues/39).
+Read-only seek, moderation and return to live need [#70](https://github.com/uinaf/sanguine/issues/70).
 On unexpected red run the base branch's check and report the first differing receipt.
 When handoff changes, reproduce drift and update this guide separately with Slopverify.
