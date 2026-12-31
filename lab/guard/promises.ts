@@ -397,6 +397,12 @@ export const promises: Array<Promised> = [
     promise: "Moving a corner of a box or ellipse keeps the opposite corner in place",
   },
   {
+    id: "a-click-moves-nothing",
+    group: "truth",
+    promise:
+      "A click on a stroke, a card or a corner changes nothing when the hand slips, and a drag starts without a jump",
+  },
+  {
     id: "website-pen",
     group: "truth",
     promise: "The pen keeps the bends between the ends of a stroke",

@@ -1,0 +1,14 @@
+Break: A hand that slips in a click on a card moves the card and saves it
+Promise: a-click-moves-nothing
+Rule: #89
+Test: packages/react/test/editor-canvas.test.ts > a hand that slips in a click on a card moves nothing at any zoom, and a small drag starts without a jump
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1260,5 +1260,5 @@ export function surface(
+       case "drag": {
+         const { marks, start, by } = gesture;
+-        const next = withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
++        const next = gesture.items.size ? { x: end.x - start.x, y: end.y - start.y } : withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
+ 
+         if ((!marks.size && !gesture.items.size) || (next.x === by.x && next.y === by.y)) {
