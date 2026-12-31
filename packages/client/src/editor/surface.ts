@@ -1233,6 +1233,12 @@ export function surface(
     }
   }
 
+  function keepNextTap(event: TouchEvent) {
+    if (event.cancelable && !svg.ownerDocument.querySelector(":popover-open")) {
+      event.preventDefault();
+    }
+  }
+
   function leaveFocus({ relatedTarget }: FocusEvent) {
     const staysHere =
       relatedTarget !== null &&
@@ -1244,6 +1250,7 @@ export function surface(
     }
   }
 
+  svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
   svg.addEventListener("pointerdown", down, { signal });
   svg.addEventListener("pointermove", move, { signal });
   svg.addEventListener("pointerup", finish, { signal });

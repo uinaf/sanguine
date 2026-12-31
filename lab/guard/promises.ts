@@ -405,8 +405,7 @@ export const promises: Array<Promised> = [
     id: "the-next-tap-counts",
     group: "truth",
     promise:
-      "On the homepage and in the example, a tap on a control counts after a quick stroke begun with the menus closed",
-    alsoIn: ["apps/www/src/drawing/controls.ts"],
+      "Beside any drawing, a tap on a control counts after a quick stroke begun with the menus closed",
   },
   {
     id: "one-selection-press",
