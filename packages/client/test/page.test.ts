@@ -236,6 +236,83 @@ test.each(["the core stops", "the device is full", "the connection ends before i
   },
 );
 
+test("E5: an oversized changed retry only rejects, and never takes a row", async () => {
+  const original = move("A", 1, 1);
+  const store = storeOf({ old: recordOf("A", { edits: [{ edit: original, state: "open" }] }) });
+  const device = newDevice(undefined, store);
+  const page = await newPage(store, device);
+  const server = await page.line(0);
+  const id = keyFor("A/1");
+  const tooLarge = work(Array.from({ length: 20 }, () => set("card", "x", "a".repeat(60_000))));
+  const listed = () => page.client.picture().list;
+
+  greet(server, "N");
+  await sees(() => wordsOf(server), ["hello", "question"]);
+  tellFound(server, notInLog);
+  await sees(() => listed().map((item) => item.isChecking === true), [false]);
+
+  await expect(page.client.add(tooLarge, id)).rejects.toThrow(
+    "the change is not allowed: EditContent",
+  );
+  expect(listOf(page)).toEqual(["A/1 left"]);
+  expect(listed().map(({ work }) => work)).not.toContainEqual(tooLarge);
+  expect(device.kept?.unseen.map(({ edit }) => edit)).toEqual([original]);
+
+  server.cut();
+  page.clock.pass(patience.longestPauseMs);
+  const next = await page.line(1);
+  next.tell(welcome(1, "N"));
+  await sees(() => wordsOf(next).includes("question"), true);
+  tellFound(next, { case: "saved", value: { position: 1 } });
+  await sees(() => listOf(page), ["A/1 saved"]);
+  expect(listed().map(({ work }) => work)).not.toContainEqual(tooLarge);
+  expect(listed().map(({ key }) => key)).toEqual([id]);
+});
+
+test.each(["before its reply", "after its reply"])(
+  "E5: closing reports a changed retry that a full device did not keep, %s",
+  async (when) => {
+    const original = move("A", 1, 1);
+    const store = storeOf({ old: recordOf("A", { edits: [{ edit: original, state: "open" }] }) });
+    const device = newDevice(undefined, store);
+    const page = await newPage(store, device);
+    const server = await page.line(0);
+    const id = keyFor("A/1");
+    const changed = work([set("card", "x", 2)]);
+    const listed = () => page.client.picture().list;
+
+    greet(server, "N");
+    await sees(() => wordsOf(server), ["hello", "question"]);
+    tellFound(server, notInLog);
+    await sees(() => listed().map((item) => item.isChecking === true), [false]);
+
+    device.isFull = true;
+    await expect(page.client.add(changed, id)).rejects.toThrow("the device did not keep");
+    device.isFull = false;
+    expect(device.kept?.unseen.map(({ edit }) => edit)).toEqual([original]);
+    expect(listed().find(({ key }) => key === id)).toMatchObject({ work: changed });
+
+    if (when === "after its reply") {
+      await sees(() => wordsOf(server), ["hello", "question", "question"]);
+      server.tell({
+        case: "found",
+        value: {
+          editNumber: 1,
+          random: original.random,
+          outcome: { case: "saved", value: { position: 1 } },
+        },
+      });
+      await sees(() => listed().find(({ key }) => key !== id)?.work, changed);
+      expect(listed().find(({ key }) => key === id)).toMatchObject({ state: "saved" });
+    }
+
+    await page.client.close();
+    expect(page.problems).toEqual([
+      "the canvas is closed, and the device did not keep 1 changes: ",
+    ]);
+  },
+);
+
 test.each([
   { outcome: { case: "saved", value: { position: 1 } }, state: "saved", queued: false },
   { outcome: { case: "saved", value: { position: 1 } }, state: "saved", queued: true },

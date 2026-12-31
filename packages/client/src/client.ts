@@ -294,6 +294,10 @@ class RunIsOver extends Error {
   override name = "RunIsOver";
 }
 
+class InvalidContent extends Broken {
+  readonly invalidContent = true;
+}
+
 type Announced = { readonly id: string };
 
 /** W9. Only the connection of the open page shows drags, never a helper for a closed tab. */
@@ -1427,7 +1431,7 @@ export async function openClient(
             key: item.separateKey,
             work: item.work,
             historyId: item.historyId,
-            isLost: false,
+            isLost: item.isLost,
           }
         : item,
     );
@@ -2604,7 +2608,7 @@ export async function openClient(
     const content = encodeEditContent(all);
 
     if (!content.ok) {
-      throw new Broken(`the change is not allowed: ${content.refusal.field}`);
+      throw new InvalidContent(`the change is not allowed: ${content.refusal.field}`);
     }
 
     return { ...all, digest: await digest(content.bytes) };
@@ -2763,7 +2767,10 @@ export async function openClient(
 
         keeping = keeping.filter((other) => other.key !== key);
 
-        const isOnlyOriginal = left !== undefined && !lost.has(item) && !changed.has(item);
+        const isOnlyOriginal =
+          left !== undefined &&
+          !lost.has(item) &&
+          (!changed.has(item) || (Error.isError(error) && "invalidContent" in error));
 
         if (isOnlyOriginal || (Error.isError(error) && error.name === "RunIsOver")) {
           announce();
@@ -2774,7 +2781,7 @@ export async function openClient(
           ...notKept.filter((other) => other.key !== failed),
           {
             ...{ key: failed, work: withHistory(current, runOf) },
-            ...{ historyId: clickedIn, isLost: !left && lost.has(item) },
+            ...{ historyId: clickedIn, isLost: lost.has(item) && (!left || changed.has(item)) },
             ...(left && { retry: left.edit }),
             ...(left && changed.has(item) && { separateKey: key }),
           },
