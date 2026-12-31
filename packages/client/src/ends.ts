@@ -97,7 +97,7 @@ const readHeld = ({ objectId, holder, leftMs }: Held): ReadonlyArray<HeldNode> =
 
 const fieldsOnly = refused(
   "other",
-  "This run made, moved or removed nodes, and an undo puts back only changed fields.",
+  "This server cannot undo this run as a whole.",
   "Put it back by hand.",
 );
 

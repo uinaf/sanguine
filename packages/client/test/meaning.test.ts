@@ -214,7 +214,7 @@ test("what a server had said about an undo of another version stays, without ano
     ["unknown", "ended"],
   ]);
   expect(list.map((item) => readEnd(item)?.canSendAgain)).toEqual([false, false]);
-  expect(readEnd(list[0] ?? expect.fail())?.message).toContain("only changed fields");
+  expect(readEnd(list[0] ?? expect.fail())?.message).toContain("cannot undo this run as a whole");
   server.tell(entries(2, bytesOf(undone("A1/1", "ann", 2))));
   await settle();
   expect(page.device.kept?.unseen).toEqual(unseen);
