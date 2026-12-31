@@ -15,6 +15,16 @@ export default defineConfig({
         cache: replay,
         dependsOn: ["@sanguine.build/blood#ci-core"],
       },
+      ...Object.fromEntries(
+        [1, 2, 3].map((job) => [
+          `stories-${job}`,
+          {
+            command: `node daily.ts --verify --part ${job}/3`,
+            cache: { ...replay, output: [`dist/${job}.json`] },
+            dependsOn: ["@sanguine.build/blood#ci-core"],
+          },
+        ]),
+      ),
       known: {
         command: "node main.ts --known",
         cache: replay,

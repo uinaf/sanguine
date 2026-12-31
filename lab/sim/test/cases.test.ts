@@ -1,6 +1,17 @@
 import { expect, test } from "vite-plus/test";
 
-import { findGaps, longRun } from "../src/cases.ts";
+import { findGaps, longRun, requiredCases } from "../src/cases.ts";
+
+test("hosted verification requires the same cases as all 1500 stories together", () => {
+  const required = requiredCases(1500);
+  expect(required.map((name) => `never occurred: ${name}`)).toEqual(findGaps(new Map(), 1500));
+  expect(required).toContain("refused trapped");
+  expect(required).not.toContain("answer late: fenced");
+  expect(findGaps(new Map(), 500, true)).toEqual([]);
+  expect(findGaps(new Map([["refused canvasFull", 2]]), 500, true)).toEqual([
+    "occurred 2 times: refused canvasFull. The list says that it cannot, because a story has five cards. The tests of the core fill a canvas",
+  ]);
+});
 
 const counts = new Map(
   findGaps(new Map(), longRun).map((gap) => [gap.replace("never occurred: ", ""), 1]),
