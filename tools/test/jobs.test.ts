@@ -138,6 +138,7 @@ test("a test in a new folder runs in exactly one job", async () => {
     "lab/new/test/a.test.ts",
     "lab/panel/a.test.ts",
     "lab/sim/a.test.ts",
+    "lab/states/a.test.ts",
     "lab/test/a.test.ts",
     "lab/test/browser.test.ts",
     "lab/test/leave.test.ts",

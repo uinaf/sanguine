@@ -33,6 +33,8 @@ const ci = (args: string, dependsOn = core) => ({
   dependsOn,
 });
 
+const reusable = (args: string) => ({ ...ci(args), cache: replay });
+
 export default defineConfig({
   run: {
     tasks: {
@@ -44,29 +46,32 @@ export default defineConfig({
       },
       check: { command: "vp check", cache: false },
       test: { command: "vp test run", cache: false, dependsOn: builds },
-      "ci-rest": ci(
+      "ci-rest": reusable(
         `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare,journal}/**' ${disk}`,
       ),
-      "ci-client": ci(`--dir packages/client ${disk}`),
-      "ci-journal": ci(`--dir packages/journal ${disk}`),
-      "ci-cloudflare": ci(`--dir packages/cloudflare ${disk}`),
-      "ci-apps": ci(`--dir apps ${disk}`),
-      "ci-server": ci(`--dir packages/server ${disk}`),
-      "ci-demo": ci(
+      "ci-client": reusable(`--dir packages/client ${disk}`),
+      "ci-journal": reusable(`--dir packages/journal ${disk}`),
+      "ci-cloudflare": reusable(`--dir packages/cloudflare ${disk}`),
+      "ci-apps": reusable(`--dir apps ${disk}`),
+      "ci-server": reusable(`--dir packages/server ${disk}`),
+      "ci-demo": reusable(
         `--dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' ${disk}`,
       ),
-      "ci-recovery": ci(
+      "ci-recovery": reusable(
         recovery.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
       ),
-      "ci-crashes": ci(crashes.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" ")),
+      "ci-crashes": reusable(
+        crashes.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
+      ),
       "ci-journeys": ci("--dir lab/test --exclude '{browser,leave}.test.ts'"),
       "ci-browser": ci("lab/test/browser.test.ts lab/test/leave.test.ts"),
-      "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim}/**'", builds),
-      "ci-packed": ci("--dir tools/pack --exclude 'test/starter-{app,festival}.test.ts'"),
-      "ci-starters": ci(
+      "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim,states}/**'", builds),
+      "ci-states": ci("--dir lab/states"),
+      "ci-packed": reusable("--dir tools/pack --exclude 'test/starter-{app,festival}.test.ts'"),
+      "ci-starters": reusable(
         "tools/pack/test/starter-app.test.ts tools/pack/test/starter-festival.test.ts",
       ),
-      "ci-schema": ci("--dir tools --exclude '{pack,blood-lint,test}/**'"),
+      "ci-schema": reusable("--dir tools --exclude '{pack,blood-lint,test}/**'"),
       "ci-tools": {
         command: ["vp test run --dir tools/blood-lint", "vp test run --dir tools/test"],
         cache: false,
