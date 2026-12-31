@@ -1,0 +1,16 @@
+Break: A retry of a decided edit brings back the released hold
+Promise: a-hand-keeps-its-card
+Rule: H11
+Test: packages/room/test/h11.test.ts > refused / retry together
+
+--- a/packages/room/src/pending.ts
++++ b/packages/room/src/pending.ts
+@@ -125,2 +125,2 @@
+     waitingFor: (clientId) => {
+-      const earlier = [...(clients.get(clientId)?.values() ?? [])].map(({ token }) => token);
++      const earlier = [...(clients.get(clientId)?.keys() ?? [])];
+@@ -128,3 +128,3 @@
+-      return () => earlier.some(({ done }) => !done);
++      return () => earlier.some((number) => clients.get(clientId)?.has(number) === true);
+     },
+     has: (clientId, number) => clients.get(clientId)?.has(number) === true,

@@ -258,7 +258,7 @@ type Submission = Waiting &
     readonly name: string;
     readonly free: () => void;
     readonly cost: Cost;
-    held: ReadonlyArray<HeldObject>;
+    held?: () => ReadonlyArray<HeldObject>;
     isAway: boolean;
   };
 
@@ -2453,7 +2453,6 @@ function runRoom(start: Start): Room {
         name,
         free,
         cost,
-        held: [],
         isAway: false,
         isAsking: false,
         seen: undefined,

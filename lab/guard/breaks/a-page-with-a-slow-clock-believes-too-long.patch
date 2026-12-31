@@ -3,16 +3,15 @@ Promise: a-hand-keeps-its-card
 Rule: H6
 Test: packages/room/test/holds.test.ts > a page with a slow clock stops believing in its hold before an agent gets the card
 
-diff --git a/packages/room/src/holds.ts b/packages/room/src/holds.ts
-index 0cf98b6b..72488a88 100644
 --- a/packages/room/src/holds.ts
 +++ b/packages/room/src/holds.ts
-@@ -166,7 +166,7 @@ export function newHolds(
+@@ -195,8 +195,8 @@
+       if (grab.lifetime === undefined) {
+         grab.lifetime = { until };
+       } else {
+         grab.lifetime.until = until;
+       }
  
-     if (ms > marginMs) {
-       grab.until = now() + ms;
 -      grab.tell({ grab: grab.number, lifeMs: ms - marginMs });
 +      grab.tell({ grab: grab.number, lifeMs: ms });
      }
-   }
- 
