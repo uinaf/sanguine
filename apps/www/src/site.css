@@ -220,7 +220,8 @@ header a:hover {
   display: none;
 }
 #studio,
-#paper {
+#paper,
+#peers {
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -229,6 +230,9 @@ header a:hover {
 #paper {
   touch-action: none;
   user-select: none;
+}
+#peers {
+  pointer-events: none;
 }
 #paper:focus {
   outline: none;

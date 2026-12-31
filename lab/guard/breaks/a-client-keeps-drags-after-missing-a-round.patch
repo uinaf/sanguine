@@ -1,0 +1,13 @@
+Break: A page keeps old drag positions when it misses a round
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > two drags by the same person stay separate and a missed round clears them all
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1894,4 +1894,4 @@
+       case "dragsOver":
+-        if (drags?.clear()) {
++        if (drags) {
+           announce();
+         }

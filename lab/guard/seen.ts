@@ -127,7 +127,7 @@ export const seen: Readonly<Record<string, Seen>> = {
   },
   W9: {
     open: [89],
-    why: "The room relays drags and its tests cover that relay, but no page sends or shows live drags yet",
+    why: "Shared drawings show pointer drags of up to 32 marks. Larger selections and the card demo show the drop only",
   },
   T1: { open: [60] },
   T2: { open: [60] },

@@ -1,0 +1,12 @@
+Break: A second drop of an unseen drag replaces the first one before the device has it
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a later drop of an unseen drag that fails does not end an earlier drop that waits
+
+--- a/packages/client/src/drawing/drags.ts
++++ b/packages/client/src/drawing/drags.ts
+@@ -248,3 +248,3 @@
+       for (const id of change.ids) {
+-        if (!dropping.has(id)) {
++        if (change.ids.has(id)) {
+           dropping.set(id, change);

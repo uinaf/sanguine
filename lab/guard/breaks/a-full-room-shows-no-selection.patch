@@ -1,0 +1,13 @@
+Break: A full room has too few bytes for each reader, so nobody sees a whole selection move
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/whole-drag.test.ts > a full selection moves and ends in one message each also in a full room of 512
+
+--- a/packages/room/src/budget.ts
++++ b/packages/room/src/budget.ts
+@@ -218,4 +218,4 @@
+  * readers this is 13 small messages per reader, or 3,500 messages and about 20 ms of work. The shared
+  * drawing editor sends up to 32 marks in one message.
+  */
+-export const dragRoomBytes = 896 * 1024;
++export const dragRoomBytes = 448 * 1024;

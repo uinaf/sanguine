@@ -1,0 +1,12 @@
+Break: A change kept behind a new mark makes the observer forget the drag that came later
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/queued-drag.test.ts > others still see the drag after a queued edit gets an answer: change before any drag, saved
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -534,3 +534,3 @@
+-          drags.goOn(later, true);
++          drags.goOn(later, false);
+         },
+         stop: () => {

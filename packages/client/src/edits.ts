@@ -61,6 +61,7 @@ type Node = { readonly id: string; readonly type: string };
 type Parts = {
   readonly canvas: AnyCanvas;
   readonly lastOrder?: () => Uint8Array | undefined;
+  readonly idsInOrder?: boolean;
   readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName"> & {
     readonly picture: () => Picture &
       Partial<Pick<PagePicture, "mayUndo" | "arriving" | "mayFindMore" | "isClosedTabUnreadable">>;
@@ -223,7 +224,7 @@ function again(work: Work, replaces: string | undefined) {
 }
 
 /** Turns what an app asks for into work of the client, and each end of that work into an answer. */
-export function newEdits({ canvas, client, find, report, announce, lastOrder }: Parts) {
+export function newEdits({ canvas, client, find, report, announce, lastOrder, idsInOrder }: Parts) {
   const waiting = new Map<string, Array<(end: Omit<Settled, "key">) => void>>();
   const leaving = new Set<string>();
   const works = new WeakMap<ReadonlyArray<SavedChange>, { types: string; work: UnsavedChanges }>();
@@ -458,11 +459,20 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
       : undefined;
 
     let index = 0;
+    let nextId = newId;
+
+    if (placeholder !== undefined) {
+      nextId = () => initialId(placeholder.random, index++);
+    } else if (idsInOrder && list.length > 1 && list.every(({ kind }) => kind === "create")) {
+      const ids = list.map(newId).sort();
+
+      nextId = () => ids[index++] ?? newId();
+    }
 
     let written = writeChanges(
       canvas,
       list,
-      placeholder === undefined ? newId : () => initialId(placeholder.random, index++),
+      nextId,
       canvas === Drawing && !initial ? strokeOrders(client.picture, lastOrder) : undefined,
     );
 

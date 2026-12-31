@@ -1175,6 +1175,160 @@ test("an erase shows at once, and a refused one gives back what the peer has now
   await expect(drawing.save("nowhere", "")).rejects.toThrow("no longer on the drawing");
 });
 
+test("new strokes of a group go out as one edit, and a refusal takes all of them back", async () => {
+  const { drawing, server } = await openShared();
+  const { ids, saved } = drawing.addAll([ink, movedInk]);
+
+  saved.catch(() => {});
+  expect(new Set(ids).size).toBe(2);
+  expect(drawing.marks()).toEqual([
+    { id: ids[0], ink, writer: "ann" },
+    { id: ids[1], ink: movedInk, writer: "ann" },
+  ]);
+  expect(drawing.state()).toMatchObject({ isSaved: false, waiting: 1 });
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+
+  const sent = sentOn(server)[0]?.changes.map(({ kind }) =>
+    kind.case === "create" ? kind.value.objectId : kind.case,
+  );
+
+  expect(sent).toEqual(ids);
+  expect(keysOf(server)).toEqual(["80000001", "80000002"]);
+
+  const moving = drawing.saveAll(group(ids, ""));
+
+  moving.catch(() => {});
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(2));
+  server.tell(refused(1, "canvasFull"));
+  server.tell(refused(2, "objectMissing"));
+  await expect(saved).rejects.toThrow("The canvas is full.");
+  await expect(moving).rejects.toThrow();
+  expect(drawing.marks()).toEqual([]);
+  expect(drawing.unsaved()[0]).toMatchObject({
+    canSendAgain: true,
+    work: { changes: [{ kind: "create" }, { kind: "create" }] },
+  });
+
+  const again = drawing.sendAgain(drawing.unsaved()[0]?.id ?? expect.fail("nothing to send"));
+
+  again.catch(() => {});
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(2));
+  expect(new Set(drawing.marks().map(({ id }) => id))).toEqual(new Set(ids));
+});
+
+test("a group keeps its stacking order when the room sorts the marks by id", async () => {
+  const { drawing, server } = await openShared();
+  const order = "ff".repeat(64);
+  const top = created("z", { height: 64, ink, width: 64 }, "stroke", { order });
+  const first = bytesOf(entry("B1/x", "bob", [top]));
+
+  server.tell(entries(0, first));
+  await vi.waitFor(() => expect(drawing.marks()).toHaveLength(1));
+  const random = vi.spyOn(crypto, "getRandomValues");
+  onTestFinished(() => random.mockRestore());
+
+  for (const byte of [230, 10]) {
+    random.mockImplementationOnce((bytes) => {
+      if (bytes) {
+        new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).fill(byte);
+      }
+
+      return bytes;
+    });
+  }
+
+  const { ids, saved } = drawing.addAll([ink, movedInk]);
+  saved.catch(() => {});
+  expect(ids).toHaveLength(2);
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  expect(keysOf(server)).toEqual([order, order]);
+  const copies = drawing.marks().filter((mark) => mark.writer === "ann");
+  expect(copies.map((mark) => mark.ink)).toEqual([ink, movedInk]);
+  expect([...ids].sort()).toEqual(ids);
+  expect(copies.map((mark) => mark.id)).toEqual(ids);
+
+  const edit = sentOn(server)[0] ?? expect.fail("no copies");
+
+  const changes = edit.changes.map(({ kind }) => {
+    if (kind.case !== "create") {
+      expect.fail("expected a new stroke");
+    }
+
+    return () => ({ kind: { case: "created" as const, value: kind.value } });
+  });
+
+  const second = bytesOf(withEdit(entry("A1/x", "ann", changes), { digest: edit.digest }));
+  const fresh = await openShared();
+  fresh.server.tell(entries(0, first, second));
+  await vi.waitFor(() => expect(fresh.drawing.marks()).toHaveLength(3));
+  expect(fresh.drawing.marks()).toEqual(drawing.marks());
+  server.tell(answer(1, { case: "saved", value: { position: 2 } }));
+  server.tell(entries(1, second));
+  await saved;
+  await vi.waitFor(() => expect(drawing.state().isSaved).toBe(true));
+  expect(drawing.marks()).toEqual(fresh.drawing.marks());
+});
+
+test("a change of new strokes waits for the device, and nothing is left when it keeps none", async () => {
+  const { drawing, server, device, written } = await openSlow();
+  const { ids, saved } = drawing.addAll([ink, ink]);
+  const moving = drawing.saveAll(group(ids));
+
+  void Promise.allSettled([saved, moving]);
+  expect(inks(drawing.marks())).toEqual(Object.fromEntries(ids.map((id) => [id, movedInk])));
+  expect(drawing.state()).toMatchObject({ waiting: 2, keeping: 2 });
+  await settled();
+  device.slow = undefined;
+  written.reject(new Error("the device is full"));
+  await expect(moving).rejects.toThrow("none of these changes was saved");
+  await expect(saved).rejects.toThrow();
+  expect(drawing.marks()).toEqual([]);
+  expect(sentOn(server)).toEqual([]);
+});
+
+test("empty ink in a group of new strokes leaves nothing to send or retry", async () => {
+  const { drawing, server, device } = await openShared();
+  const before = drawing.marks();
+  const { ids, saved } = drawing.addAll([ink, "", movedInk]);
+
+  saved.catch(() => {});
+  expect(ids).toEqual([]);
+  expect(drawing.marks()).toBe(before);
+  await expect(saved).rejects.toThrow("empty ink");
+  await settled();
+  expect(drawing.state().isSaved).toBe(true);
+  expect(drawing.unsaved()).toEqual([]);
+  expect(device.kept?.edits ?? []).toEqual([]);
+  expect(sentOn(server)).toEqual([]);
+});
+
+test("a group of new strokes that does not fit, or comes too late, adds nothing", async () => {
+  const { drawing, server } = await openShared();
+  const first = drawing.save(null, ink);
+
+  first.catch(() => {});
+
+  const before = drawing.marks();
+  const large = drawing.addAll([ink, "x".repeat(unsaved.bytes)]);
+
+  await expect(large.saved).rejects.toThrow();
+  expect(large.ids).toEqual([]);
+  expect(drawing.marks()).toEqual(before);
+
+  const none = drawing.addAll([]);
+
+  await none.saved;
+  await vi.waitFor(() => expect(sentOn(server)).toHaveLength(1));
+  await settled();
+  expect(sentOn(server)).toHaveLength(1);
+  drawing.close();
+
+  const late = drawing.addAll([ink]);
+
+  expect(late.ids).toEqual([]);
+  await expect(late.saved).rejects.toThrow("The drawing is closed.");
+});
+
 test("somebody who can only look cannot draw, also offline", async () => {
   const { drawing, server, device } = await openShared();
 
@@ -1190,6 +1344,7 @@ test("somebody who can only look cannot draw, also offline", async () => {
   server.cut();
   await vi.waitFor(() => expect(drawing.state().why).toBe("offline"));
   await expect(drawing.save(null, ink)).rejects.toThrow("only look");
+  await expect(drawing.addAll([ink, ink]).saved).rejects.toThrow("only look");
   expect(drawing.marks()).toEqual([]);
   expect(device.kept?.edits ?? []).toEqual([]);
 });

@@ -77,11 +77,13 @@ async function newEditor(opening = Promise.resolve()) {
 
     return {
       ...{ loaded: Promise.resolve(), marks: () => [], peers: () => [], save: ask, saveAll: ask },
+      addAll: () => ({ ids: ["copy"], saved: ask() }),
       ...{ unsaved: () => unsaved, drop: ask, sendAgain: ask },
       state: () => ({
         ...{ isSaved: true, waiting: 0, keeping: 0, why: null, canEdit: true, you: "ann" },
       }),
       showPresence: () => {},
+      ...{ drags: () => new Map(), showDrag: () => {} },
       close: () => {
         active.delete(given.id);
         closed();

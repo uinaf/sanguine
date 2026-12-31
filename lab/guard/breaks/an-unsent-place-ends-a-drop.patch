@@ -1,0 +1,12 @@
+Break: A second drag kept back by a full socket cancels a drop that still waits
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a second drag that a full socket holds back does not end a drop that waits
+
+--- a/packages/client/src/drawing/drags.ts
++++ b/packages/client/src/drawing/drags.ts
+@@ -189,3 +189,3 @@
+-      if (sent && before) {
++      if (before) {
+         for (const id of ids) {
+           if (dropping.get(id) === before.get(id)) {

@@ -1,0 +1,11 @@
+Break: The editor misses a nearby stroke when the browser skips the wide path
+Promise: pick-a-stroke
+Rule: #660
+Test: packages/client/test/editor.test.ts > when the browser misses the wide path, a press finds visible ink then the top stroke in reach
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -342,2 +342,2 @@
+   function beside(point: Point, found: Visible | undefined) {
+-    const reach = hitWidth / (2 * view.scale());
++    const reach = hitWidth / 2;

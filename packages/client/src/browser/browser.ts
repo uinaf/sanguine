@@ -129,6 +129,9 @@ function connectTo(url: URL, { opened, answered, received, closed }: Listener): 
   });
 
   return {
+    get bufferedAmount() {
+      return socket.bufferedAmount;
+    },
     send: (message) => {
       socket.send(new Uint8Array(message));
     },

@@ -1,0 +1,11 @@
+Break: Each move of the pen repaints every saved stroke
+Promise: a-page-follows-its-canvas
+Rule: #660
+Test: packages/client/test/editor.test.ts > the live stroke has a layer without the saved marks, so a move does not raster them
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -142,2 +142,2 @@
+-  liveInk.style.willChange = "transform";
++  liveInk.style.willChange = "auto";
+   liveInk.append(fullLayer);

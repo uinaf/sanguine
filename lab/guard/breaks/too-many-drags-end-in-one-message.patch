@@ -1,0 +1,12 @@
+Break: A page puts more ends in one message than the schema can write
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > drops that fail together end in messages of at most 100 marks
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1172,3 +1172,2 @@
+-        const together = now.canDragGroups ? holdObjects : 1;
+-
++        const together = now.canDragGroups ? now.dragging.size : 1;
+         for (const [nextEdit, group] of over) {

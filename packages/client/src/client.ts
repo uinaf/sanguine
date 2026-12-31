@@ -22,18 +22,21 @@ import {
   encodeEditContent,
   type Entries,
   type EntryPart,
+  type Field,
   type Found,
   type Held,
   LaterReason,
+  type PeerDrag,
   ReconnectReason,
   RefusalReason,
   RunEnd,
+  type SavedEdit,
   type Sender,
   type Welcome,
 } from "@sanguine.build/proto/v1";
-import { protocol } from "@sanguine.build/proto/protocol";
+import { holdObjects, protocol } from "@sanguine.build/proto/protocol";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
-import { patience, places } from "./budget.ts";
+import { dragBufferBytes, patience, places } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { Broken, type Copy, type CopyOptions, type KnownKind, newCopy, newReader } from "./copy.ts";
 import { type Hold, newHolds } from "./holds.ts";
@@ -137,6 +140,8 @@ export type Clock = {
 
 export type Socket = {
   readonly send: (message: Uint8Array) => void;
+  /** Bytes still waiting to leave the page. A drag can skip a place when the socket is full. */
+  readonly bufferedAmount?: number;
   /**
    * Asks the host whether the connection lives. The answer goes to `answered`. Without this, the client
    * asks the room.
@@ -289,6 +294,14 @@ class RunIsOver extends Error {
   override name = "RunIsOver";
 }
 
+/** W9. Only the connection of the open page shows drags, never a helper for a closed tab. */
+export type Drags = {
+  readonly hear: (drag: PeerDrag) => boolean;
+  readonly saved: (edit: SavedEdit, position: number) => void;
+  readonly clear: () => boolean;
+  readonly stop: () => void;
+};
+
 export interface Client {
   readonly picture: () => Picture;
   /** Up to where the picture has the saved work, without the guesses of this client. */
@@ -318,6 +331,19 @@ export interface Client {
    * fails, and no edit of a person needs it.
    */
   readonly hold: (objectIds: ReadonlyArray<string>) => Hold;
+  /**
+   * The newest place of a selection, or no objects to let go. Call after `add` on a drop. A room
+   * without group support gets single-object gestures only. The page sends up to 100 objects. The
+   * room can show fewer, depending on its object limit and the bytes left for each reader.
+   * An object of `waiting` was dropped, but its edit is not in `add` yet, so it is not let go.
+   * Resolves with whether this place went out.
+   */
+  readonly drag: (
+    objectIds: ReadonlyArray<string>,
+    fields: ReadonlyArray<Field>,
+    until?: AbortSignal,
+    waiting?: ReadonlySet<string>,
+  ) => Promise<boolean>;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
@@ -351,6 +377,8 @@ type Connection = {
   toAsk: ReadonlyArray<Edit>;
   readonly questions: Map<string, Edit | undefined>;
   readonly notInLog: WeakSet<Edit>;
+  readonly dragging: Map<string, number>;
+  canDragGroups: boolean;
   unfinished: Unfinished | undefined;
   parts: number;
   later: number;
@@ -563,6 +591,7 @@ export async function openClient(
   onChange: (difference: Difference) => void,
   checkUndo: () => Promise<void> = async () => {},
   holdBack: () => HoldBack = () => "no",
+  drags?: Drags,
 ): Promise<Client> {
   const { openCore, device, connect, digest, random, newName, report, passes, watchSight } = tab;
   const page = newName();
@@ -1085,6 +1114,115 @@ export async function openClient(
     void pingLater(now, numbers);
   }
 
+  function keptDrop(edit: Edit): void {
+    const now = connection;
+
+    if (!now?.dragging.size) {
+      return;
+    }
+
+    for (const { kind } of edit.changes) {
+      if (kind.case !== "unknown") {
+        const { objectId } = kind.value;
+        const next = now.dragging.get(objectId);
+
+        if (next !== undefined && edit.number >= next) {
+          now.dragging.set(objectId, edit.number + 1);
+        }
+      }
+    }
+  }
+
+  function sendDrag(
+    [objectId = "", ...objectIds]: ReadonlyArray<string>,
+    fields: ReadonlyArray<Field>,
+    nextEdit: number,
+  ): void {
+    const more = objectIds.length === 0 ? undefined : { objectIds };
+
+    send({ case: "drag", value: { objectId, fields, nextEdit, more } });
+  }
+
+  function drag(
+    ids: ReadonlyArray<string>,
+    fields: ReadonlyArray<Field>,
+    until?: AbortSignal,
+    waiting?: ReadonlySet<string>,
+  ): Promise<boolean> {
+    const now = connection;
+
+    if (!drags || now?.state !== "live") {
+      return Promise.resolve(false);
+    }
+
+    return inTurn(async () => {
+      if (
+        until?.aborted ||
+        connection !== now ||
+        connectionState() !== "live" ||
+        access() !== undefined ||
+        needsNewId
+      ) {
+        return false;
+      }
+
+      try {
+        const places = new Set(ids);
+
+        if (places.size > holdObjects || (places.size > 1 && !now.canDragGroups)) {
+          places.clear();
+        }
+
+        const over = Map.groupBy(
+          [...now.dragging].filter(
+            ([objectId]) => !places.has(objectId) && waiting?.has(objectId) !== true,
+          ),
+          ([, nextEdit]) => nextEdit,
+        );
+
+        const together = now.canDragGroups ? holdObjects : 1;
+
+        for (const [nextEdit, group] of over) {
+          for (let from = 0; from < group.length; from += together) {
+            const part = group.slice(from, from + together);
+
+            sendDrag(
+              part.map(([objectId]) => objectId),
+              [],
+              nextEdit,
+            );
+          }
+
+          for (const [objectId] of group) {
+            now.dragging.delete(objectId);
+          }
+        }
+
+        if (places.size === 0) {
+          return false;
+        }
+
+        if ((now.socket?.bufferedAmount ?? 0) >= dragBufferBytes) {
+          return false;
+        }
+
+        sendDrag([...places], fields, nextNumber);
+
+        for (const objectId of places) {
+          now.dragging.set(objectId, nextNumber);
+        }
+
+        return true;
+      } catch (cause) {
+        report(new Broken("the tab cannot send a drag", { cause }));
+        now.socket?.close();
+        hangUp(now);
+
+        return false;
+      }
+    });
+  }
+
   function askForHold(asked: AskedHold): void {
     try {
       send({ case: "hold", value: asked });
@@ -1556,6 +1694,7 @@ export async function openClient(
 
     sender = value.you;
     unreadUpTo = value.unreadUpTo;
+    now.canDragGroups = value.groupDrags !== undefined;
     now.state = "live";
     holds.began();
     now.newest = value.position;
@@ -1585,6 +1724,10 @@ export async function openClient(
     }
 
     const { clientId: writer, number, digest: stored } = kind.value;
+
+    if (kind.case === "edit") {
+      drags?.saved(kind.value, position);
+    }
 
     const ended = unseen.find((each) => !isOld(each) && isSame(each.edit.digest, stored));
 
@@ -1827,6 +1970,12 @@ export async function openClient(
         break;
       case "rights":
         mayOnlyLook = !kind.value.canEdit;
+
+        if (mayOnlyLook) {
+          now.dragging.clear();
+          drags?.stop();
+        }
+
         tookPass(now);
         announce();
         break;
@@ -1835,7 +1984,17 @@ export async function openClient(
         await sendNext(now);
         break;
       case "drag":
+        if (now.state === "live" && kind.value.clientId !== clientId && drags?.hear(kind.value)) {
+          announce();
+        }
+
+        break;
       case "dragsOver":
+        if (drags?.clear()) {
+          announce();
+        }
+
+        break;
       case "unknown":
         break;
     }
@@ -1948,6 +2107,8 @@ export async function openClient(
     over.abort();
     quiet.abort();
     holds.ended();
+    drags?.stop();
+    drags?.clear();
   }
 
   function dialAgain(last: Connection): void {
@@ -1998,6 +2159,7 @@ export async function openClient(
           position,
           pass: now.grant?.pass ?? "",
           page,
+          groupDrags: drags ? {} : undefined,
         },
       });
     } catch (error) {
@@ -2062,6 +2224,8 @@ export async function openClient(
       loaded: Promise.withResolvers(),
       ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
       ...{ toAsk: [], questions: new Map(), notInLog: new WeakSet() },
+      dragging: new Map(),
+      canDragGroups: false,
       ...{ unfinished: undefined, parts: 0, later: 0, whyLate: "too_fast", told: 0 },
       ...{ quiet: new AbortController(), over: new AbortController() },
     };
@@ -2389,6 +2553,7 @@ export async function openClient(
     }
 
     await keepNew(newest, item, replaces);
+    keptDrop(edit);
     await sendNow();
 
     return keyOf(edit);
@@ -2446,6 +2611,7 @@ export async function openClient(
     savedIn: (key) => visible.saved.find((item) => item.key === key)?.historyId ?? visible.editsIn,
     initialName: (madeIn) => initialNameFor(madeIn),
     hold: holds.hold,
+    drag,
     add: async (work, replaces, runOf) => {
       const requireHistory = () => {
         if (runOf !== undefined && runOf !== historyId) {

@@ -1,0 +1,11 @@
+Break: The room receives only the first stroke of the copied selection
+Promise: copy-together
+Rule: #12
+Test: packages/client/test/drawing.test.ts > new strokes of a group go out as one edit, and a refusal takes all of them back
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -456,2 +456,2 @@
+-    return inks.length === 0 ? { ids: [], saved: Promise.resolve() } : create([...inks]);
++    return inks.length === 0 ? { ids: [], saved: Promise.resolve() } : create(inks.slice(0, 1));
+   }

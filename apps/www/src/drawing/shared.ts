@@ -5,8 +5,9 @@ import { object, parse, string } from "valibot";
 import { button, element, label, paper } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
 
-export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview"> & {
+export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview" | "drag"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
+  readonly addAll: NonNullable<Callbacks["addAll"]>;
 };
 
 type Board = (callbacks: BoardCallbacks) => ReturnType<typeof surface>;
@@ -72,14 +73,20 @@ function put(node: Element, name: string, value: string) {
 
 function peersLayer() {
   const ns = "http://www.w3.org/2000/svg";
-  const group = document.createElementNS(ns, "g");
-  group.setAttribute("pointer-events", "none");
-  group.setAttribute("aria-hidden", "true");
-  paper.append(group);
+  const overlay = document.createElementNS(ns, "svg");
+  overlay.id = "peers";
+  overlay.setAttribute("aria-hidden", "true");
+  paper.after(overlay);
   const items = new Map<string, ReturnType<typeof make>>();
   let drawn: ReadonlyArray<Peer> = [];
 
   function resize() {
+    const view = paper.getAttribute("viewBox");
+
+    if (view !== null) {
+      put(overlay, "viewBox", view);
+    }
+
     const scale = paper.viewBox.baseVal.width / paper.clientWidth;
 
     if (Number.isFinite(scale) && scale > 0) {
@@ -91,6 +98,7 @@ function peersLayer() {
 
   const observer = new MutationObserver(resize);
   observer.observe(paper, { attributes: true, attributeFilter: ["viewBox"] });
+  resize();
 
   function make(tab: string) {
     const trail = document.createElementNS(ns, "polyline");
@@ -112,7 +120,7 @@ function peersLayer() {
     const badge = document.createElementNS(ns, "g");
     badge.append(arrow, name);
     cursor.append(badge);
-    group.append(trail, cursor);
+    overlay.append(trail, cursor);
 
     const item = { trail, cursor, name, badge };
     items.set(tab, item);
@@ -150,7 +158,13 @@ function peersLayer() {
     drawn = peers;
   }
 
-  return { render, close: () => observer.disconnect() };
+  return {
+    render,
+    close() {
+      observer.disconnect();
+      overlay.remove();
+    },
+  };
 }
 
 async function share() {
@@ -383,6 +397,7 @@ export async function join(board: Board) {
   let view: ReturnType<Board> | undefined;
   let show: ReturnType<typeof peersLayer> | undefined;
   let prior: ReadonlyArray<Mark> | undefined;
+  let places: ReturnType<OpenDrawing["drags"]> | undefined;
   let loaded = false;
   const signIn = newSignIn(() => (view ? room.state().you : null), render);
 
@@ -425,6 +440,13 @@ export async function join(board: Board) {
       prior = marks;
     }
 
+    const drags = room.drags();
+
+    if (places !== drags) {
+      view.drags(drags);
+      places = drags;
+    }
+
     show?.render(room.peers());
   }
 
@@ -440,8 +462,15 @@ export async function join(board: Board) {
     label("studio").hidden = false;
     view = board({
       presence: room.showPresence,
+      drag: room.showDrag,
       save: (id, ink) => watch(room.save(id, ink)),
       saveAll: (changes) => watch(room.saveAll(changes)),
+      addAll(inks) {
+        const { ids, saved } = room.addAll(inks);
+        watch(saved);
+
+        return ids;
+      },
     });
     show = peersLayer();
     render();

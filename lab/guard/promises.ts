@@ -28,7 +28,7 @@ export const groups = [
     id: "others",
     title: "One person cannot slow down the others",
     about:
-      "What one person sends, or does not receive, has a limit. So the others can go on. Drag relay below is server-side: no page sends or displays live drags yet (W9 in the rules).",
+      "What one person sends, or does not receive, has a limit. So the others can go on. The shared drawing editor shows a drag until its drop or cancellation (W9 in the rules).",
   },
   {
     id: "builders",
@@ -386,6 +386,17 @@ export const promises: Array<Promised> = [
     promise: "A problem that the operator hears of names the canvas that has it",
   },
   {
+    id: "a-pointer-finds-what-is-under-it",
+    group: "truth",
+    promise:
+      "A pointer finds the place that is painted under it, also right after the drawing is resized",
+  },
+  {
+    id: "resize-a-shape",
+    group: "truth",
+    promise: "Moving a corner of a box or ellipse keeps the opposite corner in place",
+  },
+  {
     id: "website-pen",
     group: "truth",
     promise: "The pen keeps the bends between the ends of a stroke",
@@ -394,6 +405,17 @@ export const promises: Array<Promised> = [
     id: "one-selection-press",
     group: "truth",
     promise: "Holding a selection shortcut changes the selection only once",
+  },
+  {
+    id: "copy-selection",
+    group: "truth",
+    promise: "Copies keep the order and position of the selection, shifted together",
+  },
+  {
+    id: "copy-together",
+    group: "work",
+    promise: "A drawing saves every copy in a selection together or none of them",
+    alsoIn: ["apps/www/src/room/device.ts"],
   },
   {
     id: "private-group",
@@ -420,6 +442,12 @@ export const promises: Array<Promised> = [
     promise:
       "A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading",
     alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
+    id: "pick-a-stroke",
+    group: "truth",
+    promise:
+      "A press picks the ink under it first, then the top stroke within twelve pixels at any zoom",
   },
   {
     id: "return-to-the-drawing",

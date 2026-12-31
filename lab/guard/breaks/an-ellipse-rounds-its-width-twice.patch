@@ -1,0 +1,13 @@
+Break: Rounding the left side and the width separately moves the opposite side of an ellipse
+Promise: resize-a-shape
+Rule: #89
+Test: packages/client/test/resize.test.ts > the right edge of an ellipse stays put when the left edge lands between tenths
+
+--- a/packages/client/src/editor/resize.ts
++++ b/packages/client/src/editor/resize.ts
+@@ -53,5 +53,1 @@
+     moving.x = drag(fixed.x, moving.x, by.x, isRight ? 1 : -1);
+-
+-    if (tool === "ellipse") {
+-      moving.x = Math.round(moving.x * 10) / 10;
+-    }

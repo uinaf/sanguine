@@ -1,0 +1,11 @@
+Break: Looking for the painted stroke in the outer page lets a higher stroke take the press
+Promise: pick-a-stroke
+Rule: #660
+Test: packages/client/test/editor.test.ts > in a shadow root, ink under the pointer wins over the wide path of a higher stroke
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -387,2 +387,2 @@
+     const root = svg.getRootNode();
+-    const scope = tracksFocus(root) ? root : svg.ownerDocument;
++    const scope = svg.ownerDocument;

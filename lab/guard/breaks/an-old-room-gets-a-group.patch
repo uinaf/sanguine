@@ -1,0 +1,12 @@
+Break: A page sends a group to a room that knows only its first mark
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > after reconnecting to an older room the page sends only single drags and the final edit
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1157,3 +1157,3 @@
+-        if (places.size > holdObjects || (places.size > 1 && !now.canDragGroups)) {
++        if (places.size > holdObjects) {
+           places.clear();
+         }

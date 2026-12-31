@@ -13,10 +13,15 @@ declare global {
 
 const site = "https://sanguine.build";
 
-const html = `<style>body { margin: 0 } #paper { display: block; width: 1000px; height: 600px }</style>
+const html = `<link rel="stylesheet" href="/site.css" />
+  <link rel="stylesheet" href="/canvas.css" />
+  <body class="home canvas">
   <div id="studio"><svg id="paper"></svg><p class="invitation"></p></div><p id="save"></p>
   <div id="controls"></div><button id="share"></button>
-  <div id="recovery"><p id="pending"></p><p id="reason"></p><button id="send"></button><button id="drop">Discard this change</button></div>
+  <aside class="notice" id="recovery" hidden>
+    <strong id="pending"></strong><p id="reason" role="status"></p>
+    <button id="send">Send again</button><button id="drop">Discard this change</button>
+  </aside>
   <script type="importmap">{"imports":{
     "valibot": "/valibot",
     "@sanguine.build/client/browser": "/room.js",
@@ -34,6 +39,15 @@ export async function openSharedPage(room: string, hasTouch = false) {
 
     if (path === "/") {
       await route.fulfill({ contentType: "text/html", body: html });
+
+      return;
+    }
+
+    if (path === "/site.css" || path === "/canvas.css") {
+      await route.fulfill({
+        contentType: "text/css",
+        path: new URL(`../src${path}`, import.meta.url).pathname,
+      });
 
       return;
     }

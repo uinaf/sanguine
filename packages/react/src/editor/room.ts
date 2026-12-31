@@ -40,6 +40,7 @@ type Open = {
   readonly drawing: OpenDrawing;
   readonly isLoaded: boolean;
   readonly marks: ReadonlyArray<Mark>;
+  readonly drags: ReturnType<OpenDrawing["drags"]>;
   readonly peers: ReadonlyArray<Peer>;
   readonly unsaved: ReadonlyArray<Unsaved>;
   readonly now: DrawingState;
@@ -96,13 +97,28 @@ function useSession(room: Room): Session {
   return next;
 }
 
+const leaving = new Map<string, Promise<void>>();
+
+function leave(id: string, opening: Promise<OpenDrawing>): void {
+  const closing = opening.then((opened) => {
+    opened.close();
+  });
+
+  const over = Promise.allSettled([leaving.get(id), closing]).then(() => {
+    if (leaving.get(id) === over) {
+      leaving.delete(id);
+    }
+  });
+
+  leaving.set(id, over);
+}
+
 type Shown = { readonly session: Session; readonly state: State };
 
 type Props = Look & { readonly room: Room; readonly report: (problem: Error) => void };
 
 export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   const session = useSession(room);
-  const [pending] = useState(() => new Map<string, Promise<OpenDrawing>>());
   const [shown, setShown] = useState<Shown>({ session, state: opening });
   const [problems, setProblems] = useState<ReadonlyArray<Problem>>([]);
   const tell = useEffectEvent(report);
@@ -111,6 +127,7 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
     const { id, url, presence, getPass } = session.address;
     let isOver = false;
     let isLoaded = false;
+    let request: Promise<OpenDrawing> | undefined;
     let drawing: OpenDrawing | undefined;
 
     const show = (state: State): void => {
@@ -143,23 +160,21 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
         show({
           ...{ name: "open", drawing, isLoaded, act },
           ...{ marks: marks(), peers: peers(), unsaved: unsaved(), now: state() },
+          drags: drawing.drags(),
         });
       }
     };
 
     async function open(): Promise<void> {
       const { openDrawing } = await import("@sanguine.build/client/browser");
-      const previous = pending.get(id);
 
-      if (previous !== undefined) {
-        await Promise.allSettled([previous]);
-      }
+      await leaving.get(id);
 
       if (isOver) {
         return;
       }
 
-      const request = openDrawing({
+      request = openDrawing({
         ...{ id, onChange: look },
         ...(url === undefined ? null : { url }),
         report: (error) => {
@@ -169,19 +184,9 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
         ...(getPass === undefined ? null : { getPass }),
       });
 
-      pending.set(id, request);
-
-      let opened: OpenDrawing;
-
-      try {
-        opened = await request;
-      } finally {
-        pending.delete(id);
-      }
+      const opened = await request;
 
       if (isOver) {
-        opened.close();
-
         return;
       }
 
@@ -201,11 +206,17 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
 
     return () => {
       isOver = true;
-      drawing?.close();
+
+      if (drawing !== undefined) {
+        drawing.close();
+      } else if (request !== undefined) {
+        leave(id, request);
+      }
+
       setShown({ session, state: opening });
       setProblems(lostOnly);
     };
-  }, [session, pending]);
+  }, [session]);
 
   const { state } = shown.session === session ? shown : { state: opening };
 
@@ -216,7 +227,8 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   if (state.name !== "open") {
     return createElement(Frame, {
       ...look,
-      ...{ session: session.number, marks: nothing, save: () => {}, saveAll: () => {} },
+      ...{ session: session.number, marks: nothing },
+      ...{ save: () => {}, saveAll: () => {}, addAll: () => [] },
       ...{ isOpen: false, status: words[state.name] },
       notes: createElement(ProblemList, { problems: lostOnly(problems), dismiss }),
     });
@@ -228,11 +240,19 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   return createElement(Frame, {
     ...look,
     ...{ session: session.number, marks, presence: drawing.showPresence },
+    ...{ drag: drawing.showDrag, drags: state.drags },
     save: (id, ink) => {
       act(drawing.save(id, ink), null);
     },
     saveAll: (changes) => {
       act(drawing.saveAll(changes), null);
+    },
+    addAll: (inks) => {
+      const { ids, saved } = drawing.addAll(inks);
+
+      act(saved, null);
+
+      return ids;
     },
     isOpen: isLoaded && now.canEdit,
     status: describeState({ now, isLoaded, unsaved, hasProblem: visible.length > 0 }),

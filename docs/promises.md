@@ -316,6 +316,19 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [a delete with children](../packages/core/test/tree.test.ts)
   - Caught this mistake: [The core deletes an object in which others lie](../lab/guard/breaks/a-group-goes-and-its-cards-stay.patch)
 
+#### A drawing saves every copy in a selection together or none of them
+
+- Checked by: [empty ink in a group of copies leaves the local drawing and its redo alone](../packages/react/test/editor.test.ts)
+  - Caught this mistake: [The local drawing accepts an empty copy and loses the next redo](../lab/guard/breaks/a-copy-loses-the-next-redo.patch)
+- Checked by: [empty ink in a group of new strokes leaves nothing to send or retry](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [The shared drawing checks only the first copy for empty ink](../lab/guard/breaks/a-copy-sends-an-erased-mark.patch)
+- Checked by: [an empty stroke in a group of copies keeps every copy out of the drawing](../lab/test/private-drawing.test.ts)
+  - Caught this mistake: [An empty stroke leaves the other copies in the drawing](../lab/guard/breaks/a-copy-skips-one-stroke.patch)
+- Checked by: [new copies keep their ids and undo together when the drawing opens again](../lab/test/private-drawing.test.ts)
+  - Caught this mistake: [The drawing undoes just the last stroke of a copy](../lab/guard/breaks/a-copy-undo-leaves-strokes-behind.patch)
+- Checked by: [new strokes of a group go out as one edit, and a refusal takes all of them back](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [The room receives only the first stroke of the copied selection](../lab/guard/breaks/a-room-keeps-only-the-first-copy.patch)
+
 #### After a group move fails, a later edit can still save a stroke that another tab left alone
 
 - Checked by: [an erase and a new group can follow two rejected moves and a stale undo](../lab/test/private-drawing.test.ts)
@@ -336,6 +349,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A failed save rolls back the drawing without asking for the move still on screen](../lab/guard/breaks/a-failed-save-drops-the-held-move.patch)
   - Caught this mistake: [A move that finishes after storage fails never reaches the list for Retry](../lab/guard/breaks/a-move-misses-the-retry.patch)
   - Caught this mistake: [A stroke joins the failed edits while Retry is already saving them](../lab/guard/breaks/a-stroke-races-retry.patch)
+- Checked by: [committing a resize before rollback keeps the visible corner and saves it only once](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Committing a move before rollback forgets the corner in the hand](../lab/guard/breaks/a-resize-is-lost-at-rollback.patch)
 - Checked by: [a stroke waiting for Retry gets the latest storage error](../lab/test/private-retry.test.ts)
   - Caught this mistake: [Finishing a stroke brings back the first error after Retry failed for another reason](../lab/guard/breaks/a-stroke-brings-back-an-old-error.patch)
 - Checked by: [a stroke preview ends once on cancellation or just before saving](../packages/client/test/editor.test.ts)
@@ -426,12 +441,16 @@ An agent works only when somebody asks it. It never takes a card out of your han
   - Caught this mistake: [A page lets go of a card while its last edit is still here](../lab/guard/breaks/a-page-lets-go-before-its-last-edit-has-left.patch)
 - Checked by: [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts)
   - Caught this mistake: [The room gives a page no margin, so a page with a slow clock still believes in a hold that is over](../lab/guard/breaks/a-page-with-a-slow-clock-believes-too-long.patch)
+- Checked by: [the next server waits for the drop when the pass of the second copy ends](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [The room gives the canvas back as free while a released hold still waits for the drop](../lab/guard/breaks/a-release-tells-the-next-server-the-card-is-free.patch)
 - Checked by: [after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts)
   - Caught this mistake: [After a takeover, an agent changes a card that a person still holds from the last server](../lab/guard/breaks/an-agent-does-not-wait-after-a-takeover.patch)
 - Checked by: [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts)
   - Caught this mistake: [An agent changes an object that a person holds](../lab/guard/breaks/an-agent-takes-a-held-card.patch)
 - Checked by: [before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts)
   - Caught this mistake: [A Durable Object grants a hold and stores nothing, so after a restart an agent changes the card at once](../lab/guard/breaks/an-object-forgets-its-holds-at-a-restart.patch)
+- Checked by: [the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [Forgetting the second copy of a drop lets an agent take the card before the first copy is decided](../lab/guard/breaks/the-second-copy-releases-the-card.patch)
 
 #### An agent never overwrites a value that somebody else wrote and it has not seen
 
@@ -542,6 +561,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [An answer after a number that the core never gave is not whole](../lab/guard/breaks/a-number-from-the-future-gets-a-part.patch)
   - Caught this mistake: [An entry says nothing was there when a set replaced \`false\`](../lab/guard/breaks/a-replaced-false-is-stored-as-nothing.patch)
   - Caught this mistake: [An answer about changes lists an object that a preview deleted](../lab/guard/breaks/an-answer-lists-an-object-that-is-gone.patch)
+- Checked by: [a group keeps its stacking order when the room sorts the marks by id](../packages/client/test/drawing.test.ts)
+  - Caught this mistake: [A group of copies loses its stacking order when the drawing has reached the last order key](../lab/guard/breaks/a-group-reverses-at-the-last-key.patch)
 - Checked by: [a drawing loaded while the page opens keeps the first offline stroke on the device](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [A page that finishes loading before it opens leaves its first offline stroke in memory](../lab/guard/breaks/a-loaded-drawing-forgets-it-can-save.patch)
 - Checked by: [a new stroke during the first load waits for the person, also after a disconnect](../packages/client/test/drawing.test.ts)
@@ -608,6 +629,28 @@ Everybody gets the same changes in the same order, and what your page only guess
 - Checked by: [a room without space says so at once and every 5 seconds, only to who waits, and saves once there is space](../packages/room/test/quiet.test.ts)
   - Caught this mistake: [A server without space does not tell the page why its changes wait](../lab/guard/breaks/a-full-server-gives-no-reason.patch)
 
+#### A pointer finds the place that is painted under it, also right after the drawing is resized
+
+- Checked by: [the first pointer follows a second resize inside the app's zoom callback](../packages/client/test/viewport.test.ts)
+  - Caught this mistake: [A pointer misses the resize that the app made while hearing the zoom](../lab/guard/breaks/a-pointer-misses-a-second-resize.patch)
+- Checked by: [on a phone with the drawing of the page, a pointer right after a resize finds the place that is painted under it](../packages/client/test/viewport.test.ts)
+  - Caught this mistake: [A pointer right after a resize is placed with the old scale](../lab/guard/breaks/a-pointer-reads-an-old-size.patch)
+
+#### Moving a corner of a box or ellipse keeps the opposite corner in place
+
+- Checked by: [a corner in a shadow root resizes the box without moving it](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Looking for handles in the outer page misses a corner inside a shadow root](../lab/guard/breaks/a-corner-disappears-in-a-shadow-root.patch)
+- Checked by: [a held Alt+Left stays with the drawing after another person erases the shape](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [When the selection disappears, the browser gets Alt+Left in the middle of a resize](../lab/guard/breaks/a-held-resize-goes-back.patch)
+- Checked by: [a resize sends no drag and saves no part of another person's move](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A person resizing one corner shows the others a move of the whole shape](../lab/guard/breaks/a-resize-moves-the-whole-shape.patch)
+- Checked by: [the opposite corner of an ellipse stays exactly, also between two stored steps](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Rounding the new middle of an ellipse moves its opposite corner](../lab/guard/breaks/a-resized-ellipse-drifts.patch)
+- Checked by: [the resize shortcut in the canvas description widens a rectangle for both people](../lab/test/keyboard-resize.test.ts)
+  - Caught this mistake: [The arrow key in the help moves a rectangle while Alt is down](../lab/guard/breaks/alt-moves-a-rectangle-instead-of-resizing.patch)
+- Checked by: [the right edge of an ellipse stays put when the left edge lands between tenths](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Rounding the left side and the width separately moves the opposite side of an ellipse](../lab/guard/breaks/an-ellipse-rounds-its-width-twice.patch)
+
 #### The pen keeps the bends between the ends of a stroke
 
 - Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)
@@ -617,6 +660,31 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 - Checked by: [a held selection shortcut toggles the focused stroke once per press](../packages/client/test/editor.test.ts)
   - Caught this mistake: [Holding Shift and Enter changes the selection on every repeat](../lab/guard/breaks/a-held-key-flips-the-selection.patch)
+
+#### Copies keep the order and position of the selection, shifted together
+
+- Checked by: [copies keep the stacking order even when selected from the top down](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [The last stroke selected always comes to the front of the copy](../lab/guard/breaks/a-copy-changes-stacking-order.patch)
+- Checked by: [Ctrl+D copies a held move from where the person sees it, after the move is saved](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A copy starts from the position before a held arrow key moved the selection](../lab/guard/breaks/a-copy-loses-a-held-move.patch)
+- Checked by: [a copy during a held resize keeps the shape on the screen](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A copy keeps the old shape when the person is still holding an arrow key to resize it](../lab/guard/breaks/a-copy-loses-a-held-resize.patch)
+
+#### A press picks the ink under it first, then the top stroke within twelve pixels at any zoom
+
+- Checked by: [a press after the drawing gets narrower picks only the stroke under the new view](../packages/client/test/viewport.test.ts)
+  - Caught this mistake: [A press in empty space after a resize selects the stroke that used to be there](../lab/guard/breaks/a-press-follows-a-stale-target.patch)
+- Checked by: [a press beside a held move finds the box at its visible position](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A press beside a stroke that a held arrow moved looks in its old place](../lab/guard/breaks/a-press-misses-a-held-move.patch)
+- Checked by: [a press beside a held resize finds the box at its visible width](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A press beside a box that a held arrow widened still checks the old width](../lab/guard/breaks/a-press-misses-a-held-resize.patch)
+- Checked by: [a press beside a peer's drag finds the stroke only where it appears](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [A press beside a stroke that someone else is dragging finds it in its old place](../lab/guard/breaks/a-press-misses-a-peer-drag.patch)
+- Checked by: [in a shadow root, ink under the pointer wins over the wide path of a higher stroke](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [Looking for the painted stroke in the outer page lets a higher stroke take the press](../lab/guard/breaks/a-press-misses-ink-in-a-shadow-root.patch)
+- Checked by: [when the browser misses the wide path, a press finds visible ink then the top stroke in reach](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [The editor misses a nearby stroke when the browser skips the wide path](../lab/guard/breaks/a-press-misses-nearby-ink.patch)
+  - Caught this mistake: [A press still looks for the stroke in the box of its old path](../lab/guard/breaks/a-press-uses-an-old-path.patch)
 
 #### When a page comes back, a cursor that kept moving stays connected
 
@@ -712,7 +780,7 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 
 ### One person cannot slow down the others
 
-What one person sends, or does not receive, has a limit. So the others can go on. Drag relay below is server-side: no page sends or displays live drags yet (W9 in the rules).
+What one person sends, or does not receive, has a limit. So the others can go on. The shared drawing editor shows a drag until its drop or cancellation (W9 in the rules).
 
 #### Many edits of one person do not hold up the edits of the others
 
@@ -733,10 +801,102 @@ What one person sends, or does not receive, has a limit. So the others can go on
 
 #### A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round
 
+- Checked by: [an older reader waits for the first drop to be refused while the new group is cancelled](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [Cancelling a group makes the room forget to end a single drag when its drop is refused](../lab/guard/breaks/a-cancelled-group-forgets-an-earlier-drop.patch)
+- Checked by: [a full socket skips places but always sends the end of the drag](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page keeps sending new drag places after a whole round has backed up](../lab/guard/breaks/a-client-fills-the-socket-with-drags.patch)
+- Checked by: [a drop replaces the preview and the underlying ink together](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page shows the displacement again on top of the saved move](../lab/guard/breaks/a-client-keeps-a-drag-after-its-drop.patch)
+- Checked by: [two drags by the same person stay separate and a missed round clears them all](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page keeps old drag positions when it misses a round](../lab/guard/breaks/a-client-keeps-drags-after-missing-a-round.patch)
+- Checked by: [a drag shows its first place at once and the newest one each round without saving](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page sends more drag places before a round has passed](../lab/guard/breaks/a-client-sends-every-drag-place.patch)
+- Checked by: [committing a live drag before rollback ends it only after the group save returns](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [Committing a drag before rollback tells the room it was cancelled](../lab/guard/breaks/a-committed-drag-ends-before-saving.patch)
+- Checked by: [each group place changes the whole snapshot once and leaves earlier snapshots alone](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [The next place of a group moves the marks in the earlier snapshot too](../lab/guard/breaks/a-drag-changes-an-earlier-snapshot.patch)
 - Checked by: [a drag never comes after the entry of its drop](../packages/room/test/readers.test.ts)
   - Caught this mistake: [A drag that waits for its round goes out after the entry of its drop](../lab/guard/breaks/a-drag-comes-after-its-drop.patch)
+- Checked by: [a drag loses its last stroke before the drop](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [A drag still moves a stroke after the last one was erased](../lab/guard/breaks/a-drag-moves-a-vanished-stroke.patch)
+- Checked by: [a page leaves with a drop on the page, and an edit before the drag does not hold it](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [A mark waits for an edit that went out before its drag began](../lab/guard/breaks/a-drag-waits-for-an-edit-before-it.patch)
+- Checked by: [a drop that waits for a new mark is no cancellation](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page tells the room that a drop was cancelled while its edit waits for a new mark](../lab/guard/breaks/a-drop-behind-a-new-mark-looks-like-a-cancellation.patch)
+- Checked by: [a failed device write ends the drag without announcing a drop that cannot arrive](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page tells the room to wait for a drop that its device did not keep](../lab/guard/breaks/a-failed-save-promises-a-drop.patch)
+- Checked by: [a group that does not fit into 3,200 places changes nothing, and one that just fits shows whole](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page with almost no places left shows a part of a group, so it comes apart](../lab/guard/breaks/a-full-page-shows-a-part-of-a-group.patch)
+- Checked by: [a full selection moves and ends in one message each also in a full room of 512](../packages/client/test/whole-drag.test.ts)
+  - Caught this mistake: [A full room has too few bytes for each reader, so nobody sees a whole selection move](../lab/guard/breaks/a-full-room-shows-no-selection.patch)
+- Checked by: [an older reader waits for the first drop to be saved while the new group is cancelled](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [A group that has a mark from an earlier drop falls apart when the person cancels the drag](../lab/guard/breaks/a-group-cancelled-in-pieces.patch)
+- Checked by: [an older reader waits for the first drop to be saved while the new group is held](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [A group ends an older reader's single preview while its drop is still being saved](../lab/guard/breaks/a-group-cancels-an-unanswered-drop.patch)
+- Checked by: [an older reader keeps a still mark when another drag joins a group](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [A group ends the single drag of another person who is holding still](../lab/guard/breaks/a-group-clears-a-still-mark.patch)
+- Checked by: [a group of singles ends only what an older reader saw, within each round](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [The room forgets to count the ends for older readers, so they hear too much in one round](../lab/guard/breaks/a-group-ends-every-single-for-free.patch)
+- Checked by: [a late drop that is refused ends the group as one](../packages/client/test/whole-drag.test.ts)
+  - Caught this mistake: [The room ends a refused group mark by mark, so it falls apart on its way back](../lab/guard/breaks/a-group-ends-mark-by-mark.patch)
+- Checked by: [a group moves in one message, and also ends in one](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [The page lets go of a group, and the room ends only its first object](../lab/guard/breaks/a-group-ends-only-its-first-mark.patch)
+- Checked by: [a page leaves with its second drop on the page, and the whole group waits for the first drop](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [Taking a mark into a new group makes its earlier drop count as an edit before the drag](../lab/guard/breaks/a-group-forgets-the-first-drop.patch)
+- Checked by: [a group gives back its bytes once, also when it goes piece by piece](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [Each object of a group gives back the bytes of the whole message, so a client can keep more than its place](../lab/guard/breaks/a-group-gives-back-its-bytes-twice.patch)
+  - Caught this mistake: [The bytes of a group are never free again, so later drags of that client are forgotten](../lab/guard/breaks/a-group-never-gives-back-its-bytes.patch)
+- Checked by: [an older reader sees the single drag even when its turn comes first](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [An older page loses the drag of one person when another moves a group later in the same round](../lab/guard/breaks/a-group-hides-the-drag-of-another-person.patch)
+- Checked by: [when a page leaves while its drop is stored, and the drop is saved, the group ends as one](../packages/client/test/whole-drag.test.ts)
+  - Caught this mistake: [A page leaves while its drop is stored, and the group jumps back before anybody knows the answer](../lab/guard/breaks/a-group-jumps-back-when-its-page-leaves.patch)
+- Checked by: [each next place of a group comes to others as one](../packages/client/test/whole-drag.test.ts)
+  - Caught this mistake: [A page sends each mark of a group separately, so others see it come apart](../lab/guard/breaks/a-group-moves-mark-by-mark.patch)
+- Checked by: [a group that goes past the limit of objects changes nothing, and fits when others end](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [A group counts as one object, so a client can move more than the limit](../lab/guard/breaks/a-group-passes-the-limit-of-objects.patch)
+- Checked by: [a later drop of an unseen drag that fails does not end an earlier drop that waits](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A second drop of an unseen drag replaces the first one before the device has it](../lab/guard/breaks/a-later-drop-replaces-a-waiting-one.patch)
+- Checked by: [the end of a group is cut when more readers came and it fits into no round](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [The end of a group is not cut for a crowd, so it is larger than its round](../lab/guard/breaks/a-long-end-passes-the-round.patch)
+- Checked by: [one mark taken again and cancelled before the sent drop is saved does not go back early](../packages/client/test/drag-room.test.ts)
+  - Caught this mistake: [A second drag ends before the first drop has an answer, so the mark jumps back](../lab/guard/breaks/a-new-drag-forgets-the-drop.patch)
+- Checked by: [a slow write does not queue old gestures for the room to play back, already visible: false](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page sends old drags when a slow device catches up](../lab/guard/breaks/a-page-replays-cancelled-drags.patch)
+- Checked by: [a pass ends with a second drop waiting, and the mark waits for the first drop](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [When a pass ends, the answer to the waiting drop hides the one that is still being stored](../lab/guard/breaks/a-pass-ends-the-first-drop-too.patch)
+- Checked by: [a second drag held still outlives the first drop that waited: a group](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A drop that waited ends a newer drag while the hand holds still](../lab/guard/breaks/a-queued-drop-ends-a-newer-drag.patch)
+- Checked by: [a drop waiting behind 64 edits ends only the drag of the mark that it changes](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page lets go before the room knows a drop is waiting for a place](../lab/guard/breaks/a-queued-drop-looks-like-a-cancellation.patch)
+- Checked by: [others still see the drag after a queued edit gets an answer: change before any drag, saved](../packages/client/test/queued-drag.test.ts)
+  - Caught this mistake: [A change kept behind a new mark makes the observer forget the drag that came later](../lab/guard/breaks/a-queued-edit-ends-the-hand.patch)
+- Checked by: [a pass ends with a second copy of the drop waiting, and the mark waits for the first copy](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [The pass of a second copy runs out and the room ends a drag while saving the first copy](../lab/guard/breaks/a-reconnect-ends-a-drop-too-soon.patch)
+- Checked by: [when a page leaves while its drop is stored, and the drop is refused, the group ends as one](../packages/client/test/whole-drag.test.ts)
+  - Caught this mistake: [A page that left and whose drop is refused keeps its group in the hand of everybody](../lab/guard/breaks/a-refused-group-stays-after-its-page-left.patch)
+- Checked by: [a mark taken again before its drop is saved, and let go after that answer, leaves no drag behind](../packages/client/test/drag-room.test.ts)
+  - Caught this mistake: [The answer to the first drop makes the room forget a newer drag of the same mark](../lab/guard/breaks/a-second-drag-is-lost-with-the-first-drop.patch)
+- Checked by: [a second drop that never left the page does not take the mark back before the first is saved](../packages/client/test/drag-room.test.ts)
+  - Caught this mistake: [A drop that never went out makes the room forget the one that it is still saving](../lab/guard/breaks/a-second-drop-hides-the-first.patch)
+- Checked by: [an older reader clears a single drag when the mark joins a group](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [A mark joins a group, and an older reader still sees its earlier single drag](../lab/guard/breaks/a-single-stays-under-a-group.patch)
+  - Caught this mistake: [A page that reads only one mark of a group can keep a second mark displaced after a cancellation](../lab/guard/breaks/an-older-page-sees-only-the-first-mark.patch)
+- Checked by: [an edit takes its objects out of a group that waits, also the first one](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [An object that an edit took out of a waiting group still moves with it after the entry](../lab/guard/breaks/an-edited-mark-moves-again-with-its-group.patch)
 - Checked by: [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts)
   - Caught this mistake: [The end of a drag goes out while the edit of its drop is still being stored](../lab/guard/breaks/an-end-does-not-wait-for-the-drop.patch)
+- Checked by: [an end names the edit after the newest place, so a group can end in two messages](../packages/room/test/drag-groups.test.ts)
+  - Caught this mistake: [Objects with places from before and after an edit end together, and the end names the wrong edit](../lab/guard/breaks/an-end-names-an-older-edit.patch)
+- Checked by: [a group drag keeps moving the strokes left after a peer erases one](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [A drag still names an erased stroke, so the other strokes stop moving for peers](../lab/guard/breaks/an-erased-stroke-stops-the-group.patch)
+- Checked by: [an older room gets separate ends when several drops fail together](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page tells an older room to end several drags in a message it cannot read](../lab/guard/breaks/an-old-room-gets-a-group-end.patch)
+- Checked by: [after reconnecting to an older room the page sends only single drags and the final edit](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page sends a group to a room that knows only its first mark](../lab/guard/breaks/an-old-room-gets-a-group.patch)
+- Checked by: [a second drag that a full socket holds back does not end a drop that waits](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A second drag kept back by a full socket cancels a drop that still waits](../lab/guard/breaks/an-unsent-place-ends-a-drop.patch)
+- Checked by: [drops that fail together end in messages of at most 100 marks](../packages/client/test/drag-preview.test.ts)
+  - Caught this mistake: [A page puts more ends in one message than the schema can write](../lab/guard/breaks/too-many-drags-end-in-one-message.patch)
 
 #### A canvas that was loaded takes the memory of its objects, and not of its long log
 
@@ -782,8 +942,14 @@ What an app can expect of our packages, and what an operator can.
   - Caught this mistake: [A page draws the same strokes again when the device has kept them](../lab/guard/breaks/a-drawing-replaces-unchanged-marks.patch)
 - Checked by: [focus follows reordered strokes in a shadow root and respects a caller moving it](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A drawing takes focus back after the app moved it to a button](../lab/guard/breaks/a-drawing-takes-focus-back.patch)
+- Checked by: [the live stroke has a layer without the saved marks, so a move does not raster them](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [Each move of the pen repaints every saved stroke](../lab/guard/breaks/a-live-stroke-repaints-saved-ink.patch)
 - Checked by: [adding a stroke leaves the browser out of the search through the earlier strokes](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A page reads the order of every earlier SVG group to add a stroke](../lab/guard/breaks/a-new-stroke-visits-every-group.patch)
+- Checked by: [the browser paints the ink of a stroke and not the wider path that takes the pointer](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [The browser paints the wide path that takes the pointer again for every new stroke](../lab/guard/breaks/a-stroke-paints-its-hit-path.patch)
+- Checked by: [a new stroke leaves the handles of a selected shape alone](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A new stroke draws the handles of the same selected shape again](../lab/guard/breaks/a-stroke-redraws-an-unchanged-selection.patch)
 - Checked by: [two parts of a page share one open canvas, and the last one closes it](../packages/react/test/react.test.ts)
   - Caught this mistake: [The first part that leaves closes the canvas of the others](../lab/guard/breaks/the-first-to-leave-closes-for-all.patch)
 
@@ -938,13 +1104,13 @@ What an app can expect of our packages, and what an operator can.
 | H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts) |
 | H3 | [no hold outlives a claim with 250 ms left](../packages/room/test/holds.test.ts) |
 | H4 | [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts) (kept) |
-| H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
+| H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[the next server waits for the drop when the pass of the second copy ends](../packages/room/test/gate.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
 | H6 | [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts) (kept) |
 | H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
 | H9 | [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts) (kept)<br>[nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
 | H10 | [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts) (kept) |
-| H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept) |
+| H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept)<br>[the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts) (kept) |
 | H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |
 
 ### [7. Undo of a run](rules.md#7-undo-of-a-run)
@@ -1003,4 +1169,4 @@ What an app can expect of our packages, and what an operator can.
 | W6 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | W7 | [a quiet room sends nothing about its canvas, and then everything in order](../packages/room/test/quiet.test.ts)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | W8 | [the 513th person hears that the canvas is full, and one of the others can come back](../packages/room/test/window.test.ts) |
-| W9 | [while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept)<br>Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: The room relays drags and its tests cover that relay, but no page sends or shows live drags yet. |
+| W9 | [an older reader waits for the first drop to be refused while the new group is cancelled](../packages/room/test/drag-groups.test.ts) (kept)<br>[a full socket skips places but always sends the end of the drag](../packages/client/test/drag-preview.test.ts) (kept)<br>[a drop replaces the preview and the underlying ink together](../packages/client/test/drag-preview.test.ts) (kept)<br>[two drags by the same person stay separate and a missed round clears them all](../packages/client/test/drag-preview.test.ts) (kept)<br>[a drag shows its first place at once and the newest one each round without saving](../packages/client/test/drag-preview.test.ts) (kept)<br>[committing a live drag before rollback ends it only after the group save returns](../packages/client/test/drags.test.ts) (kept)<br>[each group place changes the whole snapshot once and leaves earlier snapshots alone](../packages/client/test/drag-preview.test.ts) (kept)<br>[a drag loses its last stroke before the drop](../packages/client/test/drags.test.ts) (kept)<br>[a page leaves with a drop on the page, and an edit before the drag does not hold it](../packages/room/test/drag-groups.test.ts) (kept)<br>[a drop that waits for a new mark is no cancellation](../packages/client/test/drag-preview.test.ts) (kept)<br>[a failed device write ends the drag without announcing a drop that cannot arrive](../packages/client/test/drag-preview.test.ts) (kept)<br>[a group that does not fit into 3,200 places changes nothing, and one that just fits shows whole](../packages/client/test/drag-preview.test.ts) (kept)<br>[a full selection moves and ends in one message each also in a full room of 512](../packages/client/test/whole-drag.test.ts) (kept)<br>[an older reader waits for the first drop to be saved while the new group is cancelled](../packages/room/test/drag-groups.test.ts) (kept)<br>[an older reader waits for the first drop to be saved while the new group is held](../packages/room/test/drag-groups.test.ts) (kept)<br>[an older reader keeps a still mark when another drag joins a group](../packages/room/test/drag-groups.test.ts) (kept)<br>[a group of singles ends only what an older reader saw, within each round](../packages/room/test/drag-groups.test.ts) (kept)<br>[a late drop that is refused ends the group as one](../packages/client/test/whole-drag.test.ts) (kept)<br>[a group moves in one message, and also ends in one](../packages/room/test/drag-groups.test.ts) (kept)<br>[a page leaves with its second drop on the page, and the whole group waits for the first drop](../packages/room/test/drag-groups.test.ts) (kept)<br>[a group gives back its bytes once, also when it goes piece by piece](../packages/room/test/drag-groups.test.ts) (kept)<br>[an older reader sees the single drag even when its turn comes first](../packages/room/test/drag-groups.test.ts) (kept)<br>[when a page leaves while its drop is stored, and the drop is saved, the group ends as one](../packages/client/test/whole-drag.test.ts) (kept)<br>[each next place of a group comes to others as one](../packages/client/test/whole-drag.test.ts) (kept)<br>[a group that goes past the limit of objects changes nothing, and fits when others end](../packages/room/test/drag-groups.test.ts) (kept)<br>[a later drop of an unseen drag that fails does not end an earlier drop that waits](../packages/client/test/drag-preview.test.ts) (kept)<br>[the end of a group is cut when more readers came and it fits into no round](../packages/room/test/drag-groups.test.ts) (kept)<br>[one mark taken again and cancelled before the sent drop is saved does not go back early](../packages/client/test/drag-room.test.ts) (kept)<br>[a slow write does not queue old gestures for the room to play back, already visible: false](../packages/client/test/drag-preview.test.ts) (kept)<br>[a pass ends with a second drop waiting, and the mark waits for the first drop](../packages/room/test/gate.test.ts) (kept)<br>[a press beside a peer's drag finds the stroke only where it appears](../packages/client/test/drags.test.ts) (kept)<br>[a second drag held still outlives the first drop that waited: a group](../packages/client/test/drag-preview.test.ts) (kept)<br>[a drop waiting behind 64 edits ends only the drag of the mark that it changes](../packages/client/test/drag-preview.test.ts) (kept)<br>[others still see the drag after a queued edit gets an answer: change before any drag, saved](../packages/client/test/queued-drag.test.ts) (kept)<br>[a pass ends with a second copy of the drop waiting, and the mark waits for the first copy](../packages/room/test/gate.test.ts) (kept)<br>[when a page leaves while its drop is stored, and the drop is refused, the group ends as one](../packages/client/test/whole-drag.test.ts) (kept)<br>[a resize sends no drag and saves no part of another person's move](../packages/client/test/resize.test.ts) (kept)<br>[a mark taken again before its drop is saved, and let go after that answer, leaves no drag behind](../packages/client/test/drag-room.test.ts) (kept)<br>[a second drop that never left the page does not take the mark back before the first is saved](../packages/client/test/drag-room.test.ts) (kept)<br>[an older reader clears a single drag when the mark joins a group](../packages/room/test/drag-groups.test.ts) (kept)<br>[an edit takes its objects out of a group that waits, also the first one](../packages/room/test/drag-groups.test.ts) (kept)<br>[while the drop is being stored, nobody hears that the drag is over](../packages/room/test/readers.test.ts) (kept)<br>[an end names the edit after the newest place, so a group can end in two messages](../packages/room/test/drag-groups.test.ts) (kept)<br>[a group drag keeps moving the strokes left after a peer erases one](../packages/client/test/drags.test.ts) (kept)<br>[an older room gets separate ends when several drops fail together](../packages/client/test/drag-preview.test.ts) (kept)<br>[after reconnecting to an older room the page sends only single drags and the final edit](../packages/client/test/drag-preview.test.ts) (kept)<br>[a second drag that a full socket holds back does not end a drop that waits](../packages/client/test/drag-preview.test.ts) (kept)<br>[drops that fail together end in messages of at most 100 marks](../packages/client/test/drag-preview.test.ts) (kept)<br>Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: Shared drawings show pointer drags of up to 32 marks. Larger selections and the card demo show the drop only. |

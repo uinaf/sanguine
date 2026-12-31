@@ -1,0 +1,13 @@
+Break: A page sends more drag places before a round has passed
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a drag shows its first place at once and the newest one each round without saving
+
+--- a/packages/client/src/drawing/drags.ts
++++ b/packages/client/src/drawing/drags.ts
+@@ -165,4 +165,4 @@
+       if (!signal.aborted) {
+-        await sleep(drags.sampleMs, signal);
++        await sleep(1, signal);
+       }
+     }

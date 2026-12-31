@@ -1,0 +1,12 @@
+Break: When the selection disappears, the browser gets Alt+Left in the middle of a resize
+Promise: resize-a-shape
+Rule: #89
+Test: packages/client/test/resize.test.ts > a held Alt+Left stays with the drawing after another person erases the shape
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1222,3 +1222,3 @@
+-      if (arrow && gesture?.kind === "nudge" && gesture.held.has(event.code)) {
++      if (arrow && gesture?.kind === "nudge" && !gesture.held.has(event.code)) {
+         event.preventDefault();
+       }

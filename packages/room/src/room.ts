@@ -233,6 +233,7 @@ type Connection = {
   peer: Peer;
   state: "hello" | "joining" | "live" | "offline";
   client: string;
+  canDragGroups: boolean;
   page: string;
   readonly away: Set<Submission>;
   readonly unanswered: Map<number, Question & { readonly asked: boolean }>;
@@ -2151,8 +2152,10 @@ function runRoom(start: Start): Room {
     () => {
       endOldPasses();
 
-      return [...connections].flatMap(({ state: isAt, client, reader }) =>
-        isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
+      return [...connections].flatMap(({ state: isAt, client, reader, canDragGroups }) =>
+        isAt === "live" && reader !== undefined
+          ? [{ client, canDragGroups, send: reader.openRound() }]
+          : [],
       );
     },
     pending,
@@ -2248,6 +2251,7 @@ function runRoom(start: Start): Room {
     }
 
     connection.client = client;
+    connection.canDragGroups = hello.groupDrags !== undefined;
     connection.page = page;
     connection.state = "live";
 
@@ -2276,7 +2280,7 @@ function runRoom(start: Start): Room {
       {
         case: "welcome",
         value: {
-          ...{ you: sender, clientId: client },
+          ...{ you: sender, clientId: client, groupDrags: {} },
           ...{ historyId: claim.history, position: head, unreadUpTo: opened.unreadUpTo ?? 0 },
         },
       },
@@ -2483,9 +2487,14 @@ function runRoom(start: Start): Room {
     }
   }
 
-  function forget({ from, free, proposal }: Submission): void {
+  function forget({ from, free, proposal: { edit } }: Submission): void {
     free();
-    answered(proposal.edit, false);
+    pending.forget(edit);
+
+    if (!pending.has(edit.clientId, edit.number)) {
+      drags.answered(edit, false);
+    }
+
     from.reader?.expectNoAnswer();
   }
 
@@ -2695,7 +2704,7 @@ function runRoom(start: Start): Room {
         ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
         ...{ page: "", questions: [], away: new Set(), unanswered: new Map() },
         ...{ hasDropped: false, isFull: false, isHeld: false, newest: 0, debtor: undefined },
-        ...{ isPassWanted: false, countsUntil: Infinity },
+        ...{ isPassWanted: false, countsUntil: Infinity, canDragGroups: false },
         stopWaiting: () => {},
       };
 

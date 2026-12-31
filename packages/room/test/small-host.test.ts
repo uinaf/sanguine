@@ -89,6 +89,7 @@ test("drags that wait and messages that nobody has read yet share the places of 
 
   const reader = {
     client: "reader",
+    canDragGroups: true,
     send: ({ length }: Uint8Array) => {
       sent += Math.max(length, leastMessageBytes);
     },

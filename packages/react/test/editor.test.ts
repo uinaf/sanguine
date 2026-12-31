@@ -53,6 +53,39 @@ test("a change of several marks is one step to undo, and the app hears it once",
   expect(heard).toHaveLength(3);
 });
 
+test("several new marks are one step to undo, with the ids that it gives", () => {
+  const drawing = newLocalDrawing([first]);
+  const ids = drawing.addAll(["two", "three"]);
+
+  expect(drawing.marks().slice(1)).toEqual([
+    { id: ids[0], ink: "two", writer: "you" },
+    { id: ids[1], ink: "three", writer: "you" },
+  ]);
+  drawing.undo();
+  expect(drawing.marks()).toEqual([first]);
+  expect(drawing.canUndo()).toBe(false);
+  expect(drawing.addAll([])).toEqual([]);
+  expect(drawing.canRedo()).toBe(true);
+});
+
+test("empty ink in a group of copies leaves the local drawing and its redo alone", () => {
+  const drawing = newLocalDrawing([first]);
+  drawing.save(null, "two");
+  drawing.undo();
+
+  const before = drawing.marks();
+  const heard: Array<ReadonlyArray<string>> = [];
+
+  drawing.subscribe(() => heard.push(inkOf(drawing.marks())));
+  drawing.save(null, "");
+
+  expect(drawing.addAll(["three", "", "four"])).toEqual([]);
+  expect(drawing.marks()).toBe(before);
+  expect(drawing.canUndo()).toBe(false);
+  drawing.redo();
+  expect(heard).toEqual([["one", "two"]]);
+});
+
 test("a change of every mark looks at each mark once, and keeps the marks that stay", () => {
   let reads = 0;
 

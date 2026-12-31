@@ -98,6 +98,7 @@ test("the built homepage shares unfinished ink and keeps a visitor’s move in S
 
 const profileName = "__Host-sanguine-profile";
 const marks = (page: Page) => page.locator("#paper [data-mark]");
+const art = (page: Page) => page.locator("#origin").innerHTML();
 
 const status = (page: Page, text: string) =>
   expect.poll(() => page.locator("#save").innerText(), { timeout: 20_000 }).toBe(text);
@@ -113,6 +114,79 @@ async function draw(page: Page, y: number) {
   await page.mouse.move(630, y + 50, { steps: 8 });
   await page.mouse.up();
 }
+
+test("a failed drop reveals the other person's live drag", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1280);
+  const ben = await visit("ben@example.org", 1280);
+  const watching = await visit("ann@example.org", 1280);
+  const pages = [ann, ben, watching];
+
+  const position = (page: Page) =>
+    marks(page)
+      .locator("[data-ink]")
+      .evaluate((path) => {
+        const { x, y } = path.getBoundingClientRect();
+
+        return [Math.round(x), Math.round(y)] as const;
+      });
+
+  const writer = (page: Page) => marks(page).getAttribute("data-writer");
+
+  await Promise.all(pages.map(ready));
+  const original = await art(watching);
+  await draw(ann, 480);
+  await ready(ann);
+  await marks(watching).waitFor();
+  const first = await writer(watching);
+  expect(first).toBeTruthy();
+  const [x, y] = await position(watching);
+
+  for (const page of [ann, ben]) {
+    await marks(page).waitFor();
+    await page.locator('[data-tool="select"]').click();
+    await page.mouse.move(540, 505);
+    await page.mouse.down();
+  }
+
+  await ann.mouse.move(600, 465);
+  await expect.poll(() => position(watching), { timeout: 5000 }).toEqual([x + 60, y - 40]);
+  const second = [x - 50, y + 38];
+
+  await ben.mouse.move(490, 543);
+  await expect.poll(() => position(watching), { timeout: 5000 }).toEqual(second);
+  expect(await writer(watching)).toBe(first);
+  expect(await position(ann)).toEqual([x + 60, y - 40]);
+  await ann.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (data, key) {
+      IDBObjectStore.prototype.put = put;
+      const request = put.call(this, data, key);
+      request.addEventListener("success", () => this.transaction.abort());
+
+      return request;
+    };
+  });
+  await ann.mouse.up();
+  await ann.locator("#recovery").waitFor();
+  await expect.poll(() => position(ann), { timeout: 5000 }).toEqual(second);
+  expect(await writer(ann)).toBe(first);
+  expect(await writer(watching)).toBe(first);
+  await ben.mouse.up();
+  await ready(ben);
+
+  for (const page of pages) {
+    await expect.poll(() => writer(page), { timeout: 5000 }).not.toBe(first);
+    expect(await position(page)).toEqual(second);
+    expect(await art(page)).toBe(original);
+  }
+
+  await watching.reload();
+  await ready(watching);
+  expect(await position(watching)).toEqual(second);
+  expect(await writer(watching)).toBe(await writer(ben));
+  expect(await ann.locator("#pending").innerText()).toBe("Unsaved change");
+}, 60_000);
 
 async function interceptPass(page: Page) {
   let answer: number | undefined;
@@ -225,7 +299,7 @@ test("a page stays connected while its old pass still counts", async () => {
   await ready(desktop);
   await desktop.evaluate(holdCalls);
   const { count, asked, head, body } = callsOn(desktop);
-  const trail = phone.locator("#paper polyline:not([points=''])");
+  const trail = phone.locator("#peers polyline:not([points=''])");
   await expect.poll(count, { timeout: 20_000 }).toBe(1);
   await desktop.mouse.move(450, 560);
   await desktop.mouse.down();

@@ -1,0 +1,12 @@
+Break: A page lets go before the room knows a drop is waiting for a place
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a drop waiting behind 64 edits ends only the drag of the mark that it changes
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2453,3 +2453,3 @@
+     await keepNew(newest, item, replaces);
+-    keptDrop(edit);
++    if (edits.length <= places.edits) keptDrop(edit);
+     await sendNow();

@@ -1,0 +1,12 @@
+Break: A press beside a stroke that someone else is dragging finds it in its old place
+Promise: pick-a-stroke
+Rule: W9
+Test: packages/client/test/drags.test.ts > a press beside a peer's drag finds the stroke only where it appears
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -768,3 +768,3 @@
+-      const ink = placeNow(mark);
++      const ink = inkNow(mark);
+       const x = point.x - ink.x;
+       const y = point.y - ink.y;

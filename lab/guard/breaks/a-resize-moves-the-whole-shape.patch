@@ -1,0 +1,12 @@
+Break: A person resizing one corner shows the others a move of the whole shape
+Promise: resize-a-shape
+Rule: W9
+Test: packages/client/test/resize.test.ts > a resize sends no drag and saves no part of another person's move
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -854,3 +854,3 @@
+-        if (!gesture.corner) {
++        if (gesture.ids) {
+           callbacks.drag?.(gesture.ids, { ...next });
+         }

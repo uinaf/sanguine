@@ -96,6 +96,17 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
         block();
       }
     },
+    addAll(inks) {
+      let added: ReadonlyArray<string> = [];
+      void change(() => {
+        const { ids, saved } = room.addAll(inks);
+        added = ids;
+
+        return saved;
+      });
+
+      return added;
+    },
   });
 
   undo.onclick = () => void change(() => room.undo());

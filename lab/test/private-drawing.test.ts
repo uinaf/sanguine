@@ -7,6 +7,64 @@ declare const device: Awaited<ReturnType<typeof openDevice>>;
 
 const ink = (x: number) => JSON.stringify({ d: "M1 2L3 4", x, y: 0, width: 2, color: "red" });
 
+test("an empty stroke in a group of copies keeps every copy out of the drawing", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+
+  await page.evaluate((value) => device.save(null, value), ink(1));
+  const before = await page.evaluate(() => device.marks());
+
+  for (const invalid of ["", "bad"]) {
+    const result = await page.evaluate(
+      async (inks) => {
+        const { ids, saved } = device.addAll(inks);
+        const shown = device.marks();
+
+        const error = await saved.then(
+          () => null,
+          (cause: unknown) => (Error.isError(cause) ? cause.message : "unknown"),
+        );
+
+        return { ids, shown, error };
+      },
+      [ink(2), invalid, ink(3)],
+    );
+
+    expect(result).toEqual({ ids: [], shown: before, error: "Invalid ink" });
+  }
+
+  expect(await page.evaluate(() => device.marks())).toEqual(before);
+  const fresh = await tab();
+  expect(await fresh.evaluate(() => device.marks())).toEqual(before);
+  await fresh.evaluate(() => device.undo());
+  expect(await fresh.evaluate(() => device.marks())).toEqual([]);
+});
+
+test("new copies keep their ids and undo together when the drawing opens again", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const tab = await visit(cleanup);
+  const page = await tab();
+  const inks = [ink(3), ink(1), ink(3)];
+
+  const ids = await page.evaluate(async (inks) => {
+    const { ids, saved } = device.addAll(inks);
+    await saved;
+
+    return ids;
+  }, inks);
+
+  expect(new Set(ids).size).toBe(3);
+  const fresh = await tab();
+  const copies = inks.map((ink, at) => ({ id: ids[at], ink, writer: "You" }));
+  expect(await fresh.evaluate(() => device.marks())).toEqual(copies);
+  await fresh.evaluate(() => device.undo());
+  expect(await fresh.evaluate(() => device.marks())).toEqual([]);
+  await fresh.evaluate(() => device.addAll([]).saved);
+  await fresh.evaluate(() => device.redo());
+  expect(await fresh.evaluate(() => device.marks())).toEqual(copies);
+});
+
 test.for(["save", "retry"])(
   "a rejected group leaves its untouched stroke free on %s",
   async (when) => {
