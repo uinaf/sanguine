@@ -12,7 +12,7 @@ import { Frame, type Look } from "./editor/frame.ts";
 import { newLocalDrawing } from "./editor/local.ts";
 import { type Room, RoomEditor } from "./editor/room.ts";
 
-export type { Color, Mark, Point, Tool } from "@sanguine.build/client/editor";
+export type { Box, Color, Item, Mark, Point, Tool } from "@sanguine.build/client/editor";
 
 export { type EditorView, Place, type PlaceProps, useEditor } from "./editor/place.ts";
 

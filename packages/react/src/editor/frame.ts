@@ -1,4 +1,12 @@
-import type { Callbacks, Color, Mark, Point, Presence, Tool } from "@sanguine.build/client/editor";
+import type {
+  Callbacks,
+  Color,
+  Item,
+  Mark,
+  Point,
+  Presence,
+  Tool,
+} from "@sanguine.build/client/editor";
 import {
   createElement,
   type CSSProperties,
@@ -23,6 +31,8 @@ export type Look = {
   readonly controls?: ReactNode;
   /** Your own content on the canvas. Give each part a `<Place>`. */
   readonly children?: ReactNode;
+  /** HTML items of the app, in the coordinates of the drawing. Their elements carry `data-item`. */
+  readonly items?: ReadonlyArray<Item> | undefined;
   /** What a screen reader calls the drawing. */
   readonly label?: string;
   readonly className?: string;
@@ -49,9 +59,19 @@ export type FrameProps = Look & {
 
 const typing = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 const still: ReadonlyMap<string, Point> = new Map();
+const noItems: ReadonlyArray<Item> = [];
 
 export function Frame(props: FrameProps): ReactNode {
-  const { marks, history, isOpen = true, status = null, tools = everyTool, session = 0 } = props;
+  const {
+    marks,
+    history,
+    isOpen = true,
+    status = null,
+    tools = everyTool,
+    session = 0,
+    items = noItems,
+  } = props;
+
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [board] = useState(newBoard);
@@ -100,6 +120,10 @@ export function Frame(props: FrameProps): ReactNode {
   useLayoutEffect(() => {
     board.render(marks);
   }, [board, marks]);
+
+  useLayoutEffect(() => {
+    board.items(items);
+  }, [board, items]);
 
   useLayoutEffect(() => {
     board.drags(props.drags ?? still);

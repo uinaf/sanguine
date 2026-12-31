@@ -2,8 +2,10 @@ export { decode, stroke, type DrawingTool, type Ink, type Point } from "./editor
 
 export {
   surface,
+  type Box,
   type Callbacks,
   type Color,
+  type Item,
   type Mark,
   type Presence,
   type Tool,
