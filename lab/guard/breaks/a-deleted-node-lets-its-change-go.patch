@@ -1,0 +1,11 @@
+Break: A change can go out before the closed tab has finished, because its node was deleted
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change that can be sent again still waits for the closed tab after its node was deleted
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -246,2 +246,2 @@
+     const first = absent.flatMap((node) => creator(node) ?? []);
+-    const isArriving = absent.some((id) => arriving?.has(id));
++    const isArriving = absent.some(canArrive);

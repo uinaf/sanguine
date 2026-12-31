@@ -1,0 +1,11 @@
+Break: A second closed tab without room never tells the page that it can add the missing node
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/starved-create.test.ts > a second closed tab without room tells the page it can add a missing node
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -576,2 +576,2 @@
+   function arrivalsChanged(before: ReadonlyMap<string, Arrival>): boolean {
+-    const now = arrivals();
++    const now = before;

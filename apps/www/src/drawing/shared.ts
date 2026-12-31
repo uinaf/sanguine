@@ -169,15 +169,44 @@ async function share() {
 
 function recovery(room: OpenDrawing) {
   const panel = label("recovery");
-  const send = button("send");
-  const drop = button("drop");
   const reason = label("reason");
+  let shown: string | undefined;
   let busy = false;
-  let failure = "";
+  let failed: { id: string; message: string } | undefined;
+  let pressed: HTMLButtonElement | undefined;
+
+  panel.onkeydown = (event) => {
+    const disabled = panel.querySelector('button:focus[aria-disabled="true"]') !== null;
+
+    if ((event.repeat || disabled) && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+    }
+  };
+
+  panel.addEventListener("focusout", ({ relatedTarget }) => {
+    if (relatedTarget !== button("send") && relatedTarget !== button("drop")) {
+      queueMicrotask(render);
+    }
+  });
 
   function render() {
+    const focused = document.activeElement;
+    const restore = focused?.matches("#send, #drop") ? focused.id : undefined;
     const changes = room.unsaved();
-    const first = changes[0];
+    const current = changes.find((change) => change.id === shown);
+    const keeps = current?.canSendAgain || (restore && current?.isChecking);
+    const next = changes.find((change) => change.canSendAgain) ?? changes[0];
+    const first = keeps ? current : next;
+
+    if (shown !== first?.id) {
+      for (const control of [button("send"), button("drop")]) {
+        control.replaceWith(control.cloneNode(true));
+      }
+
+      shown = first?.id;
+      failed = undefined;
+    }
+
     panel.hidden = !first;
 
     if (!first) {
@@ -187,38 +216,69 @@ function recovery(room: OpenDrawing) {
     label("pending").textContent =
       changes.length === 1 ? "Unsaved change" : `${changes.length} unsaved changes`;
     const message = `${first.message} ${first.next}`;
-    const text = failure || message;
+
+    if (failed && (failed.id !== first.id || failed.message !== message)) {
+      failed = undefined;
+    }
+
+    const text = failed ? "Couldn’t finish. Check the drawing before trying again." : message;
 
     if (reason.textContent !== text) {
       reason.textContent = text;
     }
 
-    send.hidden = !first.canSendAgain;
-    send.textContent = first.code === "never_sent" ? "Send now" : "Send again";
-    send.disabled = busy || !room.state().canEdit || room.state().why !== null;
-    drop.disabled = busy;
-    send.onclick = () => {
-      if (first.code !== "unknown" || window.confirm(message)) {
-        void act(() => room.sendAgain(first.id));
-      }
-    };
+    const send = button("send");
+    const drop = button("drop");
+    const { why, canEdit } = room.state();
 
-    drop.onclick = () => {
-      if (window.confirm("Discard this change from this device?")) {
-        void act(() => room.drop(first.id));
+    const checking = first.isChecking && restore === "send";
+
+    send.hidden = !first.canSendAgain && !checking;
+    send.textContent = first.code === "never_sent" ? "Send now" : "Send again";
+
+    function offer(control: HTMLButtonElement, disabled: boolean, choose: () => void) {
+      control.disabled = disabled && restore !== control.id;
+      control.ariaDisabled = String(disabled);
+      control.onpointerdown = () => {
+        pressed = disabled ? undefined : control;
+      };
+
+      control.onclick = (event) => {
+        const here = event.detail === 0 || pressed === control;
+        pressed = undefined;
+
+        if (here && !disabled) {
+          choose();
+        }
+      };
+    }
+
+    offer(send, busy || !canEdit || why !== null || !first.canSendAgain, () => {
+      if (first.code !== "unknown" || window.confirm(message)) {
+        void act(first.id, message, room.sendAgain);
       }
-    };
+    });
+
+    offer(drop, busy, () => {
+      if (window.confirm("Discard this change from this device?")) {
+        void act(first.id, message, room.drop);
+      }
+    });
+
+    if (restore && document.activeElement === document.body) {
+      button(restore).focus({ preventScroll: true });
+    }
   }
 
-  async function act(change: () => Promise<void>) {
+  async function act(id: string, message: string, change: (id: string) => Promise<void>) {
     busy = true;
-    failure = "";
+    failed = undefined;
     render();
 
     try {
-      await change();
+      await change(id);
     } catch {
-      failure = "Couldn’t finish. Check the drawing before trying again.";
+      failed = { id, message };
     } finally {
       busy = false;
       render();

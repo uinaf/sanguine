@@ -1,0 +1,11 @@
+Break: A change can go out after the page failed to open the closed tab that had sent its create
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change waits until a later attempt opens what the closed tab had sent
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -431,1 +431,3 @@
++    arriving.delete(closed);
++
+     return sent.length > 0 ? goOn(closed, isTheirs) : "done";

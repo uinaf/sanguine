@@ -85,8 +85,9 @@ its new strokes can appear behind newer ones and the pages can disagree about wh
 **After a reload,** `unsaved()` gets what a closed page left once the server has said who this is.
 Show `message` and `next`, and offer `sendAgain` only while `canSendAgain` is true:
 
-- `never_sent`: the page first asks the server about the old edit. `canSendAgain` is false until the
-  server has said that it is not there.
+- `never_sent`: the page first asks the server about the old edit. While `isChecking` is true,
+  keep the focused change and disable Send. Check `canSendAgain` again after the answer: the
+  change can still need another one first.
 - A refused stroke keeps its reason, and is not on the drawing.
 - `unknown`: nobody can tell if it was saved. Sending it again can draw it twice.
 
@@ -313,6 +314,9 @@ if (answer.status !== "saved") {
 - **A refused or undecided change stays until its entry comes, or the person calls `drop(id)` or `sendAgain(id)`.** Another page or a `sendAgain` can store it later; its entry then takes it off the list. It is there after the page was closed only with `isOnDevice: true`; with `isOnDevice: false` it is lost with the page. When `edit` returns `id: null` because the list is full, it is not on the list: keep what the person asked for.
 - **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.
 - **Show `next` before `sendAgain` and check `canSendAgain`.** For `never_sent`, the device has no record of sending the edit. An older copy can say that even after a successful retry. For `unknown`, it may already be saved. Sending it again can store it twice.
+- **Save the node before a change that needs it.** If an unsaved edit adds a missing node or parent, `unsaved()` lists it before the change. The change cannot go out until the node appears or the person drops the edit that adds it. A change refused for a missing node or parent can be sent again once both are there. A refusal for a deleted node stays final.
+- **A closed tab can be ahead of this page.** Its change can still be waiting for room on this device, waiting for a reply or already saved. If this page learns that either tab saved the node, it waits until it reads that entry in the same history. A later deletion or a restore can leave the node missing again.
+- **Before the canvas has loaded, a missing node can still be on it.** `next` then says to wait or drop the change. It says the same while the page checks closed tabs or cannot read one. An unreadable tab does not hold back Undo. The page says only to drop the change once nothing can add the node.
 - **`sendAgain` assigns a new number.** For refused or never-sent work, it keeps the edit id when the content is unchanged. The server can then find an earlier save. For `unknown`, nobody knows whether the old edit was saved. `sendAgain` assigns a new id too and can store the change twice.
 - **Calling `edit` again by hand is a manual resubmission.** It always makes a new edit with a new id, also when the earlier change was refused, and it can store the change twice. Use `sendAgain` for refused or never-sent work.
 - **A closed tab’s `never_sent` edit waits for a lookup.** Until the server confirms that the original edit is absent, `canSendAgain` is false and `sendAgain` sends nothing. The page checks again on reconnect and when the device cannot keep a retry. A saved answer removes the edit. If the server cannot tell, the person must decide about `unknown`.

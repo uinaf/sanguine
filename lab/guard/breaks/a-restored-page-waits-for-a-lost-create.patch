@@ -1,0 +1,12 @@
+Break: A restored page still waits for a create that was saved only in the old history
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a restore can leave the saved create of a closed tab behind
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -318,3 +318,3 @@
+       ...saved
+-        .filter(({ item, historyId }) => !known.has(item.key) && isPresent(historyId))
++        .filter(({ item }) => !known.has(item.key))
+         .map(({ item }) => item),

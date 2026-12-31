@@ -1,0 +1,12 @@
+Break: A look that did not get in counts as proof that no closed tab adds the node
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change waits while nobody can see what a closed tab left, and can be dropped
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -180,3 +180,3 @@
+   function mayFindMore(): boolean {
+-    return !hasLooked() || (hasMore && !isTooLarge) || closedTabs.areHidden?.() === true;
++    return !hasLooked() || (hasMore && !isTooLarge);
+   }

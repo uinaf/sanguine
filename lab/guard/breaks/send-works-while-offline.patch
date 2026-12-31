@@ -1,0 +1,11 @@
+Break: A focused Send button works even while the page is offline
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > Send keeps keyboard focus through a disconnect unless the person moves on
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -246,2 +246,2 @@
+-    offer(send, busy || !canEdit || why !== null || !first.canSendAgain, () => {
++    offer(send, busy || !canEdit || !first.canSendAgain, () => {
+       if (first.code !== "unknown" || window.confirm(message)) {

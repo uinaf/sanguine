@@ -17,6 +17,8 @@ export type End = (
   readonly message: string;
   readonly next: string;
   readonly canSendAgain: boolean;
+  /** The page is waiting for the server to say whether the original edit was saved. */
+  readonly isChecking?: boolean;
 };
 
 export const isId = (id: string): id is NodeId<never> => id !== "";
@@ -310,6 +312,7 @@ export function readEnd(item: Item): End | undefined {
       message: item.state === "left" ? "Checking whether this edit was saved." : request.message,
       next: "Wait for the server to check the original edit.",
       canSendAgain: false,
+      isChecking: true,
     };
   }
 

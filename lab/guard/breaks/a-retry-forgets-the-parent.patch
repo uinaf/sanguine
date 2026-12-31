@@ -1,0 +1,11 @@
+Break: A child can go out while the change that adds its parent is still set aside
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a node waits for its parent, also when it moves there
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -96,2 +96,2 @@
+-    const absent = [...needs.objects, ...needs.parents].filter((id) => !objects.has(id));
++    const absent = needs.objects.filter((id) => !objects.has(id));
+     const first = absent.flatMap((node) => creator(node) ?? []);

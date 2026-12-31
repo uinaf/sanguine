@@ -1,0 +1,12 @@
+Break: The page looks for sent creates only in the first closed tab
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change of one closed tab waits for the create that another one had sent
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -220,3 +220,2 @@
+-        const goingOut = kept.edits.filter(isGoingOut);
+-
++        const goingOut = closed === untouched[0] ? kept.edits.filter(isGoingOut) : [];
+         arriving.set(closed, [
