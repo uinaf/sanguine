@@ -44,7 +44,7 @@ const permanent: ReadonlyArray<readonly [string, number, string]> = [
   ["wouldLoop", RefusalReason.wouldLoop, "other"],
   ["tooDeep", RefusalReason.tooDeep, "other"],
   ["hasChildren", RefusalReason.hasChildren, "other"],
-  ["a reason from a newer server", 29, "other"],
+  ["a reason from a newer server", 31, "other"],
 ];
 
 test.each(permanent)(
