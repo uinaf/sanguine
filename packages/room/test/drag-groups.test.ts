@@ -663,6 +663,37 @@ test("a drop holds back only the marks that moved on with it, and not the rest o
   rests(here);
 });
 
+test("a cancelled group does not wait for a drop of another group with the same next edit", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await watches(here)];
+  const confirmed = Promise.withResolvers<undefined>();
+
+  onTestFinished(() => confirmed.resolve(undefined));
+  here.confirm(async (really) => {
+    await confirmed.promise;
+
+    return really();
+  });
+  drag(ann, ["a", "b"], 1);
+  drag(ann, ["c", "d"], 2);
+  await round(here);
+  ends(ann, ["c", "d"]);
+  ann.edit(edit("A1/x", "ann", [set("a", "x", 9), set("b", "x", 9)]));
+  ends(ann, ["a", "b"]);
+  await becomes(here.questions, 1);
+  await rounds(here, 3);
+  expect(bot.heard.splice(0), "only the group with a drop waits").toEqual([
+    "A drags a b to 1 before 1",
+    "A drags c d to 2 before 1",
+    "A ends c d before 1",
+  ]);
+  rests(here);
+  confirmed.resolve(undefined);
+  await becomes(() => bot.heard, ["A ends a b before 1"]);
+  await rounds(here, 2);
+  rests(here);
+});
+
 test("what a drop leaves out of the group ends after its answer, and does not stay in the hand", async () => {
   const here = openWorld();
   const [ann, bot] = [await joined(here, "A"), await watches(here)];
