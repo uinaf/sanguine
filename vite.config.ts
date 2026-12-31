@@ -61,7 +61,10 @@ export default defineConfig({
         `--maxWorkers=6 --dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' ${disk}`,
       ),
       "ci-recovery": reusable(
-        recovery.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
+        [
+          "--maxConcurrency=7",
+          ...recovery.map((name) => `examples/main-demo/test/${name}.test.ts`),
+        ].join(" "),
       ),
       "ci-crashes": reusable(
         crashes.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
