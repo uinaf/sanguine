@@ -99,10 +99,11 @@ function waitFor(child: ReturnType<typeof spawn>, text: string) {
   });
 }
 
-function outsideTrial(folder: string) {
+function outsideTrial(folder: string, env: Readonly<Record<string, string>> = {}) {
   const child = spawn(process.execPath, ["wait.ts", folder], {
     cwd: import.meta.dirname,
     stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...env },
   });
 
   onTestFinished(() => {
@@ -268,6 +269,71 @@ test("waiting trial records an outside agent's finished layout", async () => {
   expect(undoOf(file)).toMatchObject({
     status: "refused",
     code: "other",
+  });
+});
+
+test("waiting trial stops recording and closes the board after the call limit", async () => {
+  const folder = scratch();
+  const { child, exited } = outsideTrial(folder, { TRIALS_MAX_CALLS: "3" });
+  const output = await waitFor(child, organizePrompt);
+  const url = /^Board address: (http:\/\/127\.0\.0\.1:\d+)$/mu.exec(output)?.[1] ?? "";
+  expect(url).not.toBe("");
+
+  const post = async (tool: string, input: object) => {
+    const response = await fetch(
+      `${url}/sanguine/canvas/${encodeURIComponent(Board.name)}/tools/${tool}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+        redirect: "error",
+      },
+    );
+
+    return { status: response.status, text: await response.text() };
+  };
+
+  const started = await post("start", { agent: "Outside", task: organizePrompt });
+  const run = /^Your run is ([\w-]+)\./u.exec(started.text)?.[1] ?? "";
+  expect(run).not.toBe("");
+  const read = await post("read", { run, type: "card", place: true });
+  const seen = placedRows(read.text);
+  expect(seen).toHaveLength(20);
+  const first = seen[0] ?? expect.fail("missing first card");
+  const target = layout[first.title] ?? expect.fail("missing target");
+
+  const edit = await post("edit", {
+    run,
+    changes: [{ update: first.ref, set: target }],
+  });
+
+  expect(edit.status).toBe(200);
+  const marker = "UNIQUE_MARKER_OVER_LIMIT";
+
+  const over = await post("edit", {
+    run,
+    changes: [{ update: first.ref, set: { title: marker } }],
+  });
+
+  expect(over.status).toBe(409);
+  expect(over.text).toContain("too many calls");
+  const { code } = await exited;
+  expect(code).toBe(1);
+
+  const [name = expect.fail("missing attempt")] = readdirSync(folder).filter((each) =>
+    each.endsWith(".jsonl"),
+  );
+
+  const file = join(folder, name);
+  const trace = readFileSync(file, "utf8");
+  expect(trace).not.toContain(marker);
+  expect(trace).toContain('"reason":"too many calls"');
+  expect(trace).toMatch(/"calls":4/u);
+  expect(trace).toMatch(/"extra":1/u);
+  expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
+    scenario: "organize",
+    driver: "outside/http",
+    verdict: "failed",
   });
 });
 

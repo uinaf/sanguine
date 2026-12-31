@@ -29,11 +29,25 @@ import {
   person,
 } from "./tasks.ts";
 
-type Proxy = { readonly url: string; readonly close: () => Promise<void> };
+type Proxy = {
+  readonly url: string;
+  readonly close: () => Promise<void>;
+  readonly calls: () => number;
+  readonly extra: () => number;
+};
 
-async function startProxy(target: URL, canvas: string, record: RecordEvent): Promise<Proxy> {
+async function startProxy(
+  target: URL,
+  canvas: string,
+  record: RecordEvent,
+  maxCalls: number,
+  onTooMany: () => void,
+): Promise<Proxy> {
   let origin = "";
   let active = 0;
+  let calls = 0;
+  let extra = 0;
+  let stopped = false;
   const idle: Array<() => void> = [];
 
   const waitIdle = (): Promise<void> =>
@@ -80,6 +94,22 @@ async function startProxy(target: URL, canvas: string, record: RecordEvent): Pro
       ).exec(path)?.[1];
 
       if (tool && request.method === "POST") {
+        calls += 1;
+
+        if (calls > maxCalls) {
+          extra += 1;
+
+          if (!stopped) {
+            stopped = true;
+            onTooMany();
+          }
+
+          response.writeHead(409, { "content-type": "text/plain; charset=utf-8" });
+          response.end("Not done: too many calls. This trial ended.\n");
+
+          return;
+        }
+
         let input: unknown = body.toString();
 
         try {
@@ -189,6 +219,8 @@ async function startProxy(target: URL, canvas: string, record: RecordEvent): Pro
 
   return {
     url: origin,
+    calls: () => calls,
+    extra: () => extra,
     close: async () => {
       await waitIdle();
 
@@ -224,7 +256,7 @@ async function waitGranted(page: BoardPage, hold: ReturnType<BoardPage["hold"]>)
   }
 }
 
-export async function waitAttempt(folder: string, revision: string) {
+export async function waitAttempt(folder: string, revision: string, maxCalls = 500) {
   const { file, record, events } = begin(folder, revision, "organize", "outside/http");
   const stem = file.slice(0, -".jsonl".length);
   const directory = await mkdtemp(join(tmpdir(), "organize-"));
@@ -239,6 +271,9 @@ export async function waitAttempt(folder: string, revision: string) {
   process.once("SIGTERM", onSignal);
   let before: ReadonlyArray<BoardCardNode> = [];
   let recorded = false;
+  let endedWhy: "run" | "signal" | "too many calls" = "run";
+  let totalCalls = 0;
+  let extraCalls = 0;
 
   const open = () =>
     openLocalServer({
@@ -298,31 +333,43 @@ export async function waitAttempt(folder: string, revision: string) {
 
       hold = page.hold([held.id]);
       await waitGranted(page, hold);
-      proxy = await startProxy(new URL(url), Board.name, record);
-      const done = Promise.withResolvers<void>();
+      const done = Promise.withResolvers<"run" | "signal" | "too many calls">();
+      const onAbort = () => done.resolve("signal");
+
+      if (stop.signal.aborted) {
+        done.resolve("signal");
+      } else {
+        stop.signal.addEventListener("abort", onAbort, { once: true });
+      }
+
+      proxy = await startProxy(new URL(url), Board.name, record, maxCalls, () => {
+        done.resolve("too many calls");
+      });
 
       const check = () => {
         if (page?.runs().some((run) => run.state.case !== "open") === true) {
-          done.resolve();
+          done.resolve("run");
         }
       };
 
       const unsubscribe = page.subscribe(check);
 
-      const aborted = new Promise<void>((resolve) => {
-        if (stop.signal.aborted) {
-          resolve();
-        } else {
-          stop.signal.addEventListener("abort", () => resolve(), { once: true });
-        }
-      });
-
       check();
       process.stdout.write(`Board address: ${proxy.url}\n`);
       process.stdout.write(`Task: ${organizePrompt}\n`);
-      await Promise.race([done.promise, aborted]);
+      endedWhy = await done.promise;
       unsubscribe();
-      record({ action: stop.signal.aborted ? "stopped by signal" : "run ended" });
+      stop.signal.removeEventListener("abort", onAbort);
+      totalCalls = proxy.calls();
+      extraCalls = proxy.extra();
+      record({
+        action:
+          endedWhy === "too many calls"
+            ? "too many calls"
+            : endedWhy === "signal"
+              ? "stopped by signal"
+              : "run ended",
+      });
     } finally {
       hold?.letGo();
       await proxy?.close();
@@ -355,7 +402,15 @@ export async function waitAttempt(folder: string, revision: string) {
         record({ stage: "undo", result });
       }
 
-      if (report.hard.length > 0) {
+      if (endedWhy === "too many calls") {
+        record({
+          verdict: "failed",
+          reason: "too many calls",
+          calls: totalCalls,
+          recorded: maxCalls,
+          extra: extraCalls,
+        });
+      } else if (report.hard.length > 0) {
         record({ verdict: "failed", reason: report.hard.join("; ") });
       } else {
         record({ verdict: "passed" });
@@ -383,7 +438,9 @@ await runMain(async () => {
   const [folder] = process.argv.slice(2);
   const cwd = import.meta.dirname;
   const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
-  const file = await waitAttempt(folder ?? join(cwd, "../../.sanguine/trials"), revision);
+  const configured = Number(process.env["TRIALS_MAX_CALLS"]);
+  const maxCalls = Number.isSafeInteger(configured) && configured > 0 ? configured : 500;
+  const file = await waitAttempt(folder ?? join(cwd, "../../.sanguine/trials"), revision, maxCalls);
   const lines = readFileSync(file, "utf8").trim().split("\n");
   const last = lines.at(-1) ?? "";
   console.log(file);

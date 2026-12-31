@@ -19,7 +19,10 @@ loopback port with a fresh SQLite file, holds the card "Update website copy", an
 address and the plain task text. That address is a small recording proxy in front of the server, so
 the attempt keeps every call and answer. It ends cleanly on `SIGINT`, `SIGTERM`, or when the run is
 no longer open, reopens the SQLite file, records the attempt, and exits 0 for a passed attempt or 1
-otherwise. The folder argument is optional; the default is `.sanguine/trials`.
+otherwise. After 500 tool calls in one attempt it stops recording full inputs and answers, counts
+the rest, records the attempt as failed with `too many calls`, and closes the board.
+`TRIALS_MAX_CALLS` changes the limit for tests. The folder argument is optional; the default is
+`.sanguine/trials`.
 
 | Task        | What a fresh client must see after restart                                                                                                     |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
