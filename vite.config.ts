@@ -24,7 +24,8 @@ const core = ["setup-all", "@sanguine.build/blood#build"];
 const builds = [...core, "@sanguine.build/blood-lint#build", "@sanguine.build/guard#build"];
 
 const disk = "--exclude '**/*.disk.test.ts'";
-const recovery = ["commits", "device", "holds", "kill"];
+const recovery = ["commits", "device"];
+const crashes = ["holds", "kill"];
 
 const ci = (args: string, dependsOn = core) => ({
   command: `vp test run ${args}`,
@@ -52,12 +53,14 @@ export default defineConfig({
       "ci-apps": ci(`--dir apps ${disk}`),
       "ci-server": ci(`--dir packages/server ${disk}`),
       "ci-demo": ci(
-        `--dir examples --exclude 'main-demo/test/{${recovery.join(",")}}.test.ts' ${disk}`,
+        `--dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' ${disk}`,
       ),
       "ci-recovery": ci(
         recovery.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
       ),
-      "ci-journeys": ci("--dir lab/test"),
+      "ci-crashes": ci(crashes.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" ")),
+      "ci-journeys": ci("--dir lab/test --exclude '{browser,leave}.test.ts'"),
+      "ci-browser": ci("lab/test/browser.test.ts lab/test/leave.test.ts"),
       "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim}/**'", builds),
       "ci-packed": ci("--dir tools/pack --exclude 'test/starter-{app,festival}.test.ts'"),
       "ci-starters": ci(

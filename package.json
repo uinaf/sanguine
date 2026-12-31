@@ -24,6 +24,8 @@
     "verify:apps": "vp run ci-apps",
     "verify:browser": "vp run test-browser && vp run test-packed",
     "verify:client": "vp run ci-client",
+    "verify:crashes": "vp run ci-crashes",
+    "verify:tabs": "vp run ci-browser",
     "verify:cloudflare": "vp run ci-cloudflare",
     "verify:demo": "vp run ci-demo",
     "verify:disk": "vp run test-disk",

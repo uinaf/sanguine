@@ -34,9 +34,10 @@ For changes to restart or undo, run [verify-collaboration](.agents/skills/verify
 | Reconnects, crashes, late answers    | [Generated stories](lab/sim/README.md)                   | `node lab/sim/main.ts`, `pnpm exec vp test lab/sim`                                |
 | The order of two events in the rules | [A search of every order](model/protocol/README.md)      | `pnpm exec vp test model/protocol`                                                 |
 | The amount of work                   | [Exact counts](lab/bench/README.md)                      | `pnpm exec vp run @sanguine.build/bench#verify`                                    |
-| Code that a break names              | [Deliberate breaks](lab/guard/README.md)                 | `pnpm guard lab/guard/breaks/NAME.patch`                                           |
+| Code that a break names              | [Deliberate breaks](lab/guard/README.md)                 | Run the [named patches](lab/guard/README.md) that exercise the change.             |
 | The guard or how it judges results   | Every break and control                                  | `pnpm guard`                                                                       |
 
+- For example, run `pnpm guard lab/guard/breaks/a-failed-retry-hides-new-advice.patch` for retry advice. If you cannot tell which breaks apply, run `pnpm guard`.
 - See a new check fail for the expected reason. Take expected values from the rules or real output, never from the code under test.
 - For the website, [check the built drawing and each deployment](.agents/skills/verify-website/SKILL.md).
 - Never skip or weaken a check to make it pass. When a browser test fails, look in `.sanguine/evidence/`.
