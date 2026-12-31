@@ -100,6 +100,7 @@ const filesOfAll = async (folder: string): Promise<Array<string>> => {
 
 test("the jobs together do all that `pnpm verify` does", () => {
   expect(jobs).toContain("judge");
+  expect(jobs).toContain("sim-commands");
   expect(new Set(jobs).size).toBe(jobs.length);
   expect(find(list, afterMerge)).toBe("breaks-1, breaks-2, breaks-3");
 
@@ -156,6 +157,10 @@ test("a test in a new folder runs in exactly one job", async () => {
     "lab/new/test/a.test.ts",
     "lab/panel/a.test.ts",
     "lab/sim/a.test.ts",
+    "lab/sim/test/exits.guard.test.ts",
+    "lab/sim/test/exits.holds.test.ts",
+    "lab/sim/test/exits.new.test.ts",
+    "lab/sim/test/exits.test.ts",
     "lab/states/a.test.ts",
     "lab/test/a.test.ts",
     "lab/test/browser.test.ts",

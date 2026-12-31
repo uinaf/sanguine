@@ -39,6 +39,7 @@ jobs:
           - tooling
           - panel
           - judge
+          - sim-commands
           - model
           - protocol
           - compare-1
@@ -84,7 +85,7 @@ jobs:
           restore-keys: checks-${{ matrix.part }}-
 
       - name: Reuse compiled JavaScript between Node processes in this job
-        if: matrix.part == 'judge'
+        if: matrix.part == 'judge' || matrix.part == 'sim-commands'
         run: echo "NODE_COMPILE_CACHE=$RUNNER_TEMP/node-compile" >> "$GITHUB_ENV"
 
       - name: Verify
