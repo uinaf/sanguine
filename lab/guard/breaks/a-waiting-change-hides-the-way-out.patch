@@ -5,7 +5,7 @@ Test: lab/test/recovery.test.ts > a change that waits does not hide one that can
 
 --- a/apps/www/src/drawing/shared.ts
 +++ b/apps/www/src/drawing/shared.ts
-@@ -180,3 +180,2 @@
-       changes.find((change) => change.id === shown && change.canSendAgain) ??
--      changes.find((change) => change.canSendAgain) ??
-       changes[0];
+@@ -195,2 +195,2 @@
+       ? current
+-      : (changes.find((change) => change.canSendAgain) ?? current ?? changes[0]);
++      : (current ?? changes[0]);

@@ -184,13 +184,14 @@ function recovery(room: OpenDrawing) {
   };
 
   function render() {
-    const restore = panel.querySelector("#send:focus, #drop:focus")?.id;
+    const focused = document.activeElement;
+    const restore = focused?.matches("#send, #drop") ? focused.id : undefined;
     const changes = room.unsaved();
+    const current = changes.find((change) => change.id === shown);
 
-    const first =
-      changes.find((change) => change.id === shown && change.canSendAgain) ??
-      changes.find((change) => change.canSendAgain) ??
-      changes[0];
+    const first = current?.canSendAgain
+      ? current
+      : (changes.find((change) => change.canSendAgain) ?? current ?? changes[0]);
 
     if (shown !== first?.id) {
       for (const control of [button("send"), button("drop")]) {
@@ -227,7 +228,7 @@ function recovery(room: OpenDrawing) {
 
     const checking =
       first.code === "never_sent" &&
-      send.matches(":focus") &&
+      focused === send &&
       (why !== null || send.ariaDisabled === "true");
 
     send.hidden = !first.canSendAgain && !checking;

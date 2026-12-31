@@ -12,7 +12,7 @@ type Left = Pick<
 declare global {
   interface Window {
     leave: (changes: ReadonlyArray<Left>) => void;
-    offline: (away: boolean) => void;
+    offline: (away: boolean, next?: ReadonlyArray<Left>) => void;
     finishRetry: () => void;
     acted: Array<string>;
   }
@@ -32,7 +32,11 @@ const room = `
       if (id === "late") throw new Error("already gone");
     };
     window.leave = (next) => { changes = next; onChange(); };
-    window.offline = (away) => { state.why = away ? "offline" : null; onChange(); };
+    window.offline = (away, next = changes) => {
+      state.why = away ? "offline" : null;
+      changes = next;
+      onChange();
+    };
     const marks = [], peers = [], drags = new Map();
     return { loaded: Promise.resolve(), state: () => state, marks: () => marks, peers: () => peers,
       drags: () => drags, unsaved: () => changes, sendAgain: end("send"), drop: end("drop"),
@@ -215,16 +219,38 @@ test("Send keeps keyboard focus through a disconnect unless the person moves on"
   }
 });
 
+const checking = (id: string): Left => ({
+  ...ready(id),
+  message: "Checking whether this edit was saved.",
+  next: "Wait for the server to check the original edit.",
+  canSendAgain: false,
+});
+
+test.each(["send", "drop"])(
+  "when all changes need a lookup, %s stays on the offered change",
+  async (id) => {
+    const page = await openRecovery();
+    const focused = () => page.evaluate(() => document.activeElement?.id);
+
+    await leave(page, blocked("move"), ready("group"));
+    await page.locator(`#${id}`).focus();
+    await leave(page, ready("move"), ready("group"));
+    const waiting = [checking("move"), checking("group")];
+
+    await page.evaluate((next) => window.offline(true, next), waiting);
+    expect(await focused(), "offline").toBe(id);
+    await page.evaluate(() => window.offline(false));
+    expect(await focused(), "checking both changes").toBe(id);
+    await leave(page, ready("move"), ready("group"));
+    expect(await focused(), "both can go out").toBe(id);
+    await page.keyboard.press("Enter");
+    expect(await acted(page), "the same change").toEqual([`${id} group`]);
+  },
+);
+
 test("Send now stays focused while the server checks a closed tab again", async () => {
   const page = await openRecovery();
   const send = page.locator("#send");
-
-  const checking = {
-    ...ready("first"),
-    message: "Checking whether this edit was saved.",
-    next: "Wait for the server to check the original edit.",
-    canSendAgain: false,
-  };
 
   await leave(page, ready("first"));
   await send.focus();
@@ -233,7 +259,7 @@ test("Send now stays focused while the server checks a closed tab again", async 
     await page.evaluate((change) => {
       window.offline(true);
       window.leave([change]);
-    }, checking);
+    }, checking("first"));
     expect(await send.isVisible(), "still on the same change").toBe(true);
     expect(await send.isDisabled()).toBe(true);
     await page.evaluate(() => window.offline(false));

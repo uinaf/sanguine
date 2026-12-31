@@ -1,0 +1,11 @@
+Break: While the server checks every change, Discard switches to the first one
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > when all changes need a lookup, drop stays on the offered change
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -195,2 +195,2 @@
+       ? current
+-      : (changes.find((change) => change.canSendAgain) ?? current ?? changes[0]);
++      : (changes.find((change) => change.canSendAgain) ?? changes[0]);
