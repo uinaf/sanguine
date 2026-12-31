@@ -1,0 +1,10 @@
+Break: When its end fails a run keeps waiting for that end and ignores a person's Stop
+Promise: a-stop-reaches-the-agent
+Rule: S8
+Test: packages/client/test/restored.test.ts > a run whose end failed still hears when a person stops it
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -385,2 +385,1 @@
+-        ending -= 1;
+         look();

@@ -4,13 +4,14 @@ import { describe, expect, test, vi } from "vite-plus/test";
 import { bytesOf, entry, fieldSet, set, withEdit } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
-import type { Kept } from "../src/client.ts";
+import type { Kept, Tab } from "../src/client.ts";
 import {
   answer,
   card,
   entries,
   type Line,
   listOf,
+  newCores,
   newDevice,
   newPage,
   newTab,
@@ -63,8 +64,12 @@ function greet(line: Line, clientId: string, ...more: ReadonlyArray<Uint8Array>)
   line.tell(entries(0, card, ...more));
 }
 
-async function livePage(store: Store, device = newDevice(undefined, store)) {
-  const page = await newPage(store, device);
+async function livePage(
+  store: Store,
+  device = newDevice(undefined, store),
+  openCore?: Tab["openCore"],
+) {
+  const page = await newPage(store, device, openCore);
   let server = await page.line(0);
 
   greet(server, "N");
@@ -432,10 +437,10 @@ const savedMove = bytesOf(
   }),
 );
 
-async function pageWithSavedMove(more: Partial<Kept> = {}) {
+async function pageWithSavedMove(more: Partial<Kept> = {}, openCore?: Tab["openCore"]) {
   const edits = [{ edit: move("A", 1, 1), state: "sent" as const }];
   const store = storeOf({ one: recordOf("A", { edits, ...more }) });
-  const page = await livePage(store);
+  const page = await livePage(store, undefined, openCore);
 
   return { ...page, store, other: await lineOf(page, "A") };
 }
@@ -539,6 +544,64 @@ test("a closed tab that is in the restored canvas before its page says saved onc
   await comesBack(page, "restored", savedMove);
   expect(listOf(page)).toEqual(["A/1 saved"]);
 });
+
+test.each(["opens late", "fails to open at first"])(
+  "a saved move of a closed tab waits for its page when the restored canvas %s",
+  async (how) => {
+    const cores = newCores();
+    const page = await pageWithSavedMove({}, cores.openCore);
+    const opening = cores.holdNext();
+    const isLate = how === "opens late";
+
+    const comeBack = async () => {
+      const { length } = page.lines;
+
+      page.clock.pass(patience.longestPauseMs);
+
+      const line = await lineOf(page, "N", length);
+
+      line.tell(welcome(2, "N", "restored"));
+      line.tell(entries(0, card, savedMove));
+
+      return line;
+    };
+
+    page.server.cut();
+
+    const own = await comeBack();
+
+    await opening.reached;
+
+    if (!isLate) {
+      opening.fail();
+      await sees(() => own.state, "closed");
+    }
+
+    page.other.tell(welcome(2, "A", "restored"));
+    page.other.tell(entries(0, card, savedMove));
+    page.other.tell({ case: "mark", value: { bytes: new Uint8Array(8) } });
+    await sees(
+      () => page.other.state === "closed" || wordsOf(page.other).includes("mark"),
+      true,
+      "the closed tab has read its entry",
+    );
+    expect(page.client.confirmed().historyId).toBe("history");
+    expect(listOf(page), "while the page shows the old canvas").toEqual(["A/1 waiting"]);
+
+    if (isLate) {
+      opening.open();
+    } else {
+      await comeBack();
+    }
+
+    await sees(() => page.client.confirmed(), { historyId: "restored", position: 2 });
+    await sees(() => listOf(page), ["A/1 saved"]);
+    await sees(() => page.clock.sleeping().includes(lookMs), true);
+    page.clock.pass(lookMs);
+    await sees(() => recordsIn(page.store), { own: "" });
+    expect(listOf(page), "once the page has taken it over").toEqual(["A/1 saved"]);
+  },
+);
 
 test("a move that a closed tab saved in the restored canvas stays on the list", async () => {
   const page = await pageWithSavedMove();

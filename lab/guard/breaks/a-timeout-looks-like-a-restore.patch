@@ -1,0 +1,12 @@
+Break: The server reports a restore when the planner waited too long for an answer
+Promise: an-agent-waits-to-be-asked
+Rule: #44
+Test: lab/test/board.test.ts > a planner that gave up does not say that it changed nothing
+
+--- a/lab/server.ts
++++ b/lab/server.ts
+@@ -147,3 +147,3 @@
+   if (moved === "failed") {
+-    response.writeHead(500).end();
++    response.writeHead(204).end();
+   } else if (moved === "restored") {

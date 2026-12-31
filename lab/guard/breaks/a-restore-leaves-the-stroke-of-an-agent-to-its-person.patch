@@ -5,7 +5,11 @@ Test: packages/client/test/drawing.test.ts > an agent's stroke during a restore 
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -501,2 +501,2 @@
+@@ -439,2 +439,2 @@
+-    if (agent?.wasRestored()) {
++    if (canvas !== Drawing && agent?.wasRestored()) {
+       return turnAway(runIsOver);
+@@ -516,2 +516,2 @@
 -    if (!initial && agent === undefined && mustLoadFirst(written.changes)) {
 +    if (!initial && mustLoadFirst(written.changes)) {
        return putAside(notLoaded, readWork(written.changes), meant, written.changes);

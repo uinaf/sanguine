@@ -1,0 +1,11 @@
+Break: A run that was starting goes on when an old server confirms its start after a restore
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a run that was starting is over when the restored canvas opens and the old server then confirms its start
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -254,2 +254,2 @@
+   const runOf = begin.id;
+-  const wasRestored = () => history() !== begin;
++  const wasRestored = () => history().id !== begin.id;

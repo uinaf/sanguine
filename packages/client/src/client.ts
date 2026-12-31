@@ -294,6 +294,8 @@ class RunIsOver extends Error {
   override name = "RunIsOver";
 }
 
+type Announced = { readonly id: string };
+
 /** W9. Only the connection of the open page shows drags, never a helper for a closed tab. */
 export type Drags = {
   readonly hear: (drag: PeerDrag) => boolean;
@@ -315,13 +317,19 @@ export interface Client {
    * stays as it is, when `target` is no run in `runs`, or when it would replace an item with
    * `isFromBefore`: after a restore, the number can mean another run.
    *
-   * `runOf` is the history in which the run of this work began. After a restore, another run can have
-   * its number. So `add` then throws `RunIsOver`, and nothing is sent (E11). The server takes no work
-   * in a run without it.
+   * Give `runOf` the object that this client's `announced()` returned before the start. A restore
+   * ends the run, so `add` then rejects with `RunIsOver` before sending anything (E11). A string
+   * checks only the latest id and cannot detect a return to an earlier server.
    */
-  readonly add: (work: Work, replaces?: string, runOf?: string) => Promise<string>;
-  /** The history of the canvas, in which new work goes out. Empty before the first welcome. */
+  readonly add: (work: Work, replaces?: string, runOf?: string | Announced) => Promise<string>;
+  /** The id of the history the client has opened. Empty until the device or the server names one. */
   readonly history: () => string;
+  /**
+   * The history that the server named last. Runs begin and go on only in this one. After the news of
+   * a restore, `history` stays behind it until a core for the restored canvas has opened. Each change
+   * gives a new object, even if a previous server later welcomes the page with an earlier id (E11).
+   */
+  readonly announced: () => Announced;
   /** The history in which this saved item of the list was saved. */
   readonly savedIn: (key: string) => string;
   /** The deterministic name of the initial edit of a history. */
@@ -680,6 +688,7 @@ export async function openClient(
   let person = kept?.person;
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
+  let serverHistory = Object.freeze({ id: historyId });
   let nextNumber = kept?.nextNumber ?? 1;
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
@@ -1669,7 +1678,12 @@ export async function openClient(
     const isOtherHistory = historyId !== "" && historyId !== value.historyId;
     reader.welcome(isOtherHistory, value.position);
 
+    if (serverHistory.id !== value.historyId) {
+      serverHistory = Object.freeze({ id: value.historyId });
+    }
+
     if (isOtherHistory) {
+      announce();
       await copy.follow(value.historyId, value.position);
       saved = [];
       unseen = unseen.map((each) =>
@@ -2608,13 +2622,16 @@ export async function openClient(
     }),
     confirmed: copy.confirmed,
     history: () => historyId,
+    announced: () => serverHistory,
     savedIn: (key) => visible.saved.find((item) => item.key === key)?.historyId ?? visible.editsIn,
     initialName: (madeIn) => initialNameFor(madeIn),
     hold: holds.hold,
     drag,
-    add: async (work, replaces, runOf) => {
+    add: async (work, replaces, began) => {
+      const runOf = began === undefined ? undefined : serverHistory.id;
+
       const requireHistory = () => {
-        if (runOf !== undefined && runOf !== historyId) {
+        if (began !== undefined && began !== serverHistory && began !== serverHistory.id) {
           throw new RunIsOver("the run began before the canvas was restored");
         }
       };
@@ -2670,6 +2687,10 @@ export async function openClient(
           }
 
           requireHistory();
+
+          if (runOf !== undefined && runOf !== historyId) {
+            throw new RunIsOver("the restored canvas did not open, so no run can begin in it yet");
+          }
 
           if (left && lookupExpired(left)) {
             return resumeOriginal(item, left);

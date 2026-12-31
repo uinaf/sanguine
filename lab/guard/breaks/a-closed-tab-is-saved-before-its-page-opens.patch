@@ -1,0 +1,11 @@
+Break: A move of a closed tab says saved while the page still shows the canvas from before the restore
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/page.test.ts > a saved move of a closed tab waits for its page when the restored canvas fails to open at first
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -302,2 +302,2 @@
+   const isPresent = (historyId: string): boolean =>
+-    own.history() === "" || historyId === own.history();
++    own.history() === "" || historyId === own.announced().id;

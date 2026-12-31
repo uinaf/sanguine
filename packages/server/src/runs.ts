@@ -29,7 +29,7 @@ export interface Runs extends AsyncDisposable {
   /** False while that agent still works, also when it works for somebody else, or its end is not saved yet. */
   readonly start: (agent: AnyAgent, personId: string) => boolean;
   readonly isWorking: (agent: AnyAgent) => boolean;
-  /** The number of the run while it works. Before its start is saved, there is none yet. */
+  /** The number of the run while it works. There is none before its start is saved or after a restore. */
   readonly runOf: (agent: AnyAgent) => number | null;
 }
 
@@ -52,7 +52,7 @@ type Wait = (typeof waits)[keyof typeof waits];
 const waitIn = (why: SaveState["why"]): Wait | undefined =>
   why === "storage_full" || why === "needs_snapshot" ? waits[why] : undefined;
 
-type Work = { run: number | null; readonly done: Promise<void> };
+type Work = { run: () => number | null; readonly done: Promise<void> };
 
 type Tally = {
   saved: number;
@@ -240,7 +240,7 @@ export function openRuns(parts: Parts): Runs {
   async function work(
     agent: AnyAgent,
     personId: string,
-    began: (run: number) => void,
+    began: (run: Work["run"]) => void,
   ): Promise<string> {
     const { name, canvas: definition } = agent;
     const tally: Tally = { saved: 0, others: new Map(), open: new Set(), run: "none", until: "" };
@@ -289,12 +289,22 @@ export function openRuns(parts: Parts): Runs {
       const run = await startRun(canvas, { name: agent.task });
 
       const end = (reason: "finished" | "stopped" | "failed"): Promise<void> => {
+        if (run.wasRestored()) {
+          tally.run = "ended";
+
+          return Promise.resolve();
+        }
+
         ended ??= run.end(reason).then(
           () => {
             tally.run = "ended";
           },
           (error: unknown) => {
-            count(tally, Error.isError(error) ? error.message : inspect(error));
+            if (run.wasRestored()) {
+              tally.run = "ended";
+            } else {
+              count(tally, Error.isError(error) ? error.message : inspect(error));
+            }
           },
         );
 
@@ -318,13 +328,18 @@ export function openRuns(parts: Parts): Runs {
           return;
         }
 
-        endedBy = run.stopped.reason === "undone" ? "was undone" : "was stopped on the page";
+        endedBy =
+          run.stopped.reason === "restored"
+            ? "ended, because the canvas was restored"
+            : run.stopped.reason === "undone"
+              ? "was undone"
+              : "was stopped on the page";
         tally.run = "ended";
         cutLater();
       };
 
       tally.run = "started";
-      began(run.number);
+      began(() => (run.wasRestored() ? null : run.number));
       run.stopped.addEventListener("abort", endedOnPage, { once: true });
 
       if (run.stopped.aborted) {
@@ -406,7 +421,7 @@ export function openRuns(parts: Parts): Runs {
       }
 
       const now: Work = {
-        run: null,
+        run: () => null,
         done: work(agent, personId, (run) => {
           now.run = run;
         })
@@ -428,7 +443,7 @@ export function openRuns(parts: Parts): Runs {
       return true;
     },
     isWorking: (agent) => working.has(agent),
-    runOf: (agent) => working.get(agent)?.run ?? null,
+    runOf: (agent) => working.get(agent)?.run() ?? null,
     [Symbol.asyncDispose]: async () => {
       stopped.abort();
       await Promise.all([...working.values()].map(({ done }) => done));

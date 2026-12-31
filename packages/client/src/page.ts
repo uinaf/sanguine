@@ -81,6 +81,7 @@ export interface Page {
   /** As in the client. It also rejects an undo while `mayUndo` is not `yes`. */
   readonly add: Client["add"];
   readonly history: Client["history"];
+  readonly announced: Client["announced"];
   readonly initialName: Client["initialName"];
   readonly hold: Client["hold"];
   readonly drag: Client["drag"];
@@ -673,6 +674,7 @@ export async function openPage(
       return own.add(work, ...rest);
     },
     history: own.history,
+    announced: own.announced,
     initialName: own.initialName,
     hold: own.hold,
     drag: own.drag,

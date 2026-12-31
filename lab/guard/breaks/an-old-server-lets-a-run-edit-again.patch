@@ -1,0 +1,11 @@
+Break: A run stopped by a restore sends an edit when its old server answers
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a run that a restore stopped cannot edit after an old server welcomes its page again
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -448,2 +448,2 @@
+-    if (agent?.wasRestored()) {
++    if (agent !== undefined && agent.runOf !== client.announced().id) {
+       return turnAway(runIsOver);

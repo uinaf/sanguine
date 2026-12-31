@@ -1,0 +1,11 @@
+Break: A new run asked for during a restore is refused as an old one
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a new run asked for while the restored canvas opens waits, and begins there
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2454,2 +2454,2 @@
+-        if (began !== undefined && began !== serverHistory && began !== serverHistory.id) {
++        if (began !== undefined && (runOf !== historyId || (began !== serverHistory && began !== serverHistory.id))) {
+           throw new RunIsOver("the run began before the canvas was restored");

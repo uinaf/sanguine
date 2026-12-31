@@ -1,0 +1,11 @@
+Break: The server tries to end an outside run that a restore has already ended
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/server/test/outside-ends.test.ts > a start kept by a restore comes too late for the outside agent, without an error ending it
+
+--- a/packages/server/src/outside/work.ts
++++ b/packages/server/src/outside/work.ts
+@@ -362,2 +362,2 @@
+-      if (run.wasRestored()) {
++      if (run.stopped.reason === "undone") {
+         return { tag: "late" };

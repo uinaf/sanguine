@@ -1,0 +1,11 @@
+Break: A run stopped by a restore reads the drawing again when its old server answers
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a run that a restore stopped cannot read after an old server welcomes its page again
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -312,2 +312,2 @@
+-    if (wasRestored() || inside.shownHistory() !== runOf) {
++    if (history().id !== runOf || inside.shownHistory() !== runOf) {
+       throw new Error(whyOver.restored);
