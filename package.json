@@ -10,6 +10,8 @@
     "predemo": "vp run @sanguine.build/blood#build",
     "demo": "pnpm --dir examples/main-demo start",
     "prelab": "vp run @sanguine.build/blood#build",
+    "board": "pnpm --dir examples/board start",
+    "preboard": "vp run @sanguine.build/blood#build",
     "lab": "node tools/lab.ts",
     "merge": "node tools/merge.ts",
     "panel": "node lab/panel/main.ts",
