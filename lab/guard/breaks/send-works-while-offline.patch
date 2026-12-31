@@ -6,6 +6,6 @@ Test: lab/test/recovery.test.ts > Send keeps keyboard focus through a disconnect
 --- a/apps/www/src/drawing/shared.ts
 +++ b/apps/www/src/drawing/shared.ts
 @@ -246,2 +246,2 @@
--    offer(send, busy || !room.state().canEdit || room.state().why !== null, () => {
-+    offer(send, busy || !room.state().canEdit, () => {
+-    offer(send, busy || !canEdit || why !== null || !first.canSendAgain, () => {
++    offer(send, busy || !canEdit || !first.canSendAgain, () => {
        if (first.code !== "unknown" || window.confirm(message)) {

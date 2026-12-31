@@ -180,7 +180,12 @@ test("Send keeps keyboard focus through a disconnect unless the person moves on"
   const page = await openRecovery();
   const send = page.locator("#send");
 
-  await leave(page, ready("first"));
+  await leave(page, {
+    ...ready("first"),
+    code: "canvas_full",
+    message: "The canvas is full.",
+    next: "Remove something from it. Then send this one again.",
+  });
   await send.focus();
 
   for (const move of [false, true]) {
@@ -207,6 +212,45 @@ test("Send keeps keyboard focus through a disconnect unless the person moves on"
     expect(await page.evaluate(() => document.activeElement?.id), "connected").toBe(
       move ? "share" : "send",
     );
+  }
+});
+
+test("Send now stays focused while the server checks a closed tab again", async () => {
+  const page = await openRecovery();
+  const send = page.locator("#send");
+
+  const checking = {
+    ...ready("first"),
+    message: "Checking whether this edit was saved.",
+    next: "Wait for the server to check the original edit.",
+    canSendAgain: false,
+  };
+
+  await leave(page, ready("first"));
+  await send.focus();
+
+  for (const move of [false, true]) {
+    await page.evaluate((change) => {
+      window.offline(true);
+      window.leave([change]);
+    }, checking);
+    expect(await send.isVisible(), "still on the same change").toBe(true);
+    expect(await send.isDisabled()).toBe(true);
+    await page.evaluate(() => window.offline(false));
+    expect(await send.isDisabled(), "connected, still checking").toBe(true);
+    expect(await page.locator("#send:focus").count()).toBe(1);
+    await page.keyboard.press("Enter");
+    await page.keyboard.down("Space");
+
+    if (move) {
+      await page.locator("#reason").click();
+    }
+
+    await leave(page, ready("first"));
+    await page.keyboard.up("Space");
+    expect(await acted(page)).toEqual([]);
+    expect(await send.isEnabled()).toBe(true);
+    expect(await page.locator("#send:focus").count()).toBe(move ? 0 : 1);
   }
 });
 

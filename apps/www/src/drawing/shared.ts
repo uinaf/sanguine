@@ -223,7 +223,14 @@ function recovery(room: OpenDrawing) {
 
     const send = button("send");
     const drop = button("drop");
-    send.hidden = !first.canSendAgain;
+    const { why, canEdit } = room.state();
+
+    const checking =
+      first.code === "never_sent" &&
+      send.matches(":focus") &&
+      (why !== null || send.ariaDisabled === "true");
+
+    send.hidden = !first.canSendAgain && !checking;
     send.textContent = first.code === "never_sent" ? "Send now" : "Send again";
 
     function offer(control: HTMLButtonElement, disabled: boolean, choose: () => void) {
@@ -243,7 +250,7 @@ function recovery(room: OpenDrawing) {
       };
     }
 
-    offer(send, busy || !room.state().canEdit || room.state().why !== null, () => {
+    offer(send, busy || !canEdit || why !== null || !first.canSendAgain, () => {
       if (first.code !== "unknown" || window.confirm(message)) {
         void act(first.id, message, room.sendAgain);
       }
