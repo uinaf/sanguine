@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { launchBrowser } from "../../../tools/launch.ts";
 import type { Mark, Point, surface } from "@sanguine.build/client/editor";
+import { countWork } from "./work.ts";
 
 const entry = import.meta.resolve("@sanguine.build/client/editor");
 
@@ -451,6 +452,39 @@ test("drags of others write one transform for each mark that moves, and nothing 
       ],
       again: [],
     });
+  });
+});
+
+test("selecting and moving many strokes lays the drawing out once and repaints none of them", async () => {
+  await withLines(async (page) => {
+    await page.evaluate(() => {
+      const rig = window.dragging;
+      rig.marks = Array.from({ length: 200 }, (_, i) => ({
+        ...{ id: String(i), writer: "You" },
+        ink: rig.line(0, i - 100),
+      }));
+      rig.drawing.render(rig.marks);
+    });
+    await countWork(page, "svg");
+
+    await page.mouse.move(350, 150);
+    await page.mouse.down();
+    await page.mouse.move(650, 450);
+    await page.evaluate(() => takeWork());
+    await page.mouse.up();
+    expect(await pressed(page)).toHaveLength(200);
+    expect((await page.evaluate(() => takeWork())).layouts, "select").toBeLessThanOrEqual(2);
+
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.move(530, 300);
+    await page.evaluate(() => takeWork());
+    await page.mouse.up();
+    const drop = await page.evaluate(() => takeWork());
+    expect(await places(page)).toMatchObject({ 0: "30 -100", 199: "30 99" });
+    expect(drop.layouts, "drop").toBeLessThanOrEqual(1);
+    expect(drop.writes["d"] ?? 0, "no path is written again").toBe(0);
+    expect(drop.writes["stroke"] ?? 0).toBe(0);
   });
 });
 

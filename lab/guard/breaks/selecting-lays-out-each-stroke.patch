@@ -1,0 +1,14 @@
+Break: Selecting many strokes makes the browser lay out the drawing for each of them
+Promise: a-page-follows-its-canvas
+Rule: #89
+Test: packages/client/test/drags.test.ts > selecting and moving many strokes lays the drawing out once and repaints none of them
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -408,5 +408,5 @@ export function surface(
+       selected.set(mark.id, dashed());
+       mark.group.setAttribute("aria-pressed", "true");
+-      outline(mark, bounds);
++      outline(mark);
+     }
+ 

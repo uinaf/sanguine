@@ -8,6 +8,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { browserName } from "../../../tools/browser.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
+import { countWork } from "../../client/test/work.ts";
 import type { AnyAgent } from "../../server/src/agents.ts";
 import { open, openTab, readLog, sees } from "../../server/test/harness.ts";
 import { Board, Card } from "./canvas-plan.ts";
@@ -170,6 +171,69 @@ test("a marquee selects two strokes and a card, and one drag moves all three as 
 
   expect(readLog(file)).toHaveLength(2);
   expect(readLog(file).every((line) => line.endsWith(", edit"))).toBe(true);
+});
+
+test("selecting and dropping a card with many strokes lays the drawing out once and repaints none of them", async () => {
+  const { page } = await visit();
+  const saved = () => page.locator(".sanguine-status").textContent();
+
+  await page.getByRole("button", { name: "Seed many" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(100);
+  await expect.poll(saved).toBe("Saved");
+  await countWork(page, ".sanguine-editor");
+
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 320);
+  await page.evaluate(() => takeWork());
+  await page.mouse.up();
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(100);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(1);
+  expect((await page.evaluate(() => takeWork())).layouts, "select").toBeLessThanOrEqual(2);
+
+  await page.mouse.move(570, 270);
+  await page.mouse.down();
+  await page.mouse.move(610, 290, { steps: 5 });
+  await page.evaluate(() => takeWork());
+  await page.mouse.up();
+  await expect.poll(() => at(page)).toMatchObject({ x: 90, y: -80 });
+  await expect.poll(saved).toBe("Saved");
+  expect(new Set(await transforms(page))).toEqual(new Set(["translate(40 20)"]));
+
+  const drop = await page.evaluate(() => takeWork());
+  expect(drop.layouts, "drop").toBeLessThanOrEqual(1);
+  expect(drop.writes["d"] ?? 0, "no path is written again").toBe(0);
+  expect(await page.locator("[data-item]").evaluate((node) => node.style.translate)).toBe("");
+});
+
+test("a box dropped together with a card keeps its frame around it and has no corners", async () => {
+  const { page } = await visit();
+
+  await page.getByRole("button", { name: "Seed box" }).click();
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(1);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 320);
+  await page.mouse.up();
+  await page.mouse.move(570, 270);
+  await page.mouse.down();
+  await page.mouse.move(610, 290, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => at(page)).toMatchObject({ x: 90, y: -80 });
+
+  const mark = page.locator("[data-mark]");
+  const frame = await mark.locator("rect").boundingBox();
+  const ink = await mark.locator("[data-ink]").boundingBox();
+
+  if (frame === null || ink === null) {
+    throw new Error("The box or its frame is not there");
+  }
+
+  expect(frame.x + frame.width / 2).toBeCloseTo(ink.x + ink.width / 2, 0);
+  expect(frame.y + frame.height / 2).toBeCloseTo(ink.y + ink.height / 2, 0);
+  expect(ink.x, "the box moved with the card").toBeCloseTo(340, -1);
+  expect(await page.locator("[data-corner]").count()).toBe(0);
 });
 
 test("typing, selecting text with the mouse and arrow keys inside the input never moves or deletes the card", async () => {

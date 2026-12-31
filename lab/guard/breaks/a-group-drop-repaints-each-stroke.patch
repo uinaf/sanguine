@@ -1,0 +1,12 @@
+Break: A group drop writes the path of each stroke again, though only its position changed
+Promise: a-page-follows-its-canvas
+Rule: #89
+Test: packages/client/test/drags.test.ts > selecting and moving many strokes lays the drawing out once and repaints none of them
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -664,3 +664,3 @@
+         const { d, color, width } = mark.ink;
+-        const isOnlyMoved = existing && d === ink.d && color === ink.color && width === ink.width;
++        const isOnlyMoved = false;
+         mark.ink = ink;

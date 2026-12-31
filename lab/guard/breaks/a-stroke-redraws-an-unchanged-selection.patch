@@ -9,6 +9,6 @@ Test: packages/client/test/resize.test.ts > a new stroke leaves the handles of a
      }
  
      select(chosenIds());
-+    selection().forEach(outline);
++    selection().forEach((mark) => outline(mark));
  
      if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {
