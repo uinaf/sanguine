@@ -1420,11 +1420,25 @@ export async function openClient(
     edits = edits.filter((other) => other.edit !== edit);
   }
 
+  function separateRetry(edit: Edit): void {
+    notKept = notKept.map((item) =>
+      item.retry === edit && item.isChanged
+        ? {
+            key: `new/${(lastKey += 1)}`,
+            work: item.work,
+            historyId: item.historyId,
+            isLost: false,
+          }
+        : item,
+    );
+  }
+
   function endSaved(ended: UnseenEdit, position: number): void {
     const key = keyOf(ended.edit);
 
     connection?.notInLog.delete(ended.edit);
     unseen = unseen.filter((other) => other !== ended);
+    separateRetry(ended.edit);
     notKept = notKept.filter((other) => other.key !== key);
     saved = [...saved, { ...namedEdit(ended.edit), position, historyId }];
   }
@@ -1544,10 +1558,7 @@ export async function openClient(
     }
 
     if (mine.how.state === "left" && outcome.case !== "unknown") {
-      notKept = notKept.filter(
-        ({ retry, isChanged }) =>
-          retry !== asked || (isChanged === true && outcome.case === "notInLog"),
-      );
+      notKept = notKept.filter(({ retry, isChanged }) => retry !== asked || isChanged === true);
     }
 
     if ((mine.goesAfter === true || mine.how.state === "left") && outcome.case === "notInLog") {
@@ -1566,6 +1577,7 @@ export async function openClient(
     if (how.state === "saved") {
       endSaved(mine, how.position);
     } else {
+      separateRetry(asked);
       unseen = unseen.map((each) =>
         each === mine ? { ...mine, how, goesAfter: undefined } : each,
       );

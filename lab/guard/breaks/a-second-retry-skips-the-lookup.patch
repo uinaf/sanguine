@@ -1,0 +1,11 @@
+Break: The judge checks the absence of a closed-tab edit only on the first retry
+Promise: every-edit-ends
+Rule: E5
+Test: lab/sim/test/judge.test.ts > a changed retry loses its lookup twice, second absence: false
+
+--- a/lab/sim/src/judge.ts
++++ b/lab/sim/src/judge.ts
+@@ -102,2 +102,2 @@
+-    if (original && original.name === key && !talks.mayRetry(tab, key)) {
++    if (original && original === edit && original.name === key && !talks.mayRetry(tab, key)) {
+       stage.fail("retry before lookup", `${books.who(original)} was retried before an absence`, {

@@ -1,6 +1,6 @@
 import { digestOf, type Edit, openBooks } from "./books.ts";
 import { type Task, taskOf } from "./canvas.ts";
-import { type Devices, watchDevices } from "./devices.ts";
+import { type Devices, lineOf, watchDevices } from "./devices.ts";
 import { sayError } from "./errors.ts";
 import type { Caller, Mail } from "./network.ts";
 import { type Owners, watchOwners } from "./owners.ts";
@@ -66,10 +66,15 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
   const early = new Set<number>();
 
+  const leftIn = (edit: Edit | undefined) =>
+    lineOf(edit).find((each) => each.said?.state === "left");
+
   function lostLookup({ tab, replaces, content }: Edit, error: Error): boolean {
+    const original = leftIn(replaces);
+
     if (
-      replaces?.said?.state !== "left" ||
-      content === replaces.content ||
+      original === undefined ||
+      content === original.content ||
       sayError(error) !==
         "the page does not take it, because the closed-tab edit has not been confirmed absent"
     ) {
@@ -77,12 +82,12 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     }
 
     const picture = tabs.get(tab)?.page()?.picture();
-    const retry = picture?.list.find(({ key }) => key === replaces.name);
+    const retry = picture?.list.find(({ key }) => key === original.name);
 
     return (
       picture?.isWelcome === false &&
       picture.connection !== "live" &&
-      devices.of(tab).held.has(replaces) &&
+      devices.of(tab).held.has(original) &&
       retry?.state === "refused" &&
       retry.reason === "not kept" &&
       retry.isChecking === true &&
@@ -92,11 +97,12 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
   function retry(tab: number, key: string | undefined) {
     const edit = people.listedAs(tab, key);
+    const original = leftIn(edit);
 
-    if (edit?.said?.state === "left" && !talks.mayRetry(tab, edit.name)) {
-      stage.fail("retry before lookup", `${books.who(edit)} was retried before an absence`, {
+    if (original && original.name === key && !talks.mayRetry(tab, key)) {
+      stage.fail("retry before lookup", `${books.who(original)} was retried before an absence`, {
         tab,
-        about: `edit ${edit.id}`,
+        about: `edit ${original.id}`,
       });
     }
 

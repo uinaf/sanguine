@@ -235,6 +235,43 @@ test.each(["the core stops", "the device is full", "the connection ends before i
   },
 );
 
+test.each([
+  { outcome: { case: "saved", value: { position: 1 } }, state: "saved" },
+  { outcome: { case: "cannotTell", value: {} }, state: "unknown" },
+  {
+    outcome: { case: "refused", value: { reason: RefusalReason.objectMissing } },
+    state: "refused",
+  },
+] as const)(
+  "E5: a changed retry stays separate when its original is $state",
+  async ({ outcome, state }) => {
+    const original = move("A", 1, 1);
+    const store = storeOf({ old: recordOf("A", { edits: [{ edit: original, state: "open" }] }) });
+    const device = newDevice(undefined, store);
+    const page = await newPage(store, device);
+    const server = await page.line(0);
+    const id = keyFor("A/1");
+    const changed = work([set("card", "x", 2)]);
+    const listed = () => page.client.picture().list;
+
+    greet(server, "N");
+    await sees(() => wordsOf(server), ["hello", "question"]);
+    tellFound(server, notInLog);
+    await sees(() => listed().map((item) => item.isChecking === true), [false]);
+    device.isFull = true;
+    await expect(page.client.add(changed, id)).rejects.toThrow("the device did not keep");
+    device.isFull = false;
+    await sees(() => wordsOf(server), ["hello", "question", "question"]);
+    server.tell({ case: "found", value: { editNumber: 1, random: original.random, outcome } });
+    await settle();
+    const retry = listed().find(({ key }) => key !== id);
+    expect(retry).toMatchObject({ work: changed, state: "refused", reason: "not kept" });
+    expect(listed().find(({ key }) => key === id)).toMatchObject({ state });
+    await page.client.seen(retry?.key ?? expect.fail("missing retry"));
+    expect(listed().map(({ key }) => key)).toEqual([id]);
+  },
+);
+
 describe("two people at one computer", () => {
   const ofBob = recordOf("B", {
     person: "bob",

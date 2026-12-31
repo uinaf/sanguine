@@ -1613,6 +1613,41 @@ test.each([
   );
 });
 
+test.each([true, false])("a changed retry loses its lookup twice, second absence: %s", (again) => {
+  const now = court();
+  const key = keyFor(1);
+  leaveEdit(now);
+
+  for (const id of [2, 3]) {
+    if (id === 2 || again) {
+      now.hears(notInLog(1, 1, 0));
+    }
+
+    const changes = changesOf("create", 1, id);
+    now.judge.asks(1, id, byHand(changes), key);
+    const item = {
+      key,
+      work: { kind: "changes", changes },
+      state: "refused",
+      reason: "not kept",
+      isChecking: true,
+      isFromBefore: false,
+    } as const;
+
+    now.slips({ connection: "offline", isWelcome: false, list: [item] });
+    const cause = new Error("the closed-tab edit has not been confirmed absent");
+    now.judge.doesNotTake(id, new Error("the page does not take it", { cause }));
+    now.draws({ list: [item] });
+
+    if (id === 2) {
+      now.greets({ clientId: "", historyId: "" }, 1);
+      now.welcomes(0);
+    }
+  }
+
+  expect(whats(now)).toEqual(again ? [] : ["retry before lookup"]);
+});
+
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();
   const { judge } = now;

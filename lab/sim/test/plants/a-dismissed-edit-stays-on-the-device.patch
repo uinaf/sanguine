@@ -2,7 +2,7 @@
 +++ b/packages/client/src/client.ts
 @@ -2158,5 +2158,5 @@ export async function openClient(
      try {
-       await putAside(unseen.filter(isOther));
+       await putAside(unseen.filter(isOther), undefined, key);
 -    } catch (error) {
 +    } catch {
        if (wasAbsent) {
