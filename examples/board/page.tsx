@@ -113,7 +113,6 @@ function CardView({ node }: NodeProps<typeof Card>) {
             event.currentTarget.blur();
           } else if (event.key === "Escape") {
             setDraft(null);
-            event.currentTarget.blur();
           }
         }}
       />

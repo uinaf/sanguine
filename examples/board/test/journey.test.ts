@@ -13,6 +13,7 @@ import {
   moveCardTo,
   releaseHold,
   runItem,
+  titleBox,
   titles,
   verifyPageMatchesLog,
   waitPagesAgree,
@@ -43,6 +44,26 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
     await waitSaved(ann);
     await editTitle(ann, "Card 1", "Launch plan");
     await deleteCard(ann, "Card 21");
+    await waitSaved(ann);
+
+    note("step a: Escape in a title discards the draft");
+    const launch = titleBox(ann, "Launch plan");
+
+    await launch.fill("Not the launch plan");
+    await launch.press("Escape");
+    await until(
+      () =>
+        ann.evaluate(() => ({
+          focused: document.activeElement?.getAttribute("aria-label") ?? "",
+          values: [...document.querySelectorAll("input")].map((input) => input.value),
+        })),
+      ({ focused, values }) =>
+        focused === "Title of Launch plan" &&
+        values.includes("Launch plan") &&
+        !values.includes("Not the launch plan"),
+      "Escape to keep the saved title focused",
+      3000,
+    );
     await waitSaved(ann);
 
     const expectedTitles = [
