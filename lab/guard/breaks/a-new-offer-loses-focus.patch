@@ -6,6 +6,6 @@ Test: lab/test/recovery.test.ts > the next change keeps focus on send and needs 
 --- a/apps/www/src/drawing/shared.ts
 +++ b/apps/www/src/drawing/shared.ts
 @@ -189,2 +189,2 @@
--  function render(restore = focused()) {
-+  function render(restore?: string) {
+-    const restore = panel.querySelector("#send:focus, #drop:focus")?.id;
++    const restore = panel.querySelector("#absent:focus")?.id;
      const changes = room.unsaved();

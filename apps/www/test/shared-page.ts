@@ -24,10 +24,10 @@ const html = `<style>body { margin: 0 } #paper { display: block; width: 1000px; 
   }}</script>`;
 
 /** The real editor and shared page with a room that the test controls. */
-export async function openSharedPage(room: string) {
+export async function openSharedPage(room: string, hasTouch = false) {
   const browser = await launchBrowser();
   onTestFinished(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+  const page = await browser.newPage({ viewport: { width: 1000, height: 600 }, hasTouch });
 
   await page.route(`${site}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;

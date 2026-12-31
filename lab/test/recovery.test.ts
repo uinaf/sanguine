@@ -12,6 +12,8 @@ type Left = Pick<
 declare global {
   interface Window {
     leave: (changes: ReadonlyArray<Left>) => void;
+    offline: (away: boolean) => void;
+    finishRetry: () => void;
     acted: Array<string>;
   }
 }
@@ -23,20 +25,22 @@ const room = `
   export async function openDrawing({ onChange }) {
     const end = (how) => async (id) => {
       window.acted.push(how + " " + id);
+      if (id === "slow") await new Promise((resolve) => { window.finishRetry = resolve; });
       if (id === "fails") throw new Error("device full");
       changes = changes.filter((change) => change.id !== id);
       onChange();
       if (id === "late") throw new Error("already gone");
     };
     window.leave = (next) => { changes = next; onChange(); };
+    window.offline = (away) => { state.why = away ? "offline" : null; onChange(); };
     const marks = [], peers = [], drags = new Map();
     return { loaded: Promise.resolve(), state: () => state, marks: () => marks, peers: () => peers,
       drags: () => drags, unsaved: () => changes, sendAgain: end("send"), drop: end("drop"),
       showPresence() {}, showDrag() {}, close() {} };
   }`;
 
-async function openRecovery() {
-  const page = await openSharedPage(room);
+async function openRecovery(hasTouch = false) {
+  const page = await openSharedPage(room, hasTouch);
   page.on("dialog", (dialog) => void dialog.accept());
 
   return page;
@@ -92,6 +96,25 @@ test.each(["send", "drop"])(
 
     await control.click();
     expect(await acted(page), "a new press works").toEqual([`${id} second`]);
+  },
+);
+
+test.each(["send", "drop"])(
+  "a tap on %s never acts on the change that came under the finger",
+  async (id) => {
+    const page = await openRecovery(true);
+    const control = page.locator(`#${id}`);
+
+    await leave(page, ready("first"), ready("second"));
+    await control.evaluate((button, next) => {
+      button.addEventListener("touchstart", () => window.leave([next]), { once: true });
+    }, ready("second"));
+    await control.tap();
+    expect(await acted(page), "the old tap ends here").toEqual([]);
+    expect(await page.locator("#pending").innerText(), "the list changed").toBe("Unsaved change");
+
+    await control.tap();
+    expect(await acted(page), "a fresh tap works").toEqual([`${id} second`]);
   },
 );
 
@@ -151,6 +174,59 @@ test("recovery never takes focus from the page or moves it from send to discard"
   expect(await page.locator("#drop:focus").count()).toBe(0);
   await page.keyboard.press("Enter");
   expect(await acted(page)).toEqual([]);
+});
+
+test("Send keeps keyboard focus through a disconnect unless the person moves on", async () => {
+  const page = await openRecovery();
+  const send = page.locator("#send");
+
+  await leave(page, ready("first"));
+  await send.focus();
+
+  for (const move of [false, true]) {
+    await page.evaluate(() => window.offline(true));
+    expect(await send.isDisabled()).toBe(true);
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => done()));
+        }),
+    );
+    await page.keyboard.press("Enter");
+    await page.keyboard.down("Space");
+    expect(await acted(page), "offline").toEqual([]);
+
+    if (move) {
+      await page.locator("#share").focus();
+    }
+
+    await page.evaluate(() => window.offline(false));
+    await page.keyboard.up("Space");
+    expect(await acted(page), "the key went down while offline").toEqual([]);
+    expect(await send.isEnabled()).toBe(true);
+    expect(await page.evaluate(() => document.activeElement?.id), "connected").toBe(
+      move ? "share" : "send",
+    );
+  }
+});
+
+test("a retry never takes focus back after a click on the background", async () => {
+  const page = await openRecovery();
+  const send = page.locator("#send");
+
+  await leave(page, ready("slow"), ready("second"));
+  await send.press("Enter");
+  expect(await send.isDisabled()).toBe(true);
+  await page.locator("#reason").click();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+  await page.evaluate(() => window.finishRetry());
+  await page.waitForFunction(
+    () => document.querySelector("#pending")?.textContent === "Unsaved change",
+  );
+  expect(await send.isEnabled()).toBe(true);
+  await page.keyboard.press("Space");
+  expect(await acted(page), "Space belongs to the page").toEqual(["send slow"]);
 });
 
 test("a failure stays with its change even when the next one appears before the answer", async () => {

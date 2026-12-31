@@ -173,16 +173,18 @@ function recovery(room: OpenDrawing) {
   let shown: string | undefined;
   let busy = false;
   let failed: { id: string; message: string } | undefined;
+  let pressed: HTMLButtonElement | undefined;
 
   panel.onkeydown = (event) => {
-    if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+    const disabled = panel.querySelector('button:focus[aria-disabled="true"]') !== null;
+
+    if ((event.repeat || disabled) && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
     }
   };
 
-  const focused = () => panel.querySelector("#send:focus, #drop:focus")?.id;
-
-  function render(restore = focused()) {
+  function render() {
+    const restore = panel.querySelector("#send:focus, #drop:focus")?.id;
     const changes = room.unsaved();
 
     const first =
@@ -223,19 +225,35 @@ function recovery(room: OpenDrawing) {
     const drop = button("drop");
     send.hidden = !first.canSendAgain;
     send.textContent = first.code === "never_sent" ? "Send now" : "Send again";
-    send.disabled = busy || !room.state().canEdit || room.state().why !== null;
-    drop.disabled = busy;
-    send.onclick = () => {
+
+    function offer(control: HTMLButtonElement, disabled: boolean, choose: () => void) {
+      control.disabled = disabled && restore !== control.id;
+      control.ariaDisabled = String(disabled);
+      control.onpointerdown = () => {
+        pressed = disabled ? undefined : control;
+      };
+
+      control.onclick = (event) => {
+        const here = event.detail === 0 || pressed === control;
+        pressed = undefined;
+
+        if (here && !disabled) {
+          choose();
+        }
+      };
+    }
+
+    offer(send, busy || !room.state().canEdit || room.state().why !== null, () => {
       if (first.code !== "unknown" || window.confirm(message)) {
         void act(first.id, message, room.sendAgain);
       }
-    };
+    });
 
-    drop.onclick = () => {
+    offer(drop, busy, () => {
       if (window.confirm("Discard this change from this device?")) {
         void act(first.id, message, room.drop);
       }
-    };
+    });
 
     if (restore && document.activeElement === document.body) {
       button(restore).focus({ preventScroll: true });
@@ -243,8 +261,6 @@ function recovery(room: OpenDrawing) {
   }
 
   async function act(id: string, message: string, change: (id: string) => Promise<void>) {
-    const restore = focused();
-
     busy = true;
     failed = undefined;
     render();
@@ -255,7 +271,7 @@ function recovery(room: OpenDrawing) {
       failed = { id, message };
     } finally {
       busy = false;
-      render(restore);
+      render();
     }
   }
 
