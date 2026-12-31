@@ -301,6 +301,8 @@ test("a refused festival page title survives selecting a different component on 
   await button(ada, "Create festival page").click();
   const banner = ada.getByRole("textbox", { name: "Festival name" });
 
+  await banner.waitFor();
+  await expect.poll(() => statusOf(ada)).toBe("Saved");
   await banner.evaluate((input) => input.removeAttribute("maxlength"));
   await banner.fill("x".repeat(600_000));
   await banner.press("Enter");

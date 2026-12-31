@@ -203,8 +203,8 @@ const main = async (): Promise<number> => {
       seen: required.filter((name) => !missing.includes(name)),
     };
 
-    await mkdir(".sanguine/model", { recursive: true });
-    await writeFile(`.sanguine/model/${plan.part.index}.json`, JSON.stringify(report));
+    await mkdir("model/dist", { recursive: true });
+    await writeFile(`model/dist/${plan.part.index}.json`, JSON.stringify(report));
     print("Coverage is checked across all parts.");
 
     return 0;

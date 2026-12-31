@@ -29,6 +29,8 @@
     "verify:disk": "vp run test-disk",
     "verify:journeys": "vp run ci-journeys",
     "verify:judge": "vp run ci-judge",
+    "verify:journal": "vp run ci-journal",
+    "verify:starters": "vp run ci-starters",
     "verify:known": "vp run @sanguine.build/sim#known",
     "verify:lab": "vp run ci-lab",
     "verify:model": "vp run ci-model",

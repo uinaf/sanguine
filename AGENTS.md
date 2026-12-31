@@ -16,29 +16,34 @@ Install Node from [`.node-version`](.node-version) and [pnpm](https://pnpm.io/in
 
 ## Prove
 
-Run the row that fits while you work, and `pnpm verify` once before you open the pull request.
+Start with the test that shows the change. Run the affected checks below before opening the pull request. For a shared input, generated code or a change whose reach is unclear, run `pnpm verify` or dispatch [CI](.github/workflows/ci.yml) on the branch and check its exact commit. CI runs the full set on every pull request.
+
+For a simulator failure, replay the seed, then keep the smallest failing story as a regression. Repeat the full incident search only when its range or deadline matters. Daily owns the longer searches and the other platforms.
 
 For changes to restart or undo, run [verify-collaboration](.agents/skills/verify-collaboration/SKILL.md) to check the five edits in both tabs and the reopened log.
 
 ### Which check proves which change
 
-| You change                            | Proven by                                                | Run                                                                                |
-| ------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `blood/`                              | Examples, and [a model](model/README.md) beside the core | `pnpm exec vp test packages/core`, `pnpm exec vp run @sanguine.build/model#verify` |
-| `packages/`                           | The shipped code with the real core                      | `pnpm exec vp test packages`                                                       |
-| `examples/`                           | A copy in an empty folder, and a real browser            | `pnpm exec vp test examples`, `pnpm exec vp test tools/pack`                       |
-| `proto/`, `tools/`                    | Damaged messages, and the real commands                  | `pnpm exec vp test tools`                                                          |
-| What a person sees                    | A real browser, server and file                          | `pnpm exec vp test lab/test`, `pnpm exec vp test lab/panel`                        |
-| Reconnects, crashes, late answers     | [Generated stories](lab/sim/README.md)                   | `node lab/sim/main.ts`, `pnpm exec vp test lab/sim`                                |
-| The order of two events in the rules  | [A search of every order](model/protocol/README.md)      | `pnpm exec vp test model/protocol`                                                 |
-| The amount of work                    | [Exact counts](lab/bench/README.md)                      | `pnpm exec vp run @sanguine.build/bench#verify`                                    |
-| The guard, or code that a break names | [Deliberate breaks](lab/guard/README.md)                 | `pnpm guard`                                                                       |
+| You change                           | Proven by                                                | Run                                                                                |
+| ------------------------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `blood/`                             | Examples, and [a model](model/README.md) beside the core | `pnpm exec vp test packages/core`, `pnpm exec vp run @sanguine.build/model#verify` |
+| `packages/`                          | The shipped code with the real core                      | `pnpm exec vp test packages`                                                       |
+| `examples/`                          | A copy in an empty folder, and a real browser            | `pnpm exec vp test examples`, `pnpm exec vp test tools/pack`                       |
+| `proto/`, `tools/`                   | Damaged messages, and the real commands                  | `pnpm exec vp test tools`                                                          |
+| What a person sees                   | A real browser, server and file                          | `pnpm exec vp test lab/test`, `pnpm exec vp test lab/panel`                        |
+| Reconnects, crashes, late answers    | [Generated stories](lab/sim/README.md)                   | `node lab/sim/main.ts`, `pnpm exec vp test lab/sim`                                |
+| The order of two events in the rules | [A search of every order](model/protocol/README.md)      | `pnpm exec vp test model/protocol`                                                 |
+| The amount of work                   | [Exact counts](lab/bench/README.md)                      | `pnpm exec vp run @sanguine.build/bench#verify`                                    |
+| Code that a break names              | [Deliberate breaks](lab/guard/README.md)                 | `pnpm guard lab/guard/breaks/NAME.patch`                                           |
+| The guard or how it judges results   | Every break and control                                  | `pnpm guard`                                                                       |
 
 - See a new check fail for the expected reason. Take expected values from the rules or real output, never from the code under test.
 - For the website, [check the built drawing and each deployment](.agents/skills/verify-website/SKILL.md).
 - Never skip or weaken a check to make it pass. When a browser test fails, look in `.sanguine/evidence/`.
 
 ## Deliver
+
+- The merger follows CI and [After merge](.github/workflows/after-merge.yml) on the merge commit. Investigate failures. Rerun a cancelled job on that commit. If a run is missing or superseded, check the same tree in a clean checkout. Keep the revision unverified until it passes.
 
 - Sign every commit and use short [Conventional Commits](https://www.conventionalcommits.org). Never force-push.
 - This repository is public. Keep host names, private paths, costs and credentials out of it.

@@ -44,9 +44,10 @@ export default defineConfig({
       check: { command: "vp check", cache: false },
       test: { command: "vp test run", cache: false, dependsOn: builds },
       "ci-rest": ci(
-        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare}/**' ${disk}`,
+        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare,journal}/**' ${disk}`,
       ),
       "ci-client": ci(`--dir packages/client ${disk}`),
+      "ci-journal": ci(`--dir packages/journal ${disk}`),
       "ci-cloudflare": ci(`--dir packages/cloudflare ${disk}`),
       "ci-apps": ci(`--dir apps ${disk}`),
       "ci-server": ci(`--dir packages/server ${disk}`),
@@ -58,7 +59,10 @@ export default defineConfig({
       ),
       "ci-journeys": ci("--dir lab/test"),
       "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim}/**'", builds),
-      "ci-packed": ci("--dir tools/pack"),
+      "ci-packed": ci("--dir tools/pack --exclude 'test/starter-{app,festival}.test.ts'"),
+      "ci-starters": ci(
+        "tools/pack/test/starter-app.test.ts tools/pack/test/starter-festival.test.ts",
+      ),
       "ci-schema": ci("--dir tools --exclude '{pack,blood-lint,test}/**'"),
       "ci-tools": {
         command: ["vp test run --dir tools/blood-lint", "vp test run --dir tools/test"],
