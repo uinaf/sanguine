@@ -53,6 +53,7 @@ pub fn Writer.from_sender(sender: schema.v1.Sender, run: u64) -> Writer {
     }
 }
 
+@inline(never)
 pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [], known: [] } }
 
 /// The place of a writer, or 0 and where the list in order needs him.

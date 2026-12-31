@@ -96,6 +96,7 @@ priv fn Core.no_group(c: Core) fails { Failed } {
 }
 
 /// Closes the group, if it is the one that the host means.
+@inline(never)
 priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
     if c.group is .None { fail Failed { fault: .NoBatch } }
     if head != c.layer.head { fail Failed { fault: .WrongHead } }

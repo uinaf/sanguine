@@ -124,6 +124,7 @@ priv fn Room.takes(mut room: Room, size: u64) -> bool {
     true
 }
 
+@inline(never)
 pub fn Place.new() -> Place {
     Place { stage: .Objects, last: .None, ready: [], number: 0, run: 0, is_cut: false, field: 0 }
 }
@@ -138,6 +139,7 @@ priv fn Old.drop_run(mut old: Old, run: u64) {
     old.order.truncate(place)
 }
 
+@inline(never)
 pub fn Old.new(position: u64, forgotten: u64) -> Old {
     Old { position, forgotten, objects: Forms.new(), deleted: core.map.Set.new(), returned: core.map.Set.new(), clients: core.map.Map.new(), ends: core.map.Map.new(), runs: [], order: [] }
 }

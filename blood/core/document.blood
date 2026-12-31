@@ -349,6 +349,7 @@ pub fn Object.write(mut object: Object, author: core.writers.Writer, position: u
 }
 
 /// Takes a field away for an undo, as if nobody had written it.
+@inline(never)
 pub fn Object.take_out(mut object: Object, at: u64, position: u64) -> Value {
     let .Some(field) = object.fields.try_remove(at) else {
         assert false

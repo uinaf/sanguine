@@ -19,6 +19,7 @@ pub struct Cover {
 
 pub fn Cover.new(held: Vec<str>) -> Cover { Cover { held: held.clone(), inside: core.map.Map.new(), is_ready: false, names: [] } }
 
+@inline(never)
 pub fn Cover.is_empty(cover: Cover) -> bool { cover.held.len() == 0 }
 
 /// The parent of an object that is there, or nothing for one at the top.
@@ -167,6 +168,7 @@ priv fn Cover.held_with(cover: Cover, id: str) -> u64 {
 }
 
 /// The object is in this parent now.
+@inline(never)
 pub fn attach(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
     let height = below(base, top, id) + 1
     count_child(base, mut top, parent, 0, height)
@@ -174,6 +176,7 @@ pub fn attach(base: core.document.Document, mut top: core.document.Layer, id: st
     count_held(base, mut top, id, parent, 0, held)
 }
 
+@inline(never)
 pub fn detach(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
     let height = below(base, top, id) + 1
     count_child(base, mut top, parent, height, 0)
@@ -302,6 +305,7 @@ pub fn is_under(base: core.document.Document, top: core.document.Layer, id: str)
 }
 
 /// Whether a hold covers this object, which is there. Only one with children needs the counts.
+@inline(never)
 pub fn is_covered(base: core.document.Document, mut top: core.document.Layer, id: str) -> bool {
     if top.cover.is_empty() { return false }
     if is_under(base, top, id) { return true }

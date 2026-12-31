@@ -91,6 +91,7 @@ pub fn pop_end(mut ends: core.map.Map<core.pack.Packed>) -> Option<(str, u64)> {
 
 impl std.Default for Client { fn default() -> Self { Client.new(1) } }
 
+@inline(never)
 priv fn Client.new(floor: u64) -> Client { Client { floor, settled: [] } }
 
 /// The digest of a message always has 32 bytes, because the schema says so.
