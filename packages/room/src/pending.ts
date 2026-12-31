@@ -4,6 +4,10 @@ type Id = Pick<Edit, "clientId" | "number">;
 
 type Waiting = "came" | Edit | { readonly copies: Set<Edit> };
 
+type Token = { done: boolean };
+
+type Entry = { readonly token: Token; state: Waiting };
+
 /** The edits that have come and have no answer yet. */
 export type Pending = {
   readonly arrives: (edit: Id) => void;
@@ -20,29 +24,38 @@ export type Pending = {
   readonly skipped: (edit: Id) => void;
   /** Forgets the edits of this client that the room had not begun to decide. */
   readonly leaves: (clientId: string) => void;
-  readonly numbersOf: (clientId: string) => ReadonlyArray<number>;
+  /** A retry of an answered edit cannot extend an earlier release (H11). */
+  readonly waitingFor: (clientId: string) => () => boolean;
   readonly has: (clientId: string, number: number) => boolean;
 };
 
 export function newPending(): Pending {
-  const clients = new Map<string, Map<number, Waiting>>();
+  const clients = new Map<string, Map<number, Entry>>();
 
   const add = ({ clientId, number }: Id, state: Waiting): void => {
-    const numbers = clients.get(clientId) ?? new Map<number, Waiting>();
+    const numbers = clients.get(clientId) ?? new Map<number, Entry>();
 
-    clients.set(clientId, numbers.set(number, state));
+    clients.set(clientId, numbers.set(number, { token: { done: false }, state }));
   };
 
   const answered = ({ clientId, number }: Id): void => {
     const numbers = clients.get(clientId);
+    const entry = numbers?.get(number);
 
-    if (numbers?.delete(number) === true && numbers.size === 0) {
+    if (numbers === undefined || entry === undefined) {
+      return;
+    }
+
+    entry.token.done = true;
+    numbers.delete(number);
+
+    if (numbers.size === 0) {
       clients.delete(clientId);
     }
   };
 
   const skipped = (edit: Id): void => {
-    if (clients.get(edit.clientId)?.get(edit.number) === "came") {
+    if (clients.get(edit.clientId)?.get(edit.number)?.state === "came") {
       answered(edit);
     }
   };
@@ -54,32 +67,40 @@ export function newPending(): Pending {
       }
     },
     willAnswer: (edit) => {
-      const known = clients.get(edit.clientId)?.get(edit.number);
+      const entry = clients.get(edit.clientId)?.get(edit.number);
 
-      if (known === undefined || known === "came") {
+      if (entry === undefined) {
         add(edit, edit);
+
+        return;
+      }
+
+      const known = entry.state;
+
+      if (known === "came") {
+        entry.state = edit;
       } else if ("copies" in known) {
         known.copies.add(edit);
       } else {
-        add(edit, { copies: new Set([known, edit]) });
+        entry.state = { copies: new Set([known, edit]) };
       }
     },
     *deciding(clientId) {
-      for (const each of clients.get(clientId)?.values() ?? []) {
-        if (each === "came") {
+      for (const { state } of clients.get(clientId)?.values() ?? []) {
+        if (state === "came") {
           continue;
         }
 
-        if ("copies" in each) {
-          yield* each.copies;
+        if ("copies" in state) {
+          yield* state.copies;
         } else {
-          yield each;
+          yield state;
         }
       }
     },
     answered,
     forget: (edit) => {
-      const known = clients.get(edit.clientId)?.get(edit.number);
+      const known = clients.get(edit.clientId)?.get(edit.number)?.state;
 
       if (known === undefined || known === "came") {
         return;
@@ -101,7 +122,11 @@ export function newPending(): Pending {
         skipped({ clientId, number });
       }
     },
-    numbersOf: (clientId) => [...(clients.get(clientId)?.keys() ?? [])],
+    waitingFor: (clientId) => {
+      const earlier = [...(clients.get(clientId)?.values() ?? [])].map(({ token }) => token);
+
+      return () => earlier.some(({ done }) => !done);
+    },
     has: (clientId, number) => clients.get(clientId)?.has(number) === true,
   };
 }

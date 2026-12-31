@@ -7,5 +7,5 @@ Test: packages/room/test/gate.test.ts > the next server waits for the drop when 
 +++ b/packages/room/src/holds.ts
 @@ -288,2 +288,2 @@
 -    areLeft: () => granted().some(isLive) || closedUntil > now(),
-+    areLeft: () => granted().some((grab) => grab.after === undefined && isLive(grab)) || closedUntil > now(),
++    areLeft: () => granted().some((grab) => grab.lifetime?.waiting === undefined && isLive(grab)) || closedUntil > now(),
      goOn: grant,

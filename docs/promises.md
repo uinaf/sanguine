@@ -511,6 +511,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
   - Caught this mistake: [The room gives a page no margin, so a page with a slow clock still believes in a hold that is over](../lab/guard/breaks/a-page-with-a-slow-clock-believes-too-long.patch)
 - Checked by: [the next server waits for the drop when the pass of the second copy ends](../packages/room/test/gate.test.ts)
   - Caught this mistake: [The room gives the canvas back as free while a released hold still waits for the drop](../lab/guard/breaks/a-release-tells-the-next-server-the-card-is-free.patch)
+- Checked by: [refused / retry together](../packages/room/test/h11.test.ts)
+  - Caught this mistake: [A retry of a decided edit brings back the released hold](../lab/guard/breaks/a-retry-brings-back-a-released-hold.patch)
 - Checked by: [after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts)
   - Caught this mistake: [After a takeover, an agent changes a card that a person still holds from the last server](../lab/guard/breaks/an-agent-does-not-wait-after-a-takeover.patch)
 - Checked by: [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts)
@@ -1224,7 +1226,7 @@ What an app can expect of our packages, and what an operator can.
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
 | H9 | [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts) (kept)<br>[nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
 | H10 | [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts) (kept) |
-| H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept)<br>[the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts) (kept) |
+| H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept)<br>[refused / retry together](../packages/room/test/h11.test.ts) (kept)<br>[the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts) (kept) |
 | H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |
 
 ### [7. Undo of a run](rules.md#7-undo-of-a-run)
