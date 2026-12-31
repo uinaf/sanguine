@@ -615,6 +615,54 @@ test("an end names the edit after the newest place, so a group can end in two me
   rests(here);
 });
 
+test("a drop holds back only the marks that moved on with it, and not the rest of their group", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await watches(here)];
+  const stored = Promise.withResolvers<undefined>();
+  const ids = ["a", "b", "c", "d"];
+
+  onTestFinished(() => stored.resolve(undefined));
+
+  const endsBefore = (nextEdit: number, over: ReadonlyArray<string>): void => {
+    ann.say({ case: "drag", value: { ...hand(over), fields: [], nextEdit } });
+  };
+
+  ann.edit(
+    edit(
+      "A1/x",
+      "ann",
+      ids.map((id) => create(id, { x: 0 })),
+    ),
+  );
+  await hears(ann, "A1 saved");
+  drag(ann, ids, 1);
+  ann.edit(edit("A2/x", "ann", [create("other", { x: 0 })]));
+  await hears(ann, "A2 saved");
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  drag(ann, ["c", "d"], 2);
+  ann.edit(edit("A3/x", "ann", [set("c", "x", 9)]));
+  endsBefore(2, ["a", "b"]);
+  endsBefore(4, ["c"]);
+  endsBefore(3, ["d"]);
+  await rounds(here, 3);
+  expect(bot.heard.splice(0), "only d waits for the drop of c").toEqual([
+    "entry 1 is A1",
+    "A drags a b c d to 1 before 2",
+    "entry 2 is A2",
+    "A ends a b before 2",
+  ]);
+  rests(here);
+  stored.resolve(undefined);
+  await hears(ann, "A3 saved");
+  await rounds(here, 3);
+  expect(bot.heard.toSorted()).toEqual(["A ends d before 3", "entry 3 is A3"]);
+  rests(here);
+});
+
 test("what a drop leaves out of the group ends after its answer, and does not stay in the hand", async () => {
   const here = openWorld();
   const [ann, bot] = [await joined(here, "A"), await watches(here)];
