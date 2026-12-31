@@ -1420,6 +1420,12 @@ export function surface(
       return;
     }
 
+    const target = asElement(event.target);
+
+    if (event.target !== svg && !(target !== null && svg.contains(target)) && pointers.size === 0) {
+      return;
+    }
+
     if (pointers.size > 1) {
       pinched = true;
       tell(null);
@@ -1645,9 +1651,9 @@ export function surface(
   host.addEventListener("keydown", key, { signal });
   host.addEventListener("keyup", keyUp, { signal });
   host.addEventListener("focusout", leaveFocus, { signal });
-  svg.addEventListener("pointerdown", follow, { signal });
-  svg.addEventListener("pointermove", follow, { signal });
-  svg.addEventListener("pointerup", follow, { signal });
+  host.addEventListener("pointerdown", follow, { signal });
+  host.addEventListener("pointermove", follow, { signal });
+  host.addEventListener("pointerup", follow, { signal });
   svg.addEventListener("pointercancel", leave, { signal });
   svg.addEventListener("pointerleave", leave, { signal });
   window.addEventListener("blur", leave, { signal });
