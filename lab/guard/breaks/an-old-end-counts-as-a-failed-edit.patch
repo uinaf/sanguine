@@ -1,0 +1,12 @@
+Break: A restore takes the end of a run away and the server counts a failed edit
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/server/test/agents.test.ts > a restore during the end of a run is not a failed edit by its agent
+
+--- a/packages/server/src/runs.ts
++++ b/packages/server/src/runs.ts
+@@ -303,3 +303,3 @@
+-            if (run.wasRestored()) {
++            if (false) {
+               tally.run = "ended";
+             } else {

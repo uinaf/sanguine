@@ -1,0 +1,11 @@
+Break: A run stopped by a restore sends its end when the old server answers
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a run that a restore stopped cannot end after an old server welcomes its page again
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -372,2 +372,2 @@
+-      if (wasRestored()) {
++      if (history().id !== runOf) {
+         throw new Error(whyOver.restored);

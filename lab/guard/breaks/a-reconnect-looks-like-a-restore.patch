@@ -1,0 +1,11 @@
+Break: A new connection to the same history ends a run
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a run whose end failed goes on after a reconnect in the same history, and can end
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1679,2 +1679,2 @@
+-    if (serverHistory.id !== value.historyId) {
++    if (value.historyId !== "") {
+       serverHistory = Object.freeze({ id: value.historyId });

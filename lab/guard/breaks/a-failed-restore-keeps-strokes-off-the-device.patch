@@ -1,0 +1,11 @@
+Break: After a restored drawing failed to open, a reload loses each new stroke
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/restoring.test.ts > a stroke drawn after a restored drawing failed to open is still there after a reload
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -242,2 +242,2 @@
+   const isLoaded = (): boolean =>
+-    loadedHistory === client.history() || client.picture().connection === "live";
++    loadedHistory === client.announced().id || client.picture().connection === "live";

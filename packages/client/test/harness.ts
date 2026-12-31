@@ -2,7 +2,7 @@ import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
 import { largestName } from "@sanguine.build/core/inside";
-import { afterEach, expect, vi } from "vite-plus/test";
+import { afterEach, expect, onTestFinished, vi } from "vite-plus/test";
 import {
   type Answer,
   type Change,
@@ -201,6 +201,37 @@ export function closedTabsOf(store: Store): ClosedTabs {
       for (const name of taken) {
         store.locks.delete(name);
       }
+    },
+  };
+}
+
+/** Cores for one page. A test can hold the next one back, and then let it open or fail. */
+export function newCores() {
+  let next: { readonly reach: () => void; readonly ready: Promise<void> } | undefined;
+
+  return {
+    openCore: async () => {
+      const held = next;
+
+      next = undefined;
+      held?.reach();
+      await held?.ready;
+
+      return newCore();
+    },
+    holdNext: () => {
+      const reached = Promise.withResolvers<void>();
+      const ready = Promise.withResolvers<void>();
+
+      ready.promise.catch(() => {});
+      onTestFinished(() => ready.resolve());
+      next = { reach: reached.resolve, ready: ready.promise };
+
+      return {
+        reached: reached.promise,
+        open: () => ready.resolve(),
+        fail: () => ready.reject(new Error("no memory for a core")),
+      };
     },
   };
 }
