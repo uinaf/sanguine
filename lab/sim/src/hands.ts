@@ -98,6 +98,7 @@ type Numbered = { readonly clientId: string; readonly number: number };
 type Opening = { readonly ids: ReadonlyArray<string>; readonly before: number };
 
 export type Hands = {
+  readonly settledRefusal: (server: string, edit: Numbered) => void;
   readonly openedGroup: (
     server: string,
     edits: ReadonlyArray<Numbered>,
@@ -150,6 +151,7 @@ export function watchHands(
   const cameAt = new Map<string, number>();
   const cameAs = new Map<string, { at: number; before: number; met: Met }>();
   const opened = new Map<string, Opening>();
+  const settledRefusals = new Set<string>();
 
   const triedBy = new Map<
     string,
@@ -274,11 +276,18 @@ export function watchHands(
   };
 
   return {
+    settledRefusal: (server, { clientId, number }) => {
+      settledRefusals.add(`${fences.get(server)} ${server} ${clientId} ${number}`);
+    },
     openedGroup: (server, edits, ids) => {
       const opening = { ids, before: entries.length };
 
       for (const { clientId, number } of edits) {
-        opened.set(`${fences.get(server)} ${server} ${clientId} ${number}`, opening);
+        const key = `${fences.get(server)} ${server} ${clientId} ${number}`;
+
+        if (!settledRefusals.has(key)) {
+          opened.set(key, opening);
+        }
       }
     },
     holds: (tab, id, cards, isGranted) => {

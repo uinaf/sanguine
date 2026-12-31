@@ -2909,6 +2909,22 @@ test.for(["new owner", "same group", "still open"] as const)(
   },
 );
 
+test("a retry can be the first delivery of a settled hold refusal", () => {
+  const now = court();
+  const edit = { clientId: "id", number: 2 };
+  savesOne(now);
+  asksToHold(now, 1, false, 9);
+  grants(now, 1);
+  sendAgentEdit(now, 2, "move", 1);
+  now.judge.openedGroup("server", [edit], ["card 1"]);
+  now.judge.settledRefusal("server", edit);
+  now.passes(5000);
+  now.leaves(2);
+  now.judge.openedGroup("server", [edit], []);
+  now.hears(heldFor(2));
+  expect(whats(now)).toEqual([]);
+});
+
 test("a retry can hear held without names after the hold ends", () => {
   const now = court();
 

@@ -822,7 +822,10 @@ export function newServer(number: number, setting: Setting): Server {
 
         grants.set(core, ledger);
 
-        return ledger;
+        return {
+          ...ledger,
+          settledRefusal: (edit) => judgeOf(canvas).settledRefusal(me.name, edit),
+        };
       },
       memory: { keptLogBytes },
       ...{ claims, journal: guarded, clients: known, newId, newMark, digest, snapshots },

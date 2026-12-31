@@ -17,7 +17,7 @@ export type Judge = Omit<
   Pick<Devices, "keeps" | "tries" | "goesBack"> &
   Pick<Talks, "hears"> &
   Omit<Owners, "arrived" | "losesHolds"> &
-  Pick<Hands, "holds" | "letsGo" | "losesHolds" | "mustHold" | "openedGroup"> & {
+  Pick<Hands, "holds" | "letsGo" | "losesHolds" | "mustHold" | "openedGroup" | "settledRefusal"> & {
     /** `replaces` is the key of the item that the person sends again. */
     readonly asks: (tab: number, id: number, task: Task, replaces?: string) => void;
     /** The person sends an item again as it is. Gives the edit, which stays the same one. */
@@ -106,6 +106,7 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     ...{ keeps: devices.keeps, tries: devices.tries, goesBack: devices.goesBack },
     ...{ holds: hands.holds, letsGo: hands.letsGo, mustHold: hands.mustHold },
     openedGroup: hands.openedGroup,
+    settledRefusal: hands.settledRefusal,
     losesHolds: (tab, who) => {
       owners.losesHolds(tab);
       hands.losesHolds(tab, who);

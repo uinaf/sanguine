@@ -119,6 +119,7 @@ type HoldObserver = {
   readonly granted: (connection: object, client: string, request: Hold, until: number) => void;
   readonly released: (connection: object, grab?: number) => void;
   readonly opening: (group: ReadonlyArray<Proposal>) => void;
+  readonly settledRefusal?: (edit: Proposal["edit"]) => void;
   readonly tookOnly: (group: ReadonlyArray<Proposal>) => void;
   readonly closed: () => void;
 };
@@ -1173,6 +1174,14 @@ function runRoom(start: Start): Room {
     keeper?.grow(toSend?.entries ?? []);
 
     const wrong = findWrong(answers, group, log, positions);
+
+    if (wrong === undefined && observer?.settledRefusal) {
+      for (const [index, { proposal }] of group.entries()) {
+        if (answers[index]?.outcome.case === "refused") {
+          observer.settledRefusal(proposal.edit);
+        }
+      }
+    }
 
     for (const connection of connections) {
       if (connection.state === "live") {
