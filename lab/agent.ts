@@ -148,6 +148,7 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       }
 
       const runOf = client.announced();
+
       const run = await save(
         "the start",
         { kind: "start", name: "Every card one week later", plannedObjects: cards.length },
