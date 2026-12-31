@@ -10,17 +10,8 @@ import {
 
 import { call } from "../budget.ts";
 import { type Answer, invalid } from "./say.ts";
-import {
-  answered,
-  type At,
-  changeForms,
-  edit,
-  finish,
-  inputs,
-  read,
-  start,
-  suggest,
-} from "./tools.ts";
+import { answered, type At, edit, finish, inputs, read, start, suggest } from "./tools.ts";
+import { changeForms } from "./tools.ts";
 
 type Tool = (at: At, given: string) => Promise<Answer>;
 
@@ -35,7 +26,7 @@ const describe = (issue: BaseIssue<unknown>): string =>
 function newTool<Input extends GenericSchema>(
   schema: Input,
   work: (at: At, input: InferOutput<Input>) => Answer | Promise<Answer>,
-  help?: (issues: ReadonlyArray<BaseIssue<unknown>>) => ReadonlyArray<string>,
+  extra?: ReadonlyArray<string>,
 ): Tool {
   return async (at, given) => {
     let input: unknown;
@@ -52,20 +43,17 @@ function newTool<Input extends GenericSchema>(
       ? answered(() => work(at, read.output))
       : invalid(
           "Not done: invalid. The call has the wrong form.",
-          ...(help?.(read.issues) ?? []),
+          ...(extra ?? []),
           ...read.issues.slice(0, 5).map((issue) => `- ${describe(issue)}`),
         );
   };
 }
 
-const changeHelp = (issues: ReadonlyArray<BaseIssue<unknown>>): ReadonlyArray<string> =>
-  issues.some((issue) => getDotPath(issue)?.startsWith("changes") === true) ? [changeForms] : [];
-
 const tools = new Map<string, Tool>([
   ["start", newTool(inputs.start, start)],
   ["read", newTool(inputs.read, read)],
-  ["edit", newTool(inputs.edit, edit, changeHelp)],
-  ["suggest", newTool(inputs.suggest, suggest, changeHelp)],
+  ["edit", newTool(inputs.edit, edit, [changeForms])],
+  ["suggest", newTool(inputs.suggest, suggest, [changeForms])],
   ["finish", newTool(inputs.finish, finish)],
 ]);
 

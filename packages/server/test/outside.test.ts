@@ -1069,18 +1069,12 @@ test("a change with a wrong form shows the three right forms", async () => {
   const update = refIn(await call("read", { run, ...all, place: true }));
 
   const wrongs = [
-    {
-      change: { update: { node: "n1", ref: update, x: 60, y: 60 } },
-      why: '- changes.0: "update" must be a text ref, not an object.',
-    },
-    {
-      change: { type: "update", ref: update },
-      why: '- changes.0: needs "create", "update" or "remove"; found "type", "ref".',
-    },
-    { change: { update: "n1" }, why: '- changes.0: "set" is missing.' },
+    { update: { node: "n1", ref: update, x: 60, y: 60 } },
+    { type: "update", ref: update },
+    { update: "n1" },
   ];
 
-  for (const { change, why } of wrongs) {
+  for (const change of wrongs) {
     for (const [tool, input] of [
       ["edit", { run, changes: [change] }],
       ["suggest", { run, changes: [change], why: "Try" }],
@@ -1092,7 +1086,7 @@ test("a change with a wrong form shows the three right forms", async () => {
       expect(answer.text).toContain(
         'Use one of these change forms: {"create":"<type>","as":"<name>","set":{...}}, {"update":"<ref>","set":{...}}, {"remove":"<ref>"}.',
       );
-      expect(answer.text).toContain(why);
+      expect(answer.text).toContain("- changes.0: must be one of the change forms above");
       expect(answer.text).not.toContain("Expected Object but received Object");
     }
   }

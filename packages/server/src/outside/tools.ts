@@ -9,11 +9,9 @@ import { describeFields } from "@sanguine.build/core/inside";
 import {
   array,
   boolean,
-  custom,
   type InferOutput,
   instance,
   is,
-  looseObject,
   maxBytes,
   maxLength,
   minLength,
@@ -23,17 +21,14 @@ import {
   optional,
   pipe,
   record,
-  safeParse,
   strictObject,
   string,
   union,
-  unknown,
 } from "valibot";
 
 import { call, nameBytes, outside, taskBytes } from "../budget.ts";
 import { endsWithin } from "../host.ts";
 import {
-  type Asked,
   nodeOf,
   StaleObservation,
   TooManyNodes,
@@ -71,164 +66,20 @@ const name = (most: number) => pipe(string(), minLength(1), maxBytes(most));
 export const changeForms =
   'Use one of these change forms: {"create":"<type>","as":"<name>","set":{...}}, {"update":"<ref>","set":{...}}, {"remove":"<ref>"}.';
 
-const StrictChange = union([
-  strictObject({ create: Word, as: name(nameBytes), set: Values }),
-  strictObject({ update: Word, set: Values }),
-  strictObject({ remove: Word }),
-]);
-
-const AnyValueSchema = union([
-  string(),
-  number(),
-  boolean(),
-  null_(),
-  array(unknown()),
-  looseObject({}),
-]);
-
-type AnyValue = InferOutput<typeof AnyValueSchema>;
-
-const AnyChange = looseObject({
-  create: optional(AnyValueSchema),
-  as: optional(AnyValueSchema),
-  update: optional(AnyValueSchema),
-  remove: optional(AnyValueSchema),
-  set: optional(AnyValueSchema),
-});
-
-const isObject = (value: AnyValue | undefined): boolean =>
-  is(looseObject({}), value) && !is(array(unknown()), value);
-
-const kindOf = (value: AnyValue | undefined): string => {
-  if (is(string(), value)) {
-    return "a text";
-  }
-
-  if (is(number(), value)) {
-    return "a number";
-  }
-
-  if (is(boolean(), value)) {
-    return "true or false";
-  }
-
-  if (value === null) {
-    return "null";
-  }
-
-  return is(array(unknown()), value) ? "an array" : "an object";
-};
-
-const quoted = (keys: ReadonlyArray<string>): string => keys.map((key) => `"${key}"`).join(", ");
-
-function explainChange(change: InferOutput<typeof AnyChange>): string {
-  const keys = Object.keys(change);
-  const has = (key: string) => Object.hasOwn(change, key);
-  const extra = (allowed: ReadonlyArray<string>) => keys.filter((key) => !allowed.includes(key));
-
-  if (has("create")) {
-    if (!is(string(), change.create)) {
-      return `"create" must be a type name, not ${kindOf(change.create)}.`;
-    }
-
-    if (!is(Word, change.create)) {
-      return `"create" must be a type name of at most ${call.wordChars} characters.`;
-    }
-
-    if (!has("as")) {
-      return '"as" is missing.';
-    }
-
-    if (!is(string(), change.as) || change.as === "") {
-      return '"as" must be a non-empty name.';
-    }
-
-    const unknownKeys = extra(["create", "as", "set"]);
-
-    if (unknownKeys.length > 0) {
-      return `unknown key ${quoted(unknownKeys)}; use only create, as and set.`;
-    }
-
-    if (!has("set")) {
-      return '"set" is missing.';
-    }
-
-    if (!isObject(change.set)) {
-      return '"set" must be an object of fields.';
-    }
-
-    if (!is(Values, change.set)) {
-      return '"set" has a value that is not text, number, true, false or null.';
-    }
-
-    return "has a wrong value.";
-  }
-
-  if (has("update")) {
-    if (!is(string(), change.update)) {
-      return `"update" must be a text ref, not ${kindOf(change.update)}.`;
-    }
-
-    if (!is(Word, change.update)) {
-      return `"update" must be a text ref of at most ${call.wordChars} characters.`;
-    }
-
-    const unknownKeys = extra(["update", "set"]);
-
-    if (unknownKeys.length > 0) {
-      return `unknown key ${quoted(unknownKeys)}; use only update and set.`;
-    }
-
-    if (!has("set")) {
-      return '"set" is missing.';
-    }
-
-    if (!isObject(change.set)) {
-      return '"set" must be an object of fields.';
-    }
-
-    if (!is(Values, change.set)) {
-      return '"set" has a value that is not text, number, true, false or null.';
-    }
-
-    return "has a wrong value.";
-  }
-
-  if (has("remove")) {
-    if (!is(string(), change.remove)) {
-      return `"remove" must be a text ref, not ${kindOf(change.remove)}.`;
-    }
-
-    if (!is(Word, change.remove)) {
-      return `"remove" must be a text ref of at most ${call.wordChars} characters.`;
-    }
-
-    const unknownKeys = extra(["remove"]);
-
-    if (unknownKeys.length > 0) {
-      return `"remove" takes no other keys; found ${quoted(unknownKeys)}.`;
-    }
-
-    return "has a wrong value.";
-  }
-
-  const found = keys.length > 0 ? `; found ${quoted(keys)}` : "";
-
-  return `needs "create", "update" or "remove"${found}.`;
-}
-
-const Change = custom<Asked>(
-  (input) => is(StrictChange, input),
-  (issue) => {
-    const parsed = safeParse(AnyChange, issue.input);
-
-    return parsed.success && !is(array(unknown()), issue.input)
-      ? explainChange(parsed.output)
-      : "must be an object with create, update or remove.";
-  },
+const Changes = pipe(
+  array(
+    union(
+      [
+        strictObject({ create: Word, as: name(nameBytes), set: Values }),
+        strictObject({ update: Word, set: Values }),
+        strictObject({ remove: Word }),
+      ],
+      "must be one of the change forms above",
+    ),
+  ),
+  minLength(1),
+  maxLength(call.changes),
 );
-
-const Changes = pipe(array(Change), minLength(1), maxLength(call.changes));
 
 export const inputs = {
   start: strictObject({
@@ -291,19 +142,15 @@ function editExample(canvas: AnyCanvas): string | undefined {
   if (!type) {
     return undefined;
   }
-
   const [field] = describeFields(type);
   const set = field ? { [field.name]: "<value>" } : {};
 
-  return `Example edit (not ready to send; replace <run>, <ref>, <name> and <value>): ${JSON.stringify(
-    {
-      run: "<run>",
-      changes: [
-        { update: "<ref>", set },
-        { create: type.name, as: "<name>", set },
-      ],
-    },
-  )}`;
+  const changes = [
+    { update: "<ref>", set },
+    { create: type.name, as: "<name>", set },
+  ];
+
+  return `Example edit (not ready to send; replace <run>, <ref>, <name> and <value>): ${JSON.stringify({ run: "<run>", changes })}`;
 }
 
 export async function start({ runs, canvas, person }: At, input: Input<"start">): Promise<Answer> {
