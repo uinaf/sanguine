@@ -2,14 +2,16 @@ import type { FieldType, Message, Schema } from "../src/model.ts";
 import { slotsOf } from "../src/layout.ts";
 import { messageOf } from "./values.ts";
 
-const SIZES = [24, 56, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096] as const;
+const TEXT_SIZES = [
+  24, 56, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096,
+] as const;
 
-const inBlock = (bytes: number): number => SIZES.find((size) => size >= bytes) ?? bytes;
+const roomOfText = (length: number): number =>
+  TEXT_SIZES.find((size) => size >= length) ?? 2 ** Math.ceil(Math.log2(length));
 
-const block = (bytes: number): number => Math.ceil((inBlock(bytes) + 8) / 16) * 16 + 16;
+const block = (bytes: number): number => Math.ceil((bytes + 16) / 16) * 16;
 
-const ofText = (length: number): number =>
-  length < 24 ? 0 : block(length > 4096 ? 2 ** Math.ceil(Math.log2(length)) : length);
+const ofText = (length: number): number => (length < 24 ? 0 : block(roomOfText(length)));
 
 const ofBytes = (length: number): number => (length === 0 ? 0 : block(length));
 
@@ -28,7 +30,8 @@ const SMALLEST_UNKNOWN = 2;
 /**
  * The most that a message can take above twice its bytes and `perItem` for each item in it, if no
  * block that a growing list gave back were ever used again. The sizes of blocks are those of
- * `std/rt/buf.blood` and `compiler/llvm/runtime/freestanding.blood` in Blood 0.0.23.
+ * `std/rt/buf.blood` and `compiler/llvm/runtime/freestanding.blood` in Blood 0.0.28. A block
+ * has 8 bytes for the allocator and 8 that guard its end, and only a text gets room to grow.
  */
 export const spareOf = (
   schema: Schema,
@@ -62,10 +65,9 @@ export const spareOf = (
     let most = 0;
 
     while (room < maxCount) {
-      const wanted = Math.max(4, 2 ** Math.ceil(Math.log2(room + 1)));
       const count = room + 1;
-      taken += block(wanted * record);
-      room = Math.floor(inBlock(wanted * record) / record);
+      room = Math.max(4, 2 * room);
+      taken += block(room * record);
       most = Math.max(most, taken + count * item);
     }
 

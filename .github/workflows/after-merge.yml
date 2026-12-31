@@ -8,16 +8,13 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: after-merge-${{ github.ref }}
-  cancel-in-progress: false
-
+# Each merge needs its own result. A shared concurrency group can replace a pending run.
 jobs:
   checks:
     strategy:
       fail-fast: false
       matrix:
-        part: [tools, breaks]
+        part: [breaks-1, breaks-2, breaks-3]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:

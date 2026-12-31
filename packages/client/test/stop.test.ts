@@ -261,6 +261,33 @@ test("a run that the page does not know is refused, and nothing is sent", async 
   expect(plan.canvas.unsaved()).toEqual([]);
 });
 
+test.each(["stop", "undo"] as const)(
+  "a %s between a restored welcome and its entries leaves nothing to retry",
+  async (action) => {
+    const plan = await planWithRun();
+    const click = plan.canvas[action];
+
+    plan.server.cut();
+    plan.clock.pass(patience.longestPauseMs);
+    const restored = await plan.line(1);
+
+    restored.tell(welcome(log.length, "Q", "restored"));
+    await sees(() => plan.device.kept?.historyId, "restored");
+    expect(plan.canvas.runs()[0]?.number).toBe(2);
+    const result = await click(2);
+
+    adds(restored, 0, ...log);
+    await sees(() => plan.canvas.saveState().why, null);
+    expect(asked(restored)).toEqual([]);
+    expect(plan.canvas.unsaved()).toEqual([]);
+    expect(result).toMatchObject({
+      status: "refused",
+      id: null,
+      next: "Look at the runs that the canvas has now.",
+    });
+  },
+);
+
 test("after a restore, nobody can send an old stop again, because its number can be another run", async () => {
   const plan = await planWithRun();
   const answered = plan.canvas.stop(2);

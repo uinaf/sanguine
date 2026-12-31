@@ -1,0 +1,13 @@
+Break: A pointer right after a resize is placed with the old scale
+Promise: a-pointer-finds-what-is-under-it
+Rule: #660
+Test: packages/client/test/viewport.test.ts > on a phone with the drawing of the page, a pointer right after a resize finds the place that is painted under it
+
+--- a/packages/client/src/editor/viewport.ts
++++ b/packages/client/src/editor/viewport.ts
+@@ -104,4 +104,3 @@ export function viewport(
+   function point(screen: Point) {
+     const rect = svg.getBoundingClientRect();
+-
+-    const resizedUnheard = rect.width !== placed.width || rect.height !== placed.height;
++    const resizedUnheard = !placed.width || !placed.height;

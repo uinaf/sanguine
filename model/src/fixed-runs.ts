@@ -21,6 +21,7 @@ import {
   set,
   shortNames,
   Story,
+  stored,
   textOf,
   together,
   tooLarge,
@@ -223,6 +224,51 @@ const nothingToUndo: ReadonlyArray<Op> = told(({ edit, undo }) => [
   ask,
   tried(edit(bot(1), set("o", "x", whole(3))), edit(bot(2), set("o", "x", whole(3)))),
   reloaded,
+]);
+
+const absentAfterAnotherUndo: ReadonlyArray<Op> = told(({ edit, start, undo }) => [
+  each(
+    edit(ann, make("o", ["x"], whole(1))),
+    start(bot(2)),
+    edit(bot(2), set("o", "x", whole(2))),
+    start(bot(4)),
+    edit(bot(4), set("o", "x", whole(3))),
+  ),
+  { tag: "load", proposals: [undo(ben, 4)], damage: "undo_back_absent", afterOff: 0 },
+  each(undo(ann, 2)),
+  ask,
+  reloaded,
+  ask,
+]);
+
+const earlierWriterWithTheSameRun: ReadonlyArray<Op> = told(({ edit, start, undo }) => [
+  each(
+    edit(ann, make("o", ["x"], whole(0))),
+    start(bot(2)),
+    edit(bot(2), set("o", "x", whole(1))),
+    start(bot(4)),
+    edit(bot(4), set("o", "x", whole(2))),
+  ),
+  { tag: "load", proposals: [undo(ben, 4)], damage: "undo_earlier_writer_other", afterOff: 0 },
+  each(undo(ann, 2)),
+  ask,
+  reloaded,
+  ask,
+]);
+
+const writesItselfAfterAnotherUndo: ReadonlyArray<Op> = told(({ edit, start, undo }) => [
+  each(
+    edit(ann, make("o", ["x", "y"], whole(1))),
+    start(bot(2)),
+    edit(bot(2), set("o", "y", whole(2))),
+    start(bot(4)),
+    edit(bot(4), set("o", "x", whole(2))),
+  ),
+  { tag: "load", proposals: [undo(ben, 4)], damage: "undo_earlier_writer_of_run", afterOff: 0 },
+  each(edit(bot(2), set("o", "x", whole(3))), undo(ann, 2)),
+  ask,
+  reloaded,
+  ask,
 ]);
 
 const mayNotAct: ReadonlyArray<Op> = told(({ edit, end, undo, request, start }) => {
@@ -684,7 +730,75 @@ const damagedEntries: ReadonlyArray<Op> = (() => {
   return [...ops, ask, reloaded];
 })();
 
+export const accessCase =
+  "pass: an earlier pass blocks even a saved answer after replay and reopening";
+
 export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
+  "pass: the first answer survives a change of rights": told(({ edit, start, undo, end }) => {
+    const view = {
+      canView: true,
+      canEdit: false,
+      canSuggest: false,
+      canAdmin: false,
+      canComment: false,
+      canApprove: false,
+      canExport: false,
+    };
+
+    const suggest = { ...view, canSuggest: true };
+    const editor = { ...view, canEdit: true };
+    const saved = edit(ann, make("card"));
+    const denied = edit(ann, make("other"));
+
+    return [
+      together(
+        { ...saved, can: editor },
+        { ...saved, can: view },
+        { ...denied, can: suggest },
+        { ...denied, can: editor },
+        { ...start(bot(2)), can: view },
+        { ...start(bot(2)), can: suggest },
+        { ...edit(bot(2), set("card", "x")), can: suggest },
+        { ...undo(ann, 2), can: suggest },
+        { ...end(ben, 2, RunEnd.stopped), can: view },
+        { ...end(ann, 2, RunEnd.stopped), can: view },
+      ),
+      reloaded,
+      decide({ ...saved, can: view }, { ...undo(ben, 2), can: editor }),
+    ];
+  }),
+  [accessCase]: told(({ edit, start }) => {
+    const can = {
+      canView: true,
+      canEdit: true,
+      canAdmin: false,
+      canApprove: false,
+      canExport: false,
+      canComment: false,
+      canSuggest: false,
+    };
+
+    const saved = edit(ann, make("card"));
+    const stale = { ...saved, can, passPosition: 0 };
+    const agent = edit(bot(2), set("card", "x"));
+
+    return [
+      each(saved, start(bot(2))),
+      { tag: "endAccess", personId: "ann", endsRuns: false },
+      stored,
+      decide(edit(ben, make("other")), stale),
+      reloaded,
+      decide(stale),
+      each({ ...agent, can, passPosition: 3 }),
+      { tag: "endAccess", personId: "ann", endsRuns: true },
+      stored,
+      { tag: "check", by: "itself", wrong: { tag: "nothing" } },
+      { tag: "open", misfit: "none", after: 0, landed: false },
+      decide({ ...agent, can, passPosition: 3 }),
+      decide({ ...saved, can, passPosition: 5 }),
+      decide(edit(bot(2), set("card", "x"))),
+    ];
+  }),
   "run: one click puts it back, and a second one hears it": mainStory,
   "run: what was there before it": whatWasThere,
   "run: it writes a field again, before and after somebody else": writtenTwice,
@@ -698,6 +812,9 @@ export const runCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "run: ends, and what comes after them": ends,
   "run: its agent failed": failed,
   "run: nothing to put back": nothingToUndo,
+  "run: a field that another undo already took away": absentAfterAnotherUndo,
+  "run: an earlier writer with the same run": earlierWriterWithTheSameRun,
+  "run: it writes a field that another undo gave back to it": writesItselfAfterAnotherUndo,
   "run: who may not act": mayNotAct,
   "run: a start that is sent again": startAgain,
   "run: all of it in one group": inOneGroup,

@@ -1,0 +1,12 @@
+Break: A page shows the displacement again on top of the saved move
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a drop replaces the preview and the underlying ink together
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1642,3 +1642,3 @@
+     if (kind.case === "edit") {
+-      drags?.saved(kind.value, position);
++      drags?.saved(kind.value, position + 1);
+     }

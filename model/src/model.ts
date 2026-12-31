@@ -19,10 +19,12 @@ import {
   encodeCoreOutput,
   encodeEntry,
   Fault,
+  GrantSource,
   format,
   lastNumber,
   maxSize,
   RefusalReason,
+  RunEnd,
   StateCopy,
 } from "./messages.ts";
 import type {
@@ -33,6 +35,7 @@ import type {
   CoreOutputKind,
   Edit,
   Entry,
+  HeldNames,
   Proposal,
   Read,
   ReadChanges,
@@ -74,6 +77,7 @@ export interface Copy {
   readonly head: number;
   readonly document: Document;
   readonly clients: ReadonlyMap<string, Client>;
+  readonly ends: ReadonlyMap<string, number>;
   readonly runs: Runs;
   /** Counts what was ever settled, so that the oldest refusal is known. */
   readonly turns: number;
@@ -82,6 +86,7 @@ export interface Copy {
 interface Group {
   readonly proposals: ReadonlyArray<Proposal>;
   readonly answers: ReadonlyArray<Answer>;
+  readonly held: ReadonlyArray<HeldNames>;
   readonly entries: ReadonlyArray<Uint8Array>;
 }
 
@@ -131,6 +136,7 @@ const newCopy: Copy = {
   head: 0,
   document: emptyDocument,
   clients: new Map(),
+  ends: new Map(),
   runs: noRuns,
   turns: 0,
 };
@@ -145,8 +151,8 @@ export const newState: State = {
 
 const done: CoreOutputKind = { case: "done", value: {} };
 
-const release = (answers: ReadonlyArray<Answer>): CoreOutputKind =>
-  answers.length === 0 ? done : { case: "released", value: { answers } };
+const release = (answers: ReadonlyArray<Answer>, held: ReadonlyArray<HeldNames>): CoreOutputKind =>
+  answers.length === 0 ? done : { case: "released", value: { answers, held } };
 
 const faultIn = (state: State, value: Fault): Step => ({
   state: { ...state, nextPage: null },
@@ -239,9 +245,35 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
         return fault(Fault.batchOpen);
       }
 
-      const { proposals, heldIds } = input.value;
+      const { proposals: sent, heldIds, access } = input.value;
 
-      const { copy, answers, saved, names } = decideAll(decided, proposals, {
+      if (access && access.grants.length !== sent.length) {
+        return fault(Fault.unreadable);
+      }
+
+      for (const grant of access?.grants ?? []) {
+        const signed = grant.source === GrantSource.signed && grant.can !== undefined;
+        const trusted = grant.source === GrantSource.trusted && grant.passPosition === 0;
+
+        if (!signed && !trusted) {
+          return fault(Fault.unreadable);
+        }
+      }
+
+      for (const [index, { sender }] of sent.entries()) {
+        const grant = access?.grants[index];
+        const ended = confirmed.ends.get(sender.agent?.personId ?? sender.id) ?? 0;
+
+        if (grant?.source === GrantSource.signed && grant.passPosition < ended) {
+          return fault(Fault.accessEnded);
+        }
+      }
+
+      const proposals = access
+        ? sent.map((proposal, index) => ({ ...proposal, can: access.grants[index]?.can }))
+        : sent;
+
+      const { copy, answers, held, saved, names } = decideAll(decided, proposals, {
         held: new Set(heldIds),
         endsEarly: true,
       });
@@ -249,7 +281,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       const entries = saved.map((one) => encoded(one, input.value.savedAt));
 
       if (entries.length === 0) {
-        return { tag: "changed", copies: settledOn(copy), output: release(answers) };
+        return { tag: "changed", copies: settledOn(copy), output: release(answers, held) };
       }
 
       return {
@@ -258,12 +290,36 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
           decided: copy,
           confirmed,
           shown: confirmed,
-          open: { proposals: proposals.slice(0, answers.length), answers, entries },
+          open: { proposals: proposals.slice(0, answers.length), answers, held, entries },
         },
         output: {
           case: "toStore",
           value: { expectedHead: confirmed.head, entries, decided: names },
         },
+      };
+    }
+
+    case "endAccess": {
+      if (open) {
+        return fault(Fault.batchOpen);
+      }
+
+      if (confirmed.head === Number.MAX_SAFE_INTEGER) {
+        return fault(Fault.wrongPosition);
+      }
+
+      const { savedAt, ...value } = input.value;
+      const entries = [encoded({ writers: [], kind: { case: "accessEnded", value } }, savedAt)];
+
+      return {
+        tag: "changed",
+        copies: {
+          confirmed,
+          shown: confirmed,
+          decided: endAccess(confirmed, value),
+          open: { proposals: [], answers: [], held: [], entries },
+        },
+        output: { case: "toStore", value: { expectedHead: confirmed.head, entries, decided: [] } },
       };
     }
 
@@ -281,7 +337,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       return {
         tag: "changed",
         copies: settledOn(decided),
-        output: { case: "released", value: { answers: open.answers, toSend } },
+        output: { case: "released", value: { answers: open.answers, held: open.held, toSend } },
         ids: idsIn(open.entries),
       };
     }
@@ -305,9 +361,9 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
         return { tag: "changed", copies: settledOn(confirmed), output: done };
       }
 
-      const { copy, answers } = decideAll(confirmed, open.proposals, { refuseNew: refusal });
+      const { copy, answers, held } = decideAll(confirmed, open.proposals, { refuseNew: refusal });
 
-      return { tag: "changed", copies: settledOn(copy), output: release(answers) };
+      return { tag: "changed", copies: settledOn(copy), output: release(answers, held) };
     }
 
     case "preview": {
@@ -333,7 +389,6 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
     case "stopSnapshot":
     case "loadPart":
     case "comparePart":
-    case "endAccess":
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -357,6 +412,7 @@ interface How {
 const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = {}) => {
   let copy = before;
   const answers: Array<Answer> = [];
+  const held: Array<HeldNames> = [];
   const saved: Array<NewEntry> = [];
   const names: Array<ToStore["decided"][number]> = [];
   const work = new Work(before.document);
@@ -373,6 +429,10 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
     copy = decided.copy;
     answers.push(decided.answer);
 
+    if (decided.indexes) {
+      held.push({ answer: answers.length, indexes: decided.indexes });
+    }
+
     const { clientId, number: editNumber } = proposal.edit;
     names.push({ clientId, editNumber, position: decided.entry ? copy.head : 0 });
 
@@ -381,7 +441,7 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
     }
   }
 
-  return { copy, answers, saved, names };
+  return { copy, answers, held, saved, names };
 };
 
 const encoded = ({ writers, kind }: NewEntry, savedAt: number): Uint8Array =>
@@ -402,12 +462,13 @@ export type NewEntry = Pick<Entry, "writers" | "kind">;
 export interface Decided {
   readonly copy: Copy;
   readonly answer: Answer;
+  readonly indexes?: Uint8Array;
   readonly entry?: NewEntry;
 }
 
 export const decideEdit = (
   before: Copy,
-  { sender, oldestOpenEdit, edit }: Proposal,
+  { sender, oldestOpenEdit, edit, can }: Proposal,
   { refuseNew, isGuess = false, held = nobodyHolds }: How = {},
 ): Decided => {
   const { clientId, number, digest, changes, request } = edit;
@@ -446,6 +507,28 @@ export const decideEdit = (
   const refuse = (reason: RefusalReason): Decided =>
     settledAs({ case: "refused", value: { reason } });
 
+  if (can) {
+    const kind = request?.kind;
+    let allowed = can.canEdit;
+
+    if (kind?.case === "startRun") {
+      allowed ||=
+        can.canAdmin || can.canApprove || can.canComment || can.canExport || can.canSuggest;
+    } else if (kind?.case === "endRun") {
+      const { run, reason } = kind.value;
+      const owner = before.runs.get(run)?.author.agent?.personId;
+
+      allowed =
+        reason === RunEnd.stopped
+          ? can.canAdmin || can.canEdit || owner === (sender.agent?.personId ?? sender.id)
+          : sender.agent !== undefined && run === edit.run;
+    }
+
+    if (!can.canView || !allowed) {
+      return refuse(RefusalReason.notAllowed);
+    }
+  }
+
   if (refuseNew !== undefined) {
     return refuse(refuseNew);
   }
@@ -477,10 +560,12 @@ export const decideEdit = (
     return refuse(RefusalReason.canvasFull);
   }
 
-  const cover = coverOf(before.document, held);
+  if (sender.agent && changes.length > 0 && held.size > 0) {
+    const indexes = blockingHolds(before.document, changes, held);
 
-  if (sender.agent && changes.some((change) => isHeld(before.document, change, cover))) {
-    return refuse(RefusalReason.held);
+    if (indexes.length > 0) {
+      return { ...refuse(RefusalReason.held), indexes };
+    }
   }
 
   const hasMissed = changes.some((change) =>
@@ -495,6 +580,7 @@ export const decideEdit = (
     return refuse(RefusalReason.changed);
   }
 
+  const cover = coverOf(before.document, held);
   const result = apply(before, edit, { author, position, oldestOpenEdit: floor, cover });
 
   if (result.tag === "refused") {
@@ -516,22 +602,56 @@ export const decideEdit = (
   return { ...saved, copy: withFloor(saved.copy, clientId, floor), entry: result.entry };
 };
 
-const isHeld = (
-  { objects }: Document,
-  { kind }: Change,
-  { isInside, isCovered }: Cover,
-): boolean => {
-  if (kind.case === "unknown") {
-    return false;
+const blockingHolds = (
+  document: Document,
+  changes: ReadonlyArray<Change>,
+  held: ReadonlySet<string>,
+): Uint8Array => {
+  const touched = new Set<string>();
+  const into = new Set<string>();
+
+  for (const { kind } of changes) {
+    if (kind.case === "unknown") {
+      continue;
+    }
+
+    if (kind.case !== "create") {
+      touched.add(kind.value.objectId);
+    }
+
+    if (kind.case === "create" || kind.case === "move") {
+      let id = kind.value.place.parentId;
+
+      while (id && !into.has(id)) {
+        const parent = document.objects.get(id);
+
+        if (!parent) {
+          break;
+        }
+
+        into.add(id);
+        id = parent.place.parentId;
+      }
+    }
   }
 
-  const { objectId } = kind.value;
-  const isPut = kind.case === "create" || kind.case === "move";
+  const { isCovered } = coverOf(document, touched);
+  const bytes: Array<number> = [];
+  let index = 0;
 
-  return (
-    (kind.case !== "create" && objects.has(objectId) && isCovered(objectId)) ||
-    (isPut && isInside(kind.value.place.parentId))
-  );
+  for (const id of held) {
+    index += 1;
+
+    if (isCovered(id) || into.has(id)) {
+      bytes.push(index >> 8, index & 255);
+
+      if (bytes.length === 16) {
+        break;
+      }
+    }
+  }
+
+  return Uint8Array.from(bytes);
 };
 
 const isImpossible = ({ agent }: Proposal["sender"], { changes, run, request }: Edit): boolean => {
@@ -651,15 +771,37 @@ export const applyFitting = (before: Copy, entries: ReadonlyArray<Uint8Array>) =
   return { copy, left: [] };
 };
 
+const endAccess = (
+  copy: Copy,
+  { personId, endsRuns }: { personId: string; endsRuns: boolean },
+): Copy => {
+  const head = copy.head + 1;
+  const runs = new Map(copy.runs);
+
+  if (endsRuns) {
+    for (const [number, run] of runs) {
+      if (run.state.tag === "open" && run.author.agent?.personId === personId) {
+        runs.set(number, { ...run, state: { tag: "ended" } });
+      }
+    }
+  }
+
+  return { ...copy, head, runs, ends: new Map(copy.ends).set(personId, head) };
+};
+
 const applyEntry = (copy: Copy, received: Entry): Copy | null => {
   const { kind, writers } = received;
   const [author] = writers;
 
-  if (received.format !== format || hasUnknownKind(received) || !author) {
+  if (received.format !== format || hasUnknownKind(received)) {
     return null;
   }
 
-  if (kind.case === "unknown" || kind.case === "accessEnded") {
+  if (kind.case === "accessEnded") {
+    return writers.length === 0 ? endAccess(copy, kind.value) : null;
+  }
+
+  if (kind.case === "unknown" || !author) {
     return null;
   }
 

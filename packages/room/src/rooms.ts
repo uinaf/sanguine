@@ -8,10 +8,11 @@ import {
   type WhyEnded,
 } from "@sanguine.build/access/inside";
 import { helloBytes, silenceMs, strangers } from "./budget.ts";
+import { checkedEnd, type EndAccess, type EndResult } from "./ends.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
 import { openGate, type PeerPass, type Reached } from "./gate.ts";
-import { type Newest, newOut, OnlyReadable, type Out } from "./out.ts";
+import { newOut, OnlyReadable, type Out } from "./out.ts";
 import { newPlace } from "./place.ts";
 import {
   type Door,
@@ -23,6 +24,8 @@ import {
   type Seat,
 } from "./room.ts";
 import { encode } from "./sending.ts";
+import { countSetbacks } from "./setbacks.ts";
+import { longestOf } from "./length.ts";
 import { memoryOf } from "./shares.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
 import { windowsOf } from "./window.ts";
@@ -45,9 +48,19 @@ export type {
   SnapshotHost,
 } from "./room.ts";
 
-export { type Memory, smallHost, type Windows } from "./budget.ts";
+export { type LongestLog, type Memory, smallHost, type Windows } from "./budget.ts";
+
+export type { EndAccess, EndResult } from "./ends.ts";
 
 export type { Passes, Reached } from "./gate.ts";
+
+export {
+  InvalidSuggestion,
+  openReview,
+  type Review,
+  type ReviewOptions,
+  type Suggestion,
+} from "./review.ts";
 
 /** Their pass says who they are. */
 export type Stranger = Pick<Peer, "send" | "close"> & {
@@ -62,6 +75,12 @@ export type Stranger = Pick<Peer, "send" | "close"> & {
 export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {
+  /** Route to the owner first. Only a failed delivery authorizes a stop claim (S2, O9). */
+  readonly endAccess: (
+    canvas: string,
+    request: EndAccess,
+    takeover?: "owner_unreachable",
+  ) => Promise<EndResult>;
   /** One message may arrive while the room opens, and it waits for it. A second one ends the seat. */
   readonly join: (canvas: string, visitor: Peer | Stranger) => Seat;
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
@@ -93,9 +112,7 @@ function helloIn(message: Uint8Array): Hello | undefined {
 }
 
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
-export function openRooms(host: Host): Rooms;
-export function openRooms(host: Host, out: Out): Rooms & Newest;
-export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Newest {
+export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const ending = new Map<string, Promise<void>>();
@@ -108,16 +125,21 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
   const place = newPlace();
 
   windowsOf(host.windows);
+  longestOf(host.longestLog);
 
   if (host.passes?.reach === "network") {
     throw new Error(
-      "The core does not check yet what a pass allows (#47), so a server with passes may only listen on this computer.",
+      "Until durable removal is qualified for network use (#48), a server with passes may only listen on this computer.",
     );
   }
 
   if (host.passes !== undefined) {
     checkSecrets(host.passes.secrets);
   }
+
+  const restored = countSetbacks(clock, (canvas, error) => {
+    host.report({ canvas, error });
+  });
 
   let askedFor = "";
 
@@ -217,32 +239,102 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
     return over;
   }
 
-  async function nextRoomOf(canvas: string, over: Promise<void>): Promise<Room> {
+  type First = { request: EndAccess; result?: EndResult; conflict?: Error };
+
+  async function nextRoomOf(canvas: string, over: Promise<void>, first?: First): Promise<Room> {
     await over;
 
     if (closed.signal.aborted) {
       throw new Error("the server is closed");
     }
 
-    return roomOf(canvas);
+    return roomOf(canvas, first);
   }
 
-  function roomOf(canvas: string): Promise<Room> {
+  async function endIn(canvas: string, room: Room, request: EndAccess): Promise<EndResult> {
+    if (room.door.ended.aborted) {
+      return { tag: "not_yet" };
+    }
+
+    const { history } = room.reached();
+    let answer: EndResult;
+
+    try {
+      answer = await room.endAccess(request, (checking) => {
+        out.shut(canvas, request.personId, request, history, checking);
+      });
+    } catch (cause) {
+      if (Error.isError(cause) && cause.name === "RequestConflict" && !room.door.ended.aborted) {
+        out.resolved(canvas, history, request, "conflict");
+      }
+
+      throw cause;
+    }
+
+    if (answer.tag === "stored" && !room.door.ended.aborted) {
+      out.resolved(canvas, answer.history, request, "stored");
+    }
+
+    return answer;
+  }
+
+  function reconcile(canvas: string, room: Room): void {
+    const { history } = room.reached();
+    const pending = out.opened(canvas, history);
+
+    for (const request of pending) {
+      void room
+        .recognizes(request)
+        .then((known) => {
+          if (known && !room.door.ended.aborted) {
+            out.resolved(canvas, history, request, "stored");
+          }
+        })
+        .catch((cause: unknown) => {
+          if (!room.door.ended.aborted) {
+            if (Error.isError(cause) && cause.name === "RequestConflict") {
+              out.resolved(canvas, history, request, "conflict");
+            }
+
+            host.report({
+              canvas,
+              error: new Error("could not confirm a local removal", { cause }),
+            });
+          }
+        });
+    }
+  }
+
+  function roomOf(canvas: string, first?: First): Promise<Room> {
     const over = ending.get(canvas);
 
     if (over !== undefined) {
-      return nextRoomOf(canvas, over);
+      return nextRoomOf(canvas, over, first);
     }
 
     const known = opening.get(canvas);
 
     if (known !== undefined) {
-      return known;
+      if (first === undefined) {
+        return known;
+      }
+
+      return known.catch((cause: unknown) => {
+        if (isShut(canvas)) {
+          throw cause;
+        }
+
+        return opening.get(canvas) ?? roomOf(canvas, first);
+      });
     }
 
     const remembered = traps.get(canvas) ?? newTraps(sleep);
 
     const forget = () => {
+      if (opening.get(canvas) !== next) {
+        return;
+      }
+
       opening.delete(canvas);
       open.delete(canvas);
       endReading(canvas);
@@ -255,7 +347,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
     };
 
     const shared = {
-      ...{ traps: remembered, place },
+      ...{ traps: remembered, place, restored },
       isAwaited: () => waiting.has(canvas),
       unused: () => {
         const room = open.get(canvas);
@@ -266,9 +358,42 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
       },
     };
 
-    const next = openRoom(canvas, host, shared, closed.signal).then((room) => {
+    const start = openRoom(canvas, host, shared, closed.signal, first !== undefined);
+
+    const next = start.then(async (opened) => {
+      let room = opened;
+      reconcile(canvas, room);
+
+      if (first !== undefined) {
+        const before = room.reached().position;
+
+        try {
+          first.result = await endIn(canvas, room, first.request);
+        } catch (cause) {
+          if (!Error.isError(cause) || cause.name !== "RequestConflict") {
+            await room.stop();
+            throw cause;
+          }
+
+          first.conflict = cause;
+          first.result = { tag: "not_yet" };
+        }
+
+        if (room.reached().position === before && !room.door.ended.aborted) {
+          await room.stop();
+
+          if (!closed.signal.aborted) {
+            room = await openRoom(canvas, host, shared, closed.signal);
+            reconcile(canvas, room);
+
+            if (first.result?.tag === "stored" && room.reached().history !== first.result.history) {
+              first.result = { tag: "not_yet" };
+            }
+          }
+        }
+      }
+
       open.set(canvas, room);
-      out.opened(canvas, room.endedAt);
       void room.ended.then(forget);
 
       if (closed.signal.aborted) {
@@ -307,17 +432,49 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms & Ne
   }
 
   return {
+    endAccess: async (canvas, given, takeover) => {
+      const request = checkedEnd(given);
+      out.check(canvas, request);
+
+      if (isShut(canvas)) {
+        return { tag: "not_yet" };
+      }
+
+      try {
+        const first: First | undefined = takeover === "owner_unreachable" ? { request } : undefined;
+        const room = open.get(canvas) ?? (await roomOf(canvas, first));
+
+        if (first?.conflict !== undefined) {
+          throw first.conflict;
+        }
+
+        const answer = first?.result ?? (await endIn(canvas, room, request));
+
+        return await room.waitForRemoval(answer);
+      } catch (cause) {
+        if (Error.isError(cause) && cause.name === "RequestConflict") {
+          throw cause;
+        }
+
+        host.report({ canvas, error: new Error("could not end access", { cause }) });
+
+        return { tag: "not_yet" };
+      }
+    },
     door: async (canvas) => {
-      const { door } = await openRoomOf(canvas);
+      const { door, readOnly } = await openRoomOf(canvas);
+
+      if (readOnly) {
+        throw new OnlyReadable(`the canvas "${canvas}" can only be read (R4)`);
+      }
 
       if (!door.isOpen()) {
-        throw new OnlyReadable(`the canvas "${canvas}" can only be read (R4)`);
+        throw new Error(`artifact saves for "${canvas}" are paused during an access change`);
       }
 
       return door;
     },
     reached: async (canvas) => (await openRoomOf(canvas)).reached(),
-    newest: async (canvas) => (await openRoomOf(canvas)).newest(),
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     reopen: async (canvas) => {
       const room = await opening.get(canvas)?.catch(() => undefined);

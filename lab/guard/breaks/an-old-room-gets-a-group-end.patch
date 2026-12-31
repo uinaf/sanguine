@@ -1,0 +1,12 @@
+Break: A page tells an older room to end several drags in a message it cannot read
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > an older room gets separate ends when several drops fail together
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1172,3 +1172,2 @@
+-        const together = now.canDragGroups ? holdObjects : 1;
+-
++        const together = holdObjects;
+         for (const [nextEdit, group] of over) {

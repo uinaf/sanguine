@@ -1,0 +1,11 @@
+Break: A press still looks for the stroke in the box of its old path
+Promise: pick-a-stroke
+Rule: #660
+Test: packages/client/test/editor.test.ts > when the browser misses the wide path, a press finds visible ink then the top stroke in reach
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -280,3 +280,2 @@
+         mark.value = value;
+-        mark.bounds = undefined;
+         paint(mark.path, ink);

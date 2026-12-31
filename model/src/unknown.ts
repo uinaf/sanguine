@@ -1,4 +1,4 @@
-import { KeptReason, RunEnd } from "./messages.ts";
+import { GrantSource, KeptReason, RunEnd } from "./messages.ts";
 import type { CoreInput } from "./messages.ts";
 import { isList, isRecord, partsOf } from "./values.ts";
 import type { Part } from "./values.ts";
@@ -41,5 +41,15 @@ export const hasUnknownKind = (message: object): boolean => someRecord(message, 
 
 export const hasUnknownPart = (message: object): boolean => someRecord(message, isUnknownPart);
 
-export const hasUnknownOutsideEdits = (input: CoreInput): boolean =>
-  someRecord(input, isUnknownOutside, "edit");
+export const hasUnknownOutsideEdits = (input: CoreInput): boolean => {
+  const { kind } = input;
+
+  if (
+    kind.case === "decide" &&
+    kind.value.access?.grants.some(({ source }) => !isOneOf(GrantSource, source))
+  ) {
+    return true;
+  }
+
+  return someRecord(input, isUnknownOutside, "edit");
+};

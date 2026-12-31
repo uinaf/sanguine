@@ -1,0 +1,12 @@
+Break: A press beside a stroke that a held arrow moved looks in its old place
+Promise: pick-a-stroke
+Rule: #660
+Test: packages/client/test/resize.test.ts > a press beside a held move finds the box at its visible position
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -711,3 +711,3 @@
+-      const ink = placeNow(mark);
++      const ink = mark.ink;
+       const x = point.x - ink.x;
+       const y = point.y - ink.y;

@@ -381,6 +381,7 @@ for (const [message, name] of [
   ["SnapshotPart", "deleted_ids"],
   ["SnapshotPart", "clients"],
   ["SnapshotPart", "runs"],
+  ["SnapshotPart", "ends"],
   ["SnapshotClient", "saved"],
   ["SnapshotRun", "earlier"],
 ] as const) {
@@ -426,6 +427,7 @@ const partWith = (names: ReadonlyArray<string>, id: string, value: string): Snap
   ],
   deletedIds: [],
   clients: [],
+  ends: [],
   runs: [],
 });
 

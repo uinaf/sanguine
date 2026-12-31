@@ -1,0 +1,11 @@
+Break: An edit still on its way counts as refused when its person changes permissions but keeps the run
+Promise: every-edit-ends
+Rule: S16
+Test: packages/cloudflare/test/ended.test.ts > nobody says that a run has ended when its person only got other permissions
+
+--- a/packages/cloudflare/src/ended.ts
++++ b/packages/cloudflare/src/ended.ts
+@@ -66,3 +66,2 @@
+         kind.case === "accessEnded" &&
+-        kind.value.endsRuns &&
+         kind.value.personId === person

@@ -427,6 +427,13 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"earlier","wire":2,"many":true,"message":"EarlierField"}],
     ]),
   }],
+  ["SnapshotEnd", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"personId","wire":2}],
+      [2, {"name":"position","wire":0}],
+    ]),
+  }],
   ["SnapshotPart", {
     kinds: [],
     fields: new Map([
@@ -439,6 +446,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [7, {"name":"deletedIds","wire":2,"many":true}],
       [8, {"name":"clients","wire":2,"many":true,"message":"SnapshotClient"}],
       [9, {"name":"runs","wire":2,"many":true,"message":"SnapshotRun"}],
+      [10, {"name":"ends","wire":2,"many":true,"message":"SnapshotEnd"}],
     ]),
   }],
   ["Saved", {
@@ -517,6 +525,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [4, {"name":"position","wire":0}],
       [5, {"name":"page","wire":2}],
       [6, {"name":"pass","wire":2}],
+      [7, {"name":"groupDrags","wire":2,"message":"GroupDrags"}],
     ]),
   }],
   ["NewPass", {
@@ -531,6 +540,13 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"fields","wire":2,"many":true,"message":"Field"}],
       [3, {"name":"nextEdit","wire":0}],
+      [4, {"name":"more","wire":2,"message":"MoreObjects"}],
+    ]),
+  }],
+  ["MoreObjects", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"objectIds","wire":2,"many":true}],
     ]),
   }],
   ["Mark", {
@@ -573,7 +589,12 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"historyId","wire":2}],
       [4, {"name":"position","wire":0}],
       [5, {"name":"unreadUpTo","wire":0}],
+      [6, {"name":"groupDrags","wire":2,"message":"GroupDrags"}],
     ]),
+  }],
+  ["GroupDrags", {
+    kinds: [],
+    fields: new Map(),
   }],
   ["PeerDrag", {
     kinds: [],
@@ -649,7 +670,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     kinds: [],
     fields: new Map([
       [1, {"name":"editNumber","wire":0}],
-      [2, {"name":"reason","wire":0,"values":[0,1,2,3,4]}],
+      [2, {"name":"reason","wire":0,"values":[0,1,2,3,4,5]}],
     ]),
   }],
   ["Compressed", {

@@ -142,8 +142,15 @@ const inFile = (open: Place["open"], fileIn: (folder: string) => string): Place 
   remove: async () => {},
 });
 
-const onSqlite = async (): Promise<Place> =>
-  inFile(onNode("server.ts"), (folder) => join(folder, ".sanguine/canvas.db"));
+const sqliteFile = (folder: string) => join(folder, ".sanguine/canvas.db");
+
+const onSqlite = async (): Promise<Place> => inFile(onNode("server.ts"), sqliteFile);
+
+export const failingPlanners = [promise, effect].map((sdk) => ({
+  name: sdk.folder === "." ? "Promise" : "Effect",
+  sdk,
+  openPlace: async () => inFile(onNode("server.ts", { FAIL_INSTEAD_OF_WAITING: "1" }), sqliteFile),
+}));
 
 function fileOfObject(folder: string): string {
   const files = globSync("disk/canvas/*.sqlite", { cwd: folder }).filter(

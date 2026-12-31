@@ -58,8 +58,17 @@ priv fn named(authors: Vec<schema.v1.Author>, place: u32, mut writers: core.writ
     writer
 }
 
+/// A format 5 undo must fit one writer rule throughout, including across object lines.
+struct Matches { author: bool, number: bool }
+
+priv fn Matches.check(mut m: Matches, writer: core.writers.Writer, target: core.writers.Writer, belongs: bool) fails { BadEntry } {
+    m.author = m.author && (writer == target) == belongs
+    m.number = m.number && (writer.run == target.run) == belongs
+    fits(m.author || m.number)?
+}
+
 /// Makes one line of an undo again. It checks what the log says, and not what else could go back.
-priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run: u64, line: schema.v1.UndoneObject, authors: Vec<schema.v1.Author>, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
+priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, run_author: core.writers.Writer, line: schema.v1.UndoneObject, authors: Vec<schema.v1.Author>, mut writers: core.writers.Listing, mut matches: Matches) fails { core.document.Refusal, BadEntry } {
     let id = line.object_id
     d.size += core.runs.LINE_BASE + id.len()
     if core.document.is_deleted(base.document, top.document, id) {
@@ -74,11 +83,12 @@ priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: co
         fits(last.cmp(part.name) == .Less)?
         last = part.name.clone()
         let (found, at) = object.find(part.name)
-        fits(found && object.writer_at(at).run == run)?
+        fits(found)?
+        matches.check(object.writer_at(at), run_author, true)?
         let old = match part.value {
             .Some(value) => {
                 let writer = named(authors, part.writer, mut writers)?
-                fits(writer.run != run)?
+                matches.check(writer, run_author, false)?
                 let new = core.document.value_from(value)
                 d.size += new.size()
                 object.write(writer, d.position, part.name, move new).value
@@ -101,7 +111,8 @@ priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: co
         let (found, at) = object.find(part.field)
         fits(found)?
         let writer = named(authors, part.writer, mut writers)?
-        fits((writer.run == run) == (part.reason == .Held) && object.writer_at(at) == writer)?
+        fits(object.writer_at(at) == writer)?
+        matches.check(writer, run_author, part.reason == .Held)?
         d.size += core.runs.PART_BASE + part.field.len()
     }
     fits(core.document.is_within(object.size))?
@@ -113,7 +124,13 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
     let entry = try { schema.v1.Entry.decode(bytes)? } catch {
         schema.wire.ReadRefused { .. } => fail BadEntry {}
     }
-    fits(entry.format == core.FORMAT && !entry.has_unknown_kind() && entry.writers.len() > 0)?
+    fits(entry.format == core.FORMAT && !entry.has_unknown_kind())?
+    if entry.kind is .AccessEnded(end) {
+        fits(entry.writers.len() == 0)?
+        core.runs.end_access(base, mut top, end)
+        return
+    }
+    fits(entry.writers.len() > 0)?
     let author = core.writers.Writer.from_schema(entry.writers[0])
     let writers = core.writers.Listing.new()
     let _ = writers.place_of(author)
@@ -143,11 +160,13 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) 
         .Undo(undo) => {
             let .Some(stage) = core.runs.stage_of(base, top, undo.run) else { fail BadEntry {} }
             fits(stage == .Open || stage == .Ended)?
+            let .Some(run_author) = core.runs.author_of(base, top, undo.run) else { fail BadEntry {} }
             let last = ""
+            let matches = Matches { author: true, number: true }
             for line in undo.objects {
                 fits(last.cmp(line.object_id) == .Less)?
                 last = line.object_id.clone()
-                try { put_back(mut d, base, mut top, undo.run, line, entry.writers, mut writers)? } catch {
+                try { put_back(mut d, base, mut top, run_author, line, entry.writers, mut writers, mut matches)? } catch {
                     core.document.Refusal { .. } => fail BadEntry {}
                     BadEntry {} => fail BadEntry {}
                 }

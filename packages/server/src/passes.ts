@@ -4,7 +4,7 @@ import { permissions, type Secrets, signAgentPass, signPass } from "@sanguine.bu
 import type { Sender } from "@sanguine.build/proto/v1";
 import type { Passes, Reached, Stranger } from "@sanguine.build/room";
 
-type Signer = {
+export type Signer = {
   readonly passes: Passes;
   readonly passFor: (canvas: string, sender: Sender) => NonNullable<Stranger["getPass"]>;
 };

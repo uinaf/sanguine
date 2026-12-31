@@ -1,0 +1,15 @@
+Break: A closed tab lets a person send the same edit before the server checks its original id
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/edits.test.ts > E12: a stale closed tab cannot repeat an edit already saved under another number
+
+--- a/packages/client/src/ends.ts
++++ b/packages/client/src/ends.ts
+@@ -312,6 +312,6 @@
+       message: item.state === "left" ? "Checking whether this edit was saved." : request.message,
+       next: "Wait for the server to check the original edit.",
+-      canSendAgain: false,
++      canSendAgain: item.state === "left",
+       isChecking: true,
+     };
+   }

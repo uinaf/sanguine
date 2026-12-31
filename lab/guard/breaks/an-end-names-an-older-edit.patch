@@ -1,0 +1,12 @@
+Break: Objects with places from before and after an edit end together, and the end names the wrong edit
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > an end names the edit after the newest place, so a group can end in two messages
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -87,3 +87,3 @@
+   let ids = [...objects].flatMap(([id, dragged]) =>
+-    dragged.shownWith === shownWith && dragged.nextEdit === nextEdit && isDue(dragged) ? [id] : [],
++    dragged.shownWith === shownWith && isDue(dragged) ? [id] : [],
+   );

@@ -1,0 +1,14 @@
+Break: A run whose end waited for space keeps its listener on the server
+Promise: what-is-gone-is-forgotten
+Rule: #2, #615
+Test: packages/server/test/agents.test.ts > once the end of a run is saved, the server keeps no listener for it
+
+--- a/packages/server/src/runs.ts
++++ b/packages/server/src/runs.ts
+@@ -200,6 +200,5 @@
+     const closed = Promise.race([ended, over.promise])
+       .then(() => canvas[Symbol.asyncDispose]())
+       .finally(() => {
+-        stopped.signal.removeEventListener("abort", onStop);
+         ending.delete(agent);
+       });

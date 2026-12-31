@@ -1,49 +1,114 @@
-import { once } from "node:events";
-import { join } from "node:path";
+import { getEventListeners, once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineAgent } from "@sanguine.build/client/agent";
 import { openOn } from "@sanguine.build/client/inside";
-import { type Core, CoreTrapped, settledIn } from "@sanguine.build/core";
-import type { Sender } from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
+import { decodeServerMessage, encodeServerMessage, LaterReason } from "@sanguine.build/proto/v1";
+import { openReview, type Suggestion } from "@sanguine.build/room";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
-import { decodeCoreInput } from "../../core/gen/core.ts";
+import { editOrSuggest } from "../src/agents.ts";
 import { openRuns } from "../src/runs.ts";
 import {
-  ask,
-  deadlineMs,
-  freePort,
-  newAgentTabs,
-  newFolder,
-  open,
-  openTab,
-  readLog,
-  sees,
-  start,
-} from "./harness.ts";
+  agentTab,
+  fieldsOf,
+  moved,
+  press,
+  stopsAtSecond,
+  type Tab,
+  weeks,
+} from "./agent-fixtures.ts";
+import { ask, deadlineMs, newAgentTabs, open, readLog, sees } from "./harness.ts";
 import { Plan } from "./plan.ts";
 import { newMaker, newPlanner, Task, Weeks } from "./planner.ts";
 
-const press = (port: number, name: string, origin: string | null = `http://localhost:${port}`) =>
-  ask({
-    ...{ port, method: "POST", path: `/sanguine/agents/${encodeURIComponent(name)}` },
-    ...(origin === null ? null : { origin }),
+test("a local server requiring approval refuses direct agent changes", async () => {
+  const agent = defineAgent(Weeks, {
+    name: "Writer",
+    task: "Add a task",
+    run: async (canvas) => {
+      const answer = await canvas.edit(Task.create({ title: "Review", week: 3 }));
+
+      return answer.status === "refused" ? answer.code : answer.status;
+    },
   });
 
-type Tab = Awaited<ReturnType<typeof openTab>>;
+  const { port, notes } = await open({
+    canvases: [Weeks],
+    agents: [agent],
+    requireAgentApproval: true,
+  });
 
-const fieldsOf = (tab: Tab, name: string) =>
-  [...tab.picture().objects.values()].flatMap(({ fields }) =>
-    fields.filter((field) => field.name === name),
-  );
+  const tab = await agentTab(port);
+  await press(port, "Writer");
+  await sees(() => notes.length, 2);
+  expect(notes.at(-1)).toContain("not_allowed");
+  expect(weeks(tab)).toEqual([]);
+});
 
-const weeks = (tab: Tab): Array<number> =>
-  fieldsOf(tab, "week").flatMap(({ value: { kind } }) =>
-    kind.case === "whole" ? [kind.value] : [],
-  );
+test("a required review goes straight to a suggestion and Stop prevents the next one", async () => {
+  const ready = Promise.withResolvers<Tab>();
+  const proposals: Array<Suggestion<typeof Weeks>> = [];
 
-const agentTab = (port: number) => openTab(port, "weeks");
+  const planner = defineAgent(Weeks, {
+    name: "Draft",
+    task: "Propose a new task",
+    run: async (canvas, stopped) => {
+      const history = (await ready.promise).history();
+
+      const review = openReview({
+        canvas: Weeks,
+        history,
+        requireAgentApproval: true,
+        moment: () => ({ now: Date.now(), position: 0 }),
+        target: () => undefined,
+      }).forPass({
+        canvas: "weeks",
+        history,
+        position: 0,
+        endsAt: Date.now() + 60_000,
+        person: { id: "you", name: "You" },
+        agent: { id: "Draft", name: "Draft" },
+        can: new Set(["view", "edit"]),
+      });
+
+      const draft = async (signal: AbortSignal) => {
+        const answer = await editOrSuggest(canvas, {
+          stopped: signal,
+          review,
+          note: "Review this first",
+          read: () => Task.create({ title: "Review", week: 3 }),
+        });
+
+        if (answer.status === "suggested") {
+          proposals.push(answer.suggestion);
+        }
+
+        return answer.status;
+      };
+
+      await draft(stopped);
+
+      return draft(AbortSignal.abort(new Error("Stopped")));
+    },
+  });
+
+  const { port, notes } = await open({
+    canvases: [Weeks],
+    agents: [planner],
+    requireAgentApproval: true,
+  });
+
+  const tab = await agentTab(port);
+  await sees(() => tab.history() !== "", true);
+  ready.resolve(tab);
+  await press(port, "Draft");
+  await sees(() => notes.length, 2);
+  expect(notes.at(-1)).toContain("Stopped");
+  expect(proposals).toHaveLength(1);
+  expect(proposals[0]).toMatchObject({ status: "open", changes: [{ kind: "create" }] });
+  expect(weeks(tab)).toEqual([]);
+});
 
 const listed = (run: number | null) =>
   JSON.stringify([
@@ -226,8 +291,6 @@ test("an agent does not overwrite a person whom it has not seen, until it reads 
   ]);
 });
 
-const moved = (tab: Tab): number => weeks(tab).filter((week) => week === 2).length;
-
 const planned = async (pauseMs: number) => {
   const agents = [newMaker(30), newPlanner(pauseMs)];
   const opened = await open({ canvases: [Weeks], agents });
@@ -370,76 +433,6 @@ test("an agent that does not listen can be asked again after a Stop", async () =
   expect((await press(port, "Held")).status).toBe(202);
 });
 
-const startAgents = async (folder: string) => {
-  const port = await freePort();
-  const app = start("agents.ts", folder, [String(port)]);
-
-  await app.ready;
-
-  return { ...app, port, tab: await agentTab(port) };
-};
-
-test.for(["SIGINT", "SIGKILL"] as const)(
-  "after %s in the middle of a run, everything saved is there, and no agent begins again",
-  async (signal) => {
-    const folder = newFolder();
-    const first = await startAgents(folder);
-
-    await press(first.port, "Maker");
-    await sees(() => weeks(first.tab).length, 30);
-    await press(first.port, "Pretend planner");
-    await expect
-      .poll(() => moved(first.tab), { timeout: deadlineMs, interval: 10 })
-      .toBeGreaterThan(3);
-
-    const seen = moved(first.tab);
-
-    first.kill(signal);
-    expect(await first.ended).toEqual(
-      signal === "SIGINT" ? { code: 0, signal: null } : { code: null, signal },
-    );
-
-    const log = readLog(join(folder, ".sanguine", "canvas.db"));
-
-    expect(log.slice(31, 33)).toEqual([
-      "32: Maker 1 for you ends 1, finished",
-      '33: Pretend planner 33 for you starts "Move every task one week later"',
-    ]);
-    expect(
-      log.slice(33).filter((line) => !line.endsWith(": Pretend planner 33 for you, edit")),
-    ).toEqual(
-      signal === "SIGINT" ? [`${log.length}: Pretend planner 33 for you ends 33, stopped`] : [],
-    );
-
-    const second = await startAgents(folder);
-
-    await sees(() => weeks(second.tab).length, 30);
-
-    const now = moved(second.tab);
-
-    expect(now).toBeGreaterThanOrEqual(seen);
-    expect(now).toBeLessThan(30);
-    expect(second.texts.output).not.toContain("started");
-
-    if (signal === "SIGINT") {
-      expect(first.texts.output).toContain(`Pretend planner was stopped. ${now} edits saved.\n`);
-    }
-
-    second.kill("SIGINT");
-    await second.ended;
-    expect(readLog(join(folder, ".sanguine", "canvas.db"))).toEqual(log);
-
-    const third = await startAgents(folder);
-
-    await sees(
-      () => third.tab.picture().runs.map(({ state }) => state.case),
-      [signal === "SIGINT" ? "ended" : "open", "ended"],
-    );
-    await third.tab.add({ kind: "undo", target: 33 });
-    await sees(() => moved(third.tab), 0);
-  },
-);
-
 const newLate = (late: Array<string>) =>
   defineAgent(Weeks, {
     ...{ name: "Late", task: "Edit after the end" },
@@ -496,25 +489,6 @@ test("an edit without an answer at the end is not called saved, and not left out
     /^Late was stopped\. 0 edits saved, 1 not:\nThe server has not answered.*\nThe canvas does not say that this run has ended\.$/u,
   );
 });
-
-const stopsAtSecond =
-  (isPlanted: () => boolean) =>
-  (core: Core): Core => ({
-    ...core,
-    step: (bytes) => {
-      const input = decodeCoreInput(bytes);
-
-      if (isPlanted() && input.ok && input.value.kind.case === "load") {
-        const { entries } = input.value.kind.value;
-
-        if (entries.some((entry) => settledIn(entry)?.number === 2)) {
-          throw new CoreTrapped("planted");
-        }
-      }
-
-      return core.step(bytes);
-    },
-  });
 
 test.each(["waits for its signal", "has returned", "waits while its server ends"])(
   "an agent that %s stops when its canvas can only be read, and its run ends as failed after the repair",
@@ -575,6 +549,73 @@ test.each(["waits for its signal", "has returned", "waits while its server ends"
   },
 );
 
+test.each(["the agent", "the end of its run"])(
+  "a restore that repairs a read-only canvas while %s waits ends the run without a failed edit",
+  async (waiting) => {
+    let isPlanted = false;
+    let hasEnd = false;
+    let restored = false;
+    const finish = Promise.withResolvers<void>();
+
+    const {
+      openTab: openAgentTab,
+      restore,
+      reopen,
+      readLog: read,
+    } = await newAgentTabs(stopsAtSecond(() => isPlanted));
+
+    const notes: Array<string> = [];
+
+    const agent = defineAgent(Weeks, {
+      ...{ name: "Reader", task: "Read" },
+      run: async (canvas, stopped) => {
+        await canvas.edit(Task.create({ title: "first", week: 1 }));
+        isPlanted = true;
+        void reopen();
+        await once(stopped, "abort");
+
+        if (waiting === "the agent") {
+          await finish.promise;
+        }
+      },
+    });
+
+    await using runs = openRuns({
+      ...{ agents: [agent], canvases: [Weeks] },
+      openTab: (...given) => {
+        const tab = openAgentTab(...given);
+
+        return {
+          ...tab,
+          random: () => 0,
+          device: {
+            ...tab.device,
+            keep: async (next) => {
+              await tab.device.keep(next);
+              restored ||= next.historyId === "restored";
+              hasEnd ||= next.edits.some(({ edit }) => edit.request?.kind.case === "endRun");
+            },
+          },
+        };
+      },
+      note: (line) => notes.push(line),
+    });
+
+    runs.start(agent, "you");
+    await sees(() => notes.at(-1)?.startsWith("Reader stops:"), true);
+    await sees(() => hasEnd, waiting === "the end of its run");
+    isPlanted = false;
+    await restore(1, "restored");
+    await sees(() => restored, true);
+    finish.resolve();
+    await sees(() => runs.isWorking(agent), false);
+    expect(notes.at(-1)).toBe(
+      "Reader was stopped, because the canvas could only be read. 1 edit saved.",
+    );
+    expect(await read()).toEqual(['1: Reader 1 for you starts "Read"']);
+  },
+);
+
 test("an agent does not start on a canvas that can only be read", async () => {
   let isPlanted = false;
 
@@ -599,7 +640,32 @@ test("an agent does not start on a canvas that can only be read", async () => {
   expect(notes[2]).toMatch(/^Maker could not work: .*Do not decide anything from it\.$/u);
 });
 
-async function openOnFullServer(noSpaceMs: number) {
+function atOpenRuns<T>(onStopped: (signal: AbortSignal) => void, open: () => T): T {
+  const RealAbortController = globalThis.AbortController;
+  let stopped: AbortController | undefined;
+
+  vi.stubGlobal(
+    "AbortController",
+    class extends RealAbortController {
+      constructor() {
+        super();
+        stopped ??= this;
+      }
+    },
+  );
+
+  try {
+    return open();
+  } finally {
+    vi.unstubAllGlobals();
+
+    if (stopped !== undefined) {
+      onStopped(stopped.signal);
+    }
+  }
+}
+
+async function openOnFullServer(noSpaceMs: number, onStopped?: (signal: AbortSignal) => void) {
   const { openTab: openAgentTab, fill, readLog: read, ...rest } = await newAgentTabs();
   const notes: Array<string> = [];
   const heard: Array<string> = [];
@@ -618,12 +684,15 @@ async function openOnFullServer(noSpaceMs: number) {
     },
   });
 
-  const runs = openRuns({
-    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs },
-    note: (line) => {
-      notes.push(line);
-    },
-  });
+  const open = () =>
+    openRuns({
+      ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs },
+      note: (line) => {
+        notes.push(line);
+      },
+    });
+
+  const runs = onStopped === undefined ? open() : atOpenRuns(onStopped, open);
 
   runs.start(agent, "you");
   await sees(() => notes.length, 1);
@@ -650,12 +719,107 @@ test("the run of an agent ends when the server has no space for too long, and sa
   expect(await read()).toHaveLength(2);
 });
 
+test("the run of an agent ends when its canvas waits for a snapshot for too long, and says why", async () => {
+  let switched = false;
+
+  const { openTab: openAgentTab, readLog: read } = await newAgentTabs(
+    undefined,
+    {
+      longestLog: { entries: 2 },
+    },
+    (message, send) => {
+      const decoded = decodeServerMessage(message);
+
+      if (decoded.ok && decoded.value.kind.case === "later" && !switched) {
+        const earlier = encodeServerMessage({
+          kind: {
+            case: "later",
+            value: {
+              ...decoded.value.kind.value,
+              reason: LaterReason.storageFull,
+            },
+          },
+        });
+
+        if (earlier.ok) {
+          send(earlier.bytes);
+          switched = true;
+        }
+      }
+    },
+  );
+
+  const notes: Array<string> = [];
+  const heard: Array<string> = [];
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Writer", task: "Write until the end" },
+    run: async (canvas, stopped) => {
+      await canvas.edit(Task.create({ title: "first", week: 1 }));
+      void canvas.edit(Task.create({ title: "second", week: 1 }));
+      await once(stopped, "abort");
+      await canvas.edit(Task.create({ title: "third", week: 1 })).catch((error: unknown) => {
+        heard.push(String(error));
+      });
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab, noSpaceMs: 200 },
+    note: (line) => {
+      notes.push(line);
+    },
+  });
+
+  runs.start(agent, "you");
+  await sees(() => notes.length, 2);
+  expect(switched).toBe(true);
+  expect(notes[1]).toBe(
+    [
+      "Writer stopped, because the server must first save a copy of this canvas. 1 edit saved, 1 not:",
+      "The server has not answered. Look at the canvas: it may be saved or not.",
+      "The canvas says that this run has ended once the server has saved a copy of it.",
+    ].join("\n"),
+  );
+  expect(heard).toEqual([
+    "Error: The server must first save a copy of this canvas. Nothing is saved until it has one. Do not send it again.",
+  ]);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toHaveLength(2);
+});
+
 test("once there is space, the last edit of such a run is saved and then its end, and nothing after it", async () => {
   const { runs, notes, empty, read } = await openOnFullServer(200);
 
   await sees(() => notes.length, 2);
   empty();
   await sleep(2000);
+  await runs[Symbol.asyncDispose]();
+  expect(await read()).toEqual([
+    '1: Writer 1 for you starts "Write until the end"',
+    "2: Writer 1 for you, edit",
+    "3: Writer 1 for you, edit",
+    "4: Writer 1 for you ends 1, stopped",
+  ]);
+  expect(notes).toHaveLength(2);
+});
+
+test("once the end of a run is saved, the server keeps no listener for it", async () => {
+  let stopped: AbortSignal | undefined;
+
+  const { runs, agent, notes, empty, read } = await openOnFullServer(200, (signal) => {
+    stopped = signal;
+  });
+
+  if (stopped === undefined) {
+    throw new Error("the runs did not make their signal");
+  }
+
+  await sees(() => notes.length, 2);
+
+  empty();
+  await sees(() => runs.isWorking(agent), false);
+  expect(getEventListeners(stopped, "abort")).toHaveLength(0);
   await runs[Symbol.asyncDispose]();
   expect(await read()).toEqual([
     '1: Writer 1 for you starts "Write until the end"',
@@ -703,72 +867,6 @@ test("a run whose start waited for space too long ends as soon as it starts", as
   expect([calls, notes.length]).toEqual([0, 1]);
 });
 
-test.each([
-  ["while its agent waits for space", 60_000, "because the canvas could only be read", "failed"],
-  ["after its agent gave up", 500, "because the server has no space left", "stopped"],
-])(
-  "a full canvas that can only be read %s says so, and the run ends once",
-  async (_, noSpaceMs, why, end) => {
-    let isPlanted = false;
-    const tabs = await newAgentTabs(stopsAtSecond(() => isPlanted));
-    const notes: Array<string> = [];
-
-    const agent = defineAgent(Weeks, {
-      ...{ name: "Writer", task: "Write until the end" },
-      run: async (canvas, stopped) => {
-        await canvas.edit(Task.create({ title: "first", week: 1 }));
-        tabs.fill();
-        void canvas.edit(Task.create({ title: "second", week: 1 }));
-        await once(stopped, "abort");
-      },
-    });
-
-    const openTab = (canvas: string, sender: Sender) => ({
-      ...tabs.openTab(canvas, sender),
-      random: () => 0,
-    });
-
-    await using page = await openOn(Weeks, "weeks", openTab("weeks", { id: "ann" }));
-
-    await page.loaded;
-
-    await using runs = openRuns({
-      ...{ agents: [agent], canvases: [Weeks], openTab, noSpaceMs },
-      note: (line) => {
-        notes.push(line);
-      },
-    });
-
-    runs.start(agent, "you");
-    await sees(() => notes.length, 1);
-    void page.edit(Task.create({ title: "of the person", week: 1 }));
-    await sees(() => page.saveState().why, "storage_full");
-
-    if (end === "stopped") {
-      await sees(() => notes.length, 2);
-    }
-
-    isPlanted = true;
-    await tabs.reopen();
-    await sees(() => page.saveState().why, "read_only");
-    await sees(() => notes.length, 2);
-    isPlanted = false;
-    await tabs.reopen();
-    await sees(() => page.saveState().why, "storage_full");
-    tabs.empty();
-    await sees(() => [page.saveState().why, runs.isWorking(agent)], [null, false]);
-    expect(notes.filter((line) => line.includes(why))).toHaveLength(1);
-    expect(notes).toHaveLength(end === "stopped" ? 2 : 3);
-
-    const log = await tabs.readLog();
-
-    expect(log).toHaveLength(5);
-    expect(log.filter((line) => line.includes(" ends 1"))).toEqual([
-      expect.stringContaining(`Writer 1 for you ends 1, ${end}`),
-    ]);
-  },
-);
-
 test("the end of a run that waits for space is saved once, also when the room opens again meanwhile", async () => {
   const { runs, agent, notes, empty, reopen, read } = await openOnFullServer(200);
 
@@ -806,23 +904,172 @@ test("an agent goes on when the server has space again in time", async () => {
   expect(notes[1]).toBe("Writer was stopped. 2 edits saved.");
 });
 
-test("an agent that does not listen is cut off after Ctrl+C", async () => {
-  const folder = newFolder();
-  const app = await startAgents(folder);
+test.each([
+  ["takes its start away", 1],
+  ["keeps its start", 2],
+])("after a restore that %s, an agent hears that its run is over", async (_, backTo) => {
+  const { openTab: openAgentTab, restore } = await newAgentTabs();
+  const ann = await openOn(Weeks, "weeks", openAgentTab("weeks", { id: "ann" }));
 
-  await press(app.port, "Stubborn");
-  await sees(() => app.texts.output.includes("Stubborn started"), true);
+  onTestFinished(() => ann[Symbol.asyncDispose]());
+  await ann.loaded;
 
-  const before = performance.now();
+  const titles = () => ann.list(Task).map(({ title }) => title);
+  const add = async (title: string) => (await ann.edit(Task.create({ title, week: 1 }))).status;
+  const sent = new Set<string>();
+  const notes: Array<string> = [];
+  const listening = Promise.withResolvers<AbortSignal>();
 
-  app.kill("SIGINT");
-  expect(await app.ended).toEqual({ code: 0, signal: null });
-  expect(performance.now() - before).toBeLessThan(deadlineMs / 2);
-  expect(app.texts.output).toContain("Stubborn was stopped. 0 edits saved.\n");
-  expect(readLog(join(folder, ".sanguine", "canvas.db"))).toEqual([
-    '1: Stubborn 1 for you starts "Go on for ever"',
-    "2: Stubborn 1 for you ends 1, stopped",
-  ]);
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Reporter", task: "Send every title to a service" },
+    run: async (canvas, stopped) => {
+      listening.resolve(stopped);
+
+      while (!stopped.aborted) {
+        for (const { title } of canvas.list(Task)) {
+          sent.add(title);
+        }
+
+        await sleep(10, undefined, { signal: stopped }).catch(() => {});
+      }
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
+    note: (line) => notes.push(line),
+  });
+
+  onTestFinished(() => runs[Symbol.asyncDispose]());
+  expect(await add("before")).toBe("saved");
+  runs.start(agent, "ann");
+  await sees(() => sent.has("before"), true);
+  expect(runs.runOf(agent)).toBe(2);
+  expect(await add("lost")).toBe("saved");
+
+  await restore(backTo);
+  await sees(titles, ["before"]);
+  expect(await add("after")).toBe("saved");
+
+  const signal = await listening.promise;
+
+  await sees(() => signal.aborted || sent.has("after") || !runs.isWorking(agent), true);
+  expect([...sent], "what went to the service").not.toContain("after");
+  expect(signal.reason).toBe("restored");
+  await sees(() => runs.isWorking(agent), false);
+  expect(notes.at(-1)).toBe("Reporter ended, because the canvas was restored. 0 edits saved.");
+});
+
+test("when a person stopped the run before a restore, its number goes away but the stop still counts", async () => {
+  const { openTab: openAgentTab, restore } = await newAgentTabs();
+  await using ann = await openOn(Weeks, "weeks", openAgentTab("weeks", { id: "ann" }));
+
+  await ann.loaded;
+
+  const notes: Array<string> = [];
+  const finish = Promise.withResolvers<void>();
+  const listening = Promise.withResolvers<AbortSignal>();
+  let restored = false;
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Reader", task: "Read" },
+    run: async (_, stopped) => {
+      listening.resolve(stopped);
+      await finish.promise;
+    },
+  });
+
+  await using runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks] },
+    openTab: (...given) => {
+      const tab = openAgentTab(...given);
+
+      return {
+        ...tab,
+        random: () => 0,
+        device: {
+          ...tab.device,
+          keep: async (next) => {
+            await tab.device.keep(next);
+            restored ||= next.historyId === "restored";
+          },
+        },
+      };
+    },
+    note: (line) => notes.push(line),
+  });
+
+  runs.start(agent, "ann");
+
+  const signal = await listening.promise;
+
+  await sees(() => ann.runs()[0]?.number, 1);
+  expect(runs.runOf(agent)).toBe(1);
+  expect(await ann.stop(1)).toEqual({ status: "saved" });
+  await sees(() => signal.aborted, true);
+  expect(signal.reason).toBe("stopped");
+  await restore(1, "restored");
+  await sees(() => restored, true);
+  expect(runs.isWorking(agent), "the agent has not returned").toBe(true);
+  expect(runs.runOf(agent), "the number belongs to another history").toBeNull();
+  finish.resolve();
+  await sees(() => runs.isWorking(agent), false);
+  expect(notes.at(-1)).toBe("Reader was stopped on the page. 0 edits saved.");
+});
+
+test("a restore during the end of a run is not a failed edit by its agent", async () => {
+  const { openTab: openAgentTab, restore } = await newAgentTabs();
+  const ann = await openOn(Weeks, "weeks", openAgentTab("weeks", { id: "ann" }));
+
+  onTestFinished(() => ann[Symbol.asyncDispose]());
+  await ann.loaded;
+  expect(await ann.edit(Task.create({ title: "before", week: 1 }))).toMatchObject({
+    status: "saved",
+  });
+
+  const notes: Array<string> = [];
+  let missesEnd = false;
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Reader", task: "Count the tasks" },
+    run: async (canvas) => {
+      const count = canvas.list(Task).length;
+
+      missesEnd = true;
+
+      return count;
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks] },
+    openTab: (name, sender) => {
+      const tab = openAgentTab(name, sender);
+
+      return {
+        ...tab,
+        connect: (events) =>
+          tab.connect({
+            ...events,
+            received: (message) => {
+              if (!missesEnd) {
+                events.received(message);
+              }
+            },
+          }),
+      };
+    },
+    note: (line) => notes.push(line),
+  });
+
+  onTestFinished(() => runs[Symbol.asyncDispose]());
+  runs.start(agent, "ann");
+  await sees(() => ann.runs()[0]?.state.case, "ended");
+  expect(runs.isWorking(agent)).toBe(true);
+  missesEnd = false;
+  await restore(1);
+  await sees(() => runs.isWorking(agent), false);
+  expect(notes.at(-1)).toBe("Reader ended, because the canvas was restored. 0 edits saved.");
 });
 
 test("agents that a page could not tell apart, or that have no canvas, are refused", async () => {

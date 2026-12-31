@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { type Entry, KeptReason, maxSize } from "@sanguine.build/proto/v1";
 import { is, string } from "valibot";
 import { expect, test } from "vite-plus/test";
@@ -23,11 +25,14 @@ import {
   goneLine,
   line,
   load,
+  loadPart,
+  moved,
   type NamedChange,
   type NamedLine,
   newCore,
   object,
   plain,
+  pointSet,
   preview,
   remove,
   say,
@@ -37,6 +42,7 @@ import {
   started,
   startRun,
   stored,
+  takeAll,
   tell,
   undone,
   undoRun,
@@ -160,6 +166,148 @@ test("what comes back, as in the specification", async () => {
   }
 });
 
+test("an undo of a field that another undo took away has no line", async () => {
+  const { core, log, save } = await newLog(
+    entry("S1/a", "ann", [created("card", { x: 1 })]),
+    started("R1/a", "bot 2/ann"),
+    entry("R2/b", "bot 2/ann", [fieldSet("card", "x", 2, 1, "ann")]),
+    started("R3/a", "cat 4/ann"),
+    entry("R4/b", "cat 4/ann", [fieldSet("card", "x", 3, 2, "bot 2/ann")]),
+    undone("R5/a", "ben", 4, line("card", { x: [3] })),
+  );
+
+  expect(save(asks("C1/a", "dan", undoRun(2)))).toEqual(undone("C1/a", "dan", 2));
+  expect(cardOf(core)).toEqual({});
+
+  const next = await newLog(...log);
+
+  expect(objectsOf(next.core)).toEqual(objectsOf(core));
+});
+
+test("an undo skips an absent field, keeps another writer's equal value and restores the rest", async () => {
+  const { core, log, save } = await newLog(
+    entry("S1/a", "ann", [created("card", { x: 0, y: 0, z: 0 })]),
+    started("R1/a", "bot 2/ann"),
+    entry("R2/b", "bot 2/ann", [
+      fieldSet("card", "x", 1, 0, "ann"),
+      fieldSet("card", "y", 1, 0, "ann"),
+      fieldSet("card", "z", 1, 0, "ann"),
+    ]),
+    started("R3/a", "cat 4/ann"),
+    entry("R4/b", "cat 4/ann", [fieldSet("card", "x", 2, 1, "bot 2/ann")]),
+    undone("R5/a", "ben", 4, line("card", { x: [2] })),
+    entry("S2/b", "ben", [fieldSet("card", "y", 1, 1, "bot 2/ann")]),
+  );
+
+  const opened = await newCore();
+
+  for (const part of takeAll(core)) {
+    expect(brief(opened, loadPart(part))).toBe("nothing");
+  }
+
+  const undo = asks("C1/a", "dan", undoRun(2));
+  const expected = undone("C1/a", "dan", 2, line("card", { z: [1, 0, "ann"] }, { y: "ben" }));
+
+  expect(save(undo)).toEqual(expected);
+  expect(cardOf(core)).toEqual({ y: "1 by ben", z: "0 by ann" });
+  expect(objectsOf((await newLog(...log)).core)).toEqual(objectsOf(core));
+  expect(tell(opened, decide(undo))).toMatchObject({ toStore: [expected] });
+  expect(brief(opened, stored(8))).toBe("C1 saved at 8");
+  expect(objectsOf(opened)).toEqual(objectsOf(core));
+});
+
+test("format 5 replays the old undo but decides a new one by full author", async () => {
+  const entries = readFileSync(new URL("./undo-5.hex", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((hex) => Buffer.from(hex, "hex"));
+
+  const core = await newCore();
+  expect(brief(core, load(0, ...entries.slice(0, 6)))).toBe("nothing");
+  expect(save(core, 6, asks("D1/a", "dan", undoRun(2)))).toEqual(
+    undone("D1/a", "dan", 2, line("o", {}, { x: "cat 2/ben" })),
+  );
+  const opened = await newCore();
+  expect(brief(opened, load(0, ...entries))).toBe("nothing");
+  expect(objectsOf(opened)[0]?.fields).toMatchObject([{ name: "x", writer: "ann" }]);
+  expect(objectsOf(opened)[0]?.fields.map(({ value }) => plain(value))).toEqual([0]);
+});
+
+test("one stored undo cannot mix writer rules across objects", async () => {
+  const other = "cat 2/ben";
+
+  const { core } = await newLog(
+    entry("S1/a", "ann", [created("a", { x: 0 }), created("b", { x: 0 })]),
+    started("R1/a", "bot 2/ann"),
+    started("R2/b", "cat 3/ann"),
+    entry("R3/c", "cat 3/ann", [fieldSet("a", "x", 2, 0, "ann"), fieldSet("b", "x", 2, 0, "ann")]),
+    undone("R4/d", "ben", 3, line("a", { x: [2, 1, other] }), line("b", { x: [2, 1, other] })),
+  );
+
+  const back = line("a", { x: [1, 0, "ann"] });
+  const changed = line("b", {}, { x: other });
+  const held = line("b", {}, { x: { held: other } });
+
+  expect(brief(core, load(5, bytesOf(undone("C1/a", "dan", 2, back, changed))))).toBe(
+    "fault badEntry",
+  );
+  expect(brief(core, load(5, bytesOf(undone("C1/a", "dan", 2, back, held))))).toBe("nothing");
+});
+
+test("an undo keeps a field that another author wrote in the same run", async () => {
+  const { core, log, save } = await newLog(
+    entry("S1/a", "ann", [created("card", { x: 0 })]),
+    started("R1/a", "bot 2/ann"),
+    entry("R2/b", "bot 2/ann", [fieldSet("card", "x", 1, 0, "ann")]),
+    started("R3/a", "cat 4/ann"),
+    entry("R4/b", "cat 4/ann", [fieldSet("card", "x", 2, 1, "bot 2/ann")]),
+    undone("R5/a", "ben", 4, line("card", { x: [2, 1, "cat 2/ben"] })),
+  );
+
+  expect(save(asks("C1/a", "dan", undoRun(2)))).toEqual(
+    undone("C1/a", "dan", 2, line("card", {}, { x: "cat 2/ben" })),
+  );
+  expect(cardOf(core)).toEqual({ x: "1 by cat 2/ben" });
+
+  const next = await newLog(...log);
+
+  expect(objectsOf(next.core)).toEqual(objectsOf(core));
+});
+
+test("an undo takes away a field that the run wrote after another undo gave it back", async () => {
+  const { core, log, save } = await newLog(
+    entry("S1/a", "ann", [created("card", { x: 1, y: 1 })]),
+    started("R1/a", "bot 2/ann"),
+    entry("R2/b", "bot 2/ann", [fieldSet("card", "y", 2, 1, "ann")]),
+    started("R3/a", "cat 4/ann"),
+    entry("R4/b", "cat 4/ann", [fieldSet("card", "x", 2, 1, "ann")]),
+    undone("R5/a", "ben", 4, line("card", { x: [2, 1, "bot 2/ann"] })),
+  );
+
+  expect(save(edit("B1/a", "bot 2/ann", [set("card", "x", 3)]))).toEqual(
+    entry("B1/a", "bot 2/ann", [fieldSet("card", "x", 3, 1, "bot 2/ann")]),
+  );
+  expect(cardOf(core)).toEqual({ x: "3 by bot 2/ann", y: "2 by bot 2/ann" });
+
+  const opened = await newCore();
+
+  for (const part of takeAll(core)) {
+    expect(brief(opened, loadPart(part))).toBe("nothing");
+  }
+
+  const undo = asks("C1/a", "dan", undoRun(2));
+
+  expect(save(undo)).toEqual(undone("C1/a", "dan", 2, line("card", { x: [3], y: [2, 1, "ann"] })));
+  expect(cardOf(core)).toEqual({ y: "1 by ann" });
+  expect(brief(opened, decide(undo))).toBe("1 to store after 7");
+  expect(brief(opened, stored(8))).toBe("C1 saved at 8");
+  expect(objectsOf(opened)).toEqual(objectsOf(core));
+
+  const next = await newLog(...log);
+
+  expect(objectsOf(next.core)).toEqual(objectsOf(core));
+});
+
 const begun: ReadonlyArray<Entry> = [
   entry("S1/s", "ann", [created("card", { x: 1, y: 1 })]),
   started("A1/a", "bot 2/ann"),
@@ -257,11 +405,13 @@ test.each<[what: string, changes: ReadonlyArray<NamedChange>]>([
   ["made an object", [created("new")]],
   ["wrote a field and made an object", [fieldSet("card", "x", 2, 1, "ann"), created("new")]],
   ["made an object and wrote a field", [created("new"), fieldSet("card", "x", 2, 1, "ann")]],
+  ["moved an object", [moved("card", { order: "81", x: 2 }, {}, "ann")]],
   ["deleted an object", [deleted(cardWith(1, "ann"))]],
   [
     "wrote a field and deleted its object",
     [fieldSet("card", "x", 2, 1, "ann"), deleted(cardWith(2, "bot 2/ann"))],
   ],
+  ["changed only an object's position", [pointSet("card", 2, 1, { x: 0, y: 0 }, "ann")]],
 ])("nobody undoes a run that %s", async (_, made) => {
   const { core, save } = await newLog(...begun, entry("A2/b", "bot 2/ann", made));
   const before = objectsOf(core);

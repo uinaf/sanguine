@@ -1,0 +1,60 @@
+---
+import { execFileSync } from "node:child_process";
+import icon from "../../../assets/icon.png";
+import "./fonts.css";
+import "./site.css";
+
+const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="revision" content={revision} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <meta
+      name="description"
+      content="Sanguine is an open-source library for canvases that people and agents edit together. See how undo keeps your changes."
+    />
+    <link rel="icon" href={icon.src} />
+    <title>
+      <slot name="title" />
+    </title>
+  </head>
+  <body
+    class:list={{
+      home: ["/", "/example/", "/example"].includes(Astro.url.pathname),
+      canvas: Astro.url.pathname === "/",
+    }}
+  >
+    <slot name="header">
+      <header>
+        <a class="brand" href="/">
+          <img src={icon.src} width="38" height="38" alt="" />
+          sanguine
+        </a>
+        <slot name="disclosure" />
+        <nav>
+          <a href="/docs/">Docs</a>
+          <a href={`https://github.com/uinaf/sanguine/tree/${revision}`}>Source</a>
+        </nav>
+      </header>
+    </slot>
+    <main>
+      <slot />
+    </main>
+    <footer>
+      <a href={`https://github.com/uinaf/sanguine/tree/${revision}/examples/starter`}>Starter</a>
+      <a
+        href={`https://github.com/uinaf/sanguine/blob/${revision}/examples/main-demo/test/kill.test.ts`}
+      >
+        Server process-kill test
+      </a>
+      <a href={`https://github.com/uinaf/sanguine/commit/${revision}`}>
+        Commit {revision.slice(0, 9)}
+      </a>
+    </footer>
+  </body>
+</html>

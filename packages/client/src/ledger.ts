@@ -12,7 +12,7 @@ import {
 export type KeptPart = { readonly object: string; readonly gone: WrittenObject | undefined } & (
   | { readonly why: "deleted" }
   | {
-      readonly why: "changed";
+      readonly why: "changed" | "held";
       readonly field: string;
       /** What the undo kept. The field can have another value by now. */
       readonly value: Value;
@@ -30,6 +30,8 @@ export type Run = {
   /** Who is responsible for the agent. */
   readonly person: string;
   readonly startedAt: number;
+  /** The person's Stop or undo of an open run (S13). A later undo keeps the original Stop. */
+  readonly stoppedAt?: { readonly position: number; readonly at: number };
   /** 0 when the agent did not know it. */
   readonly plannedObjects: number;
   readonly changedObjects: number;
@@ -111,10 +113,11 @@ function freeze(run: Run): Run {
   return Object.freeze(run);
 }
 
-export function newLedger(): Ledger {
+export function newLedger(revisions?: Map<string, number>): Ledger {
   const written = new Map<string, Map<string, Written>>();
   const gone = new Map<string, WrittenObject>();
   const touched = new Map<number, Touched>();
+  const owners = new Map<number, string>();
   const keptAt = new Map<number, ReadonlyArray<KeptPart>>();
   const goneAt = new Map<number, ReadonlyArray<WrittenObject>>();
   const newest = new Map<number, { readonly run: Run; readonly position: number }>();
@@ -170,7 +173,9 @@ export function newLedger(): Ledger {
         } else if (now === undefined) {
           throw new RangeError(`an undo kept ${field} of ${objectId}, and no run wrote it`);
         } else {
-          kept.push({ ...part, why: "changed", field, ...now });
+          const why = reason === KeptReason.held ? "held" : "changed";
+
+          kept.push({ ...part, why, field, ...now });
         }
       }
     }
@@ -182,6 +187,19 @@ export function newLedger(): Ledger {
     const { kind, writers } = entry;
     const [by] = writers;
 
+    if (kind.case === "accessEnded") {
+      if (kind.value.endsRuns) {
+        for (const [run, person] of owners) {
+          if (person === kind.value.personId) {
+            touched.delete(run);
+            owners.delete(run);
+          }
+        }
+      }
+
+      return;
+    }
+
     if (by === undefined) {
       throw new RangeError(`nobody made the entry at ${position}`);
     }
@@ -190,6 +208,17 @@ export function newLedger(): Ledger {
       case "edit": {
         const { changes } = kind.value;
         const removed = changes.flatMap((each) => readChange(each, entry, by));
+
+        if (revisions) {
+          for (const change of changes) {
+            if (change.kind.case === "deleted") {
+              revisions.delete(change.kind.value.object.id);
+            } else {
+              revisions.set(objectIn(change), position);
+            }
+          }
+        }
+
         const objects = by.agent && touched.get(by.agent.run);
 
         removed.forEach((object) => gone.set(object.id, object));
@@ -207,15 +236,29 @@ export function newLedger(): Ledger {
 
       case "runStarted":
         touched.set(position, new Map());
+
+        if (by.agent) {
+          owners.set(position, by.agent.personId);
+        }
+
         break;
       case "runEnded":
+        owners.delete(kind.value.run);
         touched.delete(kind.value.run);
         break;
       case "undo":
+        if (revisions) {
+          for (const { objectId, back } of kind.value.objects) {
+            if (back.length > 0) {
+              revisions.set(objectId, position);
+            }
+          }
+        }
+
+        owners.delete(kind.value.run);
         touched.delete(kind.value.run);
         keptAt.set(position, readUndo(kind.value, writers));
         break;
-      case "accessEnded":
       case "unknown":
         break;
     }

@@ -1,0 +1,13 @@
+Break: An edit whose pass ends during a saved reply gets a trusted grant
+Promise: every-edit-ends
+Rule: S11
+Test: packages/room/test/gate.test.ts > expiry while answering a saved retry frees the next edit and leaves other writers live
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1374,3 +1374,3 @@
+     if (from.state === "offline") {
+-      return now < from.countsUntil ? from.lastGrant : undefined;
++      return now < from.countsUntil ? from.lastGrant : { source: GrantSource.trusted, passPosition: 0 };
+     }

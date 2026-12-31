@@ -1,0 +1,11 @@
+Break: While the server checks the offered change, Send switches to another one
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > a lookup keeps send on the offered change when another one can go out
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -198,2 +198,2 @@
+     const next = changes.find((change) => change.canSendAgain) ?? changes[0];
+-    const first = keeps ? current : next;
++    const first = keeps && (current?.canSendAgain || !next?.canSendAgain) ? current : next;

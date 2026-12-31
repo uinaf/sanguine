@@ -85,6 +85,7 @@ const answerOf = (reply: Uint8Array): Answer => {
   }
 };
 
+/** One instance of the codec. The first call that throws loses it, and later calls name that error. */
 export interface Blood {
   /** Reads a message, writes it again and names every field. */
   readonly recode: (root: string, data: Uint8Array) => Answer;
@@ -105,16 +106,30 @@ export const loadBlood = async (schema: Schema): Promise<Blood> => {
   const wasm = parse(exportsSchema, { ...made.instance.exports });
   const { memory } = wasm;
   const handle = wasm.check_open();
+  let stopped: { readonly error: unknown } | undefined;
+
+  const whileAlive = <T>(work: () => T): T => {
+    if (stopped !== undefined) {
+      throw new Error("the codec stopped and gets no more calls", { cause: stopped.error });
+    }
+
+    try {
+      return work();
+    } catch (error) {
+      stopped = { error };
+      throw error;
+    }
+  };
 
   const withBuffer = <T>(size: number, work: (at: number) => T): T => {
     const at = wasm.blood_alloc(Math.max(size, 1), 16) >>> 0;
     assert.notEqual(at, 0, `no room for ${size} bytes`);
 
-    try {
-      return work(at);
-    } finally {
-      wasm.blood_free(at, Math.max(size, 1));
-    }
+    const result = work(at);
+
+    wasm.blood_free(at, Math.max(size, 1));
+
+    return result;
   };
 
   const reply = (size: number): Answer => {
@@ -135,18 +150,25 @@ export const loadBlood = async (schema: Schema): Promise<Blood> => {
     });
 
   const recode = (root: string, mode: number, data: Uint8Array): Answer =>
-    reply(give(data, (at, size) => wasm.check_recode(handle, names.indexOf(root), mode, at, size)));
+    whileAlive(() =>
+      reply(
+        give(data, (at, size) => wasm.check_recode(handle, names.indexOf(root), mode, at, size)),
+      ),
+    );
 
   return {
     recode: (root, data) => recode(root, 2, data),
     rewrite: (root, data) => recode(root, 1, data),
     read: (root, data) => recode(root, 0, data),
-    load: (data, keep) => give(data, (at, size) => wasm.check_load(handle, keep ? 1 : 0, at, size)),
+    load: (data, keep) =>
+      whileAlive(() => give(data, (at, size) => wasm.check_load(handle, keep ? 1 : 0, at, size))),
     encode: (root, described) =>
-      reply(
-        give(described, (at, size) => wasm.check_encode(handle, names.indexOf(root), at, size)),
+      whileAlive(() =>
+        reply(
+          give(described, (at, size) => wasm.check_encode(handle, names.indexOf(root), at, size)),
+        ),
       ),
-    sizeOf: (message) => wasm.check_size(message),
+    sizeOf: (message) => whileAlive(() => wasm.check_size(message)),
     memory: () => memory.buffer.byteLength,
   };
 };

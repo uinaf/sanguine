@@ -1,5 +1,8 @@
 import { maxBytes as coreBytes, maxItems as coreItems } from "../../packages/core/gen/core.ts";
 import { maxBytes as bytes, maxItems as items } from "@sanguine.build/proto/v1";
+import type { Grant, Proposal as SentProposal } from "../../packages/core/gen/core.ts";
+
+export type Proposal = SentProposal & Pick<Grant, "can"> & Partial<Pick<Grant, "passPosition">>;
 
 export {
   decodeCoreInput,
@@ -8,6 +11,7 @@ export {
   encodeCoreInput,
   encodeCoreOutput,
   Fault,
+  GrantSource,
   StateCopy,
 } from "../../packages/core/gen/core.ts";
 
@@ -19,7 +23,7 @@ export type {
   CoreOutput,
   CoreOutputKind,
   Decide,
-  Proposal,
+  HeldNames,
   Read,
   ReadChanges,
   SettledNumber,

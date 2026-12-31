@@ -43,7 +43,9 @@ export function useOpen<C extends AnyCanvas>(canvas: C): LiveCanvas<C> {
 }
 
 /** The open canvas. It does not render again by itself: read nodes with `useNodes`. */
-export const useCanvas = <C extends AnyCanvas>(canvas: C): OpenCanvas<C> => useOpen(canvas);
+export const useCanvas = <C extends AnyCanvas>(
+  canvas: C,
+): OpenCanvas<C> & Pick<LiveCanvas<C>, "initialize"> => useOpen(canvas);
 
 /** One node, or null when it is not there or does not fit its definition. */
 export function useNode<N extends AnyNode>(type: N, id: NodeId<N["name"]>): NodeOf<N> | null {

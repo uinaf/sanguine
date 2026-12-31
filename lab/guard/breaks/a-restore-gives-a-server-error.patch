@@ -1,0 +1,12 @@
+Break: The server reports a failure when a restore ends the planner
+Promise: an-agent-waits-to-be-asked
+Rule: E11
+Test: lab/test/board.test.ts > a restore while the planner moves cards gives no count and keeps the weeks already saved
+
+--- a/lab/server.ts
++++ b/lab/server.ts
+@@ -149,3 +149,3 @@
+   } else if (moved === "restored") {
+-    response.writeHead(204).end();
++    response.writeHead(500).end();
+   } else {

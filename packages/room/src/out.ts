@@ -1,10 +1,6 @@
 import { out } from "./budget.ts";
 import type { Clock } from "./clock.ts";
-import type { Rooms } from "./rooms.ts";
-
-type Shut = {
-  readonly at: (position: number) => void;
-};
+import { type EndAccess, RequestConflict, sameEnd } from "./ends.ts";
 
 /**
  * Who is shut out of a canvas although no removal is stored (S17). It stands beside the rooms, so a room
@@ -19,32 +15,57 @@ export type Out = {
    * Counts from the last call, and never ends earlier than it did before. Every connection with a pass at
    * this canvas is asked at once.
    */
-  readonly shut: (canvas: string, personId: string) => Shut;
-  /**
-   * Call it when a room opens, before anybody comes in. When the log has a removal from after the call, the
-   * removal counts, and a new pass lets the person in again.
-   */
-  readonly opened: (canvas: string, endedAt: (personId: string) => number) => void;
+  readonly shut: (
+    canvas: string,
+    personId: string,
+    request?: EndAccess,
+    history?: string,
+    checking?: boolean,
+  ) => void;
+  /** Only the current history can prove that a pending request is in its retained log. */
+  readonly opened: (canvas: string, history: string) => ReadonlyArray<EndAccess>;
+  /** A retained entry proves this exact call was stored or its id belonged to another call. */
+  readonly resolved: (
+    canvas: string,
+    history: string,
+    request: EndAccess,
+    result: "stored" | "conflict",
+  ) => void;
+  readonly check: (canvas: string, request: EndAccess) => void;
   readonly has: (canvas: string, personId: string) => boolean;
   /** Calls `look` after each change. Gives what ends that. */
   readonly watch: (canvas: string, look: () => void) => () => void;
 };
 
-type Person = { readonly until: number; calledAt: number };
+type Shut = { until: number; request: EndAccess | undefined; checkingIn: string | undefined };
 
 export function newOut({ now }: Pick<Clock, "now">): Out {
-  const people = new Map<string, Map<string, Person>>();
+  const people = new Map<string, Map<string, Array<Shut>>>();
+  const histories = new Map<string, string>();
   const watching = new Map<string, Set<() => void>>();
 
   return {
-    shut: (canvas, personId) => {
-      const known = people.get(canvas) ?? new Map<string, Person>();
+    shut: (canvas, personId, request, history, checking) => {
+      if (history !== undefined) {
+        histories.set(canvas, history);
+      }
 
-      const before = known.get(personId)?.until ?? -Infinity;
+      const known = people.get(canvas) ?? new Map<string, Array<Shut>>();
+      const calls = known.get(personId) ?? [];
 
-      const person: Person = { until: Math.max(before, now() + out.keptMs), calledAt: Infinity };
+      const earlier = calls.find((call) =>
+        request && call.request ? sameEnd(request, call.request) : request === call.request,
+      );
 
-      people.set(canvas, known.set(personId, person));
+      const until = now() + out.keptMs;
+
+      if (earlier) {
+        earlier.until = Math.max(earlier.until, until);
+      } else {
+        calls.push({ until, request, checkingIn: checking ? history : undefined });
+      }
+
+      people.set(canvas, known.set(personId, calls));
 
       const failures: Array<unknown> = [];
 
@@ -59,23 +80,73 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
       if (failures.length > 0) {
         throw new AggregateError(failures, "the connections of a canvas were not all asked");
       }
-
-      return {
-        at: (position) => {
-          person.calledAt = position;
-        },
-      };
     },
-    opened: (canvas, endedAt) => {
-      const known = people.get(canvas);
-
-      for (const [personId, { calledAt }] of known ?? []) {
-        if (endedAt(personId) > calledAt) {
-          known?.delete(personId);
+    check: (canvas, request) => {
+      for (const calls of people.get(canvas)?.values() ?? []) {
+        for (const { request: pending } of calls) {
+          if (
+            pending &&
+            pending.requestId.join() === request.requestId.join() &&
+            !sameEnd(pending, request)
+          ) {
+            throw new RequestConflict("another local removal has this request id");
+          }
         }
       }
     },
-    has: (canvas, personId) => (people.get(canvas)?.get(personId)?.until ?? -Infinity) > now(),
+    opened: (canvas, history) => {
+      if (people.has(canvas)) {
+        histories.set(canvas, history);
+      }
+
+      const pending: Array<EndAccess> = [];
+
+      for (const calls of people.get(canvas)?.values() ?? []) {
+        for (const { request } of calls) {
+          if (request !== undefined) {
+            pending.push(request);
+          }
+        }
+      }
+
+      return pending;
+    },
+    resolved: (canvas, history, request, result) => {
+      if (histories.get(canvas) !== history || !request.endsRuns) {
+        return;
+      }
+
+      const known = people.get(canvas);
+      const calls = known?.get(request.personId);
+
+      if (
+        calls === undefined ||
+        (result === "conflict" &&
+          !calls.some(
+            (call) => call.checkingIn === history && call.request && sameEnd(call.request, request),
+          ))
+      ) {
+        return;
+      }
+
+      const left = calls.filter((call) => !call.request || !sameEnd(call.request, request));
+
+      if (left.length === 0) {
+        known?.delete(request.personId);
+
+        if (known?.size === 0) {
+          people.delete(canvas);
+          histories.delete(canvas);
+        }
+      } else {
+        known?.set(request.personId, left);
+      }
+    },
+    has: (canvas, personId) =>
+      people
+        .get(canvas)
+        ?.get(personId)
+        ?.some(({ until }) => until > now()) ?? false,
     watch: (canvas, look) => {
       const looks = watching.get(canvas) ?? new Set();
 
@@ -94,32 +165,4 @@ export function newOut({ now }: Pick<Clock, "now">): Out {
 
 export class OnlyReadable extends Error {
   override readonly name = "OnlyReadable";
-}
-
-/**
- * `out_here_only`: the canvas can only be read, so this server shuts the person out for `out.keptMs`.
- * `not_yet`: nothing is stored. Neither is a success, and the call must be made again.
- */
-export type Removal = "out_here_only" | "not_yet";
-
-/** The newest position, asked for and proven after the call. It fails when the canvas is not ours. */
-export type Newest = { readonly newest: (canvas: string) => Promise<number> };
-
-/** Nothing stores a removal yet (#48), so the package does not export this. */
-export async function endAccess(
-  rooms: Pick<Rooms, "door"> & Newest,
-  { shut }: Out,
-  canvas: string,
-  personId: string,
-): Promise<Removal> {
-  const { at } = shut(canvas, personId);
-
-  try {
-    at(await rooms.newest(canvas));
-    await rooms.door(canvas);
-
-    return "not_yet";
-  } catch (error) {
-    return Error.isError(error) && error.name === "OnlyReadable" ? "out_here_only" : "not_yet";
-  }
 }

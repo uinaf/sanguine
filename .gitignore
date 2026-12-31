@@ -5,6 +5,7 @@ coverage/
 .sanguine/
 .blood/
 .vite/
+.astro/
 .worktrees/
 .claude/worktrees/
 *.log

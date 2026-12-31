@@ -1,0 +1,11 @@
+Break: An agent waiting for work never hears of a restore
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > the end of another run with the same number after a restore is not a stop of this one
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -273,2 +273,2 @@
+     if (over === undefined && wasRestored()) {
+-      stop("restored");
++      unsubscribe();

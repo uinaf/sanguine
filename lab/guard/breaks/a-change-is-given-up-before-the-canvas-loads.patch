@@ -1,0 +1,11 @@
+Break: A page that has not loaded says to drop a change of a node that it cannot see yet
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change of a missing node waits until the canvas has loaded
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -255,2 +255,2 @@
+-    if (isLost && !isLoaded) {
++    if (false) {
+       return {

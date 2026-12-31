@@ -11,7 +11,10 @@ export type { LocalServer, Page, Person } from "./server.ts";
 
 export type { Storage };
 
-export type LocalServerOptions = Pick<Options, "canvases" | "agents" | "page" | "people"> & {
+export type LocalServerOptions = Pick<
+  Options,
+  "canvases" | "agents" | "page" | "people" | "requireAgentApproval"
+> & {
   /** 4000 when it is missing. With several `people`, the others get the ports after it. */
   readonly port?: number;
 } & (
@@ -48,6 +51,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
   try {
     const server = await openLocalServer({
       ...{ canvases, agents, port, report: tell, note: tellTime },
+      requireAgentApproval: options.requireAgentApproval ?? false,
       ...(storage === undefined ? { file } : { storage }),
       ...(page === undefined ? null : { page }),
       ...(people === undefined ? null : { people }),
@@ -84,7 +88,12 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       }),
     );
 
-    return { url: server.url, people: server.people, [Symbol.asyncDispose]: end };
+    return {
+      url: server.url,
+      people: server.people,
+      review: server.review,
+      [Symbol.asyncDispose]: end,
+    };
   } catch (error) {
     if (Error.isError(error) && error.name === "Refusal") {
       complain(error.message);

@@ -9,8 +9,11 @@ import { importsIn } from "../src/imports.ts";
 const own = "@sanguine.build/";
 
 const forApps = new Set([
+  "client/editor",
+  "client/drawing",
+  "react/editor",
   ...["core/define", "core/core.wasm", "client/agent", "client/browser", "client/canvas", "react"],
-  ...["effect", "effect/browser", "effect/server", "effect/cloudflare", "access"],
+  ...["effect", "effect/browser", "effect/server", "effect/cloudflare", "access", "room/review"],
   ...[
     "server",
     "cloudflare",
@@ -22,7 +25,7 @@ const forApps = new Set([
 ]);
 
 const scripts = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
-const apps: Array<string> = [];
+const apps: Array<string> = ["tools/pack/test/editor-app"];
 
 for await (const file of glob("examples/*/package.json", { cwd: root })) {
   apps.push(dirname(file));
@@ -71,8 +74,39 @@ const problemsIn = (app: string, file: string, source: string): Array<string> =>
   ];
 };
 
-test("the demo and the starter are among the apps", () => {
-  expect(apps).toEqual(expect.arrayContaining(["examples/main-demo", "examples/starter"]));
+test("the homepage editor uses only application entries, including its local imports", async () => {
+  const app = "apps/www/src";
+  const files = new Set([`${app}/canvas.ts`]);
+  const problems: Array<string> = [];
+
+  for (const file of files) {
+    const source = await readFile(join(root, file), "utf8");
+    problems.push(...problemsIn(app, file, source));
+
+    for (const from of importsIn(file, source)) {
+      if (
+        from?.startsWith(".") &&
+        scripts.has(extname(from)) &&
+        !problemOf(app, file, from).length
+      ) {
+        files.add(join(dirname(file), from));
+      }
+    }
+  }
+
+  expect(problems).toEqual([]);
+});
+
+test("the demo, starter, review, page editor and planning board are among the apps", () => {
+  expect(apps).toEqual(
+    expect.arrayContaining([
+      "examples/main-demo",
+      "examples/starter",
+      "examples/review",
+      "examples/page",
+      "tools/pack/test/editor-app",
+    ]),
+  );
 });
 
 test.each(apps)("%s names only what an app of somebody else has", async (app) => {
@@ -87,7 +121,12 @@ test.each(apps)("%s names only what an app of somebody else has", async (app) =>
     problems.push(...problemsIn(app, file, await readFile(join(root, file), "utf8")));
   }
 
-  expect([...kinds]).toEqual(expect.arrayContaining([".ts", ".tsx", ".json", ".html", ".css"]));
+  const required =
+    app === "examples/review"
+      ? [".ts", ".json", ".css"]
+      : [".ts", ".tsx", ".json", ".html", ".css"];
+
+  expect([...kinds]).toEqual(expect.arrayContaining(required));
   expect(problems).toEqual([]);
 });
 
@@ -109,6 +148,9 @@ test.each([
   ["page/bad.ts", `import type { Run } from "${inside}";`, notForApps],
   ["page/bad.ts", `import "\\x40sanguine.build/client/inside";`, notForApps],
   ["page/bad.ts", `import "@sanguine.build/checker";`, notEntry("checker")],
+  ["page/bad.ts", `import "@sanguine.build/room";`, notEntry("room")],
+  ["page/bad.ts", `import "@sanguine.build/proto/v1";`, notEntry("proto/v1")],
+  ["page/bad.ts", `import "@sanguine.build/core";`, notEntry("core")],
   ["page/bad.ts", `import "@sanguine.build/checker/worker";`, notEntry("checker/worker")],
   [
     "page/bad.ts",

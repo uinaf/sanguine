@@ -48,6 +48,23 @@ test("entries are cut into messages without a gap", () => {
   expect(about([])).toEqual([]);
 });
 
+test("journal page boundaries do not split a replay message", () => {
+  const entries = Array.from({ length: 70 }, () => new Uint8Array(15 * 1024));
+  const replay = { bytes: 0, more: true };
+  const first = [...inPieces(0, entries.slice(0, 63), replay)];
+  const loaded = first.reduce((sum, piece) => sum + piece.entries.length, 0);
+  expect(loaded).toBe(60);
+
+  replay.more = false;
+  const rest = [...inPieces(loaded, entries.slice(loaded), replay)];
+  expect(rest.map(({ after, entries: piece }) => [after, piece.length])).toEqual([
+    [60, 4],
+    [64, 4],
+    [68, 1],
+    [69, 1],
+  ]);
+});
+
 function arrived(proposal: Proposal): Waiting {
   const { edit: value, oldestOpenEdit } = proposal;
   const message = encodeClientMessage({ oldestOpenEdit, kind: { case: "edit", value } });

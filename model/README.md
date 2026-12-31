@@ -10,7 +10,11 @@ node model/src/main.ts --core model/src/blood.ts               # 300 sequences a
 node model/src/main.ts --core model/src/blood.ts --seed 5000001 --sequences 3000
 ```
 
+Each worker loads its own model and core. To limit memory use, the checker starts at most four workers by default, fewer on machines with fewer processors. Use `--jobs 1` to run one check at a time. `--sequences 0` still runs every fixed case.
+
 `pnpm verify` runs every fixed case and [30 sequences](./src/verify-range.ts) against [the Blood core](./src/blood.ts). It fails when a listed case does not occur in them. [The guard](../lab/guard/README.md) plants mistakes in the Blood core that this comparison has to catch. After a change of the generator, choose a new range, and new seeds for these breaks.
+
+CI divides the same seeds and fixed cases among five jobs. Each rejects differences and unreachable cases. The required `verify` job checks all five reports together for duplicate or missing inputs and gaps in coverage.
 
 The wide run takes 4,000 new sequences. [A workflow](../.github/workflows/daily.yml) runs it once a day, and the first 1,000 of the same sequences on ARM. After every change of the core, run `pnpm exec vp run @sanguine.build/model#verify`. For a risky one, start the wide run by hand too. It takes about 40 minutes on 4 cores:
 

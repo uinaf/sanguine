@@ -1,0 +1,11 @@
+Break: The room ends a refused group mark by mark, so it falls apart on its way back
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/whole-drag.test.ts > a late drop that is refused ends the group as one
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -91,2 +91,3 @@
+   const value = { sender, clientId, drag: { objectId: first, fields: [], nextEdit } };
++  ids = [first];
+   let message = encodeFor(value, ids);

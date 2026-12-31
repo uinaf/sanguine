@@ -1,0 +1,12 @@
+Break: An edit on the device changes its order key when the person sends it again
+Promise: only-the-sent-edit-is-stored
+Rule: E2
+Test: packages/client/test/drawing.test.ts > an edit already on a device keeps its key when the next page sees higher strokes
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -584,1 +584,4 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }:
++    if (!own && canvas === Drawing && work.kind === "changes") {
++      work = { ...work, changes: placeStrokes(work.changes, strokeOrders(client.picture, lastOrder)) };
++    }
+     if (own && canvas === Drawing) {

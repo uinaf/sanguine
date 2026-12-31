@@ -6,7 +6,7 @@ type Sendable = { readonly edit: Edit; readonly state: "open" | "sent" | "saved"
 
 const isUndo = ({ request }: Edit): boolean => request?.kind.case === "undoRun";
 
-const isStop = ({ request }: Edit): boolean =>
+export const isStop = ({ request }: Edit): boolean =>
   request?.kind.case === "endRun" && request.kind.value.reason === RunEnd.stopped;
 
 /**

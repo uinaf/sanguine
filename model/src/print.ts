@@ -28,6 +28,8 @@ export const printFailure = ({ step, how, where, expected, got }: Failure): stri
 
 export const printOp = (op: Op): string => {
   switch (op.tag) {
+    case "endAccess":
+      return `end passes for ${op.personId}${op.endsRuns ? " and end runs" : ""}`;
     case "decide":
       return `decide${printTime(op.savedAt)}${printHeld(op.heldIds)}: ${printProposals(op.proposals)}`;
     case "preview":

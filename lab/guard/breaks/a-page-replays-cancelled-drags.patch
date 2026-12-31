@@ -1,0 +1,13 @@
+Break: A page sends old drags when a slow device catches up
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a slow write does not queue old gestures for the room to play back, already visible: false
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1124,4 +1124,4 @@
+       if (
+-        until?.aborted ||
++        false ||
+         connection !== now ||
+         connectionState() !== "live" ||

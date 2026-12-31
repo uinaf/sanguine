@@ -1,0 +1,108 @@
+---
+import Guide from "../../components/docs/Guide.astro";
+import { packages, source } from "../../components/docs/packages";
+import promise from "../../../../../examples/starter/plan.ts?raw";
+import effect from "../../../../../examples/starter/effect/plan.ts?raw";
+
+const starter = `${source}/examples/starter`;
+---
+
+<Guide title="Your first shared canvas">
+  <p>
+    Run a planning board in two tabs. Let a scripted agent move the cards, then undo its work
+    without losing your edit.
+  </p>
+  <h2 id="start">Start the server</h2>
+  <p>
+    Install <a href={`${source}/.node-version`}>the project’s Node version</a> and{" "}
+    <a href="https://pnpm.io/installation">pnpm</a>. The packages aren’t on npm yet, so start from a
+    clone.
+  </p>
+  <div class="terminal">
+    <div>
+      Terminal
+      <button hidden aria-live="polite">
+        Copy
+      </button>
+    </div>
+    <code>{`git clone https://github.com/uinaf/sanguine
+cd sanguine
+pnpm run setup
+pnpm starter`}</code>
+  </div>
+  <p>
+    Wait for <code>Canvas "plan"</code> in the terminal. Leave the{" "}
+    <a href={`${starter}/server.ts`}>local server</a> running.
+  </p>
+  <h2 id="share">Share an edit</h2>
+  <p>
+    Open the printed address (usually <a href="http://localhost:4000">localhost:4000</a>) in two
+    tabs of the same browser profile. Both tabs use the same identity. In the first, choose{" "}
+    <strong>Add 12 cards</strong>. The <a href={`${starter}/page/main.tsx`}>React page</a> shows the
+    same <a href={`${starter}/page/firstTasks.ts`}>cards</a> in both tabs.
+  </p>
+  <p>
+    On “Talk to five customers”, press <a href={`${starter}/page/TaskCard.tsx`}>+</a> once. Wait for{" "}
+    <a href={`${starter}/page/Bar.tsx`}>Saved</a>. Check for Week 2 in the other tab. “Kept on this
+    device” means the server has yet to confirm the edit.
+  </p>
+  <h2 id="undo">Undo the planner’s edits</h2>
+  <p>
+    Choose <a href={`${starter}/planner.ts`}>Move every task one week later</a>. Wait for Finished.
+    Your first card now says Week 3. Press + again and wait for Saved. Choose{" "}
+    <a href={`${starter}/page/Runs.tsx`}>Undo</a> for that run.
+  </p>
+  <p>
+    Check both tabs. Your card stays in Week 4. The other 11 return to their earlier weeks. Undo
+    follows the last writer of each field. You can undo each run once. See{" "}
+    <a href="/docs/limits/">which runs you can undo</a>.
+  </p>
+  <p id="examples">
+    To try a decision without installing anything,{" "}
+    <a href="/review/">review an agent’s incident update</a>.
+  </p>
+  <h2 id="task">Define a task</h2>
+  <p>
+    The <a href={`${starter}/plan.ts`}>Promise starter</a> gives each task a title and a whole week
+    from 1 to 52. The page and server import this same file.
+  </p>
+  <pre id="promise"><code>{promise}</code></pre>
+  <h2 id="effect-server">Try the Effect server</h2>
+  <p>Stop the starter with Ctrl+C. From the repository root, run:</p>
+  <div class="terminal">
+    <div>
+      Terminal
+      <button hidden aria-live="polite">
+        Copy
+      </button>
+    </div>
+    <code>{`cd examples/starter\nnode effect/server.ts`}</code>
+  </div>
+  <p>
+    Reload both tabs. The same React page now talks to the{" "}
+    <a href={`${starter}/effect/server.ts`}>Effect server</a>. It uses the{" "}
+    <a href={`${starter}/effect/planner.ts`}>Effect planner</a> and{" "}
+    <a href={`${starter}/effect/plan.ts`}>this definition</a>. Your saved plan stays in the same
+    file.
+  </p>
+  <p>
+    The <a href={`${starter}/README.md#use-effect-instead`}>starter guide</a> explains how to switch
+    the page to the Effect definition in a standalone copy once packages are published.
+  </p>
+  <pre id="effect"><code>{effect}</code></pre>
+  <p>
+    With either definition, add this line below it to make a change. The{" "}
+    <a href={`${starter}/page/Bar.tsx`}>Add 12 cards button</a> passes a list of such changes to{" "}
+    <code>plan.initialize</code>. Creating the change alone saves nothing.
+  </p>
+  <pre id="card"><code>{'const card = Task.create({ title: "Talk to five customers", week: 1 });'}</code></pre>
+  <h2 id="packages">Packages</h2>
+  <ul>
+    {packages.map(([name, heading]) => (
+      <li>
+        <a href={`/docs/${name}/`}>{name}</a>
+        {heading}
+      </li>
+    ))}
+  </ul>
+</Guide>

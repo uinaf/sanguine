@@ -3,11 +3,11 @@ import { formatIn } from "@sanguine.build/core/inside";
 import type { Claim, Journal, Snapshot, SnapshotPlace } from "@sanguine.build/journal";
 import { decodeSnapshotPart } from "@sanguine.build/proto/v1";
 
-import { openingAnswerMs, openingTries } from "./budget.ts";
-import { type Clock, deadline } from "./clock.ts";
-import { type Ends, readEnds } from "./ends.ts";
+import { openingAnswerMs, openingFailureAfterMs, openingTries } from "./budget.ts";
+import { type Clock, deadline, later } from "./clock.ts";
+import { type Ends, noteEnds, readEnds, type Requests, retryLookup } from "./ends.ts";
 import { explainFormat } from "./format.ts";
-import { inPieces } from "./groups.ts";
+import { inPieces, type Replay } from "./groups.ts";
 import { addSaved, type Log, newLog, type SavedEdits } from "./log.ts";
 import { Broken } from "./sending.ts";
 import { type SnapshotHost, usualPacker } from "./snapshots.ts";
@@ -23,13 +23,15 @@ export type Opened = {
   readonly damaged: ReadonlySet<string>;
   /** The head in the journal, when an entry before it stops the core. Then nobody can save (R4). */
   readonly unreadUpTo: number | undefined;
-  /** Whose passes ended in an entry that the core does not have, because it stops before it. */
+  /** Includes the snapshot, replay and any unread tail (R4). */
   readonly ends: Ends;
+  readonly requests: Requests;
 };
 
 type From = {
   readonly canvas: string;
   readonly claim: Pick<Claim, "history" | "fence">;
+  readonly claimedHead: number;
   readonly core: Core;
   readonly openCore: () => Promise<Core>;
   readonly journal: Pick<Journal, "read">;
@@ -37,14 +39,19 @@ type From = {
   readonly clock: Clock;
   readonly keptLogBytes: number;
   readonly report: (error: Error) => void;
+  readonly restored: () => void;
 };
 
 class Elsewhere extends Error {
   override readonly name = "Elsewhere";
 }
 
-async function answered<Answer>(clock: Clock, answer: Promise<Answer>): Promise<Answer> {
-  const limit = deadline(clock, openingAnswerMs, "the journal");
+async function answered<Answer>(
+  clock: Clock,
+  answer: Promise<Answer>,
+  why?: () => ErrorOptions | undefined,
+): Promise<Answer> {
+  const limit = deadline(clock, openingAnswerMs, "the journal", why);
 
   try {
     return await limit.answer(answer);
@@ -53,15 +60,33 @@ async function answered<Answer>(clock: Clock, answer: Promise<Answer>): Promise<
   }
 }
 
+function watchLateFailures(clock: Clock) {
+  let isMostlyOver = false;
+  let last: ErrorOptions | undefined;
+
+  const stop = later(clock, openingFailureAfterMs, () => {
+    isMostlyOver = true;
+  });
+
+  return {
+    stop,
+    why: () => last,
+    failed: (cause: unknown) => {
+      last = isMostlyOver ? { cause } : undefined;
+    },
+  };
+}
+
 type Start = {
   readonly core: Core;
   readonly position: number;
   readonly saved: SavedEdits;
+  readonly ends: Ends;
   readonly again: () => Promise<Core>;
 };
 
 type Loaded =
-  | { readonly tag: "loaded"; readonly saved: SavedEdits }
+  | { readonly tag: "loaded"; readonly saved: SavedEdits; readonly ends: Ends }
   | { readonly tag: "damaged" | "gone" | "other_format" }
   | { readonly tag: "trapped"; readonly cause: unknown };
 
@@ -73,16 +98,13 @@ async function load(
   clock: Clock,
 ): Promise<Loaded> {
   const saved: SavedEdits = new Map();
+  const ends: Ends = new Map();
 
   for (let number = 0; number < parts; number += 1) {
     const reading = await answered(clock, journal.readPart(place, name, number));
 
-    if (reading.tag === "other_fence") {
-      throw new Elsewhere();
-    }
-
-    if (reading.tag === "restored") {
-      throw new Broken(`the canvas "${place.canvas}" was restored while it opened`);
+    if (reading.tag === "other_fence" || reading.tag === "restored") {
+      throw new Elsewhere(reading.tag);
     }
 
     if (reading.tag !== "part") {
@@ -116,9 +138,13 @@ async function load(
     }
 
     addSaved(saved, part.value);
+
+    for (const end of part.value.ends) {
+      ends.set(end.personId, end.position);
+    }
   }
 
-  return { tag: "loaded", saved };
+  return { tag: "loaded", saved, ends };
 }
 
 async function findStart(
@@ -133,12 +159,8 @@ async function findStart(
   for (let gone = 0; snapshots !== undefined && gone < openingTries;) {
     const list = await answered(clock, snapshots.journal.listSnapshots(place));
 
-    if (list.tag === "other_fence") {
-      throw new Elsewhere();
-    }
-
-    if (list.tag === "restored") {
-      throw new Broken(`the canvas "${canvas}" was restored while it opened`);
+    if (list.tag === "other_fence" || list.tag === "restored") {
+      throw new Elsewhere(list.tag);
     }
 
     const snapshot = list.snapshots.find(
@@ -174,7 +196,7 @@ async function findStart(
         return other;
       };
 
-      return { core, position, saved: loaded.saved, again };
+      return { core, position, saved: loaded.saved, ends: loaded.ends, again };
     }
 
     core = undefined;
@@ -194,15 +216,33 @@ async function findStart(
     }
   }
 
-  return { core: core ?? (await openCore()), position: 0, saved: new Map(), again: openCore };
+  return {
+    core: core ?? (await openCore()),
+    position: 0,
+    saved: new Map(),
+    ends: new Map(),
+    again: openCore,
+  };
 }
 
-function feed(core: Core, canvas: string, after: number, entries: ReadonlyArray<Uint8Array>): void {
-  for (const value of inPieces(after, entries)) {
+function feed(
+  core: Core,
+  canvas: string,
+  after: number,
+  entries: ReadonlyArray<Uint8Array>,
+  replay?: Replay,
+): number {
+  let loaded = 0;
+
+  for (const value of inPieces(after, entries, replay)) {
     if (ask(core, { case: "load", value }).case !== "done") {
       throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);
     }
+
+    loaded += value.entries.length;
   }
+
+  return loaded;
 }
 
 function trapIn(act: () => void): Error | undefined {
@@ -240,31 +280,52 @@ function findTrap(
 
 /**
  * Loads the newest snapshot that can be used and the entries after it into a core. Gives nothing when
- * another server has the canvas.
+ * another server has the canvas, or it was restored since the claim (J10).
  */
 export async function openCanvas(from: From): Promise<Opened | undefined> {
   const { canvas, claim, journal, clock, report } = from;
   const damaged = new Set<string>();
   const { signal } = new AbortController();
 
-  const readPage = async (after: number) => {
-    const reading = await answered(clock, journal.read({ canvas, log: "", ...claim }, after));
+  let minimum = from.claimedHead;
 
-    if (reading.tag === "other_fence") {
-      throw new Elsewhere();
+  const readPage = async (after: number) => {
+    const over = new AbortController();
+    const failures = watchLateFailures(clock);
+
+    const read = retryLookup(
+      clock,
+      over.signal,
+      () => journal.read({ canvas, log: "", ...claim }, after),
+      (page) => page.tag === "entries" && page.head < minimum,
+      failures.failed,
+    );
+
+    const reading = await answered(clock, read, failures.why).finally(() => {
+      failures.stop();
+      over.abort();
+    });
+
+    if (reading.tag === "other_fence" || reading.tag === "restored") {
+      throw new Elsewhere(reading.tag);
     }
 
     if (reading.tag !== "entries") {
       throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
     }
 
+    minimum = reading.head;
+
     return { head: reading.head, entries: reading.entries.map(({ entry }) => entry) };
   };
 
   try {
-    const { position: base, saved, again, ...start } = await findStart(from, damaged);
+    const { position: base, saved, ends, again, ...start } = await findStart(from, damaged);
     let { core } = start;
+    const requests: Requests = new Map();
     const log = newLog(base, saved, from.keptLogBytes);
+    const replay = { bytes: 0, more: false };
+    let pending: Array<Uint8Array> = [];
     let newest: Uint8Array | undefined;
 
     for (let after = Math.max(0, base - 1); ;) {
@@ -279,12 +340,15 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
         throw new Broken(`the log of "${canvas}" ends before its snapshot at ${base}`);
       }
 
-      const entries = page.slice(Math.max(0, base - after));
+      noteEnds(ends, requests, after, page);
+      const entries = pending.concat(page.slice(Math.max(0, base - after)));
+      replay.more = after + page.length < head;
+      let loaded = entries.length;
 
       const full = core;
 
       const cause = trapIn(() => {
-        feed(full, canvas, log.head(), entries);
+        loaded = feed(full, canvas, log.head(), entries, replay);
       });
 
       if (cause !== undefined) {
@@ -317,20 +381,27 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
 
           const unread = { head, entries: entries.slice(bad) };
 
-          const ends = await readEnds(canvas, log.head(), unread, async (position) => {
-            await clock.sleep(0, signal);
+          await readEnds(
+            canvas,
+            log.head(),
+            unread,
+            async (position) => {
+              await clock.sleep(0, signal);
 
-            return readPage(position);
-          });
+              return readPage(position);
+            },
+            ends,
+            requests,
+          );
 
           report(
             new Broken(
-              `entry ${log.head() + 1} of "${canvas}" stops the core, so the canvas can only be read, up to entry ${log.head()} (R4). After the repair, open it again with rooms.reopen("${canvas}")`,
+              `entry ${log.head() + 1} of "${canvas}" stops the core, so the canvas can only be read, up to entry ${log.head()} (R4). After the repair, open it again with reopen("${canvas}")`,
               { cause },
             ),
           );
 
-          return { core, log, newest, damaged, unreadUpTo: head, ends };
+          return { core, log, newest, damaged, unreadUpTo: head, ends, requests };
         }
 
         report(
@@ -340,18 +411,23 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
         );
       }
 
-      log.push(entries);
+      log.push(entries.slice(0, loaded));
+      pending = entries.slice(loaded);
       newest = page.at(-1) ?? newest;
       after += page.length;
 
       if (after >= head) {
-        return { core, log, newest, damaged, unreadUpTo: undefined, ends: new Map() };
+        return { core, log, newest, damaged, unreadUpTo: undefined, ends, requests };
       }
 
       await clock.sleep(0, signal);
     }
   } catch (error) {
     if (Error.isError(error) && error.name === "Elsewhere") {
+      if (error.message === "restored") {
+        from.restored();
+      }
+
       return undefined;
     }
 

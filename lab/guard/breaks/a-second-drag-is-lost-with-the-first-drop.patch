@@ -1,0 +1,12 @@
+Break: The answer to the first drop makes the room forget a newer drag of the same mark
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-room.test.ts > a mark taken again before its drop is saved, and let go after that answer, leaves no drag behind
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -1,3 +1,3 @@
+-        if (number >= dragged.nextEdit && isSaved && touches(edit, objectId)) {
++        if (isSaved && touches(edit, objectId)) {
+           forgetPlace(mine, objectId, dragged);
+           mine.objects.delete(objectId);

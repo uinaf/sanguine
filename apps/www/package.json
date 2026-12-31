@@ -1,0 +1,33 @@
+{
+  "name": "@sanguine.build/www",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "dev": "astro dev",
+    "verify": "astro build && node test/static.ts && node test/offline.ts && node test/docs.ts && node test/review.ts"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.0.1",
+    "@sanguine.build/access": "workspace:*",
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/cloudflare": "workspace:*",
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/journal": "workspace:*",
+    "@sanguine.build/proto": "workspace:*",
+    "@sanguine.build/room": "workspace:*",
+    "comlink": "4.4.2",
+    "sql.js": "1.14.1",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@sanguine.build/testing": "workspace:*",
+    "@types/sql.js": "1.4.9",
+    "astro": "7.5.3",
+    "playwright": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
+  }
+}

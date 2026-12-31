@@ -30,6 +30,10 @@ const brokenBy = (config: Config, has: Has, state: State): ReadonlyArray<Removal
   const isReturned = state.app.call === "returned";
   const isOpen = isRunOpen(config, has, state);
 
+  const shutOut =
+    !config.endsRuns &&
+    Object.values(state.servers).some((server) => server.out !== null || server.saidNotYet);
+
   const heard = everybody.flatMap((who): ReadonlyArray<RemovalPromise> => {
     const connection = state.connections[who];
 
@@ -59,6 +63,7 @@ const brokenBy = (config: Config, has: Has, state: State): ReadonlyArray<Removal
 
   return [
     ...(state.broken ? [state.broken] : []),
+    ...(shutOut ? ["a reduction that cannot be stored shuts somebody out" as const] : []),
     ...heard,
     ...(isReturned && removal === 0
       ? ["a removal has returned, and it is not stored" as const]

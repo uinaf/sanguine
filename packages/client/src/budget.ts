@@ -1,3 +1,9 @@
+import {
+  holdObjects as sharedHoldObjects,
+  openEdits,
+  stopPlaces,
+} from "@sanguine.build/proto/protocol";
+
 /**
  * `pingMs`: on a link of 40 ms that loses 1% of the packets, 95 of 100 edits had their answer within
  * 73 ms. An edit that lost its packet was then saved after about 160 ms, and without a ping after
@@ -25,7 +31,10 @@ export const patience = {
  * of a page that confirms nothing. `questions`: so many of the 64 can be questions about older edits, so
  * they never hold back new ones.
  */
-export const places = { edits: 64, requests: 4, questions: 16 };
+export const places = { edits: openEdits, requests: stopPlaces, questions: 16 };
+
+/** W9. Skip new drag places when a whole round is waiting. Ends and edits still go out. */
+export const dragBufferBytes = 8 * 1024;
 
 export const lookMs = 1000;
 
@@ -57,6 +66,9 @@ export const asking = {
   ...{ firstPauseMs: 1000, longestPauseMs: 60_000 },
 };
 
+/** A fraction of the time the server keeps a place. Leave time for the pass and the hello. */
+export const returning = { from: 0.83, to: 0.88 };
+
 /** How often a page renews what somebody has in the hand, once the last answer is there (H8). */
 export const renewMs = 1000;
 
@@ -64,7 +76,7 @@ export const renewMs = 1000;
 export const answerMs = 4000;
 
 /** More objects than the server gives to one connection (H1), so a page does not even ask. */
-export const holdObjects = 100;
+export const holdObjects = sharedHoldObjects;
 
 /** The two clocks of a browser differ by less than this while the computer is awake. */
 export const shortestSleepMs = 100;

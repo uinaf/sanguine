@@ -7,7 +7,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import type { CoreInputKind } from "../gen/core.ts";
+import { GrantSource, type CoreInputKind } from "../gen/core.ts";
 import { ask, type Core } from "../src/core.ts";
 import {
   asks,
@@ -80,6 +80,7 @@ function encoded(part: Partial<SnapshotPart>): Uint8Array {
     objects: [],
     deletedIds: [],
     clients: [],
+    ends: [],
     runs: [],
     ...part,
   });
@@ -205,7 +206,33 @@ test("a core opens from parts, and refuses everything else until the last one", 
 
   expect(brief(core, loadPart(byHand[0]))).toBe("nothing");
 
-  for (const input of [read("confirmed"), decide(), preview(), givePart(0), load(0)]) {
+  const proposed = edit("A1/x", "ann", []);
+
+  const grant = (source: number): CoreInputKind => ({
+    case: "decide",
+    value: {
+      proposals: [proposed],
+      heldIds: [],
+      savedAt: 1000,
+      access: { grants: [{ source, passPosition: 0 }] },
+    },
+  });
+
+  expect(brief(core, grant(3))).toBe("fault unreadable");
+  expect(brief(core, grant(0))).toBe("fault opening");
+
+  const endAccess = {
+    case: "endAccess",
+    value: {
+      personId: "ann",
+      endsRuns: true,
+      requestId: new Uint8Array(16),
+      by: "admin",
+      savedAt: 1000,
+    },
+  } as const;
+
+  for (const input of [read("confirmed"), decide(), preview(), givePart(0), load(0), endAccess]) {
     expect(brief(core, input)).toBe("fault opening");
   }
 
@@ -400,4 +427,94 @@ test("a snapshot right after an undo opens, and keeps nothing for that run", asy
 
   expect(view(opened, "confirmed").whole.objects).toEqual(view(core, "confirmed").whole.objects);
   expect(brief(opened, decide(asks("A3/x", "ann", undoRun(2))))).toBe("A3 undone at 4");
+});
+
+const accessEnd = (personId: string, endsRuns: boolean, number: number) =>
+  bytesOf({
+    format: 5,
+    savedAt: 1000,
+    writers: [],
+    kind: {
+      case: "accessEnded",
+      value: { personId, endsRuns, by: "admin", requestId: new Uint8Array(16).fill(number) },
+    },
+  });
+
+test("S16: a snapshot keeps the latest end for each person and protects their agents", async () => {
+  const core = await newCore();
+  expect(
+    brief(
+      core,
+      decide(asks("A1/x", "bot for ann", startRun()), asks("B1/y", "bot for ben", startRun())),
+    ),
+  ).toBe("2 to store after 0");
+  ask(core, stored(2));
+  expect(
+    brief(
+      core,
+      load(2, accessEnd("ben", false, 3), accessEnd("ann", true, 4), accessEnd("ann", false, 5)),
+    ),
+  ).toBe("nothing");
+  const bytes = take(core, 0).bytes;
+  const part = decoded(bytes);
+  const ann = { personId: "ann", position: 5 };
+  const ben = { personId: "ben", position: 3 };
+  expect(part.ends).toEqual([ann, ben]);
+  expect(part.runs.map(({ stage }) => stage)).toEqual([RunStage.ended, RunStage.open]);
+  expect(compared(core, bytes)).toBe(true);
+  expect(compared(core, encoded({ ...part, ends: [{ ...ann, position: 4 }, ben] }))).toBe(false);
+
+  for (const ends of [[ann, ann], [ben, ann], [{ ...ann, position: 6 }]]) {
+    expect(brief(await newCore(), loadPart(encoded({ ...part, ends })))).toBe("fault badPart");
+  }
+
+  const opened = await newCore();
+  expect(brief(opened, loadPart(bytes))).toBe("nothing");
+
+  const can = {
+    canView: true,
+    canEdit: true,
+    canAdmin: false,
+    canApprove: false,
+    canExport: false,
+    canComment: false,
+    canSuggest: false,
+  };
+
+  const propose = (passPosition: number) =>
+    brief(opened, {
+      case: "decide",
+      value: {
+        proposals: [edit("A2/z", "bot 1/ann", [create("card")])],
+        savedAt: 1001,
+        heldIds: [],
+        access: { grants: [{ can, source: GrantSource.signed, passPosition }] },
+      },
+    });
+
+  expect(propose(4)).toBe("fault accessEnded");
+  expect(propose(5)).toBe("A2 refused runEnded");
+  expect(brief(opened, decide(edit("B2/z", "bot 2/ben", [create("other")])))).toBe(
+    "1 to store after 5",
+  );
+});
+
+test("S16: later ends cannot enter a snapshot between its parts", async () => {
+  const core = await largeCanvas();
+  expect(brief(core, load(32, accessEnd("ann", false, 33)))).toBe("nothing");
+
+  const parts = takeAll(core, (number) => {
+    if (number === 0) {
+      expect(brief(core, load(33, accessEnd("ben", true, 34), accessEnd("ann", true, 35)))).toBe(
+        "nothing",
+      );
+      expect(brief(core, load(35, accessEnd("ann", false, 36)))).toBe("nothing");
+    }
+  });
+
+  expect(parts.flatMap((part) => decoded(part).ends)).toEqual([{ personId: "ann", position: 33 }]);
+  expect(takeAll(core).flatMap((part) => decoded(part).ends)).toEqual([
+    { personId: "ann", position: 36 },
+    { personId: "ben", position: 34 },
+  ]);
 });

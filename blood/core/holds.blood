@@ -3,17 +3,121 @@ namespace core.holds
 
 /// Whether this id is on the list. The host sorts it by the bytes of the ids.
 pub fn has(held: Vec<str>, id: str) -> bool {
+    index_of(held, id) != 0
+}
+
+pub fn index_of(held: Vec<str>, id: str) -> u64 {
     let low: u64 = 0
     let high = held.len()
     while low < high {
         let middle = low + (high - low) / 2
         match held[middle].cmp(id) {
-            .Equal => return true
+            .Equal => return middle + 1
             .Less => { low = middle + 1 }
             .Greater => { high = middle }
         }
     }
-    false
+    0
+}
+
+pub fn read(bytes: Vec<u8>, at: u64) -> u64 {
+    bytes[at].to_u64() * 256 + bytes[at + 1].to_u64()
+}
+
+pub fn include(mut bytes: Vec<u8>, index: u64) {
+    if index == 0 { return }
+    let next = index
+    let at: u64 = 0
+    while at < bytes.len() {
+        let old = read(bytes, at)
+        if next == old { return }
+        if next < old {
+            bytes[at] = (next / 256).to_u8()
+            bytes[at + 1] = (next % 256).to_u8()
+            next = old
+        }
+        at += 2
+    }
+    if at < 16 {
+        bytes.push((next / 256).to_u8())
+        bytes.push((next % 256).to_u8())
+    }
+}
+
+/// Each subtree contributes disjoint positions. Small sets use two bytes per position.
+const BITMAP: u64 = 1250
+
+priv fn bit(mut bytes: Vec<u8>, index: u64, add: bool) {
+    let offset = (index - 1) / 8
+    let one: u64 = 1
+    let mask = (one << ((index - 1) % 8)).to_u8()
+    if add { bytes[offset] += mask } else { bytes[offset] -= mask }
+}
+
+priv fn expand(mut bytes: Vec<u8>) {
+    if bytes.len() == BITMAP { return }
+    let small = std.mem.replace(mut bytes, [])
+    bytes.resize_u8(BITMAP, 0)
+    let at: u64 = 0
+    while at < small.len() {
+        bit(mut bytes, read(small, at), true)
+        at += 2
+    }
+}
+
+pub fn change(mut bytes: Vec<u8>, index: u64, add: bool) {
+    if index == 0 { return }
+    if add && bytes.len() == 128 { expand(mut bytes) }
+    if bytes.len() == BITMAP {
+        bit(mut bytes, index, add)
+    } else if add {
+        bytes.push((index / 256).to_u8())
+        bytes.push((index % 256).to_u8())
+    } else {
+        let at: u64 = 0
+        while read(bytes, at) != index { at += 2 }
+        let last = bytes.len() - 2
+        bytes[at] = bytes[last]
+        bytes[at + 1] = bytes[last + 1]
+        bytes.truncate(last)
+    }
+}
+
+pub fn combine(mut bytes: Vec<u8>, other: Vec<u8>, add: bool) {
+    if other.len() == BITMAP {
+        expand(mut bytes)
+        for at in 0..BITMAP {
+            if add { bytes[at] += other[at] } else { bytes[at] -= other[at] }
+        }
+    } else {
+        let at: u64 = 0
+        while at < other.len() {
+            change(mut bytes, read(other, at), add)
+            at += 2
+        }
+    }
+}
+
+pub fn first(mut names: Vec<u8>, bytes: Vec<u8>) {
+    if bytes.len() == BITMAP {
+        for at in 0..BITMAP {
+            if bytes[at] == 0 { continue }
+            let bits = bytes[at].to_u64()
+            let index = at * 8 + 1
+            while bits > 0 {
+                if names.len() == 16 && read(names, 14) <= index { return }
+                if (bits & 1) != 0 { include(mut names, index) }
+                bits = bits >> 1
+                index += 1
+            }
+        }
+    } else {
+        let at: u64 = 0
+        while at < bytes.len() {
+            include(mut names, read(bytes, at))
+            at += 2
+        }
+    }
 }
 
 test "an id is found at each place of the list, and no other one is" {

@@ -12,6 +12,7 @@ import { instance, is } from "valibot";
 
 import { checkElsewhere } from "./checks.ts";
 import { keepWithObject } from "./claims.ts";
+import { type Intents, openIntents } from "./intents.ts";
 import { type ObjectNamespace, type ObjectState, openSocket } from "./platform.ts";
 import { openQuestions } from "./questions.ts";
 import { type AgentState, type Asked, readAsked } from "./asked.ts";
@@ -20,6 +21,7 @@ type Parts = {
   readonly canvases: ReadonlyArray<AnyCanvas>;
   readonly agents: ReadonlyArray<AnyAgent>;
   readonly objectBytes: number | undefined;
+  readonly mostIntents?: number;
 };
 
 const clock: Clock = {
@@ -44,7 +46,7 @@ const clock: Clock = {
     }),
 };
 
-const { windows, memory, coreBytes } = smallHost;
+const { windows, memory, longestLog, coreBytes } = smallHost;
 
 const newId = () => crypto.randomUUID();
 
@@ -144,9 +146,24 @@ export type CanvasClass = new (
   readonly fetch: (request: Request) => Promise<Response>;
 };
 
+/** The same, for a host in this repository that asks what became of the edits of its agents. */
+export type IntentCanvasClass = new (
+  ...given: ConstructorParameters<CanvasClass>
+) => InstanceType<CanvasClass> & {
+  readonly intents: Intents | undefined;
+};
+
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
-export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasClass {
+export function canvasClass(parts: Parts): IntentCanvasClass {
+  const { canvases, objectBytes, mostIntents } = parts;
+
+  if (mostIntents !== undefined && (!Number.isSafeInteger(mostIntents) || mostIntents < 1)) {
+    throw new RangeError(`"mostIntents" must be a whole number from 1 on, and not ${mostIntents}`);
+  }
+
   return class Canvas {
+    declare readonly intents: Intents | undefined;
+    readonly #agents: ReadonlyArray<AnyAgent>;
     readonly #rooms: Rooms;
     readonly #runs: Runs;
     readonly #end: ObjectState["abort"];
@@ -185,10 +202,24 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
         }
       };
 
+      const watching =
+        mostIntents === undefined
+          ? undefined
+          : openIntents({ storage, journal, most: mostIntents });
+
+      const claims = keepWithObject({ journal, storage, now: Date.now, newId });
+      const agents = watching ? parts.agents.map(watching.watchAgent) : parts.agents;
+
+      if (watching) {
+        this.intents = watching.intents;
+      }
+
+      this.#agents = agents;
+
       const rooms = openRooms({
-        claims: keepWithObject({ journal, storage, now: Date.now, newId }),
-        journal,
-        ...{ windows, memory },
+        claims: watching?.watchClaims(claims) ?? claims,
+        journal: watching?.watchJournal(journal) ?? journal,
+        ...{ windows, memory, longestLog, note },
         grantsHolds: true,
         keepsUnused: true,
         clients: openObjectClients(storage, objectBytes),
@@ -221,14 +252,19 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
 
       this.#runs = openRuns({
         ...{ agents, canvases, note },
-        openTab: (canvas, sender) =>
-          openInnerTab({
+        openTab: (canvas, sender) => {
+          const tab = openInnerTab({
             ...{ clock, openCore: () => openCore(module) },
             join: (peer) => rooms.join(canvas, { ...peer, sender }),
             report: (error) => {
               tell(canvas, error);
             },
-          }),
+          });
+
+          const run = { canvas, agent: sender.id, person: sender.agent?.personId ?? "" };
+
+          return watching?.watchTab(run, tab) ?? tab;
+        },
       });
     }
 
@@ -239,7 +275,7 @@ export function canvasClass({ canvases, agents, objectBytes }: Parts): CanvasCla
         return seat(this.#rooms, this.#end, asked);
       }
 
-      const ours = agents.filter(({ canvas }) => canvas.name === asked.canvas);
+      const ours = this.#agents.filter(({ canvas }) => canvas.name === asked.canvas);
 
       if (asked.agent === undefined) {
         const states: ReadonlyArray<AgentState> = ours.map((agent) => ({

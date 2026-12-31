@@ -1,0 +1,11 @@
+Break: A page outside a full room keeps a cursor that a page inside needs
+Promise: a-cursor-comes-back
+Rule: #664
+Test: packages/client/test/drawing.test.ts > a page waiting outside a full room gives up its cursor until it gets back in
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -186,2 +186,2 @@
+-    if (you === undefined || !isWelcome || access === "no_access" || access === "no_pass") {
++    if (you === undefined || (!isWelcome && !page.picture().isFull) || access === "no_access" || access === "no_pass") {
+       return "none";

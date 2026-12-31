@@ -1,0 +1,11 @@
+Break: A start answered after a restore lets an older run go on in the new history
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a run whose start is answered only after a restore belongs to the history before it
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -318,2 +318,2 @@
+-    ...{ number, history: runOf, stopped: stopped.signal },
++    ...{ number, history: history().id, stopped: stopped.signal },
+     canvas: {

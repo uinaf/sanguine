@@ -1,0 +1,14 @@
+Break: An operation counts as saved before the journal has answered the room
+Promise: every-edit-ends
+Rule: J12
+Test: packages/cloudflare/test/intents.test.ts > a save whose answer was lost in a crash is found for its owner, whatever people did since
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -268,5 +268,5 @@
+     if (stored !== undefined) {
+-      return isSame(stored.digest, intent.digest) && stored.position <= owned.confirmed
++      return isSame(stored.digest, intent.digest)
+         ? "saved"
+         : "unknown";
+     }

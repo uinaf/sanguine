@@ -1,0 +1,11 @@
+Break: The page asks to drop the create but Discard drops the change that needs it
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > when the create is refused, Discard offers it before the change that needs it
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -198,2 +198,2 @@
+-    const next = changes.find((change) => change.canSendAgain) ?? changes[0];
++    const next = changes.find((change) => change.canSendAgain) ?? current ?? changes[0];
+     const first = keeps ? current : next;

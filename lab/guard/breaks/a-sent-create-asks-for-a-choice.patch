@@ -1,0 +1,12 @@
+Break: A change asks the person to save a create that is not on the list because it has no answer yet
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change says to wait while its create has no answer, and can be dropped meanwhile
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -103,3 +103,3 @@
+   if (end === undefined) {
+-    return "wait";
++    return "choose";
+   }

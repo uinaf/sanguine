@@ -27,7 +27,8 @@ export const groups = [
   {
     id: "others",
     title: "One person cannot slow down the others",
-    about: "What one person sends, or does not receive, has a limit. So the others can go on.",
+    about:
+      "What one person sends, or does not receive, has a limit. So the others can go on. The shared drawing editor shows a drag until its drop or cancellation (W9 in the rules).",
   },
   {
     id: "builders",
@@ -98,6 +99,12 @@ export const promises: Array<Promised> = [
       "A canvas opens only from a snapshot that was checked, and never empty because one is damaged",
   },
   {
+    id: "a-canvas-never-outgrows-its-start",
+    group: "work",
+    promise:
+      "A canvas never grows so long that it cannot open again. Changes wait for the next snapshot instead",
+  },
+  {
     id: "bad-log-is-refused",
     group: "work",
     promise: "A stored log that does not fit is refused, and nothing of it is loaded",
@@ -159,14 +166,47 @@ export const promises: Array<Promised> = [
     promise: "After Stop, nothing more from the run is saved",
   },
   {
+    id: "the-demo-reports-agent-failure",
+    group: "agents",
+    promise: "When the planner fails, the demo says so and lets you undo the work it saved",
+    alsoIn: ["examples/main-demo/planner.ts"],
+  },
+  {
     id: "a-stop-reaches-the-agent",
     group: "agents",
     promise: "After Stop or undo, the agent stops its work",
   },
   {
+    id: "an-artist-needs-a-new-grant",
+    group: "agents",
+    promise:
+      "After a restart, an artist draws nothing until the room gives it a new grant, and then it can draw again",
+    alsoIn: ["apps/artists/src/workerd.ts"],
+  },
+  {
+    id: "an-artist-asks-only-its-host",
+    group: "agents",
+    promise:
+      "During a drawing in local workerd, an artist sends HTTP requests only through what its host gave it",
+    alsoIn: ["apps/artists/src/workerd.ts"],
+  },
+  {
+    id: "an-artist-has-steps-for-nine-strokes",
+    group: "agents",
+    promise:
+      "With one call per reply, an artist can observe, draw nine strokes and finish, and it gets no step with tools after that",
+    alsoIn: ["apps/artists/src/limits.ts"],
+  },
+  {
+    id: "a-line-back-to-its-start-stays-straight",
+    group: "agents",
+    promise: "A line that an artist draws straight back to its start stays straight",
+    alsoIn: ["apps/artists/src/ink.ts"],
+  },
+  {
     id: "undo-keeps-later-work",
     group: "agents",
-    promise: "Undo keeps later work and lists it",
+    promise: "Undo lists later work and says when a hold kept a field from going back",
   },
   {
     id: "undo-waits-its-turn",
@@ -229,9 +269,24 @@ export const promises: Array<Promised> = [
     promise: "Nobody takes the connection of another person",
   },
   {
+    id: "agents-need-approval",
+    group: "access",
+    promise: "When the host requires approval, even a trusted agent cannot edit directly",
+  },
+  {
+    id: "the-current-pass-decides",
+    group: "access",
+    promise: "A smaller pass stops new changes, and a saved edit still gets its first answer",
+  },
+  {
     id: "a-pass-that-is-over-counts-no-more",
     group: "access",
     promise: "When a pass is over, its page hears and saves nothing more, and loses no work",
+  },
+  {
+    id: "removed-means-out",
+    group: "access",
+    promise: "After a removal, the person receives and saves nothing",
   },
   {
     id: "a-stranger-opens-nothing",
@@ -282,7 +337,7 @@ export const promises: Array<Promised> = [
     id: "what-is-gone-is-forgotten",
     group: "others",
     promise:
-      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. The cache counts the cost of each older entry and drops late reads when the last reader leaves. A finished sleep or deferred run leaves no listener, and an answered device request leaves no timer. A stopped checker sends no late reads to its thread",
   },
   {
     id: "the-core-stays-small",
@@ -331,10 +386,123 @@ export const promises: Array<Promised> = [
     promise: "A problem that the operator hears of names the canvas that has it",
   },
   {
+    id: "a-pointer-finds-what-is-under-it",
+    group: "truth",
+    promise:
+      "A pointer finds the place that is painted under it, also right after the drawing is resized",
+  },
+  {
+    id: "resize-a-shape",
+    group: "truth",
+    promise: "Moving a corner of a box or ellipse keeps the opposite corner in place",
+  },
+  {
+    id: "website-pen",
+    group: "truth",
+    promise: "The pen keeps the bends between the ends of a stroke",
+  },
+  {
+    id: "the-next-tap-counts",
+    group: "truth",
+    promise:
+      "On the homepage and in the example, a tap on a control counts after a quick stroke begun with the menus closed",
+    alsoIn: ["apps/www/src/drawing/controls.ts"],
+  },
+  {
+    id: "one-selection-press",
+    group: "truth",
+    promise: "Holding a selection shortcut changes the selection only once",
+  },
+  {
+    id: "copy-selection",
+    group: "truth",
+    promise: "Copies keep the order and position of the selection, shifted together",
+  },
+  {
+    id: "copy-together",
+    group: "work",
+    promise: "A drawing saves every copy in a selection together or none of them",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
+    id: "private-group",
+    group: "work",
+    promise:
+      "After a group move fails, a later edit can still save a stroke that another tab left alone",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
+    id: "private-retry",
+    group: "work",
+    promise: "Retry keeps a move or stroke that was under way when a private save failed",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
+    id: "choose-a-change",
+    group: "work",
+    promise: "The page offers a change you can send and keeps your choice when the list changes",
+    alsoIn: ["apps/www/src/drawing/shared.ts"],
+  },
+  {
+    id: "private-history",
+    group: "work",
+    promise:
+      "A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading",
+    alsoIn: ["apps/www/src/room/device.ts"],
+  },
+  {
+    id: "pick-a-stroke",
+    group: "truth",
+    promise:
+      "A press picks the ink under it first, then the top stroke within twelve pixels at any zoom",
+  },
+  {
+    id: "return-to-the-drawing",
+    group: "work",
+    promise: "A full drawing keeps a place through a short disconnect and frees it on goodbye",
+    alsoIn: ["apps/www/worker/door.ts", "apps/www/worker/seat.ts"],
+  },
+  {
+    id: "keep-moving-cursors",
+    group: "truth",
+    promise: "When a page comes back, a cursor that kept moving stays connected",
+    alsoIn: ["apps/www/worker/entrance.ts"],
+  },
+  {
+    id: "a-cursor-comes-back",
+    group: "truth",
+    promise: "A returning cursor replaces its own connection and leaves the other tabs alone",
+    alsoIn: [
+      "apps/www/src/drawing/shared.ts",
+      "apps/www/worker/door.ts",
+      "apps/www/worker/entrance.ts",
+    ],
+  },
+  {
+    id: "cursors-through-churn",
+    group: "truth",
+    promise:
+      "After a short stall, a page sees the newest cursors and clears those of people who left",
+    alsoIn: ["apps/www/worker/presence.ts"],
+  },
+  {
+    id: "website-startup",
+    group: "builders",
+    promise: "The website comparison flags a two second startup delay",
+    alsoIn: ["apps/www/test/website-compare.ts"],
+  },
+  {
     id: "licenses-fit",
     group: "builders",
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],
+  },
+  {
+    id: "guard-parts",
+    group: "builders",
+    promise:
+      "Together the jobs plant each break once. Each job runs every control and reports every unreadable break",
+    alsoIn: ["lab/guard/jobs.ts", "lab/guard/main.ts"],
   },
 ];
 

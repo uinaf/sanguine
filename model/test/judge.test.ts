@@ -2,6 +2,8 @@ import { largestName } from "@sanguine.build/core/inside";
 import { expect, test } from "vite-plus/test";
 
 import { check, CheckerBroken } from "../src/check.ts";
+import { Coverage } from "../src/coverage.ts";
+import { accessCase, runCases } from "../src/fixed-runs.ts";
 import { compare } from "../src/compare.ts";
 import type { Core, OpenCore } from "../src/core.ts";
 import { exactSignatureOf } from "../src/failure.ts";
@@ -242,10 +244,10 @@ test("shrinking does not change one failure into another", async () => {
     }
 
     if (output.kind.case === "released" && output.kind.value.answers.length > 1) {
-      const { answers, toSend } = output.kind.value;
+      const { answers } = output.kind.value;
       const wrong = answers.map((answer) => ({ ...answer, editNumber: answer.editNumber + 1 }));
 
-      return write({ kind: { case: "released", value: { answers: wrong, toSend } } });
+      return write({ kind: { case: "released", value: { ...output.kind.value, answers: wrong } } });
     }
 
     return bytes;
@@ -400,4 +402,14 @@ test("a run that is too short names the cases that never occurred", async () => 
   expect(found).toBeNull();
   expect(coverage.missing()).toContain("refused numberReused");
   expect(coverage.missing()).not.toContain("refused canvasFull");
+});
+
+test("S16 coverage requires a stale pass before and after recovery", async () => {
+  const coverage = new Coverage();
+  const name = "fault accessEnded";
+  expect(coverage.missing()).toContain(name);
+  expect(await compare(openModel, runCases[accessCase] ?? expect.fail(), coverage)).toBeNull();
+  expect(coverage.counts.get(name)).toBe(3);
+  expect(coverage.missing()).not.toContain(name);
+  expect(coverage.unexpected()).toEqual([]);
 });

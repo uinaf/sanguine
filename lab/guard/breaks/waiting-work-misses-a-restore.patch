@@ -1,0 +1,12 @@
+Break: Work of a run that waited for its turn goes on the device after a restore
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/announced.test.ts > work of a run that waits for its turn when a restore arrives does not reach the device
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2690,3 +2690,2 @@
+-          requireHistory();
+-
++
+           if (runOf !== undefined && runOf !== historyId) {

@@ -1,4 +1,9 @@
 import { seconds } from "@sanguine.build/access/inside";
+import {
+  holdObjects as sharedHoldObjects,
+  openEdits as sharedOpenEdits,
+  stopPlaces as sharedStopPlaces,
+} from "@sanguine.build/proto/protocol";
 
 /**
  * O2 and O9. `lastsMs` is the time of the journal, counted from the question. `everyMs`: the timer of a
@@ -23,6 +28,12 @@ export const claims = {
  * A shorter pause is no news for anybody. After `leaveMs` the room sends its pages away.
  */
 export const quiet = { tellAfterMs: 2000, tellMs: 5000, leaveMs: 30_000 };
+
+/**
+ * J10. So many rooms of one canvas that end with `restored` in this time are more than an operator who
+ * corrects a restore. The alert comes again after the same time, while it goes on. Both are guesses.
+ */
+export const setbacks = { times: 3, withinMs: 60_000 };
 
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
@@ -102,7 +113,7 @@ export type Memory = {
    */
   readonly placeBytes: number;
   readonly sharedBytes: number;
-  /** Encoded pieces for the readers that are behind. */
+  /** Encoded pieces for the readers that are behind, and as much again for older entries from the journal. */
   readonly keptPieceBytes: number;
   /**
    * The newest entries of the log, with `eachEntryBytes` for each. The room reads older ones from the
@@ -121,9 +132,18 @@ export const usualMemory: Memory = {
   dragObjects: 100,
 };
 
+/** How much log a canvas can have since its newest checked snapshot. */
+export type LongestLog = { readonly entries: number; readonly bytes: number };
+
+/**
+ * Above it, edits wait for the next checked snapshot, so that the canvas opens again. In Node, three starts
+ * of three opened 2,000,000 entries of 129 bytes, in 12 s without the wait for the claim. This is half of it.
+ */
+export const usualLongest: LongestLog = { entries: 1_000_000, bytes: 128 * 1024 * 1024 };
+
 /**
  * What an entry in memory counts beside its own bytes. In Node, 1,000,000 entries of 122 bytes took 329
- * bytes for each, their own bytes among them.
+ * bytes for each, their own bytes among them. The journal charges a page the same for each row (#618).
  */
 export const eachEntryBytes = 210;
 
@@ -176,7 +196,7 @@ export const releasedMs = 1000;
  * What one connection may hold or ask for at the same time, also with what it released and what still
  * waits for its last edits. It is as many as it can drag.
  */
-export const holdObjects = 100;
+export const holdObjects = sharedHoldObjects;
 
 /** What everybody on a canvas may hold together. The core takes no longer list. */
 export const mostHeldObjects = 10_000;
@@ -189,14 +209,14 @@ export const dragsMs = 60;
 
 /**
  * What all clients together may send to each reader in one round. A drag counts as `leastMessageBytes`
- * or more, so this is 32 objects.
+ * or more, so this is at most 32 messages. One message can move a group.
  */
 export const dragBytes = 8 * 1024;
 
 /**
- * The same for all readers together, and with more than 112 readers it is the smaller one. An honest
- * page drags one object. For 270 readers this is 13 objects, or 3,500 messages and about 20 ms of work.
- * A larger group still moves, but not in each round. #89 decides how it should.
+ * The same for all readers together, and with more than 112 readers it is the smaller one. For 270
+ * readers this is 13 small messages per reader, or 3,500 messages and about 20 ms of work. The shared
+ * drawing editor sends up to 32 marks in one message.
  */
 export const dragRoomBytes = 896 * 1024;
 
@@ -240,11 +260,19 @@ export const smallHost = {
     keptLogBytes: 4 * 1024 * 1024,
     dragObjects: 32,
   },
+  /** A log of 1,000,000 entries opened with one page and nobody at work, and the memory was almost full. */
+  longestLog: { entries: 200_000, bytes: 32 * 1024 * 1024 },
   /** For `openCore`. */
   coreBytes: 64 * 1024 * 1024,
   /** How large the canvas may get. Nothing reads it yet: #128 builds the refusals. */
   limitBytes: 10 * 1024 * 1024,
-} as const satisfies { windows: Windows; memory: Memory; coreBytes: number; limitBytes: number };
+} as const satisfies {
+  windows: Windows;
+  memory: Memory;
+  longestLog: LongestLog;
+  coreBytes: number;
+  limitBytes: number;
+};
 
 /**
  * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the
@@ -281,7 +309,7 @@ export const silenceMs = 10_000;
 export const helloBytes = 8 * 1024;
 
 /** How many edits of one connection the room decides before their answers are confirmed. */
-export const openEdits = 64;
+export const openEdits = sharedOpenEdits;
 
 /**
  * A canvas that nobody uses for this long leaves the memory. It is longer than a reload or a short
@@ -290,16 +318,16 @@ export const openEdits = 64;
 export const unusedMs = 60_000;
 
 /** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
-export const stopPlaces = 4;
-
-/** A page of the log, as the journal gives it. */
-export const logPageBytes = 1024 * 1024;
+export const stopPlaces = sharedStopPlaces;
 
 /**
  * How long an opening waits for one answer of the journal. A slow one is better than none, and then the
  * pages come again.
  */
 export const openingAnswerMs = 30_000;
+
+/** Only a read failure in the latter half of the wait can explain an opening timeout. */
+export const openingFailureAfterMs = openingAnswerMs / 2;
 
 /**
  * How long a page waits for the list of client ids, for all its questions together. It hangs up by itself
@@ -338,3 +366,6 @@ export const snapshots = {
   ...{ takeMs: 60_000, checkMs: 600_000 },
   ...{ pauseMs: 60_000, longestPauseMs: 3_600_000 },
 };
+
+/** J12. Each page gets its own tries, including stale replies from a replica. */
+export const accessLookup = { tries: 3, answerMs: 1000 };

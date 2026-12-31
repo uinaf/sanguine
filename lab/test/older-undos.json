@@ -1,0 +1,176 @@
+{
+  "never sent": {
+    "29ad7099-a4ad-46df-9d14-de2a6eb6a3ed": {
+      "person": "ann",
+      "clientId": "A",
+      "historyId": "history",
+      "nextNumber": 2,
+      "id": "00b97279-7ecd-4e99-9cc0-9e27ef45def5",
+      "edits": [
+        {
+          "edit": {
+            "hex": "0a014110011a20c8b185147985ce703fee246b120cc1633583622619ecdd07d94a25f89b3beca732041a0208023a07686973746f72794207686973746f7279480352101b690b75bb03ec8a5d6be378492b64b6"
+          },
+          "state": "open"
+        }
+      ],
+      "unseen": []
+    }
+  },
+  "sent": {
+    "77501ca6-36c4-4011-930e-dbb26dcb0e33": {
+      "person": "ann",
+      "clientId": "A",
+      "historyId": "history",
+      "nextNumber": 2,
+      "id": "42d1ae3d-a435-4cab-90e5-3ede2e972174",
+      "edits": [
+        {
+          "edit": {
+            "hex": "0a014110011a20f9379ced0561d81fe6c51f85ce56db1e57640ea0e2065d17e10e75a96445421f32041a0208023a07686973746f72794207686973746f7279480352101e6f8f87816f7dae3679f517cbfb8e37"
+          },
+          "state": "open"
+        }
+      ],
+      "unseen": []
+    },
+    "steps of 77501ca6-36c4-4011-930e-dbb26dcb0e33": {
+      "of": "42d1ae3d-a435-4cab-90e5-3ede2e972174",
+      "states": ["sent"]
+    }
+  },
+  "renumbered": {
+    "10642274-6007-4e90-9a53-0c23d6a33632": {
+      "person": "ann",
+      "clientId": "B",
+      "historyId": "history",
+      "nextNumber": 1,
+      "id": "85728f0f-0617-4049-b232-879be126f870",
+      "edits": [],
+      "unseen": []
+    },
+    "9262f0fd-0c2a-41b1-8565-5803d571ee02": {
+      "person": "ann",
+      "clientId": "B",
+      "historyId": "history",
+      "nextNumber": 2,
+      "id": "fc802379-6413-4099-8602-9e892a2185bf",
+      "edits": [
+        {
+          "edit": {
+            "hex": "0a014210011a20ee4761ffaf11ea24f05234aecd962cd54389efc8f16e31f5ef22d28853a6355032041a0208023a07686973746f72794207686973746f727948035210df98cdc0815e5235d303be587f1485a8"
+          },
+          "state": "sent"
+        }
+      ],
+      "unseen": []
+    }
+  },
+  "left": {
+    "50dc9feb-0f93-4194-98f2-209ec97dac92": {
+      "person": "ann",
+      "clientId": "B",
+      "historyId": "history",
+      "nextNumber": 1,
+      "id": "bfa218ca-4712-4ef1-ae15-2fa107e937f7",
+      "edits": [],
+      "unseen": [
+        {
+          "edit": {
+            "hex": "0a014110011a201e41cfbbbb3fb9f9e65a1b5df534bcbe60f9767e81241932749d79d6cd90299832041a0208023a07686973746f72794207686973746f72794803521015d804ae19d8245b2d88f1296f7c986a"
+          },
+          "how": {
+            "state": "left"
+          },
+          "historyId": "history"
+        }
+      ]
+    }
+  },
+  "asked": {
+    "0849dfa3-f3f9-49e4-aa52-784f90378151": {
+      "person": "ann",
+      "clientId": "B",
+      "historyId": "history",
+      "nextNumber": 1,
+      "id": "65f63331-f6a7-4d17-b036-a66441ec213e",
+      "edits": [],
+      "unseen": [
+        {
+          "edit": {
+            "hex": "0a014110011a20ac4da56278e6dffcdb166e6986cab7b7f818623f32e6f3e96b16fa258ab3236632041a0208023a07686973746f72794207686973746f72794803521063c9a7b1d7c3b2bdd801eb5452fcefb9"
+          },
+          "how": {
+            "state": "asked"
+          },
+          "historyId": "history"
+        }
+      ]
+    }
+  },
+  "not saved": {
+    "16ac3b1c-b7c1-4c15-af28-2b0236b66fbd": {
+      "person": "ann",
+      "clientId": "B",
+      "historyId": "history",
+      "nextNumber": 1,
+      "id": "da5abb26-4fa6-4103-9446-97d1531a8113",
+      "edits": [],
+      "unseen": [
+        {
+          "edit": {
+            "hex": "0a014110011a206a90f63c934a23c6b5ce8903ecac3e35f2a25d5f32bb2ad5c5718552b68d819132041a0208023a07686973746f72794207686973746f7279480352102281758ccc89dd7ce01df82346863394"
+          },
+          "how": {
+            "state": "refused",
+            "reason": "not saved"
+          },
+          "historyId": "history"
+        }
+      ]
+    }
+  },
+  "unknown": {
+    "0c87755b-2d49-42b0-b8fc-60fd69161756": {
+      "person": "ann",
+      "clientId": "B",
+      "historyId": "history",
+      "nextNumber": 1,
+      "id": "4faeb82b-641b-47d5-9881-f6ce91a9ac92",
+      "edits": [],
+      "unseen": [
+        {
+          "edit": {
+            "hex": "0a014110011a2018d7560e658c0b40e409d9ad09fd610c26bca18343abf863c330c894aeaa66aa32041a0208023a07686973746f72794207686973746f72794803521081a3f73bc12b02ee6d900dbe96fcdec5"
+          },
+          "how": {
+            "state": "unknown"
+          },
+          "historyId": "history"
+        }
+      ]
+    }
+  },
+  "refused": {
+    "dca31c4d-23b5-4c5c-a6a0-15cbe0b8ba03": {
+      "person": "ann",
+      "clientId": "A",
+      "historyId": "history",
+      "nextNumber": 2,
+      "id": "4b77fb9d-aa1a-4934-95a5-15455897ec95",
+      "edits": [],
+      "unseen": [
+        {
+          "edit": {
+            "hex": "0a014110011a201af9f3d7c14bc75e74cf2d90b0fd7c37112b8a83d2d3e67d0f6956e8b599f1ce32041a0208023a07686973746f72794207686973746f727948035210b20bd50cc2430dc58786e3af66467e0d"
+          },
+          "how": {
+            "state": "refused",
+            "reason": 15
+          },
+          "historyId": "history"
+        }
+      ]
+    }
+  }
+}

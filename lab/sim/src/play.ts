@@ -28,6 +28,8 @@ export type Plan = {
   readonly from: number;
   readonly stories: number;
   readonly servers: number;
+  /** Play the fixed stories before the seeds. */
+  readonly fixed?: boolean;
   /** Go on after a trouble. */
   readonly all?: boolean;
   /** Asked before each story but the first. */
@@ -40,8 +42,9 @@ function* storiesOf({
   from,
   stories,
   servers,
+  fixed: withFixed = true,
 }: Plan): Generator<{ name: string; story: Story; isNew: boolean }> {
-  if (servers === 1) {
+  if (servers === 1 && withFixed) {
     for (const { name, rule, story } of fixed) {
       yield { name: `${name} (${rule})`, story, isNew: false };
     }

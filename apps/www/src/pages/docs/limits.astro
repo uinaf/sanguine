@@ -1,0 +1,79 @@
+---
+import Guide from "../../components/docs/Guide.astro";
+import { source } from "../../components/docs/packages";
+---
+
+<Guide title="Limits and recovery">
+  <h2 id="undo">Which changes can I undo?</h2>
+  <p>
+    A run can change fields, including a node’s size. If it created, moved, dragged or deleted a
+    node, the server refuses the whole undo. Correct those changes by hand.
+  </p>
+  <p>
+    In the <a href="/example/">feather example</a>, each feather has an{" "}
+    <a href={`${source}/apps/www/src/room/ink.ts`}>ink field</a>. It holds a path, color, line width
+    and position. The agent fills 40 empty fields. Dragging a feather changes its ink field, so undo
+    leaves that whole feather in place. You can inspect the{" "}
+    <a href={`${source}/packages/client/src/editor/surface.ts`}>drawing tools</a> and{" "}
+    <a href={`${source}/apps/www/src/art.ts`}>wing paths</a>.
+  </p>
+  <p>
+    Even a field-only undo can be too large. It must fit in one log entry. With one short field per
+    object, at most 2,034 objects fit. Longer values can lower that limit. If the entry is too
+    large, nothing changes. Restore the fields by hand.
+  </p>
+  <p>
+    Later writes and held fields stay. A successful undo is final, even for skipped fields. See the{" "}
+    <a href={`${source}/docs/rules.md#7-undo-of-a-run`}>undo rules</a>.
+  </p>
+  <h2 id="restart">What survives a restart?</h2>
+  <p>
+    The <a href="/">private canvas</a> keeps your saved strokes in this browser on this device.
+    Clearing site data removes them. Your browser can also remove them, for example when space runs
+    low. Opening the link in another browser starts a separate drawing.
+  </p>
+  <p>
+    The homepage can reopen offline after the browser caches a complete copy. If that copy is
+    missing, reconnect and open the homepage again. Your strokes are stored separately from the page
+    cache.
+  </p>
+  <p>
+    In the <a href="/example/">interactive drawing demo</a>, <strong>Restart room</strong> restarts
+    only the worker that runs the room. The tab keeps the client and journal, so the drawing
+    survives. Reloading the page starts over. Without JavaScript you see a static illustration.
+    There is no room to restart.
+  </p>
+  <p>
+    The starter saves to a local SQLite file. The{" "}
+    <a href={`${source}/examples/main-demo/test/kill.test.ts`}>process-kill test</a> stops a real
+    server and checks recovery. It gives no guarantee against power loss, disk failure or restoring
+    an older backup.
+  </p>
+  <p>
+    After a device rolls back, “Send again” can save an edit twice. A tab may have taken over a
+    closed tab’s work before rereading the log, or an earlier retry may have failed to stay on the
+    device. Check the saved plan before retrying. See{" "}
+    <a href="https://github.com/uinaf/sanguine/issues/39">the resend exception</a>.
+  </p>
+  <h2 id="hosts">Which host fits?</h2>
+  <p>
+    <strong>SQLite.</strong> The local Node server allows 512 connections per canvas. One process
+    holds the file exclusively. Stop it before opening the file with a backup tool.
+  </p>
+  <p>
+    <strong>Postgres.</strong> The same Node connection limit applies. Keep synchronous commits and
+    fsync enabled. Failover needs a standby with every confirmed save and the old primary stopped
+    before promotion. Check the <a href="/docs/journal/">journal settings</a>.
+  </p>
+  <p>
+    <strong>Cloudflare is for tests only.</strong> Keep this host off the public internet. A restart
+    can let a removed user back in. Each canvas gets one Durable Object and up to 320 connections.
+    The journal defaults to 1 GB of storage per object and pauses edits before it fills. The 128 MB
+    memory limit applies to an isolate. Several objects can share that memory. Early live trials
+    used an older version. Local workerd results do not establish current production capacity. Read
+    the <a href={`${source}/packages/cloudflare/README.md#limits-today`}>host limits</a>.
+  </p>
+  <p>
+    See <a href={`${source}/docs/promises.md`}>what the tests cover</a>.
+  </p>
+</Guide>

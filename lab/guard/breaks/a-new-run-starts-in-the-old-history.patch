@@ -1,0 +1,11 @@
+Break: A start from the new history goes on the device under the old one after the core failed to open
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a new run cannot start in the old history if the restored canvas fails to open
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2511,2 +2511,2 @@
+-          if (runOf !== undefined && runOf !== historyId) {
++          if (runOf !== undefined && runOf !== serverHistory.id) {
+             throw new RunIsOver("the restored canvas did not open, so no run can begin in it yet");

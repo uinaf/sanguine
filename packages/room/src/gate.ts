@@ -1,4 +1,4 @@
-import type { Permission, Secrets } from "@sanguine.build/access";
+import type { Secrets } from "@sanguine.build/access";
 import {
   type HeldPass,
   holdPass,
@@ -29,14 +29,16 @@ type OpenedCanvas = OpenCanvas & {
 };
 
 /** What the room asks and tells the pass of one connection. */
-export type PeerPass = Pick<HeldPass, "isGood" | "may" | "leave" | "endsAt"> & {
+export type PeerPass = Pick<HeldPass, "isGood" | "may" | "leave"> & {
   readonly enter: (
     canvas: OpenedCanvas,
     room: { readonly wanted: () => void; readonly ended: () => void },
   ) => boolean;
   /** `false` when the pass was not taken. Then the connection has ended. */
   readonly renew: (signed: string) => Promise<boolean>;
-  readonly rights: () => Rights;
+  readonly current: () =>
+    | { readonly rights: Rights; readonly position: number; readonly endsAt: number }
+    | undefined;
   /** Only when the host signs for its people itself. Then the page is never asked. */
   readonly sign?: ((at: Reached) => Promise<string>) | undefined;
 };
@@ -75,8 +77,6 @@ export function openGate(outside: Outside): Gate {
     ended: turnAway,
   };
 
-  let can: ReadonlySet<Permission> = new Set();
-
   const held = holdPass({
     at: { secrets: passes.secrets, canvas },
     ...{ clock, watches: passes.watches, report },
@@ -94,18 +94,10 @@ export function openGate(outside: Outside): Gate {
     },
   });
 
-  async function take(signed: string) {
-    const pass = await held.take(signed);
-
-    can = pass?.can ?? can;
-
-    return pass;
-  }
-
   return {
     look: held.look,
     read: async (signed) => {
-      const pass = await take(signed);
+      const pass = await held.take(signed);
 
       if (pass === undefined) {
         return undefined;
@@ -118,7 +110,7 @@ export function openGate(outside: Outside): Gate {
         : { id: agent.id, agent: { personId: person.id } };
     },
     pass: {
-      ...{ isGood: held.isGood, may: held.may, leave: held.leave, endsAt: held.endsAt, sign },
+      ...{ isGood: held.isGood, may: held.may, leave: held.leave, sign },
       enter: (open, next) => {
         room = next;
         ({ endedAt } = open);
@@ -131,16 +123,30 @@ export function openGate(outside: Outside): Gate {
 
         return isGood;
       },
-      renew: async (signed) => (await take(signed)) !== undefined,
-      rights: () => ({
-        canView: can.has("view"),
-        canComment: can.has("comment"),
-        canSuggest: can.has("suggest"),
-        canEdit: can.has("edit"),
-        canApprove: can.has("approve"),
-        canExport: can.has("export"),
-        canAdmin: can.has("admin"),
-      }),
+      renew: async (signed) => (await held.take(signed)) !== undefined,
+      current: () => {
+        const current = held.current();
+
+        if (!current) {
+          return undefined;
+        }
+
+        const { can, position, endsAt } = current;
+
+        return {
+          position,
+          endsAt,
+          rights: {
+            canView: can.has("view"),
+            canComment: can.has("comment"),
+            canSuggest: can.has("suggest"),
+            canEdit: can.has("edit"),
+            canApprove: can.has("approve"),
+            canExport: can.has("export"),
+            canAdmin: can.has("admin"),
+          },
+        };
+      },
     },
   };
 }

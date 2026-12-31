@@ -1,0 +1,11 @@
+Break: The page cannot tell that the server is still checking a closed tab
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > the list has the create first already while the server looks for both edits
+
+--- a/packages/client/src/ends.ts
++++ b/packages/client/src/ends.ts
+@@ -312,3 +312,2 @@
+       next: "Wait for the server to check the original edit.",
+       canSendAgain: false,
+-      isChecking: true,

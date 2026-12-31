@@ -203,7 +203,7 @@ const welcomeTo = (position: number): ServerMessageKind => ({
 const mapOf = (objects: ReadonlyArray<WrittenObject>): PagePicture["objects"] =>
   new Map(objects.map((object) => [object.id, object]));
 
-function court(authors?: Array<number>) {
+function court(authors?: Array<number>, planted?: Error) {
   const counts = new Map<string, number>();
   const agents = [0, 0];
 
@@ -237,7 +237,7 @@ function court(authors?: Array<number>) {
   const cards = new Map<string, WrittenObject>();
 
   const made = newJudge({
-    ...{ stage: run.stage, canvas: "canvas", isPlanted: () => false },
+    ...{ stage: run.stage, canvas: "canvas", isPlanted: (error) => error === planted },
     read: (after) => log.slice(after),
     tabs: new Map([
       [
@@ -583,11 +583,11 @@ const rowOf = (position: number, act: Act) => ({
   ...{ position, digest: digestOf(changesOf(act, 1, position), position) },
 });
 
-const notInLog = (editNumber: number, random = editNumber): ServerMessageKind => ({
+const notInLog = (editNumber: number, random = editNumber, upTo = 1): ServerMessageKind => ({
   case: "found",
   value: {
     ...{ editNumber, random: nameOf(random).random },
-    outcome: { case: "notInLog", value: { upTo: 1 } },
+    outcome: { case: "notInLog", value: { upTo } },
   },
 });
 
@@ -984,6 +984,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.keeps([], []);
     settle(true);
     now.draws({});
+  },
+  "retry before lookup": (now) => {
+    leaveEdit(now);
+    now.judge.asksAgain(1, keyFor(1));
   },
   "sent without the person": (now) => {
     now.asks(1, "create");
@@ -1584,6 +1588,184 @@ test.each([
   expect(whats(now)).toEqual(["shows a wrong canvas"]);
 });
 
+function leaveEdit(now: Court) {
+  now.asks(1, "create");
+  const old = new Map([["own", now.recordOf({})]]);
+  now.judge.closes(1);
+  now.judge.opens(1);
+  now.judge.finds(1, "new", old);
+  now.ends(1, { state: "left", isFromBefore: false });
+}
+
+test.each(["missing", "previous connection", "wrong edit", "current connection"])(
+  "a retry of a closed tab needs an absence on this connection: %s",
+  (reply) => {
+    const now = court();
+    leaveEdit(now);
+
+    if (reply !== "missing") {
+      now.hears(notInLog(1, reply === "wrong edit" ? 2 : 1, 0));
+    }
+
+    if (reply === "previous connection") {
+      now.greets({ clientId: "", historyId: "" }, 1);
+      now.welcomes(0);
+    }
+
+    now.judge.asksAgain(1, keyFor(1));
+    expect(whats(now)).toEqual(reply === "current connection" ? [] : ["retry before lookup"]);
+  },
+);
+
+test.each([
+  "checking again",
+  "still connected",
+  "still welcome",
+  "another error",
+  "no work",
+  "old work",
+  "unchanged retry",
+  "original missing",
+  "wrong key",
+  "not checking",
+  "another refusal",
+  "no lookup",
+])("when a changed retry loses its lookup before the device takes it: %s", (how) => {
+  const now = court();
+  leaveEdit(now);
+
+  if (how !== "no lookup") {
+    now.hears(notInLog(1, 1, 0));
+  }
+
+  const changes = changesOf("create", 1, how === "unchanged retry" ? 1 : 2);
+  now.judge.asks(1, 2, byHand(changes), keyFor(1));
+
+  if (how === "original missing") {
+    now.keeps([], []);
+  }
+
+  const refused: Item = {
+    key: keyFor(how === "wrong key" ? 2 : 1),
+    work: { kind: "changes", changes: how === "old work" ? changesOf("create", 1, 1) : changes },
+    state: "refused",
+    reason: how === "another refusal" ? "not saved" : "not kept",
+    isChecking: how !== "not checking",
+    isFromBefore: false,
+  };
+
+  now.slips({
+    connection: how === "still connected" ? "live" : "offline",
+    isWelcome: how === "still welcome",
+    list: how === "no work" ? [] : [refused],
+  });
+
+  const cause = new Error(
+    how === "another error" ? "queue failed" : "the closed-tab edit has not been confirmed absent",
+  );
+
+  now.judge.doesNotTake(2, new Error("the page does not take it", { cause }));
+  const expected = `edit 2 of Ann: the page does not take it, because ${cause.message}`;
+
+  if (how === "original missing") {
+    expect(whats(now)).toEqual(["the device lost an edit", expected]);
+
+    return;
+  }
+
+  expect(whats(now)).toEqual(
+    how === "checking again" ? [] : how === "no lookup" ? ["retry before lookup"] : [expected],
+  );
+});
+
+test.each([true, false])("a changed retry loses its lookup twice, second absence: %s", (again) => {
+  const now = court();
+  const key = keyFor(1);
+  leaveEdit(now);
+
+  for (const id of [2, 3]) {
+    if (id === 2 || again) {
+      now.hears(notInLog(1, 1, 0));
+    }
+
+    const changes = changesOf("create", 1, id);
+    now.judge.asks(1, id, byHand(changes), key);
+
+    const item = {
+      key,
+      work: { kind: "changes", changes },
+      state: "refused",
+      reason: "not kept",
+      isChecking: true,
+      isFromBefore: false,
+    } as const;
+
+    now.slips({ connection: "offline", isWelcome: false, list: [item] });
+    const cause = new Error("the closed-tab edit has not been confirmed absent");
+    now.judge.doesNotTake(id, new Error("the page does not take it", { cause }));
+    now.draws({ list: [item] });
+
+    if (id === 2) {
+      now.greets({ clientId: "", historyId: "" }, 1);
+      now.welcomes(0);
+    }
+  }
+
+  expect(whats(now)).toEqual(again ? [] : ["retry before lookup"]);
+});
+
+test.each(["drop", "send", "queued"])(
+  "a separate retry leaves the original alone after %s",
+  (how) => {
+    const failure = new Error("not kept");
+    const now = court(undefined, failure);
+    const { judge } = now;
+    refusesOne(now);
+
+    const original = now.listed(1, refused(RefusalReason.objectMissing));
+    const changes = changesOf("create", 1, 2);
+    const key = "new/2";
+    const work = { kind: "changes", changes } as const;
+
+    judge.asks(1, 2, byHand(changes), keyFor(1));
+    judge.doesNotTake(2, failure);
+    const retry = { key, work, state: "refused", reason: "not kept", isFromBefore: false } as const;
+    now.draws({ list: [{ ...retry, key: keyFor(1) }] });
+    const pending = how === "queued" ? judge.drops(1, keyFor(1)) : undefined;
+    now.draws({ list: [...original, retry] });
+
+    if (how !== "send") {
+      (pending ?? judge.drops(1, key))(true);
+      now.draws({ list: original });
+    } else {
+      expect(judge.asksAgain(1, key)).toBe(2);
+
+      const edit = {
+        ...nameOf(2),
+        ...{
+          clientId: "id",
+          number: 2,
+          digest: digestOf(changes, 2),
+          changes,
+          run: 0,
+          countsIn: "",
+        },
+      };
+
+      now.keeps([{ edit, state: "open" }]);
+      judge.takes(2, keyFor(2));
+      now.draws({
+        objects: mapOf([card("card 1", "edit 2")]),
+        list: [...original, { key: keyFor(2), work, state: "waiting", step: "kept" }],
+      });
+    }
+
+    expect(whats(now)).toEqual([]);
+    now.changesEnd(1, undefined);
+    expect(whats(now)).toContain("the page forgot an edit");
+  },
+);
+
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();
   const { judge } = now;
@@ -1618,6 +1800,7 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   judge.finds(1, "new", old);
   keepsUnseen([left]);
   now.draws({ connection: "hello", objects: new Map(), list: [item] });
+  now.hears(notInLog(1, 1, 0));
 
   const settle = judge.drops(1, keyFor(1));
 
@@ -1631,6 +1814,32 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   now.draws({ list: [] });
 
   expect(whats(now)).toEqual([]);
+});
+
+test.each([
+  { drop: "worked", found: [] },
+  { drop: "failed", found: ["the page forgot an edit"] },
+])("a page closes while an edit goes again, and its earlier drop $drop", ({ drop, found }) => {
+  const now = court();
+  const { judge } = now;
+  const isDone = drop === "worked";
+
+  refusesOne(now);
+
+  const settle = judge.drops(1, keyFor(1));
+
+  judge.asksAgain(1, keyFor(1));
+
+  if (isDone) {
+    now.keeps([], []);
+  }
+
+  settle(isDone);
+  judge.closes(1);
+  judge.opens(1);
+  now.draws({ list: [] });
+
+  expect(whats(now)).toEqual(found);
 });
 
 test.each([

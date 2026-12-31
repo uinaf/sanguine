@@ -90,6 +90,14 @@ export const removalStories: SavedStories = {
       "the journal stores the removal from A",
     ],
   },
+  "a read-only room treats fewer permissions as removal": {
+    promise: "a reduction that cannot be stored shuts somebody out",
+    story: [
+      "a change of Ann is stored",
+      "A opens the canvas again",
+      "the call of the app reaches A: not removed yet, but out here",
+    ],
+  },
   "a removal after an entry that traps is not seen": {
     promise: "somebody hears something with an older pass after the removal returned",
     story: [

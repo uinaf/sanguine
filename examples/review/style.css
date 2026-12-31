@@ -1,0 +1,78 @@
+#review {
+  max-width: 620px;
+  margin: 4vh auto 8vh;
+  overflow-wrap: anywhere;
+}
+#review section {
+  padding: 22px 0;
+  border-bottom: 1px solid #333;
+}
+#review h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+  letter-spacing: -0.05em;
+  line-height: 1.1;
+  margin: 0 0 18px;
+}
+#review h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+#review p {
+  margin: 6px 0;
+  color: #ccc;
+}
+#review .incident p,
+#review b,
+#review label,
+#review button {
+  font:
+    14px/1.4 "Berkeley Mono",
+    ui-monospace,
+    monospace;
+}
+#review .change,
+#review .incident strong {
+  font-size: 1.3rem;
+}
+#review strong,
+#review [role="status"] {
+  color: white;
+}
+#review [role="status"] {
+  margin-top: 20px;
+}
+#review form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+#review label {
+  width: 100%;
+}
+#review button,
+#review input {
+  background: #080808;
+  border: 1px solid #555;
+  color: white;
+  border-radius: 4px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+#review input {
+  flex: 1;
+  min-width: 100px;
+  font: inherit;
+}
+#review button {
+  cursor: pointer;
+}
+#review button[value="approve"],
+#review button[value="update"] {
+  background: #f8f8f8;
+  color: #080808;
+}
+#review button:hover {
+  border-color: white;
+  opacity: 0.85;
+}

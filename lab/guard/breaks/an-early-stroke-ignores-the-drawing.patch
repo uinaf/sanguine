@@ -1,0 +1,11 @@
+Break: A stroke from before the first welcome goes behind the strokes that arrived with it
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > a stroke set aside before loading takes its place when first sent
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -605,2 +605,2 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }:
+-      work = { kind: "changes", changes };
++      work = { kind: "changes", changes: own.changes };
+     }

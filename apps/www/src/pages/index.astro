@@ -1,0 +1,160 @@
+---
+import Layout from "../Layout.astro";
+import Artwork from "../components/Artwork.astro";
+import Tools from "../components/Tools.astro";
+import icon from "../../../../assets/icon.png";
+import "../canvas.css";
+
+import { shared } from "../mode.ts";
+---
+
+<Layout>
+  <Fragment slot="title">Sanguine · {shared ? "Shared canvas" : "Wing study"}</Fragment>
+  <header slot="header">
+    <a class="brand" href="/">
+      <img src={icon.src} width="40" height="40" alt="" />
+      sanguine
+    </a>
+    <div class="sheet">
+      <span>Wing study</span>
+      <span class="storage">
+        {!shared && (
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <rect x="5" y="10" width="14" height="11" rx="3"></rect>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+          </svg>
+        )}
+        <span id="save" role="status">
+          {shared ? "Connecting…" : "Private · This device"}
+        </span>
+      </span>
+    </div>
+    <div class="actions">
+      <button id="undo" title="Undo" aria-label="Undo" disabled hidden={shared}>
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+          <path d="m9 4-6 6 6 6M4 10h10a6 6 0 0 1 6 6v3"></path>
+        </svg>
+      </button>
+      <button id="redo" title="Redo" aria-label="Redo" disabled hidden={shared}>
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+          <path d="m15 4 6 6-6 6m5-6H10a6 6 0 0 0-6 6v3"></path>
+        </svg>
+      </button>
+      <button id="menu" aria-label="Canvas menu" title="Canvas menu" popovertarget="options">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3.5"></path>
+        </svg>
+      </button>
+    </div>
+    {shared && <button id="share">Share</button>}
+    <div id="options" popover="auto">
+      <div id="zoom">
+        <button id="out" aria-label="Zoom out">
+          −
+        </button>
+        <button id="fit" aria-label="Fit drawing" title="Fit drawing">
+          100%
+        </button>
+        <button id="in" aria-label="Zoom in">
+          +
+        </button>
+      </div>
+      <button id="about" aria-haspopup="dialog">
+        How to draw
+      </button>
+      <a href="/example/">
+        Scripted agent example <span aria-hidden="true">↗</span>
+      </a>
+      <a href="/docs/">
+        Docs <span aria-hidden="true">↗</span>
+      </a>
+      <a href="https://github.com/uinaf/sanguine">
+        Source <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </header>
+  <article id="fallback">
+    <Artwork />
+    <div class="explanation">
+      <h1>Wing study</h1>
+      <p>
+        {shared
+          ? "Everyone with access to this preview can see your marks."
+          : "Draw around the heart and wings. Your strokes stay private to this browser."}
+      </p>
+      <noscript>Enable JavaScript to draw.</noscript>
+      <a href="/example/">Try the scripted agent example</a>
+    </div>
+  </article>
+  <div id="studio" hidden>
+    <svg id="paper" aria-label="Canvas" aria-describedby="keys selection-keys"></svg>
+    {shared && (
+      <div class="invitation">
+        <p>Draw with friends in real time.</p>
+        <span>Everyone in this preview can see your marks.</span>
+      </div>
+    )}
+  </div>
+  <div id="controls" inert>
+    <Tools />
+  </div>
+  {shared && (
+    <aside class="notice" id="recovery" hidden>
+      <strong id="pending"></strong>
+      <p id="reason" role="status"></p>
+      <button id="send">Send again</button>
+      <button id="drop">Discard this change</button>
+    </aside>
+  )}
+  <div class="notice" hidden>
+    <span id="loading" role="alert"></span>
+    <button id="retry">Try again</button>
+    <button id="discard" hidden>
+      Discard unsaved changes
+    </button>
+  </div>
+  <a class="sdk" href="/docs/">
+    Open-source SDK for collaborative canvases ↗
+  </a>
+  <dialog aria-labelledby="help-title">
+    <form method="dialog">
+      <button aria-label="Close">×</button>
+    </form>
+    <h2 id="help-title">How to draw</h2>
+    <p>Draw with the pen. Pinch to zoom or drag with two fingers to move around.</p>
+    <p>
+      Use Select to move a stroke. Drag a box around several strokes or Shift-click to select them
+      together. The eraser removes one stroke at a time. The heart and wings stay in place.
+    </p>
+    <details>
+      <summary>Keyboard shortcuts</summary>
+      <p id="keys">
+        Choose Pen. Use the arrow keys to position the pen and Enter to start or finish. Escape
+        cancels.
+      </p>
+      <p id="selection-keys">
+        Choose Select, Tab to a stroke and press Enter. Shift+Enter adds or removes a stroke from
+        the selection. Move the selection with the arrow keys. Hold Alt and press an arrow key to
+        resize one selected rectangle or ellipse. Press ⌘D or Ctrl+D to duplicate the selection or
+        Delete to erase it.
+        {!shared && "Use ⌘Z or Ctrl+Z to undo."}
+      </p>
+    </details>
+    {shared ? (
+      <p>
+        Your marks are shared with everyone in this preview. Your private drawing stays on this
+        device.
+      </p>
+    ) : (
+      <p>
+        Your drawing stays in this browser. Once the page is cached, you can reopen it offline.
+        Clearing site data removes the drawing. Your browser can also clear it.
+      </p>
+    )}
+  </dialog>
+</Layout>
+<script>
+  import { startCanvas } from "../canvas.ts";
+
+  startCanvas();
+</script>

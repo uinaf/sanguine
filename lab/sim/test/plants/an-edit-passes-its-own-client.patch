@@ -4,7 +4,7 @@
    for (const next of waiting) {
      const { clientId } = next.proposal.edit;
  
--    if (late.has(clientId) || !isReady(next)) {
+-    if ((late.has(clientId) && !passesOwn(next)) || !isReady(next)) {
 +    if (!isReady(next)) {
        late.add(clientId);
        left.push(next);

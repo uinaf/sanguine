@@ -1,0 +1,43 @@
+# The restricted host
+
+Serves the website and one shared drawing to approved testers ([#664](https://github.com/uinaf/sanguine/issues/664)). **Keep access restricted.** The [first deployment](https://github.com/uinaf/sanguine/issues/16#issuecomment-8194705249) verified signed-out redirects. [`restricted.test.ts`](../test/restricted.test.ts) runs the Worker in local `workerd` behind HTTPS.
+
+Cloudflare Access must stand in front of the one address. The Worker checks its assertion again before it gives out anything, files too. It answers 503 to everybody while a setting is missing or wrong.
+
+Build from the repository root with `SANGUINE_CANVAS_MODE=restricted pnpm --dir apps/www build`.
+The default build opens a private drawing on the device. Use a separate origin for the preview.
+The build setting selects the client; only the Worker decides who gets in.
+
+`pnpm exec vp test apps/www/test/shared-home` builds the Astro homepage and opens it in
+independent browser profiles against the Worker. A local HTTPS proxy stands in for Cloudflare
+Access. The room, pass service and cursor relay run in `workerd`.
+
+| Setting           | What it is                                                               |
+| ----------------- | ------------------------------------------------------------------------ |
+| `ORIGIN`          | The only address, such as `https://canvas.example.com`                   |
+| `ACCESS_ISSUER`   | `https://TEAM.cloudflareaccess.com`                                      |
+| `ACCESS_AUDIENCE` | The audience tag of the Access application                               |
+| `TESTERS`         | Email addresses with commas between them. Keep it out of this repository |
+
+Set all four as Worker secrets in Cloudflare or with `wrangler secret put NAME --config apps/www/worker/wrangler.jsonc`. Ordinary dashboard variables can disappear on a deploy. Check the Access policy and the secret names before attaching the hostname.
+
+[`wrangler.jsonc`](wrangler.jsonc) has the bindings `CANVAS`, `CHECKER`, `ENTRANCE` and `ASSETS`. Keep `run_worker_first`: without it, Cloudflare gives the files to anybody. It has no route, so nothing is reachable before an operator adds one.
+
+An account can have 16 active browser profiles. Use an existing browser if a new one gets 429. Profiles expire after 30 days without a visit. A 403 after changing accounts means the browser may still have the previous profile. Sign back into the original account to recover unsent work. Removing just the `__Host-sanguine-profile` cookie starts a new identity that cannot claim the previous one's edits. Clearing site data deletes local work.
+
+| Path                           | For a tester with a profile                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `GET /`                        | The page, and a profile cookie on the first visit                               |
+| `POST /profile/pass`           | A signed pass as plain text. 401: sign in again. 403: no access. 503: ask again |
+| `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time         |
+| `GET /presence`                | The WebSocket for cursors and unfinished strokes                                |
+
+- **A lost connection keeps its place for 10 seconds.** The entrance holds up to 16 places, 8 per profile. A page that says goodbye frees its place immediately. Another page of the same profile can use a waiting place if the drawing is full. The entrance forgets all places on restart. A returning page still needs a good pass.
+- **That time includes getting the pass and opening the socket.** Tabs of one browser take turns asking for passes. After a long outage, some can miss the deadline even if the network comes back in time. They keep their work on the device and try again.
+- **A page gives its cursor a random name.** It sends `?stream=UUID` on each connection until the page reloads. A new socket with that name replaces the old socket in the same profile. Another profile may use the same name. It gives no access. Older pages may omit the name.
+- **A quiet tab keeps its cursor.** If all eight cursor connections of a profile are taken, a new tab can still draw once it has a place. Its cursor may have to wait for a dead connection to close or expire, up to 10 minutes.
+- **The entrance checks the passes, and the room does not.** `@sanguine.build/cloudflare` takes no passes, and a room refuses them for the network until [#48](https://github.com/uinaf/sanguine/issues/48). So nobody can be removed for good yet.
+- **Only a call for a pass answers 401,** and only when nothing but the end of the assertion is wrong: the page is on `ORIGIN`, Access signed the assertion for a tester, and the profile is theirs and has not ended. The answer has no pass and renews nothing. The page keeps its unsent strokes and asks again, so a new sign-in in another tab saves them. This also covers a sign-in that ends while the Worker checks it or signs the pass.
+- **Every other refusal is 403, and the page asks no more.** An assertion that has ended still gets 403 for the page, its files and both sockets. The page also stops if a new pass belongs to a different writer. It says “Reload to sign in” and leaves any stored strokes with their original writer.
+- **To end the access of a tester,** take them out of `TESTERS` and out of the Access policy. No new request of theirs gets in, and an open connection ends within 10 minutes.
+- **The entrance and the page share the [10-second wait](../src/drawing/limits.ts).** The [Worker limits](limits.ts) apply to approved testers. None comes from a load test.

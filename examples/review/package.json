@@ -1,0 +1,23 @@
+{
+  "name": "sanguine-review",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node server.ts"
+  },
+  "dependencies": {
+    "@sanguine.build/access": "0.0.0",
+    "@sanguine.build/core": "0.0.0",
+    "@sanguine.build/room": "0.0.0",
+    "valibot": "1.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": "^24.15.0 || >=25.8.0"
+  }
+}

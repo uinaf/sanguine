@@ -42,6 +42,10 @@ export const seen: Readonly<Record<string, Seen>> = {
   R1: {
     test: "packages/core/test/refusals.test.ts > an open group already shows its new floor in the decided copy only",
   },
+  E2: {
+    open: [39],
+    why: "The rest of E2 has no test of its own yet",
+  },
   E4: {
     test: "packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number",
     open: [39],
@@ -67,8 +71,9 @@ export const seen: Readonly<Record<string, Seen>> = {
   S10: {
     test: "packages/access/test/held.test.ts > a new pass for another person ends the connection",
   },
-  S12: { open: [47] },
   S13: { open: [47] },
+  S16: { open: [47, 48] },
+  S17: { open: [48] },
   H2: {
     test: "packages/room/test/holds.test.ts > while the change of an agent is being stored, nobody gets a new hold",
   },
@@ -80,14 +85,8 @@ export const seen: Readonly<Record<string, Seen>> = {
   H8: {
     test: "packages/room/test/holds.test.ts > a hold ends after 4 seconds, unless its page renews it",
   },
-  H10: {
-    test: "packages/core/test/holds.test.ts > an undo puts back what nobody holds, whoever asks for it",
-  },
   H12: {
     test: "packages/room/test/holds.test.ts > a hold that waits goes before the next group, also when an agent never stops",
-  },
-  U4: {
-    test: "packages/core/test/runs.test.ts > an undo gives back what stood under the last write of the run",
   },
   U5: { open: [46] },
   U6: { open: [46] },
@@ -125,6 +124,10 @@ export const seen: Readonly<Record<string, Seen>> = {
   },
   W8: {
     test: "packages/room/test/window.test.ts > the 513th person hears that the canvas is full, and one of the others can come back",
+  },
+  W9: {
+    open: [89],
+    why: "Shared drawings show pointer drags of up to 32 marks. Larger selections and the card demo show the drop only",
   },
   T1: { open: [60] },
   T2: { open: [60] },

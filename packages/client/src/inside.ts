@@ -1,6 +1,7 @@
 import type { AnyCanvas, NodeId } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 
+import { withoutClosedTabs } from "./arrivals.ts";
 import type { EditResult, OpenCanvas } from "./canvas.ts";
 import { type Client, type Difference, openClient, type Tab } from "./client.ts";
 import { newEdits, type Unsaved, type WriteResult } from "./edits.ts";
@@ -39,7 +40,8 @@ export type SaveState = {
    * edits and does not know if the canvas is still its own, so it saves them later or another server
    * does. `read_only`: a saved change cannot be read, so nobody can save until the operator has
    * repaired the canvas. A page hears it as soon as it has loaded, also when nothing waits. `storage_full`:
-   * the server has no space left, and it saves the edits by itself when there is some. `device_full`: the browser takes
+   * the server has no space left, and it saves the edits by itself when there is some. `needs_snapshot`: the server has to save a copy of the
+   * canvas first, and then it saves the edits by itself. `device_full`: the browser takes
    * nothing more, so what it lacks waits on this page. The page tries again by itself. `device_blocked`:
    * the same, because another tab of the canvas stands still and keeps this one out. `no_pass`: the app
    * gives no pass now, and the page asks again by itself. `no_access`: the app says that this person may
@@ -62,6 +64,7 @@ export type SaveState = {
     | "server_quiet"
     | "read_only"
     | "storage_full"
+    | "needs_snapshot"
     | "device_full"
     | "device_blocked"
     | null;
@@ -78,6 +81,8 @@ export type SaveState = {
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
+  /** Create the initial nodes as one shared edit. Every page must give the same creates in order. */
+  readonly initialize: OpenCanvas<C>["edit"];
   /**
    * Resolves once everything that was saved is there. Before that, an empty list says nothing. Without
    * a network it waits on. Closing the canvas ends the wait, and then it rejects. An app that never
@@ -92,13 +97,15 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly unsaved: () => ReadonlyArray<Unsaved>;
   /**
    * Stops the run of an agent for good. Nothing more of it is saved once this is `saved`. What it has
-   * saved before stays.
+   * saved before stays. A number refers to the displayed history when you read `stop`. After a
+   * restore, choose a run again: the same number can now name another run.
    */
   readonly stop: (run: number) => Promise<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
    * stayed is in `kept` of that run. Nobody can take an undo back. It is refused when `canUndo` of the
-   * run has become false since the page showed it.
+   * run has become false since the page showed it. Like `stop`, a saved `undo` function keeps the
+   * history it came from. A new call to `canvas.undo(number)` uses the history on display now.
    */
   readonly undo: (run: number) => Promise<WriteResult>;
   /**
@@ -132,7 +139,10 @@ type FromClosedTabs =
   | "isClosedTabUnreadable"
   | "mayUndo";
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
+type Shown = Pick<
+  Client,
+  "add" | "seen" | "confirmed" | "history" | "announced" | "initialName" | "hold"
+> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &
     Partial<Pick<PagePicture, FromClosedTabs>>;
   readonly close: () => Promise<void>;
@@ -140,8 +150,10 @@ type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history" | "hold"> & {
 
 type InRun<C extends AnyCanvas> = {
   readonly number: number;
+  readonly history: string;
   readonly canvas: OpenCanvas<C>;
   readonly stopped: AbortSignal;
+  readonly wasRestored: () => boolean;
   readonly end: (reason: "finished" | "stopped" | "failed") => Promise<void>;
 };
 
@@ -149,24 +161,53 @@ const isSameSender = (one: Sender | null, other: Sender | null): boolean =>
   one?.id === other?.id && one?.agent?.personId === other?.agent?.personId;
 
 type Inside = {
+  readonly target: ((id: string) => { type: string; revision: number } | undefined) | undefined;
   readonly edits: ReturnType<typeof newEdits>;
-  readonly history: () => string;
+  readonly history: Client["announced"];
+  readonly shownHistory: () => string;
   readonly shows: () => number;
   readonly isReadOnly: () => boolean;
 };
 
 const insides = new WeakMap<object, Inside>();
 
+/** Only use the shared ledger when this reader has caught up with the room. */
+export function reviewState(canvas: object) {
+  const inside = insides.get(canvas);
+
+  if (!inside) {
+    throw new Error("Only an open canvas has a review position");
+  }
+
+  return { position: inside.shows(), target: inside.target };
+}
+
+/**
+ * `now`: the history that the server named last. `shown`: the one that the runs and nodes are from. They
+ * differ from the moment that the server tells of a restore until the canvas shows it.
+ */
+export function historyOf(canvas: object): { readonly now: string; readonly shown: string } {
+  const inside = insides.get(canvas);
+
+  if (inside === undefined) {
+    throw new Error("only the canvas that openOn gave has a history");
+  }
+
+  return { now: inside.history().id, shown: inside.shownHistory() };
+}
+
 const whyOver = {
   undone: "the run was undone",
   stopped: "the run was stopped",
   read_only: "the run was stopped, because the canvas can only be read now",
+  restored: "the run was stopped, because the canvas was restored",
 };
 
 /**
  * Resolves when the start is saved. Rejects when it was not, and then no run began. It rejects
  * at once on a canvas that can only be read (R4). When that begins while the start is on its way, it
- * waits until the start has an answer, ends that run as `failed`, and rejects then.
+ * waits until the start has an answer, ends that run as `failed`, and rejects then. A restore
+ * stops the run even if the start is still there, and the run cannot read the new history (E11).
  */
 export async function startRun<C extends AnyCanvas>(
   canvas: LiveCanvas<C>,
@@ -210,13 +251,20 @@ export async function startRun<C extends AnyCanvas>(
     wasReadOnly ||= isReadOnly();
   });
 
-  const { position: number, history: runOf } = await edits
-    .request({ kind: "start", name, plannedObjects })
+  const begin = history();
+  const runOf = begin.id;
+  const wasRestored = () => history() !== begin;
+
+  const number = await edits
+    .request({ kind: "start", name, plannedObjects }, runOf)
     .finally(unwatch);
 
-  if (wasReadOnly || isReadOnly()) {
+  if (!wasRestored() && (wasReadOnly || isReadOnly())) {
     await endOf(number, runOf, "failed").catch(() => {});
-    throw notNow();
+
+    if (!wasRestored()) {
+      throw notNow();
+    }
   }
 
   if (number === undefined) {
@@ -224,8 +272,10 @@ export async function startRun<C extends AnyCanvas>(
   }
 
   const stopped = new AbortController();
-  const edit = edits.editIn({ run: number, runOf, seen });
   let over: keyof typeof whyOver | undefined;
+  let ending = 0;
+
+  const edit = edits.editIn({ run: number, runOf, seen, wasRestored });
 
   const stop = (why: keyof typeof whyOver) => {
     over = why;
@@ -233,10 +283,22 @@ export async function startRun<C extends AnyCanvas>(
     stopped.abort(why);
   };
 
+  const noticeRestore = () => {
+    if (over === undefined && wasRestored()) {
+      stop("restored");
+    }
+  };
+
   const look = () => {
+    noticeRestore();
+
+    if (over !== undefined || ending > 0) {
+      return;
+    }
+
     const state = canvas.runs().find((run) => run.number === number)?.state;
 
-    if (history() === runOf && state !== undefined && state.case !== "open") {
+    if (state !== undefined && state.case !== "open") {
       stop(state.case === "undone" ? "undone" : "stopped");
     } else if (isReadOnly()) {
       stop("read_only");
@@ -247,11 +309,29 @@ export async function startRun<C extends AnyCanvas>(
 
   look();
 
+  const requireHistory = () => {
+    noticeRestore();
+
+    if (wasRestored() || inside.shownHistory() !== runOf) {
+      throw new Error(whyOver.restored);
+    }
+  };
+
   return {
-    ...{ number, stopped: stopped.signal },
+    wasRestored,
+    ...{ number, history: runOf, stopped: stopped.signal },
     canvas: {
-      ...canvas,
+      canvas: canvas.canvas,
+      id: canvas.id,
+      [Symbol.asyncDispose]: canvas[Symbol.asyncDispose],
+      leftOut: (type) => {
+        requireHistory();
+
+        return canvas.leftOut(type);
+      },
       get: (type, id) => {
+        requireHistory();
+
         const node = canvas.get(type, id);
 
         if (node !== undefined) {
@@ -261,6 +341,8 @@ export async function startRun<C extends AnyCanvas>(
         return node;
       },
       list: (type, where) => {
+        requireHistory();
+
         const nodes = canvas.list(type);
 
         if (where === undefined) {
@@ -276,7 +358,9 @@ export async function startRun<C extends AnyCanvas>(
         return found;
       },
       edit: (changes) => {
-        if (over === undefined) {
+        noticeRestore();
+
+        if (over === undefined || over === "restored") {
           return edit(changes);
         }
 
@@ -288,8 +372,23 @@ export async function startRun<C extends AnyCanvas>(
       },
     },
     end: async (reason) => {
-      unsubscribe();
-      await endOf(number, runOf, reason);
+      noticeRestore();
+
+      if (wasRestored()) {
+        throw new Error(whyOver.restored);
+      }
+
+      ending += 1;
+
+      try {
+        await endOf(number, runOf, reason);
+        unsubscribe();
+        noticeRestore();
+      } catch (error) {
+        ending -= 1;
+        look();
+        throw error;
+      }
     },
   };
 }
@@ -406,7 +505,7 @@ export async function openOn<C extends AnyCanvas>(
 
   const opening: Promise<Shown> =
     closedTabs === undefined
-      ? openClient(tab, onChange)
+      ? openClient(tab, onChange).then(withoutClosedTabs)
       : openPage({ ...tab, closedTabs }, onChange);
 
   const client = await opening.catch((error: unknown) => {
@@ -439,9 +538,20 @@ export async function openOn<C extends AnyCanvas>(
 
   const live: LiveCanvas<C> = {
     ...{ canvas, id, loaded: loaded.promise },
+    initialize: edits.initialize,
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
-    ...{ stop: edits.stop, undo: edits.undo, hold: client.hold },
+    get stop() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.stop(run, historyId);
+    },
+    get undo() {
+      const { historyId } = client.confirmed();
+
+      return (run: number) => edits.undo(run, historyId);
+    },
+    hold: client.hold,
     runs: () => readRuns(client.picture()),
     you: () => {
       const now = client.picture().you ?? null;
@@ -480,7 +590,9 @@ export async function openOn<C extends AnyCanvas>(
   };
 
   insides.set(live, {
-    ...{ edits, history: client.history, shows: () => shows },
+    target: seat?.target,
+    ...{ edits, history: client.announced, shows: () => shows },
+    shownHistory: () => client.confirmed().historyId,
     isReadOnly: () => client.picture().unreadUpTo > 0,
   });
 

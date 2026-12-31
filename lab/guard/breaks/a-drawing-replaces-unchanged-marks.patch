@@ -1,0 +1,12 @@
+Break: A page draws the same strokes again when the device has kept them
+Promise: a-page-follows-its-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > putting a stroke on the device and confirming it leave the visible marks alone
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -251,3 +251,3 @@ export async function drawingOn(
+       next !== marks &&
+-      (next.length !== marks.length || next.some((mark, i) => !isSameMark(mark, marks[i])))
++      (next.length >= marks.length || next.some((mark, i) => !isSameMark(mark, marks[i])))
+     ) {

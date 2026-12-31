@@ -121,12 +121,13 @@ priv fn names_of(kind: schema.v1.ChangeKind) -> (Option<str>, Option<str>) {
 /// Whether a hold is against the edit: step 8. An object that is not there gets its own reason.
 priv fn is_held(base: core.document.Document, mut top: core.document.Layer, changes: Vec<schema.v1.Change>) -> bool {
     if top.cover.is_empty() { return false }
+    let previous = ""
     for each in changes {
         let (object, parent) = names_of(each.kind)
-        if object is .Some(id) { if core.document.exists(base, top, id) && core.tree.is_covered(base, mut top, id) { return true } }
-        if parent is .Some(id) { if core.document.exists(base, top, id) && core.tree.is_under(base, top, id) { return true } }
+        if object is .Some(id) { core.tree.collect(base, mut top, id, true, mut previous) }
+        if parent is .Some(id) { core.tree.collect(base, mut top, id, false, mut previous) }
     }
-    false
+    top.cover.names.len() > 0
 }
 
 /// Whether somebody else has written what the agent has not seen: step 9. It leaves the layer as it is.
@@ -222,6 +223,27 @@ pub fn known(base: core.state.State, top: core.state.Layer, edit: schema.v1.Edit
     .Some(first.outcome)
 }
 
+/// S12. Only a new number needs permission. A trusted host can omit the rights.
+priv fn allowed(base: core.state.State, top: core.state.Layer, asked: schema.v1.Proposal, access: Option<schema.v1.Grants>, index: u64) -> bool {
+    let .Some(list) = access else { return true }
+    let .Some(can) = list.grants[index].can else { return true }
+    if !can.can_view { return false }
+    let .Some(request) = asked.edit.request else { return can.can_edit }
+    match request.kind {
+        .StartRun(_) => can.can_comment || can.can_suggest || can.can_edit || can.can_approve || can.can_export || can.can_admin
+        .EndRun(end) => {
+            if end.reason != .Stopped {
+                return asked.sender.agent is .Some(_) && asked.edit.run == end.run
+            }
+            if can.can_edit || can.can_admin { return true }
+            let .Some(target) = core.runs.author_of(base, top, end.run) else { return false }
+            if asked.sender.agent is .Some(agent) { return target.person == agent.person_id }
+            target.person == asked.sender.id
+        }
+        _ => can.can_edit
+    }
+}
+
 /// Step 3: the floor that the client has once this new edit is saved.
 priv fn next_floor(base: core.state.State, top: core.state.Layer, asked: schema.v1.Proposal) -> u64 {
     let number = asked.edit.number
@@ -231,13 +253,15 @@ priv fn next_floor(base: core.state.State, top: core.state.Layer, asked: schema.
 }
 
 /// `always` refuses every new edit with one reason, after `dropped`.
-pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal, always: Option<schema.v1.RefusalReason>) -> Decided {
+pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal, access: Option<schema.v1.Grants>, index: u64, always: Option<schema.v1.RefusalReason>) -> Decided {
     let id = asked.edit.client_id.clone()
     let number = asked.edit.number
     let digest = core.state.digest_from(asked.edit.digest)
     if known(base, top, asked.edit) is .Some(before) { return Decided { outcome: before, saved: .None } }
     let floor = next_floor(base, top, asked)
-    let decided = if always is .Some(reason) {
+    let decided = if !allowed(base, top, asked, access, index) {
+        Decided { outcome: .Refused(.NotAllowed), saved: .None }
+    } else if always is .Some(reason) {
         Decided { outcome: .Refused(reason), saved: .None }
     } else {
         try { save(base, mut top, asked, floor)? } catch {
@@ -258,7 +282,7 @@ priv fn create_at(head: u64) -> Decided {
     let digest: [u8; 32] = [0; 32]
     let edit = schema.v1.Edit { client_id: "A", number: 1, digest: digest[0..32].to_vec(), changes: move changes, run: 0, request: .None, counts_in: "", made_in: "h", made_at: 0, random: digest[0..16].to_vec() }
     let asked = schema.v1.Proposal { sender: schema.v1.Sender { id: "ann", agent: .None }, oldest_open_edit: 1, edit: move edit }
-    decide(base, mut top, asked, .None)
+    decide(base, mut top, asked, .None, 0, .None)
 }
 
 test "the last position is used, and no edit comes after it" {

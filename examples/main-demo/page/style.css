@@ -64,6 +64,7 @@ header p {
 }
 
 .unsaved {
+  overflow-wrap: anywhere;
   width: calc(100vw - 48px);
   margin-bottom: 16px;
 }
@@ -98,9 +99,12 @@ button[aria-disabled="true"] {
   cursor: grab;
 }
 
-.card[style] {
+.card[data-dragged] {
   position: relative;
   z-index: 1;
+}
+
+.card[data-grabbed] {
   cursor: grabbing;
 }
 

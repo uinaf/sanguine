@@ -7,13 +7,19 @@ import {
 } from "node:http";
 
 import { openCore } from "@sanguine.build/core";
+import { openOn } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import type { Sender } from "@sanguine.build/proto/v1";
 
 import { type Access, openLocalAccess } from "./access.ts";
 import { pageMs } from "./budget.ts";
+import { newCopies } from "./copies.ts";
 import { coreFile, type Ears, endsWithin, openHost } from "./host.ts";
-import { listen } from "./listen.ts";
+import { listen, turnAway } from "./listen.ts";
 import { checkNames } from "./names.ts";
+import { answerCall } from "./outside/door.ts";
+import { openReviews, type ReviewCall } from "./outside/reviews.ts";
+import { openOutsideRuns } from "./outside/work.ts";
 import { openPackedCore } from "./packed-core.ts";
 import { openPasses } from "./passes.ts";
 import { Refusal } from "./refusal.ts";
@@ -36,6 +42,8 @@ export type Options = Place &
     readonly canvases: readonly [AnyCanvas, ...ReadonlyArray<AnyCanvas>];
     /** Each begins only when a person asks for it on the page, and works in this process. */
     readonly agents?: ReadonlyArray<AnyAgent>;
+    /** Refuse direct agent changes on every canvas served here. */
+    readonly requireAgentApproval?: boolean;
     /**
      * Gets every request that does not begin with `/sanguine/`. The server that it is given opens no
      * port. It is there for the event `upgrade`, so the page needs no port of its own for a WebSocket.
@@ -48,6 +56,8 @@ export type Options = Place &
   };
 
 export type LocalServer = AsyncDisposable & {
+  /** A trusted host acts for a configured person. Decisions never apply edits. */
+  readonly review: ReviewCall;
   /** Where the first person works. */
   readonly url: string;
   readonly people: ReadonlyArray<Person & { readonly url: string }>;
@@ -111,22 +121,46 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     }
   });
 
-  const { passes, passFor } = openPasses(Date.now);
+  const signer = openPasses(Date.now);
+  const { passes, passFor } = signer;
   const host = parts.use(await openHost({ ...options, passes }));
   const { rooms, clock, module } = host;
   const packedCore = openPackedCore(coreFile);
 
+  const copiesOf = newCopies();
+
+  const openTab = (canvas: string, sender: Sender) =>
+    openInnerTab({
+      ...{ clock, openCore: () => openCore(module) },
+      join: (peer) => rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
+      report: (error) => {
+        host.report({ canvas, error });
+      },
+    });
+
   const runs = parts.use(
-    openRuns({
-      ...{ agents, canvases: options.canvases, note: options.note },
-      openTab: (canvas, sender) =>
-        openInnerTab({
-          ...{ clock, openCore: () => openCore(module) },
-          join: (peer) => rooms.join(canvas, { ...peer, getPass: passFor(canvas, sender) }),
-          report: (error) => {
-            host.report({ canvas, error });
-          },
-        }),
+    openRuns({ agents, canvases: options.canvases, note: options.note, openTab, copiesOf }),
+  );
+
+  const openCanvas = (canvas: AnyCanvas, sender: Sender) =>
+    openOn(canvas, canvas.name, {
+      ...openTab(canvas.name, sender),
+      copies: copiesOf(canvas),
+    });
+
+  const { review, visit } = openReviews(
+    rooms,
+    signer,
+    options.requireAgentApproval ?? false,
+    options.canvases,
+    people,
+    openCanvas,
+  );
+
+  const outsideRuns = parts.use(
+    openOutsideRuns({
+      ...{ note: options.note, report: options.report },
+      openCanvas,
     }),
   );
 
@@ -153,6 +187,43 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   function openDoor(person: Person) {
     const door: { access?: Access } = {};
+
+    const mayCall = (request: IncomingMessage): boolean =>
+      request.headers.origin === undefined || door.access?.isFromOurPage(request) === true;
+
+    function answerTool(request: IncomingMessage, response: ServerResponse): boolean {
+      const [, path = "", tool = ""] = /^(.+)\/tools\/([^/]*)$/u.exec(pathOf(request)) ?? [];
+      const canvas = options.canvases.find(({ name }) => name === paths.get(path));
+
+      if (canvas === undefined) {
+        return false;
+      }
+
+      if (mayCall(request)) {
+        answerCall(
+          { runs: outsideRuns, canvas, person: person.name, visit },
+          tool,
+          request,
+          response,
+        ).catch((error: unknown) => {
+          options.report(new Error(`a call of ${tool} failed`, { cause: error }));
+
+          if (response.headersSent) {
+            response.destroy();
+          } else {
+            say(
+              response,
+              500,
+              "The server could not answer this call. Tell the person you work for.",
+            );
+          }
+        });
+      } else {
+        say(response, 403, "Another site cannot call this.");
+      }
+
+      return true;
+    }
 
     function answer(request: IncomingMessage, response: ServerResponse): void {
       const agent = byPath.get(pathOf(request));
@@ -182,7 +253,9 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       if (door.access?.isForUs(request) !== true) {
         say(response, 403, "This server answers only to localhost.");
       } else if (isOurs(request)) {
-        answer(request, response);
+        if (!answerTool(request, response)) {
+          answer(request, response);
+        }
       } else if (shown.page === undefined) {
         say(
           response,
@@ -206,12 +279,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       if (isWelcome && canvas !== undefined) {
         host.letIn(canvas, request, socket, head, passFor(canvas, { id: person.name }));
       } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
-        socket.end(
-          "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
-          () => {
-            socket.destroy();
-          },
-        );
+        turnAway(socket, "403 Forbidden");
       }
     });
 
@@ -255,6 +323,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   const open = parts.move();
 
   return {
+    review,
     url: place.url,
     people: [place, ...letOthersIn.map((letIn) => letIn())],
     [Symbol.asyncDispose]: () => open.disposeAsync(),

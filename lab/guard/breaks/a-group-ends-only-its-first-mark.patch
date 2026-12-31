@@ -1,0 +1,14 @@
+Break: The page lets go of a group, and the room ends only its first object
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > a group moves in one message, and also ends in one
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -380,5 +380,5 @@
+       if (drag.fields.length === 0) {
+-        for (const objectId of idsOf(drag)) {
++        for (const objectId of [drag.objectId]) {
+           end(mine, objectId, drag.nextEdit);
+         }
+       } else if (bytes <= dragBytes) {

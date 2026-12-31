@@ -13,4 +13,4 @@ Test: packages/room/test/opening.test.ts > a log without its beginning does not 
 +      return { head: after, entries: [] };
      }
  
-     return { head: reading.head, entries: reading.entries.map(({ entry }) => entry) };
+     minimum = reading.head;

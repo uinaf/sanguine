@@ -52,7 +52,7 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 Two parts are smaller than the finished product will be:
 
 - 10,000 objects is the target for the largest canvas. Each one is a small card. When a limit for a canvas exists, use the limit.
-- No canvas opens from a snapshot yet. After a restart, the server reads its whole log.
+- No canvas opens from a snapshot in the bench: only the `snapshot` workload turns snapshots on, and it does not restart. In the other workloads, the server reads its whole log after a restart.
 
 After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) works out without the core: each object and each field once, with its writer, in the order that [section 8 of `SPEC.md`](../../model/SPEC.md) promises. Each page must say the position at which its edit is saved. At the end, the bench reads the log through the journal, as the next server would. It must hold each edit once, at its position and with its author, and give the same canvas. If not, the bench gives no numbers.
 

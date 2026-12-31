@@ -73,7 +73,7 @@ function greet(server: Line, clientId = "A"): void {
   server.tell(entries(0, stored(task("one"))));
 }
 
-async function openSigned(device = newDevice(), store?: Store) {
+async function openSigned(device = newDevice(), store?: Store, placeKeptMs?: number) {
   const wires = newWires(device);
   const calls: Array<PromiseWithResolvers<string | null>> = [];
   const reports: Array<Error> = [];
@@ -84,6 +84,7 @@ async function openSigned(device = newDevice(), store?: Store) {
 
   const passes = openPasses({
     ...{ clock: wires.clock, random: () => 1, report },
+    placeKeptMs,
     getPass: () => {
       const call = Promise.withResolvers<string | null>();
 
@@ -120,8 +121,8 @@ async function openSigned(device = newDevice(), store?: Store) {
   return { ...wires, canvas, calls, reports, gives, fails, after };
 }
 
-async function liveSigned(device = newDevice()) {
-  const page = await openSigned(device);
+async function liveSigned(device = newDevice(), placeKeptMs?: number) {
+  const page = await openSigned(device, undefined, placeKeptMs);
 
   await page.gives(1, passFor("first"));
 
@@ -134,6 +135,96 @@ async function liveSigned(device = newDevice()) {
 
   return { ...page, server, first };
 }
+
+async function lostPlace() {
+  const page = await liveSigned(newDevice(), 10_000);
+
+  await page.after(300_000);
+  page.server.cut();
+  await page.after(2000);
+  await page.fails(2);
+  await page.after(1000);
+  await page.fails(3);
+  await page.after(2000);
+  await page.fails(4);
+  await page.after(3799);
+  expect([page.calls.length, page.lines.length]).toEqual([4, 1]);
+  await page.after(1);
+  expect(page.calls, "ask again while the place still waits").toHaveLength(5);
+  expect(page.lines, "no dial with the old pass").toHaveLength(1);
+
+  return page;
+}
+
+test("a returning page asks for a fresh pass before its place runs out", async () => {
+  const page = await lostPlace();
+
+  await page.gives(5, passFor("fresh"));
+  expect(passesOn(await page.line(1))).toEqual([passFor("fresh")]);
+  expect(page.calls).toHaveLength(5);
+});
+
+test("a page with a place asks for a pass before trying the socket, even with a recent pass", async () => {
+  const page = await liveSigned(newDevice(), 10_000);
+
+  page.server.cut();
+  await settle();
+  await page.after(2000);
+  expect(page.lines, "no dial during the outage").toHaveLength(1);
+  await page.fails(2);
+  await page.after(1000);
+  await page.gives(3, passFor("back"));
+  expect(passesOn(await page.line(1))).toEqual([passFor("back")]);
+});
+
+test("a page without a place to keep still uses its recent pass", async () => {
+  const page = await liveSigned();
+
+  page.server.cut();
+  await settle();
+  await page.after(2000);
+  expect(passesOn(await page.line(1))).toEqual([passFor("first")]);
+  expect(page.calls).toHaveLength(1);
+});
+
+test("even before its place runs out, the page waits for permission", async () => {
+  const page = await lostPlace();
+
+  await page.after(10_000);
+  expect(page.calls).toHaveLength(5);
+  await page.gives(5, null);
+  await page.after(asking.longestPauseMs);
+  expect(page.canvas.saveState().why).toBe("no_access");
+  expect([page.calls.length, page.lines.length]).toEqual([5, 1]);
+});
+
+test("a returning page shortens only one pause", async () => {
+  const page = await lostPlace();
+
+  await page.fails(5);
+  await page.after(7999);
+  expect(page.calls).toHaveLength(5);
+  await page.after(1);
+  expect(page.calls).toHaveLength(6);
+});
+
+test("before the first welcome there is no place to get back to", async () => {
+  const page = await openSigned(newDevice(), undefined, 10_000);
+
+  await page.gives(1, passFor("first"));
+  (await page.line(0)).tell(passNeeded);
+  await settle();
+  await page.after(2000);
+  await page.fails(2);
+  await page.after(1000);
+  await page.fails(3);
+  await page.after(2000);
+  await page.fails(4);
+  await page.after(3999);
+  expect(page.calls).toHaveLength(4);
+  await page.after(1);
+  expect(page.calls).toHaveLength(5);
+});
 
 test("a page connects only with a pass, and says why it waits for one", async () => {
   const page = await openSigned(newDevice(keptEdit("A", "open")));
@@ -247,7 +338,7 @@ test("who has no access any more is cut off at once, and keeps the work", async 
   await sees(() => wordsOf(page.server), ["hello", "edit 1"]);
   page.server.tell({ case: "passWanted", value: {} });
   await page.gives(2, null);
-  expect(page.server.state).toBe("closed");
+  expect(page.server).toMatchObject({ state: "closed", returns: false });
   expect(page.canvas.saveState()).toEqual({
     ...{
       state: "on_this_device",
@@ -288,7 +379,7 @@ test("who may only look hears it, and can send again with more rights", async ()
   page.server.tell(refused(1, "notAllowed"));
   expect(await answered).toMatchObject({
     ...{ status: "refused", code: "not_allowed" },
-    message: "You may only look at this canvas.",
+    message: "You do not have permission for this change.",
   });
   page.server.tell(rights(true));
   await sees(() => page.canvas.saveState().why, null);

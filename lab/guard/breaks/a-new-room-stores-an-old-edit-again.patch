@@ -24,8 +24,8 @@ index 7994269a..922513c1 100644
  
      const outcome = await store(
        journal,
--      { ...owner, log: "", expectedHead, batchId: newId(), entries, edits },
-+      { ...owner, log: "", expectedHead, batchId: newId(), entries, edits: [] },
+-      { ...owner, log: "", expectedHead, batchId, entries, edits },
++      { ...owner, log: "", expectedHead, batchId, entries, edits: [] },
        clock,
        stopped.signal,
        (next) => {

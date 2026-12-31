@@ -1,0 +1,103 @@
+---
+import Layout from "../Layout.astro";
+import Artwork from "../components/Artwork.astro";
+import Tools from "../components/Tools.astro";
+---
+
+<Layout>
+  <Fragment slot="title">Sanguine · Draw with an agent</Fragment>
+  <div slot="disclosure" class="room-info">
+    <span class="privacy">Private demo</span>
+    <span class="retention">Reload clears the drawing</span>
+    <span id="save" role="status"></span>
+  </div>
+  <article id="fallback">
+    <Artwork />
+    <div class="explanation">
+      <h1>Draw with an agent.</h1>
+      <p>Sanguine is an open-source library for canvases that people and agents edit together.</p>
+      <p>
+        The scripted agent draws the wings in 40 strokes. Move a feather and undo the agent. The
+        feather you moved stays.
+      </p>
+      <p>
+        In the interactive demo, restarting the room reopens the drawing saved in this tab.
+        Reloading the page clears it. <a href="/docs/limits/">See what survives a restart</a>.
+      </p>
+    </div>
+    <div class="startup">
+      <noscript>Enable JavaScript to draw. The picture above shows the finished wings.</noscript>
+      <p id="loading" role="status" hidden>
+        Opening a private canvas…
+      </p>
+      <button id="retry" hidden>
+        Try again
+      </button>
+    </div>
+  </article>
+  <section id="studio" aria-label="Drawing room" hidden>
+    <svg id="paper" tabindex="0" aria-label="Canvas" aria-describedby="keys"></svg>
+    <span id="cursor" hidden aria-hidden="true">
+      agent
+    </span>
+  </section>
+  <div id="controls" inert>
+    <Tools />
+    <div id="zoom">
+      <button id="out" aria-label="Zoom out">
+        −
+      </button>
+      <button id="fit" aria-label="Fit drawing" title="Fit drawing">
+        100%
+      </button>
+      <button id="in" aria-label="Zoom in">
+        +
+      </button>
+    </div>
+    <div id="next">
+      <span id="problem" role="alert" hidden></span>
+      <span id="author"></span>
+      <span id="hint" role="status">
+        Draw or watch the agent.
+      </span>
+      <button id="action" disabled>
+        Draw with agent
+      </button>
+    </div>
+    <button id="about" aria-haspopup="dialog">
+      How it works
+    </button>
+    <dialog aria-labelledby="title">
+      <form method="dialog">
+        <button aria-label="Close">×</button>
+      </form>
+      <h2 id="title">One canvas, two authors</h2>
+      <p>Sanguine is an open-source library for canvases that people and agents edit together.</p>
+      <p>
+        The scripted agent draws 40 strokes. Drag one to make it yours. Restart the room to reopen
+        the saved drawing. Undo the agent to keep only the heart and your edits.
+      </p>
+      <p id="keys">
+        Choose Pen and use the arrows to position the crosshair. Press Enter to start, arrows to
+        draw and Enter to finish. Hold Shift for larger steps. Escape cancels the stroke.
+      </p>
+      <p>
+        Choose Select, then Tab to a stroke. Press Enter to select it, arrows to move it or Delete
+        to erase it. Press Escape then Tab to leave the drawing.
+      </p>
+      <p>This drawing lives in this tab. Reloading clears it.</p>
+      <p>Pause the connection to queue edits in this tab. Reconnect to save them in the room.</p>
+      <button id="pause">Pause connection</button>
+      <button id="download">Download saved drawing</button>
+      <a href="/docs/limits/">Recovery limits</a>
+    </dialog>
+  </div>
+  <a class="sdk" href="/docs/">
+    Open-source SDK for collaborative canvases ↗
+  </a>
+</Layout>
+<script>
+  import { start } from "../studio.ts";
+
+  start();
+</script>

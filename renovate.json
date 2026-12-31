@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>uinaf/.github:renovate-vite-plus"],
+  "packageRules": [
+    {
+      "description": "Keep the compatibility test on the minimum supported Effect version.",
+      "matchDepNames": ["effect-oldest"],
+      "enabled": false
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+Break: A group that erases a stroke twice makes the saved drawing unreadable
+Promise: private-history
+Rule: #682
+Test: lab/test/private-history.test.ts > a group that names a stroke twice saves nothing and keeps undo and redo
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -445,4 +445,4 @@
+     async saveAll(changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) {
+-      if (new Set(changes.map(({ id }) => id)).size !== changes.length) {
++      if (new Set(changes.map(({ id }) => id)).size > changes.length) {
+         throw new Error("A stroke is in this change twice");
+       }

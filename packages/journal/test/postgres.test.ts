@@ -27,6 +27,7 @@ import {
   claimed,
   isTaken,
   testJournal,
+  testJournalPages,
   whatItReads,
   whatTheOwnerReads,
 } from "../../testing/src/suite.ts";
@@ -44,7 +45,29 @@ const adapter = postgresIn(() => cluster);
 
 testJournal(adapter);
 
+testJournalPages(adapter);
+
 testSnapshots(adapter);
+
+test("a restore with a lower fence between pages names the new history", async () => {
+  const { journal, batch, client } = await opened();
+  const { fence } = await takes(journal, batch.canvas);
+  const owner = { ...batch, fence };
+  const entries = [new Uint8Array(1024 * 1024), bytes(2)];
+
+  expect(await journal.commit({ ...owner, entries })).toEqual({ tag: "stored", head: 2 });
+  const first = await journal.read(owner, 0);
+  expect(first.tag === "entries" && first.entries.length).toBe(1);
+  expect(fence).toBeGreaterThan(1);
+  await client.query(
+    "UPDATE sanguine.canvas SET history = 'restored', fence = 1, earlier = earlier || history, back_to = back_to || 2::bigint",
+  );
+  expect(await journal.read(owner, 1)).toEqual({
+    tag: "restored",
+    history: "restored",
+    earlier: [batch.history],
+  });
+});
 
 test("a full disk of Postgres is told apart, and the work is stored once there is space", async () => {
   const { journal, batch, client, store } = await opened();

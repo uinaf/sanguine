@@ -1,0 +1,16 @@
+Break: An outside agent repeats a refused edit after a hold without reading again
+Promise: a-hand-keeps-its-card
+Rule: H9
+Test: packages/server/test/outside-ends.test.ts > H9: releasing a hold during the wait cannot save either queued copy
+
+diff --git a/packages/server/src/outside/tools.ts b/packages/server/src/outside/tools.ts
+--- a/packages/server/src/outside/tools.ts
++++ b/packages/server/src/outside/tools.ts
+@@ -443,6 +443,7 @@
+         }
+ 
+         await wait(work.ending.signal);
++        await submit();
+ 
+         if (work.over !== undefined) {
+           return runEnded({ why: work.over, tally: work.tally });

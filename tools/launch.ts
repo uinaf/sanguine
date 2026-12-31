@@ -6,14 +6,14 @@ import { CouldNotRun } from "./exit.ts";
 
 const types = { chromium, firefox, webkit };
 
-export const startBrowser = (): Promise<Browser> => types[browserName()].launch();
+export const startBrowser = (name = browserName()): Promise<Browser> => types[name].launch();
 
 /** For tests. When the browser does not start, the error says what the doctor says. */
-export async function launchBrowser(): Promise<Browser> {
+export async function launchBrowser(name = browserName()): Promise<Browser> {
   try {
-    return await startBrowser();
+    return await startBrowser(name);
   } catch (cause) {
-    const finding = await checkBrowser(thisCheckout().root);
+    const finding = await checkBrowser(thisCheckout().root, name);
 
     if (finding.tag === "right") {
       throw cause;

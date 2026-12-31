@@ -1,0 +1,16 @@
+Break: A pass one position behind a removal still counts for the agent
+Promise: removed-means-out
+Rule: S16
+Test: packages/core/test/snapshots.test.ts > S16: a snapshot keeps the latest end for each person and protects their agents
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -140,7 +140,7 @@
+                 .None => sender.id.clone()
+             }
+             if c.confirmed.ends.get_view(person) is .Some(position) {
+-                if grant.pass_position < position { fail Failed { fault: .AccessEnded } }
++                if grant.pass_position + 1 < position { fail Failed { fault: .AccessEnded } }
+             }
+         }
+     }

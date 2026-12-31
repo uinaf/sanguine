@@ -44,7 +44,7 @@ import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
-import { type Newest, newOut, type Out } from "../src/out.ts";
+import { newOut, type Out } from "../src/out.ts";
 import {
   type Claims,
   type Clock,
@@ -262,7 +262,7 @@ type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Rea
 type Find = (really: () => Promise<Finding>) => Promise<Finding>;
 
 export type World = {
-  rooms: Rooms & Newest;
+  rooms: Rooms;
   /** Who is shut out of a canvas. */
   out: Out;
   /** For a second server on the same journal and the same clocks. */
@@ -470,6 +470,16 @@ export function openWorld(...given: Parameters<typeof newWorld>): World {
   onTestFinished(world.close);
 
   return world;
+}
+
+/** The operator took the canvas back to this position, and the log has no entry after it. */
+export function restore({ database }: World, backTo: number, history = "restored"): void {
+  database
+    .prepare(
+      `UPDATE canvas SET history = ?, extended = NULL, address = '', for_stop = 0,
+        earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))`,
+    )
+    .run(history, backTo);
 }
 
 export type Tab = {

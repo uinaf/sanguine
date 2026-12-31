@@ -1,0 +1,11 @@
+Break: Send loses focus when a lookup removes its change and the next one is still checked
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > Send keeps focus when a lookup finds its change saved before the next answer
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -236,2 +236,2 @@
+-    send.hidden = !first.canSendAgain && !checking;
++    send.hidden = !first.canSendAgain && !(checking && focused === send);
+     send.textContent = first.code === "never_sent" ? "Send now" : "Send again";

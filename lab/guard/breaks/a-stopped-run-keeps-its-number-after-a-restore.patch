@@ -1,0 +1,11 @@
+Break: The list of agents shows a run number from an earlier history while its agent finishes
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/server/test/agents.test.ts > when a person stopped the run before a restore, its number goes away but the stop still counts
+
+--- a/packages/server/src/runs.ts
++++ b/packages/server/src/runs.ts
+@@ -342,2 +342,2 @@
+-      began(() => (run.wasRestored() ? null : run.number));
++      began(() => run.number);
+       run.stopped.addEventListener("abort", endedOnPage, { once: true });

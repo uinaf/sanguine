@@ -62,6 +62,7 @@ test("the page is asked a minute before the end, and the connection ends with th
   expect([held.may("edit"), ...heard]).toEqual(["yes", "ask"]);
   await clock.pass(1);
   expect([held.may("edit"), ...heard]).toEqual(["pass_needed", "ask", "ended"]);
+  expect(held.current()).toBeUndefined();
   expect(clock.sleeping()).toBe(0);
 });
 
@@ -92,13 +93,20 @@ test("a new pass goes on in the same connection, and its permissions count at on
 test("while a new pass is read, the old one counts", async () => {
   const { clock, held } = hold();
 
-  await held.take(passAt(clock, 600));
+  expect(held.current()).toBeUndefined();
+  await held.take(passAt(clock, 600, { position: 0 }));
 
-  const taking = held.take(passAt(clock, 600, { scope: "view" }));
+  const taking = held.take(passAt(clock, 600, { scope: "view", position: 7 }));
 
+  expect(held.current()?.position).toBe(0);
+  expect(held.current()?.can.has("edit")).toBe(true);
   expect(held.may("edit")).toBe("yes");
   await taking;
+  expect(held.current()?.position).toBe(7);
+  expect(held.current()?.can.has("edit")).toBe(false);
   expect(held.may("edit")).toBe("not_allowed");
+  held.leave();
+  expect(held.current()).toBeUndefined();
 });
 
 test.each([
@@ -175,6 +183,13 @@ test.each<[string, string, (here: ReturnType<typeof hold>) => Promise<void>]>([
     "somebody_else",
     async ({ clock, held }) => {
       await held.take(passAt(clock, 600, { sub: "ben" }));
+    },
+  ],
+  [
+    "a removal before the next timer or explicit look",
+    "outdated",
+    async ({ ended }) => {
+      ended.at = 8;
     },
   ],
   [

@@ -65,6 +65,11 @@ const allGuards: ReadonlyArray<Case> = [
   holds("a removal and an open edit", edit, [585, 2437]),
   holds("a removal and an agent", agent, [403, 1829]),
   holds("fewer permissions and an agent", fewer, [499, 2267]),
+  holds(
+    "fewer permissions while the canvas can only be read",
+    { ...fewer, ...trap },
+    [5013, 25_115],
+  ),
   holds("two servers, a removal and an open edit", { ...two, ...edit }, [7101, 51_267]),
   holds("two servers, a removal and an agent", { ...two, ...agent }, [7500, 57_520]),
   holds(
@@ -121,6 +126,9 @@ const withoutGuards: ReadonlyArray<Case> = [
     "a removal ends the runs in the same entry",
   ]),
   breaks("fewer permissions end the run", fewer, ["fewer permissions end no run"]),
+  breaks("a read-only room treats fewer permissions as removal", { ...fewer, ...trap }, [
+    "fewer permissions leave a read-only connection alone",
+  ]),
   breaks("a removal after an entry that traps is not seen", trap, [
     "the room reads on after an entry that traps",
   ]),

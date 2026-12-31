@@ -1,0 +1,13 @@
+Break: A late read reaches a checker after its thread closed
+Promise: what-is-gone-is-forgotten
+Rule: P2
+Test: packages/checker/test/check.test.ts > a late journal page never reaches a stopped thread
+
+--- a/packages/checker/src/check.ts
++++ b/packages/checker/src/check.ts
+@@ -91,5 +91,3 @@
+ async function tell(check: Check, core: AwayCore, input: CoreInputKind): Promise<CoreOutputKind> {
+-  check.stopped.throwIfAborted();
+-
+   try {
+     return await askAway(core, input);

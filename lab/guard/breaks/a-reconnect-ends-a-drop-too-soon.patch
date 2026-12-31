@@ -1,0 +1,12 @@
+Break: The pass of a second copy runs out and the room ends a drag while saving the first copy
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/gate.test.ts > a pass ends with a second copy of the drop waiting, and the mark waits for the first copy
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1,3 +1,3 @@
+   function forget({ from, free, proposal: { edit } }: Submission): void {
+     free();
+-    pending.forget(edit);
++    pending.answered(edit);

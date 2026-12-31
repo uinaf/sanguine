@@ -23,6 +23,7 @@ import {
   joined,
   newTab,
   openWorld,
+  passesMs,
   passUntil,
   reacts,
   type Tab,
@@ -93,10 +94,32 @@ test("a log that needs two messages opens whole and takes the next edit", async 
   });
 
   await store(here, moves(10_001));
+  const pages: Array<[number, number, number]> = [];
+
+  here.reads(async (from, after, read) => {
+    const page = await read(from, after);
+
+    if (page.tag === "entries") {
+      pages.push([after, after + page.entries.length, page.head]);
+    }
+
+    return page;
+  });
 
   const ann = arrives(here, 10_000);
 
-  await hears(ann, "welcome ann as A at 10001");
+  await passUntil(here, ann, "welcome ann as A at 10001");
+  expect(pages.length).toBeGreaterThan(1);
+  let last = 0;
+
+  for (const [after, end, head] of pages) {
+    expect(after).toBe(last);
+    expect(end).toBeGreaterThan(after);
+    expect(head).toBe(10_001);
+    last = end;
+  }
+
+  expect(last).toBe(10_001);
   ann.edit(edit("A1/x", "ann", [set("card", "x", 0)]));
   await hears(ann, "A1 saved");
   expect(ann.heard).toEqual([
@@ -177,6 +200,118 @@ test("an edit on another canvas is saved while a long log opens", async () => {
 
   await hears(arrives(here, 19), "entry 20 is S20");
   expect(heardBeforeTheLastPart.at(-1)).toBe("B1 saved");
+});
+
+type Try = { readonly ms: number; readonly says: string };
+
+async function opensSlowly(tries: ReadonlyArray<Try>) {
+  const here = openWorld();
+  const last = Promise.withResolvers<void>();
+  let asked = 0;
+
+  await store(here, moves(1));
+  here.reads(async (from, after, really) => {
+    const now = tries[asked];
+
+    asked += 1;
+
+    if (now === undefined) {
+      await last.promise;
+
+      return really(from, after);
+    }
+
+    await here.clock.sleep(now.ms, new AbortController().signal);
+
+    if (now.says === "stale") {
+      return { tag: "entries", head: 0, entries: [] };
+    }
+
+    throw new Error(now.says);
+  });
+
+  const ann = arrives(here, 0);
+
+  await vi.waitUntil(() => asked === 1);
+
+  return {
+    ...{ here, ann, last },
+    asked: () => asked,
+    passes: async (ms: number) => {
+      for (let left = ms; left > 0; left -= 100) {
+        await passesMs(here, Math.min(left, 100));
+      }
+    },
+    reported: () =>
+      here.problems.map(({ error }) => {
+        const said: Array<string> = [];
+
+        for (let next: unknown = error; Error.isError(next); next = next.cause) {
+          said.push(next.message);
+        }
+
+        return said;
+      }),
+  };
+}
+
+const closedRoom = 'the room "canvas" does not open';
+const noAnswer = "the journal gave no answer in 30 seconds";
+
+test.each<{ name: string; tries: ReadonlyArray<Try>; why: ReadonlyArray<string> }>([
+  {
+    name: "two failures take most of the time",
+    tries: [
+      { ms: 10_000, says: "first failure" },
+      { ms: 10_000, says: "second failure" },
+    ],
+    why: ["second failure"],
+  },
+  { name: "one failure comes late", tries: [{ ms: 15_100, says: "late" }], why: ["late"] },
+  { name: "one failure comes early", tries: [{ ms: 14_900, says: "early" }], why: [] },
+  { name: "a failure comes at once", tries: [{ ms: 100, says: "at once" }], why: [] },
+  { name: "nothing fails", tries: [], why: [] },
+  {
+    name: "an answer from an older copy comes after a late failure",
+    tries: [
+      { ms: 16_000, says: "late" },
+      { ms: 4000, says: "stale" },
+    ],
+    why: ["the journal answered from behind the room"],
+  },
+])(
+  "a room that does not open in time says why only if that took most of it: $name",
+  async (now) => {
+    const { here, ann, last, asked, passes, reported } = await opensSlowly(now.tries);
+
+    await passes(29_900);
+    expect(reported(), "not before 30 seconds").toEqual([]);
+    expect(ann.connection()).toBe("open");
+    await passes(100);
+    expect(reported()).toEqual([[closedRoom, noAnswer, ...now.why]]);
+    expect(ann.connection()).toBe("closed");
+
+    last.reject(new Error("too late"));
+    await passes(20_000);
+    expect(reported(), "a late failure changes nothing").toHaveLength(1);
+    expect(asked(), "nobody asks again").toBe(now.tries.length + 1);
+    expect(here.clock.sleeping(), "no timer is left").toEqual([]);
+  },
+);
+
+test("a room that opens after two failures reports nothing and leaves no timer", async () => {
+  const { here, ann, last, passes, reported } = await opensSlowly([
+    { ms: 1000, says: "first failure" },
+    { ms: 1000, says: "second failure" },
+  ]);
+
+  await passes(3000);
+  last.resolve();
+  await hears(ann, "entry 1 is S1");
+  expect(here.clock.sleeping()).toEqual([]);
+  await passes(30_000);
+  expect(reported()).toEqual([]);
+  expect(ann.connection()).toBe("open");
 });
 
 test("a server that loses its claim while it opens a room steps down, and the next one opens", async () => {

@@ -6,7 +6,7 @@ import { type Item, type KeptPart, type Picture, type Run as SavedRun, runIn } f
 import { isId, noConnection, noDevice, type Refusal, savingFirst } from "./ends.ts";
 import type { PagePicture } from "./page.ts";
 
-/** Something of a run that its undo left as it was, because somebody else came later. */
+/** What an undo left in place because somebody changed, removed or held it. */
 export type Kept<C extends AnyCanvas> = {
   /** Fits `get` with each type of the canvas, because a run can change nodes of any type. */
   readonly node: NodeId<never>;
@@ -15,10 +15,11 @@ export type Kept<C extends AnyCanvas> = {
 } & (
   | { readonly why: "removed" }
   | {
-      readonly why: "changed";
+      readonly why: "changed" | "held";
       readonly field: string;
       /** What the undo kept. It can be another one by now. Missing when no app can write it. */
       readonly value: StoredValue | undefined;
+      /** The writer at undo time. For a held field this is the run itself. */
       readonly by: Author;
     }
 );
@@ -108,7 +109,7 @@ function readKept<C extends AnyCanvas>(
     type,
   );
 
-  return { node: object, gone, why: "changed", field, by, value: fields[field] };
+  return { node: object, gone, why: part.why, field, by, value: fields[field] };
 }
 
 /** Gives the runs in the words of the definition. What did not change stays the same value. */

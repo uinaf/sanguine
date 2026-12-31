@@ -1,0 +1,12 @@
+Break: A bystander sees every open run stop when one person leaves
+Promise: removed-means-out
+Rule: S16
+Test: packages/client/test/runs.test.ts > a bystander follows a change of rights and removal live and from the first entry
+
+--- a/packages/client/src/runs.ts
++++ b/packages/client/src/runs.ts
+@@ -150,3 +150,3 @@
+             for (const run of runs.values()) {
+-              if (run.state.case === "open" && run.person === kind.value.personId) {
++              if (run.state.case === "open") {
+                 touched.delete(run.number);

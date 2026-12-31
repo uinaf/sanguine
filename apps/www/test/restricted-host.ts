@@ -1,0 +1,422 @@
+import { execFile } from "node:child_process";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { once } from "node:events";
+import { glob, mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  type IncomingHttpHeaders,
+  type OutgoingHttpHeaders,
+  request as askWorker,
+} from "node:http";
+import { createServer, request } from "node:https";
+import type { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { promisify } from "node:util";
+
+import type { Browser, Page } from "playwright";
+import { array, number, object, parse, string } from "valibot";
+import { build } from "vite";
+import { expect, onTestFinished } from "vite-plus/test";
+
+import { readBuilt } from "../../../tools/built.ts";
+import { startWorkerd } from "../../../tools/workerd.ts";
+
+const issuer = "https://example.cloudflareaccess.com";
+const audience = "restricted-drawing";
+
+const home =
+  "<!doctype html><title>Private drawing</title><script type=module src=/page.js></script>";
+
+const accessCookie = "CF_Authorization";
+
+const Built = array(object({ output: array(object({ code: string() })) }));
+
+async function bundle(file: string, isWorker: boolean): Promise<string> {
+  const entry = join(import.meta.dirname, file);
+
+  const built = await build({
+    ...{ configFile: false, logLevel: "error", root: import.meta.dirname },
+    ...(isWorker && { ssr: { noExternal: true as const, target: "webworker" as const } }),
+    build: {
+      ...{ write: false, minify: false, target: "esnext" },
+      ...(isWorker ? { ssr: entry } : { lib: { entry, formats: ["es"], fileName: "page" } }),
+      rolldownOptions: isWorker
+        ? {
+            external: [/\.wasm$/u, /^(?:node|cloudflare):/u],
+            output: { paths: (id: string) => (id.endsWith(".wasm") ? "./core.wasm" : id) },
+          }
+        : {},
+    },
+  });
+
+  return parse(Built, [built].flat())[0]?.output[0]?.code ?? "";
+}
+
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+/** What Cloudflare Access publishes. */
+export const accessKeys = [
+  { ...publicKey.export({ format: "jwk" }), kid: "one", alg: "RS256", use: "sig" },
+];
+
+const stranger = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+
+type Changes = {
+  readonly iss?: string;
+  readonly aud?: ReadonlyArray<string>;
+  readonly type?: string;
+  readonly sub?: string;
+  readonly iat?: number;
+  readonly nbf?: number;
+  readonly exp?: number | undefined;
+};
+
+/** What Cloudflare Access signs for a person. `isForged` signs it with a key that Access does not have. */
+export function assertionFor(email: string, changes: Changes = {}, isForged = false): string {
+  const now = Math.floor(Date.now() / 1000);
+
+  const claims = {
+    ...{ iss: issuer, aud: [audience], type: "app", email, iat: now, nbf: now, exp: now + 3600 },
+    sub: createHash("sha256").update(email).digest("hex").slice(0, 32),
+    ...changes,
+  };
+
+  const text = [{ alg: "RS256", kid: "one" }, claims]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .join(".");
+
+  const signature = sign("sha256", Buffer.from(text), isForged ? stranger : privateKey);
+
+  return `${text}.${signature.toString("base64url")}`;
+}
+
+export const settings = (origin: string) => ({
+  ORIGIN: origin,
+  ACCESS_ISSUER: issuer,
+  ACCESS_AUDIENCE: audience,
+  TESTERS: "ann@example.org, Ben@example.org",
+});
+
+const configFor = (vars: Readonly<Record<string, string>>, modules: string): string =>
+  `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [
+    (name = "main", worker = .main),
+    (name = "assets", worker = (
+      compatibilityDate = "2026-12-01",
+      modules = [
+        (name = "assets.js", esModule = embed "assets.js"),
+        ${modules}
+        (name = "page.js", text = embed "page.js"),
+        (name = "core.bin", data = embed "core.wasm"),
+      ],
+    )),
+    (name = "outbound", worker = (
+      compatibilityDate = "2026-12-01",
+      modules = [(name = "outbound.js", esModule = embed "outbound.js")],
+    )),
+    (name = "disk", disk = (path = "disk", writable = true)),
+  ],
+  sockets = [(
+    name = "http", address = "127.0.0.1:0", service = "main",
+    http = (forwardedProtoHeader = "X-Forwarded-Proto"),
+  )],
+);
+const main :Workerd.Worker = (
+  globalOutbound = "outbound",
+  modules = [
+    (name = "worker.js", esModule = embed "worker.js"),
+    (name = "core.wasm", wasm = embed "core.wasm"),
+  ],
+  compatibilityDate = "2026-12-01",
+  bindings = [
+    (name = "CANVAS", durableObjectNamespace = "Canvas"),
+    (name = "CHECKER", durableObjectNamespace = "Checker"),
+    (name = "ENTRANCE", durableObjectNamespace = "Entrance"),
+    (name = "ASSETS", service = "assets"),
+    ${Object.entries(vars)
+      .map(([name, text]) => `(name = "${name}", text = ${JSON.stringify(text)}),`)
+      .join("\n    ")}
+  ],
+  durableObjectNamespaces = [
+    (className = "Canvas", uniqueKey = "canvas", enableSql = true),
+    (className = "Checker", uniqueKey = "checker", enableSql = true),
+    (className = "Entrance", uniqueKey = "entrance", enableSql = true),
+  ],
+  durableObjectStorage = (localDisk = "disk"),
+);
+`;
+
+const assets = `import page from "page.js";
+import core from "core.bin";
+const files = new Map([
+  ["/", [${JSON.stringify(home)}, "text/html; charset=utf-8"]],
+  ["/page.js", [page, "text/javascript"]],
+  ["/core.wasm", [core, "application/wasm"]],
+]);
+export default { fetch(request) {
+  const [body, type] = files.get(new URL(request.url).pathname) ?? [];
+  return body === undefined
+    ? new Response(null, { status: 404 })
+    : new Response(body, { headers: { "Content-Type": type } });
+} };
+`;
+
+function outbound(): string {
+  return `export default { fetch: ({ url }) => url === "${issuer}/cdn-cgi/access/certs"
+    ? Response.json(${JSON.stringify({ keys: accessKeys })})
+    : new Response(null, { status: 403 }) };`;
+}
+
+async function certificate() {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-restricted-"));
+
+  try {
+    const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
+
+    await promisify(execFile)("openssl", [
+      ...["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"],
+      ...["-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"],
+      ...["-keyout", key, "-out", cert],
+    ]);
+
+    return { key: await readFile(key), cert: await readFile(cert) };
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+function forward({
+  "cf-access-jwt-assertion": forged,
+  ...headers
+}: IncomingHttpHeaders): OutgoingHttpHeaders {
+  const cookies = String(headers.cookie ?? "").split("; ");
+  const signed = cookies.find((each) => each.startsWith(`${accessCookie}=`));
+
+  return {
+    ...{ ...headers, "x-forwarded-proto": "https" },
+    ...(signed && { "cf-access-jwt-assertion": signed.slice(accessCookie.length + 1) }),
+  };
+}
+
+async function openEdge(port: () => number) {
+  const tls = await certificate();
+  const edge = createServer(tls);
+  const open = new Set<Socket>();
+
+  edge.on("connection", (socket: Socket) => {
+    open.add(socket);
+    socket.on("close", () => open.delete(socket));
+  });
+  edge.on("request", ({ method, url, headers }, response) => {
+    const asked = askWorker(
+      { host: "127.0.0.1", port: port(), method, path: url, headers: forward(headers) },
+      (answer) => {
+        response.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.pipe(response);
+      },
+    );
+
+    asked.on("error", () => response.destroy());
+    asked.end();
+  });
+  edge.on("upgrade", ({ url, headers }, page) => {
+    const asked = askWorker({
+      host: "127.0.0.1",
+      port: port(),
+      path: url,
+      headers: forward(headers),
+    });
+
+    page.on("error", () => asked.destroy());
+    asked.on("error", () => page.destroy());
+    asked.on("response", (answer) => {
+      page.end(`HTTP/1.1 ${answer.statusCode} Refused\r\nConnection: close\r\n\r\n`);
+      answer.resume();
+    });
+    asked.on("upgrade", (answer, room, head) => {
+      const { rawHeaders: raw } = answer;
+      const lines = raw.flatMap((name, at) => (at % 2 ? [] : [`${name}: ${raw[at + 1]}`]));
+
+      page.write(["HTTP/1.1 101 Switching Protocols", ...lines, "", ""].join("\r\n"));
+      page.write(head);
+      page.pipe(room).pipe(page);
+      room.on("error", () => page.destroy());
+      room.on("close", () => page.destroy());
+      page.on("close", () => room.destroy());
+    });
+    asked.end();
+  });
+  edge.listen(0, "127.0.0.1");
+  await once(edge, "listening");
+
+  const { port: own } = parse(object({ port: number() }), edge.address());
+
+  return {
+    origin: `https://localhost:${own}`,
+    ca: tls.cert,
+    close: () => {
+      open.forEach((socket) => socket.destroy());
+      edge.close();
+    },
+  };
+}
+
+type Asking = {
+  readonly method?: string;
+  readonly signed?: string;
+  readonly cookie?: string;
+  readonly headers?: Readonly<Record<string, string>>;
+};
+
+let files: Promise<Record<string, string | Uint8Array>> | undefined;
+
+async function buildAll() {
+  return {
+    "worker.js": await bundle("../worker/worker.ts", true),
+    "page.js": await bundle("restricted-page.ts", false),
+    "core.wasm": await readBuilt("core"),
+    ...{ "assets.js": assets, "outbound.js": outbound() },
+  };
+}
+
+async function siteAssets(folder: string) {
+  const types = new Map([
+    [".js", "text/javascript"],
+    [".css", "text/css"],
+    [".html", "text/html; charset=utf-8"],
+    [".wasm", "application/wasm"],
+    [".woff2", "font/woff2"],
+    [".png", "image/png"],
+  ]);
+
+  const modules: Array<string> = [];
+  const entries: Array<string> = [];
+  const imports: Array<string> = [];
+  const content: Record<string, Uint8Array | string> = {};
+
+  for await (const path of glob(["index.html", "example/index.html", "_astro/*", "fonts/*"], {
+    cwd: folder,
+  })) {
+    const mime = types.get(extname(path));
+
+    if (!mime) {
+      continue;
+    }
+
+    const id = `file${modules.length}`;
+    const route = `/${path}`.replace(/\/index\.html$/u, "/");
+    modules.push(`(name = "${id}", data = embed "${id}"),`);
+    imports.push(`import ${id} from "${id}";`);
+    entries.push(`[${JSON.stringify(route)}, [${id}, "${mime}"]]`);
+    content[id] = await readFile(join(folder, path));
+  }
+
+  content["assets.js"] = `${imports.join("\n")}
+    const files = new Map([${entries.join(",")}]);
+    export default { fetch(request) {
+      const [body, type] = files.get(new URL(request.url).pathname) ?? [];
+      return body === undefined ? new Response(null, { status: 404 })
+        : new Response(body, { headers: { "Content-Type": type } });
+    } };`;
+
+  return { modules: modules.join("\n"), content };
+}
+
+/** The Worker of this folder in the server that Cloudflare publishes, behind HTTPS and Access. */
+export async function openRestricted(without?: string, folder?: string) {
+  files ??= buildAll();
+
+  let port = 0;
+  const edge = await openEdge(() => port);
+
+  onTestFinished(edge.close);
+
+  const vars = Object.entries(settings(edge.origin)).filter(([name]) => name !== without);
+  const site = folder ? await siteAssets(folder) : undefined;
+
+  const server = await startWorkerd({
+    ...(await files),
+    ...site?.content,
+    "config.capnp": configFor(Object.fromEntries(vars), site?.modules ?? ""),
+  });
+
+  onTestFinished(server.stop);
+  port = server.port();
+
+  return {
+    origin: edge.origin,
+    kill: server.kill,
+    start: async () => {
+      await server.start();
+      port = server.port();
+    },
+    ask: async (path: string, { method = "GET", signed, cookie, headers }: Asking = {}) => {
+      const cookies = [signed && `${accessCookie}=${signed}`, cookie].filter(Boolean).join("; ");
+
+      const answered = Promise.withResolvers<{
+        status: number | undefined;
+        headers: NodeJS.Dict<Array<string> | string>;
+        text: string;
+      }>();
+
+      const asked = request(
+        new URL(path, edge.origin),
+        {
+          method,
+          ca: edge.ca,
+          servername: "localhost",
+          agent: false,
+          headers: { ...headers, cookie: cookies },
+        },
+        (answer) => {
+          let text = "";
+
+          answer.setEncoding("utf8").on("data", (part: string) => {
+            text += part;
+          });
+          answer.on("end", () => {
+            answered.resolve({ status: answer.statusCode, headers: answer.headers, text });
+          });
+        },
+      );
+
+      asked.setTimeout(10_000, () => asked.destroy(new Error(`${path} has no answer`)));
+      asked.on("error", answered.reject);
+      asked.on("upgrade", (answer, socket) => {
+        socket.destroy();
+        answered.resolve({ status: answer.statusCode, headers: answer.headers, text: "" });
+      });
+      asked.end();
+
+      return answered.promise;
+    },
+  };
+}
+
+/** What Access leaves in a browser after somebody signed in. */
+export const signedIn = (origin: string, signed: string) => ({
+  ...{ name: accessCookie, value: signed, url: origin },
+  ...{ httpOnly: true, secure: true },
+});
+
+export const upgrade = (origin: string) => ({
+  ...{ Connection: "Upgrade", Upgrade: "websocket", Origin: origin },
+  ...{ "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "c2FuZ3VpbmUtcm9vbS0xMg==" },
+});
+
+export const cookieIn = (header: string | Array<string> | undefined): string =>
+  [header].flat()[0]?.split(";")[0] ?? expect.fail("there is no cookie");
+
+export async function visit(browser: Browser, origin: string, signed: string): Promise<Page> {
+  const profile = await browser.newContext({ ignoreHTTPSErrors: true });
+
+  await profile.addCookies([signedIn(origin, signed)]);
+
+  const page = await profile.newPage();
+
+  expect((await page.goto(origin))?.status()).toBe(200);
+  await page.waitForFunction(() => "restricted" in globalThis);
+
+  return page;
+}

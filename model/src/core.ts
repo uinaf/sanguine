@@ -11,6 +11,7 @@ import type {
   CoreInputKind,
   CoreOutputKind,
   Entry,
+  HeldNames,
   SettledNumber,
 } from "./messages.ts";
 import { findDifference } from "./values.ts";
@@ -47,6 +48,7 @@ export type ToStore = Entries & Pick<Batch, "decided">;
 export interface Output {
   readonly toStore: ToStore | null;
   readonly answers: ReadonlyArray<Answer>;
+  readonly held: ReadonlyArray<HeldNames>;
   readonly known: ReadonlyArray<Answer>;
   readonly changes: Changed | null;
   readonly toSend: Entries | null;
@@ -128,6 +130,7 @@ export const quiet: Output = {
   fault: null,
   toStore: null,
   answers: [],
+  held: [],
   toSend: null,
   known: [],
   changes: null,
@@ -148,16 +151,21 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     }
 
     case "released": {
-      const { answers, toSend } = output.value;
+      const { answers, held, toSend } = output.value;
       const entries = toSend?.entries ?? [];
 
-      if (answers.length === 0) {
-        throw new RuleBroken("output.answers: at least one when released", 1, 0);
+      const sent = toSend && readEntries(toSend.after, entries);
+      const end = sent?.entries.length === 1 && sent.entries[0]?.kind.case === "accessEnded";
+
+      if ((answers.length === 0) !== end) {
+        throw new RuleBroken(
+          "output.answers: empty only for an end of access",
+          end,
+          answers.length === 0,
+        );
       }
 
-      const sent = toSend && readEntries(toSend.after, entries);
-
-      return { output: { ...quiet, answers, toSend: sent ?? null }, entries };
+      return { output: { ...quiet, answers, held, toSend: sent ?? null }, entries };
     }
 
     case "known": {

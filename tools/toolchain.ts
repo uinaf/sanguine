@@ -19,7 +19,7 @@ export type Tool = {
   programs: Array<{ path: string; reports: string }>;
 };
 
-const bloodVersion = "0.0.23";
+const bloodVersion = "0.0.28";
 const wasiVersion = "35";
 const arbitreVersion = "3.1.0";
 const zizmorVersion = "1.33.1";
@@ -72,15 +72,15 @@ export const tools = {
     archives: {
       "darwin-arm64": {
         url: `${bloodRelease}-macos-arm64.tar.gz`,
-        sha256: "f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355",
+        sha256: "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1",
       },
       "linux-x64": {
         url: `${bloodRelease}-linux-x86_64.tar.gz`,
-        sha256: "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a",
+        sha256: "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
       },
       "linux-arm64": {
         url: `${bloodRelease}-linux-arm64.tar.gz`,
-        sha256: "d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e",
+        sha256: "657610f36a2c0b04148a651f2f1308f58ef304e11f2991a4b7e0ad2207db1bce",
       },
     },
     strip: 0,

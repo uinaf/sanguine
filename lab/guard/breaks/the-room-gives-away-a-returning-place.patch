@@ -1,0 +1,12 @@
+Break: The room frees the place when a page says it will be back
+Promise: return-to-the-drawing
+Rule: #664
+Test: lab/test/seats.test.ts > a full room keeps a returning page’s place until it says goodbye
+
+--- a/apps/www/worker/seat.ts
++++ b/apps/www/worker/seat.ts
+@@ -243,3 +243,3 @@
+   page.addEventListener("close", ({ code }: CloseEvent) => {
+-    leave(goodbyes.has(code) ? "left" : "lost");
++    leave(goodbyes.has(code) || code === 4000 ? "left" : "lost");
+   });

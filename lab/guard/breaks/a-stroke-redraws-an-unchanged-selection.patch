@@ -1,0 +1,10 @@
+Break: A new stroke draws the handles of the same selected shape again
+Promise: a-page-follows-its-canvas
+Rule: #89
+Test: packages/client/test/resize.test.ts > a new stroke leaves the handles of a selected shape alone
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -613,1 +613,2 @@
+     select([...selected.keys()]);
++    selection().forEach(outline);

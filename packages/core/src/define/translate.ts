@@ -212,7 +212,7 @@ function writeCreate(type: AnyNode, given: object, at: At | undefined): Array<Fi
   return [...writeFields(type, all), ...writeSize(type, at)];
 }
 
-function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
+function write(type: AnyNode, change: Change, id: string, order?: Uint8Array): Array<SavedChange> {
   switch (change.kind) {
     case "create":
       return [
@@ -221,7 +221,8 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
           kind: {
             case: "create",
             value: {
-              ...{ objectId: id, type: type.name, place: onCanvas },
+              ...{ objectId: id, type: type.name },
+              place: order ? { parentId: "", order } : onCanvas,
               point: writePoint(type.name, { x: 0, y: 0, ...withoutUndefined(change.at ?? {}) }),
               fields: writeCreate(type, change.fields, change.at),
             },
@@ -307,12 +308,14 @@ function requireSendable(changes: ReadonlyArray<SavedChange>): void {
 
 /**
  * The changes in the form that a canvas saves, with the id of the node of each one, in order. A
- * wrong value is an answer, so that `edit` can give it as `invalid`.
+ * wrong value is an answer, so that `edit` can give it as `invalid`. Each create takes one id
+ * and, when given, one order key. With equal keys the node ids decide their order.
  */
 export function writeChanges<C extends AnyCanvas>(
   canvas: C,
   changes: ReadonlyArray<ChangeFor<C>>,
   newId: () => string,
+  newOrder?: () => Uint8Array,
 ): Written {
   try {
     const written = changes.map((change: Change) => {
@@ -326,8 +329,9 @@ export function writeChanges<C extends AnyCanvas>(
       }
 
       const id = change.kind === "create" ? newId() : change.node;
+      const key = change.kind === "create" && newOrder ? Uint8Array.from(newOrder()) : undefined;
 
-      return { id, changes: write(type, change, id) };
+      return { id, changes: write(type, change, id, key) };
     });
 
     const all = written.flatMap((each) => each.changes);
@@ -408,3 +412,31 @@ export function readChange(
       return { kind: "update", node: "", type, fields: {} };
   }
 }
+
+const probes: ReadonlyArray<StoredValue> = [
+  ...["a", Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, ""],
+  "a".repeat(100_000),
+];
+
+function problemOf(schema: FieldSchema, value: StoredValue): string | undefined {
+  try {
+    return findProblem(schema, value);
+  } catch {
+    return undefined;
+  }
+}
+
+const rulesOf = (schema: FieldSchema): string => {
+  const said = probes.flatMap((value) => problemOf(schema, value) ?? []);
+
+  return [
+    [...new Set(said)].join(", ") || "takes any value",
+    ...(problemOf(schema, null) === undefined ? ["or null"] : []),
+  ].join(" ");
+};
+
+/** One line for each field of this type, for somebody who does not have the definition. */
+export const describeFields = ({ "~definition": { fields, defaults } }: AnyNode) =>
+  [...fields].map(([name, schema]) => ({
+    ...{ name, rules: rulesOf(schema), hasDefault: defaults.has(name) },
+  }));

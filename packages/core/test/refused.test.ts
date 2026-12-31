@@ -8,6 +8,7 @@ import {
   create,
   decide,
   edit,
+  dropped,
   load,
   newCore,
   readEntries,
@@ -122,20 +123,18 @@ for (const [when, first] of Object.entries(before)) {
   );
 }
 
-test("the core takes no end of an access yet, neither asked for nor in the log", async () => {
+test("an end of access has no writers and a dropped one leaves no entry", async () => {
   const core = await newCore();
   const ended = { personId: "ann", endsRuns: true, requestId: new Uint8Array(16), by: "admin" };
   const kind = { case: "accessEnded", value: ended } as const;
-
+  const entry = { format: 5, writers: [], savedAt: 1000, kind };
   expect(brief(core, { case: "endAccess", value: { ...ended, savedAt: 1000 } })).toBe(
-    "fault unreadable",
+    "1 to store after 0",
   );
-
-  for (const writers of [[], [{ id: "ann" }]]) {
-    expect(brief(core, load(0, bytesOf({ format: 5, writers, savedAt: 1000, kind })))).toBe(
-      "fault badEntry",
-    );
-  }
-
-  expect(tell(core, decide(edit("A1/x", "ann", [create("card")])))).toHaveProperty("toStore");
+  expect(brief(core, dropped(1, "forget"))).toBe("nothing");
+  expect(brief(core, load(0, bytesOf({ ...entry, writers: [{ id: "ann" }] })))).toBe(
+    "fault badEntry",
+  );
+  expect(brief(core, load(0, bytesOf(entry)))).toBe("nothing");
+  expect(brief(core, decide(edit("A1/x", "ann", [create("card")])))).toBe("1 to store after 1");
 });

@@ -1,0 +1,12 @@
+Break: A waiting cursor that leaves replaces the clear before it
+Promise: cursors-through-churn
+Rule: #665
+Test: lab/test/cursor-replacement.test.ts > a cursor that waits for a clear shows its newest move, and nothing after it clears or leaves
+
+--- a/apps/www/worker/presence.ts
++++ b/apps/www/worker/presence.ts
+@@ -79,3 +79,3 @@
+         if (item.sample === null) {
+-          clear = clear?.ended ? clear : item;
++          clear = item;
+           move = undefined;

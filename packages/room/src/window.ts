@@ -34,7 +34,7 @@ export type Reader = {
   /** Goes out ahead of the entries that wait. */
   readonly answer: (value: Answer) => void;
   /** Goes out when the reader was sent every entry up to this position. */
-  readonly answerAfter: (position: number, value: Answer, held?: ReadonlyArray<Held>) => void;
+  readonly answerAfter: (position: number, value: Answer, held?: () => ReadonlyArray<Held>) => void;
   /** Waits for space. A page that reads nothing misses some, and hears again when it renews. */
   readonly granted: (value: HoldGranted) => void;
   /** The answer to a question. It goes out at once, and gives the place back like any answer. */
@@ -69,6 +69,7 @@ type Way = {
   readonly newMark: () => Uint8Array;
   readonly windows: Windows;
   readonly write: (message: Uint8Array) => void;
+  readonly answered?: (number: number) => void;
   readonly isSilent: () => void;
   readonly borrow: () => (() => void) | undefined;
   readonly mayShow: () => boolean;
@@ -95,9 +96,9 @@ const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
 
 export function openReader(
   after: number,
-  { pieces, clock, newMark, windows, write, isSilent, borrow, mayShow }: Way,
+  { pieces, clock, newMark, windows, write, isSilent, borrow, mayShow, answered }: Way,
 ): Reader {
-  const refused: Array<{ after: number; value: Answer; held: ReadonlyArray<Held> }> = [];
+  const refused: Array<{ after: number; value: Answer; held: () => ReadonlyArray<Held> }> = [];
   const saved: Array<Answer> = [];
   const grants = new Map<number, HoldGranted>();
   const notes = new Map<string, () => ServerMessageKind>();
@@ -168,11 +169,13 @@ export function openReader(
     put(mark);
   }
 
-  function postAnswer(value: Answer, held: ReadonlyArray<Held> = []): void {
+  function postAnswer(value: Answer, captured?: () => ReadonlyArray<Held>): void {
+    const held = captured?.() ?? [];
     const { clientId, editNumber, outcome } = value;
     const isHeld = outcome.case === "refused" && outcome.value.reason === RefusalReason.held;
 
     answers += 1;
+    answered?.(editNumber);
     post(
       encode(
         isHeld && held.length > 0
@@ -199,6 +202,7 @@ export function openReader(
   function tellFound(): void {
     while (findings[0] !== undefined && first === undefined && mayShow()) {
       answers += 1;
+      answered?.(findings[0].editNumber);
       post(encode({ case: "found", value: findings[0] }));
       findings.shift();
     }
@@ -229,7 +233,7 @@ export function openReader(
       }
 
       for (const [kind, make] of notes) {
-        if (has(leastMessageBytes)) {
+        if (isOpen && has(leastMessageBytes)) {
           notes.delete(kind);
           post(encode(make()));
         }
@@ -286,7 +290,7 @@ export function openReader(
 
       more();
     },
-    answerAfter: (position, value, held = []) => {
+    answerAfter: (position, value, held = () => []) => {
       refused.push({ after: position, value, held });
     },
     note: (kind, make) => {

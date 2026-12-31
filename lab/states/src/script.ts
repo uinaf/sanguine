@@ -4,6 +4,7 @@ import {
   encodeServerMessage,
   type Entry,
   LaterReason,
+  type Question,
   ReconnectReason,
   RefusalReason,
   type Rights,
@@ -78,7 +79,7 @@ const cards = titles.map((title, index) =>
   ),
 );
 
-const run = cards.length + 1;
+export const run = cards.length + 1;
 export const planner = `Planner ${run}/you`;
 
 /** The planner has moved two of the three cards that it wanted to move. */
@@ -113,6 +114,11 @@ const welcome = (
 const answer = (editNumber: number, outcome: AnswerOutcome): ServerMessageKind => ({
   case: "answer",
   value: { clientId: "page", editNumber, outcome },
+});
+
+const notInLog = ({ editNumber, random }: Question, upTo: number): ServerMessageKind => ({
+  case: "found",
+  value: { editNumber, random, outcome: { case: "notInLog", value: { upTo } } },
 });
 
 const noRights = {
@@ -150,6 +156,8 @@ const serves =
       }
     } else if (message.case === "ping") {
       line.tell({ case: "pong", value: {} });
+    } else if (message.case === "question") {
+      line.tell(notInLog(message.value, log.length));
     } else if (message.case === "edit") {
       onEdit(message.value.number, line);
     }
@@ -221,6 +229,13 @@ export const servers = {
   slow: { script: slow },
   empty: { script: serves([]) },
   cards: { script: serves(cards) },
+  checking: {
+    script: (message, line, connection) => {
+      if (message.case !== "question") {
+        serves(cards)(message, line, connection);
+      }
+    },
+  },
   firstCard: { script: serves(cards.slice(0, 1)) },
   stopsAfterEdit: {
     agent: { isWorking: false },
@@ -253,6 +268,7 @@ export const servers = {
   readOnly: { script: readOnly(cards.length) },
   older: { script: readOnly(cards.length + 2) },
   noSpace: savesLater(LaterReason.storageFull),
+  noSnapshot: savesLater(LaterReason.needsSnapshot),
   /** Its connection ends, and the canvas comes back from an older copy. */
   restored: {
     door: (connection) => connection !== 2,
@@ -261,10 +277,7 @@ export const servers = {
         line.tell(welcome(olderRun.length, "new", "restored"));
         line.tell({ case: "entries", value: { after: 0, entries: [...olderRun] } });
       } else if (message.case === "question") {
-        const { editNumber, random } = message.value;
-        const outcome = { case: "notInLog", value: { upTo: olderRun.length } } as const;
-
-        line.tell({ case: "found", value: { editNumber, random, outcome } });
+        line.tell(notInLog(message.value, olderRun.length));
       }
     }, openRun),
   },

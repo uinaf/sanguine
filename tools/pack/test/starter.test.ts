@@ -1,238 +1,32 @@
-import { spawn } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
-import type { BrowserContext, Locator, Page } from "playwright";
-import { object, parse, record, string } from "valibot";
-import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { browserName } from "../../browser.ts";
-import { launchBrowser } from "../../launch.ts";
 import { root } from "../../built.ts";
-import { installedTool, tools } from "../../toolchain.ts";
-import { packAll } from "../src/pack.ts";
-import { openRegistry, type Registry } from "../src/registry.ts";
-import { cleanEnvironment, run } from "../src/run.ts";
+import { run } from "../src/run.ts";
+import {
+  ask,
+  browser,
+  cardsOf,
+  effectProject,
+  leaveUnreadable,
+  openTab,
+  people,
+  project,
+  runOf,
+  setupStarter,
+  start,
+  starterFiles,
+  statusOf,
+  sumWeeks,
+  until,
+  weekOf,
+} from "./starter-harness.ts";
 
-const starter = join(root, "examples/starter");
-const node = installedTool(root, tools.oldNode);
-const npm = join(node, "lib/node_modules/npm/bin/npm-cli.js");
-
-const Manifest = object({
-  dependencies: record(string(), string()),
-  devDependencies: record(string(), string()),
-});
-
-const moved = 5;
-const standingServer = "standing-server.ts";
-
-const standing = `
-import { planner as real } from "./planner.ts";
-
-export const planner: typeof real = {
-  ...real,
-  run: (canvas, stopped) => {
-    let edits = 0;
-
-    return real.run(
-      {
-        ...canvas,
-        edit: (changes) => {
-          edits += 1;
-
-          return edits > ${moved} ? new Promise<never>(() => {}) : canvas.edit(changes);
-        },
-      },
-      stopped,
-    );
-  },
-};
-`;
-
-let folder = "";
-let project = "";
-let effectProject = "";
-let registry: Registry = { url: "", close: () => {} };
-let people: ReadonlyArray<BrowserContext> = [];
-let closeBrowser = async () => {};
-
-const settings = () => ({
-  ...cleanEnvironment(),
-  PATH: `${join(node, "bin")}:/usr/bin:/bin`,
-  HOME: folder,
-  npm_config_registry: registry.url,
-  npm_config_userconfig: join(folder, "empty.npmrc"),
-  npm_config_cache: join(folder, ".npm"),
-  npm_config_update_notifier: "false",
-});
-
-async function install(cwd: string, ...extra: Array<string>) {
-  const installed = await run(
-    join(node, "bin/node"),
-    [npm, "install", "--no-audit", "--no-fund", ...extra],
-    cwd,
-    settings(),
-  );
-
-  expect(installed, installed.problems).toMatchObject({ code: 0 });
-}
-
-beforeAll(async () => {
-  folder = await mkdtemp(join(tmpdir(), "sanguine-starter-"));
-  project = join(folder, "my-canvas");
-  effectProject = join(folder, "my-effect-canvas");
-
-  const { output } = await run("git", ["ls-files", "."], starter);
-  const files = output.trim().split("\n");
-
-  expect(files.filter((file) => file.endsWith("tsconfig.json"))).toEqual(["tsconfig.json"]);
-
-  for (const file of files) {
-    await cp(join(starter, file), join(project, file));
-  }
-
-  await cp(project, effectProject, { recursive: true });
-
-  for (const file of ["plan.ts", "planner.ts", "server.ts"]) {
-    await cp(join(effectProject, "effect", file), join(effectProject, file));
-  }
-
-  const manifest = parse(
-    Manifest,
-    JSON.parse(await readFile(join(starter, "package.json"), "utf8")),
-  );
-
-  registry = await openRegistry(
-    await packAll(join(folder, "tarballs")),
-    Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })
-      .filter((name) => !name.startsWith("@sanguine.build/"))
-      .map((name) => ({ folder: "examples/starter", name, servedAs: name })),
-  );
-  await writeFile(join(folder, "empty.npmrc"), "");
-
-  const server = await readFile(join(starter, "server.ts"), "utf8");
-
-  await writeFile(join(project, "standing.ts"), standing);
-  await writeFile(
-    join(project, standingServer),
-    server.replace('from "./planner.ts"', 'from "./standing.ts"'),
-  );
-
-  await install(project);
-  await install(effectProject, "@sanguine.build/effect", "effect@^4.2.0");
-  expect(await readFile(join(project, "package-lock.json"), "utf8")).not.toContain(
-    'node_modules/effect"',
-  );
-
-  const browser = await launchBrowser();
-
-  closeBrowser = () => browser.close();
-  people = [await browser.newContext(), await browser.newContext()];
-}, 300_000);
-
-afterAll(async () => {
-  await closeBrowser();
-  registry.close();
-  await rm(folder, { recursive: true, force: true });
-});
-
-async function start(cwd: string, port = "0", command = [npm, "start"]) {
-  const child = spawn(join(node, "bin/node"), command, {
-    ...{ cwd, env: { ...settings(), PORT: port }, detached: true },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-
-  const ready = Promise.withResolvers<string>();
-  const ended = Promise.withResolvers<number | null>();
-  let printed = "";
-  let isOver = false;
-
-  const press = (signal: NodeJS.Signals) => {
-    if (child.pid !== undefined && !isOver) {
-      process.kill(-child.pid, signal);
-    }
-  };
-
-  const read = (text: string) => {
-    printed += text;
-
-    const url = /http:\/\/localhost:\d+/u.exec(printed)?.[0];
-
-    if (url !== undefined) {
-      ready.resolve(url);
-    }
-  };
-
-  child.stdout.setEncoding("utf8").on("data", read);
-  child.stderr.setEncoding("utf8").on("data", read);
-  child.once("close", (code) => {
-    isOver = true;
-    ready.reject(new Error(`npm start ended: ${printed}`));
-    ended.resolve(code);
-  });
-  onTestFinished(() => {
-    press("SIGKILL");
-  });
-
-  return {
-    url: await ready.promise,
-    kill: async () => {
-      press("SIGKILL");
-      await ended.promise;
-    },
-    pressCtrlC: async () => {
-      press("SIGINT");
-      await ended.promise;
-
-      return printed;
-    },
-  };
-}
-
-async function openTab(url: string, person: number): Promise<Page> {
-  const context = people[person];
-
-  if (context === undefined) {
-    throw new Error("there is no such person");
-  }
-
-  const page = await context.newPage();
-
-  await page.goto(url);
-
-  return page;
-}
-
-const cardsOf = (page: Page): Promise<Array<string>> =>
-  page
-    .locator("article")
-    .evaluateAll((cards) =>
-      cards.map((card) => `${card.querySelector("input")?.value}: ${card.textContent}`),
-    )
-    .then((cards) => cards.map((card) => card.replaceAll(/−|\+/gu, "")).toSorted());
-
-const sumWeeks = (cards: Array<string>): number =>
-  cards.reduce((sum, card) => sum + Number(/\d+$/u.exec(card)?.[0]), 0);
-
-const leaveUnreadable = (page: Page): Promise<void> =>
-  page.evaluate(async () => {
-    for (const { name = "" } of await indexedDB.databases()) {
-      const opening = indexedDB.open(name);
-
-      await new Promise((resolve) => {
-        opening.addEventListener("success", resolve);
-      });
-
-      const writing = opening.result.transaction("tabs", "readwrite");
-
-      writing.objectStore("tabs").put({ person: "you", from: "a newer version" }, "a closed tab");
-      await new Promise((resolve) => {
-        writing.addEventListener("complete", resolve);
-      });
-      opening.result.close();
-    }
-  });
+setupStarter();
 
 test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start", async (sdk) => {
   const cwd = sdk === "Promise" ? project : effectProject;
@@ -290,6 +84,7 @@ test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start",
   await bob.close();
   expect(await first.pressCtrlC()).toContain("12 tasks moved");
   await ann.getByText("No connection").waitFor();
+  const previous = await ann.locator("input").first().inputValue();
   await ann.locator("input").first().fill("Written without a server");
   await ann.locator("input").first().press("Enter");
   await ann.getByText("Kept on this device. No connection").waitFor();
@@ -299,7 +94,7 @@ test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start",
   const cat = await openTab(second.url, 0);
 
   await expect.poll(() => cardsOf(cat)).toEqual(stopped);
-  await cat.getByText("Not saved: title Written without a server.").waitFor();
+  await cat.getByText(`Not saved: title Written without a server for "${previous}".`).waitFor();
   await cat.getByRole("button", { name: "Send again" }).click();
   await expect
     .poll(async () => (await cardsOf(cat)).filter((card) => card.startsWith("Written without")))
@@ -328,154 +123,200 @@ test.each(["Promise", "Effect"])("the types of the copied %s starter fit", async
   });
 });
 
-const ask = "Move every task one week later";
-const lineOf = (words: string) => `Pretend planner, for you: ${ask}. ${words}`;
+test("only tracked files are copied from the starter folder", async () => {
+  const scratch = await mkdtemp(join(tmpdir(), "sanguine-starter-files-"));
 
-const runOf = async (page: Page): Promise<string> =>
-  (await page.locator(".runs > li").first().innerText())
-    .replaceAll(/\s+/gu, " ")
-    .replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, "");
+  try {
+    await mkdir(join(scratch, "page"), { recursive: true });
+    await writeFile(join(scratch, ".gitignore"), "ignored.txt\n");
+    await writeFile(join(scratch, "tracked.txt"), "tracked\n");
+    await writeFile(join(scratch, "page/card.ts"), "export const card = 1;\n");
 
-const statusOf = (page: Page) => page.getByRole("status").textContent();
+    expect((await run("git", ["init", "--quiet"], scratch)).code).toBe(0);
+    expect(
+      (await run("git", ["add", ".gitignore", "tracked.txt", "page/card.ts"], scratch)).code,
+    ).toBe(0);
 
-test("a kill in the middle of the agent's work loses no card and no title, and its work can be undone", async () => {
-  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+    await writeFile(join(scratch, "ignored.txt"), "ignored\n");
+    await writeFile(join(scratch, "untracked.txt"), "untracked\n");
 
-  const first = await start(project, "0", [standingServer]);
-  const ann = await openTab(first.url, 0);
-
-  await ann.getByRole("button", { name: "Add 12 cards" }).click();
-  await expect.poll(() => cardsOf(ann)).toHaveLength(12);
-
-  const before = await cardsOf(ann);
-
-  await ann.getByRole("button", { name: ask, exact: true }).click();
-  await expect.poll(() => runOf(ann)).toBe(lineOf(`${moved} cards. Not finished Stop Undo`));
-  await ann.locator("input").nth(2).fill("Saved before the kill");
-  await ann.locator("input").nth(2).press("Enter");
-  await expect.poll(() => statusOf(ann)).toBe("Saved");
-  await first.kill();
-  await ann.getByText("No connection").waitFor();
-  await ann.locator("input").nth(8).fill("Written after the kill");
-  await ann.locator("input").nth(8).press("Enter");
-  await ann.getByText("Kept on this device. No connection").waitFor();
-
-  const second = await start(project, new URL(first.url).port);
-
-  await expect.poll(() => statusOf(ann), { timeout: 30_000 }).toBe("Saved");
-
-  const bob = await openTab(second.url, 1);
-
-  await expect.poll(() => cardsOf(bob)).toHaveLength(12);
-
-  const after = await cardsOf(bob);
-  const titles = ["Saved before the kill", "Written after the kill"];
-
-  const byAnn = (cards: Array<string>) =>
-    titles.map((title) => cards.filter((card) => card.startsWith(`${title}:`)).length);
-
-  expect(byAnn(after), "each title of Ann, once").toEqual([1, 1]);
-  expect(sumWeeks(after), "what the agent saved").toBe(sumWeeks(before) + moved);
-  expect(await cardsOf(ann)).toEqual(after);
-  expect(await ann.getByRole("alert").count()).toBe(0);
-  expect(await runOf(bob), "nobody began again").toBe(
-    lineOf(`${moved} cards. Not finished Stop Undo`),
-  );
-
-  await ann.getByRole("button", { name: `Undo: ${ask}` }).click();
-  await expect.poll(() => runOf(bob)).toBe(lineOf(`Undone by you. ${moved} cards are back`));
-
-  const back = await cardsOf(bob);
-
-  expect(byAnn(back)).toEqual([1, 1]);
-  expect(sumWeeks(back)).toBe(sumWeeks(before));
-  await ann.getByRole("button", { name: ask, exact: true }).click();
-  await expect.poll(() => runOf(bob), { timeout: 30_000 }).toBe(lineOf("12 cards. Finished Undo"));
+    expect(await starterFiles(scratch)).toEqual([".gitignore", "page/card.ts", "tracked.txt"]);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 });
 
-async function presses(page: Page, target: Locator, key: string): Promise<void> {
-  await expect.poll(() => target.isEnabled()).toBe(true);
+test("the starter guide links work outside the checkout", async () => {
+  const guide = await readFile(join(project, "README.md"), "utf8");
 
-  for (let tabs = 0; tabs < 60; tabs += 1) {
-    const way = await target.evaluate((element) => {
-      const focused = document.activeElement ?? document.body;
-      const isBefore = element.compareDocumentPosition(focused) & Node.DOCUMENT_POSITION_FOLLOWING;
+  const targets = [...guide.matchAll(/\]\(([^)]+)\)/gu)].flatMap(([, target = ""]) => {
+    const link = target.split("#")[0] ?? "";
 
-      return element === focused ? "here" : isBefore ? "Shift+Tab" : "Tab";
-    });
-
-    if (way === "here") {
-      await page.keyboard.press(key);
-
-      return;
-    }
-
-    await page.keyboard.press(way);
-  }
-
-  throw new Error(`Tab does not reach ${String(target)}`);
-}
-
-const focusOf = (page: Page): Promise<string> =>
-  page.evaluate(() => {
-    const focused = document.activeElement;
-
-    return focused === null || focused === document.body
-      ? "nothing"
-      : (focused.getAttribute("aria-label") ?? focused.textContent);
+    return link === "" || /^(?:https?:|mailto:)/u.test(link) ? [] : [link];
   });
 
-test("a person with only a keyboard can do all of it", async ({ skip }) => {
-  skip(process.platform === "darwin" && browserName() === "webkit", "Tab skips buttons there");
+  const missing: Array<string> = [];
+
+  for (const target of new Set(targets)) {
+    try {
+      await access(join(project, target));
+    } catch {
+      missing.push(target);
+    }
+  }
+
+  expect(missing, "relative links that leave the copied starter folder").toEqual([]);
+});
+
+test("two tabs of the copied starter see a week change, the planner and undo", async () => {
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
 
-  const server = await start(project, "0", [standingServer]);
-  const page = await openTab(server.url, 0);
-  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const guide = await readFile(join(project, "README.md"), "utf8");
+  expect(guide).toContain("```sh\nnpm install\nnpm start\n```");
+  expect(guide).toMatch(/Ctrl\+C.*`npm start`/u);
+  const ready = 'Canvas "plan"';
+  expect(guide).toContain(ready);
 
-  await button("Add 12 cards").waitFor();
-  await presses(page, button("Add 12 cards"), "Enter");
-  await expect.poll(() => cardsOf(page)).toHaveLength(12);
-  expect(await focusOf(page)).toBe("Plan");
-  await presses(page, button(ask), "Space");
-  await expect.poll(() => runOf(page)).toBe(lineOf(`${moved} cards. Not finished Stop Undo`));
-  expect(await focusOf(page)).toBe(ask);
-  await presses(page, button(`Stop: ${ask}`), "Enter");
-  await expect.poll(() => runOf(page)).toBe(lineOf(`${moved} cards. Stopped by you Undo`));
-  expect(await focusOf(page)).toContain(ask);
-  await presses(page, button(`Undo: ${ask}`), "Enter");
-  await expect.poll(() => runOf(page)).toBe(lineOf(`Undone by you. ${moved} cards are back`));
-  expect(await focusOf(page)).toContain(ask);
+  const server = await start(project);
+  const first = await openTab(server.url, 0);
+  const second = await openTab(server.url, 0);
 
-  const card = page.locator("article").nth(5);
-  const title = card.getByRole("textbox", { name: "Title" });
+  onTestFinished(async () => {
+    await Promise.all([first.close(), second.close()]);
+  });
 
-  await presses(page, title, "ControlOrMeta+A");
-  await page.keyboard.type("Only with keys");
-  await page.keyboard.press("Enter");
-  await expect.poll(() => cardsOf(page)).toContainEqual(expect.stringMatching(/^Only with keys/u));
-  expect(await focusOf(page), "after Enter in a title").toBe("Title");
+  const earlier = "Talk to five customers";
+  const later = "Sketch the first screen";
 
-  const [earlier, later] = ["One week earlier", "One week later"].map((name) =>
-    card.getByRole("button", { name }),
+  for (const tab of [first, second]) {
+    await tab.getByRole("button", { name: "Add 12 cards" }).waitFor();
+    expect(await cardsOf(tab)).toHaveLength(0);
+  }
+
+  await first.getByRole("button", { name: "Add 12 cards" }).click();
+  await until(
+    () => cardsOf(first).then((cards) => cards.length),
+    (count) => count === 12,
+    "first tab has 12 cards",
+  );
+  await until(
+    () => cardsOf(second).then((cards) => cards.length),
+    (count) => count === 12,
+    "the same tab identity shows the cards",
   );
 
-  if (earlier === undefined || later === undefined) {
-    throw new Error("the card has no buttons");
+  const before = await cardsOf(first);
+  const beforeSum = sumWeeks(before);
+
+  expect(await weekOf(first, earlier)).toBe(1);
+  expect(await weekOf(first, later)).toBe(2);
+  await first.getByRole("button", { name: `One week later: ${earlier}` }).click();
+  await expect.poll(() => statusOf(first)).toBe("Saved");
+  expect(await weekOf(first, earlier)).toBe(2);
+  await until(
+    () => weekOf(second, earlier),
+    (week) => week === 2,
+    "the other tab sees the changed week",
+  );
+
+  const askButton = first.getByRole("button", { name: ask, exact: true });
+
+  await askButton.click();
+  await until(
+    () => runOf(first),
+    (line) => line.includes("12 cards. Finished"),
+    "the planner finishes",
+    30_000,
+  );
+  await until(
+    () => runOf(second),
+    (line) => line.includes("12 cards. Finished"),
+    "the other tab sees the planner finish",
+  );
+  await until(
+    () => cardsOf(first).then(sumWeeks),
+    (sum) => sum === beforeSum + 13,
+    "the planner moves all 12 cards",
+  );
+  const afterPlanner = await cardsOf(first);
+
+  await until(
+    () => cardsOf(second),
+    (cards) => isDeepStrictEqual(cards, afterPlanner),
+    "the other tab sees every planner move",
+  );
+
+  expect(await weekOf(second, earlier)).toBe(3);
+  expect(await weekOf(second, later)).toBe(3);
+  await second.getByRole("button", { name: `One week later: ${later}` }).click();
+  await expect.poll(() => statusOf(second)).toBe("Saved");
+  await until(
+    () => weekOf(first, later),
+    (week) => week === 4,
+    "the first tab sees the later week",
+  );
+
+  for (const tab of [first, second]) {
+    expect(await weekOf(tab, earlier)).toBe(3);
+    expect(await weekOf(tab, later)).toBe(4);
   }
 
-  const week = async () =>
-    Number(/\d+/u.exec((await card.locator("span").textContent()) ?? "")?.[0]);
+  await first.getByRole("button", { name: "Undo" }).click();
 
-  expect(await week()).toBe(3);
+  const undone = await until(
+    () => runOf(first),
+    (line) => line.includes("Undone by you."),
+    "the undo shows in the first tab",
+  );
 
-  for (let now = 3; now > 1; now -= 1) {
-    await presses(page, earlier, "Enter");
-    await expect.poll(week).toBe(now - 1);
+  await until(
+    () => runOf(second),
+    (line) => line === undone,
+    "the undo shows in the other tab",
+  );
+
+  expect(undone).toContain("11 cards are back");
+  expect(undone).toContain(`${later}: week 4, by you`);
+  await until(
+    () => weekOf(first, earlier),
+    (week) => week === 2,
+    "the undo keeps the earlier change",
+  );
+  await until(
+    () => weekOf(second, earlier),
+    (week) => week === 2,
+    "the other tab keeps the earlier change",
+  );
+  await until(
+    () => weekOf(first, later),
+    (week) => week === 4,
+    "the undo keeps the later change",
+  );
+  await until(
+    () => weekOf(second, later),
+    (week) => week === 4,
+    "the other tab keeps the later change",
+  );
+  expect(await cardsOf(first)).toEqual(await cardsOf(second));
+  expect(sumWeeks(await cardsOf(first))).toBe(beforeSum + 3);
+  const saved = await cardsOf(first);
+  expect(saved).toHaveLength(12);
+  expect(await server.pressCtrlC()).toContain(ready);
+
+  const viteReloads = [first, second].map((tab) => tab.waitForEvent("load", { timeout: 30_000 }));
+  const [restarted] = await Promise.all([start(project, new URL(server.url).port), ...viteReloads]);
+  const fresh = await browser.newContext();
+
+  onTestFinished(() => fresh.close());
+  const reopened = await fresh.newPage();
+
+  expect(people.includes(reopened.context()), "restart uses a fresh profile").toBe(false);
+  await reopened.goto(restarted.url);
+
+  for (const tab of [first, second, reopened]) {
+    await expect.poll(() => cardsOf(tab)).toEqual(saved);
+    await expect.poll(() => runOf(tab)).toBe(undone);
   }
 
-  expect(await focusOf(page), "on a button that can do no more").toBe("One week earlier");
-  await presses(page, later, "Space");
-  await expect.poll(week).toBe(2);
-  await expect.poll(() => statusOf(page)).toBe("Saved");
+  await restarted.pressCtrlC();
 });

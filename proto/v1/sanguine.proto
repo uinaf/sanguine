@@ -485,8 +485,14 @@ message SnapshotRun {
   repeated EarlierField earlier = 5 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
+// The latest entry that ended passes for this person (S16). Only the log keeps its request id.
+message SnapshotEnd {
+  string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 position = 2 [(sanguine.limits.field) = {min: 1}];
+}
+
 // One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first,
-// then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is
+// then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is
 // never cut. A client or a run that does not fit comes again as the first of its kind in the next part,
 // with what follows.
 //
@@ -509,6 +515,7 @@ message SnapshotPart {
   repeated string deleted_ids = 7 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 1000000}];
   repeated SnapshotClient clients = 8 [(sanguine.limits.field) = {max_count: 1000000}];
   repeated SnapshotRun runs = 9 [(sanguine.limits.field) = {max_count: 1000000}];
+  repeated SnapshotEnd ends = 10 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
 // ---- Answers ----
@@ -642,6 +649,9 @@ message Hello {
   // The signed pass (S10). A server takes an empty one only when its host says who is on the connection,
   // and never because the page left it out.
   string pass = 6 [(sanguine.limits.field) = {max_bytes: 4096}];
+  // Without this the page sees only single drags. When they join a group, the room ends just those
+  // drags for this page. It sees the move when it is saved.
+  GroupDrags group_drags = 7;
 }
 
 // A pass for the same person and agent, on the connection that is open (S10). It takes the place of the
@@ -658,6 +668,13 @@ message DragPreview {
   // The number that the next edit of this page gets. The entry of an edit of this page with this number
   // or a higher one ends the drag of each object that it changes. An older entry does not.
   uint64 next_edit = 3 [(sanguine.limits.field) = {min: 1}];
+  // The other objects in the same hand. They have the same place, and all of them change together.
+  MoreObjects more = 4;
+}
+
+// With the first one these are 100, as many as one connection may hold (H1).
+message MoreObjects {
+  repeated string object_ids = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 99}];
 }
 
 // Eight random bytes that the server puts into the stream of one connection. The page sends them back
@@ -709,7 +726,11 @@ message Welcome {
   // The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot
   // read all of them, so a client below it shows an older state.
   uint64 unread_up_to = 5;
+  // Without this a room reads only the first object of a drag. Send single objects only.
+  GroupDrags group_drags = 6;
 }
+
+message GroupDrags {}
 
 message PeerDrag {
   Sender sender = 1 [(sanguine.limits.field) = {required: true}];
@@ -806,6 +827,8 @@ enum LaterReason {
   LATER_REASON_READ_ONLY = 3;
   // The storage of the server has no space left. The edit is saved when there is some.
   LATER_REASON_STORAGE_FULL = 4;
+  // The log is too long since the newest checked snapshot. The edit is saved after the next one.
+  LATER_REASON_NEEDS_SNAPSHOT = 5;
 }
 
 // The server has the edits of this client up to this number, and they wait. It says so again while

@@ -1,0 +1,12 @@
+Break: A retry takes focus back from the page and Space sends another change
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > a retry never takes focus back after a click on the background
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -270,3 +270,4 @@
+       busy = false;
+       render();
++      button("send").focus();
+     }

@@ -1,0 +1,11 @@
+Break: Holding Shift and Enter changes the selection on every repeat
+Promise: one-selection-press
+Rule: #89
+Test: packages/client/test/editor.test.ts > a held selection shortcut toggles the focused stroke once per press
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -731,2 +731,2 @@
+-    if (activate && event.repeat && target(event) !== null) {
++    if (activate && event.repeat && !event.shiftKey && target(event) !== null) {
+       event.preventDefault();

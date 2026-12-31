@@ -1,0 +1,16 @@
+Break: A restart makes waiting edits wait another minute for a snapshot check
+Promise: a-canvas-never-outgrows-its-start
+Rule: P11
+Test: packages/cloudflare/test/retry.test.ts > P11: a check at 59 seconds keeps its deadline across restarts (told: true)
+
+--- a/packages/cloudflare/src/checks.ts
++++ b/packages/cloudflare/src/checks.ts
+@@ -69,7 +69,7 @@
+       }
+ 
+       if (now() - at < (isUrgent ? first : pause.ms)) {
+-        return { outcome: { tag: "later", pause }, damaged };
++        return { outcome: { tag: "later" }, damaged };
+       }
+     }
+ 

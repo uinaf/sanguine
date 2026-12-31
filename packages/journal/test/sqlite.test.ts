@@ -19,6 +19,7 @@ import {
   claimed,
   isTaken,
   testJournal,
+  testJournalPages,
   whatItReads,
 } from "../../testing/src/suite.ts";
 import { takes } from "../../testing/src/takes.ts";
@@ -61,6 +62,8 @@ async function opened(): Promise<Claimed & { database: DatabaseSync }> {
 }
 
 testJournal(sqliteFile);
+
+testJournalPages(sqliteFile);
 
 testSnapshots(sqliteFile);
 
@@ -524,4 +527,25 @@ test("a journal starts only when the largest entry fits in a row", async () => {
       entries: [new Uint8Array(maxBytes.entry)],
     }),
   ).toEqual({ tag: "stored", head: 1 });
+});
+
+test("O10: a removal without edit ids fences both logs and releases the stop claim", async () => {
+  const database = newFile()();
+  const journal = openSqliteJournal(database, () => "history");
+  const { batch } = await claimed(journal);
+  const take = (attempt: string) => journal.claim(batch.canvas, "second", attempt, { tag: "stop" });
+  const owner = await take("removal");
+
+  if (owner.tag !== "claimed") {
+    throw new Error("the first removal could not take the canvas");
+  }
+
+  expect((await take("other")).tag).toBe("held");
+  expect((await journal.commit(batch)).tag).toBe("fenced");
+  expect((await journal.commit({ ...batch, log: "page" })).tag).toBe("fenced");
+  const removal = { ...batch, fence: owner.fence, edits: [], entries: [bytes(1)] };
+  expect(await journal.commit(removal)).toEqual({ tag: "stored", head: 1 });
+  expect(await journal.find(removal, [])).toEqual({ tag: "found", head: 1, start: 1, edits: [] });
+  expect((await take("retry")).tag).toBe("claimed");
+  expect((await journal.read(removal, 0)).tag).toBe("other_fence");
 });

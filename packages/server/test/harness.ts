@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
+import { checkSnapshot } from "@sanguine.build/checker";
+import { openThread } from "@sanguine.build/checker/thread";
 import { type Kept, openClient } from "@sanguine.build/client";
 import { type Core, openCore } from "@sanguine.build/core";
+import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
-import { keepWithTimer, openRooms, type Passes } from "@sanguine.build/room";
+import { type Host, keepWithTimer, openRooms } from "@sanguine.build/room";
 import { instance, number, object, parse } from "valibot";
 import { expect, onTestFinished } from "vite-plus/test";
 import { WebSocket } from "ws";
@@ -82,6 +85,9 @@ export type { Ended } from "../../testing/src/process.ts";
 export function startApp(folder: string, ...args: ReadonlyArray<string>) {
   return start("app.ts", folder, args);
 }
+
+export const said = ({ texts }: ReturnType<typeof startApp>, words: string): number =>
+  `${texts.output}${texts.problems}`.split(words).length - 1;
 
 /** The same on a host whose Node has more options, for example fewer permissions. */
 export function startAppWith(options: string, folder: string, ...args: ReadonlyArray<string>) {
@@ -279,10 +285,35 @@ export const isSaved = (tab: Page): boolean =>
   tab.picture().list.every(({ state }) => state === "saved");
 
 /** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
-export async function newAgentTabs(plant: (core: Core) => Core = (core) => core, passes?: Passes) {
+export async function newAgentTabs(
+  plant: (core: Core) => Core = (core) => core,
+  { beforeCheck, ...host }: Partial<Host> & { beforeCheck?: Promise<void> } = {},
+  beforeSend?: (message: Uint8Array, send: (bytes: Uint8Array) => void) => void,
+) {
   const parts = new AsyncDisposableStack();
   const file = join(newFolder(), "canvas.db");
-  const { journal: real, clients } = parts.use(await openStorage({ file }, () => {}));
+  const database = new DatabaseSync(file);
+
+  database.exec("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA foreign_keys = ON");
+
+  const { journal: real, clients } = parts.use(
+    await openStorage(
+      {
+        storage: {
+          name: "a file that the test can set back",
+          open: async ({ newHistory }) => ({
+            journal: openSqliteJournal(database, newHistory),
+            clients: openSqliteClients(database),
+            isAlone: true,
+            close: async () => {
+              database.close();
+            },
+          }),
+        },
+      },
+      () => {},
+    ),
+  );
 
   let isSilent = false;
   let isFull = false;
@@ -303,7 +334,20 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core,
   };
 
   const rooms = openRooms({
-    ...(passes && { passes }),
+    ...host,
+    ...(beforeCheck && {
+      snapshots: {
+        journal,
+        check: async (place, name, stopped) => {
+          await beforeCheck;
+
+          return checkSnapshot({
+            ...{ journal, place, name, stopped, sleep: clock.sleep },
+            openCore: () => openThread(module),
+          });
+        },
+      },
+    }),
     grantsHolds: true,
     claims: keepWithTimer({
       ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
@@ -314,7 +358,7 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core,
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
     openCore: async () => plant(await openCore(module)),
     report: ({ error }) => {
-      if (!error.message.includes("(R4)")) {
+      if (!error.message.includes("(R4)") && !error.message.includes("newest checked snapshot")) {
         throw error;
       }
     },
@@ -341,6 +385,20 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core,
     },
     rooms,
     reopen: () => rooms.reopen("weeks"),
+    restore: async (backTo: number, history: string = randomUUID()) => {
+      for (const table of ["entry", "edit"]) {
+        database.prepare(`DELETE FROM ${table} WHERE position > ?`).run(backTo);
+      }
+
+      database.prepare("UPDATE log SET head = ? WHERE log = ''").run(backTo);
+      database
+        .prepare(
+          `UPDATE canvas SET history = ?, extended = NULL, address = '', for_stop = 0,
+            earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))`,
+        )
+        .run(history, backTo);
+      await rooms.reopen("weeks");
+    },
     readLog: async () => {
       await parts.disposeAsync();
 
@@ -357,6 +415,7 @@ export async function newAgentTabs(plant: (core: Core) => Core = (core) => core,
             ...{ sender, close },
             send: (message) => {
               if (!isSilent) {
+                beforeSend?.(message, send);
                 send(message);
               }
             },

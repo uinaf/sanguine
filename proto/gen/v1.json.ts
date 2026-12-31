@@ -494,7 +494,14 @@ export interface SnapshotRunJson {
   readonly unknown?: string;
 }
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** The latest entry that ended passes for this person (S16). Only the log keeps its request id. */
+export interface SnapshotEndJson {
+  readonly personId: string;
+  readonly position: number;
+  readonly unknown?: string;
+}
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export interface SnapshotPartJson {
   /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
   readonly format: number;
@@ -510,6 +517,7 @@ export interface SnapshotPartJson {
   readonly deletedIds: readonly string[];
   readonly clients: readonly SnapshotClientJson[];
   readonly runs: readonly SnapshotRunJson[];
+  readonly ends: readonly SnapshotEndJson[];
   readonly unknown?: string;
 }
 
@@ -601,6 +609,8 @@ export interface HelloJson {
   readonly page: string;
   /** The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. */
   readonly pass: string;
+  /** Without this the page sees only single drags. When they join a group, the room ends just those drags for this page. It sees the move when it is saved. */
+  readonly groupDrags?: GroupDragsJson;
   readonly unknown?: string;
 }
 
@@ -617,6 +627,14 @@ export interface DragPreviewJson {
   readonly fields: readonly FieldJson[];
   /** The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not. */
   readonly nextEdit: number;
+  /** The other objects in the same hand. They have the same place, and all of them change together. */
+  readonly more?: MoreObjectsJson;
+  readonly unknown?: string;
+}
+
+/** With the first one these are 100, as many as one connection may hold (H1). */
+export interface MoreObjectsJson {
+  readonly objectIds: readonly string[];
   readonly unknown?: string;
 }
 
@@ -668,6 +686,12 @@ export interface WelcomeJson {
   readonly position: number;
   /** The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot read all of them, so a client below it shows an older state. */
   readonly unreadUpTo: number;
+  /** Without this a room reads only the first object of a drag. Send single objects only. */
+  readonly groupDrags?: GroupDragsJson;
+  readonly unknown?: string;
+}
+
+export interface GroupDragsJson {
   readonly unknown?: string;
 }
 
@@ -749,7 +773,7 @@ export interface PongJson {
 /** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export interface LaterJson {
   readonly editNumber: number;
-  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly, 4 storageFull. */
+  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly, 4 storageFull, 5 needsSnapshot. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -1597,10 +1621,22 @@ const readSnapshotRun = (r: JsonReader, json: Json): v1.SnapshotRun => {
   };
 };
 
+const readSnapshotEnd = (r: JsonReader, json: Json): v1.SnapshotEnd => {
+  const from = r.fields(json);
+
+  r.only(from, "personId", "position", "unknown");
+
+  return {
+    personId: r.inside(from, "personId", (r, json) => r.text(json, 1, 64)),
+    position: r.inside(from, "position", (r, json) => r.whole(json, 1, 9007199254740991)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
 const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
   const from = r.fields(json);
 
-  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "unknown");
+  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "ends", "unknown");
 
   return r.fits({
     format: r.inside(from, "format", (r, json) => r.whole(json, 1, 4294967295)),
@@ -1612,6 +1648,7 @@ const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
     deletedIds: r.inside(from, "deletedIds", (r, json) => r.list(json, 1000000, (r, json) => r.text(json, 1, 64))),
     clients: r.inside(from, "clients", (r, json) => r.list(json, 1000000, readSnapshotClient)),
     runs: r.inside(from, "runs", (r, json) => r.list(json, 1000000, readSnapshotRun)),
+    ends: r.inside(from, "ends", (r, json) => r.list(json, 1000000, readSnapshotEnd)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeSnapshotPart);
 };
@@ -1787,7 +1824,7 @@ const readFound = (r: JsonReader, json: Json): v1.Found => {
 const readHello = (r: JsonReader, json: Json): v1.Hello => {
   const from = r.fields(json);
 
-  r.only(from, "protocol", "clientId", "historyId", "position", "page", "pass", "unknown");
+  r.only(from, "protocol", "clientId", "historyId", "position", "page", "pass", "groupDrags", "unknown");
 
   return {
     protocol: r.inside(from, "protocol", (r, json) => r.whole(json, 1, 4294967295)),
@@ -1796,6 +1833,7 @@ const readHello = (r: JsonReader, json: Json): v1.Hello => {
     position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
     page: r.inside(from, "page", (r, json) => r.bytes(json, 0, 16)),
     pass: r.inside(from, "pass", (r, json) => r.text(json, 0, 4096)),
+    groupDrags: r.maybe(from, "groupDrags", readGroupDrags),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1814,12 +1852,24 @@ const readNewPass = (r: JsonReader, json: Json): v1.NewPass => {
 const readDragPreview = (r: JsonReader, json: Json): v1.DragPreview => {
   const from = r.fields(json);
 
-  r.only(from, "objectId", "fields", "nextEdit", "unknown");
+  r.only(from, "objectId", "fields", "nextEdit", "more", "unknown");
 
   return {
     objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
     fields: r.inside(from, "fields", (r, json) => r.list(json, 1014, readField)),
     nextEdit: r.inside(from, "nextEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
+    more: r.maybe(from, "more", readMoreObjects),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readMoreObjects = (r: JsonReader, json: Json): v1.MoreObjects => {
+  const from = r.fields(json);
+
+  r.only(from, "objectIds", "unknown");
+
+  return {
+    objectIds: r.inside(from, "objectIds", (r, json) => r.list(json, 99, (r, json) => r.text(json, 1, 64))),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1918,7 +1968,7 @@ const readClientMessage = (r: JsonReader, json: Json): v1.ClientMessage => {
 const readWelcome = (r: JsonReader, json: Json): v1.Welcome => {
   const from = r.fields(json);
 
-  r.only(from, "you", "clientId", "historyId", "position", "unreadUpTo", "unknown");
+  r.only(from, "you", "clientId", "historyId", "position", "unreadUpTo", "groupDrags", "unknown");
 
   return {
     you: r.inside(from, "you", readSender),
@@ -1926,6 +1976,17 @@ const readWelcome = (r: JsonReader, json: Json): v1.Welcome => {
     historyId: r.inside(from, "historyId", (r, json) => r.text(json, 1, 64)),
     position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
     unreadUpTo: r.inside(from, "unreadUpTo", (r, json) => r.whole(json, 0, 9007199254740991)),
+    groupDrags: r.maybe(from, "groupDrags", readGroupDrags),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readGroupDrags = (r: JsonReader, json: Json): v1.GroupDrags => {
+  const from = r.fields(json);
+
+  r.only(from, "unknown");
+
+  return {
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -2607,6 +2668,12 @@ const writeSnapshotRun = (value: v1.SnapshotRun): SnapshotRunJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
+const writeSnapshotEnd = (value: v1.SnapshotEnd): SnapshotEndJson => ({
+  personId: value.personId,
+  position: value.position,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
 const writeSnapshotPart = (value: v1.SnapshotPart): SnapshotPartJson => ({
   format: value.format,
   position: value.position,
@@ -2617,6 +2684,7 @@ const writeSnapshotPart = (value: v1.SnapshotPart): SnapshotPartJson => ({
   deletedIds: value.deletedIds,
   clients: value.clients.map(writeSnapshotClient),
   runs: value.runs.map(writeSnapshotRun),
+  ends: value.ends.map(writeSnapshotEnd),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2711,6 +2779,7 @@ const writeHello = (value: v1.Hello): HelloJson => ({
   position: value.position,
   page: base64(value.page),
   pass: value.pass,
+  ...(value.groupDrags === undefined ? null : { groupDrags: writeGroupDrags(value.groupDrags) }),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2723,6 +2792,12 @@ const writeDragPreview = (value: v1.DragPreview): DragPreviewJson => ({
   objectId: value.objectId,
   fields: value.fields.map(writeField),
   nextEdit: value.nextEdit,
+  ...(value.more === undefined ? null : { more: writeMoreObjects(value.more) }),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeMoreObjects = (value: v1.MoreObjects): MoreObjectsJson => ({
+  objectIds: value.objectIds,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2777,6 +2852,11 @@ const writeWelcome = (value: v1.Welcome): WelcomeJson => ({
   historyId: value.historyId,
   position: value.position,
   unreadUpTo: value.unreadUpTo,
+  ...(value.groupDrags === undefined ? null : { groupDrags: writeGroupDrags(value.groupDrags) }),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeGroupDrags = (value: v1.GroupDrags): GroupDragsJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

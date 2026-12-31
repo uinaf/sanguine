@@ -1,0 +1,12 @@
+Break: A different removal clears a pending local shut-out
+Promise: removed-means-out
+Rule: S17
+Test: packages/room/test/read-only.test.ts > S17: an interrupted call is cleared by its exact removal after repair
+
+--- a/packages/room/src/out.ts
++++ b/packages/room/src/out.ts
+@@ -114,3 +114,2 @@
+-      const left = calls.filter((call) => !call.request || !sameEnd(call.request, request));
+-
++      const left = calls.filter((call) => !call.request);
+       if (left.length === 0) {

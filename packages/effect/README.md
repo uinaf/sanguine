@@ -121,6 +121,7 @@ Effect.runFork(page.pipe(Effect.provide(CanvasClient.browser())));
 
 - **`url` is a function,** because one page can open several canvases. It gets the name and the id of a canvas and gives its address, such as `(name, id) => "/canvas/" + id`. Without it, the page asks the server that it came from, as `startLocalServer` wants it.
 - **`coreUrl` is where `core.wasm` stands,** when [the page does not find it by itself](https://github.com/uinaf/sanguine/blob/main/packages/client/README.md#in-a-browser).
+- **`getPass` brings a signed pass** to a server that checks people, as in the [Promise SDK](../client/README.md#people-who-sign-in). Like `url`, it gets the name and the id of the canvas, because one page can open several canvases; a function without arguments fits too. The page calls it when a connection or a renewal needs a fresh pass, and keeps the pass out of its records and reports. An error from `getPass` goes to the log as it is, so put no pass into it.
 - **`CanvasNotOpened` says why** a canvas did not open, for example in a private window. Its `cause` then has the name `DeviceUnavailable`.
 - **`openCanvas` takes a time limit,** such as `Effect.timeout`. A new try waits until the one before it is gone, because a page can have a canvas open only once. So give the new try enough time.
 - **What goes wrong later** goes to the log of Effect.
@@ -147,10 +148,10 @@ const undoNewest = Effect.gen(function* () {
 }).pipe(Effect.scoped);
 ```
 
-- **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. That is after each node that an agent changes. So before you replace a button, compare what you show, or it loses the focus and a click on it. `now.you()` is who this page is.
+- **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. That is after each node that an agent changes. So before you replace a button, compare what you show, or it loses the focus and a click on it. Keep the row in place when Stop or Undo goes, and move focus to it before the click if the button may disappear. `now.you()` is who this page is.
 - **`stop(number)` ends a run for good,** and `undo(number)` puts back what nobody changed later. `state.kept` of the run says what stayed. An undo is final, so tell people before they click.
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`. When the same was already done, by anybody, the answer is `saved`.
-- **`whyNoUndo` of a run says why its undo has to wait,** with a `message` and what to do `next`. It is `null` when the run can be undone, and when there is nothing to undo.
+- **`whyNoUndo` gives a `message` and what to do `next`.** Use `canUndo` to enable the button. `whyNoUndo` can also be `null` while a request waits, while the page checks closed tabs or when there is nothing to undo.
 - **Running the same `undo` twice undoes once,** unlike `edit`. Interrupting it ends only the wait. After the scope closes, `stop` and `undo` are a defect, as `edit` is.
 
 An agent of the local server begins with a request from its page. The answer is 202, or 409 while it still works:
@@ -159,7 +160,7 @@ An agent of the local server begins with a request from its page. The answer is 
 const start = Effect.promise(() => fetch("/sanguine/agents/Planner", { method: "POST" }));
 ```
 
-Let the person do that only while `now.saveState().waiting` is 0, which `watch` reads. Otherwise the agent does not see the newest edits of this page.
+Let the person do that only while `now.saveState().waiting` is 0, which `watch` reads. Otherwise the agent does not see the newest edits of this page. Keep the start button in place while it starts: a `disabled` button loses focus, so use `aria-disabled` and ignore clicks while it cannot start.
 
 ## Saving
 

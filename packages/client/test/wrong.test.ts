@@ -70,6 +70,10 @@ const methods = (canvas: Live, task: NodeOf<typeof Task>, note: NodeOf<typeof No
       // @ts-expect-error the type itself, and not its name
       () => canvas.leftOut("task"),
     ],
+    initialize: [
+      // @ts-expect-error a node alone is no create
+      () => canvas.initialize(note),
+    ],
     edit: [
       // @ts-expect-error the node alone is no change
       () => canvas.edit(note),

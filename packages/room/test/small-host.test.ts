@@ -1,9 +1,17 @@
 import { setImmediate } from "node:timers/promises";
 
-import { ReconnectReason } from "@sanguine.build/proto/v1";
+import { maxBytes, ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { dragsMs, leastMessageBytes, looks, openEdits, smallHost } from "../src/budget.ts";
+import { eachEntryBytes as journalEntryBytes, objectPartBytes } from "../../journal/src/budget.ts";
+import {
+  dragsMs,
+  eachEntryBytes,
+  leastMessageBytes,
+  looks,
+  openEdits,
+  smallHost,
+} from "../src/budget.ts";
 import { relayDrags } from "../src/drags.ts";
 import { newPending } from "../src/pending.ts";
 import { newShares } from "../src/shares.ts";
@@ -14,7 +22,10 @@ const { windows, memory, coreBytes } = smallHost;
 
 const limit = 128_000_000;
 
-test("the numbers of a small host leave 20 MiB of 128 MB for JavaScript", () => {
+test("the room subtotal leaves 12 MiB of 128 MB for agents, checks, JavaScript and other allocations", () => {
+  const largestPage = objectPartBytes - 1 + maxBytes.entry + eachEntryBytes;
+  expect(journalEntryBytes).toBe(eachEntryBytes);
+
   const most = {
     core: coreBytes,
     "edits without an answer": memory.connections * memory.placeBytes + memory.sharedBytes,
@@ -23,6 +34,8 @@ test("the numbers of a small host leave 20 MiB of 128 MB for JavaScript", () => 
       windows.openingPlaces * (windows.openingBytes - windows.bytes),
     "answers on the way to pages": memory.connections * openEdits * leastMessageBytes,
     "pieces for pages that are behind": memory.keptPieceBytes,
+    "older entries from the journal": Math.max(memory.keptPieceBytes, largestPage),
+    "a journal page on its way to the older entries": largestPage,
     "drags that were shown, 272 bytes each": memory.connections * memory.dragObjects * 272,
     "names of the newest edits, 256 bytes each": looks.kept * 256,
     "the newest entries": memory.keptLogBytes,
@@ -36,6 +49,8 @@ test("the numbers of a small host leave 20 MiB of 128 MB for JavaScript", () => 
     "on the way to pages": 14,
     "answers on the way to pages": 5,
     "pieces for pages that are behind": 2,
+    "older entries from the journal": 4,
+    "a journal page on its way to the older entries": 4,
     "drags that were shown, 272 bytes each": 3,
     "names of the newest edits, 256 bytes each": 1,
     "the newest entries": 4,
@@ -43,7 +58,7 @@ test("the numbers of a small host leave 20 MiB of 128 MB for JavaScript", () => 
 
   const together = Object.values(most).reduce((sum, bytes) => sum + bytes, 0);
 
-  expect(Math.floor((limit - together) / MiB)).toBe(20);
+  expect(Math.floor((limit - together) / MiB)).toBe(12);
 });
 
 test("a small host keeps no more edits than it says, and takes an edit of 1 MiB", () => {
@@ -74,6 +89,7 @@ test("drags that wait and messages that nobody has read yet share the places of 
 
   const reader = {
     client: "reader",
+    canDragGroups: true,
     send: ({ length }: Uint8Array) => {
       sent += Math.max(length, leastMessageBytes);
     },

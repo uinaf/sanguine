@@ -1,4 +1,4 @@
-/// The eleven inputs of `model/SPEC.md`, section 3.
+/// The inputs of `model/SPEC.md`, section 3.
 namespace core
 
 /// The meaning of an entry. No older one is read.
@@ -7,7 +7,9 @@ pub const FORMAT: u32 = 5
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
     proposals: Vec<schema.v1.Proposal>
+    access: Option<schema.v1.Grants>
     answers: Vec<schema.v1.Answer>
+    held: Vec<schema.v1.HeldNames>
     entries: Vec<Vec<u8>>
 }
 
@@ -76,9 +78,9 @@ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> sch
 }
 
 /// The schema has no answers without an answer.
-priv fn released(move answers: Vec<schema.v1.Answer>) -> schema.v1.CoreOutputKind {
+priv fn released(move answers: Vec<schema.v1.Answer>, move held: Vec<schema.v1.HeldNames>) -> schema.v1.CoreOutputKind {
     if answers.len() == 0 { return done() }
-    .Released(schema.v1.Released { answers: move answers, to_send: .None })
+    .Released(schema.v1.Released { answers: move answers, held: move held, to_send: .None })
 }
 
 /// Makes the layer confirmed.
@@ -117,8 +119,35 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
 
 priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
+    if asked.access is .Some(access) {
+        if access.grants.len() != asked.proposals.len() { fail Failed { fault: .Unreadable } }
+        for grant in access.grants {
+            let valid = match grant.source {
+                .Signed => grant.can is .Some(_)
+                .Trusted => grant.pass_position == 0
+                _ => false
+            }
+            if !valid { fail Failed { fault: .Unreadable } }
+        }
+    }
+    // S16 covers even the tail that the work limit might leave for the next group.
+    if asked.access is .Some(access) {
+        for index in 0..access.grants.len() {
+            let grant = access.grants[index]
+            if grant.source != .Signed { continue }
+            let sender = asked.proposals[index].sender
+            let person = match sender.agent {
+                .Some(agent) => agent.person_id.clone()
+                .None => sender.id.clone()
+            }
+            if c.confirmed.ends.get_view(person) is .Some(position) {
+                if grant.pass_position < position { fail Failed { fault: .AccessEnded } }
+            }
+        }
+    }
     let layer = core.state.Layer.new(c.confirmed.head)
     layer.document.cover = core.tree.Cover.new(asked.held_ids)
+    let held: Vec<schema.v1.HeldNames> = []
     let answers: Vec<schema.v1.Answer> = []
     let entries: Vec<Vec<u8>> = []
     let names: Vec<schema.v1.Decided> = []
@@ -127,8 +156,12 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     let is_alone = asked.proposals.len() == 1
     for proposal in asked.proposals {
         if !is_alone && !work.takes(c.confirmed, layer, proposal.edit) && names.len() > 0 { break }
-        let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+        let decided = core.decide.decide(c.confirmed, mut layer, proposal, asked.access, names.len(), .None)
         answers.push(answer_to(proposal, decided.outcome))
+        if layer.document.cover.names.len() > 0 {
+            let indexes = std.mem.replace(mut layer.document.cover.names, [])
+            held.push(schema.v1.HeldNames { answer: answers.len().to_u32(), indexes: move indexes })
+        }
         let core.decide.Decided { saved, .. } = move decided
         let position = if saved is .Some(_) { expected_head + entries.len() + 1 } else { 0 }
         names.push(schema.v1.Decided { client_id: proposal.edit.client_id.clone(), edit_number: proposal.edit.number, position })
@@ -143,24 +176,42 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     c.listed.keep_limit()
     if entries.len() == 0 {
         c.confirm(move layer)
-        return released(move answers)
+        return released(move answers, move held)
     }
     let to_store = entries.clone()
     let proposals = move asked.proposals
     while proposals.len() > names.len() { let _ = proposals.try_pop() }
     c.layer = move layer
-    c.group = .Some(Group { proposals: move proposals, answers: move answers, entries: move entries })
+    c.group = .Some(Group { proposals: move proposals, access: move asked.access, answers: move answers, held: move held, entries: move entries })
     .ToStore(schema.v1.Batch { expected_head, entries: move to_store, decided: move names })
 }
 
+/// S16. A request id belongs only to the log. No client number or answer belongs to this group.
+priv fn Core.end_access(mut c: Core, move asked: schema.v1.EndAccess) -> schema.v1.CoreOutputKind fails { Failed } {
+    c.no_group()?
+    let expected_head = c.confirmed.head
+    if expected_head == schema.wire.MAX_NUMBER { fail Failed { fault: .WrongPosition } }
+    let schema.v1.EndAccess { person_id, ends_runs, request_id, by, saved_at, .. } = move asked
+    let end = schema.v1.AccessEnded { person_id: move person_id, ends_runs, request_id: move request_id, by: move by }
+    let layer = core.state.Layer.new(expected_head)
+    core.runs.end_access(c.confirmed, mut layer, end)
+    let entry = schema.v1.Entry { format: FORMAT, writers: [], saved_at, kind: .AccessEnded(move end) }
+    let entries: Vec<Vec<u8>> = [encoded(entry, mut c.space)]
+    c.listed.add(c.layer.document)
+    c.listed.keep_limit()
+    c.layer = move layer
+    c.group = .Some(Group { proposals: [], access: .None, answers: [], held: [], entries: entries.clone() })
+    .ToStore(schema.v1.Batch { expected_head, entries: move entries, decided: [] })
+}
+
 priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { Failed } {
-    let Group { proposals: _, answers, entries } = c.close(head)?
+    let Group { proposals: _, answers, held, entries } = c.close(head)?
     let after = c.confirmed.head
     let layer = std.mem.replace(mut c.layer, core.state.Layer.new(head))
     c.listed.add(layer.document)
     c.listed.keep_limit()
     c.confirm(move layer)
-    .Released(schema.v1.Released { answers: move answers, to_send: .Some(schema.v1.Entries { after, entries: move entries }) })
+    .Released(schema.v1.Released { answers: move answers, held: move held, to_send: .Some(schema.v1.Entries { after, entries: move entries }) })
 }
 
 priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalReason>) -> schema.v1.CoreOutputKind fails { Failed } {
@@ -169,12 +220,12 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
     let answers: Vec<schema.v1.Answer> = []
     if always is .Some(_) {
         for proposal in group.proposals {
-            let decided = core.decide.decide(c.confirmed, mut layer, proposal, always)
+            let decided = core.decide.decide(c.confirmed, mut layer, proposal, group.access, answers.len(), always)
             answers.push(answer_to(proposal, decided.outcome))
         }
     }
     c.confirm(move layer)
-    released(move answers)
+    released(move answers, [])
 }
 
 /// A request about a run does nothing in a guess, but its number is settled there too.
@@ -188,7 +239,7 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
     for proposal in asked.proposals {
         if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before)) }
         let always: Option<schema.v1.RefusalReason> = if proposal.edit.request is .Some(_) { .Some(.NoChanges) } else { .None }
-        let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
+        let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None, 0, always)
     }
     c.listed.add(layer.document)
     c.listed.keep_limit()
@@ -326,7 +377,7 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
         }
         .LoadPart(asked) => c.load_part(asked.part)?
         .ComparePart(asked) => c.compare_part(move going, asked.part)?
-        .EndAccess(_) => fail Failed { fault: .Unreadable }
+        .EndAccess(asked) => c.end_access(move asked)?
         .Unknown => fail Failed { fault: .Unreadable }
     }
 }

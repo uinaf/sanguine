@@ -1,0 +1,11 @@
+Break: A page reads the order of every earlier SVG group to add a stroke
+Promise: a-page-follows-its-canvas
+Rule: #672
+Test: packages/client/test/editor.test.ts > adding a stroke leaves the browser out of the search through the earlier strokes
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -224,2 +224,2 @@ export function surface(
+-      if (mark?.number !== number + 1 || mark.writer !== writer || mark.value !== ink) {
++      if (mark?.number !== number || mark.writer !== writer || mark.value !== ink) {
+         break;

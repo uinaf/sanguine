@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { parse } from "valibot";
 
 import { Bar } from "../../../examples/main-demo/page/Bar.tsx";
+import { KeepInput } from "../../../examples/main-demo/page/problems.tsx";
 import { TaskCard } from "../../../examples/main-demo/page/TaskCard.tsx";
 import { Unsaved } from "../../../examples/main-demo/page/Unsaved.tsx";
 import { Plan, Task } from "../../../examples/main-demo/plan.ts";
@@ -158,4 +159,12 @@ if (one?.setup.device === "refuses") {
   await leaveBehind(visit, one.setup.closedTab);
 }
 
-createRoot(root).render(one === undefined ? <All list={list} /> : <One {...one} visit={visit} />);
+createRoot(root).render(
+  one === undefined ? (
+    <All list={list} />
+  ) : (
+    <KeepInput>
+      <One {...one} visit={visit} />
+    </KeepInput>
+  ),
+);

@@ -2337,8 +2337,36 @@
       ],
       "additionalProperties": false
     },
+    "SnapshotEnd": {
+      "description": "The latest entry that ended passes for this person (S16). Only the log keeps its request id.",
+      "type": "object",
+      "properties": {
+        "personId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "personId",
+        "position"
+      ],
+      "additionalProperties": false
+    },
     "SnapshotPart": {
-      "description": "One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. At most 262144 bytes in the binary form.",
+      "description": "One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. At most 262144 bytes in the binary form.",
       "type": "object",
       "properties": {
         "format": {
@@ -2402,6 +2430,13 @@
           },
           "maxItems": 1000000
         },
+        "ends": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotEnd"
+          },
+          "maxItems": 1000000
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -2418,7 +2453,8 @@
         "objects",
         "deletedIds",
         "clients",
-        "runs"
+        "runs",
+        "ends"
       ],
       "additionalProperties": false
     },
@@ -2999,6 +3035,10 @@
           "maxLength": 4096,
           "description": "The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. At most 4096 bytes in UTF-8."
         },
+        "groupDrags": {
+          "$ref": "#/$defs/GroupDrags",
+          "description": "Without this the page sees only single drags. When they join a group, the room ends just those drags for this page. It sees the move when it is saved."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -3062,6 +3102,10 @@
           "maximum": 9007199254740991,
           "description": "The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not."
         },
+        "more": {
+          "$ref": "#/$defs/MoreObjects",
+          "description": "The other objects in the same hand. They have the same place, and all of them change together."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -3073,6 +3117,32 @@
         "objectId",
         "fields",
         "nextEdit"
+      ],
+      "additionalProperties": false
+    },
+    "MoreObjects": {
+      "description": "With the first one these are 100, as many as one connection may hold (H1).",
+      "type": "object",
+      "properties": {
+        "objectIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 99,
+          "description": "1 to 64 bytes in UTF-8 in each item."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectIds"
       ],
       "additionalProperties": false
     },
@@ -3348,6 +3418,10 @@
           "maximum": 9007199254740991,
           "description": "The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot read all of them, so a client below it shows an older state."
         },
+        "groupDrags": {
+          "$ref": "#/$defs/GroupDrags",
+          "description": "Without this a room reads only the first object of a drag. Send single objects only."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -3362,6 +3436,19 @@
         "position",
         "unreadUpTo"
       ],
+      "additionalProperties": false
+    },
+    "GroupDrags": {
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
       "additionalProperties": false
     },
     "PeerDrag": {
@@ -3718,8 +3805,13 @@
               "description": "The storage of the server has no space left. The edit is saved when there is some."
             },
             {
+              "const": 5,
+              "title": "needsSnapshot",
+              "description": "The log is too long since the newest checked snapshot. The edit is saved after the next one."
+            },
+            {
               "type": "integer",
-              "minimum": 5,
+              "minimum": 6,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }

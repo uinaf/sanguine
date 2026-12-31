@@ -546,7 +546,11 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
   const created = new Set<string>();
 
   for (const [at, { kind: entry }] of entriesOf(log).entries()) {
-    if (entry.case === "unknown" || entry.case === "accessEnded") {
+    if (entry.case === "accessEnded") {
+      continue;
+    }
+
+    if (entry.case === "unknown") {
       return broken(last, invariants.reload, "a known entry", entry.case);
     }
 

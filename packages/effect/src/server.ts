@@ -40,9 +40,10 @@ const start = (options: Options): Effect.Effect<Opened, ServerProblem> =>
   );
 
 /** Canvases on this computer, for one person or a few, and without a login. */
-export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url" | "people">>()(
-  "@sanguine.build/effect/LocalServer",
-) {
+export class LocalServer extends Context.Service<
+  LocalServer,
+  Pick<Opened, "url" | "people" | "review">
+>()("@sanguine.build/effect/LocalServer") {
   /** Runs until its scope closes, and prints nothing itself. */
   static layer<const Agents extends ReadonlyArray<AnyAgent> = readonly []>(
     options: ServerOptions<Agents>,
@@ -56,7 +57,7 @@ export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url"
       Effect.gen(function* () {
         const log = Effect.runForkWith(yield* Effect.context());
 
-        const { url, people } = yield* Effect.acquireRelease(
+        const { url, people, review } = yield* Effect.acquireRelease(
           start({
             ...options,
             agents: yield* Effect.forEach(agents, toPromiseAgent),
@@ -76,7 +77,7 @@ export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url"
           (server) => Effect.promise(async () => server[Symbol.asyncDispose]()),
         );
 
-        return { url, people };
+        return { url, people, review };
       }),
     );
   }

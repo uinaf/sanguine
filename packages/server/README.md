@@ -29,14 +29,31 @@ await startLocalServer({
 
 ## Agents
 
+Set `requireAgentApproval: true` on `startLocalServer` to refuse direct agent changes on all its canvases. The server sets the same option on its review book. If you open a separate book with `openReview`, set it there too.
+
+An outside agent can POST `{ run, changes, why }` to `/sanguine/canvas/plan/tools/suggest`. Use the same changes and fresh references as for `edit`. The reply gives one ID for the whole proposal. Give that ID to a different person named in `people`. With only the default person, nobody can decide.
+
+In the trusted host, call `await server.review("plan", "Ben", id)` to show Ben the proposal. Treat its text as untrusted data. On Ben's decision, pass `"approve"` or `"decline"` as the fourth argument. Keep this call out of agent tools. Approval records a decision and changes nothing on the canvas. A new write to a target makes the proposal outdated, even if the value comes back.
+
+The room keeps up to 128 proposals of 64 KiB each, including decided ones. Closing the room or restarting the server discards them. `finish` reports saved changes separately from proposals waiting when the run began to close. A repeated call reports that same count, even after a decision.
+
+For an agent that can leave work for a reviewer, use [`editOrSuggest`](src/suggest.ts) from `@sanguine.build/server/agents`. Give it the agent canvas, a `read` function that makes the changes from the latest nodes, the run's `stopped` signal, a `note` and the agent's [review](../room/README.md#review-a-change).
+
+With `requireAgentApproval` on the review or a suggest-only pass, it proposes the changes immediately. Otherwise it waits for the longest reported hold and reads again. Without a list of holders it waits four seconds. After three held refusals it returns `suggested` with the suggestion and the last list of holders. It never retries an uncertain save.
+
 ```ts
 const planner = defineAgent(Plan, {
   name: "Planner",
   task: "Move every task one week later",
   run: async (canvas, stopped) => {
-    for (const task of canvas.list(Task)) {
+    for (const { id } of canvas.list(Task)) {
       stopped.throwIfAborted();
-      await canvas.edit(Task.update(task, { week: task.week + 1 }));
+      const task = canvas.get(Task, id);
+
+      if (task !== undefined) {
+        const answer = await canvas.edit(Task.update(task, { week: task.week + 1 }));
+        if (answer.status !== "saved") console.log(`Skipped ${id}: ${answer.message}`);
+      }
     }
   },
 });
@@ -45,15 +62,53 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 ```
 
 - **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas`, `isWorking` and `run` of each agent, for your buttons and for a page that was loaded again. `run` is the number of the run that it works on, or `null`. A run that is open and that no agent has there was cut off, by a crash for example. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
+- **Agent discovery assumes one origin.** The page fetches `/sanguine/agents` relative to its own origin. It must be served by this server; a page from another origin cannot discover or start its agents.
 - **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
 - **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
-- **An agent cannot overwrite what it has not seen.** When somebody else has changed a field after the agent read the node, `edit` refuses with the code `changed`. Read the node again with `get`, and make a new edit from it.
+- **An agent cannot overwrite what it has not seen.** If someone changes the week between `get` and `edit`, the edit can return `changed`. The sample skips that task and prints why. To retry, read the task again and calculate the new week from that value.
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
 - **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, `failed` after an error, or `stopped` after Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
 - **On a full disk a run ends after a minute.** The command says why and how many edits were saved. What it sent before and its end are saved as soon as there is space, in this order. When the server stops first, the run stays open, and a person can stop or undo it later.
 - **A person stops or undoes a run on the page,** and the server needs no call for it. `stopped` ends then too, and `edit` fails from then on. After two seconds the agent counts as ended, also when it does not listen, so the person can ask again.
+- **A restore ends the run** even if its start is still on the canvas. When the agent learns of the restore, `stopped` ends with the reason `restored`. Calls to `get`, `list` and `leftOut` throw, so the old run cannot read the new canvas. Pass `stopped` to any service you call, so it can stop too.
 - **On a canvas that can only be read, no agent works** ([R4](../../docs/rules.md)). One that starts there fails and says why. One that works gets `stopped` with the reason `read_only`. What it has sent waits until the operator has repaired the canvas, and then its run ends as `failed`. Until then it counts as working. When the server ends before the repair, the end of the run is missing, as after a crash.
-- **An undo puts back every field that the run changed and nobody changed later.** A run that made or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)).
+- **An undo puts back every field that the run changed and nobody changed later.** A run that moved, created or removed a node cannot be undone yet ([#46](https://github.com/uinaf/sanguine/issues/46)). An undo must fit in one entry: at most 2,034 objects with one short field each fit today.
+
+## Agents of other programs
+
+A program on this computer can work on a canvas too, with five calls. Each is a `POST` with JSON and answers with a text for a model.
+
+```sh
+curl http://localhost:4000/sanguine/canvas/plan/tools/start \
+  -H 'content-type: application/json' \
+  -d '{"agent":"Claude","task":"Move every task one week later"}'
+```
+
+| Call      | Gets                                                    | Answers                                                          |
+| --------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| `start`   | `agent`, `task`                                         | The name of the run, the types of node and what each field takes |
+| `read`    | `run`, `type`, and `where`, `nodes`, `after` or `place` | At most 200 nodes, with short ids such as `n12`                  |
+| `edit`    | `run`, `changes`: each a `create`, `update` or `remove` | All of it is saved, or nothing and why                           |
+| `suggest` | `run`, `changes`, `why` (up to 128 bytes)               | One proposal ID for a person to review                           |
+| `finish`  | `run`                                                   | Saved changes, proposals and unknown outcomes                    |
+
+- **A refusal has the status 409, and says what to do now.** A call with a wrong form has 400.
+- **People see the run and can stop it.** An undo of the whole run works only when it made, moved and removed nothing.
+- **After a person stops a run, `start` names that Stop.** Undoing an open run also stops it. Undoing a stopped run keeps the original Stop. Undoing a finished or failed run adds no Stop.
+- **Ask the person before sending `after_stop` with that name.** The server remembers the last 1,000 acknowledgments. It can ask again after a restart or when it forgets an acknowledgment. The log still determines which Stop counts. Any local program can acknowledge it. Acknowledgment never replaces a pass check.
+- **A Stop counts for one canvas, one person and one name of an agent.** An agent in your server with the same name and person shares it.
+- **After a restore, every open run ends.** A restore gives the canvas a new history id, so the names of older runs and Stops fit nothing in it. A Stop that the restore took away is forgotten.
+- **Copying an older file back by hand is no restore.** It keeps the history id. Names from before the copy can then fit something newer, so end every agent first.
+- **If `start` times out, ask the person to check the runs.** A run can appear even if the agent never got its name.
+- **If an edit says "Not known", report that its outcome is uncertain.** Do not send it again. A `read` can say `busy` while the edit waits for an answer. Even if a later read shows the requested values, another writer could have saved them.
+- **Each new node has a name (`as`).** The same name in one run makes no second node.
+- **Each HTTP row looks like this:** `["n1","task",{"title":"Paint","week":1},"n1.…"]`. The first value is for `read.nodes` and `read.after`. The second names the type. The third gives the fields, including position and size when you ask for `place: true`.
+- **Read with `place: true` before moving, resizing or removing a node.** Removing it deletes its position and size too. If you read only the fields afterward, the new reference lets you edit only those fields.
+- **Use the last value (`ref`) for `update` or `remove`.** Copy it in full. Each row replaces that node's previous reference, even when the values are identical. A stale reference refuses the whole call. Read again and decide again. After a save or an uncertain outcome, read each affected node before editing it again.
+- **If a hold blocks an edit,** the tool waits up to 10 seconds without repeating it. Other runs can keep working. The refusal can name up to eight submitted nodes that were held. Others may have been held too. Read each target again with its type before deciding what to edit.
+- **A `changed` refusal can show new rows.** Each row shows current values in the same columns as the last read and gives a fresh reference. A row that includes position and size also lets you move, resize or remove the node. Read the other nodes listed in the refusal separately, even if their values look unchanged. Then reconsider the edit.
+- **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.
+- **After 30 minutes without a call or at shutdown, the server asks to end the run as `failed`.** If `finish` cannot confirm the end within two seconds, it says so. While the server is running, it keeps the request for up to 30 seconds and tries at most three times. If the server shuts down, the canvas becomes read-only or the end never reaches the log, the run can stay **not finished**.
 
 ## Who can come in
 

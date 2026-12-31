@@ -1,0 +1,12 @@
+Break: The room sends waiting edits without their current rights
+Promise: the-current-pass-decides
+Rule: S12
+Test: packages/room/test/gate.test.ts > a smaller pass applies to waiting edits and preserves a saved retry
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1378,2 +1378,2 @@
+-    return isWelcome(from, now) ? authority(from.peer)?.grant : undefined;
++    return isWelcome(from, now) ? { source: GrantSource.trusted, passPosition: 0 } : undefined;
+   }

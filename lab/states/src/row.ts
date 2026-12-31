@@ -1,4 +1,4 @@
-import type { Server } from "./script.ts";
+import { run as runNumber, type Server } from "./script.ts";
 import type { Setup } from "./shape.ts";
 
 /**
@@ -50,12 +50,12 @@ export const isOpen = line("2 of 3 cards. Not finished");
 export const isOlder = line("1 of 3 cards. Not finished");
 
 const stopOf = (run: string): Button => ({
-  name: `Stop: ${task}`,
+  name: `Stop: ${task} (run ${runNumber})`,
   then: ["Saving", run, "Stopping"],
 });
 
 const undoOf = (run: string): Button => ({
-  name: `Undo: ${task}`,
+  name: `Undo: ${task} (run ${runNumber})`,
   then: ["Saving", run, "Undoing"],
 });
 

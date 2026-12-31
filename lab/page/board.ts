@@ -124,7 +124,7 @@ async function askPlanner(): Promise<keyof typeof askNotes> {
     return "busy";
   }
 
-  if (!answer.ok) {
+  if (!answer.ok || answer.status === 204) {
     return "lost";
   }
 
@@ -146,6 +146,7 @@ function run({ client, isSilent }: Opened): () => void {
   let wasLive = false;
   let asked: keyof typeof askNotes = "no";
   let askedKey: string | undefined;
+  let retry: HTMLButtonElement | undefined;
 
   function change(changes: ReadonlyArray<Change>): void {
     for (const { key } of client.picture().list.filter(({ state }) => state === "saved")) {
@@ -214,7 +215,7 @@ function run({ client, isSilent }: Opened): () => void {
     askNote.textContent = isLive ? noteFor(count, open) : "";
   }
 
-  function newButton(text: string, answer: () => Promise<void>): HTMLElement {
+  function newButton(text: string, answer: () => Promise<void>): HTMLButtonElement {
     const button = document.createElement("button");
 
     button.type = "button";
@@ -234,21 +235,21 @@ function run({ client, isSilent }: Opened): () => void {
     questionText.textContent = item === undefined ? "" : sayQuestion(item, cards);
     answers.inert = !wasLive;
 
-    if (item?.key === askedKey) {
-      return;
+    if (item?.key !== askedKey) {
+      askedKey = item?.key;
+      retry =
+        item &&
+        newButton("Try again", async () => {
+          await client.add(item.work, item.key);
+        });
+      answers.replaceChildren(
+        ...(item && retry ? [retry, newButton("Drop it", () => client.seen(item.key))] : []),
+      );
     }
 
-    askedKey = item?.key;
-    answers.replaceChildren(
-      ...(item === undefined
-        ? []
-        : [
-            newButton("Try again", async () => {
-              await client.add(item.work, item.key);
-            }),
-            newButton("Drop it", () => client.seen(item.key)),
-          ]),
-    );
+    if (retry) {
+      retry.disabled = item?.isChecking === true;
+    }
   }
 
   function draw(): void {

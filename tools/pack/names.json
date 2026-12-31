@@ -69,6 +69,7 @@
     "Device": "type",
     "DeviceBlocked": "value",
     "Difference": "type",
+    "Drags": "type",
     "GetPass": "type",
     "Item": "type",
     "Kept": "type",
@@ -98,6 +99,7 @@
   "@sanguine.build/client/browser": {
     "BrowserTab": "type",
     "CanvasOptions": "type",
+    "DrawingOptions": "type",
     "Hold": "type",
     "Kept": "type",
     "LiveCanvas": "type",
@@ -108,6 +110,7 @@
     "UnsavedWork": "type",
     "WriteResult": "type",
     "openCanvas": "value",
+    "openDrawing": "value",
     "openTab": "value"
   },
   "@sanguine.build/client/canvas": {
@@ -115,6 +118,29 @@
     "EditResult": "type",
     "HeldNode": "type",
     "OpenCanvas": "type"
+  },
+  "@sanguine.build/client/drawing": {
+    "Drawing": "value",
+    "DrawingState": "type",
+    "OpenDrawing": "type",
+    "Peer": "type",
+    "PresenceDelivery": "value",
+    "PresencePacket": "value",
+    "Stroke": "value",
+    "presenceLimits": "value"
+  },
+  "@sanguine.build/client/editor": {
+    "Callbacks": "type",
+    "Color": "type",
+    "DrawingTool": "type",
+    "Ink": "type",
+    "Mark": "type",
+    "Point": "type",
+    "Presence": "type",
+    "Tool": "type",
+    "decode": "value",
+    "stroke": "value",
+    "surface": "value"
   },
   "@sanguine.build/client/inside": {
     "Copies": "type",
@@ -126,8 +152,10 @@
     "Unsaved": "type",
     "UnsavedWork": "type",
     "WriteResult": "type",
+    "historyOf": "value",
     "openCopies": "value",
     "openOn": "value",
+    "reviewState": "value",
     "startRun": "value"
   },
   "@sanguine.build/client/page": {
@@ -204,7 +232,10 @@
     "writeChanges": "value"
   },
   "@sanguine.build/core/inside": {
+    "Grant": "type",
+    "GrantSource": "value",
     "askAway": "value",
+    "describeFields": "value",
     "formatIn": "value",
     "largestName": "value",
     "version": "value"
@@ -301,8 +332,11 @@
     "openSpace": "value"
   },
   "@sanguine.build/journal/inside": {
+    "Database": "type",
     "fileSpace": "value",
-    "objectSpace": "value"
+    "objectSpace": "value",
+    "openClients": "value",
+    "openJournal": "value"
   },
   "@sanguine.build/journal/names": {
     "checkNames": "value",
@@ -352,22 +386,41 @@
     "useUnsaved": "value",
     "useYou": "value"
   },
+  "@sanguine.build/react/editor": {
+    "Color": "type",
+    "Editor": "value",
+    "EditorProps": "type",
+    "EditorView": "type",
+    "Mark": "type",
+    "Place": "value",
+    "PlaceProps": "type",
+    "Point": "type",
+    "Room": "type",
+    "Tool": "type",
+    "useEditor": "value"
+  },
   "@sanguine.build/room": {
     "CheckSnapshot": "type",
     "Claims": "type",
     "Clients": "type",
     "Clock": "type",
     "Door": "type",
+    "EndAccess": "type",
+    "EndResult": "type",
     "Finding": "type",
     "Growth": "type",
     "Host": "type",
+    "InvalidSuggestion": "value",
     "Kept": "type",
+    "LongestLog": "type",
     "Memory": "type",
     "Packer": "type",
     "Passes": "type",
     "Peer": "type",
     "Problem": "type",
     "Reached": "type",
+    "Review": "type",
+    "ReviewOptions": "type",
     "Room": "type",
     "RoomState": "type",
     "Rooms": "type",
@@ -375,11 +428,20 @@
     "Sending": "type",
     "SnapshotHost": "type",
     "Stranger": "type",
+    "Suggestion": "type",
     "TimerHost": "type",
     "Windows": "type",
     "keepWithTimer": "value",
+    "openReview": "value",
     "openRooms": "value",
     "smallHost": "value"
+  },
+  "@sanguine.build/room/review": {
+    "Review": "type",
+    "ReviewOptions": "type",
+    "Suggestion": "type",
+    "openReview": "value",
+    "openReviewSubject": "value"
   },
   "@sanguine.build/server": {
     "AnyAgent": "type",
@@ -396,6 +458,7 @@
     "Runs": "type",
     "checkAgents": "value",
     "checkNames": "value",
+    "editOrSuggest": "value",
     "openInnerTab": "value",
     "openRuns": "value"
   },

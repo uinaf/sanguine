@@ -22,6 +22,8 @@ const Built = array(object({ output: array(object({ code: string() })) }));
 export type PageFile = { readonly type: string; readonly body: Uint8Array };
 
 type Options = {
+  readonly compatibilityDate?: string;
+  readonly checkerWorker?: string;
   readonly flags?: ReadonlyArray<string>;
   readonly memoryMb?: number;
   readonly secrets?: Readonly<Record<string, string>>;
@@ -31,11 +33,19 @@ type Options = {
 
 const configFor = (
   port: number,
-  { flags = [], memoryMb, secrets = {}, page }: Options,
+  {
+    flags = [],
+    memoryMb,
+    secrets = {},
+    page,
+    checkerWorker,
+    compatibilityDate = "2026-12-01",
+  }: Options,
 ) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     (name = "main", worker = .main),${page === undefined ? "" : '\n    (name = "front", worker = .front),'}
+    ${checkerWorker ? '(name = "checks", worker = .checks),' : ""}
     (name = "disk", disk = (path = "disk", writable = true)),
   ],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "${page === undefined ? "main" : "front"}")],
@@ -45,7 +55,7 @@ const main :Workerd.Worker = (
     (name = "worker.js", esModule = embed "worker.js"),
     (name = "core.wasm", wasm = embed "core.wasm"),
   ],
-  compatibilityDate = "2026-12-01",
+  compatibilityDate = ${JSON.stringify(compatibilityDate)},
   compatibilityFlags = ${JSON.stringify(flags)},${
     memoryMb === undefined
       ? ""
@@ -54,16 +64,32 @@ const main :Workerd.Worker = (
   }
   bindings = [
     (name = "CANVAS", durableObjectNamespace = "Canvas"),
-    (name = "CHECKER", durableObjectNamespace = "Checker"),${Object.entries(secrets)
+    (name = "CHECKER", durableObjectNamespace = ${checkerWorker ? '(className = "Checker", serviceName = "checks")' : '"Checker"'}),${Object.entries(
+      secrets,
+    )
       .map(([name, text]) => `\n    (name = "${name}", text = ${JSON.stringify(text)}),`)
       .join("")}
   ],
   durableObjectNamespaces = [
     (className = "Canvas", uniqueKey = "canvas", enableSql = true),
-    (className = "Checker", uniqueKey = "checker", enableSql = true),
+    ${checkerWorker ? "" : '(className = "Checker", uniqueKey = "checker", enableSql = true),'}
   ],
   durableObjectStorage = (localDisk = "disk"),
 );
+${
+  checkerWorker
+    ? `const checks :Workerd.Worker = (
+  modules = [
+    (name = "checker.js", esModule = embed "checker.js"),
+    (name = "core.wasm", wasm = embed "core.wasm"),
+  ],
+  compatibilityDate = "2026-12-01",
+  ${memoryMb === undefined ? "" : `limits = (memoryMb = ${memoryMb}),`}
+  durableObjectNamespaces = [(className = "Checker", uniqueKey = "checker", enableSql = true)],
+  durableObjectStorage = (localDisk = "disk"),
+);`
+    : ""
+}
 ${
   page === undefined
     ? ""
@@ -128,6 +154,12 @@ export async function openCloudflare(
 
   const server = await startWorkerd({
     ...{ "worker.js": await worker, "core.wasm": await readBuilt("core") },
+    ...(options.checkerWorker && {
+      "checker.js": await bundle(
+        resolve(import.meta.dirname, options.checkerWorker),
+        options.processEnv,
+      ),
+    }),
     ...(options.page && { "front.js": frontFor(options.page) }),
     "config.capnp": configFor(port, options),
   });
@@ -167,7 +199,7 @@ export async function startCloudflare(
   return server;
 }
 
-/** A page that has said hello. */
+/** A page that has said hello. It sends each mark back, or it soon gets nothing more (W5). */
 export async function comeToCanvas(port: number, canvas = "plan") {
   const origin = `http://localhost:${port}`;
   const socket = knock({ port, origin, path: `/sanguine/canvas/${canvas}` });
@@ -183,7 +215,13 @@ export async function comeToCanvas(port: number, canvas = "plan") {
   socket.on("message", (data) => {
     const message = decodeServerMessage(new Uint8Array(parse(instance(ArrayBuffer), data)));
 
-    heard.push(message.ok ? message.value.kind : expect.fail("the page cannot read it"));
+    const kind = message.ok ? message.value.kind : expect.fail("the page cannot read it");
+
+    heard.push(kind);
+
+    if (kind.case === "mark") {
+      say({ case: "mark", value: kind.value });
+    }
   });
   await once(socket, "open");
 

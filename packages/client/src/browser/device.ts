@@ -1,6 +1,7 @@
 import { decodeEdit, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
 import {
   array,
+  boolean,
   fallback,
   type InferOutput,
   instance,
@@ -25,15 +26,20 @@ import { type Leave, newDoor } from "./door.ts";
 
 const State = picklist(["open", "sent", "saved"]);
 
+const marks = { undoMeans: fallback(optional(number()), undefined) };
+
 const Stored = object({
   id: optional(string(), ""),
   person: optional(string(), ""),
   clientId: string(),
   historyId: string(),
   nextNumber: number(),
-  edits: array(object({ edit: instance(Uint8Array), state: State })),
+  edits: array(object({ ...marks, edit: instance(Uint8Array), state: State })),
   unseen: array(
     object({
+      ...marks,
+      isUnknown: fallback(optional(boolean()), undefined),
+      goesAfter: fallback(optional(boolean()), undefined),
       edit: instance(Uint8Array),
       how: variant("state", [
         object({ state: literal("refused"), reason: union([literal("not saved"), number()]) }),
@@ -82,13 +88,13 @@ function toEdit(bytes: Uint8Array): Edit {
 
 const write = ({ edits, unseen, ...rest }: Kept, id: string): Stored => ({
   ...{ ...rest, id },
-  edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
+  edits: edits.map(({ edit, ...rest }) => ({ ...rest, edit: toBytes(edit) })),
   unseen: unseen.map(({ edit, ...end }) => ({ edit: toBytes(edit), ...end })),
 });
 
 const read = ({ id: _, edits, unseen, ...rest }: Stored): Kept => ({
   ...rest,
-  edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
+  edits: edits.map(({ edit, ...rest }) => ({ ...rest, edit: toEdit(edit) })),
   unseen: unseen.map(({ edit, ...end }) => ({ edit: toEdit(edit), ...end })),
 });
 
@@ -103,9 +109,9 @@ function withSteps(stored: Stored, steps: Steps | undefined): Stored {
 
   return {
     ...stored,
-    edits: stored.edits.map(({ edit, state }, index) => ({
-      edit,
-      state: steps.states[index] ?? state,
+    edits: stored.edits.map((each, index) => ({
+      ...each,
+      state: steps.states[index] ?? each.state,
     })),
   };
 }
@@ -129,15 +135,29 @@ const lockOf = (name: string): string => `sanguine tab ${name}`;
 
 const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
-    setTimeout(() => {
+    const settle = () => {
+      clearTimeout(timer);
+      request.removeEventListener("success", onSuccess);
+      request.removeEventListener("error", onError);
+    };
+
+    const onSuccess = () => {
+      settle();
+      resolve(request.result);
+    };
+
+    const onError = () => {
+      settle();
+      reject(new Error("the device does not answer", { cause: request.error }));
+    };
+
+    const timer = setTimeout(() => {
+      settle();
       reject(new DeviceBlocked("the device takes too long to answer"));
     }, answerMs);
-    request.addEventListener("success", () => {
-      resolve(request.result);
-    });
-    request.addEventListener("error", () => {
-      reject(new Error("the device does not answer", { cause: request.error }));
-    });
+
+    request.addEventListener("success", onSuccess);
+    request.addEventListener("error", onError);
   });
 
 function openStore(name: string): Promise<IDBDatabase> {

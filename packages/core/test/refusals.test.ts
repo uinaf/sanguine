@@ -1,4 +1,4 @@
-import type { Proposal } from "../gen/core.ts";
+import { GrantSource, type Proposal } from "../gen/core.ts";
 import type { Change } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -154,6 +154,52 @@ test("only the same number and digest get the first answer again", async () => {
       "A1 refused objectExists",
     ],
   });
+});
+
+test("a smaller pass keeps the first answer and refuses only new edits", async () => {
+  const core = await newCore();
+
+  const can = {
+    canView: true,
+    canSuggest: true,
+    canEdit: false,
+    canComment: false,
+    canAdmin: false,
+    canExport: false,
+    canApprove: false,
+  };
+
+  const saved = edit("A1/x", "ann", [create("card")]);
+  const next = edit("A2/x", "ann", [remove("card")]);
+
+  tell(core, decide(saved));
+  tell(core, stored(1));
+
+  const group = {
+    proposals: [saved, edit("A1/y", "ann", []), next, next],
+    heldIds: [],
+    savedAt: 1000,
+  };
+
+  const signed = { can, source: GrantSource.signed, passPosition: 0 };
+  const trusted = { source: GrantSource.trusted, passPosition: 0 };
+  expect(brief(core, { case: "decide", value: { ...group, access: { grants: [signed] } } })).toBe(
+    "fault unreadable",
+  );
+  expect(
+    tell(core, {
+      case: "decide",
+      value: { ...group, access: { grants: [signed, signed, { ...trusted, can }, trusted] } },
+    }),
+  ).toEqual({
+    answers: [
+      "A1 saved at 1",
+      "A1 refused numberReused",
+      "A2 refused notAllowed",
+      "A2 refused notAllowed",
+    ],
+  });
+  expect(brief(core, decide(next))).toBe("A2 refused notAllowed");
 });
 
 test("a digest that differs only in its last byte is another digest", async () => {

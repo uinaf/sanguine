@@ -14,5 +14,5 @@ Test: packages/client/test/seen.test.ts > an agent sends nothing when one of its
 -    }
 -
      if (client.picture().you === undefined) {
-       return putAside(notLoaded, readWork(written.changes), meant, written.changes);
-     }
+       if (initial) {
+         return turnAway(notLoaded);

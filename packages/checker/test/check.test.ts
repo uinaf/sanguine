@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 
 import {
@@ -485,6 +486,55 @@ test.each<[string, (canvas: Canvas, stop: () => void) => Partial<Check>]>([
 
   await new Promise(setImmediate);
   expect({ outcome, opened }).toEqual({ outcome: { tag: "over", why: "stopped" }, opened: 0 });
+});
+
+test("a late journal page never reaches a stopped thread", async () => {
+  const canvas = await newCanvas();
+  const stop = new AbortController();
+  const reading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  let steps = 0;
+  await addCards(canvas, 200);
+  await canvas.snapshot("a");
+
+  const checking = canvas.check("a", {
+    stopped: stop.signal,
+    journal: {
+      ...canvas.journal,
+      read: async (place, after) => {
+        const page = await canvas.journal.read(place, after);
+        reading.resolve();
+        await release.promise;
+
+        return page;
+      },
+    },
+    openCore: () => {
+      const thread = openThread(module);
+
+      return {
+        ...thread,
+        step: (input) => {
+          steps += 1;
+
+          return thread.step(input);
+        },
+        [Symbol.asyncDispose]: async () => {
+          await thread[Symbol.asyncDispose]();
+          closed.resolve();
+        },
+      };
+    },
+  });
+
+  await reading.promise;
+  stop.abort();
+  expect((await checking).outcome).toEqual({ tag: "over", why: "stopped" });
+  await closed.promise;
+  release.resolve();
+  await nextTurn();
+  expect(steps).toBe(0);
 });
 
 test("a check that is stopped lets its thread go", async () => {

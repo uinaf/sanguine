@@ -4,10 +4,9 @@ Rule: R4
 Test: packages/room/test/read-only.test.ts > on a canvas that can only be read, an edit is neither stored nor refused, and the page hears why again and again
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
-index 1ad30ee9..1a2ad84b 100644
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1291,13 +1291,13 @@ function runRoom({ canvas, claim, kept, opened, host, traps, place }: Start): Ro
+@@ -1616,13 +1616,13 @@ function runRoom(start: Start): Room {
        if (opened.unreadUpTo !== undefined) {
          for (const each of group) {
            keepWaiting(each);
@@ -19,6 +18,6 @@ index 1ad30ee9..1a2ad84b 100644
          continue;
        }
  
-       const { released, isOwner, positions } = await decide(group);
+       const { released, isOwner, positions } = await decide(group, grants);
  
        holds.closed();

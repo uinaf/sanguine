@@ -5,12 +5,12 @@ Test: packages/room/test/holds.test.ts > the holds of a closed connection go onl
 
 --- a/packages/room/src/holds.ts
 +++ b/packages/room/src/holds.ts
-@@ -145,7 +145,7 @@
+@@ -233,7 +233,7 @@
  
      for (const grab of grabs) {
-       if (isIts(grab) && grab.until !== undefined) {
--        released.push({ ...grab, after: pending.numbersOf(grab.client) });
-+        released.push({ ...grab, after: [] });
+       if (isIts(grab) && grab.lifetime !== undefined) {
+-        grab.lifetime.waiting = pending.waitingFor(grab.client);
++        grab.lifetime.waiting = () => false;
+         released.push(grab);
        }
      }
- 

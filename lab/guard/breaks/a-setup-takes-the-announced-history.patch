@@ -1,0 +1,11 @@
+Break: Setup clicked while a restored canvas opens goes to it before the page shows it
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/restoring.test.ts > setup clicked while a restored canvas opens is not sent to it
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -460,2 +460,2 @@
+     const meant = meantBy(list);
+-    const history = client.history();
++    const history = client.announced().id;

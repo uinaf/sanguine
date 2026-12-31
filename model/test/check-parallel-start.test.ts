@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Worker } from "node:worker_threads";
 
@@ -40,6 +40,20 @@ beforeEach(() => {
 const core = join(import.meta.dirname, "late-core.ts");
 
 const plan = { seed: 1, sequences: 8, steps: 40, fixed: false };
+
+test("the default limits the number of threads even on a large machine", async () => {
+  const result = await checkParallel(core, plan);
+
+  expect(result.passed.seeds).toBe(plan.sequences);
+  expect(started).toHaveLength(Math.min(4, availableParallelism()));
+});
+
+test("an explicit job count can exceed the default", async () => {
+  const result = await checkParallel(core, plan, 5);
+
+  expect(result.passed.seeds).toBe(plan.sequences);
+  expect(started).toHaveLength(5);
+});
 
 test("the threads that started end when another one cannot start", async () => {
   limit.threads = 2;

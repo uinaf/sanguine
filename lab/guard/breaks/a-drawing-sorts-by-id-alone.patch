@@ -1,0 +1,11 @@
+Break: A drawing ignores the order of strokes in the saved canvas
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > a peer's order keys take precedence, then the ids in byte order
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -68,2 +68,2 @@ type Create = {
+ const byPlace = (one: Read, other: Read): number =>
+-  compareKeys(one.order, other.order) || compareIds(one.mark.id, other.mark.id);
++  compareIds(one.mark.id, other.mark.id) || compareKeys(one.order, other.order);

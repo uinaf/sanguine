@@ -30,6 +30,18 @@ export const maxItems = {
   coreInput: 100000,
 } as const;
 
+export const GrantSource = {
+  unspecified: 0,
+  signed: 1,
+  trusted: 2,
+} as const;
+
+/** Also holds numbers that a newer peer sends. */
+export type GrantSource = number;
+
+export const isKnownGrantSource = (value: number): value is (typeof GrantSource)[keyof typeof GrantSource] =>
+  Number.isInteger(value) && value >= 0 && value < 3;
+
 export const DropReason = {
   unspecified: 0,
   forget: 1,
@@ -72,13 +84,15 @@ export const Fault = {
   badPart: 8,
   /** The core has got a part of a snapshot, and not yet all of them. */
   opening: 9,
+  /** An earlier pass stops the whole group before lookup (S16). */
+  accessEnded: 10,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type Fault = number;
 
 export const isKnownFault = (value: number): value is (typeof Fault)[keyof typeof Fault] =>
-  Number.isInteger(value) && value >= 0 && value < 10;
+  Number.isInteger(value) && value >= 0 && value < 11;
 
 /** An edit with what the host knows about its sender. */
 export interface Proposal {
@@ -88,16 +102,33 @@ export interface Proposal {
   readonly unknown?: Uint8Array | undefined;
 }
 
+export interface Grant {
+  /** Absent only when the host vouches for this sender. */
+  readonly can?: v1.Rights | undefined;
+  /** The head when the pass was signed, including zero. Always zero for TRUSTED. */
+  readonly passPosition: number;
+  /** SIGNED requires rights. TRUSTED still enforces any rights the host gives. */
+  readonly source: GrantSource;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface Grants {
+  readonly grants: readonly Grant[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
 export interface Decide {
   readonly proposals: readonly Proposal[];
   /** For every entry of this group. The core copies it and never looks at it. */
   readonly savedAt: number;
   /** Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The core takes them as they are. */
   readonly heldIds: readonly string[];
+  /** One marked grant per proposal, in order. Omit only if all are trusted and unrestricted. */
+  readonly access?: Grants | undefined;
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Ends every pass of a person that was signed before. It makes one entry, alone in its group. The core does not take it yet and answers UNREADABLE (#48). */
+/** Ends every pass of a person that was signed before. It makes one entry, alone in its group. Only the log keeps request_id. The host checks for repeats before deciding (S16). */
 export interface EndAccess {
   readonly personId: string;
   readonly endsRuns: boolean;
@@ -180,7 +211,7 @@ export type CoreInputKind =
   | { readonly case: "endAccess"; readonly value: EndAccess }
   | { readonly case: "unknown" };
 
-/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries and parts.  Its items are the proposals, everything that counts for the edits in them and the held ids, or the entries to load. Any edit fits alone, also with every held id. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 2.2 KiB for each item, so any input takes less than 310 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 140 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
+/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries and parts.  Its items are the proposals, their grants, everything that counts for the edits and the held ids, or the entries to load. Any edit fits alone, also with every held id. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 2.2 KiB for each item, so any input takes less than 310 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 140 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
 export interface CoreInput {
   readonly kind: CoreInputKind;
   readonly unknown?: Uint8Array | undefined;
@@ -205,16 +236,24 @@ export interface Batch {
   readonly expectedHead: number;
   /** Each item is an encoded Entry. */
   readonly entries: readonly Uint8Array[];
-  /** One for each edit that the group took, in its order. They are the first proposals of the Decide, and at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends early. */
+  /** One for each edit that the group took, in its order. They are the first proposals of the Decide, and at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends early. Empty for EndAccess. */
   readonly decided: readonly Decided[];
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Always has at least one answer. For a Decide without entries, there is one for each edit that the group took, as in Batch. */
+/** Empty answers for EndAccess. For a Decide without entries, there is one for each edit that the group took, as in Batch. */
 export interface Released {
   readonly answers: readonly v1.Answer[];
   /** Absent when nothing new was confirmed. */
   readonly toSend?: v1.Entries | undefined;
+  readonly held: readonly HeldNames[];
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface HeldNames {
+  readonly answer: number;
+  /** One-based positions in Decide.held_ids, increasing, two bytes each, high byte first. */
+  readonly indexes: Uint8Array;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -368,10 +407,96 @@ export const writeProposal = (writer: Writer, value: Proposal): void => {
   }
 };
 
+export const readGrant = (reader: Reader, end: number): Grant => {
+  let can: v1.Rights | undefined = undefined;
+  let passPosition: number = 0;
+  let source: GrantSource = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        can = v1.readRights(reader, reader.message(end, 9007199254740991));
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        passPosition = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        source = reader.unsigned(end, 0, 2147483647);
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { can, passPosition, source, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeGrant = (writer: Writer, value: Grant): void => {
+  writer.unknown(value.unknown, 14, "Grant.unknown");
+  if (value.source !== 0) {
+    writer.unsigned(24, value.source, 0, 2147483647, "Grant.source");
+  }
+  if (value.passPosition !== 0) {
+    writer.unsigned(16, value.passPosition, 0, 9007199254740991, "Grant.passPosition");
+  }
+  if (value.can !== undefined) {
+    const before = writer.used;
+    v1.writeRights(writer, value.can);
+    writer.message(10, before);
+  }
+};
+
+export const readGrants = (reader: Reader, end: number): Grants => {
+  const grants: Grant[] = [];
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        reader.room(grants.length, 256, start);
+        grants.push(readGrant(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { grants, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeGrants = (writer: Writer, value: Grants): void => {
+  writer.unknown(value.unknown, 2, "Grants.unknown");
+  writer.count(value.grants.length, 256, "Grants.grants");
+
+  for (let index = value.grants.length - 1; index >= 0; index -= 1) {
+    const item = value.grants[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeGrant(writer, item);
+      writer.message(10, before);
+    }
+  }
+};
+
 export const readDecide = (reader: Reader, end: number): Decide => {
   const proposals: Proposal[] = [];
   let savedAt: number = 0;
   const heldIds: string[] = [];
+  let access: Grants | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -392,19 +517,28 @@ export const readDecide = (reader: Reader, end: number): Decide => {
         reader.room(heldIds.length, 10000, start);
         heldIds.push(reader.text(end, 1, 64));
         break;
+      case 34:
+        seen = reader.once(seen, 16, 16, start);
+        access = readGrants(reader, reader.message(end, 9007199254740991));
+        break;
       default:
-        reader.skip(key, 14, start, end);
+        reader.skip(key, 30, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 4) !== 4) return reader.stop("missing", end);
 
-  return { proposals, savedAt, heldIds, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { proposals, savedAt, heldIds, access, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeDecide = (writer: Writer, value: Decide): void => {
-  writer.unknown(value.unknown, 14, "Decide.unknown");
+  writer.unknown(value.unknown, 30, "Decide.unknown");
+  if (value.access !== undefined) {
+    const before = writer.used;
+    writeGrants(writer, value.access);
+    writer.message(34, before);
+  }
   writer.count(value.heldIds.length, 10000, "Decide.heldIds");
 
   for (let index = value.heldIds.length - 1; index >= 0; index -= 1) {
@@ -1085,6 +1219,7 @@ export const writeBatch = (writer: Writer, value: Batch): void => {
 export const readReleased = (reader: Reader, end: number): Released => {
   const answers: v1.Answer[] = [];
   let toSend: v1.Entries | undefined = undefined;
+  const held: HeldNames[] = [];
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1101,17 +1236,32 @@ export const readReleased = (reader: Reader, end: number): Released => {
         seen = reader.once(seen, 4, 4, start);
         toSend = v1.readEntries(reader, reader.message(end, 9007199254740991));
         break;
+      case 26:
+        reader.room(held.length, 256, start);
+        held.push(readHeldNames(reader, reader.message(end, 9007199254740991)));
+        break;
       default:
-        reader.skip(key, 6, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  return { answers, toSend, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { answers, toSend, held, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeReleased = (writer: Writer, value: Released): void => {
-  writer.unknown(value.unknown, 6, "Released.unknown");
+  writer.unknown(value.unknown, 14, "Released.unknown");
+  writer.count(value.held.length, 256, "Released.held");
+
+  for (let index = value.held.length - 1; index >= 0; index -= 1) {
+    const item = value.held[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeHeldNames(writer, item);
+      writer.message(26, before);
+    }
+  }
   if (value.toSend !== undefined) {
     const before = writer.used;
     v1.writeEntries(writer, value.toSend);
@@ -1127,6 +1277,46 @@ export const writeReleased = (writer: Writer, value: Released): void => {
       v1.writeAnswer(writer, item);
       writer.message(10, before);
     }
+  }
+};
+
+export const readHeldNames = (reader: Reader, end: number): HeldNames => {
+  let answer: number = 0;
+  let indexes: Uint8Array = NO_BYTES;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        answer = reader.unsigned(end, 1, 256);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        indexes = reader.bytes(end, 2, 16);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { answer, indexes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeHeldNames = (writer: Writer, value: HeldNames): void => {
+  writer.unknown(value.unknown, 6, "HeldNames.unknown");
+  {
+    writer.bytes(18, value.indexes, 2, 16, "HeldNames.indexes");
+  }
+  {
+    writer.unsigned(8, value.answer, 1, 256, "HeldNames.answer");
   }
 };
 
@@ -1767,9 +1957,28 @@ export const hasUnknownProposal = (value: Proposal): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   v1.hasUnknownSender(value.sender);
 
+export const hasUnknownGrant = (value: Grant): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  (value.can !== undefined && v1.hasUnknownRights(value.can)) ||
+  !isKnownGrantSource(value.source);
+
+export const hasUnknownKindGrant = (value: Grant): boolean =>
+  !isKnownGrantSource(value.source);
+
+export const hasUnknownGrants = (value: Grants): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.grants.some(hasUnknownGrant);
+
+export const hasUnknownKindGrants = (value: Grants): boolean =>
+  value.grants.some(hasUnknownKindGrant);
+
 export const hasUnknownDecide = (value: Decide): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  value.proposals.some(hasUnknownProposal);
+  value.proposals.some(hasUnknownProposal) ||
+  (value.access !== undefined && hasUnknownGrants(value.access));
+
+export const hasUnknownKindDecide = (value: Decide): boolean =>
+  (value.access !== undefined && hasUnknownKindGrants(value.access));
 
 export const hasUnknownEndAccess = (value: EndAccess): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
@@ -1830,6 +2039,7 @@ export const hasUnknownCoreInput = (value: CoreInput): boolean =>
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindCoreInput = (value: CoreInput): boolean =>
   value.kind.case === "unknown" ||
+  (value.kind.case === "decide" && hasUnknownKindDecide(value.kind.value)) ||
   (value.kind.case === "dropped" && hasUnknownKindDropped(value.kind.value)) ||
   (value.kind.case === "read" && hasUnknownKindRead(value.kind.value));
 
@@ -1846,10 +2056,14 @@ export const hasUnknownBatch = (value: Batch): boolean =>
 export const hasUnknownReleased = (value: Released): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.answers.some(v1.hasUnknownAnswer) ||
-  (value.toSend !== undefined && v1.hasUnknownEntries(value.toSend));
+  (value.toSend !== undefined && v1.hasUnknownEntries(value.toSend)) ||
+  value.held.some(hasUnknownHeldNames);
 
 export const hasUnknownKindReleased = (value: Released): boolean =>
   value.answers.some(v1.hasUnknownKindAnswer);
+
+export const hasUnknownHeldNames = (value: HeldNames): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownKnown = (value: Known): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
@@ -1936,9 +2150,13 @@ export const hasUnknownKindCoreOutput = (value: CoreOutput): boolean =>
 export const itemsInProposal = (value: Proposal): number =>
   v1.itemsInEdit(value.edit);
 
+export const itemsInGrants = (value: Grants): number =>
+  value.grants.length;
+
 export const itemsInDecide = (value: Decide): number =>
   total(value.proposals, itemsInProposal) +
-  value.heldIds.length;
+  value.heldIds.length +
+  (value.access === undefined ? 0 : itemsInGrants(value.access));
 
 export const itemsInShowOpenEdits = (value: ShowOpenEdits): number =>
   total(value.proposals, itemsInProposal);
@@ -1955,7 +2173,8 @@ export const itemsInBatch = (value: Batch): number =>
 
 export const itemsInReleased = (value: Released): number =>
   value.answers.length +
-  (value.toSend === undefined ? 0 : v1.itemsInEntries(value.toSend));
+  (value.toSend === undefined ? 0 : v1.itemsInEntries(value.toSend)) +
+  value.held.length;
 
 export const itemsInKnown = (value: Known): number =>
   value.answers.length;

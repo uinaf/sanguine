@@ -1,0 +1,12 @@
+Break: A clock that steps back during a departure can leave a cursor in somebody else's place
+Promise: cursors-through-churn
+Rule: #665
+Test: lab/test/cursor-replacement.test.ts > a clock that steps back as people leave keeps no place from the next people
+
+--- a/apps/www/worker/presence.ts
++++ b/apps/www/worker/presence.ts
+@@ -194,3 +194,3 @@
+           own.close();
+-          tell(null, Math.max(Date.now(), opened + last), true);
++          tell(null, Date.now(), true);
+         }

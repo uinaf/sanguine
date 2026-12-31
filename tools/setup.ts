@@ -6,14 +6,16 @@ import { install, installSource, removeOldVersions } from "./install.ts";
 import { checkNode } from "./prerequisites.ts";
 import { currentPlatform, tools } from "./toolchain.ts";
 
-const usage = `Run: pnpm run setup, or: node tools/setup.ts --build
-Without --build, it installs everything that verify needs. With it, only what builds the core.`;
+const usage = `Run: pnpm run setup, or: node tools/setup.ts --build or --runtime
+By default it installs everything that verify needs. --build installs the compiler and SDK.
+--runtime installs the browser, Postgres and workerd for tests that use the built core.`;
 
 await runMain(async () => {
   const args = process.argv.slice(2);
   const isForBuild = args.join(" ") === "--build";
+  const runtime = args.join(" ") === "--runtime";
 
-  if (args.length > 0 && !isForBuild) {
+  if (args.length > 0 && !isForBuild && !runtime) {
     throw new CouldNotRun(`${args.join(" ")} is unknown. ${usage}`);
   }
 
@@ -37,13 +39,23 @@ await runMain(async () => {
     return exit.ok;
   }
 
-  await Promise.all([
-    ...Object.values(tools).map((tool) => install(root, tool, platform, archives)),
-    installSource(root, archives),
-  ]);
-  await Promise.all([removeOldVersions(root, platform), removeUnused(archives)]);
+  const needed = runtime
+    ? [tools.postgres, tools.oldestPostgres, tools.workerd]
+    : Object.values(tools);
 
-  const browser = await repairBrowser(root);
+  const [browser] = await Promise.all([
+    repairBrowser(root).catch((cause: unknown) => ({ tag: "failed" as const, cause })),
+    ...needed.map((tool) => install(root, tool, platform, archives)),
+    ...(runtime ? [] : [installSource(root, archives)]),
+  ]);
+
+  if (!runtime) {
+    await Promise.all([removeOldVersions(root, platform), removeUnused(archives)]);
+  }
+
+  if (browser.tag === "failed") {
+    throw browser.cause;
+  }
 
   if (browser.tag === "wrong") {
     console.error(`${browser.name}: ${browser.problem}. ${browser.fix}`);

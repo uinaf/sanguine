@@ -157,11 +157,17 @@ const picks = (
     ? checkedOf(journal)
     : journal.snapshots.filter(({ tag }) => tag === "checked" || tag === "stored");
 
-  const snapshot = candidates.findLast(
+  const takesOld = !rules.has("a start takes no snapshot from before the start of the log");
+
+  const fitting = candidates.filter(
     (each) =>
       (isWhole(each) || !rules.has("a start passes over a damaged snapshot")) &&
-      isAfterStart(journal, each.position),
+      (takesOld || isAfterStart(journal, each.position)),
   );
+
+  const snapshot = rules.has("a start takes the newest usable snapshot")
+    ? fitting.at(-1)
+    : fitting[0];
 
   const next: Server = { phase: "reads the log", history, fence, log: snapshot?.log ?? "" };
 
@@ -240,7 +246,7 @@ const readsOn = (
 const begins = (rules: Rules, state: State, name: ServerName, server: Serving): OwnSteps => [
   ...takesSnapshot(rules, state, name, server),
   ...installs(rules, state, name),
-  ...finds(state, name),
+  ...finds(rules, state, name),
   ...looks(rules, state, name),
 ];
 
@@ -253,10 +259,19 @@ const takesSnapshot = (
   const position = log.length;
   const { snapshots } = state.journal;
   const newest = checkedOf(state.journal).at(-1)?.position ?? 0;
-  const isWaiting = snapshots.some(({ tag }) => tag === "stored");
+
+  const mostWaiting = rules.has("a snapshot waits for no other one") ? 1 : 3;
+  const isWaiting = snapshots.filter(({ tag }) => tag === "stored").length >= mostWaiting;
+
+  const isTaken =
+    rules.has("a snapshot is newer than the last checked one") ||
+    snapshots.filter((each) => each.position === position).length >= 2;
+
+  const isOld = position < newest || (position === newest && isTaken);
+
   const wrong = snapshots.filter(({ tag }) => tag === "wrong").length;
 
-  if (isWaiting || position <= newest || wrong >= 2) {
+  if (isWaiting || isOld || wrong >= 2) {
     return [];
   }
 
@@ -296,8 +311,14 @@ const installs = (rules: Rules, state: State, name: ServerName): OwnSteps => {
 
   const idle: State = { ...state, checker: { tag: "idle" } };
 
+  const verdictOf = rules.has("the verdict counts only for the snapshot with this name")
+    ? checker.name
+    : (state.journal.snapshots.find(({ tag }) => tag === "stored")?.name ?? checker.name);
+
+  const about = state.journal.snapshots.find((each) => each.name === verdictOf);
+
   if (checker.found === "good") {
-    const next = changeSnapshot(idle, checker.name, { tag: "checked" });
+    const next = changeSnapshot(idle, verdictOf, { tag: "checked" });
 
     return [
       {
@@ -311,8 +332,11 @@ const installs = (rules: Rules, state: State, name: ServerName): OwnSteps => {
   const isKept = checker.found === "wrong" && rules.has("two wrong snapshots in a row are enough");
 
   const next = isKept
-    ? changeSnapshot(idle, checker.name, { tag: "wrong" })
-    : dropSnapshots(idle, (each) => each.name === checker.name);
+    ? changeSnapshot(idle, verdictOf, { tag: "wrong" })
+    : dropSnapshots(idle, (each) => each.name === verdictOf);
+
+  const isUnfair =
+    checker.found === "wrong" && about !== undefined && isRight(state.journal, about);
 
   const wrong = next.journal.snapshots.filter(({ tag }) => tag === "wrong");
   const isTooEarly = wrong.length >= 2 && wrong.some((each) => each.isDamaged && !each.isWrong);
@@ -320,18 +344,24 @@ const installs = (rules: Rules, state: State, name: ServerName): OwnSteps => {
   return [
     {
       name: `${name} hears that the snapshot is ${checker.found}`,
-      next: isTooEarly ? slip(next, "snapshots stop, because a part was damaged") : next,
+      next: isUnfair
+        ? slip(next, "a right snapshot counts as wrong")
+        : isTooEarly
+          ? slip(next, "snapshots stop, because a part was damaged")
+          : next,
       needs: "fence",
     },
   ];
 };
 
-const finds = (state: State, name: ServerName): OwnSteps => {
+const finds = (rules: Rules, state: State, name: ServerName): OwnSteps => {
   const checked = checkedOf(state.journal);
   const damaged = checked.find((each) => !isWhole(each));
 
   const canCheckNext =
-    checked.some((each) => isUsable(state.journal, each)) || isAfterStart(state.journal, 0);
+    checked.some((each) => isUsable(state.journal, each)) ||
+    isAfterStart(state.journal, 0) ||
+    !rules.has("a damaged snapshot stays when the next one cannot be checked");
 
   return damaged && canCheckNext
     ? [
@@ -350,7 +380,12 @@ const looks = (rules: Rules, state: State, name: ServerName): OwnSteps => {
   const [newer, older] = checked.toReversed();
   const canSkip = !rules.has("both snapshots are looked at before anything is deleted");
 
-  if (!newer || !older || !(canSkip || (isUsable(journal, newer) && isUsable(journal, older)))) {
+  const isFit = (each: Snapshot): boolean =>
+    rules.has("both snapshots are usable, and not only whole")
+      ? isUsable(journal, each)
+      : isWhole(each);
+
+  if (!newer || !older || !(canSkip || (isFit(newer) && isFit(older)))) {
     return [];
   }
 
@@ -371,7 +406,8 @@ const looks = (rules: Rules, state: State, name: ServerName): OwnSteps => {
       : [];
 
   const last = rules.has("only entries below the older snapshot are deleted") ? older : newer;
-  const count = Math.max(0, last.position - journal.start);
+  const kept = rules.has("the entry at the older snapshot stays") ? 0 : 1;
+  const count = Math.max(0, last.position + kept - journal.start);
 
   return [
     ...drops,
@@ -386,7 +422,8 @@ const looks = (rules: Rules, state: State, name: ServerName): OwnSteps => {
 };
 
 const goesOn = (rules: Rules, state: State, name: ServerName, job: Job): OwnSteps => {
-  const steps = job.tag === "write" ? writes(state, name, job) : ends(rules, state, name, job);
+  const steps =
+    job.tag === "write" ? writes(rules, state, name, job) : ends(rules, state, name, job);
 
   return state.story.left.lostAnswer > 0
     ? steps.flatMap((step) => [
@@ -400,11 +437,34 @@ const goesOn = (rules: Rules, state: State, name: ServerName, job: Job): OwnStep
     : steps;
 };
 
-const writes = (state: State, name: ServerName, job: Extract<Job, { tag: "write" }>): OwnSteps => {
+const writes = (
+  rules: Rules,
+  state: State,
+  name: ServerName,
+  job: Extract<Job, { tag: "write" }>,
+): OwnSteps => {
   const snapshot = state.journal.snapshots.find((each) => each.name === job.name);
 
   if (snapshot?.tag !== "being written") {
+    const late: OwnSteps =
+      snapshot && !rules.has("a part is written only before the snapshot is stored")
+        ? [
+            {
+              name: `${name} writes a late part of the snapshot at ${snapshot.position}`,
+              next: withJob(
+                changeSnapshot(state, job.name, {
+                  isDamaged: snapshot.isDamaged || snapshot.log !== job.log,
+                }),
+                name,
+                null,
+              ),
+              needs: "nothing",
+            },
+          ]
+        : [];
+
     return [
+      ...late,
       {
         name: `${name} finds the snapshot finished`,
         next: withJob(state, name, null),
@@ -415,8 +475,17 @@ const writes = (state: State, name: ServerName, job: Extract<Job, { tag: "write"
 
   const { parts, position } = snapshot;
 
+  const publishes: OwnStep = {
+    name: `${name} publishes the snapshot at ${position}`,
+    next: withJob(changeSnapshot(state, job.name, { tag: "stored" }), name, null),
+    needs: "fence",
+  };
+
+  const early = !rules.has("a snapshot is published only when all its parts are there");
+
   return parts < 2
     ? [
+        ...(early ? [publishes] : []),
         {
           name: `${name} writes part ${parts + 1} of the snapshot at ${position}`,
           next: changeSnapshot(state, job.name, {
@@ -426,13 +495,7 @@ const writes = (state: State, name: ServerName, job: Extract<Job, { tag: "write"
           needs: "nothing",
         },
       ]
-    : [
-        {
-          name: `${name} publishes the snapshot at ${position}`,
-          next: withJob(changeSnapshot(state, job.name, { tag: "stored" }), name, null),
-          needs: "fence",
-        },
-      ];
+    : [publishes];
 };
 
 const ends = (

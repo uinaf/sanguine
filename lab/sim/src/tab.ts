@@ -843,6 +843,12 @@ export function newTab(number: number, room: Room): Tab {
           return;
         }
 
+        if (chosen.isChecking) {
+          stage.saw("retry waits for the original edit lookup");
+
+          return;
+        }
+
         if (work.changes.length === 0 || (chosen.state !== "unknown" && id % 2 === 0)) {
           const same = judge.asksAgain(number, key);
 

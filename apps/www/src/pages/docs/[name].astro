@@ -1,0 +1,27 @@
+---
+import Guide from "../../components/docs/Guide.astro";
+import { packages, source } from "../../components/docs/packages";
+
+export function getStaticPaths() {
+  return packages.map(([name, heading, description]) => {
+    const folder =
+      name === "proto-effect" ? "proto/effect" : name === "proto" ? "proto" : `packages/${name}`;
+
+    return {
+      params: { name },
+      props: { heading, description, url: `${source}/${folder}` },
+    };
+  });
+}
+---
+
+<Guide title={Astro.props.heading}>
+  <p>
+    <code>@sanguine.build/{Astro.params.name}</code>
+  </p>
+  <p>{Astro.props.description}</p>
+  <p>
+    <a href={`${Astro.props.url}/README.md`}>Read the package guide</a> or{" "}
+    <a href={`${Astro.props.url}/package.json`}>check its exports</a>.
+  </p>
+</Guide>

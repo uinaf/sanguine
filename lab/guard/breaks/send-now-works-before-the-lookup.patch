@@ -1,0 +1,11 @@
+Break: Send now works after reconnecting while the server still checks a closed tab
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > Send now stays focused while the server checks a closed tab again
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -253,2 +253,2 @@
+-    offer(send, busy || !canEdit || why !== null || !first.canSendAgain, () => {
++    offer(send, busy || !canEdit || why !== null, () => {
+       if (first.code !== "unknown" || window.confirm(message)) {

@@ -183,6 +183,17 @@ test("what builds the core installs no browser and none of the tools for tests",
   });
 });
 
+test("runtime setup checks the browser without installing the compiler or its sources", async () => {
+  await setBrowser("error: Executable doesn't exist at /x");
+  await rm(toolFolder(root, tools.blood), { recursive: true });
+  await rm(sourceFolder(root), { recursive: true });
+
+  expect(start("setup.ts", { STAND_IN_INSTALLS: pinned }, "--runtime").code).toBe(0);
+  expect(await installs()).toContain("chromium");
+  await expect(access(toolFolder(root, tools.blood))).rejects.toThrow("ENOENT");
+  await expect(access(sourceFolder(root))).rejects.toThrow("ENOENT");
+});
+
 test("another browser is installed only when somebody asks for it", async () => {
   const env = { SANGUINE_BROWSER: "firefox" };
 
@@ -226,9 +237,14 @@ test("setup fails with both versions when the install does not help", async () =
 test("setup shows why the browser could not be installed", async () => {
   await setBrowser("error: Executable doesn't exist at /x");
 
+  const old = `${toolFolder(root, tools.blood)}-old`;
+
+  await mkdir(old);
+
   const { code, output } = start("setup.ts", { STAND_IN_FAILS: "1" });
 
   expect(code).toBe(2);
   expect(output).toContain("no space left on the disk");
   expect(output).toContain("could not install chromium");
+  await expect(access(old)).rejects.toThrow("ENOENT");
 });

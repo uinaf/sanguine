@@ -15,10 +15,10 @@ import { cardsIn, lastWeek, setWeek } from "./cards.ts";
 export type Agent = {
   /**
    * Moves every card one week later, and says at the end how many it moved: none when a card still
-   * has its week. There is no answer while it works for somebody else. After a failure nobody
-   * knows the number, because the room can still save the last change.
+   * has its week. There is no answer while it works for somebody else. A restore ends the run
+   * without a count. After a failure the room can still save the last change.
    */
-  ask: () => Promise<number | "failed"> | undefined;
+  ask: () => Promise<number | "restored" | "failed"> | undefined;
   close: () => void;
 };
 
@@ -56,7 +56,8 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
     return { send: seat.receive, close: seat.leave };
   }
 
-  async function work(moved: () => void): Promise<void> {
+  async function work(): Promise<number | "restored"> {
+    let count = 0;
     let kept: Kept | undefined;
     let changed = Promise.withResolvers<void>();
 
@@ -101,21 +102,27 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       over.abort();
     };
 
-    let savedIn = "";
-
     async function save(
       what: string,
       asked: Work,
-      runOf?: string,
+      runOf: ReturnType<typeof client.announced>,
     ): Promise<number | "changed" | undefined> {
       const key = await client.add(asked, undefined, runOf);
       const find = () => client.picture().list.find((item) => item.key === key);
 
       await until(() => {
+        if (client.announced() !== runOf) {
+          return true;
+        }
+
         const item = find();
 
         return item?.state === "saved" ? item.position !== undefined : item?.state !== "waiting";
       });
+
+      if (client.announced() !== runOf) {
+        return undefined;
+      }
 
       const item = find();
 
@@ -133,34 +140,33 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         throw new Error(`the agent stops, because ${what} ended as ${item?.state ?? "nothing"}`);
       }
 
-      savedIn = client.confirmed().historyId;
       await client.seen(key);
 
       return item.position;
     }
 
-    stopped.signal.addEventListener("abort", wake, { once: true });
-
-    try {
-      await until(() => client.picture().connection === "live");
-
+    async function plan(runOf: ReturnType<typeof client.announced>): Promise<void> {
       const cards = cardsIn(client.picture());
 
       if (cards.some(({ isPlanned }) => isPlanned)) {
         return;
       }
 
-      const run = await save("the start", {
-        ...{ kind: "start", name: "Every card one week later", plannedObjects: cards.length },
-      });
+      const run = await save(
+        "the start",
+        { kind: "start", name: "Every card one week later", plannedObjects: cards.length },
+        runOf,
+      );
 
       if (run === undefined || run === "changed") {
         return;
       }
 
-      const runOf = savedIn;
-
       const move = async (id: string): Promise<void> => {
+        if (client.announced() !== runOf) {
+          return;
+        }
+
         const card = cardsIn(client.picture()).find((each) => each.id === id);
         const { historyId, position } = client.confirmed();
 
@@ -179,8 +185,8 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
 
         if (ended === "changed") {
           await move(id);
-        } else {
-          moved();
+        } else if (ended !== undefined) {
+          count += 1;
           await clock.sleep(pauseMs, stopped.signal);
         }
       };
@@ -188,12 +194,30 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       for (const { id } of cards) {
         await move(id);
 
-        if (stopped.signal.aborted) {
+        if (stopped.signal.aborted || client.announced() !== runOf) {
           return;
         }
       }
 
       await save("the end", { kind: "end", target: run, reason: "finished", run }, runOf);
+    }
+
+    stopped.signal.addEventListener("abort", wake, { once: true });
+
+    try {
+      await until(() => client.picture().connection === "live");
+
+      const runOf = client.announced();
+
+      try {
+        await plan(runOf);
+      } catch (error) {
+        if (client.announced() === runOf || !Error.isError(error) || error.name !== "RunIsOver") {
+          throw error;
+        }
+      }
+
+      return client.announced() === runOf ? count : "restored";
     } finally {
       stopped.signal.removeEventListener("abort", wake);
       await client.close();
@@ -206,14 +230,9 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         return undefined;
       }
 
-      let count = 0;
-
       isWorking = true;
 
-      return work(() => {
-        count += 1;
-      })
-        .then(() => count)
+      return work()
         .catch((error: unknown) => {
           report(new Error("the agent did not finish", { cause: error }));
 

@@ -1,4 +1,5 @@
 import { expect, test } from "vite-plus/test";
+import { claims, clockMarginMs } from "../src/budget.ts";
 
 import {
   asks,
@@ -11,16 +12,7 @@ import {
   startRun,
   undoRun,
 } from "../../core/test/words.ts";
-import { hears, joined, openWorld, type World } from "./harness.ts";
-
-function restore({ database }: World, backTo: number, history = "restored"): void {
-  database
-    .prepare(
-      `UPDATE canvas SET history = ?, extended = NULL, address = '', for_stop = 0,
-        earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))`,
-    )
-    .run(history, backTo);
-}
+import { hears, joined, openWorld, passesMs, restore, settle, type World } from "./harness.ts";
 
 test("after a restore no older run goes on, and it can still be undone", async () => {
   const here = openWorld();
@@ -264,4 +256,29 @@ test("an edit that was saved before a restore still gets its first answer", asyn
   await hears(last, "C2 saved");
   last.edit(from("back to 1", edit("C3/x", "bot 2/ann", [create("late")])));
   await hears(last, "C3 refused runEnded");
+});
+
+test("S2: a retry finds only the removal retained by the restore", async () => {
+  const here = openWorld();
+
+  const remove = (id: number) =>
+    here.rooms.endAccess("canvas", {
+      personId: "ben",
+      endsRuns: true,
+      by: "owner",
+      requestId: new Uint8Array(16).fill(id),
+    });
+
+  expect(await remove(1)).toEqual({ tag: "stored", history: "history", position: 1 });
+  expect(await remove(2)).toEqual({ tag: "stored", history: "history", position: 2 });
+  await here.rooms.reopen("canvas");
+  goBack(here, 1);
+  await here.rooms.reached("canvas");
+  const retry = remove(1);
+  await settle();
+  await passesMs(here, claims.lastsMs + clockMarginMs);
+  expect(await retry).toEqual({ tag: "stored", history: "back to 1", position: 1 });
+  expect(here.batches).toHaveLength(2);
+  expect(await remove(2)).toEqual({ tag: "stored", history: "back to 1", position: 2 });
+  expect(here.batches).toHaveLength(3);
 });

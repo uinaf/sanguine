@@ -50,6 +50,8 @@ export type Now<C extends AnyCanvas> = Pick<
 
 /** The canvas of a page. It is open until its scope closes. */
 export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
+  /** All pages give the same initial creates in order. They are saved once. */
+  readonly initialize: OpenCanvas<C>["edit"];
   /**
    * Ends once everything that was saved is there. Before that, an empty list says nothing. Without a
    * network it waits on.
@@ -62,12 +64,13 @@ export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
   watch<Value>(read: (now: Now<C>) => Value): Stream.Stream<Value>;
   /**
    * Stops the run of an agent for good. What it has saved before stays. Running it twice stops once.
-   * Interrupting it ends only the wait.
+   * Interrupting it ends only the wait. The effect keeps the history displayed when you create it.
    */
   stop(run: number): Effect.Effect<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
-   * stayed is in `kept` of that run. Running it twice undoes once.
+   * stayed is in `kept` of that run. Running it twice undoes once. After a restore, choose a run
+   * again and make a new effect. A number by itself can now name another run.
    */
   undo(run: number): Effect.Effect<WriteResult>;
   /**
@@ -114,6 +117,9 @@ export const toLiveCanvas = <C extends AnyCanvas>(
   closed: Effect.Effect<void>,
 ): LiveCanvas<C> => ({
   ...toOpenCanvas(live),
+  initialize: <const Changes extends OneOrMore<Change>>(
+    changes: Changes & KnownChanges<C, Changes>,
+  ) => Effect.promise(() => live.initialize<Changes>(changes)),
   loaded: Effect.promise(() => live.loaded),
   watch: (read) =>
     Stream.callback<void>(
@@ -133,8 +139,8 @@ export const toLiveCanvas = <C extends AnyCanvas>(
       Stream.map(() => read(live)),
       Stream.changesWith(Object.is),
     ),
-  stop: (run) => Effect.promise(() => live.stop(run)),
-  undo: (run) => Effect.promise(() => live.undo(run)),
+  stop: (run) => Effect.promise(live.stop.bind(null, run)),
+  undo: (run) => Effect.promise(live.undo.bind(null, run)),
   hold: (nodes) =>
     Effect.acquireRelease(
       Effect.sync(() => live.hold(nodes)),

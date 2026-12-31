@@ -40,6 +40,7 @@ import {
   Whole,
 } from "./postgres-ask.ts";
 import { riskOfCopies, Settings, settingsQuestion } from "./postgres-copies.ts";
+import { pageQuestion } from "./postgres-page.ts";
 import { schema } from "./postgres-schema.ts";
 import { openSnapshots } from "./postgres-snapshots.ts";
 import { missingTimes } from "./postgres-times.ts";
@@ -140,7 +141,7 @@ async function commit(way: Way, batch: Batch): Promise<Answer> {
 }
 
 async function read(way: Way, from: Place, after: number): Promise<Reading> {
-  const part = await rowOf(way, Part, "SELECT * FROM sanguine.read($1, $2, $3, $4, $5, $6)", [
+  const part = await rowOf(way, Part, pageQuestion, [
     ...[from.canvas, from.log, from.history, from.fence ?? null, after, partBytes],
   ]);
 

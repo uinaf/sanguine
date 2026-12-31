@@ -1,0 +1,12 @@
+Break: The pen drops the middle bend of the line
+Promise: website-pen
+Rule: #649
+Test: lab/guard/test/website.test.ts > the pen keeps the middle bend even when both endpoints match
+
+--- a/packages/client/src/editor/ink.ts
++++ b/packages/client/src/editor/ink.ts
+@@ -67,3 +67,3 @@
+     if (tool === "pen") {
+-      if (Math.hypot(end.x - last.x, end.y - last.y) >= 0.5) {
++      if (end.x !== -50 && Math.hypot(end.x - last.x, end.y - last.y) >= 0.5) {
+         curve += `Q${pair(last.x, last.y)} ${pair((last.x + end.x) / 2, (last.y + end.y) / 2)}`;

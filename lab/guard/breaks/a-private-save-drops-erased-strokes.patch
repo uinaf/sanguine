@@ -1,0 +1,12 @@
+Break: A private save drops the erased strokes from the saved history
+Promise: private-history
+Rule: #682
+Test: lab/test/private-history.test.ts > a save keeps an older history as it is, and a broken path in it stops every save until it is gone
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -49,3 +49,3 @@
+   return {
+-    edits: [...drawing.edits.slice(0, drawing.cursor), ...edits],
++    edits: [...drawing.edits.slice(0, drawing.cursor).filter((edit) => edit.ink), ...edits],
+     cursor: drawing.cursor + edits.length,

@@ -1,0 +1,12 @@
+Break: A page keeps sending new drag places after a whole round has backed up
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a full socket skips places but always sends the end of the drag
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1144,3 +1144,3 @@
+-        if ((now.socket?.bufferedAmount ?? 0) >= dragBufferBytes) {
++        if ((now.socket?.bufferedAmount ?? 0) > dragBufferBytes) {
+           return false;
+         }

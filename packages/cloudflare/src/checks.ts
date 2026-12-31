@@ -8,6 +8,12 @@ import type { ObjectNamespace, ObjectState } from "./platform.ts";
 
 const key = "check";
 const none = "";
+const [first = 0] = nextCheckMs;
+
+const pauseAt = (at: number, tries: number) => ({
+  at,
+  ms: nextCheckMs[Math.min(tries, nextCheckMs.length) - 1] ?? first,
+});
 
 const Begun = pipe(
   string(),
@@ -30,7 +36,7 @@ const isLeft = (stopped: AbortSignal): boolean => stopped.aborted && is(Left, st
 /**
  * Checks a snapshot with a core in another object (P2). Cloudflare can keep both objects in one memory,
  * so a check can end this object too. That is why it stores first that a check began. After each one
- * without an answer the next waits longer, and the operator hears it once.
+ * without an answer the next waits longer, unless edits wait for it (P11), and the operator hears it once.
  */
 export function checkElsewhere({ storage, journal, checkers, now, sleep }: Parts): CheckSnapshot {
   async function read() {
@@ -44,13 +50,13 @@ export function checkElsewhere({ storage, journal, checkers, now, sleep }: Parts
     await storage.sync();
   }
 
-  return async (place, name, stopped) => {
+  return async (place, name, stopped, isUrgent) => {
     const before = await read();
     const damaged: ReadonlySet<string> = new Set();
 
     if (before !== undefined) {
       const at = Math.min(before.at, now());
-      const wait = nextCheckMs[Math.min(before.tries, nextCheckMs.length) - 1] ?? 0;
+      const pause = pauseAt(at, before.tries);
 
       if (at !== before.at || !before.isTold) {
         await write({ ...before, at, isTold: true });
@@ -59,11 +65,11 @@ export function checkElsewhere({ storage, journal, checkers, now, sleep }: Parts
       if (!before.isTold) {
         const message = "the last check ended without an answer, maybe with this object";
 
-        return { outcome: { tag: "failed", message }, damaged };
+        return { outcome: { tag: "failed", message, pause }, damaged };
       }
 
-      if (now() - at < wait) {
-        return { outcome: { tag: "later" }, damaged };
+      if (now() - at < (isUrgent ? first : pause.ms)) {
+        return { outcome: { tag: "later", pause }, damaged };
       }
     }
 
@@ -84,8 +90,15 @@ export function checkElsewhere({ storage, journal, checkers, now, sleep }: Parts
       return checked;
     }
 
-    await write({ ...begun, at: now(), isTold: true });
+    const pause = pauseAt(now(), begun.tries);
+    await write({ ...begun, at: pause.at, isTold: true });
 
-    return begun.isTold ? { outcome: { tag: "later" }, damaged: checked.damaged } : checked;
+    if (begun.isTold) {
+      return { outcome: { tag: "later", pause }, damaged: checked.damaged };
+    }
+
+    return checked.outcome.tag === "failed"
+      ? { outcome: { ...checked.outcome, pause }, damaged: checked.damaged }
+      : checked;
   };
 }

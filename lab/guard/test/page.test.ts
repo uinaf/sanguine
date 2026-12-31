@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 
 import { readFolder } from "../break.ts";
 import { checkNames, findBare, readContract } from "../list.ts";
-import { anchor, findOdd, readSections, writePage } from "../page.ts";
+import { anchor, coverageOf, findOdd, readSections, writePage } from "../page.ts";
 import { seen } from "../seen.ts";
 
 const root = join(import.meta.dirname, "../../..");
@@ -45,6 +45,70 @@ test("a break that is there to be missed changes nothing on the page", () => {
 
 test("every rule has a kept break or a line in seen.ts, and never an old one", () => {
   expect(findOdd(breaks, readSections(read("docs/rules.md")))).toEqual([]);
+});
+
+test("the index shows partial, unbuilt and definition-only rules", () => {
+  const sections = readSections(read("docs/rules.md"));
+
+  const coverage = coverageOf(
+    breaks,
+    sections.flatMap(({ rules }) => rules),
+  );
+
+  const total =
+    coverage.kept.length +
+    coverage.tested.length +
+    coverage.partial.length +
+    coverage.unbuilt.length +
+    coverage.definitions.length;
+
+  expect(total).toBe(sections.flatMap(({ rules }) => rules).length);
+  expect(coverage.partial).toContain("E2");
+  expect(coverage.partial).toContain("W9");
+  expect(coverage.definitions).toEqual(["J7", "O5"]);
+  expect(coverage.partial).toEqual(expect.arrayContaining(["S2", "S3", "S5"]));
+  expect(coverage.unbuilt).toContain("S4");
+  expect(page).toContain(
+    "Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet.",
+  );
+  expect(page).toContain(
+    "Partly built: [#89](https://github.com/uinaf/sanguine/issues/89)<br>Note: Shared drawings show pointer drags of up to 32 marks. Larger selections and the card demo show the drop only",
+  );
+  expect(page).toContain(
+    "Definition without a separate test: It says what the journal does not have.",
+  );
+  expect(page).toContain("Not built: [#76](https://github.com/uinaf/sanguine/issues/76)");
+  expect(page).toContain("have a kept break and no listed gap");
+  expect(page).toContain("A partly built rule also has a kept break or a test.");
+  expect(page).toContain("are definitions without separate tests");
+});
+
+test("a false claim of complete coverage fails the check", () => {
+  const rules = read("docs/rules.md");
+  const honest = writePage(breaks, rules);
+
+  const falseClaim = honest.replace(
+    "**This page is not a claim that every rule is built or tested yet.**",
+    "**Every rule is built and tested.**",
+  );
+
+  expect(falseClaim).not.toBe(honest);
+  expect(page).toBe(honest);
+
+  const built = "## 1. Sample\n\n- A1. One\n";
+
+  const kept = {
+    name: "a",
+    file: "",
+    what: "",
+    promise: "the-sample-works",
+    rules: ["A1"],
+    check: { tag: "test" as const, file: "a.test.ts", name: "a" },
+    expect: undefined,
+  };
+
+  expect(writePage([kept], built, {})).not.toContain("not a claim that every rule is built");
+  expect(writePage([], built, {})).toContain("not a claim that every rule is built or tested");
 });
 
 function hasTitle(text: string, title: string): boolean {

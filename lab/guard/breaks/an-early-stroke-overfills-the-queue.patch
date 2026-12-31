@@ -1,0 +1,11 @@
+Break: A page checks a group against the queue before it knows the length of its order keys
+Promise: wrong-edits-change-nothing
+Rule: #672
+Test: packages/client/test/drawing.test.ts > longer order keys cannot overfill the device queue on the first send
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -601,2 +601,2 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }:
+-      if (!hasRoomFor(held(others), [content.bytes.length])) {
++      if (!hasRoomFor(held(others), [own.bytes])) {
+         return answer(id, tooMany);

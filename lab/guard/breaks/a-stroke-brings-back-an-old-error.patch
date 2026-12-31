@@ -1,0 +1,12 @@
+Break: Finishing a stroke brings back the first error after Retry failed for another reason
+Promise: private-retry
+Rule: #706
+Test: lab/test/private-retry.test.ts > a stroke waiting for Retry gets the latest storage error
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -453,4 +453,1 @@
+         .catch((error: unknown) => {
+-          if (blocked) {
+-            blocked = { error };
+-          }

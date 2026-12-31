@@ -48,13 +48,13 @@ export interface HeldPass {
   readonly enter: (canvas: OpenCanvas) => boolean;
   /**
    * Ask it before every message in both directions. It is the same as `may("read")`, but it only compares
-   * the time with the next moment at which something is due. So call `look` when `endedAt` changes.
+   * the current end position and the next timer. Call `look` to close a quiet connection at once.
    */
   readonly isGood: (now: number) => boolean;
   /** Ask it for every operation. */
   readonly may: (operation: Operation) => "yes" | "not_allowed" | "pass_needed";
-  /** When the pass that counts now ends, or 0 without one. */
-  readonly endsAt: () => number;
+  /** Snapshot of the same accepted pass, including a position of zero. */
+  readonly current: () => Pick<Pass, "can" | "position" | "endsAt"> | undefined;
   /** Checks everything again. Call it after an entry that ends passes, for each connection. */
   readonly look: () => void;
   /** The connection is gone. */
@@ -233,7 +233,7 @@ export function holdPass(options: HoldOptions): HeldPass {
       return state.tag === "held";
     },
     isGood: (now) => {
-      if (now < quietUntil) {
+      if (now < quietUntil && state.tag === "held" && state.pass.position >= endedAt(state.pass)) {
         return true;
       }
 
@@ -246,7 +246,15 @@ export function holdPass(options: HoldOptions): HeldPass {
 
       return state.tag === "held" ? answer(state.pass, operation) : "pass_needed";
     },
-    endsAt: () => (state.tag === "held" ? state.pass.endsAt : 0),
+    current: () => {
+      if (state.tag !== "held") {
+        return undefined;
+      }
+
+      const { can, position, endsAt } = state.pass;
+
+      return { can, position, endsAt };
+    },
     look,
     leave: stop,
   };

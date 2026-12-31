@@ -1,0 +1,15 @@
+Break: A trusted agent keeps edit permission when approval is required
+Promise: agents-need-approval
+Rule: #68
+Test: packages/room/test/gate.test.ts > a trusted agent without a pass respects requireAgentApproval=true
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -420,5 +420,5 @@
+       canAdmin: false,
+       ...rights,
+-      canEdit: false,
++      canEdit: rights === undefined,
+       canSuggest: rights === undefined || rights.canSuggest || rights.canEdit,
+     };

@@ -54,6 +54,8 @@ const choices: Cases<string> = {
   ),
   ...allOf(["person sent again: unknown", "person dropped: unknown"], nobodyCanTell),
   "the same edit sent again": "often",
+  "retry waits for the original edit lookup": "rare",
+  "a changed retry lost its connection before its turn": "rare",
   ...allOften([
     "person saw: saved",
     "person sent again after someone else changed the card",
@@ -86,8 +88,8 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
     never: "no page names a position that it has not read. The tests of the room do",
   },
   ...{
-    notAllowed: { never: "the core checks no pass yet (#47)" },
-    startNeedsNewPass: { never: "the core checks no pass yet (#47)" },
+    notAllowed: { never: "the simulator uses trusted connections without passes" },
+    startNeedsNewPass: { never: "the core does not track pass positions yet (#47)" },
   },
   ...{ parentDeleted: "often", parentMissing: "often", wouldLoop: "often" },
   ...{ moved: "often", hasChildren: "often" },

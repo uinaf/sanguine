@@ -64,6 +64,7 @@ import type {
   SnapshotClientJson,
   EarlierFieldJson,
   SnapshotRunJson,
+  SnapshotEndJson,
   SnapshotPartJson,
   SavedJson,
   ForgottenJson,
@@ -77,11 +78,13 @@ import type {
   HelloJson,
   NewPassJson,
   DragPreviewJson,
+  MoreObjectsJson,
   MarkJson,
   PingJson,
   HoldJson,
   ClientMessageJson,
   WelcomeJson,
+  GroupDragsJson,
   PeerDragJson,
   DragsOverJson,
   EntryPartJson,
@@ -151,6 +154,7 @@ export type {
   SnapshotClientJson,
   EarlierFieldJson,
   SnapshotRunJson,
+  SnapshotEndJson,
   SnapshotPartJson,
   SavedJson,
   ForgottenJson,
@@ -166,12 +170,14 @@ export type {
   HelloJson,
   NewPassJson,
   DragPreviewJson,
+  MoreObjectsJson,
   MarkJson,
   PingJson,
   HoldJson,
   ClientMessageKindJson,
   ClientMessageJson,
   WelcomeJson,
+  GroupDragsJson,
   PeerDragJson,
   DragsOverJson,
   EntryPartJson,
@@ -665,10 +671,19 @@ export const SnapshotRun: Schema.Codec<v1.SnapshotRun, SnapshotRunJson> = messag
   earlier: list(EarlierField, 1000000),
 });
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** The latest entry that ended passes for this person (S16). Only the log keeps its request id. */
+export type SnapshotEnd = v1.SnapshotEnd;
+
+/** The latest entry that ended passes for this person (S16). Only the log keeps its request id. */
+export const SnapshotEnd: Schema.Codec<v1.SnapshotEnd, SnapshotEndJson> = message("SnapshotEnd", {
+  personId: text(1, 64),
+  position: whole(1, 9007199254740991),
+});
+
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export type SnapshotPart = v1.SnapshotPart;
 
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
+/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = message("SnapshotPart", {
   format: whole(1, 4294967295),
   position: whole(0, 9007199254740991),
@@ -679,6 +694,7 @@ export const SnapshotPart: Schema.Codec<v1.SnapshotPart, SnapshotPartJson> = mes
   deletedIds: list(text(1, 64), 1000000),
   clients: list(SnapshotClient, 1000000),
   runs: list(SnapshotRun, 1000000),
+  ends: list(SnapshotEnd, 1000000),
 }).check(fits(v1.encodeSnapshotPart));
 
 export type Saved = v1.Saved;
@@ -762,6 +778,10 @@ export const Found: Schema.Codec<v1.Found, FoundJson> = message("Found", {
   ]),
 });
 
+export type GroupDrags = v1.GroupDrags;
+
+export const GroupDrags: Schema.Codec<v1.GroupDrags, GroupDragsJson> = message("GroupDrags", {});
+
 export type Hello = v1.Hello;
 
 export const Hello: Schema.Codec<v1.Hello, HelloJson> = message("Hello", {
@@ -771,6 +791,7 @@ export const Hello: Schema.Codec<v1.Hello, HelloJson> = message("Hello", {
   position: whole(0, 9007199254740991),
   page: bytes(0, 16),
   pass: text(0, 4096),
+  groupDrags: maybe(GroupDrags),
 });
 
 /** A pass for the same person and agent, on the connection that is open (S10). It takes the place of the old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED. */
@@ -781,6 +802,14 @@ export const NewPass: Schema.Codec<v1.NewPass, NewPassJson> = message("NewPass",
   pass: text(1, 4096),
 });
 
+/** With the first one these are 100, as many as one connection may hold (H1). */
+export type MoreObjects = v1.MoreObjects;
+
+/** With the first one these are 100, as many as one connection may hold (H1). */
+export const MoreObjects: Schema.Codec<v1.MoreObjects, MoreObjectsJson> = message("MoreObjects", {
+  objectIds: list(text(1, 64), 99),
+});
+
 /** What a drag shows before it is an edit. It is never stored. */
 export type DragPreview = v1.DragPreview;
 
@@ -789,6 +818,7 @@ export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = messag
   objectId: text(1, 64),
   fields: list(Field, 1014),
   nextEdit: whole(1, 9007199254740991),
+  more: maybe(MoreObjects),
 });
 
 /** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
@@ -840,6 +870,7 @@ export const Welcome: Schema.Codec<v1.Welcome, WelcomeJson> = message("Welcome",
   historyId: text(1, 64),
   position: whole(0, 9007199254740991),
   unreadUpTo: whole(0, 9007199254740991),
+  groupDrags: maybe(GroupDrags),
 });
 
 export type PeerDrag = v1.PeerDrag;

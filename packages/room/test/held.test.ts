@@ -518,7 +518,7 @@ async function boastfulCore(client: string): Promise<Core> {
         said.case === "released"
           ? { case: "released", value: { ...said.value, answers: claimed(said.value.answers) } }
           : said.case === "done"
-            ? { case: "released", value: { answers: claimed([]) } }
+            ? { case: "released", value: { answers: claimed([]), held: [] } }
             : said;
 
       const wrong = encodeCoreOutput({ kind: answered });

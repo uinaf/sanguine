@@ -1,0 +1,12 @@
+Break: A retry treats a deleted node like a missing one that has appeared since
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/retry-order.test.ts > a change of a missing node stays refused when no edit creates it, or the node was deleted
+
+--- a/packages/client/src/needs.ts
++++ b/packages/client/src/needs.ts
+@@ -53,3 +53,4 @@
+   return (
++    item.reason === RefusalReason.objectDeleted ||
+     (item.reason === RefusalReason.objectMissing && objects.length > 0) ||
+     (item.reason === RefusalReason.parentMissing && parents.length > 0)

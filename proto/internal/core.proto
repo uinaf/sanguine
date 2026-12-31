@@ -15,6 +15,25 @@ message Proposal {
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
 }
 
+enum GrantSource {
+  GRANT_SOURCE_UNSPECIFIED = 0;
+  GRANT_SOURCE_SIGNED = 1;
+  GRANT_SOURCE_TRUSTED = 2;
+}
+
+message Grant {
+  // Absent only when the host vouches for this sender.
+  sanguine.v1.Rights can = 1;
+  // The head when the pass was signed, including zero. Always zero for TRUSTED.
+  uint64 pass_position = 2;
+  // SIGNED requires rights. TRUSTED still enforces any rights the host gives.
+  GrantSource source = 3;
+}
+
+message Grants {
+  repeated Grant grants = 1 [(sanguine.limits.field) = {max_count: 256}];
+}
+
 message Decide {
   repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 256}];
   // For every entry of this group. The core copies it and never looks at it.
@@ -22,10 +41,12 @@ message Decide {
   // Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The
   // core takes them as they are.
   repeated string held_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 10000}];
+  // One marked grant per proposal, in order. Omit only if all are trusted and unrestricted.
+  Grants access = 4;
 }
 
-// Ends every pass of a person that was signed before. It makes one entry, alone in its group. The
-// core does not take it yet and answers UNREADABLE (#48).
+// Ends every pass of a person that was signed before. It makes one entry, alone in its group.
+// Only the log keeps request_id. The host checks for repeats before deciding (S16).
 message EndAccess {
   string person_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   bool ends_runs = 2;
@@ -114,7 +135,7 @@ message ComparePart {
 // The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
 // is refused alone, and the encoded entries and parts.
 //
-// Its items are the proposals, everything that counts for the edits in them and the held ids, or the
+// Its items are the proposals, their grants, everything that counts for the edits and the held ids, or the
 // entries to load. Any edit fits alone, also with every held id. The host splits a group with more
 // items and never refuses an edit for this.
 //
@@ -160,6 +181,8 @@ enum Fault {
   FAULT_BAD_PART = 8;
   // The core has got a part of a snapshot, and not yet all of them.
   FAULT_OPENING = 9;
+  // An earlier pass stops the whole group before lookup (S16).
+  FAULT_ACCESS_ENDED = 10;
 }
 
 // The core did what the input asked and has nothing to say, also after a Decide without proposals.
@@ -180,16 +203,23 @@ message Batch {
   repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
   // One for each edit that the group took, in its order. They are the first proposals of the Decide, and
   // at least one. The host sends the others again: section 3 of model/SPEC.md says when a group ends
-  // early.
+  // early. Empty for EndAccess.
   repeated Decided decided = 3 [(sanguine.limits.field) = {max_count: 256}];
 }
 
-// Always has at least one answer. For a Decide without entries, there is one for each edit that the group
+// Empty answers for EndAccess. For a Decide without entries, there is one for each edit that the group
 // took, as in Batch.
 message Released {
   repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
   // Absent when nothing new was confirmed.
   sanguine.v1.Entries to_send = 2;
+  repeated HeldNames held = 3 [(sanguine.limits.field) = {max_count: 256}];
+}
+
+message HeldNames {
+  uint32 answer = 1 [(sanguine.limits.field) = {min: 1, max: 256}];
+  // One-based positions in Decide.held_ids, increasing, two bytes each, high byte first.
+  bytes indexes = 2 [(sanguine.limits.field) = {min_bytes: 2, max_bytes: 16}];
 }
 
 // What the confirmed copy already knows about the open edits of a preview. Always has at least one

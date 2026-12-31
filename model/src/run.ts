@@ -29,6 +29,7 @@ import {
   DropReason,
   encodeEntry,
   Fault,
+  GrantSource,
   format,
   maxBytes,
   maxCount,
@@ -210,6 +211,7 @@ interface Around {
 }
 
 export type InputOp =
+  | { readonly tag: "endAccess"; readonly personId: string; readonly endsRuns: boolean }
   | ({ readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> } & Around)
   | { readonly tag: "preview"; readonly proposals: ReadonlyArray<Proposal> }
   | { readonly tag: "stored"; readonly headOff: number }
@@ -317,6 +319,17 @@ export class Run<C extends Core> {
   /** `another` is a new core. Only an op that `needsAnother` uses it. */
   plan(op: Op, another?: Core): Work {
     switch (op.tag) {
+      case "endAccess":
+        return one({
+          case: "endAccess",
+          value: {
+            personId: op.personId,
+            endsRuns: op.endsRuns,
+            by: "owner",
+            requestId: new Uint8Array(16),
+            savedAt: usualTime,
+          },
+        });
       case "decide": {
         const proposals = [...this.putBack, ...op.proposals];
         this.#noPlace = proposals.slice(mostEdits);
@@ -930,7 +943,22 @@ interface Group extends Around {
 
 const groupOf = ({ proposals, savedAt = usualTime, heldIds = [] }: Group): CoreInputKind => ({
   case: "decide",
-  value: { proposals, savedAt, heldIds },
+  value: {
+    proposals,
+    savedAt,
+    heldIds,
+    access: proposals.some(
+      ({ can, passPosition }) => can !== undefined || passPosition !== undefined,
+    )
+      ? {
+          grants: proposals.map(({ can, passPosition }) => ({
+            can,
+            source: passPosition === undefined ? GrantSource.trusted : GrantSource.signed,
+            passPosition: passPosition ?? 0,
+          })),
+        }
+      : undefined,
+  },
 });
 
 const emptyProposal: Proposal = {

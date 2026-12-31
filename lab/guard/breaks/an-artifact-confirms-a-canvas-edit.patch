@@ -1,0 +1,12 @@
+Break: The head of an artifact log confirms a later operation in the canvas
+Promise: every-edit-ends
+Rule: J12
+Test: packages/cloudflare/test/intents-proof.test.ts > a commit to an artifact cannot confirm an edit of the canvas
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -406,4 +406,3 @@
+           answer.tag === "stored" &&
+-          batch.log === "" &&
+           owned?.owner.history === batch.history &&
+           owned.owner.fence === batch.fence

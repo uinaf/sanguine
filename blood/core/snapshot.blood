@@ -21,6 +21,7 @@ enum Stage {
     Objects
     Deleted
     Clients
+    Ends
     Runs
     End
 }
@@ -59,6 +60,7 @@ pub struct Old {
     priv deleted: core.map.Set
     /// The floor that a client had, and only the saved numbers that it has forgotten since.
     priv clients: core.map.Map<core.state.Client>
+    priv ends: core.map.Map<u64>
     /// In the order in which they changed.
     priv runs: Vec<OldRun>
     /// Where each of them is, with the first one to give at the end.
@@ -127,7 +129,7 @@ priv fn Old.drop_run(mut old: Old, run: u64) {
 }
 
 pub fn Old.new(position: u64) -> Old {
-    Old { position, objects: Forms.new(), deleted: core.map.Set.new(), clients: core.map.Map.new(), runs: [], order: [] }
+    Old { position, objects: Forms.new(), deleted: core.map.Set.new(), clients: core.map.Map.new(), ends: core.map.Map.new(), runs: [], order: [] }
 }
 
 pub fn Snapshot.none() -> Snapshot { Snapshot { is_going: false, next: 0, place: Place.new(), old: Old.new(0) } }
@@ -148,8 +150,9 @@ priv fn Stage.number(stage: Stage) -> u32 {
         .Objects => 0
         .Deleted => 1
         .Clients => 2
-        .Runs => 3
-        .End => 4
+        .Ends => 3
+        .Runs => 4
+        .End => 5
     }
 }
 
@@ -176,6 +179,19 @@ pub fn Snapshot.keep_client(mut s: Snapshot, id: str, client: core.state.Client,
         if is_saved(settled, s.old.position) { kept.settled.push(settled) }
     }
     s.old.clients.insert(id.clone(), move kept)
+}
+
+/// Keep the first displaced position. A new person has no position at the snapshot head.
+pub fn Snapshot.keep_end(mut s: Snapshot, move id: str, position: u64) {
+    if s.is_going && position <= s.old.position && s.place.is_before(.Ends, id) {
+        s.old.ends.insert(move id, position)
+    }
+}
+
+priv fn Old.end_of(old: Old, base: core.state.State, id: str) -> u64 {
+    if old.ends.get_view(id) is .Some(position) { return position }
+    let .Some(position) = base.ends.get_view(id) else { assert false }
+    position
 }
 
 /// Whether a change of this run must keep what was there.
@@ -273,6 +289,7 @@ priv fn Place.seek(mut p: Place, base: core.state.State, old: Old) -> bool {
             let below = match p.stage {
                 .Objects => base.document.objects.keys_behind(last, IDS)
                 .Deleted => base.document.deleted.keys_behind(last, IDS)
+                .Ends => base.ends.keys_behind(last, IDS)
                 _ => base.clients.keys_behind(last, IDS)
             }
             p.fill(move below, kept)
@@ -281,6 +298,7 @@ priv fn Place.seek(mut p: Place, base: core.state.State, old: Old) -> bool {
             p.stage = match p.stage {
                 .Objects => .Deleted
                 .Deleted => .Clients
+                .Clients => .Ends
                 _ => .Runs
             }
             p.last = .None
@@ -290,6 +308,7 @@ priv fn Place.seek(mut p: Place, base: core.state.State, old: Old) -> bool {
         let is_there = match p.stage {
             .Objects => old.has_object(base, id)
             .Deleted => !old.deleted.contains(id)
+            .Ends => old.end_of(base, id) <= old.position
             _ => old.next_saved(base, id, p.number) is .Some(_)
         }
         if is_there { return true }
@@ -424,7 +443,7 @@ priv fn record_of(author: u32, stage: core.runs.Stage, is_final: bool, move earl
 }
 
 priv fn empty_part(position: u64, number: u32) -> schema.v1.SnapshotPart {
-    schema.v1.SnapshotPart { format: FORMAT, position, number, more: false, writers: [], objects: [], deleted_ids: [], clients: [], runs: [] }
+    schema.v1.SnapshotPart { format: FORMAT, position, number, more: false, writers: [], objects: [], deleted_ids: [], clients: [], runs: [], ends: [] }
 }
 
 /// The next part. After the last one, no snapshot is being read.
@@ -462,6 +481,19 @@ pub fn Snapshot.next_part(mut s: Snapshot, base: core.state.State) -> schema.v1.
                 }
                 left -= size
                 part.deleted_ids.push(move id)
+                s.place.pass()
+            }
+            .Ends => {
+                let id = s.place.first()
+                let size = RECORD_SIZE + id.len()
+                if size > left {
+                    is_full = true
+                    continue
+                }
+                left -= size
+                let position = s.old.end_of(base, id)
+                let _ = s.old.ends.remove(id)
+                part.ends.push(schema.v1.SnapshotEnd { person_id: move id, position })
                 s.place.pass()
             }
             .Clients => {
@@ -538,7 +570,7 @@ pub fn read_part(bytes: Vec<u8>) -> Option<schema.v1.SnapshotPart> {
         schema.wire.ReadRefused { .. } => return .None
     }
     if part.format != FORMAT || part.has_unknown() || !has_right_writers(part) { return .None }
-    let items = part.objects.len() + part.deleted_ids.len() + part.clients.len() + part.runs.len()
+    let items = part.objects.len() + part.deleted_ids.len() + part.clients.len() + part.runs.len() + part.ends.len()
     if items == 0 && (part.number != 0 || part.more) { return .None }
     for client in part.clients { if client.saved.len() == 0 { return .None } }
     .Some(move part)
@@ -565,6 +597,13 @@ priv fn Place.mirror(mut p: Place, base: core.state.State, old: Old, other: sche
         if !p.seek(base, old) || p.stage != .Clients || is_inside(p, part) { return .None }
         let room = Room { left: NO_LIMIT, items: client.saved.len() }
         part.clients.push(p.take_client(base, old, mut room))
+    }
+    for _ in other.ends {
+        if !p.seek(base, old) || p.stage != .Ends { return .None }
+        let id = p.first()
+        let position = old.end_of(base, id)
+        part.ends.push(schema.v1.SnapshotEnd { person_id: move id, position })
+        p.pass()
     }
     for run in other.runs {
         if !p.seek(base, old) || p.stage != .Runs { return .None }
