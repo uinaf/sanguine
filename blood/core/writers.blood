@@ -34,6 +34,7 @@ priv fn Writer.to_schema(writer: Writer) -> schema.v1.Author {
     schema.v1.Author { id: writer.id.clone(), agent: move agent }
 }
 
+@inline(never)
 priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
     let by_id = writer.id.cmp(other.id)
     if by_id != .Equal { return by_id }

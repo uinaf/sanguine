@@ -113,6 +113,7 @@ pub fn Document.new() -> Document { Document { objects: core.map.Map.new(), dele
 
 pub fn Layer.new() -> Layer { Layer { objects: core.map.Map.new(), deleted: core.map.Set.new(), opened: core.map.Map.new(), children: core.map.Map.new(), cover: core.tree.Cover.new([]) } }
 
+@inline(never)
 pub fn Draft.new(position: u64) -> Draft { Draft { notes: [], fresh: [], position, size: ENTRY_BASE } }
 
 @inline(never)
@@ -153,8 +154,10 @@ pub fn Place.to_schema(place: Place) -> schema.v1.Place { schema.v1.Place { pare
 @inline(never)
 pub fn Point.from_schema(point: schema.v1.Point) -> Point { Point { x: point.x, y: point.y } }
 
+@inline(never)
 pub fn Point.to_schema(point: Point) -> schema.v1.Point { schema.v1.Point { x: point.x, y: point.y } }
 
+@inline(never)
 pub fn Value.size(value: Value) -> u64 {
     match value {
         .Text(text) => text.len()
@@ -163,12 +166,14 @@ pub fn Value.size(value: Value) -> u64 {
     }
 }
 
+@inline(never)
 priv fn WrittenField.size(field: WrittenField) -> u64 {
     let content = field.value.size()
     FIELD_BASE + field.name.len() + content
 }
 
 /// Where the field is, or where it would have to be.
+@inline(never)
 pub fn Object.find(object: Object, name: str) -> (bool, u64) {
     let low: u64 = 0
     let high = object.fields.len()
@@ -222,6 +227,7 @@ pub fn Object.put_place(mut object: Object, place: Place, author: core.writers.W
     object.place_by = Mark { writer, position }
 }
 
+@inline(never)
 pub fn Object.put_point(mut object: Object, point: Point, author: core.writers.Writer, position: u64) {
     let (writer, _) = object.sign(author)
     object.point = point
@@ -445,6 +451,7 @@ pub fn Object.from_canvas(stored: schema.v1.CanvasObject, authors: Vec<core.writ
 /// An object without fields, which is nowhere yet.
 impl std.Default for Object { fn default() -> Self { Object.new("", "", 0) } }
 
+@inline(never)
 pub fn Object.new(id: str, type: str, gone: u64) -> Object {
     let size = OBJECT_BASE + id.len() + type.len()
     Object { id: id.clone(), type: type.clone(), writers: [], fields: [], place: Place { parent: "", order: [] }, place_by: Mark { writer: NOBODY, position: 0 }, point: Point { x: 0, y: 0 }, point_by: Mark { writer: NOBODY, position: 0 }, newest: 0, has_spare: false, gone, size }
@@ -677,6 +684,7 @@ pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str, from:
 }
 
 /// What takes back the last change. There is one.
+@inline(never)
 pub fn Draft.last(d: Draft) -> view Note { d.notes[d.notes.len() - 1] }
 
 /// Takes one set back, when everything after it is back already. A field that nobody had written before

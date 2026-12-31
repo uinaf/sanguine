@@ -70,10 +70,13 @@ pub struct Old {
     priv order: Vec<RunAt>
 }
 
+@inline(never)
 priv fn Forms.new() -> Forms { Forms { there: core.map.Map.new(), missing: core.map.Set.new() } }
 
+@inline(never)
 priv fn Forms.has(f: Forms, id: str) -> bool { f.there.contains(id) || f.missing.contains(id) }
 
+@inline(never)
 priv fn Forms.keep(mut f: Forms, move id: str, move was: Option<core.pack.Packed>) {
     match move was {
         .Some(packed) => f.there.insert(move id, move packed)
@@ -81,6 +84,7 @@ priv fn Forms.keep(mut f: Forms, move id: str, move was: Option<core.pack.Packed
     }
 }
 
+@inline(never)
 priv fn Forms.drop(mut f: Forms, id: str) {
     let _ = f.there.remove(id)
     let _ = f.missing.remove(id)
@@ -112,6 +116,7 @@ pub struct Snapshot {
 @derive(Copy)
 struct Room { left: u64, items: u64 }
 
+@inline(never)
 priv fn Room.takes(mut room: Room, size: u64) -> bool {
     if room.items == 0 || size > room.left { return false }
     room.items -= 1
@@ -207,6 +212,7 @@ pub fn Snapshot.keep_end(mut s: Snapshot, move id: str, position: u64) {
     }
 }
 
+@inline(never)
 priv fn Old.end_of(old: Old, base: core.state.State, id: str) -> u64 {
     if core.state.end_of(old.ends, id) is .Some(position) { return position }
     let .Some(position) = core.state.end_of(base.ends, id) else { assert false }
@@ -259,6 +265,7 @@ priv fn Place.fill(mut p: Place, move below: Vec<str>, kept: Vec<str>) {
     p.ready = move ids
 }
 
+@inline(never)
 priv fn Place.first(p: Place) -> str { p.ready[p.ready.len() - 1].clone() }
 
 /// The first id is done.
@@ -572,6 +579,7 @@ pub fn Snapshot.next_part(mut s: Snapshot, base: core.state.State) -> schema.v1.
 @derive(Copy)
 pub struct Use { authors: u32, used: u32 }
 
+@inline(never)
 pub fn Use.new(authors: u32) -> Use { Use { authors, used: 0 } }
 
 @inline(never)
@@ -581,6 +589,7 @@ pub fn Use.is_whole(u: Use) -> bool { u.used == u.authors }
 pub fn Use.is_right_or_nobody(mut u: Use, place: u32) -> bool { place == 0 || u.is_right(place) }
 
 /// The numbers in an object, in their order.
+@inline(never)
 pub fn Use.has_object(mut u: Use, object: schema.v1.CanvasObject) -> bool {
     for field in object.fields { if !u.is_right(field.writer) { return false } }
     u.is_right(object.place_writer) && u.is_right(object.point_writer)

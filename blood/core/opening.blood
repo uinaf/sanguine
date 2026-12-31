@@ -53,6 +53,7 @@ priv fn Opening.enter(mut o: Opening, kind: u32) fails { BadPart } {
     }
 }
 
+@inline(never)
 priv fn Opening.follow(mut o: Opening, id: str) fails { BadPart } {
     if o.last is .Some(last) { fits(last.cmp(id) == .Less)? }
     o.last = .Some(id.clone())

@@ -171,6 +171,7 @@ priv fn make_room(mut settled: Vec<Numbered>, more: u64) {
 }
 
 /// The caller has looked: the number is new.
+@inline(never)
 priv fn Client.settle(mut client: Client, answer: Numbered) {
     let at = place_of(client.settled, answer.number)
     make_room(mut client.settled, 1)
@@ -233,6 +234,7 @@ pub fn Layer.raise_floor(mut top: Layer, base: State, id: str, floor: u64) {
     change(mut top.clients, base.clients, id, floor, .None)
 }
 
+@inline(never)
 pub fn Layer.settle(mut top: Layer, base: State, id: str, number: u64, settled: Settled) {
     change(mut top.clients, base.clients, id, 1, .Some(Numbered { number, first: settled }))
     if is_refusal(settled) { top.refused.push(Refusal { client_id: id.clone(), number }) }

@@ -22,6 +22,7 @@ pub fn Cover.new(held: Vec<str>) -> Cover { Cover { held: held.clone(), inside: 
 pub fn Cover.is_empty(cover: Cover) -> bool { cover.held.len() == 0 }
 
 /// The parent of an object that is there, or nothing for one at the top.
+@inline(never)
 pub fn parent_of(base: core.document.Document, top: core.document.Layer, id: str) -> str {
     if top.objects.get_view(id) is .Some(object) { return object.place.parent.clone() }
     let .Some(packed) = base.objects.get_view(id) else {
@@ -63,6 +64,7 @@ priv fn below(base: core.document.Document, top: core.document.Layer, id: str) -
     height_in(known.bytes)
 }
 
+@inline(never)
 pub fn has_children(base: core.document.Document, top: core.document.Layer, id: str) -> bool { below(base, top, id) > 0 }
 
 /// Whether the object can go into this parent, which is there. `is_new` says that it is not there yet.
@@ -127,6 +129,7 @@ priv fn count_child(base: core.document.Document, mut top: core.document.Layer, 
     }
 }
 
+@inline(never)
 priv fn Cover.count(cover: Cover, id: str) -> u64 {
     let .Some(known) = cover.inside.get_view(id) else { return 0 }
     known.size
@@ -156,6 +159,7 @@ priv fn count_held(base: core.document.Document, mut top: core.document.Layer, i
 }
 
 /// How many held objects go with this one when it moves.
+@inline(never)
 priv fn Cover.held_with(cover: Cover, id: str) -> u64 {
     if !cover.is_ready { return 0 }
     let own: u64 = if core.holds.has(cover.held, id) { 1 } else { 0 }

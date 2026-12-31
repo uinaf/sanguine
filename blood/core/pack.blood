@@ -45,6 +45,7 @@ priv fn put_bytes(mut out: Vec<u8>, bytes: [u8]) {
 priv fn put_signed(mut out: Vec<u8>, value: i64) { put_number(mut out, if value < 0 { (-1 - value).to_u64() * 2 + 1 } else { value.to_u64() * 2 }) }
 
 /// An object that is nowhere has nobody here, as 0.
+@inline(never)
 priv fn put_mark(mut out: Vec<u8>, by: core.document.Mark, places: Vec<Option<u64>>) {
     let place: u64 = 0
     if by.writer != core.document.NOBODY { if places[by.writer] is .Some(known) { place = known + 1 } }
@@ -133,6 +134,7 @@ priv fn put_object(mut out: Vec<u8>, object: core.document.Object) {
 }
 
 /// Without the room that was too much.
+@inline(never)
 priv fn fitted(out: Vec<u8>, size: u64) -> Packed {
     let used = out.len()
     let bytes: Vec<u8> = Vec.with_capacity<u8>(used)
@@ -258,12 +260,14 @@ priv fn take_value(bytes: [u8], mut at: u64) -> core.document.Value {
     }
 }
 
+@inline(never)
 pub fn Packed.parent(packed: Packed) -> str {
     let length = packed.bytes.len()
     let at: u64 = 0
     take_text(packed.bytes[0..length], mut at)
 }
 
+@inline(never)
 pub fn Packed.point(packed: Packed) -> core.document.Point {
     let length = packed.bytes.len()
     let bytes = packed.bytes[0..length]
