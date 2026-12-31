@@ -23,6 +23,7 @@ import {
 import { expect, test } from "vite-plus/test";
 
 import { taskOf } from "../src/canvas.ts";
+import { watchGrants } from "../src/grants.ts";
 import { newJudge } from "../src/judge.ts";
 import { newRun } from "../src/stage.ts";
 import { senderOf } from "../src/story.ts";
@@ -649,6 +650,12 @@ const heldFor = (number: number, held: RefusedHeld["held"] = []): ServerMessageK
 });
 
 const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> = {
+  "wrong holds at group opening": ({ run }) => {
+    const grants = watchGrants(run.stage);
+
+    grants.opening([]);
+    grants.check(["extra"]);
+  },
   "changed a card in a hand": (now) => {
     const { agentMoves } = sharesWithAnAgent(now);
 

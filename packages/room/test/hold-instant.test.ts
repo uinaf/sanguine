@@ -4,6 +4,38 @@ import { edit, set } from "../../core/test/words.ts";
 import { newHolds } from "../src/holds.ts";
 import { newPending } from "../src/pending.ts";
 
+for (const how of ["release", "disconnect"]) {
+  test.each([7004, 7005])(`a ${how} at %i only extends a grant that is still live`, (at) => {
+    let time = 3005;
+    const pending = newPending();
+
+    const holds = newHolds(
+      { steady: () => time, leftMs: () => 10_000, mayHold: () => true, marginMs: 250 },
+      pending,
+    );
+
+    const who = { client: "A", sender: { id: "ann" }, tell: () => {} };
+    const grab = { grab: 1, objectIds: ["a"], over: false };
+    holds.ask(who, who, grab);
+    const drop = edit("A1/x", "ann", [set("a", "x", 1)]).edit;
+    pending.willAnswer(drop);
+    time = at;
+
+    if (how === "release") {
+      holds.ask(who, who, { ...grab, over: true });
+    } else {
+      holds.leaves(who);
+    }
+
+    time = 8000;
+    const group = [edit("B2/b", "bot 2/ann", [set("a", "x", 2)])];
+    expect(holds.opened(group).ids).toEqual(at === 7004 ? ["a"] : []);
+    holds.closed();
+    pending.answered(drop);
+    expect(holds.opened(group).ids).toEqual([]);
+  });
+}
+
 for (const order of ["ab", "ba"]) {
   test.each([7004, 7005])("grants in order " + order + " count together at %i", (start) => {
     const reads: Array<number> = [];

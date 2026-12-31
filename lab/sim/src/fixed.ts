@@ -1047,6 +1047,22 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "a release reaches the room after its grant expired during a journal outage",
+    rule: "H1, H11",
+    story: {
+      ...calm(1, 1, [
+        { do: "outage", at: 1000, server: 1, lasts: 6000 },
+        inHand(1000, 5, 3856, 11),
+        edit(1500, "Ann", 2, "create", 2),
+        edit(4000, "Bo", 9, "move", 5),
+        { do: "stall", at: 4800, tab: 1, way: "up", lasts: 4031 },
+      ]),
+      seed: 1187,
+      agents: [0, 1],
+      lasts: 11_806,
+    },
+  },
+  {
     name: "a hold runs out while the questions of its page stand still, and then an agent goes on",
     rule: "H8",
     story: heldStories.stalled,

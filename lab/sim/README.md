@@ -72,6 +72,7 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
   - A batch that is stored must name each of its edits with the right position and digest. The next server finds an edit only by this.
   - "Forgotten" and "not in the log" name a position. The log may not have the edit up to there, and may not be shorter.
   - A server that sends an edit which the log or the same batch already has breaks the promise too, although the journal turns it down.
+- Before a room selects holds, [the judge](src/grants.ts) takes its own list from the grants, releases and pending edits it observed in that room. It checks the bytes sent to the core against that list, even for a group that stores nothing (H1). A renewal can continue during an agent edit or undo, but a new hold cannot begin (H2).
 - A person counts on a card for as long as the page says so. After the release, the judge works out itself how long the hold goes on: until the edits from before the release are decided (H11), when the server heard of the release in time. Until then, no agent and no undo may change the card, what it lies in or what lies in it (H7).
   - The page can lose a hold earlier: its connection ends, or a server closes it. A server that closed the connection itself may let an agent go on at once. The next server must wait (H5).
 - "Held" needs a hold at that server which could still count after the edit came. A hold that waits for an edit of its page counts until that edit is decided.

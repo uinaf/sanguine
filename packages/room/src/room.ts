@@ -12,6 +12,7 @@ import { type Grant, GrantSource } from "@sanguine.build/core/inside";
 import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
 import {
   type Held as HeldObject,
+  type Hold,
   type HoldGranted,
   type Answer,
   type AnswerOutcome,
@@ -113,6 +114,15 @@ export interface Clients {
 /** What went wrong and goes to the operator. The error alone does not say where. */
 export type Problem = { canvas: string; error: Error };
 
+type HoldObserver = {
+  readonly began: (client: string) => () => void;
+  readonly granted: (connection: object, client: string, request: Hold, lifeMs: number) => void;
+  readonly released: (connection: object, grab?: number) => void;
+  readonly opening: (group: ReadonlyArray<Proposal>) => void;
+  readonly tookOnly: (group: ReadonlyArray<Proposal>) => void;
+  readonly closed: () => void;
+};
+
 export type Host = {
   readonly journal: Journal;
   /** How this server gets a canvas and keeps it, such as `keepWithTimer`. */
@@ -148,6 +158,7 @@ export type Host = {
    * gets a hold, and an agent can change what a person drags.
    */
   readonly grantsHolds: boolean;
+  readonly observeHolds?: (core: Core) => HoldObserver;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
   /** `true` on a host that takes an unused canvas out of the memory itself. Then no room does. */
@@ -602,7 +613,8 @@ function runRoom(start: Start): Room {
   let isWaitingForHolds = false;
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
-  const pending = newPending();
+  const observer = host.observeHolds?.(core);
+  const pending = newPending(observer?.began);
   const holds = newHolds(kept, pending);
 
   const longest = longestOf(host.longestLog);
@@ -821,6 +833,7 @@ function runRoom(start: Start): Room {
     if (connection.state === "live") {
       pending.leaves(connection.client);
       drags.leaves(connection.client);
+      observer?.released(connection);
       holds.leaves(connection);
     }
 
@@ -882,6 +895,7 @@ function runRoom(start: Start): Room {
   async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
     if ((await pass.renew(signed)) && connection.state === "live") {
       if (pass.may("hold") !== "yes") {
+        observer?.released(connection);
         holds.leaves(connection);
       }
 
@@ -1360,7 +1374,10 @@ function runRoom(start: Start): Room {
 
     if (others.length > 0) {
       putBack(others);
-      holds.tookOnly(group.map(({ proposal }) => proposal));
+      const taken = group.map(({ proposal }) => proposal);
+
+      observer?.tookOnly(taken);
+      holds.tookOnly(taken);
     }
   }
 
@@ -1477,7 +1494,10 @@ function runRoom(start: Start): Room {
       return nothing;
     }
 
-    const held = holds.opened(group.map((each) => each.proposal));
+    const proposals = group.map((each) => each.proposal);
+
+    observer?.opening(proposals);
+    const held = holds.opened(proposals);
     const decision = await decideWith(group, grants, held.ids);
     let last = 0;
 
@@ -1491,6 +1511,8 @@ function runRoom(start: Start): Room {
       each.held = held.of(indexes);
       last = answer;
     }
+
+    observer?.closed();
 
     return decision;
   }
@@ -2598,7 +2620,15 @@ function runRoom(start: Start): Room {
       mayShow();
 
       const { client, reader } = connection;
-      const tell = (granted: HoldGranted) => reader?.granted(granted);
+
+      const tell = (granted: HoldGranted) => {
+        observer?.granted(connection, client, kind.value, granted.lifeMs);
+        reader?.granted(granted);
+      };
+
+      if (kind.value.over) {
+        observer?.released(connection, kind.value.grab);
+      }
 
       holds.ask(connection, { client, sender: connection.peer.sender, tell }, kind.value);
     } else if (kind.case === "ping" && connection.state === "live") {

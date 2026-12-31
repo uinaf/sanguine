@@ -1,0 +1,6 @@
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1406,2 +1406,2 @@
+         case: "decide",
+-        value: { proposals, savedAt, heldIds, access },
++        value: { proposals, savedAt, heldIds: [...heldIds, "unused"], access },

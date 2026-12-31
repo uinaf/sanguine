@@ -143,6 +143,10 @@ const findings = {
     "a-hand-keeps-its-card",
     "no agent and no undo changes a card while a person can count on the hold of it",
   ],
+  "wrong holds at group opening": [
+    "a-hand-keeps-its-card",
+    "the core gets exactly the holds at the start of the group (H1)",
+  ],
   "refused for no hold": [
     "a-hand-keeps-its-card",
     "an agent hears held only while somebody can hold the card (H8, H9)",

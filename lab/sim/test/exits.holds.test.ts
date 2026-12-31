@@ -12,6 +12,12 @@ const holding = (file: string, story: keyof typeof heldStories) => [
 
 test.each([
   {
+    name: "the core gets an extra hold even when it changes no answer",
+    code: 20,
+    args: holding(join(plants, "a-group-adds-a-hold.patch"), "stalled"),
+    says: "Broken promise a-hand-keeps-its-card: wrong holds at group opening",
+  },
+  {
     name: "an agent changes a card that a person holds",
     code: 20,
     args: holding(join(breaks, "an-agent-takes-a-held-card.patch"), "stalled"),

@@ -253,7 +253,8 @@ export function newHolds(
   }
 
   function release(connection: object, isIts: (grab: Grab) => boolean): void {
-    const grabs = connections.get(connection) ?? [];
+    const at = now();
+    const grabs = (connections.get(connection) ?? []).filter((grab) => liveAt(grab, at));
 
     for (const grab of grabs) {
       if (isIts(grab) && grab.lifetime !== undefined) {
@@ -266,7 +267,7 @@ export function newHolds(
       connection,
       grabs.filter((grab) => !isIts(grab)),
     );
-    tidy();
+    tidy(at);
   }
 
   return {

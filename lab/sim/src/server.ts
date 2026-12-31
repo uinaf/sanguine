@@ -15,6 +15,7 @@ import {
 import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
 import { sayError } from "./errors.ts";
 import { hex } from "./books.ts";
+import { watchGrants } from "./grants.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage, whenAwake } from "./stage.ts";
@@ -380,7 +381,9 @@ export function newServer(number: number, setting: Setting): Server {
 
   const stoppedBy = new Set<string>();
 
-  function mustStop(input: Uint8Array): boolean {
+  const grants = new WeakMap<Core, ReturnType<typeof watchGrants>>();
+
+  function mustStop(core: Core, input: Uint8Array): boolean {
     const decoded = decodeCoreInput(input);
 
     if (decoded.ok && decoded.value.kind.case === "snapshot" && trap === "snapshot") {
@@ -408,7 +411,8 @@ export function newServer(number: number, setting: Setting): Server {
       return false;
     }
 
-    const { proposals } = decoded.value.kind.value;
+    const { proposals, heldIds } = decoded.value.kind.value;
+    grants.get(core)?.check(heldIds);
 
     if (proposals.some(isPoisoned)) {
       stage.saw("core stopped by an edit");
@@ -431,10 +435,10 @@ export function newServer(number: number, setting: Setting): Server {
   function watchCore(core: Core): Core {
     let stopped: CoreTrapped | undefined;
 
-    return {
+    const watched: Core = {
       ...core,
       step: (input) => {
-        if (stopped === undefined && mustStop(input)) {
+        if (stopped === undefined && mustStop(watched, input)) {
           stopped = new CoreTrapped("planted");
         }
 
@@ -445,6 +449,8 @@ export function newServer(number: number, setting: Setting): Server {
         return core.step(input);
       },
     };
+
+    return watched;
   }
 
   function start(): void {
@@ -805,6 +811,12 @@ export function newServer(number: number, setting: Setting): Server {
     stoppedBy.clear();
     rooms = openRooms({
       grantsHolds: true,
+      observeHolds: (core) => {
+        const ledger = watchGrants(stage);
+        grants.set(core, ledger);
+
+        return ledger;
+      },
       memory: { keptLogBytes },
       ...{ claims, journal: guarded, clients: known, newId, newMark, digest, snapshots },
       nextTurn: () => clock.sleep(0, new AbortController().signal),
