@@ -25,6 +25,7 @@ pub struct Packed { pub bytes: Vec<u8>, pub size: u64 }
 
 impl std.Default for Packed { fn default() -> Self { Packed { bytes: [], size: 0 } } }
 
+@inline(always)
 priv fn put_number(mut out: Vec<u8>, value: u64) {
     let left = value
     while left > 127 {
@@ -34,6 +35,7 @@ priv fn put_number(mut out: Vec<u8>, value: u64) {
     out.push(left.to_u8())
 }
 
+@inline(always)
 priv fn put_bytes(mut out: Vec<u8>, bytes: [u8]) {
     put_number(mut out, bytes.len())
     out.push_bytes(bytes)
@@ -178,6 +180,7 @@ pub fn pack_past(past: core.past.Past) -> Packed {
     fitted(out, 0)
 }
 
+@inline(always)
 priv fn take_number(bytes: [u8], mut at: u64) -> u64 {
     let value: u64 = 0
     let shift: u64 = 0
@@ -212,6 +215,7 @@ priv fn skip_bytes(bytes: [u8], mut at: u64) -> u64 {
     start
 }
 
+@inline(always)
 priv fn take_text(bytes: [u8], mut at: u64) -> str {
     let start = skip_bytes(bytes, mut at)
     try { std.bytes.to_str(bytes[start..at])? } catch {

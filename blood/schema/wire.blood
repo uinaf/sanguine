@@ -89,7 +89,7 @@ priv fn copied(bytes: [u8]) -> Vec<u8> {
 }
 
 /// Any varint of at most 64 bits. Most of them are one byte.
-@inline
+@inline(always)
 priv fn Reader.bits(mut r: Reader, data: [u8], end: u64) -> u64 fails { ReadRefused } {
     let at = r.at
     if at < end {
@@ -117,7 +117,7 @@ priv fn Reader.long_bits(mut r: Reader, data: [u8], end: u64) -> u64 fails { Rea
     fail unreadable(.BadVarint, start)
 }
 
-@inline
+@inline(always)
 priv fn Reader.varint(mut r: Reader, data: [u8], end: u64) -> u64 fails { ReadRefused } {
     let start = r.at
     let value = r.bits(data, end)?
@@ -125,7 +125,7 @@ priv fn Reader.varint(mut r: Reader, data: [u8], end: u64) -> u64 fails { ReadRe
     value
 }
 
-@inline
+@inline(always)
 pub fn Reader.unsigned(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) -> u64 fails { ReadRefused } {
     let start = r.at
     let value = r.varint(data, end)?
@@ -148,7 +148,7 @@ pub fn Reader.signed(mut r: Reader, data: [u8], end: u64, max: u64) -> i64 fails
     -1 - half.to_i64()
 }
 
-@inline
+@inline(always)
 pub fn Reader.key(mut r: Reader, data: [u8], end: u64) -> u32 fails { ReadRefused } {
     let start = r.at
     let key = r.varint(data, end)?
@@ -156,7 +156,7 @@ pub fn Reader.key(mut r: Reader, data: [u8], end: u64) -> u32 fails { ReadRefuse
     key.to_u32()
 }
 
-@inline
+@inline(always)
 priv fn Reader.length(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) -> u64 fails { ReadRefused } {
     let start = r.at
     let length = r.varint(data, end)?
@@ -167,7 +167,7 @@ priv fn Reader.length(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) -
 }
 
 /// The end of a nested message that starts here.
-@inline
+@inline(always)
 pub fn Reader.message(mut r: Reader, data: [u8], end: u64, max: u64) -> u64 fails { ReadRefused } {
     let length = r.length(data, end, 0, max)?
     r.at + length
@@ -374,7 +374,7 @@ priv fn Writer.grow(mut w: Writer, size: u64) {
 }
 
 /// Makes room for `size` bytes in front and returns where they start.
-@inline
+@inline(always)
 priv fn Writer.back(mut w: Writer, size: u64) -> u64 fails { WriteRefused } {
     if w.used() + size > w.budget.end { fail unwritable(w.budget.reason, w.budget.field) }
     if size > w.at { w.grow(size) }
@@ -383,7 +383,7 @@ priv fn Writer.back(mut w: Writer, size: u64) -> u64 fails { WriteRefused } {
     at
 }
 
-@inline
+@inline(always)
 priv fn varint_size(value: u64) -> u64 {
     let size: u64 = 1
     let rest = value >> 7
@@ -395,7 +395,7 @@ priv fn varint_size(value: u64) -> u64 {
 }
 
 /// Writes a varint at `at` and returns the place after it.
-@inline
+@inline(always)
 priv fn put(mut out: [u8], at: u64, value: u64) -> u64 {
     let next = at
     let left = value
@@ -410,7 +410,7 @@ priv fn put(mut out: [u8], at: u64, value: u64) -> u64 {
 
 /// Writes a key and the number after it, and leaves room for `more` bytes behind them. Returns
 /// where that room starts.
-@inline
+@inline(always)
 priv fn Writer.pair(mut w: Writer, key: u32, value: u64, more: u64) -> u64 fails { WriteRefused } {
     let front = key.to_u64()
     let size = varint_size(front) + varint_size(value)
