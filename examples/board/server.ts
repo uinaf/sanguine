@@ -3,10 +3,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineAgent } from "@sanguine.build/client/agent";
 import { startLocalServer } from "@sanguine.build/server";
-import { createServer } from "vite";
+import { createServer, type Plugin } from "vite";
 
-import { withoutReload } from "../main-demo/page.ts";
 import { Board, Card, cardHeight, cardWidth } from "./board.ts";
+
+/** The page stays as it is while the server is away. Without a reload, the client of Vite has no work. */
+const withoutReload: Plugin = {
+  name: "without-reload",
+  transformIndexHtml: (html) =>
+    html.replace('<script type="module" src="/@vite/client"></script>', ""),
+};
 
 const groupSize = 5;
 const gapX = 10;
