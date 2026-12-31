@@ -1,0 +1,29 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "types": [],
+    "paths": {
+      "@sanguine.build/core": ["../../packages/core/src/core.ts"],
+      "@sanguine.build/core/define": ["../../packages/core/src/define/define.ts"],
+      "@sanguine.build/core/inside": ["../../packages/core/src/inside.ts"],
+      "@sanguine.build/core/url": ["../../packages/core/src/url.ts"],
+      "@sanguine.build/client": ["../../packages/client/src/client.ts"],
+      "@sanguine.build/client/browser": ["../../packages/client/src/browser/browser.ts"],
+      "@sanguine.build/client/canvas": ["../../packages/client/src/canvas.ts"],
+      "@sanguine.build/client/drawing": ["../../packages/client/src/drawing.ts"],
+      "@sanguine.build/client/editor": ["../../packages/client/src/editor.ts"],
+      "@sanguine.build/client/inside": ["../../packages/client/src/inside.ts"],
+      "@sanguine.build/client/page": ["../../packages/client/src/page.ts"],
+      "@sanguine.build/react": ["../../packages/react/src/react.ts"],
+      "@sanguine.build/react/editor": ["../../packages/react/src/editor.ts"],
+      "@sanguine.build/proto/v1": ["../../proto/gen/v1.ts"],
+      "@sanguine.build/proto/protocol": ["../../proto/ts/protocol.ts"],
+      "@sanguine.build/proto/quiet": ["../../proto/ts/quiet.ts"],
+      "react": ["../../packages/react/node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["../../packages/react/node_modules/@types/react/jsx-runtime.d.ts"]
+    }
+  },
+  "include": ["*.ts", "*.tsx"]
+}
