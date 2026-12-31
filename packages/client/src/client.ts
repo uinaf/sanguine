@@ -2381,6 +2381,8 @@ export async function openClient(
       return;
     }
 
+    // A changed retry exists only in this list until the device accepts the drop.
+    notKept = notKept.filter((item) => item.key !== key || item.isChanged === true);
     const checked = connection?.notInLog;
     const wasAbsent = checked?.delete(removing.edit);
 
