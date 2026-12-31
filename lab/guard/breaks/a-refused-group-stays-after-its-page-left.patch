@@ -6,11 +6,11 @@ Test: packages/client/test/whole-drag.test.ts > when a page leaves while its dro
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
 @@ -415,7 +415,7 @@
-         if (dragged.drop === number && isSaved && touches(edit, objectId)) {
+         if (number >= dragged.nextEdit && isSaved && touches(edit, objectId)) {
            forgetPlace(mine, objectId, dragged);
            mine.objects.delete(objectId);
--        } else if (dragged.drop === number) {
-+        } else if (dragged.drop === number && !dragged.isOver) {
-           dragged.drop = undefined;
+-        } else {
++        } else if (!dragged.isOver) {
+           dragged.drop = earlierDrop(clientId, objectId, dragged);
          }
        }

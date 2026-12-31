@@ -5,9 +5,8 @@ Test: packages/client/test/whole-drag.test.ts > when a page leaves while its dro
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -460,4 +460,4 @@
-       for (const [objectId, dragged] of [...mine.objects]) {
+@@ -460,3 +460,3 @@
 -        if (dragged.drop !== undefined && !pending.has(client, dragged.drop)) {
 +        if (dragged.drop !== undefined && pending.has(client, dragged.drop)) {
-           dragged.drop = undefined;
+           dragged.drop = earlierDrop(client, objectId, dragged);
          }

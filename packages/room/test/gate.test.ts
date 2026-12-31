@@ -998,6 +998,77 @@ test("an edit that waits for a look into the log is not decided after the end of
   await hears(again, "A1 saved");
 });
 
+test("a pass ends with a second drop waiting, and the mark waits for the first drop", async () => {
+  const { here } = world();
+  const iat = here.clock.now() / 1000;
+  const ann = await enters(here, { iat, exp: iat + 4 });
+  const ben = await joined(here, "B", { author: "ben" });
+  const stored = Promise.withResolvers<undefined>();
+
+  onTestFinished(() => stored.resolve(undefined));
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.say(dragOf(7));
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 7 })]));
+  ann.say({ case: "drag", value: { objectId: "card", fields: [], nextEdit: 2 } });
+  await becomes(() => here.batches.length, 1);
+  ann.say({ case: "drag", value: { ...dragOf(9).value, nextEdit: 2 } });
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.splice(1)).toEqual(["A drags card to 7", "A drags card to 9"]);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 9)]));
+  ann.say({ case: "drag", value: { objectId: "card", fields: [], nextEdit: 3 } });
+  await settle();
+  here.clock.pass(4000);
+  await becomes(ann.connection, "closed");
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.slice(1), "the first drop has no answer").toEqual([]);
+  stored.resolve(undefined);
+  await hears(ben, "entry 1 is A1");
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.slice(1)).toEqual(["entry 1 is A1", "A ends its drag of card"]);
+  expect(here.batches).toHaveLength(1);
+});
+
+test("a pass ends with a second copy of the drop waiting, and the mark waits for the first copy", async () => {
+  const { here } = world();
+  const ann = await enters(here);
+  const ben = await joined(here, "B", { author: "ben" });
+  const stored = Promise.withResolvers<undefined>();
+  const drop = edit("A1/x", "ann", [create("card", { x: 7 })]);
+
+  onTestFinished(() => stored.resolve(undefined));
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.say(dragOf(7));
+  ann.edit(drop);
+  ann.say({ case: "drag", value: { objectId: "card", fields: [], nextEdit: 2 } });
+  await becomes(() => here.batches.length, 1);
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.splice(1)).toEqual(["A drags card to 7"]);
+  ann.leaves();
+
+  const iat = Math.floor(here.clock.now() / 1000);
+  const again = await enters(here, { iat, exp: iat + 4 });
+
+  again.edit(drop);
+  await settle();
+  here.clock.pass(4000);
+  await becomes(again.connection, "closed");
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.slice(1), "the first copy has no answer").toEqual([]);
+  stored.resolve(undefined);
+  await hears(ben, "entry 1 is A1");
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.slice(1)).toEqual(["entry 1 is A1"]);
+  expect(here.batches).toHaveLength(1);
+});
+
 test("a smaller pass ends the drag that the others see", async () => {
   const { here } = world();
   const ben = await joined(here, "B", { author: "ben" });

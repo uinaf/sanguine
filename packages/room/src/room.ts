@@ -2487,9 +2487,14 @@ function runRoom(start: Start): Room {
     }
   }
 
-  function forget({ from, free, proposal }: Submission): void {
+  function forget({ from, free, proposal: { edit } }: Submission): void {
     free();
-    answered(proposal.edit, false);
+    pending.forget(edit);
+
+    if (!pending.has(edit.clientId, edit.number)) {
+      drags.answered(edit, false);
+    }
+
     from.reader?.expectNoAnswer();
   }
 

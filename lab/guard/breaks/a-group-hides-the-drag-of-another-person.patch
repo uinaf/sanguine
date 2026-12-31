@@ -7,9 +7,9 @@ Test: packages/room/test/drag-groups.test.ts > an older reader sees the single d
 +++ b/packages/room/src/drags.ts
 @@ -205,5 +205,7 @@
    for (const item of round) {
-     if (item.client !== client && (canDragGroups || !item.isGroup)) {
+     if (item.client !== client && (item.to === "all" || item.to === takes)) {
        send(item.message);
-+    } else if (item.client !== client) {
-+      send(allOver);
++    } else if (item.client !== client && item.to === "groups") {
++      send(encode({ case: "dragsOver", value: {} }));
      }
    }

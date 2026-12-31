@@ -1,0 +1,11 @@
+Break: A group ends an older reader's single preview while its drop is still being saved
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > an older reader waits for the first drop to be saved while the new group is held
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -1,2 +1,2 @@
+   for (const [objectId, dragged] of objects) {
+-    if (endsSingle(dragged)) {
++    if (endsSingle(dragged) || waitsForDrop(dragged.single)) {

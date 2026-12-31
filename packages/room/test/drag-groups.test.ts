@@ -4,10 +4,10 @@ import {
   decodeServerMessage,
   encodeClientMessage,
 } from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { create, edit, nameOfSender, senderOf, set } from "../../core/test/words.ts";
-import { dragBytes, dragRoomBytes, dragsMs } from "../src/budget.ts";
+import { dragBytes, dragRoomBytes, dragsMs, leastMessageBytes } from "../src/budget.ts";
 import {
   becomes,
   eventually,
@@ -161,10 +161,10 @@ test("an older reader clears a single drag when the mark joins a group", async (
   expect(old.heard.splice(0)).toEqual(["A drags b to 1"]);
   drag(ann, ["a", "b"], 2);
   await rounds(here, 2);
-  expect(old.heard.splice(0)).toEqual(["dragsOver"]);
+  expect(old.heard.splice(0)).toEqual(["A ends its drag of b"]);
   ends(ann, ["a", "b"]);
   await rounds(here, 2);
-  expect(old.heard.splice(0)).toEqual(["dragsOver"]);
+  expect(old.heard.splice(0)).toEqual([]);
   expect(bot.heard).toEqual([
     "A drags b to 1 before 1",
     "A drags a b to 2 before 1",
@@ -206,7 +206,7 @@ test.each(["first", "last"])(
       bot.heard.length = 0;
       order.forEach((move) => move(x));
       await round(here);
-      expect(old.heard).toEqual(["dragsOver", `A drags x to ${x}`]);
+      expect(old.heard).toEqual([`A drags x to ${x}`]);
       expect(bot.heard.toSorted()).toEqual([
         `A drags x to ${x} before 1`,
         `B drags a b to ${x} before 1`,
@@ -218,6 +218,238 @@ test.each(["first", "last"])(
     rests(here);
   },
 );
+
+test("an older reader keeps a still mark when another drag joins a group", async () => {
+  const here = openWorld();
+
+  const [ann, ben, old] = [
+    await joined(here, "A"),
+    await joined(here, "B"),
+    await joined(here, "C"),
+  ];
+
+  const bot = await watches(here);
+
+  old.heard.length = 0;
+  drag(ann, ["x"], 1);
+  drag(ben, ["x"], 2);
+  drag(ben, ["y"], 3);
+  await rounds(here, 3);
+  expect(old.heard.splice(0)).toEqual(["A drags x to 1", "B drags x to 2", "B drags y to 3"]);
+  bot.heard.length = 0;
+  ben.heard.length = 0;
+
+  drag(ben, ["x", "z"], 4);
+  drag(ben, ["x", "z"], 5);
+  await rounds(here, 3);
+  ends(ben, ["x", "z"]);
+  await rounds(here, 2);
+  expect(old.heard.splice(0)).toEqual(["B ends its drag of x"]);
+  expect(ben.heard, "no echo").toEqual([]);
+  expect(bot.heard).toEqual([
+    "B drags x z to 4 before 1",
+    "B drags x z to 5 before 1",
+    "B ends x z before 1",
+  ]);
+  ends(ann, ["x"]);
+  ends(ben, ["y"]);
+  await rounds(here, 3);
+  expect(old.heard).toEqual(["A ends its drag of x", "B ends its drag of y"]);
+  rests(here);
+});
+
+test("a group of singles ends only what an older reader saw, within each round", async () => {
+  const here = openWorld();
+  const [ann, old] = [await joined(here, "A"), await joined(here, "B")];
+  const bot = await watches(here);
+  const fits = Math.floor(dragBytes / leastMessageBytes);
+  const ids = Array.from({ length: fits + 2 }, (_, index) => `s${index}`);
+
+  old.heard.length = 0;
+
+  for (const id of ids) {
+    drag(ann, [id], 1);
+  }
+
+  await rounds(here, 4);
+  expect(old.heard.splice(0)).toEqual(ids.map((id) => `A drags ${id} to 1`));
+  bot.heard.length = 0;
+  drag(ann, ids, 2);
+  await settle();
+  expect(old.heard.length, "the ends take space too").toBeLessThanOrEqual(fits);
+  expect(old.heard.length).toBeGreaterThan(0);
+  expect(bot.heard, "the group goes first").toEqual([`A drags ${ids.join(" ")} to 2 before 1`]);
+  await rounds(here, 3);
+  expect(old.heard).toEqual(ids.map((id) => `A ends its drag of ${id}`));
+  expect(bot.heard).toEqual([`A drags ${ids.join(" ")} to 2 before 1`]);
+  rests(here);
+});
+
+test.each([
+  ["saved", "held"],
+  ["saved", "cancelled"],
+  ["saved", "gone"],
+  ["refused", "held"],
+  ["refused", "cancelled"],
+  ["refused", "gone"],
+] as const)(
+  "an older reader waits for the first drop to be %s while the new group is %s",
+  async (answer, next) => {
+    const here = openWorld();
+    const [ann, old] = [await joined(here, "A"), await joined(here, "B")];
+    const bot = await watches(here);
+    const release = Promise.withResolvers<undefined>();
+    const saving = answer === "saved";
+
+    onTestFinished(() => release.resolve(undefined));
+    here.answer(async (batch, really) => {
+      await release.promise;
+
+      return really(batch);
+    });
+    here.confirm(async (really) => {
+      await release.promise;
+
+      return really();
+    });
+    old.heard.length = 0;
+    drag(ann, ["a"], 7);
+    ann.edit(edit("A1/x", "ann", [saving ? create("a", { x: 7 }) : set("a", "x", 7)]));
+    ends(ann, ["a"]);
+    await becomes(() => (saving ? here.batches.length : here.questions()), 1);
+    drag(ann, ["a", "b"], 9);
+    await rounds(here, 2);
+    expect(bot.heard.splice(0)).toEqual(["A drags a to 7 before 1", "A drags a b to 9 before 2"]);
+
+    if (next === "cancelled") {
+      ends(ann, ["a", "b"]);
+    } else if (next === "gone") {
+      ann.leaves();
+    }
+
+    await rounds(here, 2);
+    expect(old.heard.splice(0), "no jump before the answer").toEqual(["A drags a to 7"]);
+    expect(bot.heard.splice(0), "no part of the group jumps back").toEqual([]);
+    rests(here);
+    release.resolve(undefined);
+    await hears(old, saving ? "entry 1 is A1" : "A ends its drag of a");
+    await rounds(here, 3);
+    const entry = saving ? ["entry 1 is A1"] : [];
+    const end = next === "held" ? [] : ["A ends a b before 2"];
+
+    expect(bot.heard.splice(0)).toEqual([...entry, ...end]);
+
+    if (next === "held") {
+      ends(ann, ["a", "b"]);
+      await rounds(here, 2);
+      expect(bot.heard).toEqual(["A ends a b before 2"]);
+    }
+
+    expect(old.heard).toEqual([saving ? "entry 1 is A1" : "A ends its drag of a"]);
+    rests(here);
+  },
+);
+
+test.each(["on the page", "in the room"] as const)(
+  "a page leaves with its second drop %s, and the whole group waits for the first drop",
+  async (where) => {
+    const here = openWorld();
+    const [ann, old] = [await joined(here, "A"), await joined(here, "B")];
+    const bot = await watches(here);
+    const stored = Promise.withResolvers<undefined>();
+
+    onTestFinished(() => stored.resolve(undefined));
+    here.answer(async (batch, really) => {
+      await stored.promise;
+
+      return really(batch);
+    });
+    old.heard.length = 0;
+    drag(ann, ["a"], 7);
+    ann.edit(edit("A1/x", "ann", [create("a", { x: 7 }), create("b", { x: 0 })]));
+    ends(ann, ["a"]);
+    await becomes(() => here.batches.length, 1);
+    drag(ann, ["a", "b"], 9);
+    await rounds(here, 2);
+    expect(bot.heard.splice(0)).toEqual(["A drags a to 7 before 1", "A drags a b to 9 before 2"]);
+
+    if (where === "in the room") {
+      ann.edit(edit("A2/x", "ann", [set("a", "x", 9), set("b", "x", 9)]));
+    }
+
+    ann.say({ case: "drag", value: { ...hand(["a", "b"]), fields: [], nextEdit: 3 } });
+    await settle();
+    ann.leaves();
+    await rounds(here, 3);
+    expect(old.heard.splice(0)).toEqual(["A drags a to 7"]);
+    expect(bot.heard.splice(0), "the first drop has no answer").toEqual([]);
+    rests(here);
+    stored.resolve(undefined);
+    await hears(old, where === "in the room" ? "entry 2 is A2" : "entry 1 is A1");
+    await rounds(here, 3);
+    expect(bot.heard).toEqual([
+      "entry 1 is A1",
+      where === "in the room" ? "entry 2 is A2" : "A ends a b before 2",
+    ]);
+    expect(old.heard).toEqual(
+      where === "in the room" ? ["entry 1 is A1", "entry 2 is A2"] : ["entry 1 is A1"],
+    );
+    rests(here);
+  },
+);
+
+test("a page leaves with a drop on the page, and an edit before the drag does not hold it", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await watches(here)];
+  const stored = Promise.withResolvers<undefined>();
+
+  onTestFinished(() => stored.resolve(undefined));
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(edit("A1/x", "ann", [create("a", { x: 7 })]));
+  await becomes(() => here.batches.length, 1);
+  drag(ann, ["a"], 9);
+  ann.say({ case: "drag", value: { ...hand(["a"]), fields: [], nextEdit: 3 } });
+  await settle();
+  ann.leaves();
+  await rounds(here, 3);
+  expect(bot.heard.splice(0)).toEqual(["A drags a to 9 before 2", "A ends a before 2"]);
+  rests(here);
+  stored.resolve(undefined);
+  await becomes(() => bot.heard, ["entry 1 is A1"]);
+});
+
+test("an older reader sees a single return after it moved in a group", async () => {
+  const here = openWorld();
+  const [ann, old] = [await joined(here, "A"), await joined(here, "B")];
+  const bot = await watches(here);
+
+  old.heard.length = 0;
+  drag(ann, ["a"], 1);
+  drag(ann, ["a", "b"], 2);
+  await round(here);
+  drag(ann, ["b"], 3);
+  await round(here);
+  ends(ann, ["a", "b"]);
+  await rounds(here, 2);
+  expect(old.heard).toEqual([
+    "A drags a to 1",
+    "A ends its drag of a",
+    "A drags b to 3",
+    "A ends its drag of b",
+  ]);
+  expect(bot.heard).toEqual([
+    "A drags a to 1 before 1",
+    "A drags a b to 2 before 1",
+    "A drags b to 3 before 1",
+    "A ends a before 1",
+    "A ends b before 1",
+  ]);
+  rests(here);
+});
 
 test("an edit takes its objects out of a group that waits, also the first one", async () => {
   const here = openWorld();
