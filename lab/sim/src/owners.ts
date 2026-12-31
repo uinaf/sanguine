@@ -1178,7 +1178,7 @@ export function watchOwners(
           }
 
           triesOf.set(hex(saved.digest), now);
-          hands.tries(server, saved.digest, bytes);
+          hands.tries(server, saved, bytes);
         }
       }
 

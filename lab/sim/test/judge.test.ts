@@ -649,6 +649,41 @@ const heldFor = (number: number, held: RefusedHeld["held"] = []): ServerMessageK
   value: { clientId: "id", editNumber: number, held },
 });
 
+test("a grant that ended before group opening cannot justify a name", () => {
+  const now = court();
+  savesOne(now);
+  asksToHold(now, 1, false, 9);
+  grants(now, 1);
+  now.agents[0] = 2;
+  now.asks(2, "move");
+  now.sends(2);
+  now.passes(4001);
+  now.judge.openedGroup("server", [{ clientId: "id", number: 2 }], []);
+  now.hears(
+    heldFor(2, [
+      { objectId: "card 1", holder: { id: senderOf(now.run.stage.story, 1).id }, leftMs: 10 },
+    ]),
+  );
+  expect(whats(now)).toContain("refused for no hold");
+});
+
+test("a stored change still meets a hold from group opening after the page lets go", () => {
+  const now = court();
+  const { agentMoves } = sharesWithAnAgent(now);
+  now.judge.openedGroup("server", [{ clientId: "other", number: 4 }], ["card 1"]);
+
+  const bytes = entryOf(4, "move", {
+    before: card("card 1", "edit 1"),
+    clientId: "other",
+    author: { ...Bo, agent: { personId: Ann.id, run: 1 } },
+  });
+
+  now.judge.sends("server", batchOf(1, "change", bytes, now.log.length));
+  agentMoves();
+  now.judge.look();
+  expect(whats(now)).toContain("changed a card in a hand");
+});
+
 const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> = {
   "wrong holds at group opening": ({ run }) => {
     const grants = watchGrants(run.stage);

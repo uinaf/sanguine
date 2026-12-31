@@ -21,7 +21,10 @@ const needsHolds = (group: ReadonlyArray<Proposal>) =>
 type Observer = ReturnType<NonNullable<Host["observeHolds"]>>;
 
 /** One ledger per room, from grants as issued, before the reader can delay a message. */
-export function watchGrants({ now, fail }: Pick<Stage, "now" | "fail">): Observer & {
+export function watchGrants(
+  { now, fail }: Pick<Stage, "now" | "fail">,
+  record?: (group: ReadonlyArray<Proposal>, ids: ReadonlyArray<string>) => void,
+): Observer & {
   readonly check: (ids: ReadonlyArray<string>) => void;
 } {
   const pending = new Map<object, string>();
@@ -100,6 +103,7 @@ export function watchGrants({ now, fail }: Pick<Stage, "now" | "fail">): Observe
       tidy(now());
       const ids = open ? grants.flatMap(({ cards }) => cards) : [];
       expected = [...new Set(ids)].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+      record?.(group, expected);
     },
     check: (ids) => {
       if (!expected || expected.length !== ids.length || expected.some((id, i) => ids[i] !== id)) {

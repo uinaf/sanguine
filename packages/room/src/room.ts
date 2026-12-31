@@ -158,7 +158,7 @@ export type Host = {
    * gets a hold, and an agent can change what a person drags.
    */
   readonly grantsHolds: boolean;
-  readonly observeHolds?: (core: Core) => HoldObserver;
+  readonly observeHolds?: (core: Core, canvas: string) => HoldObserver;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
   /** `true` on a host that takes an unused canvas out of the memory itself. Then no room does. */
@@ -613,7 +613,7 @@ function runRoom(start: Start): Room {
   let isWaitingForHolds = false;
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
-  const observer = host.observeHolds?.(core);
+  const observer = host.observeHolds?.(core, canvas);
   const pending = newPending(observer?.began);
   const holds = newHolds(kept, pending);
 

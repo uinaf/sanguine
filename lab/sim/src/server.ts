@@ -811,8 +811,15 @@ export function newServer(number: number, setting: Setting): Server {
     stoppedBy.clear();
     rooms = openRooms({
       grantsHolds: true,
-      observeHolds: (core) => {
-        const ledger = watchGrants(stage);
+      observeHolds: (core, canvas) => {
+        const ledger = watchGrants(stage, (group, ids) => {
+          judgeOf(canvas).openedGroup(
+            me.name,
+            group.map(({ edit }) => edit),
+            ids,
+          );
+        });
+
         grants.set(core, ledger);
 
         return ledger;

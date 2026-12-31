@@ -93,7 +93,16 @@ export type Refused = {
   readonly edit: Edit;
 };
 
+type Numbered = { readonly clientId: string; readonly number: number };
+
+type Opening = { readonly ids: ReadonlyArray<string>; readonly before: number };
+
 export type Hands = {
+  readonly openedGroup: (
+    server: string,
+    edits: ReadonlyArray<Numbered>,
+    ids: ReadonlyArray<string>,
+  ) => void;
   readonly holds: (
     tab: number,
     id: number,
@@ -113,7 +122,11 @@ export type Hands = {
   /** The server heard how its batch ended. `tookMs` is the time since it sent it. */
   readonly settled: (server: string, isStored: boolean, tookMs: number) => void;
   /** An entry as this server sends it. */
-  readonly tries: (server: string, digest: Uint8Array, bytes: Uint8Array) => void;
+  readonly tries: (
+    server: string,
+    edit: Numbered & { readonly digest: Uint8Array },
+    bytes: Uint8Array,
+  ) => void;
   /** Why nobody can have held one of these cards since the edit came, or undefined. */
   readonly lieAboutHold: (refused: Refused) => string | undefined;
   /** Whether somebody held a card in its way for all the time since the edit came. */
@@ -136,7 +149,13 @@ export function watchHands(
   const undecided = new Map<string, Set<number>>();
   const cameAt = new Map<string, number>();
   const cameAs = new Map<string, { at: number; before: number; met: Met }>();
-  const triedBy = new Map<string, Array<{ server: string; bytes: Uint8Array }>>();
+  const opened = new Map<string, Opening>();
+
+  const triedBy = new Map<
+    string,
+    Array<{ server: string; bytes: Uint8Array; opening: Opening | undefined }>
+  >();
+
   const groups = new Map<string, { number: number; at: number; isOpen: boolean }>();
   const marks = new Map<string, ReadonlyArray<string>>();
   const cameIn = new Map<string, number>();
@@ -255,6 +274,13 @@ export function watchHands(
   };
 
   return {
+    openedGroup: (server, edits, ids) => {
+      const opening = { ids, before: entries.length };
+
+      for (const { clientId, number } of edits) {
+        opened.set(`${fences.get(server)} ${server} ${clientId} ${number}`, opening);
+      }
+    },
     holds: (tab, id, cards, isGranted) => {
       hands.add({ ...{ tab, id, cards, isGranted }, lost: undefined, before: undefined });
     },
@@ -447,16 +473,19 @@ export function watchHands(
       } else if (kind.case === "answer" || kind.case === "refusedHeld") {
         const { clientId, editNumber } = kind.value;
 
-        const arrival = cameAs.get(`${fences.get(server)} ${server} ${clientId} ${editNumber}`);
+        const key = `${fences.get(server)} ${server} ${clientId} ${editNumber}`;
+        const arrival = cameAs.get(key);
+        const opening = opened.get(key);
 
         const named = kind.case === "refusedHeld" ? kind.value.held : [];
 
         const wrong = named.find(
           ({ objectId, holder, leftMs }) =>
             leftMs > holdMs ||
+            (opening !== undefined && !opening.ids.includes(objectId)) ||
             arrival === undefined ||
             !canvases
-              .slice(arrival.before)
+              .slice(opening?.before ?? arrival.before)
               .some((canvas) => meets(canvas, arrival.met, [objectId]) !== undefined) ||
             !grabs.some(
               (grab) =>
@@ -566,11 +595,23 @@ export function watchHands(
         }
       }
     },
-    tries: (server, digest, bytes) => {
-      triedBy.set(hex(digest), [...(triedBy.get(hex(digest)) ?? []), { server, bytes }]);
+    tries: (server, { clientId, number, digest }, bytes) => {
+      const opening = opened.get(`${fences.get(server)} ${server} ${clientId} ${number}`);
+      triedBy.set(hex(digest), [...(triedBy.get(hex(digest)) ?? []), { server, bytes, opening }]);
     },
-    isSurelyHeld: ({ server, since, entries: before, edit }) =>
-      grabs.some(
+    isSurelyHeld: ({ server, since, entries: before, edit }) => {
+      const opening = opened.get(`${fences.get(server)} ${server} ${edit.client} ${edit.number}`);
+
+      if (
+        opening &&
+        canvases
+          .slice(opening.before)
+          .every((canvas) => meets(canvas, metBy(edit.task.changes), opening.ids) !== undefined)
+      ) {
+        return true;
+      }
+
+      return grabs.some(
         (grab) =>
           grab.server === server &&
           grab.isGranted &&
@@ -581,8 +622,20 @@ export function watchHands(
           canvases
             .slice(before)
             .every((canvas) => meets(canvas, metBy(edit.task.changes), grab.cards) !== undefined),
-      ),
+      );
+    },
     lieAboutHold: ({ server, since, entries: before, edit }) => {
+      const opening = opened.get(`${fences.get(server)} ${server} ${edit.client} ${edit.number}`);
+
+      if (
+        opening &&
+        !canvases
+          .slice(opening.before)
+          .some((canvas) => meets(canvas, metBy(edit.task.changes), opening.ids) !== undefined)
+      ) {
+        return "nothing it touched was held when the group opened";
+      }
+
       const could = couldHold(server, since, before, metBy(edit.task.changes));
 
       if (could.length === 0) {
@@ -612,6 +665,22 @@ export function watchHands(
           continue;
         }
 
+        const attempts = (triedBy.get(hex(entry.digest)) ?? []).filter(
+          (each) => hex(each.bytes) === hex(bytes),
+        );
+
+        if (
+          attempts.length > 0 &&
+          attempts.every(
+            ({ opening }) => opening && meets(canvas, entry.met, opening.ids) !== undefined,
+          )
+        ) {
+          fail(
+            "changed a card in a hand",
+            `entry ${seen + 1} changes a card held when the group opened`,
+          );
+        }
+
         for (const hand of hands) {
           const card = meets(canvas, entry.met, hand.cards);
 
@@ -625,16 +694,16 @@ export function watchHands(
         }
 
         if (entry.heldBack !== undefined && entry.heldBack.size > 0) {
-          const servers = (triedBy.get(hex(entry.digest)) ?? []).flatMap((each) =>
-            hex(each.bytes) === hex(bytes) ? [each.server] : [],
-          );
-
           saw("undo left a held card");
 
           for (const card of entry.heldBack) {
-            const isRight = servers.some((server) => {
+            const isRight = attempts.some(({ server, opening }) => {
               const at = `${server} ${hex(entry.digest)}`;
               const met = { ids: [card], parents: [] };
+
+              if (opening && meets(canvas, met, opening.ids) === undefined) {
+                return false;
+              }
 
               return couldHold(server, cameAt.get(at) ?? 0, cameIn.get(at) ?? 0, met).length > 0;
             });
