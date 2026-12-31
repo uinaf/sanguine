@@ -1063,6 +1063,47 @@ test("a wrong call says what is wrong, and saves nothing", async () => {
   expect(page.list(Task).map(({ week }) => week)).toEqual([1]);
 });
 
+test("a change with a wrong form shows the three right forms", async () => {
+  const { page, call } = await openWeeks("Paint");
+  const run = runIn(await call("start", claude));
+  const update = refIn(await call("read", { run, ...all, place: true }));
+
+  const wrongs = [
+    { update: { node: "n1", ref: update, x: 60, y: 60 } },
+    { type: "update", ref: update },
+    { update: "n1" },
+  ];
+
+  for (const change of wrongs) {
+    for (const [tool, input] of [
+      ["edit", { run, changes: [change] }],
+      ["suggest", { run, changes: [change], why: "Try" }],
+    ] as const) {
+      const answer = await call(tool, input);
+
+      expect(answer.status).toBe(400);
+      expect(answer.text).toContain("Not done: invalid. The call has the wrong form.");
+      expect(answer.text).toContain(
+        'Use one of these change forms: {"create":"<type>","as":"<name>","set":{...}}, {"update":"<ref>","set":{...}}, {"remove":"<ref>"}.',
+      );
+      expect(answer.text).toContain("- changes.0: must be one of the change forms above");
+      expect(answer.text).not.toContain("Expected Object but received Object");
+    }
+  }
+
+  expect(page.list(Task).map(({ week }) => week)).toEqual([1]);
+});
+
+test("start shows one complete edit example with a real type and field", async () => {
+  const { call } = await openWeeks("Paint");
+  const started = await call("start", claude);
+
+  expect(started.status).toBe(200);
+  expect(started.text).toContain(
+    'Example edit (not ready to send; replace <run>, <ref>, <name> and <value>): {"run":"<run>","changes":[{"update":"<ref>","set":{"title":"<value>"}},{"create":"task","as":"<name>","set":{"title":"<value>"}}]}',
+  );
+});
+
 test("another site cannot call, and a person cannot use the run of another one", async () => {
   const { server, page, call, port } = await (async () => {
     const opened = await open({ canvases: [Weeks], people: [{ name: "Ann" }, { name: "Ben" }] });

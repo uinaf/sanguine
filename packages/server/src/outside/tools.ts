@@ -63,13 +63,19 @@ const Values = record(Word, Value);
 const Name = pipe(string(), maxLength(40));
 const name = (most: number) => pipe(string(), minLength(1), maxBytes(most));
 
+export const changeForms =
+  'Use one of these change forms: {"create":"<type>","as":"<name>","set":{...}}, {"update":"<ref>","set":{...}}, {"remove":"<ref>"}.';
+
 const Changes = pipe(
   array(
-    union([
-      strictObject({ create: Word, as: name(nameBytes), set: Values }),
-      strictObject({ update: Word, set: Values }),
-      strictObject({ remove: Word }),
-    ]),
+    union(
+      [
+        strictObject({ create: Word, as: name(nameBytes), set: Values }),
+        strictObject({ update: Word, set: Values }),
+        strictObject({ remove: Word }),
+      ],
+      "must be one of the change forms above",
+    ),
   ),
   minLength(1),
   maxLength(call.changes),
@@ -130,6 +136,24 @@ const describeType = (type: AnyNode, count: number): string =>
     ),
   ].join("\n");
 
+function editExample(canvas: AnyCanvas): string | undefined {
+  const type = canvas.nodes[0];
+
+  if (!type) {
+    return undefined;
+  }
+
+  const [field] = describeFields(type);
+  const set = field ? { [field.name]: "<value>" } : {};
+
+  const changes = [
+    { update: "<ref>", set },
+    { create: type.name, as: "<name>", set },
+  ];
+
+  return `Example edit (not ready to send; replace <run>, <ref>, <name> and <value>): ${JSON.stringify({ run: "<run>", changes })}`;
+}
+
 export async function start({ runs, canvas, person }: At, input: Input<"start">): Promise<Answer> {
   const { agent, task, after_stop: afterStop } = input;
   const started = await runs.start(canvas, { agent, person, task, afterStop });
@@ -137,6 +161,7 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
   switch (started.tag) {
     case "started": {
       const { live, name: run } = started.work;
+      const example = editExample(canvas);
 
       return done(
         `Your run is ${run}. Give it with each call.`,
@@ -145,6 +170,8 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
         ...canvas.nodes.map((type) => describeType(type, live.list(type).length)),
         "Each node also has x, y, width and height, in pixels. Read only what you need.",
         descriptions.edit,
+        changeForms,
+        ...(example === undefined ? [] : [example]),
         descriptions.suggest,
       );
     }
