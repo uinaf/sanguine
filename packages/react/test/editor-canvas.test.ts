@@ -218,12 +218,55 @@ test("Delete with a card selected and no input focused removes it", async () => 
 
   await page.keyboard.press("Delete");
   await expect.poll(() => page.locator("[data-item]").count()).toBe(0);
+  await expect
+    .poll(
+      () => page.locator("svg.sanguine-paper").evaluate((node) => node === document.activeElement),
+      {
+        timeout: 2000,
+      },
+    )
+    .toBe(true);
   expect(await page.locator("[data-mark]").count()).toBe(2);
   await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
 
   await page.reload();
   await expect.poll(() => page.locator("[data-mark]").count()).toBe(2);
   expect(await page.locator("[data-item]").count()).toBe(0);
+});
+
+test("focus stays in the drawing when somebody else deletes the focused card", async () => {
+  const { page, port } = await visit();
+
+  await seed(page);
+  const id = await page.locator("[data-item]").getAttribute("data-item");
+
+  await page.mouse.click(570, 270);
+  expect(await active(page)).toEqual({ tag: "DIV", item: id });
+
+  const peer = await openTab(port, Board.name);
+
+  await sees(() => peer.picture().connection, "live");
+  await peer.add({
+    kind: "changes",
+    changes: [
+      {
+        seenUpTo: 0,
+        kind: {
+          case: "delete",
+          value: { objectId: id ?? "", from: { parentId: "" } },
+        },
+      },
+    ],
+  });
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(0);
+  await expect
+    .poll(
+      () => page.locator("svg.sanguine-paper").evaluate((node) => node === document.activeElement),
+      {
+        timeout: 2000,
+      },
+    )
+    .toBe(true);
 });
 
 test("Tab reaches the card and its input, and focus is visible", async () => {

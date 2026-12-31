@@ -285,6 +285,7 @@ export function surface(
   const selectedItems = new Set<string>();
   const itemMap = new Map<string, Item>();
   let itemNodes = new Map<string, HTMLElement>();
+  let focusedItemId: string | null = null;
 
   function chosenIds(): ReadonlyArray<string> {
     return [...selected.keys(), ...selectedItems];
@@ -1651,6 +1652,15 @@ export function surface(
   host.addEventListener("keydown", key, { signal });
   host.addEventListener("keyup", keyUp, { signal });
   host.addEventListener("focusout", leaveFocus, { signal });
+  host.addEventListener(
+    "focusin",
+    (event) => {
+      const target = asElement(event.target);
+
+      focusedItemId = target?.closest("[data-item]")?.getAttribute("data-item") ?? null;
+    },
+    { signal },
+  );
   host.addEventListener("pointerdown", follow, { signal });
   host.addEventListener("pointermove", follow, { signal });
   host.addEventListener("pointerup", follow, { signal });
@@ -1678,6 +1688,12 @@ export function surface(
 
       const focusedItem =
         focused === null ? null : (asElement(focused)?.closest("[data-item]") ?? null);
+
+      if (focusedItem !== null) {
+        focusedItemId = focusedItem.getAttribute("data-item");
+      } else if (focused !== null && focused !== svg.ownerDocument.body) {
+        focusedItemId = null;
+      }
 
       const present = new Set(next.map(({ id }) => id));
 
@@ -1707,10 +1723,11 @@ export function surface(
       select(chosenIds());
 
       if (
-        focusedItem !== null &&
-        !host.contains(focusedItem) &&
+        focusedItemId !== null &&
+        !present.has(focusedItemId) &&
         activeElement() === svg.ownerDocument.body
       ) {
+        focusedItemId = null;
         svg.focus({ preventScroll: true });
       }
     },
