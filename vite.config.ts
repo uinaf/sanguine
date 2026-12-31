@@ -88,7 +88,8 @@ export default defineConfig({
         dependsOn: builds,
       },
       "ci-panel": ci("lab/bench/ lab/panel/"),
-      "ci-judge": ci("--dir lab/sim"),
+      "ci-judge": ci("--dir lab/sim --exclude 'test/{exits,exits.guard}.test.ts'"),
+      "ci-sim-commands": ci("lab/sim/test/exits.test.ts lab/sim/test/exits.guard.test.ts"),
       "ci-model": {
         command: "vp test run --dir model --exclude 'protocol/**'",
         cache: replay,
