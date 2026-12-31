@@ -189,6 +189,11 @@ export async function withBoard(
   }
 }
 
+export async function saveShot(page: Page, name: string): Promise<void> {
+  await mkdir(evidence, { recursive: true });
+  await page.screenshot({ path: join(evidence, `${name}.png`) });
+}
+
 export const statusOf = async (page: Page): Promise<string> =>
   (await page.getByRole("status", { name: "Save state" }).textContent()) ?? "";
 

@@ -165,6 +165,34 @@ function describe(run: BoardRun, nameOf: Name): string {
     : `${undone}. ${stay === 1 ? "1 card stays as it is" : `${stay} cards stay as they are`}:`;
 }
 
+function describeKept(part: Undone["kept"][number], nameOf: Name): string {
+  if (part.why === "removed") {
+    return "deleted";
+  }
+
+  const stays = { node: "new card", place: "place", point: "place" };
+
+  const what =
+    part.what === "field"
+      ? `${part.field} ${part.value === undefined ? "a value this page cannot read" : String(part.value)}`
+      : stays[part.what];
+
+  const who = part.by === undefined ? "somebody" : nameOf(part.by.id);
+
+  switch (part.why) {
+    case "held":
+      return `${what} stayed because the card was held. You can change it by hand.`;
+    case "changed":
+      return `${what}, by ${who}`;
+    case "in_use":
+      return `${what} stayed because ${who} used it`;
+    case "full":
+      return `${what} stayed because the old value no longer fits`;
+    case "blocked":
+      return `${what} stayed because the move could not go back in full`;
+  }
+}
+
 function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
   const cards = useNodes(Card);
 
@@ -177,19 +205,9 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
 
         const title = card?.title || "Card without a title";
 
-        if (part.why === "removed") {
-          return <li key={part.node}>{title}: deleted</li>;
-        }
-
-        const value =
-          part.value === undefined ? "a value this page cannot read" : String(part.value);
-
         return (
-          <li key={`${part.node} ${part.field}`}>
-            {title}: {part.field} {value}
-            {part.why === "held"
-              ? " stayed because the card was held. You can change it by hand."
-              : `, by ${nameOf(part.by.id)}`}
+          <li key={`${part.node} ${part.what} ${part.what === "field" ? part.field : ""}`}>
+            {title}: {describeKept(part, nameOf)}
           </li>
         );
       })}

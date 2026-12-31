@@ -94,7 +94,7 @@ const App = () => (
 - **One drag or delete is one edit,** also when it moves or removes cards and strokes together.
 - **Dragging takes a hold on up to 100 selected nodes, cards first,** until the drop is decided, so agents wait. A larger selection holds its cards and then as many strokes as fit.
 - **`label` on `defineNode` names a card for screen readers** with the value of that field. The `label` on `Editor` names the drawing.
-- **Not working yet:** other people see a card move only when the drop is saved, not while it is dragged. An undo of a run that moved cards is refused whole ([#46](https://github.com/uinaf/sanguine/issues/46)).
+- **Not working yet:** other people see a card move only when the drop is saved, not while it is dragged.
 
 ## While a person types or drags
 

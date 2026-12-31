@@ -85,7 +85,7 @@ function describeKept(part: Undone["kept"][number], nameOf: Name): string {
     return "deleted";
   }
 
-  const stays = { node: "new card", place: "place", point: "position" };
+  const stays = { node: "new card", place: "place", point: "place" };
 
   const what =
     part.what === "field"
