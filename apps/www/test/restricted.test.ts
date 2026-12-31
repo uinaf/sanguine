@@ -1,6 +1,7 @@
-import { type Browser, chromium, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { launchBrowser } from "../../../tools/launch.ts";
 import {
   assertionFor,
   cookieIn,
@@ -16,7 +17,7 @@ declare const restricted: Restricted;
 const [ann, ben] = ["ann@example.org", "ben@example.org"];
 
 async function launch(): Promise<Browser> {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   onTestFinished(() => browser.close());
 
