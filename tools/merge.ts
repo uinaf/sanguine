@@ -1,7 +1,19 @@
 import { execFile } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { array, boolean, type InferOutput, nullable, number, object, parse, string } from "valibot";
+import {
+  array,
+  boolean,
+  type InferOutput,
+  is,
+  literal,
+  nullable,
+  number,
+  object,
+  parse,
+  string,
+  union,
+} from "valibot";
 import { exit, runMain } from "./exit.ts";
 
 const query = `query($number: Int!) {
@@ -10,10 +22,12 @@ const query = `query($number: Int!) {
       id title state isDraft viewerDidAuthor isCrossRepository
       baseRefName baseRefOid headRefOid mergeStateStatus reviewDecision
       reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } }
-      reviews(first: 100) { pageInfo { hasNextPage } nodes { state } }
+      reviews: latestReviews(first: 100) { pageInfo { hasNextPage } nodes { state } }
+      opinions: latestOpinionatedReviews(first: 100) { pageInfo { hasNextPage } nodes { state } }
       comments(first: 100) { pageInfo { hasNextPage } nodes { author { __typename login } body } }
       commits(last: 1) { nodes { commit { oid statusCheckRollup {
         contexts(first: 100) { pageInfo { hasNextPage } nodes {
+          ... on StatusContext { context state }
           ... on CheckRun { name status conclusion checkSuite {
             app { databaseId } workflowRun { event workflow { databaseId } }
           } }
@@ -35,15 +49,18 @@ const database = object({ databaseId: number() });
 const checks = object({
   pageInfo,
   nodes: array(
-    object({
-      name: string(),
-      status: string(),
-      conclusion: nullable(string()),
-      checkSuite: object({
-        app: database,
-        workflowRun: nullable(object({ event: string(), workflow: database })),
+    union([
+      object({
+        name: string(),
+        status: string(),
+        conclusion: nullable(string()),
+        checkSuite: object({
+          app: database,
+          workflowRun: nullable(object({ event: string(), workflow: database })),
+        }),
       }),
-    }),
+      object({ context: string(), state: string() }),
+    ]),
   ),
 });
 
@@ -61,6 +78,7 @@ const pull = object({
   reviewDecision: nullable(string()),
   reviewThreads: object({ pageInfo, nodes: array(object({ isResolved: boolean() })) }),
   reviews: object({ pageInfo, nodes: array(object({ state: string() })) }),
+  opinions: object({ pageInfo, nodes: array(object({ state: string() })) }),
   comments: object({
     pageInfo,
     nodes: array(
@@ -92,6 +110,42 @@ const result = object({
   }),
 });
 
+function cleared(comments: InferOutput<typeof pull>["comments"], head: string): boolean {
+  let passed = false;
+
+  for (const { author, body } of comments.nodes) {
+    if (
+      author.__typename !== "Bot" ||
+      author.login !== "greptile-apps" ||
+      !body.startsWith("<!-- greptile_summary -->")
+    ) {
+      return false;
+    }
+
+    const revision =
+      /Last reviewed commit: .*?\]\(https:\/\/github\.com\/uinaf\/sanguine\/commit\/([0-9a-f]{40})\)/u.exec(
+        body,
+      )?.[1];
+
+    if (!revision) {
+      return false;
+    }
+
+    if (revision === head) {
+      if (
+        !body.includes("<!-- greptile_confidence_score:5 -->") ||
+        !body.includes("This PR is safe to merge.")
+      ) {
+        return false;
+      }
+
+      passed = true;
+    }
+  }
+
+  return comments.nodes.length === 0 || passed;
+}
+
 function ready(pr: InferOutput<typeof pull>, head: string, base: string): boolean {
   const commit = pr.commits.nodes[0]?.commit;
 
@@ -108,10 +162,16 @@ function ready(pr: InferOutput<typeof pull>, head: string, base: string): boolea
     throw Error("Expected your open, non-draft PR against main at the specified head and base");
   }
 
+  if (pr.mergeStateStatus === "DIRTY") {
+    throw Error("Resolve the merge conflict and check the new revisions");
+  }
+
   const contexts = commit.statusCheckRollup?.contexts;
 
   if (
-    [pr.reviews, pr.reviewThreads, pr.comments, contexts].some((page) => page?.pageInfo.hasNextPage)
+    [pr.reviews, pr.opinions, pr.reviewThreads, pr.comments, contexts].some(
+      (page) => page?.pageInfo.hasNextPage,
+    )
   ) {
     throw Error("Incomplete history. Check the PR manually");
   }
@@ -119,15 +179,10 @@ function ready(pr: InferOutput<typeof pull>, head: string, base: string): boolea
   if (
     (pr.reviewDecision !== null && pr.reviewDecision !== "APPROVED") ||
     pr.reviewThreads.nodes.some((thread) => !thread.isResolved) ||
-    pr.reviews.nodes.some((review) => !["APPROVED", "DISMISSED"].includes(review.state)) ||
-    pr.comments.nodes.some(
-      ({ author, body }) =>
-        author.__typename !== "Bot" ||
-        author.login !== "greptile-apps" ||
-        !body.includes(head) ||
-        !body.includes("greptile_confidence_score:5") ||
-        !body.includes("This PR is safe to merge."),
-    )
+    [...pr.reviews.nodes, ...pr.opinions.nodes].some(
+      (review) => !["APPROVED", "DISMISSED"].includes(review.state),
+    ) ||
+    !cleared(pr.comments, head)
   ) {
     throw Error("Check the PR reviews, threads and comments before merging");
   }
@@ -135,12 +190,24 @@ function ready(pr: InferOutput<typeof pull>, head: string, base: string): boolea
   let verified = false;
   let pending = false;
 
-  for (const {
-    name,
-    status,
-    conclusion,
-    checkSuite: { app, workflowRun },
-  } of contexts?.nodes ?? []) {
+  for (const check of contexts?.nodes ?? []) {
+    if ("context" in check) {
+      if (check.state === "PENDING" || check.state === "EXPECTED") {
+        pending = true;
+      } else if (check.state !== "SUCCESS") {
+        throw Error(`Status ${check.context}: ${check.state}`);
+      }
+
+      continue;
+    }
+
+    const {
+      name,
+      status,
+      conclusion,
+      checkSuite: { app, workflowRun },
+    } = check;
+
     if (status !== "COMPLETED" && conclusion === null) {
       if (name !== "Greptile Review" || app.databaseId !== 867_647) {
         pending = true;
@@ -208,8 +275,17 @@ export async function merge(
   const start = performance.now();
 
   while (performance.now() - start < 300_000) {
-    const current = parse(snapshot, JSON.parse(await call(query, { number: pr }))).data.repository
-      .pullRequest;
+    const raw = await call(query, { number: pr }).catch(async (error: unknown) => {
+      if (!is(object({ killed: literal(true), signal: literal("SIGTERM") }), error)) {
+        throw error;
+      }
+
+      await pause(1000);
+
+      return call(query, { number: pr });
+    });
+
+    const current = parse(snapshot, JSON.parse(raw)).data.repository.pullRequest;
 
     if (ready(current, head, base)) {
       const response = await call(squash, {
