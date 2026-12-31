@@ -219,7 +219,7 @@ test("an undo skips an absent field, keeps another writer's equal value and rest
   expect(objectsOf(opened)).toEqual(objectsOf(core));
 });
 
-test("the recorded undo from format 5 survives conversion and a new one uses the full author", async () => {
+test("a format 5 history converts to format 6, and its stored undo by run number is refused", async () => {
   const entries = readFileSync(new URL("./undo-5.hex", import.meta.url), "utf8")
     .trim()
     .split("\n")
@@ -239,12 +239,12 @@ test("the recorded undo from format 5 survives conversion and a new one uses the
     undone("D1/a", "dan", 2, line("o", {}, { x: "cat 2/ben" })),
   );
   const opened = await newCore();
-  expect(brief(opened, load(0, ...entries))).toBe("nothing");
-  expect(objectsOf(opened)[0]?.fields).toMatchObject([{ name: "x", writer: "ann" }]);
-  expect(objectsOf(opened)[0]?.fields.map(({ value }) => plain(value))).toEqual([0]);
+  expect(brief(opened, load(0, ...entries.slice(0, 6)))).toBe("nothing");
+  expect(brief(opened, load(6, ...entries.slice(6)))).toBe("fault badEntry");
+  expect(objectsOf(opened)[0]?.fields).toMatchObject([{ name: "x", writer: "cat 2/ben" }]);
 });
 
-test("one stored undo cannot mix writer rules across objects", async () => {
+test("a stored undo needs the full author of the run in the copy", async () => {
   const other = "cat 2/ben";
 
   const { core } = await newLog(
@@ -262,7 +262,9 @@ test("one stored undo cannot mix writer rules across objects", async () => {
   expect(brief(core, load(5, bytesOf(undone("C1/a", "dan", 2, back, changed))))).toBe(
     "fault badEntry",
   );
-  expect(brief(core, load(5, bytesOf(undone("C1/a", "dan", 2, back, held))))).toBe("nothing");
+  expect(brief(core, load(5, bytesOf(undone("C1/a", "dan", 2, back, held))))).toBe(
+    "fault badEntry",
+  );
 });
 
 test("an undo keeps a field that another author wrote in the same run", async () => {
@@ -833,10 +835,6 @@ test.each<[what: string, entry: Entry]>([
   ["fields that went back in another order", cardAs(line("card", { y, v, z }, { x: "ben" }))],
   ["a field that went back and was not there", cardAs(line("card", { none: [], v, y, z }))],
   [
-    "a field put back with the same run as its writer",
-    cardAs(line("card", { v: [1, "bot 2/ann"] })),
-  ],
-  [
     "a field that went back and is by somebody else",
     cardAs(line("card", { v, x: [1, "ann"], y, z })),
   ],
@@ -868,6 +866,20 @@ test.each<[what: string, entry: Entry]>([
   expect(brief(core, load(worked.length + 1, bytesOf(ended("C2/b", "cid", 2))))).toBe(
     "fault badEntry",
   );
+});
+
+test("an entry with a field put back with the run as its writer fits", async () => {
+  const { core } = await newLog(...worked);
+  const entry = cardAs(line("card", { v: [1, "bot 2/ann"] }));
+
+  expect(brief(core, load(worked.length, bytesOf(entry)))).toBe("nothing");
+  expect(cardOf(core)).toEqual({
+    v: "1 by bot 2/ann",
+    w: "1 by ann",
+    x: "3 by ben",
+    y: "2 by bot 2/ann",
+    z: "2 by bot 2/ann",
+  });
 });
 
 test("an entry says whom an undo names, in the order of its lines", async () => {

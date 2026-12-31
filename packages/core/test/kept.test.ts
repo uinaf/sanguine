@@ -227,18 +227,13 @@ test("the core of today takes nothing of format 5 as it is", async () => {
   }
 });
 
-test("a second log of format 5 keeps the writers that its undos bring back", async () => {
+test("a second log of format 5 has an undo that format 6 refuses", async () => {
   const kept = await readFile(new URL("undo-5.hex", import.meta.url), "utf8");
-  const { entries, snapshots } = await convertLog(kept.trim().split("\n").map(fromHex));
+  const entries = kept.trim().split("\n").map(fromHex).map(convertEntry);
+  const core = await newCore();
 
-  for (const { after, parts } of [{ after: 0, parts: [] }, ...snapshots]) {
-    const core = await newCore();
-    open(core, parts, after, entries);
-
-    expect(view(core, "confirmed").whole.objects.map((each) => inWords(each)[3])).toEqual([
-      { x: [0, "ann"] },
-    ]);
-  }
+  expect(brief(core, load(0, ...entries.slice(0, 6)))).toBe("nothing");
+  expect(brief(core, load(6, ...entries.slice(6)))).toBe("fault badEntry");
 });
 
 type Damage = (kept: Kept) => Kept;
