@@ -56,6 +56,8 @@ export type { GetPass, Passes } from "./passes.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
+export { holdObjects };
+
 /** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
  * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4).
  * `storage_full`: the server has no space left. `needs_snapshot`: the server has to save a copy of the

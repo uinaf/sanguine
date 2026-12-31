@@ -86,6 +86,7 @@
     "WhyLate": "type",
     "Work": "type",
     "WrittenObject": "type",
+    "holdObjects": "value",
     "isBlocked": "value",
     "keyOf": "value",
     "openClient": "value",

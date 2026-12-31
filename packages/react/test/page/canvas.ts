@@ -91,6 +91,24 @@ function Controls() {
       },
       "Seed",
     ),
+    createElement(
+      "button",
+      {
+        type: "button",
+        disabled,
+        onClick: () => {
+          void plan.edit([
+            Card.create({ title: "Card one" }, { x: 50, y: -100 }),
+            ...Array.from({ length: 100 }, () =>
+              stroke(
+                JSON.stringify({ d: "M-200 -100H-100", x: 0, y: 0, width: 4, color: "white" }),
+              ),
+            ),
+          ]);
+        },
+      },
+      "Seed many",
+    ),
   );
 }
 

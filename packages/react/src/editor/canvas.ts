@@ -1,3 +1,4 @@
+import { holdObjects } from "@sanguine.build/client";
 import { Stroke } from "@sanguine.build/client/drawing";
 import type { Change as SurfaceChange, Item, Mark } from "@sanguine.build/client/editor";
 import type {
@@ -139,7 +140,20 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
 
   const grab = (ids: ReadonlyArray<string>) => {
     held?.letGo();
-    setHeld(open.hold(ids.filter(isNodeId)));
+    const cards: Array<NodeId> = [];
+    const strokes: Array<NodeId> = [];
+
+    for (const id of ids) {
+      const entry = byId.get(id);
+
+      if (entry === undefined || !isNodeId(id)) {
+        continue;
+      }
+
+      (isStrokeEntry(entry) ? strokes : cards).push(id);
+    }
+
+    setHeld(open.hold([...cards, ...strokes].slice(0, holdObjects)));
   };
 
   const letGo = () => {

@@ -102,7 +102,7 @@ const active = (page: Awaited<ReturnType<typeof visit>>["page"]) =>
   });
 
 async function seed(page: Awaited<ReturnType<typeof visit>>["page"]) {
-  await page.getByRole("button", { name: "Seed" }).click();
+  await page.getByRole("button", { name: "Seed", exact: true }).click();
   await expect.poll(() => page.locator("[data-item]").count()).toBe(1);
   await expect.poll(() => page.locator("[data-mark]").count()).toBe(2);
   await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
@@ -497,6 +497,69 @@ test("a drag holds every selected node, refuses an agent there, and lets go afte
   after.resolve();
   await expect.poll(() => afterAnswer).toBe("saved");
   await expect.poll(() => at(page)).toMatchObject({ x: 100, y: -80 });
+});
+
+test("a drag holds the card first when more than 100 nodes are selected", async () => {
+  const before = Promise.withResolvers<void>();
+  let heldAnswer: string | undefined;
+
+  const hitter = defineAgent(Board, {
+    name: "Hitter",
+    task: "Try to move the card",
+    run: async (canvas) => {
+      await before.promise;
+
+      const card = canvas.list(Card)[0];
+
+      if (card === undefined) {
+        heldAnswer = "no card";
+
+        return;
+      }
+
+      const answer = await canvas.edit(Card.move(card, { x: card.x + 100, y: card.y }));
+
+      heldAnswer = answer.status === "refused" ? answer.code : answer.status;
+    },
+  });
+
+  const { page, server } = await visit({ agents: [hitter] });
+
+  await page.getByRole("button", { name: "Seed many" }).click();
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(1);
+  await expect.poll(() => page.locator("[data-mark]").count()).toBe(100);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 320);
+  await page.mouse.up();
+
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(100);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(1);
+
+  const started = await fetch(`${server.url}/sanguine/agents/Hitter`, {
+    method: "POST",
+    headers: { origin: server.url },
+  });
+
+  expect(started.status).toBe(202);
+
+  const box = await page.locator("[data-item]").boundingBox();
+
+  if (box === null) {
+    throw new Error("The card has no box");
+  }
+
+  const from = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.8 };
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
+  await page.waitForTimeout(300);
+  before.resolve();
+  await expect.poll(() => heldAnswer, { timeout: 3000 }).toBe("held");
+  await page.mouse.up();
 });
 
 test("a nudge with the arrow keys takes a hold and lets it go after the save is decided", async () => {
