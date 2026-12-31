@@ -1,6 +1,7 @@
 import {
   type Callbacks,
   type Color,
+  type Item,
   type Mark,
   type Point,
   surface,
@@ -10,7 +11,10 @@ import {
 import { follow, toCanvas } from "./follow.ts";
 import type { EditorView } from "./place.ts";
 
-type Parts = Pick<Callbacks, "save" | "zoom" | "presence" | "drag"> & {
+type Parts = Pick<
+  Callbacks,
+  "save" | "zoom" | "presence" | "drag" | "change" | "grab" | "letGo"
+> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
   readonly addAll: NonNullable<Callbacks["addAll"]>;
   readonly svg: SVGSVGElement;
@@ -23,6 +27,7 @@ export type Board = EditorView & {
   readonly tool: (tool: Tool) => void;
   readonly color: (color: Color) => void;
   readonly render: (marks: ReadonlyArray<Mark>) => void;
+  readonly items: (items: ReadonlyArray<Item>) => void;
   readonly drags: (places: ReadonlyMap<string, Point>) => void;
   readonly zoom: (factor: number) => void;
   readonly fit: () => void;
@@ -39,17 +44,26 @@ export function newBoard(): Board {
   let tool: Tool = "select";
   let color: Color = "white";
   let marks: ReadonlyArray<Mark> = [];
+  let items: ReadonlyArray<Item> = [];
   let places: ReadonlyMap<string, Point> = new Map();
 
   return {
     begin: ({ svg, layer, ...callbacks }) => {
-      const drawing = surface(svg, { ...callbacks, select: () => {} }, null, inks);
+      const drawing = surface(
+        svg,
+        { ...callbacks, select: () => {} },
+        null,
+        inks,
+        layer.parentElement ?? undefined,
+      );
+
       const stop = follow(svg, layer);
 
       open = { svg, drawing };
       drawing.tool(tool);
       drawing.color(color);
       drawing.render(marks);
+      drawing.items(items);
       drawing.drags(places);
       drawing.fit();
 
@@ -70,6 +84,10 @@ export function newBoard(): Board {
     render: (next) => {
       marks = next;
       open?.drawing.render(next);
+    },
+    items: (next) => {
+      items = next;
+      open?.drawing.items(next);
     },
     drags: (next) => {
       places = next;

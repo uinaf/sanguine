@@ -1,0 +1,22 @@
+Break: A new card stays on the page where it was made and never goes to the room
+Promise: same-canvas
+Rule: rules 1
+Test: examples/board/test/journey.test.ts > a shared board keeps cards and ink through a hold, an offline move and a kill
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1117,7 +1117,13 @@
+     }
+ 
+     for (const { edit } of marked) {
++      if (
++        edit.changes.some(({ kind }) => kind.case === "create" && kind.value.type === "card")
++      ) {
++        continue;
++      }
++
+       send({ case: "edit", value: edit });
+     }
+ 
+     holds.sent(marked.map(({ edit }) => edit.number));
