@@ -327,14 +327,14 @@ export function surface(
     mark.group.style.cursor = tool === "select" ? "move" : "inherit";
   }
 
-  function outline(mark: Visible) {
+  function outline(mark: Visible, measured?: DOMRect) {
     const frame = selected.get(mark.id);
 
     if (!frame) {
       return;
     }
 
-    const bounds = mark.path.getBBox();
+    const bounds = measured ?? mark.path.getBBox();
     const pad = mark.ink.width / 2 + 6;
     frame.setAttribute("x", String(bounds.x - pad));
     frame.setAttribute("y", String(bounds.y - pad));
@@ -397,14 +397,16 @@ export function surface(
       }
     }
 
-    for (const id of next) {
-      const mark = visible.get(id);
+    const added = [...next].flatMap((id) => {
+      const mark = selected.has(id) ? undefined : visible.get(id);
 
-      if (mark && !selected.has(id)) {
-        selected.set(id, dashed());
-        mark.group.setAttribute("aria-pressed", "true");
-        outline(mark);
-      }
+      return mark ? [{ mark, bounds: mark.path.getBBox() }] : [];
+    });
+
+    for (const { mark, bounds } of added) {
+      selected.set(mark.id, dashed());
+      mark.group.setAttribute("aria-pressed", "true");
+      outline(mark, bounds);
     }
 
     const [first = null] = selected.keys();
@@ -657,13 +659,22 @@ export function surface(
       }
 
       if (mark.value !== value) {
+        const { d, color, width } = mark.ink;
+        const isOnlyMoved = existing && d === ink.d && color === ink.color && width === ink.width;
         mark.ink = ink;
         mark.value = value;
-        mark.bounds = undefined;
-        paint(mark.path, ink);
-        mark.hit.setAttribute("d", ink.d);
+
+        if (!isOnlyMoved) {
+          mark.bounds = undefined;
+          paint(mark.path, ink);
+          mark.hit.setAttribute("d", ink.d);
+        }
+
         settle(mark);
-        outline(mark);
+
+        if (!isOnlyMoved) {
+          outline(mark);
+        }
       }
 
       const next: Element | null = previous ? previous.nextElementSibling : layer.firstElementChild;

@@ -7,4 +7,4 @@ Test: packages/client/test/resize.test.ts > a new stroke leaves the handles of a
 +++ b/packages/client/src/editor/surface.ts
 @@ -613,1 +613,2 @@
      select([...selected.keys()]);
-+    selection().forEach(outline);
++    selection().forEach((mark) => outline(mark));
