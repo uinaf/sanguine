@@ -1,0 +1,12 @@
+Break: A tap on the drawing leaves a popover open that shares its shadow root
+Promise: the-next-tap-counts
+Rule: #89
+Test: packages/client/test/editor.test.ts > a tap on a drawing in a shadow root closes an open popover, inside or outside of it
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1246,3 +1246,3 @@
+   function keepNextTap(event: TouchEvent) {
+-    if (event.cancelable && !hasOpenPopover(svg)) {
++    if (event.cancelable && !svg.ownerDocument.querySelector(":popover-open")) {
+       event.preventDefault();

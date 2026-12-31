@@ -742,8 +742,12 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 #### Beside any drawing, a tap on a control counts after a quick stroke begun with the menus closed
 
+- Checked by: [a tap on a drawing in a shadow root closes an open popover, inside or outside of it](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A tap on the drawing leaves a popover open that shares its shadow root](../lab/guard/breaks/a-popover-in-a-shadow-root-stays-open.patch)
 - Checked by: [a tap on the drawing closes an open popover](../lab/test/after-stroke.test.ts)
   - Caught this mistake: [A tap on the drawing leaves the open popover on the screen](../lab/guard/breaks/a-tap-on-the-drawing-leaves-a-popover-open.patch)
+- Checked by: [a browser without popovers also keeps the tap after a stroke](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A browser that does not know popovers loses the tap after a quick stroke](../lab/guard/breaks/an-older-browser-loses-the-next-tap.patch)
 - Checked by: [in the React editor a tap on a control after a quick stroke counts once](../lab/test/after-stroke.test.ts)
   - Caught this mistake: [Only our website keeps the tap on a button after a quick stroke, and an app with the editor loses it](../lab/guard/breaks/only-our-website-keeps-the-next-tap.patch)
 - Checked by: [in the example a tap on a control after a quick stroke counts once](../lab/test/after-stroke.test.ts)

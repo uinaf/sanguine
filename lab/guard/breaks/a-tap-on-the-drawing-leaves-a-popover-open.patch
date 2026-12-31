@@ -7,6 +7,6 @@ Test: lab/test/after-stroke.test.ts > a tap on the drawing closes an open popove
 +++ b/packages/client/src/editor/surface.ts
 @@ -1240,3 +1240,3 @@
    function keepNextTap(event: TouchEvent) {
--    if (event.cancelable && !svg.ownerDocument.querySelector(":popover-open")) {
+-    if (event.cancelable && !hasOpenPopover(svg)) {
 +    if (event.cancelable) {
        event.preventDefault();
