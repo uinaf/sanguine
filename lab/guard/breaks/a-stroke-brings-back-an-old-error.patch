@@ -5,9 +5,8 @@ Test: lab/test/private-retry.test.ts > a stroke waiting for Retry gets the lates
 
 --- a/apps/www/src/room/device.ts
 +++ b/apps/www/src/room/device.ts
-@@ -453,5 +453,2 @@
+@@ -453,4 +453,1 @@
          .catch((error: unknown) => {
 -          if (blocked) {
 -            blocked = { error };
 -          }
- 

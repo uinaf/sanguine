@@ -5,7 +5,7 @@ Test: packages/room/test/drag-groups.test.ts > an older reader clears a single d
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -254,2 +254,2 @@
+@@ -1,2 +1,2 @@
 -  return single === "shown" ? "ending" : single;
 +  return single === "shown" ? undefined : single;
  }

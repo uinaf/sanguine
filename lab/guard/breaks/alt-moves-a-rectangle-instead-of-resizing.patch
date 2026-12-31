@@ -5,8 +5,7 @@ Test: lab/test/keyboard-resize.test.ts > the resize shortcut in the canvas descr
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -1098,3 +1098,3 @@
+@@ -1098,2 +1098,2 @@
      event.preventDefault();
 -    const single = event.altKey ? resizable() : undefined;
 +    const single = event.altKey && event.shiftKey ? resizable() : undefined;
- 

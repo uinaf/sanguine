@@ -5,8 +5,7 @@ Test: packages/client/test/page.test.ts > a saved move of a closed tab waits for
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -302,3 +302,3 @@
+@@ -302,2 +302,2 @@
    const isPresent = (historyId: string): boolean =>
 -    own.history() === "" || historyId === own.history();
 +    own.history() === "" || historyId === own.announced().id;
- 

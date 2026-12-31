@@ -5,8 +5,7 @@ Test: lab/test/recovery.test.ts > when all changes need a lookup, drop stays on 
 
 --- a/apps/www/src/drawing/shared.ts
 +++ b/apps/www/src/drawing/shared.ts
-@@ -190,3 +190,3 @@
+@@ -190,2 +190,2 @@
      const current = changes.find((change) => change.id === shown);
 -    const keeps = current?.canSendAgain || (restore && current?.isChecking);
 +    const keeps = current?.canSendAgain;
-     const next = changes.find((change) => change.canSendAgain) ?? changes[0];

@@ -5,9 +5,8 @@ Test: packages/server/test/agents.test.ts > a restore that repairs a read-only c
 
 --- a/packages/server/src/runs.ts
 +++ b/packages/server/src/runs.ts
-@@ -291,4 +291,4 @@
+@@ -291,3 +291,3 @@
        const end = (reason: "finished" | "stopped" | "failed"): Promise<void> => {
          if (run.wasRestored()) {
 -          tally.run = "ended";
 +          tally.run = "started";
- 

@@ -5,8 +5,7 @@ Test: packages/room/test/gate.test.ts > S3: a removal on another server waits fo
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1949,3 +1949,3 @@
+@@ -1949,2 +1949,2 @@
        if (left > 0) {
 -        await clock.sleep(left, stopped.signal);
 +        await clock.sleep(left - 1, stopped.signal);
- 

@@ -5,8 +5,7 @@ Test: packages/client/test/retry-order.test.ts > a change of a run from before a
 
 --- a/packages/client/src/needs.ts
 +++ b/packages/client/src/needs.ts
-@@ -80,3 +80,3 @@
+@@ -80,2 +80,2 @@
  const isLookedUp = (item: Item | undefined, end: End): boolean =>
 -  item?.isChecking === true && end !== runIsOver;
 +  item?.isChecking === true;
- 

@@ -5,7 +5,6 @@ Test: packages/client/test/resize.test.ts > a new stroke leaves the handles of a
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -613,2 +613,3 @@
+@@ -613,1 +613,2 @@
      select([...selected.keys()]);
 +    selection().forEach(outline);
- 

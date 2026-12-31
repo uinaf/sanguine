@@ -5,8 +5,7 @@ Test: packages/client/test/editor.test.ts > when the browser misses the wide pat
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -342,3 +342,3 @@
+@@ -342,2 +342,2 @@
    function beside(point: Point, found: Visible | undefined) {
 -    const reach = hitWidth / (2 * view.scale());
 +    const reach = hitWidth / 2;
- 

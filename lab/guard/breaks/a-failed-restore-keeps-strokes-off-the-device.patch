@@ -5,8 +5,7 @@ Test: packages/client/test/restoring.test.ts > a stroke drawn after a restored d
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -242,3 +242,3 @@
+@@ -242,2 +242,2 @@
    const isLoaded = (): boolean =>
 -    loadedHistory === client.history() || client.picture().connection === "live";
 +    loadedHistory === client.announced().id || client.picture().connection === "live";
- 

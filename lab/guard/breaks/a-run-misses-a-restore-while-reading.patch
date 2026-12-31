@@ -5,7 +5,6 @@ Test: packages/client/test/restored.test.ts > a run that reads as the restored c
 
 --- a/packages/client/src/inside.ts
 +++ b/packages/client/src/inside.ts
-@@ -300,3 +300,2 @@
+@@ -300,2 +300,1 @@
    const requireHistory = () => {
 -    noticeRestore();
- 

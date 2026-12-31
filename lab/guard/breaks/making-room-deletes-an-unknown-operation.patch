@@ -5,9 +5,8 @@ Test: packages/cloudflare/test/intents.test.ts > after a restart a run is kept u
 
 --- a/packages/cloudflare/src/intents.ts
 +++ b/packages/cloudflare/src/intents.ts
-@@ -365,4 +365,4 @@
+@@ -365,3 +365,3 @@
        for (const row of kept) {
          const { operation, payload } = parse(Asked, row);
 -        const isRefused = attempts.get(keyOf(run, operation))?.isRefused ?? false;
 +        const isRefused = attempts.get(keyOf(run, operation))?.isRefused ?? true;
- 

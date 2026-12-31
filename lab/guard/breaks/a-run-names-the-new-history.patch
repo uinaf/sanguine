@@ -5,8 +5,7 @@ Test: packages/room/test/stop-takeover.test.ts > a restore that takes a Stop bac
 
 --- a/packages/room/src/restored.ts
 +++ b/packages/room/src/restored.ts
-@@ -28,3 +28,3 @@
+@@ -28,2 +28,2 @@
    const isOver = (run: number, edit: Edit): boolean =>
 -    run <= begin || edit.countsIn !== claim.history;
 +    edit.countsIn !== claim.history;
- 

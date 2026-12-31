@@ -5,11 +5,10 @@ Test: packages/client/test/resize.test.ts > the opposite corner of an ellipse st
 
 --- a/packages/client/src/editor/resize.ts
 +++ b/packages/client/src/editor/resize.ts
-@@ -60,7 +60,2 @@
+@@ -60,6 +60,1 @@
      moving.y = drag(fixed.y, moving.y, by.y, isBottom ? 1 : -1);
 -
 -    if (tool === "ellipse") {
 -      const middle = Math.round((fixed.y + moving.y) * 5) / 10;
 -      moving.y = 2 * middle - fixed.y;
 -    }
-   }
