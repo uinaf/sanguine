@@ -22,10 +22,9 @@ import { is, string } from "valibot";
 import type { Opened } from "../hooks.ts";
 import { Around, useRead, useSaveState } from "../hooks.ts";
 import { newOrder, type Placed } from "../order.ts";
-import type { Use } from "../share.ts";
-import { type NodeProps, useOpened } from "../shown.ts";
+import { sharedCanvas, type Use } from "../share.ts";
+import { type NodeProps, useOpened, viewOf } from "../shown.ts";
 import { Frame, type Look } from "./frame.ts";
-import { sharedCanvas } from "./opened.ts";
 import type { Room } from "./room.ts";
 
 export type EditorViews<C extends AnyCanvas> = {
@@ -39,7 +38,7 @@ type CanvasLook = Omit<Look, "items">;
 export type CanvasEditorProps<C extends AnyCanvas> = CanvasLook & {
   readonly canvas: C;
   readonly views: EditorViews<C>;
-  readonly room?: Room | undefined;
+  readonly room: Room;
   readonly report?: (problem: Error) => void;
 };
 
@@ -62,23 +61,7 @@ type NodeKind = {
 };
 
 const isNodeKind = (type: AnyNode): type is AnyNode & NodeKind =>
-  "move" in type && "remove" in type && "create" in type && "update" in type;
-
-const isView = <N extends AnyNode>(view: unknown, _: N): view is ComponentType<NodeProps<N>> =>
-  view !== undefined;
-
-function viewOf(
-  views: ReadonlyMap<string, unknown>,
-  type: AnyNode,
-): ComponentType<NodeProps<AnyNode>> {
-  const view = views.get(type.name);
-
-  if (!isView(view, type)) {
-    throw new Error(`views has no component for ${type.name}.`);
-  }
-
-  return view;
-}
+  "move" in type && "remove" in type;
 
 function bareLook(look: CanvasLook): CanvasLook {
   const { children, controls, ...rest } = look;
@@ -112,25 +95,7 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
   const [readOrder] = useState(() => newOrder(open));
   const placed = useRead(open, readOrder);
   const saveState = useSaveState();
-  const [isLoaded, setIsLoaded] = useState(false);
   const [held, setHeld] = useState<ReturnType<Opened["hold"]> | undefined>(undefined);
-
-  useEffect(() => {
-    let isOver = false;
-
-    open.loaded.then(
-      () => {
-        if (!isOver) {
-          setIsLoaded(true);
-        }
-      },
-      () => {},
-    );
-
-    return () => {
-      isOver = true;
-    };
-  }, [open]);
 
   useEffect(() => () => held?.letGo(), [held]);
 
@@ -234,14 +199,9 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
     change([{ kind: "ink", id, ink }]);
   };
 
-  const status = !isLoaded
-    ? "Opening the drawing"
-    : saveState.state === "saved" && saveState.why === null
-      ? "Saved"
-      : "Not saved";
+  const status = saveState.state === "saved" && saveState.why === null ? "Saved" : "Not saved";
 
   const isOpen =
-    isLoaded &&
     saveState.why !== "view_only" &&
     saveState.why !== "no_access" &&
     saveState.why !== "no_pass" &&
@@ -307,18 +267,6 @@ function CanvasOpening({ use, report, views, look }: OpeningProps) {
 
 export function CanvasEditor<C extends AnyCanvas>(props: CanvasEditorProps<C>): ReactNode {
   const { canvas, views, room, report = reportError, ...look } = props;
-
-  if (room === undefined) {
-    return createElement(Frame, {
-      ...bareLook(look),
-      marks: [],
-      save: () => {},
-      saveAll: () => {},
-      addAll: () => [],
-      status: "This canvas needs a room.",
-      isOpen: false,
-    });
-  }
 
   if (room.url !== undefined && room.id === undefined) {
     throw new TypeError("A drawing with its own url needs its own id.");

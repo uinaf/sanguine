@@ -8,7 +8,7 @@ import { Frame, type Look } from "./editor/frame.ts";
 import { newLocalDrawing } from "./editor/local.ts";
 import { type Room, RoomEditor } from "./editor/room.ts";
 
-export type { Box, Color, Item, Mark, Point, Tool } from "@sanguine.build/client/editor";
+export type { Color, Mark, Point, Tool } from "@sanguine.build/client/editor";
 
 export type { EditorViews };
 
@@ -16,16 +16,12 @@ export { type EditorView, Place, type PlaceProps, useEditor } from "./editor/pla
 
 export type { Room } from "./editor/room.ts";
 
-export type NoCanvasEditorProps = Look & {
+type NoCanvasEditorProps = Look & {
   readonly canvas?: undefined;
   readonly views?: undefined;
-  /** Draws together with everybody in this room. Without it, the drawing stays in this page. */
   readonly room?: Room | undefined;
-  /** What a drawing without a room begins with. */
   readonly defaultMarks?: ReadonlyArray<Mark>;
-  /** Hears each change of a drawing without a room, so your app can keep it. */
   readonly onMarksChange?: (marks: ReadonlyArray<Mark>) => void;
-  /** Hears what a developer should see. Without it, the console of the browser. */
   readonly report?: (problem: Error) => void;
 };
 
