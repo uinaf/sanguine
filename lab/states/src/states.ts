@@ -72,7 +72,7 @@ const beforeItOpens: Record<BeforeItOpens, Row> = {
     says: [
       "This browser does not let the page keep your work, for example in a private window. So the canvas does not open.",
     ],
-    proof: lab("browser.test.ts", "a tab without storage says so"),
+    proof: lab("device.test.ts", "a tab without storage says so"),
   },
   did_not_open: {
     server: servers.cards,
