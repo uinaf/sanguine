@@ -26,6 +26,7 @@ jobs:
           - apps
           - server
           - demo
+          - board
           - recovery
           - crashes
           - tabs

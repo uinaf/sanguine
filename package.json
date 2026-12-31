@@ -25,6 +25,7 @@
     "verify:breaks-2": "pnpm guard --jobs 3 --part 2/3",
     "verify:breaks-3": "pnpm guard --jobs 3 --part 3/3",
     "verify:apps": "vp run ci-apps",
+    "verify:board": "vp run ci-board",
     "verify:browser": "vp run test-browser && vp run test-packed",
     "verify:client": "vp run ci-client",
     "verify:crashes": "vp run ci-crashes",
