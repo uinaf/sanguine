@@ -295,7 +295,9 @@ async function siteAssets(folder: string) {
   const imports: Array<string> = [];
   const content: Record<string, Uint8Array | string> = {};
 
-  for await (const path of glob(["index.html", "_astro/*", "fonts/*"], { cwd: folder })) {
+  for await (const path of glob(["index.html", "example/index.html", "_astro/*", "fonts/*"], {
+    cwd: folder,
+  })) {
     const mime = types.get(extname(path));
 
     if (!mime) {
@@ -303,7 +305,7 @@ async function siteAssets(folder: string) {
     }
 
     const id = `file${modules.length}`;
-    const route = path === "index.html" ? "/" : `/${path}`;
+    const route = `/${path}`.replace(/\/index\.html$/u, "/");
     modules.push(`(name = "${id}", data = embed "${id}"),`);
     imports.push(`import ${id} from "${id}";`);
     entries.push(`[${JSON.stringify(route)}, [${id}, "${mime}"]]`);

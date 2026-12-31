@@ -14,9 +14,16 @@ export const button = (id: string) => element<HTMLButtonElement>(`#${id}`);
 export const label = (id: string) => element<HTMLElement>(`#${id}`);
 export const paper = element<SVGSVGElement>("#paper");
 
+function keepNextTap(event: TouchEvent) {
+  if (event.cancelable && !document.querySelector(":popover-open")) {
+    event.preventDefault();
+  }
+}
+
 export function bindTools(view: ReturnType<typeof surface>) {
   const tools = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-tool]"));
   const names: Array<Tool> = ["select", "pen", "arrow", "box", "ellipse", "eraser", "hand"];
+  paper.addEventListener("touchstart", keepNextTap, { passive: false });
   paper.onpointerdown = () => paper.classList.remove("keyboard");
   paper.onkeydown = () => paper.classList.add("keyboard");
 
