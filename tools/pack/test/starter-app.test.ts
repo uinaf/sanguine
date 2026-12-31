@@ -35,7 +35,7 @@ import {
 
 setupStarter({ effect: false });
 
-test("a clean React app draws locally and shares a room from the same packed editor", async () => {
+test("a clean React app draws locally and shares drawing and card rooms from the same packed editor", async () => {
   const source = join(root, "tools/pack/test/editor-app");
   const app = join(folder, "planning-app");
 
@@ -74,8 +74,23 @@ test("a clean React app draws locally and shares a room from the same packed edi
   const later = await browser.newPage();
   const restricted = await browser.newPage();
   const url = `${server.url}/?room=drawing`;
+  const boardUrl = `${server.url}/?board=plan`;
 
   try {
+    const board = await browser.newPage();
+    const boardOther = await browser.newPage();
+
+    try {
+      await board.goto(boardUrl);
+      await board.getByRole("button", { name: "Add card", exact: true }).click();
+      await board.getByRole("article", { name: "Card 1", exact: true }).waitFor();
+      await expect.poll(() => board.locator(".sanguine-status").textContent()).toBe("Saved");
+      await boardOther.goto(boardUrl);
+      await boardOther.getByRole("article", { name: "Card 1", exact: true }).waitFor();
+    } finally {
+      await Promise.all([board.close(), boardOther.close()]);
+    }
+
     await drawTogether({ ann, ben, later }, url);
     await watchDrawing({ ann, ben }, url);
     await switchWhileDrawing(later, url);

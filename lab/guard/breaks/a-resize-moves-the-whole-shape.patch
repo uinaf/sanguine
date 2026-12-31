@@ -5,8 +5,10 @@ Test: packages/client/test/resize.test.ts > a resize sends no drag and saves no 
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -854,3 +854,3 @@
--        if (!gesture.corner) {
-+        if (gesture.ids) {
+@@ -1260,5 +1260,5 @@
+         previewItems(gesture.items, next);
+ 
+-        if (!gesture.corner && gesture.ids && gesture.ids.length > 0) {
++        if (gesture.ids && gesture.ids.length > 0) {
            callbacks.drag?.(gesture.ids, { ...next });
          }

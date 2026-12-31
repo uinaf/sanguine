@@ -1072,6 +1072,7 @@ test("a change with a wrong form shows the three right forms", async () => {
     { update: { node: "n1", ref: update, x: 60, y: 60 } },
     { type: "update", ref: update },
     { update: "n1" },
+    { update, set: { week: [1] } },
   ];
 
   for (const change of wrongs) {
@@ -1086,7 +1087,9 @@ test("a change with a wrong form shows the three right forms", async () => {
       expect(answer.text).toContain(
         'Use one of these change forms: {"create":"<type>","as":"<name>","set":{...}}, {"update":"<ref>","set":{...}}, {"remove":"<ref>"}.',
       );
-      expect(answer.text).toContain("- changes.0: must be one of the change forms above");
+      expect(answer.text).toContain(
+        '- changes.0: must be one of the change forms above. Each value in "set" is a text, a number, true, false or null',
+      );
       expect(answer.text).not.toContain("Expected Object but received Object");
     }
   }

@@ -1,3 +1,5 @@
+import { instance, is } from "valibot";
+
 import { decode, stroke, type Color, type Ink, type Point, type DrawingTool } from "./ink.ts";
 import { canResize, resize, type Corner } from "./resize.ts";
 import { viewport, type Shown } from "./viewport.ts";
@@ -7,6 +9,28 @@ export type { Color };
 export type Tool = DrawingTool | "select" | "eraser" | "hand";
 
 export type Mark = { id: string; ink: string; writer: string };
+
+export type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * An HTML item that the app renders in the layer above the drawing. Its element carries `data-item`
+ * with the same id. The surface selects, drags and focuses it; the app moves and removes it.
+ */
+export type Item = {
+  id: string;
+  /** In the coordinates of the drawing. */
+  box: Box;
+  /** Moves the item to this point of the drawing. Without `change`, the surface calls this. */
+  move?: ((at: Point) => void) | undefined;
+  /** Removes the item. Without `change`, Delete calls this. */
+  remove?: (() => void) | undefined;
+};
+
+/** One part of a change that touches marks and items together. */
+export type Change =
+  | { readonly kind: "ink"; readonly id: string | null; readonly ink: string }
+  | { readonly kind: "move"; readonly id: string; readonly to: Point }
+  | { readonly kind: "remove"; readonly id: string };
 
 /** Where this person is on the drawing, for showing it to others. */
 export type Presence = {
@@ -26,12 +50,21 @@ export type Callbacks = {
    */
   saveAll?: ((changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) => void) | undefined;
   /**
+   * One draw, move, erase or delete of marks and items together. Save all of it or nothing. When
+   * given, `save`, `saveAll` and the item callbacks are not used for these actions.
+   */
+  change?: ((changes: ReadonlyArray<Change>) => void) | undefined;
+  /** Called when a drag or nudge begins, with every selected mark and item id. */
+  grab?: ((ids: ReadonlyArray<string>) => void) | undefined;
+  /** Called when that gesture ends, after `change` has its final change. */
+  letGo?: ((ids: ReadonlyArray<string>) => void) | undefined;
+  /**
    * Copies of the selected marks, for Ctrl+D or Command+D. Add all of them or none, and give their ids in
    * the same order at once, or none when you add nothing. The next `render` that has them selects them.
    * Without it, these keys stay with the browser.
    */
   addAll?: ((inks: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined;
-  /** The selected mark, and `null` while none or several are selected. */
+  /** The only selected mark or item, and `null` while none or several are selected. */
   select: (id: string | null) => void;
   zoom: (percent: number) => void;
   /** True when a stroke or shape starts, false when its preview ends, also on cancellation. */
@@ -65,6 +98,29 @@ function tracksFocus(node: Node): node is Document | ShadowRoot {
   return "activeElement" in node;
 }
 
+const controls =
+  "input, textarea, select, button, a[href], label, [contenteditable]:not([contenteditable='false'])";
+
+function asElement(node: EventTarget | null): Element | null {
+  return node !== null && is(instance(Element), node) ? node : null;
+}
+
+function controlIn(event: Event): boolean {
+  return event.composedPath().some((node) => asElement(node)?.matches(controls) ?? false);
+}
+
+function itemIdIn(event: Event): string | null {
+  for (const node of event.composedPath()) {
+    const element = asElement(node);
+
+    if (element?.hasAttribute("data-item")) {
+      return element.getAttribute("data-item");
+    }
+  }
+
+  return null;
+}
+
 function translate(node: SVGGElement, { x, y }: Point) {
   node.setAttribute("transform", `translate(${x} ${y})`);
 }
@@ -90,13 +146,13 @@ function createMark(id: string, ink: Ink) {
 
 type Visible = ReturnType<typeof createMark> & { bounds?: DOMRect | undefined };
 
-type Change = { by: Point; corner: Corner | null };
+type Displacement = { by: Point; corner: Corner | null };
 
-const still: Change = { by: { x: 0, y: 0 }, corner: null };
+const still: Displacement = { by: { x: 0, y: 0 }, corner: null };
 
 const shift = (ink: Ink, by: Point): Ink => ({ ...ink, x: ink.x + by.x, y: ink.y + by.y });
 
-function changed(ink: Ink, { by, corner }: Change): Ink {
+function changed(ink: Ink, { by, corner }: Displacement): Ink {
   return corner ? { ...ink, d: resize(ink.d, corner, by) } : shift(ink, by);
 }
 
@@ -122,6 +178,15 @@ function isInside({ path }: Visible, at: Point, one: Point, other: Point) {
   );
 }
 
+function isBoxInside({ x, y, width, height }: Box, one: Point, other: Point) {
+  return (
+    x >= Math.min(one.x, other.x) &&
+    x + width <= Math.max(one.x, other.x) &&
+    y >= Math.min(one.y, other.y) &&
+    y + height <= Math.max(one.y, other.y)
+  );
+}
+
 const arrows: ReadonlyMap<string, Point> = new Map([
   ["ArrowLeft", { x: -1, y: 0 }],
   ["ArrowRight", { x: 1, y: 0 }],
@@ -139,18 +204,22 @@ type Gesture =
   | {
       kind: "drag";
       marks: Set<Visible>;
+      items: Map<string, Point>;
       start: Point;
       by: Point;
       corner: Corner | null;
-      pressed: Visible | null;
+      pressed: string | null;
       ids: ReadonlyArray<string> | null;
+      heldIds: ReadonlyArray<string>;
     }
   | {
       kind: "nudge";
       marks: ReadonlySet<Visible>;
+      items: Map<string, Point>;
       by: Point;
       corner: Corner | null;
       held: Set<string>;
+      heldIds: ReadonlyArray<string>;
     }
   | { kind: "marquee"; start: Point; end: Point }
   | { kind: "erase"; mark: Visible }
@@ -160,14 +229,25 @@ type Gesture =
  * Use `drags` to replace the temporary movements of other people, measured from the latest ink of
  * each mark. They affect what the person sees and can pick. A local move takes precedence, and
  * `save` and `saveAll` receive only local changes.
+ *
+ * Give `root` when HTML items live outside `svg`: the element that contains both `svg` and their
+ * elements. Call `items` with each item's box in canvas coordinates and its callbacks. Each item
+ * element carries `data-item` with the item id; the surface focuses it, sets `data-selected` and
+ * previews a move with the CSS `translate` property.
  */
 export function surface(
   svg: SVGSVGElement,
   callbacks: Callbacks,
   initial?: DOMMatrix | SVGSVGElement | null,
   theme: Partial<Record<Color, string>> = {},
+  root?: HTMLElement,
 ) {
   const colors = { ...palette, ...theme };
+
+  const host: Pick<
+    HTMLElement,
+    "addEventListener" | "contains" | "querySelectorAll" | "setPointerCapture"
+  > = root ?? svg;
 
   function paint(path: SVGPathElement, ink: Ink) {
     path.setAttribute("d", ink.d);
@@ -202,13 +282,120 @@ export function surface(
   }
 
   const selected = new Map<string, SVGRectElement>();
+  const selectedItems = new Set<string>();
+  const itemMap = new Map<string, Item>();
+  let itemNodes = new Map<string, HTMLElement>();
+  let focusedItemId: string | null = null;
+
+  function chosenIds(): ReadonlyArray<string> {
+    return [...selected.keys(), ...selectedItems];
+  }
+
+  function chosenCount(): number {
+    return selected.size + selectedItems.size;
+  }
+
+  function isChosen(id: string): boolean {
+    return selected.has(id) || selectedItems.has(id);
+  }
+
+  function selectedItemIds(): ReadonlyArray<string> {
+    return [...selectedItems].filter((id) => itemMap.has(id));
+  }
+
+  function refreshNodes() {
+    const next = new Map<string, HTMLElement>();
+
+    for (const node of host.querySelectorAll<HTMLElement>("[data-item]")) {
+      const id = node.getAttribute("data-item");
+
+      if (id !== null) {
+        next.set(id, node);
+      }
+    }
+
+    itemNodes = next;
+  }
+
+  function nodeOf(id: string): HTMLElement | undefined {
+    return itemNodes.get(id);
+  }
+
+  function itemPoint(id: string): Point | undefined {
+    const item = itemMap.get(id);
+
+    return item && { x: item.box.x, y: item.box.y };
+  }
+
+  function applyNode(id: string, chosen: boolean) {
+    const node = nodeOf(id);
+
+    if (!node) {
+      return;
+    }
+
+    node.tabIndex = tool === "select" ? 0 : -1;
+
+    if (chosen) {
+      node.setAttribute("data-selected", "true");
+    } else {
+      node.removeAttribute("data-selected");
+    }
+  }
+
+  function previewItems(starts: ReadonlyMap<string, Point>, by: Point) {
+    for (const id of starts.keys()) {
+      nodeOf(id)?.style.setProperty("translate", `${by.x}px ${by.y}px`);
+    }
+  }
+
+  function clearItemPreview(starts: ReadonlyMap<string, Point>) {
+    for (const id of starts.keys()) {
+      nodeOf(id)?.style.removeProperty("translate");
+    }
+  }
+
+  function moveItems(starts: ReadonlyMap<string, Point>, by: Point) {
+    for (const [id, start] of starts) {
+      itemMap.get(id)?.move?.({ x: start.x + by.x, y: start.y + by.y });
+    }
+  }
+
+  function inkChangesFor(
+    marks: Iterable<Visible>,
+    change: Displacement,
+  ): Array<Extract<Change, { kind: "ink" }>> {
+    const present = [...marks].filter((mark) => visible.get(mark.id) === mark);
+
+    if (change.corner && present.every((mark) => changed(mark.ink, change).d === mark.ink.d)) {
+      return [];
+    }
+
+    return present.map((mark) => ({
+      kind: "ink",
+      id: mark.id,
+      ink: JSON.stringify(changed(mark.ink, change)),
+    }));
+  }
+
+  function itemMoveChanges(starts: ReadonlyMap<string, Point>, by: Point): Array<Change> {
+    const changes: Array<Change> = [];
+
+    for (const [id, start] of starts) {
+      if (itemMap.has(id)) {
+        changes.push({ kind: "move", id, to: { x: start.x + by.x, y: start.y + by.y } });
+      }
+    }
+
+    return changes;
+  }
 
   function followView(next: Shown) {
     const scale = shown?.scale;
     shown = next;
     alignToPixels();
 
-    if (selected.size === 1 && scale !== next.scale) {
+    if (chosenCount() === 1 && scale !== next.scale) {
       showGrips();
     }
   }
@@ -221,7 +408,13 @@ export function surface(
   function target(event: Event) {
     const group = event.composedPath().find((node) => groups.has(node));
 
-    return group ? (groups.get(group)?.id ?? null) : null;
+    if (group) {
+      return groups.get(group)?.id ?? null;
+    }
+
+    const id = itemIdIn(event);
+
+    return id !== null && itemMap.has(id) ? id : null;
   }
 
   const pointers = new Map<number, Point>();
@@ -345,8 +538,8 @@ export function surface(
   }
 
   function resizable() {
-    const [id] = selected.keys();
-    const mark = selected.size === 1 && id !== undefined ? visible.get(id) : undefined;
+    const ids = chosenIds();
+    const mark = ids.length === 1 ? visible.get(ids[0] ?? "") : undefined;
 
     return mark && canResize(mark.ink.d) ? mark : undefined;
   }
@@ -389,7 +582,7 @@ export function surface(
   function select(ids: ReadonlyArray<string>) {
     const next = new Set(ids);
 
-    for (const [id, frame] of selected) {
+    for (const [id, frame] of [...selected]) {
       if (!next.has(id) || !visible.has(id)) {
         frame.remove();
         selected.delete(id);
@@ -397,18 +590,30 @@ export function surface(
       }
     }
 
-    for (const id of next) {
-      const mark = visible.get(id);
-
-      if (mark && !selected.has(id)) {
-        selected.set(id, dashed());
-        mark.group.setAttribute("aria-pressed", "true");
-        outline(mark);
+    for (const id of [...selectedItems]) {
+      if (!next.has(id) || !itemMap.has(id)) {
+        selectedItems.delete(id);
+        applyNode(id, false);
       }
     }
 
-    const [first = null] = selected.keys();
-    const only = selected.size === 1 ? first : null;
+    for (const id of next) {
+      const mark = visible.get(id);
+
+      if (mark) {
+        if (!selected.has(id)) {
+          selected.set(id, dashed());
+          mark.group.setAttribute("aria-pressed", "true");
+          outline(mark);
+        }
+      } else if (itemMap.has(id) && !selectedItems.has(id)) {
+        selectedItems.add(id);
+        applyNode(id, true);
+      }
+    }
+
+    const chosen = chosenIds();
+    const only = chosen.length === 1 ? (chosen[0] ?? null) : null;
 
     if (only !== reported) {
       showGrips();
@@ -418,8 +623,8 @@ export function surface(
   }
 
   function toggle(id: string) {
-    const others = [...selected.keys()].filter((other) => other !== id);
-    select(selected.has(id) ? others : [...others, id]);
+    const others = chosenIds().filter((other) => other !== id);
+    select(isChosen(id) ? others : [...others, id]);
   }
 
   function saveMarks(marks: Iterable<Visible>, change: (ink: Ink) => string) {
@@ -525,12 +730,31 @@ export function surface(
     }
   }
 
-  function saveChange(marks: ReadonlySet<Visible>, change: Change) {
+  function saveChange(marks: ReadonlySet<Visible>, change: Displacement) {
     const isSame = ({ ink }: Visible) => changed(ink, change).d === ink.d;
 
     if (!change.corner || ![...marks].every(isSame)) {
       saveMarks(marks, (ink) => JSON.stringify(changed(ink, change)));
     }
+  }
+
+  function commitMoveChanges(
+    marks: ReadonlySet<Visible>,
+    items: ReadonlyMap<string, Point>,
+    change: Displacement,
+  ) {
+    if (callbacks.change) {
+      const changes = [...inkChangesFor(marks, change), ...itemMoveChanges(items, change.by)];
+
+      if (changes.length > 0) {
+        callbacks.change(changes);
+      }
+
+      return;
+    }
+
+    saveChange(marks, change);
+    moveItems(items, change.by);
   }
 
   function selection() {
@@ -556,9 +780,16 @@ export function surface(
   }
 
   function activeElement() {
-    const root = svg.getRootNode();
+    const tree = svg.getRootNode();
 
-    return tracksFocus(root) ? root.activeElement : null;
+    return tracksFocus(tree) ? tree.activeElement : null;
+  }
+
+  function ownsFocus() {
+    const active = activeElement();
+    const element = active === null ? null : asElement(active);
+
+    return element !== null && (svg.contains(element) || element.closest("[data-item]") !== null);
   }
 
   function render(marks: ReadonlyArray<Mark>) {
@@ -571,7 +802,7 @@ export function surface(
       isRendering = isNested;
     }
 
-    if (!isNested && gesture?.kind === "nudge" && !svg.contains(activeElement())) {
+    if (!isNested && gesture?.kind === "nudge" && !ownsFocus()) {
       commit();
     }
   }
@@ -583,7 +814,7 @@ export function surface(
     if (gesture?.kind === "drag") {
       gesture.marks.delete(mark);
 
-      if (gesture.pressed === mark) {
+      if (gesture.pressed === mark.id) {
         gesture.pressed = null;
       }
     }
@@ -648,7 +879,9 @@ export function surface(
 
       if (mark.number !== number || mark.ink.color !== ink.color || mark.writer !== writer) {
         mark.number = number;
-        mark.group.setAttribute("aria-label", `Stroke ${number}, ${ink.color}, by ${writer}`);
+        const by = writer === "" ? "" : `, by ${writer}`;
+
+        mark.group.setAttribute("aria-label", `Stroke ${number}, ${ink.color}${by}`);
       }
 
       if (mark.writer !== writer || !existing) {
@@ -675,7 +908,7 @@ export function surface(
       previous = mark.group;
     }
 
-    select([...selected.keys()]);
+    select(chosenIds());
 
     if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {
       (layer.contains(focus) ? focus : svg).focus({ preventScroll: true });
@@ -701,6 +934,10 @@ export function surface(
       ended.marks.forEach(settle);
     }
 
+    if (ended && "items" in ended) {
+      clearItemPreview(ended.items);
+    }
+
     marquee.remove();
     preview.remove();
 
@@ -715,10 +952,17 @@ export function surface(
     }
   }
 
+  function release(ended: Gesture | undefined) {
+    if ((ended?.kind === "drag" || ended?.kind === "nudge") && ended.heldIds.length > 0) {
+      callbacks.letGo?.(ended.heldIds);
+    }
+  }
+
   function cancel() {
     const ended = gesture;
     clear();
     endDrag(ended);
+    release(ended);
   }
 
   function begin(next: DrawingTool, start: Point) {
@@ -764,8 +1008,60 @@ export function surface(
     }
 
     mark.group.focus({ preventScroll: true });
-    const pressed = isAdding ? null : mark;
-    gesture = { kind: "drag", start, marks: selection(), ...still, pressed, ids: null };
+    const pressed = isAdding ? null : mark.id;
+    const heldIds = chosenIds();
+
+    callbacks.grab?.(heldIds);
+    gesture = {
+      kind: "drag",
+      start,
+      marks: selection(),
+      items: new Map(),
+      ...still,
+      pressed,
+      ids: null,
+      heldIds,
+    };
+  }
+
+  function pressItem(id: string, start: Point, isAdding: boolean) {
+    if (isAdding) {
+      toggle(id);
+    } else if (!isChosen(id)) {
+      select([id]);
+    }
+
+    if (!isChosen(id)) {
+      svg.focus({ preventScroll: true });
+
+      return;
+    }
+
+    nodeOf(id)?.focus({ preventScroll: true });
+    const items = new Map<string, Point>();
+
+    for (const each of selectedItemIds()) {
+      const at = itemPoint(each);
+
+      if (at) {
+        items.set(each, at);
+      }
+    }
+
+    const pressed = isAdding ? null : id;
+    const heldIds = chosenIds();
+
+    callbacks.grab?.(heldIds);
+    gesture = {
+      kind: "drag",
+      start,
+      marks: selection(),
+      items,
+      ...still,
+      pressed,
+      ids: null,
+      heldIds,
+    };
   }
 
   function leaveKeyboard() {
@@ -829,8 +1125,20 @@ export function surface(
   }
 
   function down(event: PointerEvent) {
+    if (controlIn(event)) {
+      return;
+    }
+
+    const itemId = itemIdIn(event);
+    const targetElement = asElement(event.target);
+    const inSvg = event.target === svg || (targetElement !== null && svg.contains(targetElement));
+
+    if (itemId === null && !inSvg) {
+      return;
+    }
+
     const start = view.point(event);
-    const { id, corner } = hit(event, start);
+    const { id, corner } = itemId === null ? hit(event, start) : { id: null, corner: null };
     copies = [];
     commit();
 
@@ -838,13 +1146,25 @@ export function surface(
       return;
     }
 
+    if (itemId !== null) {
+      if (!itemMap.has(itemId) || tool !== "select") {
+        return;
+      }
+    }
+
     event.preventDefault();
     leaveKeyboard();
-    svg.setPointerCapture(event.pointerId);
+    (itemId === null ? svg : (nodeOf(itemId) ?? host)).setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, event);
 
     if (pointers.size > 1) {
       cancel();
+
+      return;
+    }
+
+    if (itemId !== null) {
+      pressItem(itemId, start, event.shiftKey);
 
       return;
     }
@@ -857,7 +1177,20 @@ export function surface(
       if (single) {
         single.group.focus({ preventScroll: true });
         const marks = new Set([single]);
-        gesture = { kind: "drag", start, marks, ...still, corner, pressed: null, ids: null };
+        const heldIds = [single.id];
+
+        callbacks.grab?.(heldIds);
+        gesture = {
+          kind: "drag",
+          start,
+          marks,
+          items: new Map(),
+          ...still,
+          corner,
+          pressed: null,
+          ids: null,
+          heldIds,
+        };
       } else {
         press(mark, start, event.shiftKey);
       }
@@ -916,7 +1249,7 @@ export function surface(
         const { marks, start, by } = gesture;
         const next = { x: end.x - start.x, y: end.y - start.y };
 
-        if (!marks.size || (next.x === by.x && next.y === by.y)) {
+        if ((!marks.size && !gesture.items.size) || (next.x === by.x && next.y === by.y)) {
           break;
         }
 
@@ -927,8 +1260,9 @@ export function surface(
         }
 
         marks.forEach(settle);
+        previewItems(gesture.items, next);
 
-        if (!gesture.corner) {
+        if (!gesture.corner && gesture.ids && gesture.ids.length > 0) {
           callbacks.drag?.(gesture.ids, { ...next });
         }
 
@@ -987,12 +1321,19 @@ export function surface(
       complete(action);
     } finally {
       endDrag(action);
+      release(action);
     }
   }
 
   function complete(action: Exclude<Gesture, { kind: "pan" }>) {
     if (action.kind === "draw") {
-      callbacks.save(null, JSON.stringify(action.ink));
+      const ink = JSON.stringify(action.ink);
+
+      if (callbacks.change) {
+        callbacks.change([{ kind: "ink", id: null, ink }]);
+      } else {
+        callbacks.save(null, ink);
+      }
 
       return;
     }
@@ -1004,13 +1345,19 @@ export function surface(
         isInside(mark, placeNow(mark), start, end),
       );
 
-      select([...selected.keys(), ...inside.map(({ id }) => id)]);
+      const insideItems = [...itemMap.values()].filter(({ box }) => isBoxInside(box, start, end));
+
+      select([...chosenIds(), ...inside.map(({ id }) => id), ...insideItems.map(({ id }) => id)]);
     } else if (action.kind === "erase") {
-      saveMarks([action.mark], () => "");
+      if (callbacks.change) {
+        callbacks.change([{ kind: "ink", id: action.mark.id, ink: "" }]);
+      } else {
+        saveMarks([action.mark], () => "");
+      }
     } else if (action.by.x || action.by.y) {
-      saveChange(action.marks, action);
-    } else if (action.kind === "drag" && action.pressed) {
-      select([action.pressed.id]);
+      commitMoveChanges(action.marks, action.items, action);
+    } else if (action.kind === "drag" && action.pressed !== null) {
+      select([action.pressed]);
     }
   }
 
@@ -1076,6 +1423,12 @@ export function surface(
       return;
     }
 
+    const target = asElement(event.target);
+
+    if (event.target !== svg && !(target !== null && svg.contains(target)) && pointers.size === 0) {
+      return;
+    }
+
     if (pointers.size > 1) {
       pinched = true;
       tell(null);
@@ -1103,14 +1456,28 @@ export function surface(
     }
 
     const marks = selection();
+    const itemIds = selectedItemIds();
 
-    if (signal.aborted || !marks.size) {
+    if (signal.aborted || (!marks.size && !itemIds.length)) {
       return;
     }
 
     if (gesture?.kind !== "nudge") {
       const corner: Corner | null = single ? { x: "right", y: "bottom" } : null;
-      gesture = { kind: "nudge", marks, ...still, corner, held: new Set() };
+      const items = new Map<string, Point>();
+
+      for (const id of itemIds) {
+        const at = itemPoint(id);
+
+        if (at) {
+          items.set(id, at);
+        }
+      }
+
+      const heldIds = chosenIds();
+
+      callbacks.grab?.(heldIds);
+      gesture = { kind: "nudge", marks, items, ...still, corner, held: new Set(), heldIds };
     }
 
     const step = event.shiftKey ? 10 : 1;
@@ -1118,9 +1485,14 @@ export function surface(
     held.add(event.code);
     gesture.by = { x: by.x + x * step, y: by.y + y * step };
     gesture.marks.forEach(settle);
+    previewItems(gesture.items, gesture.by);
   }
 
   function keyUp(event: KeyboardEvent) {
+    if (controlIn(event) || !onSurface(event)) {
+      return;
+    }
+
     if (gesture?.kind !== "nudge") {
       return;
     }
@@ -1132,7 +1504,19 @@ export function surface(
     }
   }
 
+  function onSurface(event: Event) {
+    const node = asElement(event.target);
+
+    return (
+      event.target === svg || (node !== null && svg.contains(node)) || itemIdIn(event) !== null
+    );
+  }
+
   function key(event: KeyboardEvent) {
+    if (controlIn(event) || !onSurface(event)) {
+      return;
+    }
+
     const arrow = arrows.get(event.key);
     const activate = event.key === "Enter" || event.key === " ";
 
@@ -1217,7 +1601,7 @@ export function surface(
       return;
     }
 
-    if (id === null ? !selected.size : !selected.has(id)) {
+    if (id === null ? !chosenCount() : !isChosen(id)) {
       if (arrow && gesture?.kind === "nudge" && gesture.held.has(event.code)) {
         event.preventDefault();
       }
@@ -1229,7 +1613,25 @@ export function surface(
       nudge(event, arrow);
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      saveMarks(selection(), () => "");
+      const marks = selection();
+      const items = selectedItemIds();
+
+      if (callbacks.change) {
+        const changes: Array<Change> = [
+          ...[...marks].map((mark): Change => ({ kind: "ink", id: mark.id, ink: "" })),
+          ...items.map((id): Change => ({ kind: "remove", id })),
+        ];
+
+        if (changes.length > 0) {
+          callbacks.change(changes);
+        }
+      } else {
+        saveMarks(marks, () => "");
+
+        for (const each of items) {
+          itemMap.get(each)?.remove?.();
+        }
+      }
     }
   }
 
@@ -1244,20 +1646,29 @@ export function surface(
     }
   }
 
-  svg.addEventListener("pointerdown", down, { signal });
-  svg.addEventListener("pointermove", move, { signal });
-  svg.addEventListener("pointerup", finish, { signal });
-  svg.addEventListener("pointercancel", finish, { signal });
-  svg.addEventListener("lostpointercapture", finish, { signal });
-  svg.addEventListener("pointerdown", follow, { signal });
-  svg.addEventListener("pointermove", follow, { signal });
-  svg.addEventListener("pointerup", follow, { signal });
+  host.addEventListener("pointerdown", down, { signal });
+  host.addEventListener("pointermove", move, { signal });
+  host.addEventListener("pointerup", finish, { signal });
+  host.addEventListener("pointercancel", finish, { signal });
+  host.addEventListener("lostpointercapture", finish, { signal });
+  host.addEventListener("keydown", key, { signal });
+  host.addEventListener("keyup", keyUp, { signal });
+  host.addEventListener("focusout", leaveFocus, { signal });
+  host.addEventListener(
+    "focusin",
+    (event) => {
+      const target = asElement(event.target);
+
+      focusedItemId = target?.closest("[data-item]")?.getAttribute("data-item") ?? null;
+    },
+    { signal },
+  );
+  host.addEventListener("pointerdown", follow, { signal });
+  host.addEventListener("pointermove", follow, { signal });
+  host.addEventListener("pointerup", follow, { signal });
   svg.addEventListener("pointercancel", leave, { signal });
   svg.addEventListener("pointerleave", leave, { signal });
   window.addEventListener("blur", leave, { signal });
-  svg.addEventListener("keydown", key, { signal });
-  svg.addEventListener("keyup", keyUp, { signal });
-  svg.addEventListener("focusout", leaveFocus, { signal });
   window.addEventListener("blur", commit, { signal });
   svg.addEventListener("blur", leaveKeyboard, { signal });
   svg.addEventListener(
@@ -1274,6 +1685,54 @@ export function surface(
 
   return {
     render,
+    items(next: ReadonlyArray<Item>) {
+      const focused = activeElement();
+
+      const focusedItem =
+        focused === null ? null : (asElement(focused)?.closest("[data-item]") ?? null);
+
+      if (focusedItem !== null) {
+        focusedItemId = focusedItem.getAttribute("data-item");
+      } else if (focused !== null && focused !== svg.ownerDocument.body) {
+        focusedItemId = null;
+      }
+
+      const present = new Set(next.map(({ id }) => id));
+
+      itemMap.clear();
+
+      for (const item of next) {
+        itemMap.set(item.id, item);
+      }
+
+      refreshNodes();
+
+      for (const id of itemMap.keys()) {
+        applyNode(id, selectedItems.has(id));
+
+        if (gesture && "items" in gesture && gesture.items.has(id)) {
+          nodeOf(id)?.style.setProperty("translate", `${gesture.by.x}px ${gesture.by.y}px`);
+        }
+      }
+
+      for (const id of [...selectedItems]) {
+        if (!present.has(id)) {
+          selectedItems.delete(id);
+          applyNode(id, false);
+        }
+      }
+
+      select(chosenIds());
+
+      if (
+        focusedItemId !== null &&
+        !present.has(focusedItemId) &&
+        activeElement() === svg.ownerDocument.body
+      ) {
+        focusedItemId = null;
+        svg.focus({ preventScroll: true });
+      }
+    },
     commitMove,
     drags,
     tool(next: Tool) {
@@ -1285,6 +1744,10 @@ export function surface(
 
       for (const mark of visible.values()) {
         markTool(mark);
+      }
+
+      for (const id of itemMap.keys()) {
+        applyNode(id, selectedItems.has(id));
       }
 
       if (tool !== "select") {

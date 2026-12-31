@@ -10,8 +10,17 @@ import {
 
 import { call } from "../budget.ts";
 import { type Answer, invalid } from "./say.ts";
-import { answered, type At, edit, finish, inputs, read, start, suggest } from "./tools.ts";
-import { changeForms } from "./tools.ts";
+import {
+  answered,
+  type At,
+  changeForms,
+  edit,
+  finish,
+  inputs,
+  read,
+  start,
+  suggest,
+} from "./tools.ts";
 
 type Tool = (at: At, given: string) => Promise<Answer>;
 

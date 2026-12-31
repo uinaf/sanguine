@@ -49,6 +49,6 @@ After `git apply -R "$p"` require `Every promise was kept` (0). Exit 2 proves no
 ## Scope and upkeep
 
 The simulator replaces the network, clock, devices and journal. Independent profiles,
-ink previews, cursor expiry and hosted joins still need [#665](https://github.com/uinaf/sanguine/issues/665).
+ink previews, cursor expiry and hosted joins still need [#16](https://github.com/uinaf/sanguine/issues/16).
 On unexpected red, run the base branch's check and report the first mismatch and trace.
 When delivery changes, reproduce drift and update this guide separately with Slopverify.

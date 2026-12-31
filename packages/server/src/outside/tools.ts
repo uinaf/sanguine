@@ -74,7 +74,7 @@ const Changes = pipe(
         strictObject({ update: Word, set: Values }),
         strictObject({ remove: Word }),
       ],
-      "must be one of the change forms above",
+      'must be one of the change forms above. Each value in "set" is a text, a number, true, false or null',
     ),
   ),
   minLength(1),
@@ -142,6 +142,7 @@ function editExample(canvas: AnyCanvas): string | undefined {
   if (!type) {
     return undefined;
   }
+
   const [field] = describeFields(type);
   const set = field ? { [field.name]: "<value>" } : {};
 
