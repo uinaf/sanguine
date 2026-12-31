@@ -348,7 +348,7 @@ function changed(work: Work, asked: Input<"edit">["changes"]): Answer {
 
 async function finishEdit(
   work: Work,
-  { changes, news, old }: Written,
+  { news, old }: Written,
   asked: Input<"edit">["changes"],
   answer: EditResult<ReadonlyArray<unknown>>,
 ): Promise<Answer> {
@@ -400,9 +400,6 @@ async function finishEdit(
     `Saved: ${asked.length - old.length} ${asked.length - old.length === 1 ? "change" : "changes"}.`,
     ...(made.length === 0 ? [] : [`New nodes: ${made.join(", ")}.`]),
     ...(old.length === 0 ? [] : [`An earlier call made these already: ${old.join(", ")}.`]),
-    ...(changes.some(({ kind }) => kind === "create" || kind === "remove")
-      ? ["This run made or removed nodes, so nobody can undo it as a whole."]
-      : []),
   );
 }
 
