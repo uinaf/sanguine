@@ -2776,15 +2776,17 @@ export async function openClient(
           throw error;
         }
 
-        const isSeparate = chosen && changed.has(item) && (!left || !unseen.includes(left));
+        const isInvalid = Error.isError(error) && "invalidContent" in error;
+
+        const isSeparate =
+          chosen && changed.has(item) && !isInvalid && (!left || !unseen.includes(left));
+
         const failed = isSeparate ? key : (replaces ?? key);
 
         keeping = keeping.filter((other) => other.key !== key);
 
         const isOnlyOriginal =
-          left !== undefined &&
-          !lost.has(item) &&
-          (!changed.has(item) || (Error.isError(error) && "invalidContent" in error));
+          left !== undefined && !lost.has(item) && (!changed.has(item) || isInvalid);
 
         if (isOnlyOriginal || (Error.isError(error) && error.name === "RunIsOver")) {
           announce();

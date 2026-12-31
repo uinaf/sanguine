@@ -450,6 +450,9 @@ async function holdWrite({ client, device }: Awaited<ReturnType<typeof pageWithE
 const sameMove = work([set("card", "x", 1)]);
 const otherMove = work([set("card", "x", 2)]);
 
+const oversizedMove = () =>
+  work(Array.from({ length: 20 }, () => set("card", "x", "a".repeat(60_000))));
+
 describe.each(["left", "refused", "unknown"] as const)("a retry of an edit that is %s", (state) => {
   test("E5: a changed one that waits behind the saved original gets its own row", async () => {
     const page = await pageWithEnded(state);
@@ -524,6 +527,19 @@ describe.each(["left", "refused", "unknown"] as const)("a retry of an edit that 
       await expect(client.add(third, id)).rejects.toThrow();
       expect(notKept()).toMatchObject([{ work: otherMove }, { work: third }]);
     }
+  });
+
+  test("E5: an oversized one never takes more than one row", async () => {
+    const { client, id, listed, device, original } = await pageWithEnded(state);
+
+    const reused = oversizedMove();
+
+    for (const each of [reused, reused, oversizedMove()]) {
+      await expect(client.add(each, id)).rejects.toThrow("the change is not allowed: EditContent");
+    }
+
+    expect(listed()).toHaveLength(1);
+    expect(device.kept?.unseen.map(({ edit }) => edit)).toEqual([original]);
   });
 
   test("E12: an unchanged one that waits behind the saved original gives its key", async () => {
