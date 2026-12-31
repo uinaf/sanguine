@@ -7,7 +7,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 9;
+const version = 10;
 
 const tablesAndFunctions = `
 CREATE TABLE IF NOT EXISTS sanguine.canvas (

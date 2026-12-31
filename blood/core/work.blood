@@ -18,7 +18,10 @@ priv fn Work.open(mut work: Work, base: core.document.Document, id: str) {
 pub fn Work.takes(mut work: Work, base: core.state.State, top: core.state.Layer, edit: schema.v1.Edit) -> bool {
     for each in edit.changes { if core.decide.object_of(each.kind) is .Some(id) { work.open(base.document, id) } }
     if edit.request is .Some(request) {
-        if request.kind is .UndoRun(undo) { for id in core.runs.to_undo(base, top, undo.run) { work.open(base.document, id) } }
+        if request.kind is .UndoRun(undo) {
+            for id in core.runs.ids_of(base, top, undo.run) { work.open(base.document, id) }
+            if core.runs.find(base, top, undo.run) is .Some(known) { work.size += known.size.bytes }
+        }
     }
     work.size <= MOST
 }

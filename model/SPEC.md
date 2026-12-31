@@ -77,7 +77,7 @@ The core keeps two copies of the same shape, **decided** and **confirmed** (R1).
 - The writer is the author of the entry that last wrote the property, with the run and the person. The core keeps who it is, never a number of a list.
 - A field that nobody wrote is not stored. It counts as nothing, with no writer.
 - A field that someone set to nothing is stored: it has the value nothing and a writer. The two cases are different, because undo needs the writer (E13, U4). **Chosen here.**
-- An undo can take a field away again. Then it is as if nobody had written it.
+- An undo can take a field away again. Then it is as if nobody had written it. It can also bring a deleted object back, under its old id. Only an undo can do that.
 - Each field also has a **position:** that of the entry that last wrote it, also when the value stayed the same. Two writes in one edit have the same position. A field that an undo puts back gets the position of the undo, and its earlier writer.
 - Each object has a **gone position:** that of the last undo that took a field of this object away, or 0. A create sets it to 0. The core does not keep which field it was.
 - In an edit that is being decided, its writes get the position that its entry will have: the head plus 1. Not that of the group.
@@ -99,12 +99,31 @@ Children of one parent are sorted by order key, and equal keys by object id in b
 
 **A run record** has the author of the run and its state: **open**, **ended** or **undone** with the position of the undo. It exists from the start of the run. An ended run never opens again. Only an undo changes the state of an ended run, and nothing changes that of an undone one.
 
-For an undo, the core must also know from the log:
+**The record of an old run goes** (U3). A run **closes** at the entry that ends or undoes it, and closes again when an ended run is undone. One **access ended** entry can close many runs, all at its position. When more than 1,000 runs are closed after an entry, the records of those that closed longest ago go, until 1,000 are left. **Of runs that closed at the same position, the one with the lowest number goes first.** That can also be a run that this very entry closed. An open run always keeps its record, however old it is. The core also keeps the **highest forgotten run:** the highest number of a run whose record went, or 0. It follows from the log alone. The order is that of closing and not of the numbers, so an agent that works for days can still be undone when it ends. **Chosen here.**
 
-- whether the run created or deleted an object
-- each field that the run wrote, and for each its **earlier value**: the replaced value and the replaced writer of the newest write of this run **whose replaced writer is not this run**. Only the replaced writer counts, not which entry came before: after the undo of another run, a field can have this run as its writer again. If every write of this run to a field replaced this run itself, the field was not there before: its earlier value is nothing, and its writer is 0
+**For its undo, a run that is not undone also has its earlier values,** one set for each object that it wrote to:
 
-How the core keeps this is free. No view shows a run, because its state shows in the answers.
+- whether it **made** the object
+- each field that it wrote, with the **earlier value:** the replaced value and the replaced writer of the newest write of this run **whose replaced writer is not this run**. Only the replaced writer counts, not which entry came before: after the undo of another run, a field can have this run as its writer again. When nobody had written the field, there is neither. On an object that the run made, a field that only the run ever wrote has no earlier value at all: such an object goes or stays whole
+- either a **home,** or an **earlier key** and an **earlier point,** each with its writer. See below. An object that only this run ever wrote has none of them
+- if it **deleted** the object: the whole object at that moment, its ancestors with their points, and the position of the entry and the index of the change in it, from 0 on
+
+How the core keeps this is free, but a snapshot has exactly this.
+
+**Home, earlier key and earlier point** change only when the run itself writes the place or the point. "Own" means that this run is the writer.
+
+| The run                                                                       | Then                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| sets the order, and the replaced writer is not this run                       | The earlier key is the replaced key with its writer. If there was a home, it goes, and the earlier point is **only written**                                                                                                                                                                                                                                       |
+| sets the point, and the replaced writer is not this run                       | The earlier point is the replaced point with its writer. If there was a home, it goes, and the earlier key is **only written**                                                                                                                                                                                                                                     |
+| sets one of the two, and the replaced writer is this run                      | Nothing changes                                                                                                                                                                                                                                                                                                                                                    |
+| moves the object, and there is a home, and both replaced writers are this run | The home stays, and this move is now its **newest move**                                                                                                                                                                                                                                                                                                           |
+| moves the object in every other case                                          | The new home is the replaced place and point with their writers. An own key gives way to the earlier key, and an own point to the earlier point, if there is one that is more than only written. Then these two go. If both are still own after that, there is no home, and this can only be an object that the run made. This move is the newest move of the home |
+| creates or deletes the object                                                 | Nothing changes                                                                                                                                                                                                                                                                                                                                                    |
+
+The newest move is the position of its entry and the index of the change in it, from 0 on.
+
+So a home always lies in the parent that the object had before a move of this run. An earlier key and an earlier point count in the parent where it lies. **Only written** means that the run has written this half in a move that cannot go back any more. It has no value and no writer, and is there for the mark.
 
 The core also remembers one **open group**, or none (J1). While a group is open, its answers are held back.
 
@@ -174,7 +193,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 
 The host checks for the request id in the retained log first. An open group gives `batch_open`. At the last possible head the fault is `wrong_position`. Otherwise this opens a group with one **access ended** entry and no edits. Its list of decided edits is empty. `stored` releases the entry with no answers. Either `dropped` gives no output and leaves access unchanged.
 
-The entry has no writers or edit number. It carries the person id, whether to end runs, the request id, who requested it and the time. Both decision and replay advance the head and record this position as the latest end for that person. If asked, end every open run of that person's agents. No other run changes. Only the log retains the request id.
+The entry has no writers or edit number. It carries the person id, whether to end runs, the request id, who requested it and the time. Both decision and replay advance the head and record this position as the latest end for that person. If asked, end every open run of that person's agents, all at this position. They keep their earlier values, so each can still be undone, and the oldest records above 1,000 go (section 2). No other run changes. Only the log retains the request id.
 
 ### `decide`
 
@@ -198,9 +217,9 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 
 **When a group ends early.** A delete of 70 bytes stores the whole object, so a small group can make a core open and store a whole canvas. That is why the core adds up the **work** of a group. It begins at 0, and all sizes are those of section 6.
 
-- **The objects of an edit** are the objects of its changes (section 8). For an undo of a run that is not undone and wrote nothing but fields, they are also the objects of which the run wrote a field, as the decided copy has the run at that moment. Each counts once.
-- **Before each edit,** take those of its objects that the confirmed copy has and that no earlier edit of this group had. Add their sizes in the confirmed copy to the work. If the result is above 8,388,608 (8 MiB) and this is not the first edit of the group, the group ends before this edit. It takes neither this edit nor any later one.
-- **After each edit** that made an entry, add the size of the entry.
+- **The objects of an edit** are the objects of its changes (section 8). For an undo of a run that is not undone, they are also all objects that its record names, as the decided copy has the run at that moment. A record that has given up its earlier values names none. Each object counts once.
+- **Before each edit,** take those of its objects that the confirmed copy has and that no earlier edit of this group had. Add their sizes in the confirmed copy to the work. For such an undo, also add the size of the run in bytes (section 6), which is the most that its entry can take. If the result is above 8,388,608 (8 MiB) and this is not the first edit of the group, the group ends before this edit. It takes neither this edit nor any later one.
+- **After each edit** that made an entry, add the size of the entry. An undo adds nothing here, because the size of its run is in the work already.
 - The answer does not matter: the objects of an edit that is refused, or was decided before, count too.
 
 An edit that the group did not take has no answer and leaves no trace: no settled number, no floor, no change. The core does not remember it. The edits that the group took are always the first ones, in order, and at least one. So the length of the list beside the entries, or the number of answers when there is no entry, says where the group ended. **Chosen here.**
@@ -372,7 +391,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
    **`changed` comes before `moved`.** When somebody else has moved the object, the position of its place says so. An agent gets `moved` only when it has read everything and its `from` is still wrong.
 
 10. **Apply it.** Changes in order as in section 5, a request as in section 5a. If something is refused, refuse the whole edit with that reason. Nothing of this edit stays in the copy, and the head does not move.
-11. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. This holds for an undo too.
+11. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. An undo has limits of its own, which it never passes (section 6). **Then, for an edit with changes in a run:** if the undo of this run would now be above its limits, refuse with `run_full` (U7).
 12. **Save.** The head goes up by 1. The entry gets the new head as its position, and the floor of step 3. The answer is saved, with that position. The client now has this floor, and every settled number below it is forgotten (E4).
 
 **Only an entry moves a floor.** A refusal, the answer `undone`, a repeated edit and a dropped group store nothing, so a new core could not know that they had moved it. The price: a client whose edits are all refused keeps these refusals until one of its edits is saved, or until newer ones take their place.
@@ -433,7 +452,7 @@ So the order is: the object itself, then what the person saw, then the new place
 - **Set point** writes the point and its writer. **Set order** writes the order key, keeps the parent, and writes the writer of the place. Neither touches the other property.
 - **Move** writes place and point in one change, because a point means nothing without its parent. What lies inside the object goes with it, and nothing about it changes. A move into the parent where the object already lies is allowed. It is stored as moved, also when only the order key or only the point is new, and never as an order set or a point set.
 - **Set** writes the value and makes the author of the edit the writer. The last change wins.
-- **Delete** removes one object, never what lies inside it, and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused. Nor can the id be a parent. Only an undo will bring back a deleted object, with a kind of entry of its own (#46). No edit can.
+- **Delete** removes one object, never what lies inside it, and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused. Nor can the id be a parent. Only an undo brings a deleted object back. No edit can.
 - **The same again.** Writing the value, the place, the order key or the point that is already there is a normal change: it is saved, and the writer changes.
 - **`from`** names the parent that the person saw, or the top. The top is a value of its own. A set point, a set order and a delete always have it, also at the top. An edit without it is not an input of the schema. Only a move may leave it out: then the person wanted the new parent, whatever the old one was. It is not stored in the entry.
 
@@ -454,25 +473,87 @@ The core does not check yet whether a type, a field name or a kind of value make
 
 If no open run has this number, refuse with `run_ended`. So a second end changes nothing. Otherwise the run is ended.
 
-**Undo** has a target run. Step 6 of section 4 has already answered for a run that is undone. Take these steps in order. "The run" is always the target run:
+**Undo** has a target run. Step 6 of section 4 has already answered for a run that is undone. "The run" is always the target run, and "own" means that it is the writer. An undo is never refused for its size, and never for a hold.
 
-1. The log has no run with this number: refuse with `run_missing`.
-2. The run created, moved or deleted an object, or set a point or an order: refuse with `fields_only`. This version puts back only fields, and never a part of a run (U7).
-3. Take each object of which the run wrote a field, in byte order of the id.
-   - **The object is deleted:** it gets one line under **kept**, for the whole object, with the reason `deleted`.
-   - **Otherwise,** take each field that the run wrote, in byte order of the name:
-     - The writer of the field is this run, and the object is covered (step 8 of section 4): the field stays as it is, with the reason `held` and the run as its writer (H10). This is a line under **kept**.
-     - The writer of the field is this run, and the object is not covered: the field gets its earlier value and that writer back (U4), also when that writer is a run that is undone. If the field was not there before (the replaced writer is 0), it goes away. This is a line under **back**.
-     - The writer is anybody else: the field stays as it is, with the reason `changed` and its writer, also when the object is held. A core that loads the entry can check `changed` and not `held`, so `held` stands only where nothing else explains why the field stayed. This is a line under **kept**. Only the writer counts. Somebody who set the same value again is somebody else too.
-   - A field that the run wrote and that is no longer in the object has no writer. It gives nothing back and keeps nothing. An object with no such part gets no line.
-4. If an object is now above the object limit, refuse with `object_too_large`.
-5. The run is undone, at the position of this entry. This also ends an open run (U1).
+1. **No record of this run:** refuse with `run_too_old` if its number is not above the highest forgotten run, and with `run_missing` otherwise. A record that has given up its earlier values: refuse with `run_too_old`. Nothing on this page gives them up, but #128 will.
+2. **The properties.** Take each object with earlier values, in byte order of the id.
+   - **Somebody else has deleted it:** the whole object stays, with `deleted`. Nothing else is done for it.
+   - **It is there and covered** (step 8 of section 4): nothing in it changes (H10). Every property that would have gone back by the lines below stays with `held`, and with a home these are the place and the point. What somebody else has written has `changed`, as always. For an object that the run made, the whole object has `held` instead.
+   - **Otherwise,** its fields and then its place and point go back as the next two paragraphs say. For an object that the run deleted, take it as it was when it was deleted.
+3. **The tree,** as said below.
+4. **The marks** of what stays, as said below.
+5. The run is undone, at the position of this entry. This also ends an open run (U1). Its earlier values go.
 
-**A field that goes back gets its earlier writer,** never the one who asked for the undo. That one is only the author of the entry.
+**Fields.** Each own field with an earlier value gets this value and its writer back, also when that writer is a run that is undone (U4). If nobody had written it, it goes away. A field with another writer stays, with `changed`. The writer decides, and never the value.
+
+An object must never be above the object limit. So take first the fields whose name and value together get smaller or stay equal, or that go away, in byte order of the name, and then the others in the same order. A field that would bring the object above the limit stays, with `object_full`.
+
+**Place and point.**
+
+| Writers now                                                             | What happens                                                                                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Both own, and there is a home                                           | The object **waits** to go there. If the home is in the parent where it lies, and the object is there, its place and point go back at once |
+| The place is own, and there is an earlier key                           | The key goes back, with its writer                                                                                                         |
+| The point is own, and there is an earlier point                         | The point goes back, with its writer                                                                                                       |
+| The place is own, and the run has written it, but none of these is true | The place stays, with `blocked`                                                                                                            |
+| The same for the point                                                  | The point stays, with `blocked`                                                                                                            |
+| Another writer has the place, and this run has written it               | The place stays, with `changed`                                                                                                            |
+| The same for the point                                                  | The point stays, with `changed`                                                                                                            |
+
+"This run has written it" means: there is a home, or an earlier key for the place, or an earlier point for the point, also one that is only written. **A field that is not there any more has nothing to go back and no mark.** Only a log that no core wrote can lead to this.
+
+**When one writer of a home is the run,** its earlier move stays: the object goes there, and that place or point has the mark `blocked` as well. This happens when the run moved an object, somebody else changed the point, and the run moved it again.
+
+**A move goes back whole or not at all.** So when somebody else has written the point after a move, the place stays too: the point with `changed`, and the place with `blocked`.
+
+**An object that the run deleted always waits,** also without a home. Then its home is the place and the point that it had when it was deleted, with the row for the key and the point above done.
+
+- **The newest move** of an object that waits is that of its home. For a deleted object it is the delete.
+- **An object that the run made and deleted** waits only if another waiting object has its home in it. If all its properties are own, nothing is said about it otherwise. If somebody else had written one of them, it waits like every other deleted object.
+
+### The tree
+
+A made object is **free** when it is there, all its properties are own after step 2, nothing covers it, and nothing lies inside it (U6). For an object that waits, the two writers of its home count, and not those of where it is now: a place that somebody else gave it is not work of the run. It is **wanted** when an object that waits has its home in it.
+
+A parent is **open** when it is the top, or an object that is there and that is neither held nor inside a held one. Nothing is put into another parent (H10). A held object itself is in `held_ids`; what is around it is only covered. **What is held or covered comes from the tree before the undo.** So an id that no object had then covers nothing, also when its object comes back.
+
+**Do the first of these that is possible, and start again from the first, until none is** (U5):
+
+1. Remove an object that is free and not wanted.
+2. Take the object that waits and whose newest move is the newest one of those that **fit:** the parent of the home is open, does not lie inside the object, and leaves nothing of what moves on a level above 64. Put it there.
+3. Take a deleted object that waits, and bring it back in the nearest ancestor that is open and has a level free. The ancestors are those of the delete, the parent first, and after them comes the top. Take first those objects whose home is not in another deleted object that waits, in the order of the key at the delete and then of the id. If there is none, take the one with the newest delete.
+   - If this ancestor is the parent that it had when it was deleted, it gets the place and the point that it had then, with their writers. If there was a home, the place and the point have `blocked`, because it did not go there.
+   - Otherwise it is **elsewhere.** Its point is the one that it had then plus the points of all ancestors that were passed over, as they were then. Each axis is cut at the bound of a point, and then the object is **clamped.** Its key is the end key below. The author of the undo is the writer of both, and neither has a mark.
+4. Remove an object that is free, although it is wanted.
+
+An object that was there and still waits at the end stays where it is. The place and the point both have `held` if the parent of its home is there and not open, and both have `blocked` otherwise.
+
+**The end key** has 4 bytes. Take the highest key of the children of the new parent, or 128, 0, 0, 0 without a child. Its first 4 bytes are a number, the first byte the highest, and a shorter key counts as filled up with zeros. Add 1, and 1 more if the last byte is then 0. With a child whose key begins with four times 255, it is exactly these 4 bytes, and the object lies among the last ones. **Chosen here.**
+
+**After every step the tree is whole.** An object in step 1 or 4 goes with everything that the run wrote in it, and its id is a deleted one. An object that comes back leaves the deleted ids. Its gone position is that of this undo, because the entry does not say if a field of it went away. So an agent reads it again before it sets a new field.
+
+**Two waiting objects can stand in each other's way.** The one with the newer move goes first, also when another choice would bring both home. **Chosen here.**
+
+### The marks
+
+| Mark          | On                 | When                                                                          | Writer                               |
+| ------------- | ------------------ | ----------------------------------------------------------------------------- | ------------------------------------ |
+| `deleted`     | The object         | Somebody else has deleted it                                                  | 0                                    |
+| `held`        | The object         | The run made it, and something covers it                                      | The run                              |
+| `in_use`      | The object         | The run made it, and it is still there at the end                             | The newest writer who is not the run |
+| `held`        | A property         | The object is covered, or the home lies in a held object                      | The run                              |
+| `changed`     | A property         | Somebody else has written it                                                  | That writer                          |
+| `blocked`     | A place or a point | The object did not get home, or the other half of the move has another writer | The run                              |
+| `object_full` | A field            | The earlier value has no room                                                 | The run                              |
+
+- **Every property that the run wrote goes back or has a mark,** or its object has one, goes away, or came back elsewhere.
+- An object that the run made has one mark for the whole object, and no property of it has one.
+- **The newest writer for `in_use`:** of all properties of the object before this undo, the one with the highest position whose writer is not the run. If all were own, or if the object came back, it is the first other writer after the undo, in the order: place, point, fields by name. If there is none either, only something inside keeps the object, and the writer is the run.
+- **What stays, stays for good,** because the run is undone. A person can change it by hand.
+
+**A property that goes back gets its earlier writer,** never the one who asked for the undo. Only the place and the point of an object that comes back elsewhere have that one.
 
 A run that wrote nothing can be undone too: its undo has no objects.
-
-**A field that stays because of a hold stays for good,** because the run is undone. So the undone run is still its writer. A person can change it by hand.
 
 **A core from a snapshot** knows of each older run what the snapshot says (section 8a). "The log has a run" means here: its record is in the copy.
 
@@ -480,21 +561,21 @@ A run that wrote nothing can be undone too: its undo has no objects.
 
 An entry stores results, never commands. It has:
 
-- the format, which is 5 for everything on this page
+- the format, which is 6 for everything on this page
 - the list of writers
 - the time
 - one kind. Besides **access ended** (section 3), four kinds come from edits: a saved **edit**, **run started**, **run ended** and **undo**. Each has the client id, the number and the digest of its edit, and the **oldest open number:** the floor of this client from this entry on (E4)
 
-| Entry       | Carries besides                                                                                                                                           |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Edit        | One stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes                                   |
-| Run started | The name, and the planned number of objects, or none                                                                                                      |
-| Run ended   | The run and the reason                                                                                                                                    |
-| Undo        | The run, and one line for each object of step 3, in that order. A line has the object id, the fields that went **back** and the fields that were **kept** |
+| Entry       | Carries besides                                                                                                                                                   |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edit        | One stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes                                           |
+| Run started | The name, and the planned number of objects, or none                                                                                                              |
+| Run ended   | The run and the reason                                                                                                                                            |
+| Undo        | The run, one line for each object in which something went back, went away or stays, and each object that came back, whole. Both lists are in byte order of the id |
 
 **The first writer of every entry made by an edit is its author,** also when nothing else in it names it. In an edit, after it come the replaced writers and the writers in deleted objects, in the order of the changes. Within one change, first come those of the fields, then that of the place, then that of the point. So a drag and then a new order of one object name the writer of the point first. The writers of the fields in a deleted object come in byte order of the names. The order in which the fields were created or set never counts.
 
-The list of an undo has exactly the author and the writers that a line names, in the order of the lines, and in one line first those of back, then those of kept. The replaced values do not name the target run, so for them it is not on the list.
+The list of an undo has the author and the writers that its lines name, first those of the lines and then those of the objects that came back. In one line the order is: the place, the point, the fields that went back, the fields that stay, the object. An object that came back names its writers as a deleted one does.
 
 Its position is not inside it: it follows from the position before the first entry.
 
@@ -511,20 +592,29 @@ An ancestor has no writer in the entry. Its point is there so that an undo can w
 
 For a field that nobody wrote, the replaced value is nothing and the writer is 0. For a field that somebody set to nothing, the value is nothing too, but the writer is not 0. If the same edit wrote the property before, the writer is 1.
 
-| Part of an undo | Carries                                                                                                                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Back            | The name, the earlier value and its writer, and the replaced value. When the field goes away, there is no earlier value and the writer is 0. The replaced writer is always the run, so it is not repeated (E13) |
-| Kept, `changed` | The name, the reason, and the writer of what stays                                                                                                                                                              |
-| Kept, `held`    | The name, the reason, and the run as the writer                                                                                                                                                                 |
-| Kept, `deleted` | No name, the reason, and 0 as the writer                                                                                                                                                                        |
+**A line of an undo** has the object id and any of these, but at least one:
+
+| Part                 | Carries                                                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Field that went back | The name, the earlier value and its writer. When the field goes away, there is no value and the writer is 0                                      |
+| Field that stays     | The name, the mark and the writer                                                                                                                |
+| Place, point         | What went back, with its writer. Or the mark, with the writer. Both only when the writer that it gets is the run, and then the mark is `blocked` |
+| Object that stays    | The mark and the writer. Such a line has no other mark, but properties can have gone back                                                        |
+| Object that goes     | Nothing else, only that it goes                                                                                                                  |
+
+**An object that came back** is the whole object as it is after this undo, and whether it lies elsewhere and whether its point was clamped. It also has a line if something of it stays.
+
+**An undo does not repeat what it takes away.** The entries of the run have it (E13).
+
+**A mark names its writer only while there is room.** First count the undo with all writers of what came back, went back, and of the marks whose writer is the run. Then go through the other marks in the order of the entry. A writer that is not counted yet is added if the undo then stays within its two limits. If not, this mark has the writer 0, and it means "somebody else". The same is then true for every later mark with a writer that is not counted, because each one counts the same.
 
 **An entry fits** a copy when all of these are true:
 
-- Its bytes are an entry of the schema, and its format is 5. A new meaning gets a new format. The core never reads an older one.
+- Its bytes are an entry of the schema, and its format is 6. A new meaning gets a new format. The core never reads an older one.
 - It is of a kind on this page, and no change or value in it is of an unknown kind, and no reason is unknown. A saved edit has at least one change.
 - Its list of writers is the right one: each number is on the list or a correct 0, each author is there once, all are used, and the order is that of the first use.
 - For an entry made by an edit, its number is not settled in any way. Its oldest open number is not below the client's floor, and not above its own number. So its own number is not below the floor either.
-- The entry is not above the entry limit.
+- The entry is not above the entry limit, or, for an undo, not above the limits of an undo. After an edit of a run, the size of this run is not above them either.
 - Each stored change, in order, would be allowed by section 5, with the parent that the copy holds at that moment as `from`. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
 - Each replaced value, place, order key and point with its writer, and each deleted object with its place, its point and their writers, is equal to what the copy holds at that moment. Writers are equal when the authors are, whatever their numbers.
 - The fields of a deleted object are in byte order of the name.
@@ -532,20 +622,29 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 - **Run started:** its author is an agent, and the run of this author is the position of this entry.
 - **Edit, run ended or undo:** when the author is an agent, an open run has exactly this author.
 - **Run ended:** its target run is open, and the reason is known.
-- **Undo:** the log has a start of its target run, and the run is not undone. No object is above the object limit after it. And its lines are right:
-  - The object ids are in byte order, and none is there twice. Each line has at least one field that went back or one that was kept.
-  - **A line of a deleted object** has nothing that went back and exactly one kept part: no name, the reason `deleted`, and the writer 0. Its object is among the deleted ids.
-  - **In every other line** the object exists, and each part has a name. The names are in byte order in back, and also in kept. No name is there twice, also not once in back and once in kept.
-  - **Each field that went back** has the target run as its writer in the copy, and the replaced value is the one in the copy. Without an earlier value, its writer is 0. With one, it is a writer on the list and not the target run. An earlier value that is _nothing_ is a value.
-  - **Each kept field** has the reason `changed` or `held`. The copy has this field, and its writer is the one that is named. With `changed` this is not the target run, and with `held` it is.
+- **Undo:** the copy has a record of its target run, with its earlier values, and the run is not undone. Its lines and objects are right:
+  - The ids are in byte order in both lists, and none is twice in one list. The names are in byte order among the fields that went back, and also among those that stay, and no name is in both.
+  - **Every line has something** (see above), and no part has a mark that its row in the table of section 5a does not allow.
+  - **A line with `deleted`** has nothing else and the writer 0. Its object is among the deleted ids and did not come back.
+  - **An object that goes** exists, its line has nothing else, and the run is the writer of all its properties.
+  - **An object that came back** was among the deleted ids, and the record of the run says that it deleted it.
+  - **In every other line** the object exists or came back. Each property that went back has the run as its writer in the copy, and the writer that it gets is on the list. A field without an earlier value has the writer 0. No property of an object that came back went back in its line.
+  - **A field that stays** exists after the undo. The writer of a mark is the one that its property has after the undo. With `changed` this is not the run, and with every other mark on a property it is. With `held` on an object it is the run, and with `in_use` it is the writer of any property of this object. The writer 0 stands only where another writer had no room, or with `deleted`.
+  - **After all lines together** the objects are a tree as section 2 says, and no object is above the object limit. The order of the work is not in the entry, and nobody has to find it again.
 
-**Reading an older format 5 undo.** Some writers compared only the run number to decide whether a field belonged to the target run. Accept the recorded outcome if that comparison fits the entire undo. Never switch comparisons between fields or objects. The named writer of a kept field must still match the full writer in the copy. New decisions always compare the full author.
+**An undo that comes from format 5.** Some writers of that format compared only the run number to decide whether a field belonged to the run. Such an undo can stand in a log that was changed to format 6. So accept the recorded outcome if that comparison fits the entire undo, when all of this is true:
 
-**The core does not check more about an undo.** It takes the earlier values as they are stored, and it cannot know if somebody held an object. "The log has a start of its target run" means: the copy has a record of this run. In a core from a snapshot, it can come from there.
+- The run wrote only fields of objects that it had not made. A run that did more could not be undone in format 5.
+- No object came back or goes, and no line says anything about a place or a point. An object has no mark other than `deleted`, and a field none other than `changed` or `held`, with a writer.
+- No field goes back to a writer with the number of the run.
+
+Never switch comparisons between fields or objects. The named writer of a field that stays must still match the full writer in the copy. In everything else about an undo, and in every new decision, "the run" is the full author. An entry that still has the format 5 is not read.
+
+**The core does not check more about an undo.** It takes what comes back as it is stored, and does not compare it with the earlier values in its own record. It cannot know if somebody held an object.
 
 An entry with an older time than the one before it still fits.
 
-**To apply an entry made by an edit:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor what the agent had seen. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
+**To apply an access ended entry,** do what section 3 says of `end_access`. **To apply an entry made by an edit:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor what the agent had seen. A start makes the run, an end ends it, an undo does what its lines say, with its position for every property that it writes, and marks the run as undone. An object that it takes a field from gets this position as its gone position. The records of runs change as section 2 says. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
 
 At least one change, and the author as the writer of all changes, are rules for a saved edit. Each later kind has rules of its own.
 
@@ -567,11 +666,6 @@ Sizes are counted from the content, so nobody has to look at an encoding. The si
 | Saved edit               | 1024, plus all its stored changes                                                    |
 | Run started              | 1024, plus the name                                                                  |
 | Run ended                | 1024                                                                                 |
-| Undo                     | 1024, plus all its lines                                                             |
-| Line of a deleted object | 256, plus the object id                                                              |
-| Every other line         | 256, plus the object id, plus its fields                                             |
-| Field that went back     | 256, plus the name, the earlier value if there is one, and the replaced value        |
-| Field that was kept      | 256, plus the name                                                                   |
 
 The fixed amounts cover writers, the author, the client id, the numbers, the digest and the encoding. So the size does not depend on who writes. The list of writers therefore counts nothing. An id in it has at most 64 bytes, so each fixed amount has room for the longest writers of the part that it counts: those of the place and the point in an object, the one of a field, the one that a set, a drag or a new order replaces, and the two that a move replaces.
 
@@ -585,7 +679,31 @@ There are two limits: the object limit and the entry limit. A size equal to the 
 
 The size of the entry is looked at after all changes, so a refusal from section 5 always wins, also when it comes from a later change. A core can stop building an entry that is already too large, but it must still check the changes that are left.
 
-A run can be too large for its undo: at most 2,034 objects with one short field each fit. Then the undo is refused with `edit_too_large`, and the run stays as it is. #46 raises this limit and stops a run before it.
+### Limits of an undo
+
+An undo has two limits of its own: **4,194,304 bytes** and **20,400 items.** The schema owns both, as the largest entry. Both numbers can change until the format is frozen, and only here and there.
+
+| Part of an undo                                       | Bytes                                                 | Items |
+| ----------------------------------------------------- | ----------------------------------------------------- | ----- |
+| The undo itself                                       | 1024                                                  | 0     |
+| Each different writer on its list, also the author    | 160                                                   | 1     |
+| Line                                                  | 64, plus the object id                                | 1     |
+| Field that went back                                  | 32, plus the name and the earlier value               | 1     |
+| Field that stays                                      | 32, plus the name                                     | 1     |
+| Place that went back                                  | 48, plus the parent id and the key                    | 0     |
+| Point that went back, or a mark on a place or a point | 32                                                    | 0     |
+| Object that came back                                 | 160, plus its id, its type, its parent id and its key | 1     |
+| Field in it                                           | 32, plus the name and the value                       | 1     |
+
+A mark on the whole object, or that it goes, is inside the 64 of its line. An undo in its bytes on the wire is never longer than this.
+
+**The size of a run** is the most that its undo can take, worked out from its earlier values alone. It counts:
+
+- the undo itself, two writers, for the one who asks and for the run, and each different writer in the earlier values who is not the run
+- **for each object that it wrote to and did not delete:** a line, and each field that it wrote, as a field that goes back. With a home, also a place that goes back there and a point, and a mark for each of the two whose writer is the run. Without one, for an earlier key a place with this key and 64 for the parent id, and for an earlier point a point, also when it is only written
+- **for each object that it deleted:** the object as it came to be deleted, with its writers. Each field counts with the longer of its present and its earlier value, and an earlier one that is not there any more counts too. Its parent id counts as the longest id among that of its home and those of all its ancestors, and its key as the longest of that at the delete, that of its home, the earlier key, and 4 bytes. If the run made it or wrote a property of it before the delete, also a line with 64 for its place and point, and each of these fields as one that stays
+
+**A run is full** when its size is above one of the two limits. So every run that was saved fits into its undo, whatever others do later. **No edit is too large for an empty run:** the undo of one edit counts at most 320 more than its entry, which is at most 1,048,576. So after `run_full` an agent ends the run, begins another one, and the same changes pass this check there.
 
 ## 7. Answers
 
@@ -621,7 +739,8 @@ A run can be too large for its undo: at most 2,034 objects with one short field 
 | `edit_too_large`   | yes                       |
 | `run_ended`        | yes                       |
 | `run_missing`      | yes                       |
-| `fields_only`      | yes                       |
+| `run_full`         | yes                       |
+| `run_too_old`      | yes                       |
 | `held`             | yes                       |
 | `changed`          | yes                       |
 | `too_large`        | yes                       |
@@ -631,7 +750,9 @@ A run can be too large for its undo: at most 2,034 objects with one short field 
 
 `trapped` is for an edit that stops the core. Only the host gives it, never the core.
 
-The schema also has the reason `unavailable` with the number 10. It is reserved: nothing gives it, and no other reason may ever take its number.
+The schema also has the reasons `unavailable` with the number 10 and `fields_only` with the number 16. They are reserved: nothing gives them, and no other reason may ever take their numbers.
+
+**`run_full` reaches an agent in the middle of its work.** Nothing of the edit is stored. The client says what to do: end this run, begin another one, and make the edit there. A person then undoes the two runs one after the other, the newer one first.
 
 `too_large` comes from the journal and is about the batch. The core finds the other two sizes itself.
 
@@ -654,16 +775,16 @@ A view of the shown copy has the objects and nothing else, in the same order. It
 
 **What `changes` lists.** An input lists the ids of the objects that it may have changed in the shown copy:
 
-| Input without a fault  | Lists                                                                                                                                        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `load`                 | The object of each stored change in its entries, each object of an undo with a field that went back, and the ids of the preview that it ends |
-| `preview`              | The ids of the preview before it, and its own                                                                                                |
-| `decide`, `end_access` | The ids of the preview that it ends. Not those of its group, because nobody may see them yet                                                 |
-| `stored`               | The same for the entries of the group                                                                                                        |
-| `dropped`              | Nothing: the confirmed objects are as before                                                                                                 |
-| `read`, `changes`      | Nothing, on no page                                                                                                                          |
+| Input without a fault  | Lists                                                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `load`                 | The object of each stored change in its entries, each object of an undo that came back or goes, or in which something went back, and the ids of the preview that it ends |
+| `preview`              | The ids of the preview before it, and its own                                                                                                                            |
+| `decide`, `end_access` | The ids of the preview that it ends. Not those of its group, because nobody may see them yet                                                                             |
+| `stored`               | The same for the entries of the group                                                                                                                                    |
+| `dropped`              | Nothing: the confirmed objects are as before                                                                                                                             |
+| `read`, `changes`      | Nothing, on no page                                                                                                                                                      |
 
-- **The object of a change** is the one that it creates or deletes, or whose place, order key, point or field it writes. No other id in a change counts: no parent, old or new, and nothing inside a moved object. After a moved group, the host itself works out the screen places of what is inside, and the children of both parents. A line of an undo with only kept fields lists nothing.
+- **The object of a change** is the one that it creates or deletes, or whose place, order key, point or field it writes. No other id in a change counts: no parent, old or new, and nothing inside a moved object. After a moved group, the host itself works out the screen places of what is inside, and the children of both parents. A line of an undo that has only marks lists nothing.
 - **The ids of a preview** are the objects of all changes in the edits that it applied. An edit that is refused adds none, also not for its first changes. An edit that the confirmed copy already knows adds none.
 - The ids of a preview are listed when it begins and again when it ends, also when an answer came in between, and also when the core had no number when it began.
 
@@ -692,19 +813,26 @@ A snapshot is the confirmed copy at one position, in parts that a journal can st
 - all deleted ids in byte order (P9)
 - each client with at least one saved number, in byte order of the client id: the floor, and the saved numbers from low to high, each with its digest and its position
 - the latest end of access per person, in byte order of the person id: id and position only
-- each run, in the order of the numbers: author and state. If the run is not undone, also whether it did something that step 2 of an undo refuses. If it is not undone and did not, also each field that it wrote, in byte order of the object id and then of the name, with its earlier value and that writer. A field that was not there before has neither
+- each run that has a record, in the order of the numbers: author, state, and the position at which it closed, or 0. If it is not undone, also its size (section 6) in bytes and items, and its earlier values
+- the highest forgotten run (section 2)
+
+**The earlier values of a run** are a list, in byte order of the object id, and for one object in this order: that the run made it, the object as it was deleted, its ancestors with the position and the index of the delete, the home with its newest move, the earlier key, the earlier point, the fields in byte order of the name. A field that was not there before has neither a value nor a writer.
 
 It never holds a refusal or the answer `undone`, because no entry has them. So a client whose edits were all refused is not in it.
 
-**All runs stay in it, also ended and undone ones.** #46 says from which position on a run can no longer be undone, and only then can one leave. Until then a snapshot grows with each run. With ids of 26 bytes, an ended run takes about 70 bytes. Each field that it wrote adds about 40 bytes and the earlier value. So 1,000 runs that each wrote 100 fields with short texts take about 6 MB. Deleted ids stay until #39.
+**A snapshot does not grow with each run for ever:** the open runs and the newest 1,000 closed ones are in it. A run has at most 4 MiB of earlier values. #128 limits those of all runs together. Deleted ids stay until #39.
+
+**The time of the last saved edit of a client is not in it yet.** E10 forgets a client by it, and #39 adds it. The schema keeps the number 4 of a client for it, so that the format of a snapshot changes only here.
+
+**The last Stop of each pair of agent and person is not in it yet** either: the position of the entry that stopped the agent for this person. #47 adds it. Without it, a core from a snapshot would forget every Stop, and an old pass could start the agent again. The schema keeps the number 11 of a part for this list, which will come after the runs, for the same reason.
 
 **The host keeps beside it** what the core does not know: the history id, the digest and the time of the entry at this position, and the position of the last forgetting.
 
 ### Parts
 
-- Each part names the format, which is 1 for everything on this page, the position of the snapshot, its own number from 0 on, and whether **more** follow. It has a list of writers of its own, as a page of a view has, in this order of use: for each object its fields, its place and its point, then for each run its author and the writers of its earlier values.
-- The schema limits a part to 256 KiB. Any object fits into one part, and is never cut.
-- A client can be cut only between two saved numbers, because each piece needs one. A run can be cut before any earlier value, also before the first one, and then its first piece has none. What was cut comes again as the first of its kind in the next part, with the same floor, or the same author, state and mark, and with what follows.
+- Each part names the format, which is 2 for everything on this page, the position of the snapshot, the highest forgotten run, its own number from 0 on, and whether **more** follow. It has a list of writers of its own, as a page of a view has, in this order of use: for each object its fields, its place and its point, then for each run its author and the writers of its earlier values.
+- The schema limits a part to 256 KiB. Any object fits into one part, and is never cut. The same is true for a deleted object of a run. That is why its ancestors are apart from it.
+- A client can be cut only between two saved numbers, because each piece needs one. A run can be cut before any earlier value, also before the first one, and then its first piece has none. What was cut comes again as the first of its kind in the next part, with the same floor, or the same author, state, closing position, mark and size, and with what follows.
 - Every part has at least one object, deleted id, client, end of access or run, except the only part of a snapshot without any. A client has at least one saved number in each part. A run that comes again has at least one earlier value there.
 - Where the core cuts is free. The **joined parts** are what the parts hold together, with authors in place of numbers and with each cut client and run in one piece. Two snapshots are equal when their joined parts are.
 
@@ -733,18 +861,24 @@ The output is empty after each part.
 
 **While a core is opening, every other input has the fault `opening`,** and that changes nothing. After `bad_part` it is still opening, and only part 0 goes on: with it, everything from the parts before is gone. So a damaged snapshot never looks like an empty canvas (P8).
 
-**A part can be read** when its bytes are a part of the schema, its format is 1, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier value can be 0, and it is 0 exactly when there is no value. Each client in it has at least one saved number. It has something, if it says more or if its number is not 0.
+**A part can be read** when its bytes are a part of the schema, its format is 2, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier field, key or point can be 0, and it is 0 exactly when there is no value. An earlier key and an earlier point are never both without one. Each client in it has at least one saved number. It has something, if it says more or if its number is not 0.
 
 **A part fits** when it can be read and all of these are true:
 
-- Its number is 0, or the next one after the last part that fitted. Its position is that of part 0.
+- Its number is 0, or the next one after the last part that fitted. Its position and its highest forgotten run are those of part 0.
 - A client or a run that goes on has something that follows.
 - Everything is in the order from above, over all parts, and nothing comes twice. Only a client or a run that was cut comes again, as described above.
 - No deleted id is the id of an object. No object is above the object limit.
 - Each position is from 1 to the position of the snapshot. A gone position can be 0.
 - With the last part, the objects of all parts are a tree as section 2 says: each parent is one of them, none lies inside itself, and none is on a level above 64. The objects are in the order of their ids, so a child can come before its parent, and nobody can know this earlier.
 - Each saved number has its place at the floor or above it.
-- The author of a run is an agent, and its run is from 1 to the position of the snapshot. An undone run has the position of its undo, which is above the number of the run, has no mark and no earlier values. Every other run has the position 0. A run with the mark has no earlier values.
+- The author of a run is an agent, and its run is from 1 to the position of the snapshot. A closed run has the position at which it closed, which is above the number of the run, and an open one has 0. Two runs closed at the same position only if an end of access can have ended them: each of them is ended and not undone, the same person is responsible for all of them, and the snapshot has an end of access of this person at that position or later. At most 1,000 are closed. An undone run, and one that has given up its earlier values, has none and the size 0. An open run has not given them up.
+
+- **Each earlier value names an object of the snapshot or a deleted id,** whatever its kind is. The part in which the value stands is a `bad_part` otherwise, also when it is not the last one: all objects and all deleted ids come before the first run.
+- **The earlier values of a run can be read as section 2 has them.** An object with a home has no earlier key and no earlier point. A deleted object and its ancestors come together, and only for an id that is among the deleted ones. An own writer stands only in a home, on one side of it, or in a deleted object. The fields of a deleted object are in byte order of the name, and it is not above the object limit.
+  The newest move of a home and the position of a delete are after the start of the run, and not after the snapshot.
+- **What one earlier value breaks, alone or with the values before it, is a `bad_part` in the part where it stands,** also when more parts follow. What is only missing shows at the end of the run: the object or the ancestors of a delete, the other value beside an earlier key or point that has none, and the size.
+- **The size of each run is the one that follows from its earlier values,** and it is within the limits of an undo.
 
 The core does not check more. Whether the snapshot is right, only a comparison shows.
 
@@ -791,14 +925,21 @@ These follow from the sections above. A test can check them without the model.
 - **A group ends where its work gets too large, and nowhere else.** The entries, the confirmed copy before the group and the edits say where that is.
 - Send the edits that a group did not take again, in front of the next ones. Then each edit gets the same answer as in groups that never end early, if nobody holds something new, nothing else comes in between, and no old refusal goes (section 4).
 - An edit is saved at most once.
-- An object id is created at most once.
+- An object id is created at most once. It is there again only after an undo.
 - In every copy, also the shown one, each parent is an object of the same copy, nothing lies inside itself, and no level is above 64.
 - A saved set point, set order or delete found its object in the parent that the person saw.
 - A set point never changes a place, and a set order never changes a point.
 - An edit that only deletes one existing object without children is never refused for its size.
-- Directly after an undo that a core decided, only a field that this undo kept with `held` has that run as its writer. A loaded undo can leave one, because the core does not check that its lines are complete (section 6). The undo of another run can bring its work back later, because U4 does not skip undone runs.
-- An undo changes only fields whose writer was that run. All other fields, their values and writers stay.
-- If no other entry changed an object between the start and the undo of a run, a core decided that undo, and nobody held the object at that moment, the objects have the same values and writers as before the start. Their positions are later. In a loaded undo, the core takes the earlier values as they are stored (section 6).
+- Directly after an undo that a core decided, a property has that run as its writer only if it or its object has a mark, or if the run itself asked for the undo and the object came back elsewhere. A loaded undo can leave others, because the core does not check that its lines are complete (section 6). The undo of another run can bring its work back later, because U4 does not skip undone runs.
+- **Nothing that stays is hidden.** Take every property that the run has written in the log. After an undo that a core decided, it went back in a line, or it or its object has a mark, or its object goes, came back elsewhere, or is a deleted one that the run itself had made.
+- **An undo loses nobody's work.** Every property that somebody else wrote last has the same value and writer as before. The only exceptions are the place and the point of an object that came back elsewhere. An object that goes had only work of the run in it.
+- **If no other entry changed anything between the start and the undo of a run,** a core decided that undo, and nobody held anything at that moment, the objects are the same as before the start, with all values and writers. Their positions are later. In a loaded undo, the core takes what comes back as it is stored (section 6).
+- Each object that the run deleted is there after its undo, if a core decided it, except one that the run had also made.
+- An undo changes nothing on a covered object, and puts nothing into a held object or into anything inside one.
+- An undo is refused only with `run_missing` or `run_too_old`, and for what section 4 says before step 10. No undo of a run that is open is refused with `run_too_old`.
+- An edit that is the first one with changes in its run is never refused with `run_full`.
+- An undo is within the two limits of section 6, and so are its bytes on the wire.
+- At most 1,000 closed runs have a record. A run without one that is not above the highest forgotten run can never be undone, and an edit in it hears `run_ended`.
 - In the log, a run has one start before its first edit, at most one end, and at most one undo. No edit of a run comes after its end or its undo.
 - Load all entries into a new core. It gives the same answers about every run as the confirmed copy.
 
@@ -958,16 +1099,16 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 
 **One click puts a run back.** `card 1` to `card 3` exist with `week` = 10 by ann. `planner` works for ann. Every group is stored at once.
 
-| Step | Input                                                        | Output                                                                                                                                                            |
-| ---- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | A1 by planner for ann starts "Move by a week", planned 3     | Entry 4, run started. Its author is planner 4/ann. A1 saved at 4, so the run is 4                                                                                 |
-| 2    | A2 in run 4 sets `week` of the three cards to 11             | Entry 5                                                                                                                                                           |
-| 3    | B1 by ann sets `week` of `card 3` to 20                      | Entry 6, replaced 11 by planner 4/ann                                                                                                                             |
-| 4    | C1 by ben undoes run 4                                       | Entry 7, undo of run 4. Writers: ben, ann. Back: `card 1` and `card 2`, `week` = 10 by ann, replaced 11. Kept: `card 3`, `week`, `changed`, by ann. C1 saved at 7 |
-| 5    | B2 by ann undoes run 4                                       | No entry. B2 undone at 7                                                                                                                                          |
-| 6    | A3 in run 4 sets `week` of `card 1` to 12                    | A3 refused `run_ended`                                                                                                                                            |
-| 7    | A4 in run 4 undoes run 4                                     | A4 undone at 7                                                                                                                                                    |
-| 8    | A new core loads entries 1 to 7. Then C1 again, and B2 again | C1 saved at 7. B2 undone at 7                                                                                                                                     |
+| Step | Input                                                        | Output                                                                                                                                                |
+| ---- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | A1 by planner for ann starts "Move by a week", planned 3     | Entry 4, run started. Its author is planner 4/ann. A1 saved at 4, so the run is 4                                                                     |
+| 2    | A2 in run 4 sets `week` of the three cards to 11             | Entry 5                                                                                                                                               |
+| 3    | B1 by ann sets `week` of `card 3` to 20                      | Entry 6, replaced 11 by planner 4/ann                                                                                                                 |
+| 4    | C1 by ben undoes run 4                                       | Entry 7, undo of run 4. Writers: ben, ann. Back: `card 1` and `card 2`, `week` = 10 by ann. Stays: `card 3`, `week`, `changed`, by ann. C1 saved at 7 |
+| 5    | B2 by ann undoes run 4                                       | No entry. B2 undone at 7                                                                                                                              |
+| 6    | A3 in run 4 sets `week` of `card 1` to 12                    | A3 refused `run_ended`                                                                                                                                |
+| 7    | A4 in run 4 undoes run 4                                     | A4 undone at 7                                                                                                                                        |
+| 8    | A new core loads entries 1 to 7. Then C1 again, and B2 again | C1 saved at 7. B2 undone at 7                                                                                                                         |
 
 **What comes back.** Two agents work for ann, `red` and `blue`. Every group is stored at once.
 
@@ -979,6 +1120,21 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 4    | ann undoes run 3                                               | 1 by red 2/ann                                                                   |
 | 5    | red 2/ann sets `x` to 3, replaced 1 by itself                  | 3 by red 2/ann                                                                   |
 | 6    | ann undoes run 2                                               | 0 by ann. The write of step 5 replaced its own work, so the one of step 3 counts |
+
+**One end of access ends several runs.** Every group is stored at once.
+
+| Step | Input                                                                | What happens                                                                            |
+| ---- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 1    | ann creates `card` with `x` = 0 and `y` = 0                          | Saved at 1                                                                              |
+| 2    | bot for ann, cat for ann and bot for ben each start a run            | Runs 2, 3 and 4, open                                                                   |
+| 3    | bot 2/ann sets `x` to 1. cat 3/ann sets `y` to 1                     | Saved at 5 and 6                                                                        |
+| 4    | `end_access` for ann, with the end of the runs. `stored` with head 7 | Runs 2 and 3 are ended, both at 7. Run 4 is open                                        |
+| 5    | bot 2/ann sets `x` to 2                                              | `run_ended`                                                                             |
+| 6    | A snapshot, and a core that opens from it                            | It fits. Runs 2 and 3 have the closing position 7, and the end of access of ann is at 7 |
+| 7    | ben undoes run 3, and then run 2, in either core                     | Undone at 8 and 9. `y` is 0 again, then `x`, both by ann                                |
+| 6b   | Or the snapshot has the end of access of ann at 6, or none           | `bad_part`                                                                              |
+
+With 1,001 open runs of ann and no other closed one, the record of the run that started first goes at step 4. Its number is then the highest forgotten run, and its undo hears `run_too_old`.
 
 **What an agent has not seen.** `ann` creates `card` at 1 with `week` = 10 and `title` = A. `bot` starts run 2 for ann, and `cat` starts run 3 for ben. Every group is stored at once. All numbers are from the present history.
 
@@ -1000,22 +1156,36 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 
 **What somebody holds.** `ann` creates `card` at 1 with `week` = 10 and `title` = A. `bot` starts run 2 for ann. Every group is stored at once. All numbers are from the present history.
 
-| Step | Input                                                                                             | Answer                                                                                                                               |
-| ---- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| 1    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`                                                                                                                               |
-| 2    | ann sets `week` to 20. `card` is held                                                             | Saved at 3                                                                                                                           |
-| 3    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`, which comes before `changed`                                                                                                 |
-| 4    | The same with a new number. Nothing is held                                                       | `changed`                                                                                                                            |
-| 5    | bot 2/ann, seen up to 3, sets `week` to 21 and `title` to B in one edit                           | Saved at 4                                                                                                                           |
-| 6    | ann sets `title` to C                                                                             | Saved at 5                                                                                                                           |
-| 7    | bot 2/ann deletes `gone`, which does not exist. In a second edit it creates `card`. Both are held | `object_missing`, and `object_exists`                                                                                                |
-| 8    | ben undoes run 2. `card` is held                                                                  | Undone at 6. Writers: ben, ann, bot 2/ann. Kept: `title` with `changed` by ann, and `week` with `held` by bot 2/ann. `week` stays 21 |
-| 9    | ben undoes run 2 again. Nothing is held                                                           | `undone`, at 6. `week` stays 21                                                                                                      |
+| Step | Input                                                                                             | Answer                                                                                                                                |
+| ---- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`                                                                                                                                |
+| 2    | ann sets `week` to 20. `card` is held                                                             | Saved at 3                                                                                                                            |
+| 3    | bot 2/ann, seen up to 2, sets `week` to 11. `card` is held                                        | `held`, which comes before `changed`                                                                                                  |
+| 4    | The same with a new number. Nothing is held                                                       | `changed`                                                                                                                             |
+| 5    | bot 2/ann, seen up to 3, sets `week` to 21 and `title` to B in one edit                           | Saved at 4                                                                                                                            |
+| 6    | ann sets `title` to C                                                                             | Saved at 5                                                                                                                            |
+| 7    | bot 2/ann deletes `gone`, which does not exist. In a second edit it creates `card`. Both are held | `object_missing`, and `object_exists`                                                                                                 |
+| 8    | ben undoes run 2. `card` is held                                                                  | Undone at 6. Writers: ben, ann, bot 2/ann. Stays: `title` with `changed` by ann, and `week` with `held` by bot 2/ann. `week` stays 21 |
+| 9    | ben undoes run 2 again. Nothing is held                                                           | `undone`, at 6. `week` stays 21                                                                                                       |
+
+**An undo in a tree.** ann creates `q` at top 80, `p` in `q` 80 and `r` at top 90, all at 1. `bot 2/ann` works in run 2. ben asks for each undo. Every story begins with this canvas.
+
+| What happens                                                                    | The undo of run 2                                                                                                              |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| The run moves `p` to the top. Then it sets the point of `p`                     | `p` is in `q` again, with the place and the point by ann                                                                       |
+| The run moves `p` to the top. ben sets the point of `p`                         | `p` stays at the top. Its point stays, with `changed` by ben, and its place with `blocked` by the run                          |
+| The run moves `p` to the top. ben holds `q`                                     | `p` stays at the top. Its place and its point stay, with `held` by the run                                                     |
+| The run deletes `p`. ben deletes `q`                                            | `p` comes back at the top, elsewhere, by ben. Its point is that of `p` plus that of `q`. Its key is 90000001 in hex, after `r` |
+| The run creates `n` in `q`                                                      | `n` goes. Its line has only that                                                                                               |
+| The run creates `n` in `q`. ben sets a field of `n`                             | `n` stays, with `in_use` by ben                                                                                                |
+| The run creates `n` in `q`. ben moves `r` into `n`                              | `n` stays, with `in_use` by the run, because only `r` keeps it                                                                 |
+| The run creates `n` at the top and moves `p` into it. Nobody else does anything | First `p` is in `q` again. Then `n` goes                                                                                       |
+| The run moves `p` to the top. ben moves `q` into `p`                            | `p` stays at the top. Its place and its point stay, with `blocked` by the run, because `q` lies in it now                      |
 
 ## 11. Not part of this version
 
 - **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The rules say what the host does with them.
-- **Runs and undo.** Not here: an end after a quiet time, limits on runs, a budget that keeps a run small enough for its undo (#44, #46). An undo of created, deleted and moved objects, and of place and point (#46). **An app that wants an undo of drags before that keeps the place on the canvas in fields of its own.** What a client does after `moved` and `has_children` (#89). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
+- **Runs and undo.** Not here: an end after a quiet time, limits on the earlier values of all runs together (#44, #128). What a client does after `moved` and `has_children` (#89). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
 - **What a restart forgets:** refusals and the answer `undone`. It decides such an edit again, unless its number is below the floor.
 - **Pass positions.** Section 4 checks rights. Checking whether a Stop requires a newer pass for the next start still waits for #47 (S13).
 - **Later issues.** Field types, defaults, limits and permissions (#31), forgetting old clients and old deleted ids (E10, P9, #35), removal (S1 to S7), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.

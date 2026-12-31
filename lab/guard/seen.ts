@@ -90,7 +90,10 @@ export const seen: Readonly<Record<string, Seen>> = {
   },
   U5: { open: [46] },
   U6: { open: [46] },
-  U7: { test: "packages/core/test/runs.test.ts > an undo of 2023 objects", open: [46] },
+  U7: {
+    test: "packages/journal/test/sqlite.test.ts > one entry undoes 10,000 native changes on SQLite, also after a kill",
+    open: [46],
+  },
   U8: { open: [41, 46] },
   U9: {
     test: "packages/core/test/runs.test.ts > of two undos in one group, the second one works on what the first one left",

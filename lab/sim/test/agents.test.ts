@@ -196,9 +196,9 @@ test("the judge undoes a run as the example of SPEC.md says", () => {
   }
 
   expect(undone.stored).toEqual([
-    "color of card goes from red back to nothing",
-    "title of card goes from B back to A by Ann",
-    "week of card goes from 22 back to 20 by Ann",
+    "color of card goes back to nothing",
+    "title of card goes back to A by Ann",
+    "week of card goes back to 20 by Ann",
   ]);
   expect(sayCanvas(undone.canvas)).toBe(
     'card card in "" at 128 by Ann, on 0, 0 by Ann { title: A by Ann, week: 20 by Ann }',
@@ -238,8 +238,8 @@ test("the judge leaves what somebody else changed or deleted after the run", () 
   };
 
   expect(storedAfter()).toEqual([
-    "title of card goes from B back to A by Ann",
-    "week of card stays by Ann",
+    "title of card goes back to A by Ann",
+    "week of card stays, changed, by Ann",
   ]);
 
   const remove: Task = {
@@ -255,9 +255,9 @@ test("the judge leaves what somebody else changed or deleted after the run", () 
   expect(storedAfter([ann, remove])).toEqual(["card stays deleted"]);
 });
 
-test("the judge refuses an undo that this version cannot do", () => {
+test("the judge refuses an undo of a run that is not there", () => {
   const made = after([bot, start], [bot, { ...card, run: 1, countsIn: "history" }]);
 
-  expect(says(made, ann, undo(1))).toBe("fieldsOnly");
+  expect(says(made, ann, undo(1))).toBe("saved by Ann");
   expect(says(made, ann, undo(7))).toBe("runMissing");
 });

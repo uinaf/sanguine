@@ -12,7 +12,7 @@ import { addSaved, type Log, newLog, type SavedEdits } from "./log.ts";
 import { Broken } from "./sending.ts";
 import { type SnapshotHost, usualPacker } from "./snapshots.ts";
 
-const snapshotFormat = 1;
+const snapshotFormat = 2;
 
 export type Opened = {
   readonly core: Core;

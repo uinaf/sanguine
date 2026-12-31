@@ -62,7 +62,7 @@ type NotDone = NotStored | Extract<Answer, { tag: "fenced" }>;
 
 type Canvas = InferOutput<typeof Canvas>;
 
-const version = 5;
+const version = 6;
 
 const clock = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 

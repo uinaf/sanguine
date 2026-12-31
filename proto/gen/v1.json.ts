@@ -318,13 +318,13 @@ export type EntryKindJson =
   | { readonly case: "runStarted"; readonly value: RunStartedJson }
   | { readonly case: "runEnded"; readonly value: RunEndedJson }
   | { readonly case: "undo"; readonly value: UndoJson }
-  /** No server writes it yet, and the core does not load it (#48). */
+  /** Ends earlier passes and, on removal, all open runs for this person (S16). */
   | { readonly case: "accessEnded"; readonly value: AccessEndedJson }
   | { readonly case: "unknown" };
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */
 export interface EntryJson {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 5. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 6. */
   readonly format: number;
   /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none. */
   readonly writers: readonly AuthorJson[];
@@ -367,43 +367,71 @@ export interface RunEndedJson {
   readonly unknown?: string;
 }
 
+/** An undo says what comes back, and not what it takes away. Entries of the run have the rest. */
 export interface FieldBackJson {
   readonly name: string;
   /** Absent when the field was not there before the run. Then it goes away. */
   readonly value?: ValueJson;
   /** 0 without an earlier value. */
   readonly writer: number;
-  /** Its writer was the run. */
-  readonly replaced: ValueJson;
   readonly unknown?: string;
 }
 
+/** A field that stays as it is. */
 export interface KeptJson {
-  /** Empty for the whole object. */
   readonly field: string;
-  /** 1 changed, 2 deleted, 3 held. */
+  /** 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
   readonly reason: number;
-  /** Who wrote what stays: the run itself for a held object, and 0 for a deleted one. */
+  /** Who wrote what stays. 0 when the undo has no room for another writer. */
   readonly writer: number;
   readonly unknown?: string;
 }
 
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines. */
 export interface UndoneObjectJson {
   readonly objectId: string;
   readonly back: readonly FieldBackJson[];
-  readonly keptParts: readonly KeptJson[];
+  readonly keptFields: readonly KeptJson[];
+  /** The place that comes back. Or the reason why it stays. Neither when the run did not write it. Both when it comes back only as far as an earlier move of the run, because somebody else wrote the point. */
+  readonly place?: PlaceJson;
+  /** 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
+  readonly placeStays: number;
+  /** Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two. */
+  readonly placeWriter: number;
+  /** The same for the point. */
+  readonly point?: PointJson;
+  /** 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
+  readonly pointStays: number;
+  readonly pointWriter: number;
+  /** The run made the object and it stays, or somebody else has deleted it. Then nothing else in the line says that something stays. A deleted object has no writer. 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
+  readonly objectStays: number;
+  readonly objectWriter: number;
+  /** The run had made it, and it goes. The line has nothing else. */
+  readonly removed: boolean;
   readonly unknown?: string;
 }
 
-/** It puts back the fields of one run and ends the run. */
+/** An object that the run had deleted, as it is now. */
+export interface ReturnedJson {
+  readonly object: CanvasObjectJson;
+  /** It lies in another parent than before, because its own is gone, held or full. */
+  readonly elsewhere: boolean;
+  /** Its point was cut at the bound. */
+  readonly clamped: boolean;
+  readonly unknown?: string;
+}
+
+/** It puts back what one run did and ends the run. A reader applies all lines at once, and checks the tree after the last one. */
 export interface UndoJson {
   readonly clientId: string;
   readonly number: number;
   readonly digest: string;
   readonly run: number;
   readonly oldestOpenEdit: number;
-  /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
+  /** Every object that the run touched, sorted by the bytes of the ids. One that comes back is here only when something of it stays. */
   readonly objects: readonly UndoneObjectJson[];
+  /** Sorted in the same way. */
+  readonly returned: readonly ReturnedJson[];
   readonly unknown?: string;
 }
 
@@ -468,14 +496,72 @@ export interface SnapshotClientJson {
   readonly unknown?: string;
 }
 
-/** What an undo puts back. */
 export interface EarlierFieldJson {
-  readonly objectId: string;
   readonly name: string;
   /** Absent when the field was not there before the run. */
   readonly value?: ValueJson;
   /** As in StoredField. 0 without an earlier value. */
   readonly writer: number;
+  readonly unknown?: string;
+}
+
+/** Where the object goes when the run is still the writer of its place and of its point. */
+export interface EarlierMoveJson {
+  readonly place: PlaceJson;
+  /** The run itself, when only the point comes back from somebody else. The same the other way round. */
+  readonly placeWriter: number;
+  readonly point: PointJson;
+  readonly pointWriter: number;
+  /** The newest move of the run: its entry, and its place among the changes there, from 0 on. */
+  readonly movedAt: number;
+  readonly movedChange: number;
+  readonly unknown?: string;
+}
+
+/** The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back. */
+export interface EarlierOrderJson {
+  readonly order: string;
+  readonly writer: number;
+  readonly unknown?: string;
+}
+
+/** The same for the point. */
+export interface EarlierPointJson {
+  readonly point?: PointJson;
+  readonly writer: number;
+  readonly unknown?: string;
+}
+
+/** The run made the object. */
+export interface MadeJson {
+  readonly unknown?: string;
+}
+
+/** What was above an object when the run deleted it, the parent first. It is not in one message with the object, because both together can be larger than a part. */
+export interface EarlierAncestorsJson {
+  readonly ancestors: readonly AncestorJson[];
+  /** The entry that deleted it, and the place of the change there, from 0 on. */
+  readonly deletedAt: number;
+  readonly deletedChange: number;
+  readonly unknown?: string;
+}
+
+export type EarlierKindJson =
+  | { readonly case: "made"; readonly value: MadeJson }
+  /** The run deleted the object. This is how it was then, and ancestors comes with it. */
+  | { readonly case: "object"; readonly value: CanvasObjectJson }
+  | { readonly case: "ancestors"; readonly value: EarlierAncestorsJson }
+  /** Either move, or order and point. */
+  | { readonly case: "move"; readonly value: EarlierMoveJson }
+  | { readonly case: "order"; readonly value: EarlierOrderJson }
+  | { readonly case: "point"; readonly value: EarlierPointJson }
+  | { readonly case: "field"; readonly value: EarlierFieldJson }
+  | { readonly case: "unknown" };
+
+/** One thing that an undo has to know about an object. */
+export interface EarlierJson {
+  readonly objectId: string;
+  readonly kind: EarlierKindJson;
   readonly unknown?: string;
 }
 
@@ -485,12 +571,15 @@ export interface SnapshotRunJson {
   readonly author: number;
   /** 1 open, 2 ended, 3 undone. */
   readonly stage: number;
-  /** The entry of the undo. 0 in every other stage. */
-  readonly undoneAt: number;
-  /** It created, moved or deleted an object, or set a point or an order. So its undo is refused. */
-  readonly beyondFields: boolean;
-  /** Sorted by the object id and then by the name. None when no undo needs them. */
-  readonly earlier: readonly EarlierFieldJson[];
+  /** The entry that ended or undid it, the newest one of them. 0 for an open run. */
+  readonly closedAt: number;
+  /** Its earlier values are gone, so it can no longer be undone. */
+  readonly tooOld: boolean;
+  /** Sorted by the object id, then by the number of the kind, then by the name of the field. None for a run that is undone or too old. */
+  readonly earlier: readonly EarlierJson[];
+  /** How large its undo can become, as model/SPEC.md counts it. The same in each piece of the run. */
+  readonly undoSize: number;
+  readonly undoItems: number;
   readonly unknown?: string;
 }
 
@@ -503,7 +592,7 @@ export interface SnapshotEndJson {
 
 /** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients, the ends of access and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
 export interface SnapshotPartJson {
-  /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
+  /** Version of the meaning of a snapshot. Always field 1. This file is 2. It has nothing to do with the format of an entry. */
   readonly format: number;
   /** The head of the copy. The same in all parts. */
   readonly position: number;
@@ -518,6 +607,8 @@ export interface SnapshotPartJson {
   readonly clients: readonly SnapshotClientJson[];
   readonly runs: readonly SnapshotRunJson[];
   readonly ends: readonly SnapshotEndJson[];
+  /** 11 is kept for the last Stop of each pair of agent and person (#47): both ids and the position of its entry. Without it, an old pass could start the agent again. The highest run whose record is gone, or 0. The same in all parts. */
+  readonly forgottenRun: number;
   readonly unknown?: string;
 }
 
@@ -538,7 +629,7 @@ export interface CannotTellJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 19 otherContent, 20 placeAboveHead, 21 notAllowed, 22 startNeedsNewPass, 23 moved, 24 parentDeleted, 25 parentMissing, 26 wouldLoop, 27 tooDeep, 28 hasChildren. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 19 otherContent, 20 placeAboveHead, 21 notAllowed, 22 startNeedsNewPass, 23 moved, 24 parentDeleted, 25 parentMissing, 26 wouldLoop, 27 tooDeep, 28 hasChildren, 29 runFull, 30 runTooOld. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -597,7 +688,7 @@ export interface FoundJson {
 }
 
 export interface HelloJson {
-  /** The protocol that the client speaks. This file is 6. */
+  /** The protocol that the client speaks. This file is 7. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -1380,7 +1471,7 @@ const readEntry = (r: JsonReader, json: Json): v1.Entry => {
 
   return r.fits({
     format: r.inside(from, "format", (r, json) => r.whole(json, 1, 4294967295)),
-    writers: r.inside(from, "writers", (r, json) => r.list(json, 4077, readAuthor)),
+    writers: r.inside(from, "writers", (r, json) => r.list(json, 13599, readAuthor)),
     savedAt: r.inside(from, "savedAt", (r, json) => r.whole(json, 1, 9007199254740991)),
     kind: r.inside(from, "kind", readEntryKind),
     unknown: r.maybe(from, "unknown", readAnyBytes),
@@ -1437,13 +1528,12 @@ const readRunEnded = (r: JsonReader, json: Json): v1.RunEnded => {
 const readFieldBack = (r: JsonReader, json: Json): v1.FieldBack => {
   const from = r.fields(json);
 
-  r.only(from, "name", "value", "writer", "replaced", "unknown");
+  r.only(from, "name", "value", "writer", "unknown");
 
   return {
     name: r.inside(from, "name", (r, json) => r.text(json, 1, 64)),
     value: r.maybe(from, "value", readValue),
     writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
-    replaced: r.inside(from, "replaced", readValue),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1454,7 +1544,7 @@ const readKept = (r: JsonReader, json: Json): v1.Kept => {
   r.only(from, "field", "reason", "writer", "unknown");
 
   return {
-    field: r.inside(from, "field", (r, json) => r.text(json, 0, 64)),
+    field: r.inside(from, "field", (r, json) => r.text(json, 1, 64)),
     reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
     writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
@@ -1464,12 +1554,34 @@ const readKept = (r: JsonReader, json: Json): v1.Kept => {
 const readUndoneObject = (r: JsonReader, json: Json): v1.UndoneObject => {
   const from = r.fields(json);
 
-  r.only(from, "objectId", "back", "keptParts", "unknown");
+  r.only(from, "objectId", "back", "keptFields", "place", "placeStays", "placeWriter", "point", "pointStays", "pointWriter", "objectStays", "objectWriter", "removed", "unknown");
 
   return {
     objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
     back: r.inside(from, "back", (r, json) => r.list(json, 1014, readFieldBack)),
-    keptParts: r.inside(from, "keptParts", (r, json) => r.list(json, 1014, readKept)),
+    keptFields: r.inside(from, "keptFields", (r, json) => r.list(json, 1014, readKept)),
+    place: r.maybe(from, "place", readPlace),
+    placeStays: r.inside(from, "placeStays", (r, json) => r.whole(json, 0, 2147483647)),
+    placeWriter: r.inside(from, "placeWriter", (r, json) => r.whole(json, 0, 4294967295)),
+    point: r.maybe(from, "point", readPoint),
+    pointStays: r.inside(from, "pointStays", (r, json) => r.whole(json, 0, 2147483647)),
+    pointWriter: r.inside(from, "pointWriter", (r, json) => r.whole(json, 0, 4294967295)),
+    objectStays: r.inside(from, "objectStays", (r, json) => r.whole(json, 0, 2147483647)),
+    objectWriter: r.inside(from, "objectWriter", (r, json) => r.whole(json, 0, 4294967295)),
+    removed: r.inside(from, "removed", (r, json) => r.flag(json)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readReturned = (r: JsonReader, json: Json): v1.Returned => {
+  const from = r.fields(json);
+
+  r.only(from, "object", "elsewhere", "clamped", "unknown");
+
+  return {
+    object: r.inside(from, "object", readCanvasObject),
+    elsewhere: r.inside(from, "elsewhere", (r, json) => r.flag(json)),
+    clamped: r.inside(from, "clamped", (r, json) => r.flag(json)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1477,7 +1589,7 @@ const readUndoneObject = (r: JsonReader, json: Json): v1.UndoneObject => {
 const readUndo = (r: JsonReader, json: Json): v1.Undo => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "run", "oldestOpenEdit", "objects", "unknown");
+  r.only(from, "clientId", "number", "digest", "run", "oldestOpenEdit", "objects", "returned", "unknown");
 
   return {
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
@@ -1485,7 +1597,8 @@ const readUndo = (r: JsonReader, json: Json): v1.Undo => {
     digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
     run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
     oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
-    objects: r.inside(from, "objects", (r, json) => r.list(json, 4053, readUndoneObject)),
+    objects: r.inside(from, "objects", (r, json) => r.list(json, 20399, readUndoneObject)),
+    returned: r.inside(from, "returned", (r, json) => r.list(json, 20399, readReturned)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1579,10 +1692,9 @@ const readSnapshotClient = (r: JsonReader, json: Json): v1.SnapshotClient => {
 const readEarlierField = (r: JsonReader, json: Json): v1.EarlierField => {
   const from = r.fields(json);
 
-  r.only(from, "objectId", "name", "value", "writer", "unknown");
+  r.only(from, "name", "value", "writer", "unknown");
 
   return {
-    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
     name: r.inside(from, "name", (r, json) => r.text(json, 1, 64)),
     value: r.maybe(from, "value", readValue),
     writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
@@ -1590,17 +1702,135 @@ const readEarlierField = (r: JsonReader, json: Json): v1.EarlierField => {
   };
 };
 
+const readEarlierMove = (r: JsonReader, json: Json): v1.EarlierMove => {
+  const from = r.fields(json);
+
+  r.only(from, "place", "placeWriter", "point", "pointWriter", "movedAt", "movedChange", "unknown");
+
+  return {
+    place: r.inside(from, "place", readPlace),
+    placeWriter: r.inside(from, "placeWriter", (r, json) => r.whole(json, 1, 4294967295)),
+    point: r.inside(from, "point", readPoint),
+    pointWriter: r.inside(from, "pointWriter", (r, json) => r.whole(json, 1, 4294967295)),
+    movedAt: r.inside(from, "movedAt", (r, json) => r.whole(json, 1, 9007199254740991)),
+    movedChange: r.inside(from, "movedChange", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEarlierOrder = (r: JsonReader, json: Json): v1.EarlierOrder => {
+  const from = r.fields(json);
+
+  r.only(from, "order", "writer", "unknown");
+
+  return {
+    order: r.inside(from, "order", (r, json) => r.bytes(json, 0, 64)),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEarlierPoint = (r: JsonReader, json: Json): v1.EarlierPoint => {
+  const from = r.fields(json);
+
+  r.only(from, "point", "writer", "unknown");
+
+  return {
+    point: r.maybe(from, "point", readPoint),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readMade = (r: JsonReader, json: Json): v1.Made => {
+  const from = r.fields(json);
+
+  r.only(from, "unknown");
+
+  return {
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEarlierAncestors = (r: JsonReader, json: Json): v1.EarlierAncestors => {
+  const from = r.fields(json);
+
+  r.only(from, "ancestors", "deletedAt", "deletedChange", "unknown");
+
+  return {
+    ancestors: r.inside(from, "ancestors", (r, json) => r.list(json, 63, readAncestor)),
+    deletedAt: r.inside(from, "deletedAt", (r, json) => r.whole(json, 1, 9007199254740991)),
+    deletedChange: r.inside(from, "deletedChange", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEarlierKind = (r: JsonReader, json: Json): v1.EarlierKind => {
+  const from = r.fields(json);
+
+  switch (from.get("case")) {
+    case "made":
+      r.only(from, "case", "value");
+
+      return { case: "made", value: r.inside(from, "value", readMade) };
+    case "object":
+      r.only(from, "case", "value");
+
+      return { case: "object", value: r.inside(from, "value", readCanvasObject) };
+    case "ancestors":
+      r.only(from, "case", "value");
+
+      return { case: "ancestors", value: r.inside(from, "value", readEarlierAncestors) };
+    case "move":
+      r.only(from, "case", "value");
+
+      return { case: "move", value: r.inside(from, "value", readEarlierMove) };
+    case "order":
+      r.only(from, "case", "value");
+
+      return { case: "order", value: r.inside(from, "value", readEarlierOrder) };
+    case "point":
+      r.only(from, "case", "value");
+
+      return { case: "point", value: r.inside(from, "value", readEarlierPoint) };
+    case "field":
+      r.only(from, "case", "value");
+
+      return { case: "field", value: r.inside(from, "value", readEarlierField) };
+    case "unknown":
+      r.only(from, "case");
+
+      return { case: "unknown" };
+    default:
+      return r.stop(from.has("case") ? "unknown_case" : "missing", "case");
+  }
+};
+
+const readEarlier = (r: JsonReader, json: Json): v1.Earlier => {
+  const from = r.fields(json);
+
+  r.only(from, "objectId", "kind", "unknown");
+
+  return {
+    objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
+    kind: r.inside(from, "kind", readEarlierKind),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
 const readSnapshotRun = (r: JsonReader, json: Json): v1.SnapshotRun => {
   const from = r.fields(json);
 
-  r.only(from, "author", "stage", "undoneAt", "beyondFields", "earlier", "unknown");
+  r.only(from, "author", "stage", "closedAt", "tooOld", "earlier", "undoSize", "undoItems", "unknown");
 
   return {
     author: r.inside(from, "author", (r, json) => r.whole(json, 1, 4294967295)),
     stage: r.inside(from, "stage", (r, json) => r.whole(json, 1, 2147483647)),
-    undoneAt: r.inside(from, "undoneAt", (r, json) => r.whole(json, 0, 9007199254740991)),
-    beyondFields: r.inside(from, "beyondFields", (r, json) => r.flag(json)),
-    earlier: r.inside(from, "earlier", (r, json) => r.list(json, 1000000, readEarlierField)),
+    closedAt: r.inside(from, "closedAt", (r, json) => r.whole(json, 0, 9007199254740991)),
+    tooOld: r.inside(from, "tooOld", (r, json) => r.flag(json)),
+    earlier: r.inside(from, "earlier", (r, json) => r.list(json, 1000000, readEarlier)),
+    undoSize: r.inside(from, "undoSize", (r, json) => r.whole(json, 0, 9007199254740991)),
+    undoItems: r.inside(from, "undoItems", (r, json) => r.whole(json, 0, 4294967295)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1620,7 +1850,7 @@ const readSnapshotEnd = (r: JsonReader, json: Json): v1.SnapshotEnd => {
 const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
   const from = r.fields(json);
 
-  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "ends", "unknown");
+  r.only(from, "format", "position", "number", "more", "writers", "objects", "deletedIds", "clients", "runs", "ends", "forgottenRun", "unknown");
 
   return r.fits({
     format: r.inside(from, "format", (r, json) => r.whole(json, 1, 4294967295)),
@@ -1633,6 +1863,7 @@ const readSnapshotPart = (r: JsonReader, json: Json): v1.SnapshotPart => {
     clients: r.inside(from, "clients", (r, json) => r.list(json, 1000000, readSnapshotClient)),
     runs: r.inside(from, "runs", (r, json) => r.list(json, 1000000, readSnapshotRun)),
     ends: r.inside(from, "ends", (r, json) => r.list(json, 1000000, readSnapshotEnd)),
+    forgottenRun: r.inside(from, "forgottenRun", (r, json) => r.whole(json, 0, 9007199254740991)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   }, v1.encodeSnapshotPart);
 };
@@ -2533,7 +2764,6 @@ const writeFieldBack = (value: v1.FieldBack): FieldBackJson => ({
   name: value.name,
   ...(value.value === undefined ? null : { value: writeValue(value.value) }),
   writer: value.writer,
-  replaced: writeValue(value.replaced),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2547,7 +2777,23 @@ const writeKept = (value: v1.Kept): KeptJson => ({
 const writeUndoneObject = (value: v1.UndoneObject): UndoneObjectJson => ({
   objectId: value.objectId,
   back: value.back.map(writeFieldBack),
-  keptParts: value.keptParts.map(writeKept),
+  keptFields: value.keptFields.map(writeKept),
+  ...(value.place === undefined ? null : { place: writePlace(value.place) }),
+  placeStays: value.placeStays,
+  placeWriter: value.placeWriter,
+  ...(value.point === undefined ? null : { point: writePoint(value.point) }),
+  pointStays: value.pointStays,
+  pointWriter: value.pointWriter,
+  objectStays: value.objectStays,
+  objectWriter: value.objectWriter,
+  removed: value.removed,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeReturned = (value: v1.Returned): ReturnedJson => ({
+  object: writeCanvasObject(value.object),
+  elsewhere: value.elsewhere,
+  clamped: value.clamped,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2558,6 +2804,7 @@ const writeUndo = (value: v1.Undo): UndoJson => ({
   run: value.run,
   oldestOpenEdit: value.oldestOpenEdit,
   objects: value.objects.map(writeUndoneObject),
+  returned: value.returned.map(writeReturned),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2612,19 +2859,80 @@ const writeSnapshotClient = (value: v1.SnapshotClient): SnapshotClientJson => ({
 });
 
 const writeEarlierField = (value: v1.EarlierField): EarlierFieldJson => ({
-  objectId: value.objectId,
   name: value.name,
   ...(value.value === undefined ? null : { value: writeValue(value.value) }),
   writer: value.writer,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
+const writeEarlierMove = (value: v1.EarlierMove): EarlierMoveJson => ({
+  place: writePlace(value.place),
+  placeWriter: value.placeWriter,
+  point: writePoint(value.point),
+  pointWriter: value.pointWriter,
+  movedAt: value.movedAt,
+  movedChange: value.movedChange,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEarlierOrder = (value: v1.EarlierOrder): EarlierOrderJson => ({
+  order: base64(value.order),
+  writer: value.writer,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEarlierPoint = (value: v1.EarlierPoint): EarlierPointJson => ({
+  ...(value.point === undefined ? null : { point: writePoint(value.point) }),
+  writer: value.writer,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeMade = (value: v1.Made): MadeJson => ({
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEarlierAncestors = (value: v1.EarlierAncestors): EarlierAncestorsJson => ({
+  ancestors: value.ancestors.map(writeAncestor),
+  deletedAt: value.deletedAt,
+  deletedChange: value.deletedChange,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEarlierKind = (kind: v1.EarlierKind): EarlierKindJson => {
+  switch (kind.case) {
+    case "made":
+      return { case: "made", value: writeMade(kind.value) };
+    case "object":
+      return { case: "object", value: writeCanvasObject(kind.value) };
+    case "ancestors":
+      return { case: "ancestors", value: writeEarlierAncestors(kind.value) };
+    case "move":
+      return { case: "move", value: writeEarlierMove(kind.value) };
+    case "order":
+      return { case: "order", value: writeEarlierOrder(kind.value) };
+    case "point":
+      return { case: "point", value: writeEarlierPoint(kind.value) };
+    case "field":
+      return { case: "field", value: writeEarlierField(kind.value) };
+    case "unknown":
+      return { case: "unknown" };
+  }
+};
+
+const writeEarlier = (value: v1.Earlier): EarlierJson => ({
+  objectId: value.objectId,
+  kind: writeEarlierKind(value.kind),
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
 const writeSnapshotRun = (value: v1.SnapshotRun): SnapshotRunJson => ({
   author: value.author,
   stage: value.stage,
-  undoneAt: value.undoneAt,
-  beyondFields: value.beyondFields,
-  earlier: value.earlier.map(writeEarlierField),
+  closedAt: value.closedAt,
+  tooOld: value.tooOld,
+  earlier: value.earlier.map(writeEarlier),
+  undoSize: value.undoSize,
+  undoItems: value.undoItems,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2645,6 +2953,7 @@ const writeSnapshotPart = (value: v1.SnapshotPart): SnapshotPartJson => ({
   clients: value.clients.map(writeSnapshotClient),
   runs: value.runs.map(writeSnapshotRun),
   ends: value.ends.map(writeSnapshotEnd),
+  forgottenRun: value.forgottenRun,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

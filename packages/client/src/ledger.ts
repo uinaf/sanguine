@@ -3,6 +3,7 @@ import {
   type Author,
   type Entry,
   KeptReason,
+  type Returned,
   type StoredChange,
   type Undo,
   type Value,
@@ -10,13 +11,26 @@ import {
 
 /** `gone` is the object as it was when somebody deleted it. It is there also when that was later. */
 export type KeptPart = { readonly object: string; readonly gone: WrittenObject | undefined } & (
-  | { readonly why: "deleted" }
+  | { readonly what: "object"; readonly why: "deleted" }
   | {
-      readonly why: "changed" | "held";
+      readonly what: "object";
+      readonly why: "held" | "inUse";
+      /** Missing when the undo had no room for another name. */
+      readonly writer: Author | undefined;
+    }
+  | {
+      readonly what: "field";
+      readonly why: "changed" | "held" | "objectFull";
       readonly field: string;
       /** What the undo kept. The field can have another value by now. */
       readonly value: Value;
       readonly writer: Author;
+    }
+  | {
+      readonly what: "place" | "point";
+      readonly why: "changed" | "held" | "blocked";
+      /** Missing when the undo had no room for another name. */
+      readonly writer: Author | undefined;
     }
 );
 
@@ -40,8 +54,10 @@ export type Run = {
     | (Closing & { readonly case: "ended"; readonly reason: "finished" | "stopped" | "failed" })
     | (Closing & {
         readonly case: "undone";
-        /** How many fields got their earlier value. */
+        /** How many fields, places and points went back, and objects that came back or went away. */
         readonly back: number;
+        /** The objects that came back in another parent, because their own is gone, held or full. */
+        readonly elsewhere: ReadonlyArray<string>;
         readonly kept: ReadonlyArray<KeptPart>;
       });
 };
@@ -89,6 +105,27 @@ export function objectIn({ kind }: StoredChange): string {
   }
 }
 
+function whyPlaced(reason: KeptReason): "changed" | "held" | "blocked" | undefined {
+  switch (reason) {
+    case KeptReason.unspecified:
+      return undefined;
+    case KeptReason.changed:
+      return "changed";
+    case KeptReason.held:
+      return "held";
+    default:
+      return "blocked";
+  }
+}
+
+function whyField(reason: KeptReason): "changed" | "held" | "objectFull" {
+  if (reason === KeptReason.changed) {
+    return "changed";
+  }
+
+  return reason === KeptReason.held ? "held" : "objectFull";
+}
+
 export function touch(
   touched: Touched,
   changes: ReadonlyArray<StoredChange>,
@@ -106,6 +143,7 @@ export function touch(
 function freeze(run: Run): Run {
   if (run.state.case === "undone") {
     Object.freeze(run.state.kept).forEach((part) => Object.freeze(part));
+    Object.freeze(run.state.elsewhere);
   }
 
   Object.freeze(run.state);
@@ -114,7 +152,7 @@ function freeze(run: Run): Run {
 }
 
 export function newLedger(revisions?: Map<string, number>): Ledger {
-  const written = new Map<string, Map<string, Written>>();
+  const written = new Map<string, Map<string, Written> | undefined>();
   const gone = new Map<string, WrittenObject>();
   const touched = new Map<number, Touched>();
   const owners = new Map<number, string>();
@@ -133,6 +171,12 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
       throw new RangeError("the log has a change that nobody knows");
     }
 
+    if (kind.case === "deleted") {
+      return written.delete(kind.value.object.id)
+        ? withWriters({ objects: [kind.value.object], writers })
+        : none;
+    }
+
     if (kind.case === "fieldSet") {
       const { objectId, field } = kind.value;
       const fields = written.get(objectId) ?? new Map<string, Written>();
@@ -141,18 +185,56 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
         fields.set(field.name, { value: field.value, writer });
         written.set(objectId, fields);
       }
+    } else if (writer.agent !== undefined && !written.has(kind.value.objectId)) {
+      written.set(kind.value.objectId, undefined);
     }
 
-    return kind.case === "deleted" && written.delete(kind.value.object.id)
-      ? withWriters({ objects: [kind.value.object], writers })
-      : none;
+    return none;
   }
 
-  function readUndo({ objects }: Undo, writers: ReadonlyArray<Author>): Array<KeptPart> {
+  function comeBack({ object }: Returned, writers: ReadonlyArray<Author>): void {
+    if (object === undefined || !gone.delete(object.id)) {
+      return;
+    }
+
+    const fields = object.fields.flatMap(({ name, value, writer: place }) => {
+      const writer = writers[place - 1];
+
+      return value === undefined || writer === undefined
+        ? []
+        : [[name, { value, writer }] as const];
+    });
+
+    written.set(object.id, new Map(fields));
+  }
+
+  function readUndo(
+    { objects, returned }: Undo,
+    writers: ReadonlyArray<Author>,
+  ): ReadonlyArray<KeptPart> {
     const kept: Array<KeptPart> = [];
 
-    for (const { objectId, back, keptParts } of objects) {
+    returned.forEach((each) => comeBack(each, writers));
+
+    for (const line of objects) {
+      const { objectId, back, keptFields, removed } = line;
       const fields = written.get(objectId);
+      const part = { object: objectId, gone: gone.get(objectId) };
+
+      if (removed) {
+        written.delete(objectId);
+      }
+
+      const place = whyPlaced(line.placeStays);
+      const point = whyPlaced(line.pointStays);
+
+      if (place !== undefined) {
+        kept.push({ ...part, what: "place", why: place, writer: writers[line.placeWriter - 1] });
+      }
+
+      if (point !== undefined) {
+        kept.push({ ...part, what: "point", why: point, writer: writers[line.pointWriter - 1] });
+      }
 
       for (const { name, value, writer: place } of back) {
         const writer = writers[place - 1];
@@ -164,19 +246,22 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
         }
       }
 
-      for (const { field, reason } of keptParts) {
-        const part = { object: objectId, gone: gone.get(objectId) };
+      for (const { field, reason } of keptFields) {
         const now = fields?.get(field);
 
-        if (reason === KeptReason.deleted) {
-          kept.push({ ...part, why: "deleted" });
-        } else if (now === undefined) {
+        if (now === undefined) {
           throw new RangeError(`an undo kept ${field} of ${objectId}, and no run wrote it`);
-        } else {
-          const why = reason === KeptReason.held ? "held" : "changed";
-
-          kept.push({ ...part, why, field, ...now });
         }
+
+        kept.push({ ...part, what: "field", why: whyField(reason), field, ...now });
+      }
+
+      if (line.objectStays === KeptReason.deleted) {
+        kept.push({ ...part, what: "object", why: "deleted" });
+      } else if (line.objectStays !== KeptReason.unspecified) {
+        const why = line.objectStays === KeptReason.held ? "held" : "inUse";
+
+        kept.push({ ...part, what: "object", why, writer: writers[line.objectWriter - 1] });
       }
     }
 
@@ -248,8 +333,16 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
         break;
       case "undo":
         if (revisions) {
-          for (const { objectId, back } of kind.value.objects) {
-            if (back.length > 0) {
+          for (const { object } of kind.value.returned) {
+            if (object) {
+              revisions.set(object.id, position);
+            }
+          }
+
+          for (const { objectId, back, place, point, removed } of kind.value.objects) {
+            if (removed) {
+              revisions.delete(objectId);
+            } else if (back.length > 0 || place !== undefined || point !== undefined) {
               revisions.set(objectId, position);
             }
           }

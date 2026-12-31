@@ -24,6 +24,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [the operator hears of the third restore in a minute, with the history that the room had](../packages/room/test/setbacks.test.ts)
   - Caught this mistake: [The server forgets each restore at once, so the operator never hears that a canvas goes back again and again](../lab/guard/breaks/a-canvas-that-goes-back-again-and-again-is-no-news.patch)
+- Checked by: [an undo of 16 native changes on SQLite survives a kill after the commit](../packages/journal/test/sqlite.test.ts)
+  - Caught this mistake: [On SQLite, a commit stores its entries first, and its head in a second transaction](../lab/guard/breaks/a-commit-on-sqlite-is-two-transactions.patch)
 - Checked by: [a log without its beginning does not open as an empty canvas](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A log that is not complete opens as an empty canvas](../lab/guard/breaks/a-log-without-its-beginning-opens-empty.patch)
 - Checked by: [a tab says saved only when the file has the move](../lab/test/browser.test.ts)
@@ -64,6 +66,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 #### Every edit ends as saved or refused, or as unknown after a restore, and that is true
 
+- Checked by: [an undo of 16 native changes on Postgres survives a kill after the commit](../packages/journal/test/postgres.test.ts)
+  - Caught this mistake: [On Postgres, a log keeps the id of its first batch, so a stored batch is not known when it comes again](../lab/guard/breaks/a-batch-on-postgres-loses-its-id.patch)
 - Checked by: [a canvas with an edit that is not stored yet stays until it is](../packages/room/test/unused.test.ts)
   - Caught this mistake: [A canvas leaves the memory before the edit of a person who left is stored](../lab/guard/breaks/a-canvas-ends-with-an-open-edit.patch)
 - Checked by: [E12: a stale closed tab cannot repeat an edit already saved under another number](../packages/client/test/edits.test.ts)
@@ -226,6 +230,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 - Checked by: [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts)
   - Caught this mistake: [The core saves a change of an agent over a value that it has not seen](../lab/guard/breaks/an-agent-overwrites-what-it-has-not-seen.patch)
+- Checked by: [an undo changes the observation only of objects that went back or away](../packages/client/test/ledger.test.ts)
+  - Caught this mistake: [The client misses a change of order when an undo puts a card back](../lab/guard/breaks/an-undo-leaves-an-old-observation-valid.patch)
 
 #### An agent begins only when a person of this site asks it, also after a kill, and says when it did nothing
 
@@ -596,7 +602,7 @@ What an app can expect of our packages, and what an operator can.
 | E12 | [E12: a stale closed tab cannot repeat an edit already saved under another number](../packages/client/test/edits.test.ts) (kept)<br>[when the log begins at 3, an edit that was made at 1 is: A9 cannotTell](../packages/room/test/look.test.ts) (kept) |
 | E13 | [Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
 | E14 | [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts) (kept)<br>[a stop goes out at once while 200 edits wait](../packages/client/test/places.test.ts) (kept)<br>[an undo waits while nobody can see what a closed tab left](../packages/client/test/runs.test.ts) (kept)<br>[an undo waits for a tab that closed since the last look](../packages/client/test/runs.test.ts) (kept) |
-| E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept) |
+| E15 | [what an agent has not seen, as in the specification](../packages/core/test/seen.test.ts) (kept)<br>[an undo changes the observation only of objects that went back or away](../packages/client/test/ledger.test.ts) (kept) |
 
 ### [5. Stop, removal and passes](rules.md#5-stop-removal-and-passes)
 
@@ -647,7 +653,7 @@ What an app can expect of our packages, and what an operator can.
 | U4 | [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
 | U5 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
 | U6 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U7 | [an undo of 2023 objects](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
+| U7 | [one entry undoes 10,000 native changes on SQLite, also after a kill](../packages/journal/test/sqlite.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
 | U8 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) |
 | U9 | [of two undos in one group, the second one works on what the first one left](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
 

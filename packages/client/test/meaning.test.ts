@@ -72,7 +72,28 @@ const newStore = (records: Record<string, Kept> = {}): Store => ({
 const ends: ReadonlyArray<[string, Kept]> = [
   ["never sent", kept([{ edit: undo, state: "open" }])],
   ["sent", kept([{ edit: undo, state: "sent" }])],
-  ["of a later version", kept([{ edit: undo, state: "sent", undoMeans: 2 }])],
+  [
+    "never sent, with the mark before this one",
+    kept([{ edit: undo, state: "open", undoMeans: 1 }]),
+  ],
+  ["sent, with the mark before this one", kept([{ edit: undo, state: "sent", undoMeans: 1 }])],
+  ["of a later version", kept([{ edit: undo, state: "sent", undoMeans: 3 }])],
+  [
+    "left, with the mark before this one",
+    kept([], [{ edit: undo, how: { state: "left" }, historyId: "history", undoMeans: 1 }]),
+  ],
+  [
+    "waiting behind another undo, with the mark before this one",
+    kept(
+      [],
+      [
+        {
+          ...{ edit: undo, how: { state: "left" }, historyId: "history" },
+          ...{ goesAfter: true, undoMeans: 1 },
+        },
+      ],
+    ),
+  ],
   ["left", kept([], [{ edit: undo, how: { state: "left" }, historyId: "history" }])],
   [
     "not in the log before",
@@ -211,9 +232,38 @@ test("nobody sends the undo of another version that a closed tab had sent", asyn
   expect(store.records.has("one")).toBe(false);
 });
 
+for (const state of ["open", "sent"] as const) {
+  test(`nobody sends the ${state} undo with the mark before this one from a closed tab`, async () => {
+    const store = newStore({ one: kept([{ edit: undo, state, undoMeans: 1 }]) });
+    const page = await newPage(store);
+
+    greet(await page.line(0), "N");
+    await sees(() => page.client.picture().list.map(({ old }) => old), ["unproven"]);
+
+    const server = await page.line(1);
+
+    greet(server, "N");
+    await sees(() => asked(server).length, 1);
+    tellFound(server, notInLog);
+    await settle();
+
+    const [item] = page.client.picture().list;
+
+    await expect(page.client.add(item?.work ?? expect.fail(), item?.key)).rejects.toThrow(
+      "version",
+    );
+    await settle();
+    expect(page.lines.flatMap(sentOn)).toEqual([]);
+    expect(store.records.get("own")?.unseen).toMatchObject([
+      { edit: undo, how: { state: "asked" }, undoMeans: 1 },
+    ]);
+    expect(store.records.has("one")).toBe(false);
+  });
+}
+
 test("an undo of this version goes out again after a reload, under a new client id too", async () => {
   for (const clientId of ["A", "N"]) {
-    const page = await newTab(newDevice(kept([{ edit: undo, state: "sent", undoMeans: 1 }])));
+    const page = await newTab(newDevice(kept([{ edit: undo, state: "sent", undoMeans: 2 }])));
 
     const first = await page.line(0);
 
@@ -224,7 +274,7 @@ test("an undo of this version goes out again after a reload, under a new client 
     }
 
     await sees(() => page.lines.flatMap(digests), [undo.digest]);
-    expect(page.device.kept?.edits).toMatchObject([{ state: "sent", undoMeans: 1 }]);
+    expect(page.device.kept?.edits).toMatchObject([{ state: "sent", undoMeans: 2 }]);
   }
 });
 
@@ -236,8 +286,8 @@ test("a click writes what an undo means, and nothing else has it", async () => {
   await sees(() => page.client.picture().runs.length, 1);
   await page.client.add({ kind: "undo", target: 2 });
   await page.client.add({ kind: "changes", changes: [set("one", "x", 7)] });
-  expect(page.device.kept?.edits.map(({ undoMeans }) => undoMeans)).toEqual([1, undefined]);
+  expect(page.device.kept?.edits.map(({ undoMeans }) => undoMeans)).toEqual([2, undefined]);
   expect(server.said[0]?.kind, "look at undoMeaning when you raise the protocol").toMatchObject({
-    value: { protocol: 6 },
+    value: { protocol: 7 },
   });
 });

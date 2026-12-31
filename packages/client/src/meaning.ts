@@ -2,7 +2,7 @@ import { type Edit, RunEnd } from "@sanguine.build/proto/v1";
 import type { Kept, UnseenEdit, Work } from "./client.ts";
 import type { InitialName } from "./initial.ts";
 
-export const undoMeaning = 1;
+export const undoMeaning = 2;
 
 export const textOf = (random: Uint8Array): string =>
   Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");

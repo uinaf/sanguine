@@ -34,16 +34,31 @@ afterAll(() => browser.close());
 async function withDevice(
   name: keyof typeof older,
   play: (context: BrowserContext, opens: (script?: Script) => Promise<UndoPage>) => Promise<void>,
+  records: Plain = older[name],
 ): Promise<void> {
   const context = await browser.newContext();
 
   try {
-    await fillUndoDevice(context, older[name]);
+    await fillUndoDevice(context, records);
     await play(context, (script) => openUndoPage(context, files, { clientId: "N", ...script }));
   } finally {
     await context.close();
   }
 }
+
+const mark = <T extends object>(each: T) => ({ ...each, undoMeans: 1 });
+
+const markedOne = (records: Plain): Plain =>
+  Object.fromEntries(
+    Object.entries(records).map(([name, record]) => {
+      return [
+        name,
+        "states" in record
+          ? record
+          : { ...record, edits: record.edits.map(mark), unseen: record.unseen.map(mark) },
+      ];
+    }),
+  );
 
 const bytesIn = (records: Plain): ReadonlyArray<string> =>
   Array.from(JSON.stringify(records).matchAll(/"hex":"([0-9a-f]+)"/gu), ([, hex]) => hex ?? "");
@@ -84,6 +99,40 @@ test.for(holding)(
     }),
 );
 
+test.for(holding)(
+  "an undo with the mark before this one that is %s never goes out after the update",
+  { timeout: limitMs },
+  (name) =>
+    withDevice(
+      name,
+      async (_, opens) => {
+        const [bytes] = bytesIn(older[name]);
+        const page = await opens({ isForgetful: true, answer: cannotTell });
+        const [item] = await page.list();
+
+        expect(item).toMatchObject({ state: "unknown", old: "unproven" });
+        expect(await page.again(item?.key ?? "", "undo 2")).toContain("version");
+        await page.adds("undo 3");
+        await expect.poll(page.list).toContainEqual(expect.objectContaining({ isHeldBack: true }));
+        await page.page.close();
+
+        const again = await opens({ isForgetful: true, answer: cannotTell });
+
+        await expect.poll(again.list).toContainEqual(expect.objectContaining({ isHeldBack: true }));
+        expect([...targets(page), ...targets(again)]).toEqual([]);
+
+        const kept = await readDevice(again.page);
+
+        expect(bytesIn(kept)).toContain(bytes);
+        expect(JSON.stringify(kept)).toContain('"undoMeans":1');
+        expect(JSON.stringify(kept)).toContain('"undoMeans":2');
+        await again.drops(item?.key ?? "");
+        await expect.poll(() => targets(again)).toEqual(["undo 3"]);
+      },
+      markedOne(older[name]),
+    ),
+);
+
 test.for(settled)(
   "an undo of an older page that is %s stays an end, and holds nothing",
   { timeout: limitMs },
@@ -112,7 +161,7 @@ test("an undo of today keeps its mark over a close, and goes out again", { timeo
     expect(JSON.stringify(kept), "only the small record says that it left").toContain(
       '"states":["sent"]',
     );
-    expect(JSON.stringify(kept)).toContain('"undoMeans":1');
+    expect(JSON.stringify(kept)).toContain('"undoMeans":2');
     await page.page.close();
 
     const again = await opens();

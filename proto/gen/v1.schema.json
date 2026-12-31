@@ -1470,21 +1470,21 @@
       "additionalProperties": false
     },
     "Entry": {
-      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. At most 4194304 bytes in the binary form. At most 8153 items in all its lists together.",
+      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. At most 4194304 bytes in the binary form. At most 20400 items in all its lists together.",
       "type": "object",
       "properties": {
         "format": {
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 5."
+          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 6."
         },
         "writers": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/Author"
           },
-          "maxItems": 4077,
+          "maxItems": 13599,
           "description": "Everybody whom this entry names, each once, in the order of the first use. The first one made it. An AccessEnded has none."
         },
         "savedAt": {
@@ -1574,7 +1574,7 @@
                 "value"
               ],
               "additionalProperties": false,
-              "description": "No server writes it yet, and the core does not load it (#48)."
+              "description": "Ends earlier passes and, on removal, all open runs for this person (S16)."
             },
             {
               "type": "object",
@@ -1781,6 +1781,7 @@
       "additionalProperties": false
     },
     "FieldBack": {
+      "description": "An undo says what comes back, and not what it takes away. Entries of the run have the rest.",
       "type": "object",
       "properties": {
         "name": {
@@ -1799,10 +1800,6 @@
           "maximum": 4294967295,
           "description": "0 without an earlier value."
         },
-        "replaced": {
-          "$ref": "#/$defs/Value",
-          "description": "Its writer was the run."
-        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -1812,25 +1809,26 @@
       },
       "required": [
         "name",
-        "writer",
-        "replaced"
+        "writer"
       ],
       "additionalProperties": false
     },
     "Kept": {
+      "description": "A field that stays as it is.",
       "type": "object",
       "properties": {
         "field": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 64,
-          "description": "Empty for the whole object. At most 64 bytes in UTF-8."
+          "description": "1 to 64 bytes in UTF-8."
         },
         "reason": {
           "anyOf": [
             {
               "const": 1,
               "title": "changed",
-              "description": "Somebody else wrote the field after the run."
+              "description": "Somebody else wrote it after the run."
             },
             {
               "const": 2,
@@ -1840,11 +1838,26 @@
             {
               "const": 3,
               "title": "held",
-              "description": "Somebody held the object at that moment. The field stays for good."
+              "description": "Somebody held the object at that moment. What was kept stays for good."
+            },
+            {
+              "const": 4,
+              "title": "inUse",
+              "description": "The run made the object, and somebody changed it or put something in it."
+            },
+            {
+              "const": 5,
+              "title": "blocked",
+              "description": "Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all."
+            },
+            {
+              "const": 6,
+              "title": "objectFull",
+              "description": "The object has no room for the earlier value."
             },
             {
               "type": "integer",
-              "minimum": 4,
+              "minimum": 7,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -1854,7 +1867,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Who wrote what stays: the run itself for a held object, and 0 for a deleted one."
+          "description": "Who wrote what stays. 0 when the undo has no room for another writer."
         },
         "unknown": {
           "type": "string",
@@ -1871,6 +1884,7 @@
       "additionalProperties": false
     },
     "UndoneObject": {
+      "description": "Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines.",
       "type": "object",
       "properties": {
         "objectId": {
@@ -1886,12 +1900,173 @@
           },
           "maxItems": 1014
         },
-        "keptParts": {
+        "keptFields": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/Kept"
           },
           "maxItems": 1014
+        },
+        "place": {
+          "$ref": "#/$defs/Place",
+          "description": "The place that comes back. Or the reason why it stays. Neither when the run did not write it. Both when it comes back only as far as an earlier move of the run, because somebody else wrote the point."
+        },
+        "placeStays": {
+          "anyOf": [
+            {
+              "const": 0,
+              "title": "unspecified"
+            },
+            {
+              "const": 1,
+              "title": "changed",
+              "description": "Somebody else wrote it after the run."
+            },
+            {
+              "const": 2,
+              "title": "deleted",
+              "description": "Somebody else deleted the object."
+            },
+            {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. What was kept stays for good."
+            },
+            {
+              "const": 4,
+              "title": "inUse",
+              "description": "The run made the object, and somebody changed it or put something in it."
+            },
+            {
+              "const": 5,
+              "title": "blocked",
+              "description": "Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all."
+            },
+            {
+              "const": 6,
+              "title": "objectFull",
+              "description": "The object has no room for the earlier value."
+            },
+            {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "placeWriter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two."
+        },
+        "point": {
+          "$ref": "#/$defs/Point",
+          "description": "The same for the point."
+        },
+        "pointStays": {
+          "anyOf": [
+            {
+              "const": 0,
+              "title": "unspecified"
+            },
+            {
+              "const": 1,
+              "title": "changed",
+              "description": "Somebody else wrote it after the run."
+            },
+            {
+              "const": 2,
+              "title": "deleted",
+              "description": "Somebody else deleted the object."
+            },
+            {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. What was kept stays for good."
+            },
+            {
+              "const": 4,
+              "title": "inUse",
+              "description": "The run made the object, and somebody changed it or put something in it."
+            },
+            {
+              "const": 5,
+              "title": "blocked",
+              "description": "Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all."
+            },
+            {
+              "const": 6,
+              "title": "objectFull",
+              "description": "The object has no room for the earlier value."
+            },
+            {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "pointWriter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "objectStays": {
+          "anyOf": [
+            {
+              "const": 0,
+              "title": "unspecified"
+            },
+            {
+              "const": 1,
+              "title": "changed",
+              "description": "Somebody else wrote it after the run."
+            },
+            {
+              "const": 2,
+              "title": "deleted",
+              "description": "Somebody else deleted the object."
+            },
+            {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. What was kept stays for good."
+            },
+            {
+              "const": 4,
+              "title": "inUse",
+              "description": "The run made the object, and somebody changed it or put something in it."
+            },
+            {
+              "const": 5,
+              "title": "blocked",
+              "description": "Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all."
+            },
+            {
+              "const": 6,
+              "title": "objectFull",
+              "description": "The object has no room for the earlier value."
+            },
+            {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ],
+          "description": "The run made the object and it stays, or somebody else has deleted it. Then nothing else in the line says that something stays. A deleted object has no writer."
+        },
+        "objectWriter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "removed": {
+          "type": "boolean",
+          "description": "The run had made it, and it goes. The line has nothing else."
         },
         "unknown": {
           "type": "string",
@@ -1903,12 +2078,48 @@
       "required": [
         "objectId",
         "back",
-        "keptParts"
+        "keptFields",
+        "placeStays",
+        "placeWriter",
+        "pointStays",
+        "pointWriter",
+        "objectStays",
+        "objectWriter",
+        "removed"
+      ],
+      "additionalProperties": false
+    },
+    "Returned": {
+      "description": "An object that the run had deleted, as it is now.",
+      "type": "object",
+      "properties": {
+        "object": {
+          "$ref": "#/$defs/CanvasObject"
+        },
+        "elsewhere": {
+          "type": "boolean",
+          "description": "It lies in another parent than before, because its own is gone, held or full."
+        },
+        "clamped": {
+          "type": "boolean",
+          "description": "Its point was cut at the bound."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "object",
+        "elsewhere",
+        "clamped"
       ],
       "additionalProperties": false
     },
     "Undo": {
-      "description": "It puts back the fields of one run and ends the run.",
+      "description": "It puts back what one run did and ends the run. A reader applies all lines at once, and checks the tree after the last one.",
       "type": "object",
       "properties": {
         "clientId": {
@@ -1943,8 +2154,16 @@
           "items": {
             "$ref": "#/$defs/UndoneObject"
           },
-          "maxItems": 4053,
-          "description": "Every object of which the run wrote a field, sorted by the bytes of the ids."
+          "maxItems": 20399,
+          "description": "Every object that the run touched, sorted by the bytes of the ids. One that comes back is here only when something of it stays."
+        },
+        "returned": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Returned"
+          },
+          "maxItems": 20399,
+          "description": "Sorted in the same way."
         },
         "unknown": {
           "type": "string",
@@ -1959,7 +2178,8 @@
         "digest",
         "run",
         "oldestOpenEdit",
-        "objects"
+        "objects",
+        "returned"
       ],
       "additionalProperties": false
     },
@@ -2232,15 +2452,8 @@
       "additionalProperties": false
     },
     "EarlierField": {
-      "description": "What an undo puts back.",
       "type": "object",
       "properties": {
-        "objectId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "description": "1 to 64 bytes in UTF-8."
-        },
         "name": {
           "type": "string",
           "minLength": 1,
@@ -2265,9 +2478,324 @@
         }
       },
       "required": [
-        "objectId",
         "name",
         "writer"
+      ],
+      "additionalProperties": false
+    },
+    "EarlierMove": {
+      "description": "Where the object goes when the run is still the writer of its place and of its point.",
+      "type": "object",
+      "properties": {
+        "place": {
+          "$ref": "#/$defs/Place"
+        },
+        "placeWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "The run itself, when only the point comes back from somebody else. The same the other way round."
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "pointWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "movedAt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The newest move of the run: its entry, and its place among the changes there, from 0 on."
+        },
+        "movedChange": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "place",
+        "placeWriter",
+        "point",
+        "pointWriter",
+        "movedAt",
+        "movedChange"
+      ],
+      "additionalProperties": false
+    },
+    "EarlierOrder": {
+      "description": "The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back.",
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "maxLength": 88,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 84
+            },
+            {
+              "type": "string",
+              "pattern": "==$"
+            }
+          ],
+          "description": "At most 64 bytes."
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "order",
+        "writer"
+      ],
+      "additionalProperties": false
+    },
+    "EarlierPoint": {
+      "description": "The same for the point.",
+      "type": "object",
+      "properties": {
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "writer"
+      ],
+      "additionalProperties": false
+    },
+    "Made": {
+      "description": "The run made the object.",
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "EarlierAncestors": {
+      "description": "What was above an object when the run deleted it, the parent first. It is not in one message with the object, because both together can be larger than a part.",
+      "type": "object",
+      "properties": {
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ancestor"
+          },
+          "maxItems": 63
+        },
+        "deletedAt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The entry that deleted it, and the place of the change there, from 0 on."
+        },
+        "deletedChange": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "ancestors",
+        "deletedAt",
+        "deletedChange"
+      ],
+      "additionalProperties": false
+    },
+    "Earlier": {
+      "description": "One thing that an undo has to know about an object.",
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "made"
+                },
+                "value": {
+                  "$ref": "#/$defs/Made"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "object"
+                },
+                "value": {
+                  "$ref": "#/$defs/CanvasObject"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "The run deleted the object. This is how it was then, and ancestors comes with it."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "ancestors"
+                },
+                "value": {
+                  "$ref": "#/$defs/EarlierAncestors"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "move"
+                },
+                "value": {
+                  "$ref": "#/$defs/EarlierMove"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "Either move, or order and point."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "order"
+                },
+                "value": {
+                  "$ref": "#/$defs/EarlierOrder"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "point"
+                },
+                "value": {
+                  "$ref": "#/$defs/EarlierPoint"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "field"
+                },
+                "value": {
+                  "$ref": "#/$defs/EarlierField"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "kind"
       ],
       "additionalProperties": false
     },
@@ -2303,23 +2831,34 @@
             }
           ]
         },
-        "undoneAt": {
+        "closedAt": {
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "The entry of the undo. 0 in every other stage."
+          "description": "The entry that ended or undid it, the newest one of them. 0 for an open run."
         },
-        "beyondFields": {
+        "tooOld": {
           "type": "boolean",
-          "description": "It created, moved or deleted an object, or set a point or an order. So its undo is refused."
+          "description": "Its earlier values are gone, so it can no longer be undone."
         },
         "earlier": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/EarlierField"
+            "$ref": "#/$defs/Earlier"
           },
           "maxItems": 1000000,
-          "description": "Sorted by the object id and then by the name. None when no undo needs them."
+          "description": "Sorted by the object id, then by the number of the kind, then by the name of the field. None for a run that is undone or too old."
+        },
+        "undoSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "How large its undo can become, as model/SPEC.md counts it. The same in each piece of the run."
+        },
+        "undoItems": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "unknown": {
           "type": "string",
@@ -2331,9 +2870,11 @@
       "required": [
         "author",
         "stage",
-        "undoneAt",
-        "beyondFields",
-        "earlier"
+        "closedAt",
+        "tooOld",
+        "earlier",
+        "undoSize",
+        "undoItems"
       ],
       "additionalProperties": false
     },
@@ -2373,7 +2914,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry."
+          "description": "Version of the meaning of a snapshot. Always field 1. This file is 2. It has nothing to do with the format of an entry."
         },
         "position": {
           "type": "integer",
@@ -2437,6 +2978,12 @@
           },
           "maxItems": 1000000
         },
+        "forgottenRun": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "11 is kept for the last Stop of each pair of agent and person (#47): both ids and the position of its entry. Without it, an old pass could start the agent again. The highest run whose record is gone, or 0. The same in all parts."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -2454,7 +3001,8 @@
         "deletedIds",
         "clients",
         "runs",
-        "ends"
+        "ends",
+        "forgottenRun"
       ],
       "additionalProperties": false
     },
@@ -2586,7 +3134,7 @@
             {
               "const": 16,
               "title": "fieldsOnly",
-              "description": "The run changed something else than fields, and this version puts back only fields."
+              "description": "Reserved. No server sends it any more, and no other reason may ever take this number."
             },
             {
               "const": 17,
@@ -2644,8 +3192,18 @@
               "title": "hasChildren"
             },
             {
+              "const": 29,
+              "title": "runFull",
+              "description": "The undo of the run would become too large. Nothing of the edit is stored. The agent ends this run, begins another one and makes the edit there."
+            },
+            {
+              "const": 30,
+              "title": "runTooOld",
+              "description": "The server does not have what the undo needs any more."
+            },
+            {
               "type": "integer",
-              "minimum": 29,
+              "minimum": 31,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -2995,7 +3553,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "The protocol that the client speaks. This file is 6."
+          "description": "The protocol that the client speaks. This file is 7."
         },
         "clientId": {
           "type": "string",

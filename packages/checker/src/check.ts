@@ -56,7 +56,7 @@ export type Checked = {
   damaged: ReadonlySet<string>;
 };
 
-const snapshotFormat = 1;
+const snapshotFormat = 2;
 
 class Ended extends Error {
   override readonly name = "Ended";

@@ -451,7 +451,7 @@ export function entryOf(
 
   const made = kind({ clientId, number, digest, oldestOpenEdit: 1 }, list.place);
 
-  return { format: 5, writers: list.writers(), savedAt: usualTime, kind: made };
+  return { format: 6, writers: list.writers(), savedAt: usualTime, kind: made };
 }
 
 export const started = (name: string, author: string, called = "work", plannedObjects = 0): Entry =>
@@ -474,35 +474,71 @@ export const ended = (
 /** What an undo says about one object, with the names of the writers. */
 export type NamedLine = (place: (writer: string) => number) => UndoneObject;
 
+const nothingSaid = {
+  ...{ back: [], keptFields: [], removed: false },
+  ...{ placeStays: KeptReason.unspecified, placeWriter: 0 },
+  ...{ pointStays: KeptReason.unspecified, pointWriter: 0 },
+  ...{ objectStays: KeptReason.unspecified, objectWriter: 0 },
+};
+
 /** `back` has the earlier value with its writer, or nothing when the field goes away. */
 export const line =
   (
     objectId: string,
-    back: Readonly<Record<string, readonly [replaced: Plain, ...([] | [Plain, string])]>>,
+    back: Readonly<Record<string, readonly [] | readonly [Plain, string]>>,
     kept: Readonly<Record<string, string | { readonly held: string }>> = {},
   ): NamedLine =>
   (place) => ({
+    ...nothingSaid,
     objectId,
-    back: Object.entries(back).map(([name, [replaced, earlier, writer]]) => ({
+    back: Object.entries(back).map(([name, [earlier, writer]]) => ({
       name,
-      replaced: value(replaced),
       ...(earlier === undefined || writer === undefined
         ? { writer: 0 }
         : { value: value(earlier), writer: place(writer) }),
     })),
-    keptParts: Object.entries(kept).map(([field, by]) => ({
+    keptFields: Object.entries(kept).map(([field, by]) => ({
       field,
       reason: is(string(), by) ? KeptReason.changed : KeptReason.held,
       writer: place(is(string(), by) ? by : by.held),
     })),
   });
 
-export const goneLine =
-  (objectId: string): NamedLine =>
-  () => ({
-    objectId,
-    back: [],
-    keptParts: [{ field: "", reason: KeptReason.deleted, writer: 0 }],
+/** A line about the whole object. */
+export const lineWith =
+  (objectId: string, part: Partial<UndoneObject>): NamedLine =>
+  () => ({ ...nothingSaid, objectId, ...part });
+
+export const goneLine = (objectId: string): NamedLine =>
+  lineWith(objectId, { objectStays: KeptReason.deleted });
+
+/** An object that an undo brought back, as it is after it. */
+export type NamedReturn = {
+  readonly object: NamedObject;
+  readonly elsewhere?: true;
+  readonly clamped?: true;
+};
+
+export const undoneWith = (
+  name: string,
+  author: string,
+  run: number,
+  returned: ReadonlyArray<NamedReturn>,
+  ...lines: ReadonlyArray<NamedLine>
+): Entry =>
+  entryOf(name, author, (asked, place) => {
+    const objects = lines.map((each) => each(place));
+
+    return {
+      case: "undo",
+      value: {
+        ...{ ...asked, run, objects },
+        returned: returned.map(({ object: whole, elsewhere = false, clamped = false }) => ({
+          object: numbered(whole, place),
+          ...{ elsewhere, clamped },
+        })),
+      },
+    };
   });
 
 export const undone = (
@@ -510,17 +546,13 @@ export const undone = (
   author: string,
   run: number,
   ...lines: ReadonlyArray<NamedLine>
-): Entry =>
-  entryOf(name, author, (asked, place) => ({
-    case: "undo",
-    value: { ...asked, run, objects: lines.map((each) => each(place)) },
-  }));
+): Entry => undoneWith(name, author, run, [], ...lines);
 
 export function entry(
   name: string,
   author: string,
   changes: ReadonlyArray<NamedChange>,
-  format = 5,
+  format = 6,
 ): Entry {
   const { clientId, number, digest } = edit(name, author, []).edit;
   const list = newList();
