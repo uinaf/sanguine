@@ -243,8 +243,7 @@ export const unsaved: Record<Code | Others, Row> = {
     ...{ server: refuses(RefusalReason.runTooOld, finishedRun), setup: onceLive("undo") },
     ...{
       what: undoTarget,
-      words:
-        "This run is too old. The server does not have what an undo needs any more. Put it back by hand.",
+      words: "This run is too old to undo now. Put it back by hand.",
       rest: ["Saved", finished, noWayBack],
       others: [{ ...undo, then: ["Saving", finished, "Undoing"] }],
     },

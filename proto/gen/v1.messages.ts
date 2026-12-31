@@ -137,7 +137,7 @@ export const RefusalReason = {
   hasChildren: 28,
   /** The undo of the run would become too large. Nothing of the edit is stored. The agent ends this run, begins another one and makes the edit there. */
   runFull: 29,
-  /** The server does not have what the undo needs any more. */
+  /** The run is too old to undo now. */
   runTooOld: 30,
 } as const;
 

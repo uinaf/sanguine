@@ -169,7 +169,7 @@ pub enum RefusalReason {
     /// The undo of the run would become too large. Nothing of the edit is stored. The agent ends this run,
     /// begins another one and makes the edit there.
     RunFull
-    /// The server does not have what the undo needs any more.
+    /// The run is too old to undo now.
     RunTooOld
     /// A number that a newer peer sent.
     Other(u32)

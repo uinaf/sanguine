@@ -352,11 +352,7 @@ function readRequest(item: Item, end: End): End {
       case RefusalReason.fieldsOnly:
         return fieldsOnly;
       case RefusalReason.runTooOld:
-        return refused(
-          "other",
-          "This run is too old. The server does not have what an undo needs any more.",
-          "Put it back by hand.",
-        );
+        return refused("other", "This run is too old to undo now.", "Put it back by hand.");
       case RefusalReason.runMissing:
         return noSuchRun;
       case RefusalReason.objectTooLarge:

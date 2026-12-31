@@ -3199,7 +3199,7 @@
             {
               "const": 30,
               "title": "runTooOld",
-              "description": "The server does not have what the undo needs any more."
+              "description": "The run is too old to undo now."
             },
             {
               "type": "integer",
