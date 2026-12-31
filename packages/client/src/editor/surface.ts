@@ -351,6 +351,20 @@ export function surface(
     return item && { x: item.box.x, y: item.box.y };
   }
 
+  function selectedItemPoints(): Map<string, Point> {
+    const items = new Map<string, Point>();
+
+    for (const id of selectedItemIds()) {
+      const at = itemPoint(id);
+
+      if (at) {
+        items.set(id, at);
+      }
+    }
+
+    return items;
+  }
+
   function applyNode(id: string, chosen: boolean) {
     const node = nodeOf(id);
 
@@ -621,6 +635,13 @@ export function surface(
       }
     }
 
+    for (const id of next) {
+      if (!visible.has(id) && itemMap.has(id) && !selectedItems.has(id)) {
+        selectedItems.add(id);
+        applyNode(id, true);
+      }
+    }
+
     const added = [...next].flatMap((id) => {
       const mark = selected.has(id) ? undefined : visible.get(id);
 
@@ -631,13 +652,6 @@ export function surface(
       selected.set(mark.id, dashed());
       mark.group.setAttribute("aria-pressed", "true");
       outline(mark, bounds);
-    }
-
-    for (const id of next) {
-      if (!visible.has(id) && itemMap.has(id) && !selectedItems.has(id)) {
-        selectedItems.add(id);
-        applyNode(id, true);
-      }
     }
 
     const chosen = chosenIds();
@@ -1060,7 +1074,7 @@ export function surface(
       kind: "drag",
       start,
       marks: selection(),
-      items: new Map(),
+      items: selectedItemPoints(),
       ...still,
       pressed,
       ids: null,
@@ -1082,16 +1096,7 @@ export function surface(
     }
 
     nodeOf(id)?.focus({ preventScroll: true });
-    const items = new Map<string, Point>();
-
-    for (const each of selectedItemIds()) {
-      const at = itemPoint(each);
-
-      if (at) {
-        items.set(each, at);
-      }
-    }
-
+    const items = selectedItemPoints();
     const pressed = isAdding ? null : id;
     const heldIds = chosenIds();
 
@@ -1508,16 +1513,7 @@ export function surface(
 
     if (gesture?.kind !== "nudge") {
       const corner: Corner | null = single ? { x: "right", y: "bottom" } : null;
-      const items = new Map<string, Point>();
-
-      for (const id of itemIds) {
-        const at = itemPoint(id);
-
-        if (at) {
-          items.set(id, at);
-        }
-      }
-
+      const items = selectedItemPoints();
       const heldIds = chosenIds();
 
       callbacks.grab?.(heldIds);
