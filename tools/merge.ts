@@ -20,7 +20,8 @@ const query = `query($number: Int!) {
   repository(owner: "uinaf", name: "sanguine") {
     pullRequest(number: $number) {
       id title state isDraft viewerDidAuthor isCrossRepository
-      baseRefName baseRefOid headRefOid mergeStateStatus reviewDecision
+      baseRefName baseRefOid baseRef { target { oid } }
+      headRefOid mergeStateStatus reviewDecision
       reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } }
       reviews: latestReviews(first: 100) { pageInfo { hasNextPage } nodes { state } }
       opinions: latestOpinionatedReviews(first: 100) { pageInfo { hasNextPage } nodes { state } }
@@ -34,6 +35,12 @@ const query = `query($number: Int!) {
         } }
       } } } }
     }
+  }
+}`;
+
+const baseQuery = `query($number: Int!) {
+  repository(owner: "uinaf", name: "sanguine") {
+    pullRequest(number: $number) { baseRefName baseRefOid baseRef { target { oid } } }
   }
 }`;
 
@@ -64,15 +71,20 @@ const checks = object({
   ),
 });
 
+const baseFields = {
+  baseRefName: string(),
+  baseRefOid: string(),
+  baseRef: object({ target: object({ oid: string() }) }),
+};
+
 const pull = object({
+  ...baseFields,
   id: string(),
   title: string(),
   state: string(),
   isDraft: boolean(),
   viewerDidAuthor: boolean(),
   isCrossRepository: boolean(),
-  baseRefName: string(),
-  baseRefOid: string(),
   headRefOid: string(),
   mergeStateStatus: string(),
   reviewDecision: nullable(string()),
@@ -101,6 +113,8 @@ const pull = object({
 });
 
 const snapshot = object({ data: object({ repository: object({ pullRequest: pull }) }) });
+const basePull = object(baseFields);
+const baseSnapshot = object({ data: object({ repository: object({ pullRequest: basePull }) }) });
 
 const result = object({
   data: object({
@@ -146,6 +160,12 @@ function cleared(comments: InferOutput<typeof pull>["comments"], head: string): 
   return comments.nodes.length === 0 || passed;
 }
 
+function requireBase(pr: InferOutput<typeof basePull>, base: string): void {
+  if (pr.baseRefName !== "main" || pr.baseRefOid !== base || pr.baseRef.target.oid !== base) {
+    throw Error("The PR and main must both be at BASE_SHA. Update the PR and check it again");
+  }
+}
+
 function ready(pr: InferOutput<typeof pull>, head: string, base: string): boolean {
   const commit = pr.commits.nodes[0]?.commit;
 
@@ -154,13 +174,13 @@ function ready(pr: InferOutput<typeof pull>, head: string, base: string): boolea
     pr.isDraft ||
     !pr.viewerDidAuthor ||
     pr.isCrossRepository ||
-    pr.baseRefName !== "main" ||
     pr.headRefOid !== head ||
-    pr.baseRefOid !== base ||
     commit?.oid !== head
   ) {
-    throw Error("Expected your open, non-draft PR against main at the specified head and base");
+    throw Error("Expected your open, non-draft PR at the specified head");
   }
+
+  requireBase(pr, base);
 
   if (pr.mergeStateStatus === "DIRTY") {
     throw Error("Resolve the merge conflict and check the new revisions");
@@ -272,22 +292,26 @@ export async function merge(
     throw Error("Usage: pnpm run merge PR HEAD_SHA BASE_SHA");
   }
 
-  const start = performance.now();
-
-  while (performance.now() - start < 300_000) {
-    const raw = await call(query, { number: pr }).catch(async (error: unknown) => {
+  const read = (document: string): Promise<string> =>
+    call(document, { number: pr }).catch(async (error: unknown) => {
       if (!is(object({ killed: literal(true), signal: literal("SIGTERM") }), error)) {
         throw error;
       }
 
       await pause(1000);
 
-      return call(query, { number: pr });
+      return call(document, { number: pr });
     });
 
-    const current = parse(snapshot, JSON.parse(raw)).data.repository.pullRequest;
+  const start = performance.now();
+
+  while (performance.now() - start < 300_000) {
+    const current = parse(snapshot, JSON.parse(await read(query))).data.repository.pullRequest;
 
     if (ready(current, head, base)) {
+      const latest = parse(baseSnapshot, JSON.parse(await read(baseQuery)));
+      requireBase(latest.data.repository.pullRequest, base);
+
       const response = await call(squash, {
         id: current.id,
         head,

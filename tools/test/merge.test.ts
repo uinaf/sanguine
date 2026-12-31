@@ -34,6 +34,7 @@ const ready = {
   isCrossRepository: false,
   baseRefName: "main",
   baseRefOid: base,
+  baseRef: { target: { oid: base } },
   headRefOid: head,
   mergeStateStatus: "CLEAN",
   reviewDecision: null,
@@ -67,13 +68,14 @@ test("waits for PR verification and requests one squash of the pinned head", asy
     .mockResolvedValueOnce(
       answer({ ...withChecks(verify, advisory), mergeStateStatus: "UNSTABLE" }),
     )
+    .mockResolvedValueOnce(answer({}))
     .mockResolvedValueOnce(JSON.stringify(merged));
 
   const pause = vi.fn(async () => {});
   expect(await merge(args, call, pause)).toBe("c".repeat(40));
   expect(pause).toHaveBeenCalledTimes(2);
-  expect(call).toHaveBeenCalledTimes(4);
-  expect(call.mock.calls[3]).toEqual([
+  expect(call).toHaveBeenCalledTimes(5);
+  expect(call.mock.calls[4]).toEqual([
     expect.stringContaining("expectedHeadOid: $head"),
     { id: "PR_123", head, title: "fix: save the drawing (#123)" },
   ]);
@@ -82,6 +84,7 @@ test("waits for PR verification and requests one squash of the pinned head", asy
 test.each([
   { headRefOid: base },
   { baseRefOid: head },
+  { baseRef: { target: { oid: head } } },
   { baseRefName: "other" },
   { state: "CLOSED" },
   { isDraft: true },
@@ -133,9 +136,14 @@ test.each([
 });
 
 test("a lost merge response never repeats the mutation", async () => {
-  const call = vi.fn().mockResolvedValueOnce(answer({})).mockRejectedValue(Error("lost"));
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce(answer({}))
+    .mockResolvedValueOnce(answer({}))
+    .mockRejectedValue(Error("lost"));
+
   await expect(merge(args, call, vi.fn())).rejects.toThrow("lost");
-  expect(call).toHaveBeenCalledTimes(2);
+  expect(call).toHaveBeenCalledTimes(3);
 });
 
 const success = JSON.stringify(merged);
@@ -153,6 +161,7 @@ test("asks for the latest review and outstanding decisions per reviewer", async 
   const call = vi
     .fn()
     .mockResolvedValueOnce(answer({ reviews: approved, opinions: approved }))
+    .mockResolvedValueOnce(answer({}))
     .mockResolvedValueOnce(success);
 
   await merge(args, call, vi.fn());
@@ -164,6 +173,7 @@ test("a passing summary on this head supersedes an earlier revision", async () =
   const call = vi
     .fn()
     .mockResolvedValueOnce(answer({ comments: { pageInfo, nodes: [old, good] } }))
+    .mockResolvedValueOnce(answer({}))
     .mockResolvedValueOnce(success);
 
   expect(await merge(args, call, vi.fn())).toBe("c".repeat(40));
@@ -182,6 +192,7 @@ test("accepts a passing commit status alongside PR verification", async () => {
   const call = vi
     .fn()
     .mockResolvedValueOnce(answer(withChecks(verify, { context: "external", state: "SUCCESS" })))
+    .mockResolvedValueOnce(answer({}))
     .mockResolvedValueOnce(success);
 
   expect(await merge(args, call, vi.fn())).toBe("c".repeat(40));
@@ -209,6 +220,7 @@ test("a timed out read gets a fresh snapshot", async () => {
     .fn()
     .mockRejectedValueOnce(timeout)
     .mockResolvedValueOnce(answer({}))
+    .mockResolvedValueOnce(answer({}))
     .mockResolvedValueOnce(success);
 
   expect(await merge(args, call, vi.fn())).toBe("c".repeat(40));
@@ -219,19 +231,26 @@ test("limits retries and never retries a timed out merge", async () => {
   const call = vi.fn().mockRejectedValue(timeout);
   await expect(merge(args, call, vi.fn())).rejects.toBe(timeout);
   expect(call).toHaveBeenCalledTimes(2);
-  call.mockClear().mockResolvedValueOnce(answer({}));
+  call.mockClear().mockResolvedValueOnce(answer({})).mockResolvedValueOnce(answer({}));
   await expect(merge(args, call, vi.fn())).rejects.toBe(timeout);
-  expect(call).toHaveBeenCalledTimes(2);
+  expect(call).toHaveBeenCalledTimes(3);
 });
 
-test("a changed base during the wait stops the merge", async () => {
+const mainMoved = answer({ baseRefOid: base, baseRef: { target: { oid: "d".repeat(40) } } });
+
+test.each([
+  { when: "during the wait", first: answer(withChecks()) },
+  { when: "after the checks passed", first: answer({}) },
+])("main moving $when stops the merge", async ({ first }) => {
   const call = vi
     .fn()
-    .mockResolvedValueOnce(answer(withChecks()))
-    .mockResolvedValueOnce(answer({ baseRefOid: head }));
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(mainMoved)
+    .mockResolvedValue(success);
 
-  await expect(merge(args, call, vi.fn())).rejects.toThrow("head and base");
+  await expect(merge(args, call, vi.fn())).rejects.toThrow("both be at BASE_SHA");
   expect(call).toHaveBeenCalledTimes(2);
+  expect(call).not.toHaveBeenCalledWith(expect.stringContaining("mutation"), expect.anything());
 });
 
 test("only the website deployment may skip a PR run", async () => {
@@ -248,6 +267,7 @@ test("only the website deployment may skip a PR run", async () => {
   const call = vi
     .fn()
     .mockResolvedValueOnce(answer(withChecks(verify, preview)))
+    .mockResolvedValueOnce(answer({}))
     .mockResolvedValueOnce(JSON.stringify(merged));
 
   expect(await merge(args, call, vi.fn())).toBe("c".repeat(40));
