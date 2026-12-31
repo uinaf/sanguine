@@ -183,7 +183,7 @@ function describeKept(part: Undone["kept"][number], nameOf: Name): string {
     case "held":
       return `${what} stayed because the card was held. You can change it by hand.`;
     case "changed":
-      return `${what}, by ${who}`;
+      return part.what === "field" ? `${what}, by ${who}` : `moved by ${who}`;
     case "in_use":
       return `${what} stayed because ${who} used it`;
     case "full":

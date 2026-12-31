@@ -412,7 +412,7 @@ export async function expectUndoKeepsAnnMoves({
   expect(words, "the run says how many cards stay").toContain("4 cards stay as they are");
 
   const expectedKept = [
-    ...three.map((title) => `${title}: place, by you`),
+    ...three.map((title) => `${title}: moved by you`),
     `${held}: place stayed because the card was held. You can change it by hand.`,
   ].toSorted();
 
@@ -457,6 +457,7 @@ export async function expectUndoKeepsAnnMoves({
   const firstRun = lines.indexOf("runStarted");
   const initial = byTitle(log.slice(0, firstRun === -1 ? 20 : firstRun));
   const undone = byTitle(log);
+  const beforeUndo = byTitle(log.slice(0, lines.indexOf("undo")));
 
   expect(lines, "the undo entry in the log").toContain("undo");
 
@@ -465,14 +466,8 @@ export async function expectUndoKeepsAnnMoves({
 
     expect(now, `${title} after the undo`).toBeDefined();
 
-    if (title === "Card 5") {
-      expect(now.x, "Card 5 stays at its old place").toBeCloseTo(was.x, 5);
-      expect(now.y, "Card 5 stays at its old place").toBeCloseTo(was.y, 5);
-    } else if (three.includes(title)) {
-      expect(
-        !close(now.x, was.x) || !close(now.y, was.y),
-        `${title} stays where Ann moved it`,
-      ).toBe(true);
+    if (three.includes(title)) {
+      expect(now, `${title} stays exactly where Ann saved it`).toEqual(beforeUndo[title]);
     } else if (title === held) {
       expect(
         !close(now.x, was.x) || !close(now.y, was.y),
