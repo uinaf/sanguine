@@ -153,8 +153,11 @@ export const fixed: ReadonlyArray<Fixed> = [
       { do: "full", at: 1200, tab: 1, times: 2, stays: false },
     ]),
   },
-  {
-    name: "a page that starts again takes an edit, loses its connection and is live again",
+  ...(["cut", "core stops"] as const).map((how) => ({
+    name:
+      how === "cut"
+        ? "a page that starts again takes an edit, loses its connection and is live again"
+        : "a page that starts again takes an edit, loses its core and is live again",
     rule: "E9",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "create", 1),
@@ -163,12 +166,12 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(2100, "Bo", 3, "create", 3),
       {
         ...{ do: "moment", at: 2100, tab: 1, when: "after a write while it starts over" },
-        ...{ how: "cut", that: "adds an edit", skip: 0, lasts: 0 },
+        ...{ how, that: "adds an edit", skip: 0, lasts: 0 },
       },
       { do: "slow", at: 2150, tab: 1, ms: 1000, lasts: 5000 },
       ...[2400, 2900, 3400, 3900, 4400].map((at, index) => edit(at, "Ann", 4 + index, "move", 1)),
     ]),
-  },
+  })),
   {
     name: "a page that misses an entry keeps its picture",
     rule: "E9",
