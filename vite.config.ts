@@ -20,8 +20,9 @@ const generated = [
 
 const still = ["check", "licenses", "workflows"];
 
-const core = ["setup-all", "@sanguine.build/blood#build"];
-const builds = [...core, "@sanguine.build/blood-lint#build", "@sanguine.build/guard#build"];
+const core = ["setup-all", "@sanguine.build/blood#ci-core"];
+const codec = ["setup-all", "@sanguine.build/blood#build"];
+const builds = [...codec, "@sanguine.build/blood-lint#build", "@sanguine.build/guard#build"];
 
 const disk = "--exclude '**/*.disk.test.ts'";
 const recovery = ["commits", "device"];
@@ -33,7 +34,7 @@ const ci = (args: string, dependsOn = core) => ({
   dependsOn,
 });
 
-const reusable = (args: string) => ({ ...ci(args), cache: replay });
+const reusable = (args: string, dependsOn = core) => ({ ...ci(args, dependsOn), cache: replay });
 
 export default defineConfig({
   run: {
@@ -47,10 +48,10 @@ export default defineConfig({
       check: { command: "vp check", cache: false },
       test: { command: "vp test run", cache: false, dependsOn: builds },
       "ci-rest": reusable(
-        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare,journal}/**' ${disk}`,
+        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare,journal,room}/**' ${disk}`,
       ),
       "ci-client": reusable(`--dir packages/client ${disk}`),
-      "ci-journal": reusable(`--dir packages/journal ${disk}`),
+      "ci-journal": reusable(`packages/journal/ packages/room/ ${disk}`),
       "ci-cloudflare": reusable(`--dir packages/cloudflare ${disk}`),
       "ci-apps": reusable(`--dir apps ${disk}`),
       "ci-server": reusable(`--dir packages/server ${disk}`),
@@ -71,7 +72,7 @@ export default defineConfig({
       "ci-starters": reusable(
         "tools/pack/test/starter-app.test.ts tools/pack/test/starter-festival.test.ts",
       ),
-      "ci-schema": reusable("--dir tools --exclude '{pack,blood-lint,test}/**'"),
+      "ci-schema": reusable("--dir tools --exclude '{pack,blood-lint,test}/**'", codec),
       "ci-tools": {
         command: ["vp test run --dir tools/blood-lint", "vp test run --dir tools/test"],
         cache: false,
@@ -82,12 +83,12 @@ export default defineConfig({
       "ci-model": {
         command: "vp test run --dir model --exclude 'protocol/**'",
         cache: replay,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: ["@sanguine.build/blood#ci-core"],
       },
       "ci-protocol": {
         command: "vp test run --dir model/protocol",
         cache: replay,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: ["@sanguine.build/blood#ci-core"],
       },
       "test-model": {
         command: "vp test run --dir model",

@@ -37,13 +37,13 @@ await runMain(async () => {
     return exit.ok;
   }
 
-  await Promise.all([
+  const [browser] = await Promise.all([
+    repairBrowser(root),
     ...Object.values(tools).map((tool) => install(root, tool, platform, archives)),
     installSource(root, archives),
   ]);
-  await Promise.all([removeOldVersions(root, platform), removeUnused(archives)]);
 
-  const browser = await repairBrowser(root);
+  await Promise.all([removeOldVersions(root, platform), removeUnused(archives)]);
 
   if (browser.tag === "wrong") {
     console.error(`${browser.name}: ${browser.problem}. ${browser.fix}`);

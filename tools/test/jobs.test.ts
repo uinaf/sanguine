@@ -123,6 +123,16 @@ test("every test file runs in exactly one job", async () => {
   expect(await filesOfAll(root)).toEqual((await filesOf([], root)).toSorted());
 });
 
+test("only jobs that need the codec build it, and programs still checks Blood", () => {
+  const jobsWith = (command: string) =>
+    jobs.filter((_, index) => parts[index]?.others.some((step) => step.endsWith(command)));
+
+  expect(jobsWith("build.ts codec").toSorted()).toEqual(["lab", "programs", "schema", "tooling"]);
+  expect(jobsWith("pinned.ts blood check")).toContain("programs");
+  expect(jobsWith("pinned.ts blood lint")).toContain("programs");
+  expect(jobsWith("build.ts core")).toEqual(jobs);
+});
+
 test("a test in a new folder runs in exactly one job", async () => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "sanguine-jobs-")));
 
@@ -155,6 +165,8 @@ test("a test in a new folder runs in exactly one job", async () => {
     "packages/client/a.test.ts",
     "packages/cloudflare/a.test.ts",
     "packages/journal/a.test.ts",
+    "packages/room/a.test.ts",
+    "packages/room/b.disk.test.ts",
     "packages/server/a.test.ts",
     "packages/server/full.disk.test.ts",
     "tools/blood-lint/new/a.test.ts",

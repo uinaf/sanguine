@@ -26,7 +26,7 @@ export default defineConfig({
             command: `${verify} --part ${index + 1}/${parts}`,
             cwd: "..",
             cache: { ...replay, output: [`dist/${index + 1}.json`] },
-            dependsOn: ["@sanguine.build/blood#build"],
+            dependsOn: ["@sanguine.build/blood#ci-core"],
           },
         ]),
       ),

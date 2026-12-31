@@ -6,18 +6,19 @@ export default defineConfig({
   run: {
     tasks: {
       verify: {
-        command: ["vp run stories", "vp run known"],
-        cache: false,
+        command: ["node daily.ts --verify", "node main.ts --known"],
+        cache: replay,
+        dependsOn: ["@sanguine.build/blood#build"],
       },
       stories: {
         command: "node daily.ts --verify",
         cache: replay,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: ["@sanguine.build/blood#ci-core"],
       },
       known: {
         command: "node main.ts --known",
         cache: replay,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: ["@sanguine.build/blood#ci-core"],
       },
       daily: {
         command: "node lab/sim/daily.ts",
