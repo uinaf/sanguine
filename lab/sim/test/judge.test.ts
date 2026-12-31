@@ -198,7 +198,7 @@ const welcomeTo = (position: number): ServerMessageKind => ({
 const mapOf = (objects: ReadonlyArray<WrittenObject>): PagePicture["objects"] =>
   new Map(objects.map((object) => [object.id, object]));
 
-function court(authors?: Array<number>) {
+function court(authors?: Array<number>, planted?: Error) {
   const counts = new Map<string, number>();
   const agents = [0, 0];
 
@@ -232,7 +232,7 @@ function court(authors?: Array<number>) {
   const cards = new Map<string, WrittenObject>();
 
   const made = newJudge({
-    ...{ stage: run.stage, canvas: "canvas", isPlanted: () => false },
+    ...{ stage: run.stage, canvas: "canvas", isPlanted: (error) => error === planted },
     read: (after) => log.slice(after),
     tabs: new Map([
       [
@@ -1647,6 +1647,47 @@ test.each([true, false])("a changed retry loses its lookup twice, second absence
   }
 
   expect(whats(now)).toEqual(again ? [] : ["retry before lookup"]);
+});
+
+test.each(["drop", "send"])("a separate retry leaves the original alone after %s", (how) => {
+  const failure = new Error("not kept");
+  const now = court(undefined, failure);
+  const { judge } = now;
+  refusesOne(now);
+
+  const original = now.listed(1, refused(RefusalReason.objectMissing));
+  const changes = changesOf("create", 1, 2);
+  const key = "new/2";
+  const work = { kind: "changes", changes } as const;
+
+  judge.asks(1, 2, byHand(changes), keyFor(1));
+  judge.doesNotTake(2, failure);
+  now.draws({
+    list: [...original, { key, work, state: "refused", reason: "not kept", isFromBefore: false }],
+  });
+
+  if (how === "drop") {
+    judge.drops(1, key)(true);
+    now.draws({ list: original });
+  } else {
+    expect(judge.asksAgain(1, key)).toBe(2);
+
+    const edit = {
+      ...nameOf(2),
+      ...{ clientId: "id", number: 2, digest: digestOf(changes, 2), changes, run: 0, countsIn: "" },
+    };
+
+    now.keeps([{ edit, state: "open" }]);
+    judge.takes(2, keyFor(2));
+    now.draws({
+      objects: mapOf([card("card 1", "edit 2")]),
+      list: [...original, { key: keyFor(2), work, state: "waiting", step: "kept" }],
+    });
+  }
+
+  expect(whats(now)).toEqual([]);
+  now.draws({ list: [] });
+  expect(whats(now)).toContain("the page forgot an edit");
 });
 
 test("a drop that worked counts, also when sending the same edit again failed", () => {

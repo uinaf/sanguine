@@ -387,6 +387,27 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     page.listed = listed;
 
+    for (const [edit, item] of items) {
+      if (item.state !== "refused" || item.reason !== "not kept" || !edit.replaces) {
+        continue;
+      }
+
+      const retry = lineOf(edit).find((each) => each.replaces?.number !== undefined);
+      const original = retry?.replaces;
+      const other = original && items.get(original);
+
+      if (
+        retry &&
+        original &&
+        other &&
+        other.key === original.name &&
+        other.key !== item.key &&
+        (other.state === "saved" || other.state === "unknown" || other.state === "refused")
+      ) {
+        retry.replaces = undefined;
+      }
+    }
+
     for (const edit of all) {
       const item = items.get(edit);
       const before = edit.said;
