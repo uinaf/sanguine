@@ -1,4 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -64,11 +65,11 @@ export async function checkBrowser(root: string, name = browserName()): Promise<
   }
 }
 
-function installBrowser(root: string): void {
+async function installBrowser(root: string): Promise<void> {
   const name = browserName();
 
   try {
-    execFileSync(
+    const child = spawn(
       process.execPath,
       [
         join(root, "node_modules/playwright/cli.js"),
@@ -76,6 +77,12 @@ function installBrowser(root: string): void {
       ],
       { stdio: "inherit" },
     );
+
+    await once(child, "close");
+
+    if (child.exitCode !== 0) {
+      throw new Error(`Playwright installer ended with ${child.signalCode ?? child.exitCode}`);
+    }
   } catch (error) {
     throw new CouldNotRun(`could not install ${name} for the browser tests, see the lines above`, {
       cause: error,
@@ -90,7 +97,7 @@ export async function repairBrowser(root: string): Promise<Finding> {
     return before;
   }
 
-  installBrowser(root);
+  await installBrowser(root);
 
   return checkBrowser(root);
 }
