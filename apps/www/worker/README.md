@@ -1,6 +1,6 @@
 # The restricted host
 
-Serves the website and one shared drawing to approved testers ([#664](https://github.com/uinaf/sanguine/issues/664)). **Keep access restricted.** The [first deployment](https://github.com/uinaf/sanguine/issues/16#issuecomment-8194705249) verified signed-out redirects. [`restricted.test.ts`](../test/restricted.test.ts) runs the Worker in local `workerd` behind HTTPS.
+Serves the website and one shared drawing to approved testers ([#75](https://github.com/uinaf/sanguine/issues/75)). **Keep access restricted.** The [first deployment](https://github.com/uinaf/sanguine/issues/16#issuecomment-8194705249) verified signed-out redirects. [`restricted.test.ts`](../test/restricted.test.ts) runs the Worker in local `workerd` behind HTTPS.
 
 Cloudflare Access must stand in front of the one address. The Worker checks its assertion again before it gives out anything, files too. It answers 503 to everybody while a setting is missing or wrong.
 
