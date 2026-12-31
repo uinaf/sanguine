@@ -85,7 +85,7 @@ export interface OutsideRuns extends AsyncDisposable {
   readonly finish: (work: Work) => Promise<boolean>;
 }
 
-const Reason = picklist(["stopped", "undone", "read_only"]);
+const Reason = picklist(["stopped", "undone", "read_only", "restored"]);
 
 type Kept = {
   readonly work: Work;
@@ -355,6 +355,25 @@ export function openOutsideRuns({
       }
 
       const run = await pending;
+
+      if (run.wasRestored()) {
+        return { tag: "late" };
+      }
+
+      const endLate = () => {
+        const wasOver = run.wasRestored();
+
+        return endsWithin(stopMs, run.end("failed")).catch((error: unknown) => {
+          if (wasOver || !run.wasRestored()) {
+            report(
+              Error.isError(error)
+                ? error
+                : new Error("the end of the run was not confirmed", { cause: error }),
+            );
+          }
+        });
+      };
+
       const begun = live.runs().find(({ number }) => number === run.number);
 
       if (
@@ -363,7 +382,7 @@ export function openOutsideRuns({
         historyOf(live).shown !== history ||
         isLate()
       ) {
-        await endsWithin(stopMs, run.end("failed")).catch(report);
+        await endLate();
 
         return { tag: "late" };
       }
@@ -375,7 +394,7 @@ export function openOutsideRuns({
         later.position > (stop?.position ?? 0) &&
         later.position < run.number
       ) {
-        await endsWithin(stopMs, run.end("failed")).catch(report);
+        await endLate();
 
         return { tag: "stopped", stop: nameOf(later) };
       }

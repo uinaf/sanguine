@@ -1,0 +1,10 @@
+Break: An agent still waits for a restore that its read already saw
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > a run that reads as the restored copy opens stops before its listeners hear
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -300,2 +300,1 @@
+   const requireHistory = () => {
+-    noticeRestore();

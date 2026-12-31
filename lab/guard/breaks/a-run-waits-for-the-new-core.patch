@@ -1,0 +1,11 @@
+Break: An idle agent keeps working until the restored copy opens
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > an idle run stops while the restored copy is still opening
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1535,3 +1535,2 @@
+     if (isOtherHistory) {
+-      announce();
+       await copy.follow(value.historyId, value.position);

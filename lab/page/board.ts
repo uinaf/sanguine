@@ -124,7 +124,7 @@ async function askPlanner(): Promise<keyof typeof askNotes> {
     return "busy";
   }
 
-  if (!answer.ok) {
+  if (!answer.ok || answer.status === 204) {
     return "lost";
   }
 

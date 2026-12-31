@@ -348,7 +348,7 @@ export async function drawingOn(
   const isBehind = (): boolean =>
     creates.size + updates.size > 0 ||
     edits.unsaved().length > 0 ||
-    page.confirmed().historyId !== page.history() ||
+    page.confirmed().historyId !== page.announced().id ||
     page.picture().list.some((item) => item.state === "saved" && item.position === undefined);
 
   function tell(): void {

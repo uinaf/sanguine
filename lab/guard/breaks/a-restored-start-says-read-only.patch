@@ -1,0 +1,11 @@
+Break: A start that met a read-only canvas still says so after a restore repaired it
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/server/test/restored-start.test.ts > an agent whose start met a read-only canvas says that a restore ended its run
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -265,2 +265,2 @@
+-    if (!wasRestored()) {
++    if (true) {
+       throw notNow();

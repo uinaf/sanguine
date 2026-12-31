@@ -1,0 +1,11 @@
+Break: The server reports a problem when a restore ends an outside run that started too late
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/server/test/restored-start.test.ts > a restore while the end of a late start waits is not a problem of the server
+
+--- a/packages/server/src/outside/work.ts
++++ b/packages/server/src/outside/work.ts
+@@ -366,2 +366,2 @@
+         return endsWithin(stopMs, run.end("failed")).catch((error: unknown) => {
+-          if (wasOver || !run.wasRestored()) {
++          if (wasOver || error) {

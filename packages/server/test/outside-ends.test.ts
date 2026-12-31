@@ -25,9 +25,13 @@ const stopIn = ({ text }: { readonly text: string }): string =>
 function newGate() {
   const held: Array<() => void> = [];
   let state: "open" | "holds" | "cut" = "open";
+  let loseAnswer = false;
 
   return {
     held,
+    missNextAnswer: () => {
+      loseAnswer = true;
+    },
     hold: () => {
       state = "holds";
     },
@@ -40,13 +44,27 @@ function newGate() {
     around: (tab: Tab): Tab => ({
       ...tab,
       connect: (events) => {
-        const line = tab.connect(events);
+        let isSilent = false;
+
+        const line = tab.connect({
+          ...events,
+          received: (message) => {
+            if (!isSilent) {
+              events.received(message);
+            }
+          },
+        });
 
         return {
           ...line,
           send: (message) => {
             const read = decodeClientMessage(message);
             const isEdit = read.ok && read.value.kind.case === "edit";
+
+            if (isEdit && loseAnswer) {
+              isSilent = true;
+              loseAnswer = false;
+            }
 
             if (!isEdit || state === "open") {
               line.send(message);
@@ -338,6 +356,21 @@ test.each(["in the same process", "after a restart"] as const)(
     expect(await now.start()).toMatchObject({ tag: "done" });
   },
 );
+
+test("a start kept by a restore comes too late for the outside agent, without an error ending it", async () => {
+  const { ann, restore, openProcess, problems } = await openHost();
+  const { runs, gate } = openProcess();
+
+  gate.missNextAnswer();
+
+  const starting = runs.start(Weeks, { ...claude, person, afterStop: undefined });
+
+  await sees(() => ann.runs()[0]?.number, 2);
+  await restore(2);
+  expect(await starting).toEqual({ tag: "late" });
+  expect(problems).toEqual([]);
+  expect(ann.runs()).toMatchObject([{ number: 2, state: { case: "open" } }]);
+});
 
 test("after a restore, neither a Stop nor a run of before counts for the new one with its number", async () => {
   const { ann, restore, openProcess } = await openHost();

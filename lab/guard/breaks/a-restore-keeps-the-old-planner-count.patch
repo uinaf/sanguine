@@ -1,0 +1,11 @@
+Break: The planner gives the count of the old board after a restore
+Promise: an-agent-waits-to-be-asked
+Rule: E11
+Test: lab/test/planner.test.ts > a restore between two moves ends the planner without a failure or a count
+
+--- a/lab/agent.ts
++++ b/lab/agent.ts
+@@ -218,2 +218,2 @@
+-      return client.announced() === runOf ? count : "restored";
++      return count;
+     } finally {

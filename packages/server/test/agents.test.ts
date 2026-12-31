@@ -12,7 +12,7 @@ import {
   type Sender,
 } from "@sanguine.build/proto/v1";
 import { openReview, type Suggestion } from "@sanguine.build/room";
-import { expect, test, vi } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { decodeCoreInput } from "../../core/gen/core.ts";
 import { editOrSuggest } from "../src/agents.ts";
@@ -763,6 +763,73 @@ test.each(["waits for its signal", "has returned", "waits while its server ends"
   },
 );
 
+test.each(["the agent", "the end of its run"])(
+  "a restore that repairs a read-only canvas while %s waits ends the run without a failed edit",
+  async (waiting) => {
+    let isPlanted = false;
+    let hasEnd = false;
+    let restored = false;
+    const finish = Promise.withResolvers<void>();
+
+    const {
+      openTab: openAgentTab,
+      restore,
+      reopen,
+      readLog: read,
+    } = await newAgentTabs(stopsAtSecond(() => isPlanted));
+
+    const notes: Array<string> = [];
+
+    const agent = defineAgent(Weeks, {
+      ...{ name: "Reader", task: "Read" },
+      run: async (canvas, stopped) => {
+        await canvas.edit(Task.create({ title: "first", week: 1 }));
+        isPlanted = true;
+        void reopen();
+        await once(stopped, "abort");
+
+        if (waiting === "the agent") {
+          await finish.promise;
+        }
+      },
+    });
+
+    await using runs = openRuns({
+      ...{ agents: [agent], canvases: [Weeks] },
+      openTab: (...given) => {
+        const tab = openAgentTab(...given);
+
+        return {
+          ...tab,
+          random: () => 0,
+          device: {
+            ...tab.device,
+            keep: async (next) => {
+              await tab.device.keep(next);
+              restored ||= next.historyId === "restored";
+              hasEnd ||= next.edits.some(({ edit }) => edit.request?.kind.case === "endRun");
+            },
+          },
+        };
+      },
+      note: (line) => notes.push(line),
+    });
+
+    runs.start(agent, "you");
+    await sees(() => notes.at(-1)?.startsWith("Reader stops:"), true);
+    await sees(() => hasEnd, waiting === "the end of its run");
+    isPlanted = false;
+    await restore(1, "restored");
+    await sees(() => restored, true);
+    finish.resolve();
+    await sees(() => runs.isWorking(agent), false);
+    expect(notes.at(-1)).toBe(
+      "Reader was stopped, because the canvas could only be read. 1 edit saved.",
+    );
+    expect(await read()).toEqual(['1: Reader 1 for you starts "Read"']);
+  },
+);
+
 test("an agent does not start on a canvas that can only be read", async () => {
   let isPlanted = false;
 
@@ -1137,6 +1204,174 @@ test("an agent that does not listen is cut off after Ctrl+C", async () => {
     '1: Stubborn 1 for you starts "Go on for ever"',
     "2: Stubborn 1 for you ends 1, stopped",
   ]);
+});
+
+test.each([
+  ["takes its start away", 1],
+  ["keeps its start", 2],
+])("after a restore that %s, an agent hears that its run is over", async (_, backTo) => {
+  const { openTab: openAgentTab, restore } = await newAgentTabs();
+  const ann = await openOn(Weeks, "weeks", openAgentTab("weeks", { id: "ann" }));
+
+  onTestFinished(() => ann[Symbol.asyncDispose]());
+  await ann.loaded;
+
+  const titles = () => ann.list(Task).map(({ title }) => title);
+  const add = async (title: string) => (await ann.edit(Task.create({ title, week: 1 }))).status;
+  const sent = new Set<string>();
+  const notes: Array<string> = [];
+  const listening = Promise.withResolvers<AbortSignal>();
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Reporter", task: "Send every title to a service" },
+    run: async (canvas, stopped) => {
+      listening.resolve(stopped);
+
+      while (!stopped.aborted) {
+        for (const { title } of canvas.list(Task)) {
+          sent.add(title);
+        }
+
+        await sleep(10, undefined, { signal: stopped }).catch(() => {});
+      }
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks], openTab: openAgentTab },
+    note: (line) => notes.push(line),
+  });
+
+  onTestFinished(() => runs[Symbol.asyncDispose]());
+  expect(await add("before")).toBe("saved");
+  runs.start(agent, "ann");
+  await sees(() => sent.has("before"), true);
+  expect(runs.runOf(agent)).toBe(2);
+  expect(await add("lost")).toBe("saved");
+
+  await restore(backTo);
+  await sees(titles, ["before"]);
+  expect(await add("after")).toBe("saved");
+
+  const signal = await listening.promise;
+
+  await sees(() => signal.aborted || sent.has("after") || !runs.isWorking(agent), true);
+  expect([...sent], "what went to the service").not.toContain("after");
+  expect(signal.reason).toBe("restored");
+  await sees(() => runs.isWorking(agent), false);
+  expect(notes.at(-1)).toBe("Reporter ended, because the canvas was restored. 0 edits saved.");
+});
+
+test("when a person stopped the run before a restore, its number goes away but the stop still counts", async () => {
+  const { openTab: openAgentTab, restore } = await newAgentTabs();
+  await using ann = await openOn(Weeks, "weeks", openAgentTab("weeks", { id: "ann" }));
+
+  await ann.loaded;
+
+  const notes: Array<string> = [];
+  const finish = Promise.withResolvers<void>();
+  const listening = Promise.withResolvers<AbortSignal>();
+  let restored = false;
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Reader", task: "Read" },
+    run: async (_, stopped) => {
+      listening.resolve(stopped);
+      await finish.promise;
+    },
+  });
+
+  await using runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks] },
+    openTab: (...given) => {
+      const tab = openAgentTab(...given);
+
+      return {
+        ...tab,
+        random: () => 0,
+        device: {
+          ...tab.device,
+          keep: async (next) => {
+            await tab.device.keep(next);
+            restored ||= next.historyId === "restored";
+          },
+        },
+      };
+    },
+    note: (line) => notes.push(line),
+  });
+
+  runs.start(agent, "ann");
+
+  const signal = await listening.promise;
+
+  await sees(() => ann.runs()[0]?.number, 1);
+  expect(runs.runOf(agent)).toBe(1);
+  expect(await ann.stop(1)).toEqual({ status: "saved" });
+  await sees(() => signal.aborted, true);
+  expect(signal.reason).toBe("stopped");
+  await restore(1, "restored");
+  await sees(() => restored, true);
+  expect(runs.isWorking(agent), "the agent has not returned").toBe(true);
+  expect(runs.runOf(agent), "the number belongs to another history").toBeNull();
+  finish.resolve();
+  await sees(() => runs.isWorking(agent), false);
+  expect(notes.at(-1)).toBe("Reader was stopped on the page. 0 edits saved.");
+});
+
+test("a restore during the end of a run is not a failed edit by its agent", async () => {
+  const { openTab: openAgentTab, restore } = await newAgentTabs();
+  const ann = await openOn(Weeks, "weeks", openAgentTab("weeks", { id: "ann" }));
+
+  onTestFinished(() => ann[Symbol.asyncDispose]());
+  await ann.loaded;
+  expect(await ann.edit(Task.create({ title: "before", week: 1 }))).toMatchObject({
+    status: "saved",
+  });
+
+  const notes: Array<string> = [];
+  let missesEnd = false;
+
+  const agent = defineAgent(Weeks, {
+    ...{ name: "Reader", task: "Count the tasks" },
+    run: async (canvas) => {
+      const count = canvas.list(Task).length;
+
+      missesEnd = true;
+
+      return count;
+    },
+  });
+
+  const runs = openRuns({
+    ...{ agents: [agent], canvases: [Weeks] },
+    openTab: (name, sender) => {
+      const tab = openAgentTab(name, sender);
+
+      return {
+        ...tab,
+        connect: (events) =>
+          tab.connect({
+            ...events,
+            received: (message) => {
+              if (!missesEnd) {
+                events.received(message);
+              }
+            },
+          }),
+      };
+    },
+    note: (line) => notes.push(line),
+  });
+
+  onTestFinished(() => runs[Symbol.asyncDispose]());
+  runs.start(agent, "ann");
+  await sees(() => ann.runs()[0]?.state.case, "ended");
+  expect(runs.isWorking(agent)).toBe(true);
+  missesEnd = false;
+  await restore(1);
+  await sees(() => runs.isWorking(agent), false);
+  expect(notes.at(-1)).toBe("Reader ended, because the canvas was restored. 0 edits saved.");
 });
 
 test("agents that a page could not tell apart, or that have no canvas, are refused", async () => {

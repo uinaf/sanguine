@@ -1,0 +1,11 @@
+Break: The server tells the person that somebody pressed Stop when the canvas was restored
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/server/test/agents.test.ts > after a restore that keeps its start, an agent hears that its run is over
+
+--- a/packages/server/src/runs.ts
++++ b/packages/server/src/runs.ts
+@@ -327,2 +327,2 @@
+           run.stopped.reason === "restored"
+-            ? "ended, because the canvas was restored"
++            ? "was stopped on the page"

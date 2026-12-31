@@ -1,0 +1,11 @@
+Break: A client takes work of an older run when an old server names the first history again
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/announced.test.ts > a run of a client stays over at the old server after a restored canvas that fails to open
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2635,2 +2635,2 @@
+-        if (began !== undefined && began !== serverHistory && began !== serverHistory.id) {
++        if (began !== undefined && (typeof began === "string" ? began : began.id) !== serverHistory.id) {
+           throw new RunIsOver("the run began before the canvas was restored");
