@@ -10,7 +10,7 @@ A machine does this again with every mistake on this page when our code changes.
 
 Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.
 
-[CI](../.github/workflows/ci.yml) runs `verify:tests`, `verify:browser`, `verify:model` and `verify:programs` on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs `verify:tools` and `pnpm guard`. [The daily workflow](../.github/workflows/daily.yml) runs `verify:tools`, the longer random stories and browser runs. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
+[CI](../.github/workflows/ci.yml) splits `pnpm verify` across jobs on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs the deliberate breaks, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
 Of the 111 rules, 51 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 18 are partly built, 20 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 

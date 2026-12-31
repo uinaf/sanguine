@@ -6,7 +6,16 @@ export default defineConfig({
   run: {
     tasks: {
       verify: {
-        command: ["node main.ts --stories 1500", "node main.ts --known"],
+        command: ["vp run stories", "vp run known"],
+        cache: false,
+      },
+      stories: {
+        command: "node daily.ts --verify",
+        cache: replay,
+        dependsOn: ["@sanguine.build/blood#build"],
+      },
+      known: {
+        command: "node main.ts --known",
         cache: replay,
         dependsOn: ["@sanguine.build/blood#build"],
       },

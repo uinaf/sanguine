@@ -8,7 +8,7 @@ Build from the repository root with `SANGUINE_CANVAS_MODE=restricted pnpm --dir 
 The default build opens a private drawing on the device. Use a separate origin for the preview.
 The build setting selects the client; only the Worker decides who gets in.
 
-`pnpm exec vp test apps/www/test/shared-home.test.ts` builds the Astro homepage and opens it in
+`pnpm exec vp test apps/www/test/shared-home` builds the Astro homepage and opens it in
 independent browser profiles against the Worker. A local HTTPS proxy stands in for Cloudflare
 Access. The room, pass service and cursor relay run in `workerd`.
 

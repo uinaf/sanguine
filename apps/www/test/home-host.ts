@@ -2,12 +2,31 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { Page } from "playwright";
 import { afterAll, expect, onTestFinished } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
 import { assertionFor, openRestricted, signedIn } from "./restricted-host.ts";
 
 let built: Promise<string> | undefined;
+
+export const profileName = "__Host-sanguine-profile";
+export const marks = (page: Page) => page.locator("#paper [data-mark]");
+
+export const status = (page: Page, text: string) =>
+  expect.poll(() => page.locator("#save").innerText(), { timeout: 20_000 }).toBe(text);
+
+export async function ready(page: Page) {
+  await page.locator("#controls:not([inert])").waitFor({ state: "attached" });
+  await status(page, "Saved");
+}
+
+export async function draw(page: Page, y: number) {
+  await page.mouse.move(450, y);
+  await page.mouse.down();
+  await page.mouse.move(630, y + 50, { steps: 8 });
+  await page.mouse.up();
+}
 
 afterAll(async () => {
   if (built) {

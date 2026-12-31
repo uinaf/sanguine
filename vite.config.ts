@@ -20,12 +20,20 @@ const generated = [
 
 const still = ["check", "licenses", "workflows"];
 
-const builds = [
-  "setup-all",
-  "@sanguine.build/blood#build",
-  "@sanguine.build/blood-lint#build",
-  "@sanguine.build/guard#build",
-];
+const core = ["setup-all", "@sanguine.build/blood#build"];
+const builds = [...core, "@sanguine.build/blood-lint#build", "@sanguine.build/guard#build"];
+
+const disk = "--exclude '**/*.disk.test.ts'";
+const recovery = ["commits", "device"];
+const crashes = ["holds", "kill"];
+
+const ci = (args: string, dependsOn = core) => ({
+  command: `vp test run ${args}`,
+  cache: false as const,
+  dependsOn,
+});
+
+const reusable = (args: string) => ({ ...ci(args), cache: replay });
 
 export default defineConfig({
   run: {
@@ -38,6 +46,49 @@ export default defineConfig({
       },
       check: { command: "vp check", cache: false },
       test: { command: "vp test run", cache: false, dependsOn: builds },
+      "ci-rest": reusable(
+        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare,journal}/**' ${disk}`,
+      ),
+      "ci-client": reusable(`--dir packages/client ${disk}`),
+      "ci-journal": reusable(`--dir packages/journal ${disk}`),
+      "ci-cloudflare": reusable(`--dir packages/cloudflare ${disk}`),
+      "ci-apps": reusable(`--dir apps ${disk}`),
+      "ci-server": reusable(`--dir packages/server ${disk}`),
+      "ci-demo": reusable(
+        `--dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' ${disk}`,
+      ),
+      "ci-recovery": reusable(
+        recovery.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
+      ),
+      "ci-crashes": reusable(
+        crashes.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
+      ),
+      "ci-journeys": ci("--dir lab/test --exclude '{browser,leave}.test.ts'"),
+      "ci-browser": ci("lab/test/browser.test.ts lab/test/leave.test.ts"),
+      "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim,states}/**'", builds),
+      "ci-states": ci("--dir lab/states"),
+      "ci-packed": reusable("--dir tools/pack --exclude 'test/starter-{app,festival}.test.ts'"),
+      "ci-starters": reusable(
+        "tools/pack/test/starter-app.test.ts tools/pack/test/starter-festival.test.ts",
+      ),
+      "ci-schema": reusable("--dir tools --exclude '{pack,blood-lint,test}/**'"),
+      "ci-tools": {
+        command: ["vp test run --dir tools/blood-lint", "vp test run --dir tools/test"],
+        cache: false,
+        dependsOn: builds,
+      },
+      "ci-panel": ci("lab/bench/ lab/panel/"),
+      "ci-judge": ci("--dir lab/sim"),
+      "ci-model": {
+        command: "vp test run --dir model --exclude 'protocol/**'",
+        cache: replay,
+        dependsOn: ["@sanguine.build/blood#build"],
+      },
+      "ci-protocol": {
+        command: "vp test run --dir model/protocol",
+        cache: replay,
+        dependsOn: ["@sanguine.build/blood#build"],
+      },
       "test-model": {
         command: "vp test run --dir model",
         cache: replay,
@@ -71,7 +122,7 @@ export default defineConfig({
         cache: replay,
         dependsOn: builds,
       },
-      "test-disk": { command: "vp test run .disk.test.ts", cache: false, dependsOn: builds },
+      "test-disk": ci(".disk.test.ts"),
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
         command: [

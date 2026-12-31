@@ -60,25 +60,8 @@ const folder = fileURLToPath(new URL("../../../.sanguine/evidence/website/", imp
 await mkdir(folder, { recursive: true });
 
 const evidence = await mkdtemp(`${folder}run-`);
-const samples = [];
-const delays = [];
 
 process.stdout.write(`Website evidence: ${evidence}\n`);
-
-async function launch(name: BrowserName) {
-  const previous = process.env["SANGUINE_BROWSER"];
-  process.env["SANGUINE_BROWSER"] = name;
-
-  try {
-    return await launchBrowser();
-  } finally {
-    if (previous === undefined) {
-      delete process.env["SANGUINE_BROWSER"];
-    } else {
-      process.env["SANGUINE_BROWSER"] = previous;
-    }
-  }
-}
 
 async function fallback(page: Page) {
   const main = page.getByRole("main");
@@ -113,8 +96,10 @@ try {
       ? "production"
       : "preview";
 
-  for (const engine of ["chromium", "firefox", "webkit"] as const) {
-    const browser = await launch(engine);
+  const check = async (engine: BrowserName) => {
+    const browser = await launchBrowser(engine);
+    const samples = [];
+    const delays = [];
 
     try {
       await homepage(browser, home.href, expected, `${evidence}/${engine}-home`);
@@ -356,7 +341,31 @@ try {
     } finally {
       await browser.close();
     }
+
+    return { samples, delays };
+  };
+
+  const engines = ["chromium", "firefox", "webkit"] as const;
+  const results = [];
+
+  if (server && process.env["GITHUB_ACTIONS"] && !compare && !red) {
+    const settled = await Promise.allSettled(engines.map(check));
+
+    for (const result of settled) {
+      if (result.status === "rejected") {
+        throw result.reason;
+      }
+
+      results.push(result.value);
+    }
+  } else {
+    for (const engine of engines) {
+      results.push(await check(engine));
+    }
   }
+
+  const samples = results.flatMap((result) => result.samples);
+  const delays = results.flatMap((result) => result.delays);
 
   if (server) {
     await scrollbarStartup(target.href);

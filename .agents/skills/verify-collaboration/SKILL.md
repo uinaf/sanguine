@@ -36,6 +36,6 @@ Use a clean disposable checkout. Run the command above after each change, revers
 
 The test closes its browser, server and temporary storage. Before another run, copy `.sanguine/evidence/demo-*/` outside the checkout. Check both `tab-*.png` screenshots, `console.txt`, sent frames in `wire.txt` and the original entries in `stored.json`.
 
-For a CI control, check the failed `checks (tests)` job's upload step and download `tests-evidence` from that run. Open all five files. The lab's `checks (browser)` job uploads `browser-evidence` separately.
+For a CI control, check the upload step of the job that ran the failing test. Download the artifact it names from that run and open all five files.
 
 On failure, repeat with the base branch's check. Report the first mismatch, replay, substitutions and missing evidence. Keep product fixes separate. Update this skill with `sync-verify-skill` when covered code changes.

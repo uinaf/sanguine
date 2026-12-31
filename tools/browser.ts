@@ -36,11 +36,10 @@ export const pinnedName = (name: BrowserName): string => browsers[name].pinned;
 const wrong = /^it is version .+$/mu;
 const missingPackage = /loading shared libraries: (?<library>[^\s:]+)|missing dependencies/u;
 
-export async function checkBrowser(root: string): Promise<Finding> {
-  const name = browserName();
-
+export async function checkBrowser(root: string, name = browserName()): Promise<Finding> {
   try {
     const { stdout } = await run(process.execPath, [join(root, "tools/browser-probe.ts")], {
+      env: { ...process.env, SANGUINE_BROWSER: name },
       timeout: startLimitMs,
     });
 

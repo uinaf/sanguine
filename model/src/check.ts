@@ -17,6 +17,7 @@ export interface Plan {
   readonly steps: number;
   /** Also runs the fixed cases, which are large. */
   readonly fixed: boolean;
+  readonly part?: { readonly index: number; readonly total: number };
 }
 
 export type Source =
@@ -57,7 +58,7 @@ export interface Result {
   readonly found: Found | null;
 }
 
-export const sourcesOf = ({ seed, sequences, fixed }: Plan): ReadonlyArray<Source> => {
+export const sourcesOf = ({ seed, sequences, fixed, part }: Plan): ReadonlyArray<Source> => {
   if (sequences === 0 && !fixed) {
     throw new Error("a plan needs at least one sequence");
   }
@@ -66,10 +67,14 @@ export const sourcesOf = ({ seed, sequences, fixed }: Plan): ReadonlyArray<Sourc
     throw new Error(`the last seed is ${lastSeed}, because a higher one repeats another`);
   }
 
-  return [
+  const sources = [
     ...Array.from({ length: sequences }, (_, at): Source => ({ tag: "seed", seed: seed + at })),
     ...Object.keys(fixed ? fixedCases : {}).map((name): Source => ({ tag: "fixed", name })),
   ];
+
+  return part === undefined
+    ? sources
+    : sources.filter((_, at) => at % part.total === part.index - 1);
 };
 
 export const check = async (open: OpenCore, plan: Plan): Promise<Result> =>
