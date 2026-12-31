@@ -62,23 +62,32 @@ const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessage
 const isDue = ({ isOver, drop, shownWith }: Dragged): boolean =>
   isOver && drop === undefined && shownWith !== undefined;
 
+function waitingGroups(objects: Mine["objects"]) {
+  const groups = new Map<Dragged["shownWith"], Set<number>>();
+
+  for (const dragged of objects.values()) {
+    if (dragged.isOver && !isDue(dragged)) {
+      const { shownWith, nextEdit } = dragged;
+
+      groups.set(shownWith, (groups.get(shownWith) ?? new Set<number>()).add(nextEdit));
+    }
+  }
+
+  return groups;
+}
+
 function firstEnd(objects: Mine["objects"]) {
-  return objects
-    .entries()
-    .find(
-      ([, dragged]) =>
-        isDue(dragged) &&
-        !objects
-          .values()
-          .some(
-            (other) =>
-              other !== dragged &&
-              other.shownWith === dragged.shownWith &&
-              other.nextEdit === dragged.nextEdit &&
-              other.isOver &&
-              other.drop !== undefined,
-          ),
-    );
+  let waiting: ReturnType<typeof waitingGroups> | undefined;
+
+  return objects.entries().find(([, dragged]) => {
+    if (!isDue(dragged)) {
+      return false;
+    }
+
+    waiting ??= waitingGroups(objects);
+
+    return waiting.get(dragged.shownWith)?.has(dragged.nextEdit) !== true;
+  });
 }
 
 const endsSingle = ({ single, drop }: Dragged): boolean =>

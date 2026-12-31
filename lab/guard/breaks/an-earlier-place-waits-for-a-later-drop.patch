@@ -1,0 +1,12 @@
+Break: Marks that others saw in one group all wait for a drop, also those that the hand had left at an earlier place
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > a drop holds back only the marks that moved on with it, and not the rest of their group
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -1,3 +1,3 @@
+-    return waiting.get(dragged.shownWith)?.has(dragged.nextEdit) !== true;
++    return !waiting.has(dragged.shownWith);
+   });
+ }

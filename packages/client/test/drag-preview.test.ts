@@ -557,11 +557,12 @@ async function behindCreate(hand: ReadonlyArray<string> = ["one"]) {
   await vi.waitFor(() => expect(sent(server)).toHaveLength(1));
   device.slow = write.promise;
 
+  const asked = device.asked;
   const { ids, saved } = drawing.addAll([ink]);
   const [added = expect.fail("no new mark")] = ids;
   const adding = failure(saved);
 
-  return { ...tab, write, added, adding };
+  return { ...tab, write, added, adding, asked };
 }
 
 async function behindGroup(hand?: ReadonlyArray<string>) {
@@ -629,7 +630,7 @@ test("a second drag that nobody saw leaves the end of the first drop in place", 
 });
 
 test("a drop ends as a cancellation when the new mark that it waits for is not kept", async () => {
-  const { drawing, server, device, write, added, adding } = await behindCreate();
+  const { drawing, server, device, write, added, adding, asked } = await behindCreate();
 
   const dropping = failure(
     drawing.saveAll([
@@ -641,6 +642,7 @@ test("a drop ends as a cancellation when the new mark that it waits for is not k
   drawing.showDrag(["one"], null);
   await setImmediate();
   expect(sent(server)).toHaveLength(1);
+  await vi.waitFor(() => expect(device.asked).toBeGreaterThan(asked));
   device.slow = undefined;
   write.reject(new Error("the device is full"));
   expect(await adding).toBeInstanceOf(Error);
