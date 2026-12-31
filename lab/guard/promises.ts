@@ -479,6 +479,13 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "cursors-through-churn",
+    group: "truth",
+    promise:
+      "After a short stall, a page sees the newest cursors and clears those of people who left",
+    alsoIn: ["apps/www/worker/presence.ts"],
+  },
+  {
     id: "website-startup",
     group: "builders",
     promise: "The website comparison flags a two second startup delay",

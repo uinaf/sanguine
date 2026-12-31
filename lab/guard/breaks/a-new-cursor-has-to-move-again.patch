@@ -1,0 +1,11 @@
+Break: New cursors have to move again when all places hold a clear
+Promise: cursors-through-churn
+Rule: #665
+Test: lab/test/cursor-replacement.test.ts > everybody else is replaced while a viewer is blocked: 15 clears and 15 new cursors arrive
+
+--- a/apps/www/worker/presence.ts
++++ b/apps/www/worker/presence.ts
+@@ -103,2 +103,2 @@
+-    return waiting ?? (tabs.size < seats.most ? undefined : all.find((one) => one.canTakeMove()));
++    return waiting;
+   }
