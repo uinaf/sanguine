@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) splits `pnpm verify` across jobs on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs the deliberate breaks, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 111 rules, 51 have a kept break and no listed gap, 26 were tested once by hand with no listed gap, 16 are partly built, 16 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+Of the 111 rules, 52 have a kept break and no listed gap, 25 were tested once by hand with no listed gap, 16 are partly built, 16 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -598,6 +598,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 #### Undo lists later work and says when a hold kept a field from going back
 
+- Checked by: [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts)
+  - Caught this mistake: [An undo also takes the cards that Ann moved back](../lab/guard/breaks/board-undo-takes-anns-moves-back.patch)
 - Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)
   - Caught this mistake: [The client reports a held field as a later edit](../lab/guard/breaks/undo-forgets-why-a-field-stayed.patch)
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)
@@ -1250,8 +1252,8 @@ What an app can expect of our packages, and what an operator can.
 | U1 | [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts) (kept) |
 | U2 | [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts) (kept) |
 | U3 | [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-6.test.ts) (kept)<br>[a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
-| U4 | [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
-| U5 | [an undo in a tree](../model/test/examples.test.ts) |
+| U4 | [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts) (kept)<br>[an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
+| U5 | [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts) (kept) |
 | U6 | [an undo in a tree](../model/test/examples.test.ts) |
 | U7 | [one entry undoes 10,000 native changes on SQLite, also after a kill](../packages/journal/test/sqlite.test.ts) |
 | U8 | [an undo whose answer was lost is still saved when it comes again after 1,000 closings](../packages/server/test/undo-limit.test.ts) |

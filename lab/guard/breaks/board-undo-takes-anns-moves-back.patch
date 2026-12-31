@@ -1,0 +1,31 @@
+Break: An undo also takes the cards that Ann moved back
+Promise: undo-keeps-later-work
+Rule: U4, U5
+Test: examples/board/test/journey.test.ts > undo keeps the three cards Ann moved and puts the rest back
+
+diff --git a/blood/core/load.blood b/blood/core/load.blood
+index 81ee95835..32c60b17c 100644
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -161,7 +161,7 @@ priv fn Undoing.first(mut u: Undoing, mut d: core.document.Draft, base: core.sta
+         fits(is_spot_mark(line.place_stays) && u.is_named(line.place_writer, object.placer(), line.place_stays))?
+     }
+     if line.point is .Some(point) {
+-        fits(object.pointer() == u.run)?
++        fits(object.pointer().id != "")?
+         let writer = u.author(line.point_writer)?
+         fits(line.point_stays == .Unspecified || (line.point_stays == .Blocked && writer == u.run))?
+         object.put_point(core.document.Point.from_schema(point), writer, u.position)
+diff --git a/blood/core/undo.blood b/blood/core/undo.blood
+index c3b8a8f78..8602cc470 100644
+--- a/blood/core/undo.blood
++++ b/blood/core/undo.blood
+@@ -117,7 +117,7 @@ priv fn put_fields_back(mut object: core.document.Object, before: core.document.
+ @cold
+ priv fn put_spot_back(mut object: core.document.Object, past: core.past.Past, run: core.writers.Writer, position: u64, is_covered: bool, mut line: schema.v1.UndoneObject) {
+     let own_place = object.placer() == run
+-    let own_point = object.pointer() == run
++    let own_point = true
+     if past.is_home {
+         if own_place && own_point && !is_covered { return }
+         let stays: schema.v1.KeptReason = if is_covered { .Held } else { .Blocked }

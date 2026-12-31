@@ -88,7 +88,6 @@ export const seen: Readonly<Record<string, Seen>> = {
   H12: {
     test: "packages/room/test/holds.test.ts > a hold that waits goes before the next group, also when an agent never stops",
   },
-  U5: { test: "model/test/examples.test.ts > an undo in a tree" },
   U6: { test: "model/test/examples.test.ts > an undo in a tree" },
   U7: {
     test: "packages/journal/test/sqlite.test.ts > one entry undoes 10,000 native changes on SQLite, also after a kill",
