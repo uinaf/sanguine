@@ -86,6 +86,9 @@ export function startApp(folder: string, ...args: ReadonlyArray<string>) {
   return start("app.ts", folder, args);
 }
 
+export const said = ({ texts }: ReturnType<typeof startApp>, words: string): number =>
+  `${texts.output}${texts.problems}`.split(words).length - 1;
+
 /** The same on a host whose Node has more options, for example fewer permissions. */
 export function startAppWith(options: string, folder: string, ...args: ReadonlyArray<string>) {
   return start("app.ts", folder, args, { NODE_OPTIONS: options });

@@ -66,8 +66,8 @@ export default defineConfig({
       "ci-crashes": reusable(
         crashes.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
       ),
-      "ci-journeys": ci("--dir lab/test --exclude '{browser,leave}.test.ts'"),
-      "ci-browser": ci("lab/test/browser.test.ts lab/test/leave.test.ts"),
+      "ci-journeys": ci("--dir lab/test --exclude '{browser,device,leave}.test.ts'"),
+      "ci-browser": ci("lab/test/browser.test.ts lab/test/device.test.ts lab/test/leave.test.ts"),
       "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim,states}/**'", builds),
       "ci-states": ci("--dir lab/states"),
       "ci-packed": reusable(
