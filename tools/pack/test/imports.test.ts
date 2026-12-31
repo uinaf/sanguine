@@ -97,10 +97,11 @@ test("the homepage editor uses only application entries, including its local imp
   expect(problems).toEqual([]);
 });
 
-test("the demo, starter, review, page editor and planning board are among the apps", () => {
+test("the demo, board, starter, review, page editor and planning board are among the apps", () => {
   expect(apps).toEqual(
     expect.arrayContaining([
       "examples/main-demo",
+      "examples/board",
       "examples/starter",
       "examples/review",
       "examples/page",

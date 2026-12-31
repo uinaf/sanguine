@@ -59,6 +59,17 @@ export const styles = `
 /* With another tool in the hand, a person draws over it. */
 .sanguine-editor[data-tool="select"] .sanguine-place {
   pointer-events: auto;
+  touch-action: none;
+}
+
+.sanguine-editor [data-item][data-selected="true"] {
+  outline: 2px dashed var(--sanguine-white-ink);
+  outline-offset: 4px;
+}
+
+.sanguine-editor [data-item]:focus-visible {
+  outline: 2px solid var(--sanguine-active);
+  outline-offset: 4px;
 }
 
 .sanguine-trail {

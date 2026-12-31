@@ -148,6 +148,7 @@ test("a test in a new folder runs in exactly one job", async () => {
   const files = [
     "apps/new/a.test.ts",
     "blood-lint/a.test.ts",
+    "examples/board/test/journey.test.ts",
     "examples/main-demo/test/commits.test.ts",
     "examples/main-demo/test/kill.test.ts",
     "examples/new/a.test.ts",

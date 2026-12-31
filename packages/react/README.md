@@ -74,6 +74,28 @@ const Board = () => (
 - **Choose what is in the bars** with `tools`, `defaultTool` and `controls`.
 - **Change the look** with a `className` that sets `--sanguine-background`, `--sanguine-grid`, `--sanguine-panel`, `--sanguine-line`, `--sanguine-text`, `--sanguine-active`, `--sanguine-active-text`, `--sanguine-white-ink`, `--sanguine-red-ink` or `--sanguine-font`.
 
+## A canvas of cards in a room
+
+```tsx
+import { type NodeProps } from "@sanguine.build/react";
+import { Editor } from "@sanguine.build/react/editor";
+import { Board, Card } from "./board.ts";
+
+const CardView = ({ node }: NodeProps<typeof Card>) => <p>{node.title}</p>;
+
+const App = () => (
+  <div style={{ height: "100vh" }}>
+    <Editor canvas={Board} views={{ card: CardView }} room={{ id: "plan" }} label="Board" />
+  </div>
+);
+```
+
+- **`canvas` is a canvas from `defineCanvas` with nodes that have `move` and `remove`,** such as cards. `views` gives one component for each node type except `Stroke`, which the editor draws as ink; `EditorViews<typeof Board>` names a missing view. A canvas editor needs a `room`.
+- **One drag or delete is one edit,** also when it moves or removes cards and strokes together.
+- **Dragging takes a hold on up to 100 selected nodes, cards first,** until the drop is decided, so agents wait. A larger selection holds its cards and then as many strokes as fit.
+- **`label` on `defineNode` names a card for screen readers** with the value of that field. The `label` on `Editor` names the drawing.
+- **Not working yet:** other people see a card move only when the drop is saved, not while it is dragged.
+
 ## While a person types or drags
 
 ```tsx
@@ -141,7 +163,7 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
 - **Call `letGo` after the last edit,** without waiting for its answer. The node shows the change at once, also without a network, where the answer can take hours. Agents wait until that edit is decided. It also lets go when the component leaves the page.
 - **Use one `useHold` for each way to hold a node,** for example one for typing and one for dragging. The first `letGo` ends the hold of its own `useHold`, whoever called `take`.
 - **A person never waits.** `isGranted` only says that agents are refused now, so do not disable anything with it.
-- **`Editor` with a `room` shares live pointer drags of up to 32 marks (W9).** A larger selection moves for others on drop. For your own nodes, `useHold` keeps agents away while a node moves. It does not share the movement.
+- **`Editor` with a `room` shares live pointer drags of up to 32 marks (W9).** A larger selection moves for others on drop. Dragging a card takes a hold on the selected nodes, cards first, up to 100, until the drop is decided, so agents wait; other people see the card move on drop.
 
 ## What was not saved
 
