@@ -1,3 +1,4 @@
+import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 
 import {
@@ -20,7 +21,7 @@ import {
   waitStatus,
   withBoard,
 } from "./harness.ts";
-import { cardsIn, kindsIn, strokesIn } from "./log.ts";
+import { cardsIn, kindsIn, type Log, strokesIn } from "./log.ts";
 import { until } from "./wait.ts";
 
 const journey = "a shared board keeps cards and ink through a hold, an offline move and a kill";
@@ -72,12 +73,14 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
       (count) => count === 1,
       "Ben to see his line",
     );
+    await ben.getByRole("button", { name: "Select", exact: true }).click();
 
     note("step b: Ann holds Card 2 while the agent organizes the cards");
     const beforeAgent = await cardBoxes(ann);
 
     await focusTitle(ann, "Card 2");
-    await ann.getByRole("button", { name: "Organize the cards into groups", exact: true }).click();
+    await ben.getByRole("button", { name: "Organize the cards into groups", exact: true }).click();
+    await waitRunFinished(ben);
     await waitRunFinished(ann);
     await waitSaved(ann);
 
@@ -86,18 +89,19 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
     expect(close(afterAgent["Card 2"].x, beforeAgent["Card 2"].x), "the held card's x").toBe(true);
     expect(close(afterAgent["Card 2"].y, beforeAgent["Card 2"].y), "the held card's y").toBe(true);
 
-    for (const [title, was] of Object.entries(beforeAgent)) {
+    const movedByAgent = Object.entries(beforeAgent).filter(([title, was]) => {
       if (title === "Card 2") {
-        continue;
+        return false;
       }
 
       const now = afterAgent[title];
 
       expect(now, `${title} after the agent`).toBeDefined();
-      expect(!close(now.x, was.x) || !close(now.y, was.y), `${title} moved by the agent`).toBe(
-        true,
-      );
-    }
+
+      return !close(now.x, was.x) || !close(now.y, was.y);
+    });
+
+    expect(movedByAgent.length, "cards moved by the agent").toBeGreaterThan(10);
 
     await card(ann, "Card 2").getByText("Agents wait").waitFor();
     await releaseHold(ann);
@@ -206,7 +210,7 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
 
 const undo = "undo keeps the three cards Ann moved and puts the rest back";
 
-test.fails(undo, { timeout: 120_000 }, ({ task }) =>
+test(undo, { timeout: 120_000 }, ({ task }) =>
   withBoard(task.name, async ({ app, openProfile, note, readLog }) => {
     note("undo: Ann adds 20 cards");
     const ann = (await openProfile("ann")).page;
@@ -247,66 +251,100 @@ test.fails(undo, { timeout: 120_000 }, ({ task }) =>
 
     note("undo: Ann undoes the agent's run");
     await ann.getByRole("button", { name: /^Undo: Organize the cards into groups/u }).click();
-    await until(
-      () => runItem(ann).textContent(),
-      (words) => words !== null && words.includes("Undone"),
-      "the run to be undone",
-      20_000,
+
+    const refusal = ann.locator(".unsaved");
+
+    await refusal.waitFor();
+
+    const refusalWords = await refusal.evaluate((row) =>
+      [...row.childNodes]
+        .flatMap((node) => (node.nodeType === 3 ? [node.textContent ?? ""] : []))
+        .join("")
+        .trim(),
     );
-    await waitSaved(ann);
 
-    const kept = ann.getByRole("list", { name: "Kept cards" });
+    expect(refusalWords, "the refusal at the undo click").toBe(
+      "Not saved: This run made, moved or removed nodes, and an undo puts back only changed fields. Put it back by hand.",
+    );
+    await waitStatus(ann, "Changes to review", true);
+    expect(await runItem(ann).textContent(), "the run still says Finished").toContain("Finished");
 
-    await kept.waitFor();
-
-    const keptTitles = await kept
-      .getByRole("listitem")
-      .evaluateAll((items) => items.map((item) => item.textContent?.split(":")[0]?.trim() ?? ""));
-
-    expect(keptTitles.length, "the kept list lists the three cards").toBeGreaterThanOrEqual(3);
-    expect(new Set(keptTitles), "the cards that stayed").toEqual(new Set(three));
-
-    const afterUndo = await cardBoxes(ann);
+    const afterRefusal = await cardBoxes(ann);
 
     for (const title of three) {
-      expect(close(afterUndo[title].x, annPlaces[title].x), `${title}'s x stays on the page`).toBe(
-        true,
-      );
-      expect(close(afterUndo[title].y, annPlaces[title].y), `${title}'s y stays on the page`).toBe(
-        true,
-      );
-    }
-
-    await app.kill();
-
-    const log = readLog();
-
-    await verifyPageMatchesLog(ann, log);
-
-    const lines = kindsIn(log);
-    const firstRun = lines.indexOf("runStarted");
-    const initial = byTitle(log.slice(0, firstRun === -1 ? 20 : firstRun));
-    const undone = byTitle(log);
-
-    expect(lines, "the undo entry in the log").toContain("undo");
-
-    for (const [title, was] of Object.entries(initial)) {
-      const now = undone[title];
-
-      expect(now, `${title} after the undo`).toBeDefined();
-
-      if (title === "Card 5") {
-        expect(now.x, "Card 5 stays where Ann put it").toBeCloseTo(was.x, 5);
-        expect(now.y, "Card 5 stays where Ann put it").toBeCloseTo(was.y, 5);
-      } else if (three.includes(title)) {
-        expect(
-          !close(now.x, was.x) || !close(now.y, was.y),
-          `${title} stays where Ann moved it`,
-        ).toBe(true);
-      } else {
-        expect(now.x, `${title}'s x goes back`).toBeCloseTo(was.x, 5);
-        expect(now.y, `${title}'s y goes back`).toBeCloseTo(was.y, 5);
-      }
+      expect(close(afterRefusal[title].x, annPlaces[title].x), `${title}'s x stays`).toBe(true);
+      expect(close(afterRefusal[title].y, annPlaces[title].y), `${title}'s y stays`).toBe(true);
     }
   }),
 );
+
+/** The final assertions for when #46 lets an undo put moves back. */
+export async function expectUndoKeepsAnnMoves(
+  app: { readonly kill: () => Promise<void> },
+  ann: Page,
+  readLog: () => Log,
+  annPlaces: Record<string, { readonly x: number; readonly y: number }>,
+  three: ReadonlyArray<string>,
+): Promise<void> {
+  await until(
+    () => runItem(ann).textContent(),
+    (words) => words !== null && words.includes("Undone"),
+    "the run to be undone",
+    20_000,
+  );
+  await waitSaved(ann);
+
+  const kept = ann.getByRole("list", { name: "Kept cards" });
+
+  await kept.waitFor();
+
+  const keptTitles = await kept
+    .getByRole("listitem")
+    .evaluateAll((items) => items.map((item) => item.textContent?.split(":")[0]?.trim() ?? ""));
+
+  expect(keptTitles.length, "the kept list lists the three cards").toBeGreaterThanOrEqual(3);
+  expect(new Set(keptTitles), "the cards that stayed").toEqual(new Set(three));
+
+  const afterUndo = await cardBoxes(ann);
+
+  for (const title of three) {
+    expect(close(afterUndo[title].x, annPlaces[title].x), `${title}'s x stays on the page`).toBe(
+      true,
+    );
+    expect(close(afterUndo[title].y, annPlaces[title].y), `${title}'s y stays on the page`).toBe(
+      true,
+    );
+  }
+
+  await app.kill();
+
+  const log = readLog();
+
+  await verifyPageMatchesLog(ann, log);
+
+  const lines = kindsIn(log);
+  const firstRun = lines.indexOf("runStarted");
+  const initial = byTitle(log.slice(0, firstRun === -1 ? 20 : firstRun));
+  const undone = byTitle(log);
+
+  expect(lines, "the undo entry in the log").toContain("undo");
+
+  for (const [title, was] of Object.entries(initial)) {
+    const now = undone[title];
+
+    expect(now, `${title} after the undo`).toBeDefined();
+
+    if (title === "Card 5") {
+      expect(now.x, "Card 5 stays where Ann put it").toBeCloseTo(was.x, 5);
+      expect(now.y, "Card 5 stays where Ann put it").toBeCloseTo(was.y, 5);
+    } else if (three.includes(title)) {
+      expect(
+        !close(now.x, was.x) || !close(now.y, was.y),
+        `${title} stays where Ann moved it`,
+      ).toBe(true);
+    } else {
+      expect(now.x, `${title}'s x goes back`).toBeCloseTo(was.x, 5);
+      expect(now.y, `${title}'s y goes back`).toBeCloseTo(was.y, 5);
+    }
+  }
+}

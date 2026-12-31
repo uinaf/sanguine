@@ -78,6 +78,7 @@ export async function withBoard(
   onTestFinished(() => browser.close());
 
   const profiles = new Map<string, Profile>();
+  const errors: Array<string> = [];
   const readLog = (): Log => readLogFrom(app.folder);
 
   const openProfile = async (profileName: string): Promise<Profile> => {
@@ -94,7 +95,7 @@ export async function withBoard(
       }
     });
     page.on("pageerror", (error) => {
-      notes.push(`page error in ${profileName}: ${error.message}`);
+      errors.push(`page error in ${profileName}: ${error.message}`);
     });
 
     let cut = false;
@@ -146,6 +147,10 @@ export async function withBoard(
 
   try {
     await play({ app, openProfile, note, readLog });
+
+    if (errors.length > 0) {
+      throw new Error(errors.join("; "));
+    }
   } catch (error) {
     failure = error;
   }
