@@ -110,7 +110,7 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
     byId.set(node.id, entry);
 
     if (isStrokeEntry(entry)) {
-      marks.push({ id: entry.node.id, ink: entry.node.ink, writer: "you" });
+      marks.push({ id: entry.node.id, ink: entry.node.ink, writer: "" });
       continue;
     }
 

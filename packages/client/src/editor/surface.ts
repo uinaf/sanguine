@@ -879,7 +879,9 @@ export function surface(
 
       if (mark.number !== number || mark.ink.color !== ink.color || mark.writer !== writer) {
         mark.number = number;
-        mark.group.setAttribute("aria-label", `Stroke ${number}, ${ink.color}, by ${writer}`);
+        const by = writer === "" ? "" : `, by ${writer}`;
+
+        mark.group.setAttribute("aria-label", `Stroke ${number}, ${ink.color}${by}`);
       }
 
       if (mark.writer !== writer || !existing) {

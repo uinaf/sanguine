@@ -1,6 +1,8 @@
 import { join } from "node:path";
 
 import { defineAgent } from "@sanguine.build/client/agent";
+import { Stroke } from "@sanguine.build/client/drawing";
+import { writeChanges } from "@sanguine.build/core/define";
 import { build } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
@@ -232,6 +234,33 @@ test("Delete with a card selected and no input focused removes it", async () => 
   await page.reload();
   await expect.poll(() => page.locator("[data-mark]").count()).toBe(2);
   expect(await page.locator("[data-item]").count()).toBe(0);
+});
+
+test("a stroke from somebody else does not say that you wrote it", async () => {
+  const { page, port } = await visit();
+  const peer = await openTab(port, Board.name);
+
+  await sees(() => peer.picture().connection, "live");
+
+  const written = writeChanges(
+    Board,
+    [
+      Stroke.create({
+        ink: JSON.stringify({ d: "M-200 -100H-100", x: 0, y: 0, width: 4, color: "white" }),
+      }),
+    ],
+    () => "stroke-1",
+  );
+
+  if (written.tag !== "changes") {
+    throw new Error(written.message);
+  }
+
+  await peer.add({ kind: "changes", changes: written.changes });
+  const mark = page.locator("[data-mark]");
+
+  await expect.poll(() => mark.count()).toBe(1);
+  expect(await mark.getAttribute("aria-label")).toBe("Stroke 1, white");
 });
 
 test("focus stays in the drawing when somebody else deletes the focused card", async () => {
