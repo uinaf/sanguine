@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) splits `pnpm verify` across jobs on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs the deliberate breaks, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 111 rules, 51 have a kept break and no listed gap, 20 were tested once by hand with no listed gap, 18 are partly built, 20 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+Of the 111 rules, 51 have a kept break and no listed gap, 26 were tested once by hand with no listed gap, 16 are partly built, 16 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -1245,11 +1245,11 @@ What an app can expect of our packages, and what an operator can.
 | U2 | [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts) (kept) |
 | U3 | [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-6.test.ts) (kept)<br>[a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
 | U4 | [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
-| U5 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U6 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U7 | [one entry undoes 10,000 native changes on SQLite, also after a kill](../packages/journal/test/sqlite.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U8 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) and [#46](https://github.com/uinaf/sanguine/issues/46) |
-| U9 | [of two undos in one group, the second one works on what the first one left](../packages/core/test/runs.test.ts)<br>Partly built: [#46](https://github.com/uinaf/sanguine/issues/46) |
+| U5 | [an undo in a tree](../model/test/examples.test.ts) |
+| U6 | [an undo in a tree](../model/test/examples.test.ts) |
+| U7 | [one entry undoes 10,000 native changes on SQLite, also after a kill](../packages/journal/test/sqlite.test.ts) |
+| U8 | [an undo whose answer was lost is still saved when it comes again after 1,000 closings](../packages/server/test/undo-limit.test.ts) |
+| U9 | [two undos after each short story, apart and in one group](../model/test/two-undos.test.ts) |
 
 ### [8. Text](rules.md#8-text)
 
@@ -1273,7 +1273,7 @@ What an app can expect of our packages, and what an operator can.
 | P2 | [a checker that takes all memory costs the canvas one start for each try, and the tries get rare](../packages/cloudflare/test/checks.test.ts) (kept)<br>[a snapshot with another text is wrong](../packages/checker/test/check.test.ts) (kept)<br>[a canvas never opens from a snapshot that nobody has checked](../packages/room/test/from-snapshot.test.ts) (kept)<br>[a late journal page never reaches a stopped thread](../packages/checker/test/check.test.ts) (kept) |
 | P3 | [a snapshot stays as it was at its first part, whatever is saved between two parts](../packages/core/test/snapshots.test.ts) |
 | P4 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
-| P5 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
+| P5 | [runs that one end of access ended can each be undone, also after a snapshot](../model/test/ended-together.test.ts) |
 | P6 | Not built: [#41](https://github.com/uinaf/sanguine/issues/41) |
 | P7 | [the oldest of three goes, with its parts, after both newer ones were read](../packages/room/test/snapshots.test.ts) |
 | P8 | [a part that is missing or changed is damaged, and the others are not (P8)](../packages/journal/test/sqlite.test.ts) (kept) |

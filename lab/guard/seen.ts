@@ -88,16 +88,16 @@ export const seen: Readonly<Record<string, Seen>> = {
   H12: {
     test: "packages/room/test/holds.test.ts > a hold that waits goes before the next group, also when an agent never stops",
   },
-  U5: { open: [46] },
-  U6: { open: [46] },
+  U5: { test: "model/test/examples.test.ts > an undo in a tree" },
+  U6: { test: "model/test/examples.test.ts > an undo in a tree" },
   U7: {
     test: "packages/journal/test/sqlite.test.ts > one entry undoes 10,000 native changes on SQLite, also after a kill",
-    open: [46],
   },
-  U8: { open: [41, 46] },
+  U8: {
+    test: "packages/server/test/undo-limit.test.ts > an undo whose answer was lost is still saved when it comes again after 1,000 closings",
+  },
   U9: {
-    test: "packages/core/test/runs.test.ts > of two undos in one group, the second one works on what the first one left",
-    open: [46],
+    test: "model/test/two-undos.test.ts > two undos after each short story, apart and in one group",
   },
   P1: {
     test: "packages/room/test/snapshots.test.ts > the next snapshot waits until the log since the last one is as large as that one",
@@ -106,7 +106,9 @@ export const seen: Readonly<Record<string, Seen>> = {
     test: "packages/core/test/snapshots.test.ts > a snapshot stays as it was at its first part, whatever is saved between two parts",
   },
   P4: { open: [41] },
-  P5: { open: [41] },
+  P5: {
+    test: "model/test/ended-together.test.ts > runs that one end of access ended can each be undone, also after a snapshot",
+  },
   P6: { open: [41] },
   P7: {
     test: "packages/room/test/snapshots.test.ts > the oldest of three goes, with its parts, after both newer ones were read",

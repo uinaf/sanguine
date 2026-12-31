@@ -1179,7 +1179,7 @@ With 1,001 open runs of ann and no other closed one, the record of the run that 
 ## 11. Not part of this version
 
 - **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The rules say what the host does with them.
-- **Runs and undo.** Not here: an end after a quiet time, limits on the earlier values of all runs together (#44, #128). What a client does after `moved` and `has_children` (#89). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
+- **Runs and undo.** Not here: an end after a quiet time, limits on the earlier values of all runs together (#44, #128). What a client does after `moved` and `has_children` (#89). The first position that a start may search from, and the random bytes of each edit (#39).
 - **What a restart forgets:** refusals and the answer `undone`. It decides such an edit again, unless its number is below the floor.
 - **Pass positions.** Section 4 checks rights. Checking whether a Stop requires a newer pass for the next start still waits for #47 (S13).
 - **Later issues.** Field types, defaults, limits and permissions (#31), forgetting old clients and old deleted ids (E10, P9, #35), removal (S1 to S7), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.

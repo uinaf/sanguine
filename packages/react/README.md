@@ -251,7 +251,7 @@ const Runs = () => {
 ```
 
 - **An undo is final.** Nobody can take it back, so tell people before they click.
-- **An undo puts back fields only.** A run that moved, created or removed a node is refused whole; show `message` and `next` from the answer or from `useUnsaved`, which says to put it back by hand. An undo is one entry: at most 2,034 objects with one short field each fit today ([#46](https://github.com/uinaf/sanguine/issues/46)).
+- **An undo puts back everything the run changed, and keeps what somebody else changed later.** Show `message` and `next` from the answer or from `useUnsaved`. A run is refused whole when its undo would go above 4,194,304 bytes or 20,400 items; an edit that would make a run full is refused with `run_full`, so every saved run can be undone.
 - **Keep focus on the run.** Another tab can end it while a button has focus. Keep the button in place and check `canStop` or `canUndo` in the click handler.
 - **`whyNoUndo` says why an undo has to wait,** for example until the changes of a closed tab are saved. It is `null` when the run can be undone, when there is nothing to undo, and while a stop or an undo of it waits already. It is also `null` for the moment after a page loads while it looks for what closed tabs left.
 - **It never takes back what somebody changed later.** `state.kept` says what stayed: the node, the field, its value and who wrote it. Of a node that somebody removed, `gone` has the last state, missing when it does not fit the definition.
