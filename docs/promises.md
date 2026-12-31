@@ -636,6 +636,8 @@ Everybody gets the same changes in the same order, and what your page only guess
 
 - Checked by: [a corner in a shadow root resizes the box without moving it](../packages/client/test/resize.test.ts)
   - Caught this mistake: [Looking for handles in the outer page misses a corner inside a shadow root](../lab/guard/breaks/a-corner-disappears-in-a-shadow-root.patch)
+- Checked by: [a held Alt+Left stays with the drawing after another person erases the shape](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [When the selection disappears, the browser gets Alt+Left in the middle of a resize](../lab/guard/breaks/a-held-resize-goes-back.patch)
 - Checked by: [a resize sends no drag and saves no part of another person's move](../packages/client/test/resize.test.ts)
   - Caught this mistake: [A person resizing one corner shows the others a move of the whole shape](../lab/guard/breaks/a-resize-moves-the-whole-shape.patch)
 - Checked by: [the opposite corner of an ellipse stays exactly, also between two stored steps](../packages/client/test/resize.test.ts)

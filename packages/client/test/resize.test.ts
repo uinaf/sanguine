@@ -587,6 +587,36 @@ test("Alt and the arrow keys resize a shape with one save, and still move a line
   });
 });
 
+test("a held Alt+Left stays with the drawing after another person erases the shape", async () => {
+  await withMarks([inkOf(box)], async (page) => {
+    await page.evaluate(() => {
+      const { dataset } = document.body;
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowLeft") {
+          const who = event.defaultPrevented ? "editor" : "browser";
+          dataset["left"] = `${dataset["left"] ?? ""}${who} `;
+          event.preventDefault();
+        }
+      });
+    });
+
+    await select(page);
+    await page.keyboard.down("Alt");
+    await page.keyboard.down("ArrowLeft");
+    expect(await shown(page)).toBe("M-100 -50H99V50H-100Z");
+    await page.evaluate(() => window.board.change("0", ""));
+    expect(await page.locator("[data-mark]").count()).toBe(0);
+    await page.keyboard.down("ArrowLeft");
+    await page.keyboard.up("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.up("Alt");
+
+    expect(await page.locator("body").getAttribute("data-left")).toBe("editor editor browser ");
+    expect(await saves(page)).toEqual([]);
+  });
+});
+
 const handles = (page: Page) => page.locator("[data-corner]").count();
 
 test("only one selected box or ellipse of the tools has handles", async () => {

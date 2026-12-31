@@ -1218,6 +1218,10 @@ export function surface(
     }
 
     if (id === null ? !selected.size : !selected.has(id)) {
+      if (arrow && gesture?.kind === "nudge" && gesture.held.has(event.code)) {
+        event.preventDefault();
+      }
+
       return;
     }
 
