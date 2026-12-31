@@ -10,9 +10,14 @@ const COUNT: u64 = 4
 /// What people hold during one group. `inside` counts for each object the held ones that lie inside it.
 /// Blood makes the whole code of a map again for each type of value, so the count is in the `size` of a
 /// type that the core has anyway.
-pub struct Cover { priv held: Vec<str>, priv inside: core.map.Map<core.pack.Packed>, priv is_ready: bool }
+pub struct Cover {
+    priv held: Vec<str>
+    priv inside: core.map.Map<core.pack.Packed>
+    priv is_ready: bool
+    pub names: Vec<u8>
+}
 
-pub fn Cover.new(held: Vec<str>) -> Cover { Cover { held: held.clone(), inside: core.map.Map.new(), is_ready: false } }
+pub fn Cover.new(held: Vec<str>) -> Cover { Cover { held: held.clone(), inside: core.map.Map.new(), is_ready: false, names: [] } }
 
 pub fn Cover.is_empty(cover: Cover) -> bool { cover.held.len() == 0 }
 
@@ -124,17 +129,25 @@ priv fn Cover.count(cover: Cover, id: str) -> u64 {
     known.size
 }
 
-priv fn Cover.put(mut cover: Cover, id: str, count: u64) {
-    if count == 0 { let _ = cover.inside.remove(id) } else { cover.inside.insert(id.clone(), core.pack.Packed { bytes: [], size: count }) }
+priv fn Cover.update(mut cover: Cover, id: str, parent: str, own: u64, less: u64, more: u64) {
+    let count = cover.count(parent) + more - less
+    let bytes: Vec<u8> = match cover.inside.remove(parent) {
+        .Some(old) => old.bytes.clone()
+        .None => []
+    }
+    if count == 0 { return }
+    if cover.inside.get_view(id) is .Some(child) { core.holds.combine(mut bytes, child.bytes, more > 0) }
+    core.holds.change(mut bytes, own, more > 0)
+    cover.inside.insert(parent.clone(), core.pack.Packed { bytes: move bytes, size: count })
 }
 
 /// Counts held objects that come into this parent or leave it, up to the top.
-priv fn count_held(base: core.document.Document, mut top: core.document.Layer, parent: str, less: u64, more: u64) {
+priv fn count_held(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str, less: u64, more: u64) {
     if !top.cover.is_ready || less == more { return }
+    let own = core.holds.index_of(top.cover.held, id)
     let at = parent.clone()
     while at != "" {
-        let count = top.cover.count(at) + more - less
-        top.cover.put(at, count)
+        top.cover.update(id, at, own, less, more)
         at = parent_of(base, top, at)
     }
 }
@@ -151,14 +164,14 @@ pub fn attach(base: core.document.Document, mut top: core.document.Layer, id: st
     let height = below(base, top, id) + 1
     count_child(base, mut top, parent, 0, height)
     let held = top.cover.held_with(id)
-    count_held(base, mut top, parent, 0, held)
+    count_held(base, mut top, id, parent, 0, held)
 }
 
 pub fn detach(base: core.document.Document, mut top: core.document.Layer, id: str, parent: str) {
     let height = below(base, top, id) + 1
     count_child(base, mut top, parent, height, 0)
     let held = top.cover.held_with(id)
-    count_held(base, mut top, parent, held, 0)
+    count_held(base, mut top, id, parent, held, 0)
 }
 
 /// The object is there now, and has no children.
@@ -230,7 +243,13 @@ priv fn prepare(base: core.document.Document, mut top: core.document.Layer) {
             }
         }
         let count = top.cover.count(parent) + together
-        top.cover.put(parent, count)
+        let .Some(old) = top.cover.inside.remove(parent) else {
+            assert false
+            return
+        }
+        let bytes = old.bytes.clone()
+        for i in next - together..next { core.holds.change(mut bytes, i + 1, true) }
+        top.cover.inside.insert(parent.clone(), core.pack.Packed { bytes: move bytes, size: count })
     }
     let end = found.len()
     while ways.try_pop() is .Some(start) {
@@ -238,12 +257,30 @@ priv fn prepare(base: core.document.Document, mut top: core.document.Layer) {
             let count = top.cover.count(found[index])
             let parent = parent_of(base, top, found[index])
             if parent != "" {
-                let more = top.cover.count(parent) + count
-                top.cover.put(parent, more)
+                top.cover.update(found[index], parent, 0, 0, count)
             }
         }
         end = start
     }
+}
+
+pub fn collect(base: core.document.Document, mut top: core.document.Layer, id: str, descendants: bool, mut previous: str) {
+    if !core.document.exists(base, top, id) { return }
+    let own = core.holds.index_of(top.cover.held, id)
+    core.holds.include(mut top.cover.names, own)
+    let at = parent_of(base, top, id)
+    if previous != at {
+        previous = at.clone()
+        while at != "" {
+            let index = core.holds.index_of(top.cover.held, at)
+            core.holds.include(mut top.cover.names, index)
+            at = parent_of(base, top, at)
+        }
+    }
+    if !descendants || !has_children(base, top, id) { return }
+    prepare(base, mut top)
+    let .Some(known) = top.cover.inside.get_view(id) else { return }
+    core.holds.first(mut top.cover.names, known.bytes)
 }
 
 /// Whether somebody holds this object or one that it lies in.

@@ -1,0 +1,12 @@
+Break: The first welcome lets an early stroke go out before the drawing arrives
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > an early stroke stays on the list until the first drawing has loaded
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -305,3 +305,3 @@
+-    if (connection === "live") {
++    if (connection !== "offline" && you !== undefined) {
+       loadedHistory = client.history();
+     }

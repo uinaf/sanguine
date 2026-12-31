@@ -2,11 +2,17 @@ import type { Mark } from "@sanguine.build/client/editor";
 
 type Marks = ReadonlyArray<Mark>;
 
+type InkChange = Pick<Mark, "id" | "ink">;
+
 export type LocalDrawing = {
   readonly marks: () => Marks;
   readonly subscribe: (hear: () => void) => () => void;
   /** Without an `id` it adds a mark. Empty ink removes one. */
   readonly save: (id: string | null, ink: string) => void;
+  /** Changes several marks as one step to undo. */
+  readonly saveAll: (changes: ReadonlyArray<InkChange>) => void;
+  /** Adds several marks as one step to undo, or none for empty ink. Gives the ids of the new marks. */
+  readonly addAll: (inks: ReadonlyArray<string>) => ReadonlyArray<string>;
   readonly canUndo: () => boolean;
   readonly canRedo: () => boolean;
   readonly undo: () => void;
@@ -18,18 +24,23 @@ const newId = (): string =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
 
-function withInk(marks: Marks, id: string | null, ink: string): Marks {
-  if (id === null) {
-    return ink === "" ? marks : [...marks, { id: newId(), ink, writer: "you" }];
-  }
+function withInks(marks: Marks, changes: ReadonlyArray<InkChange>): Marks {
+  const inks = new Map(changes.map(({ id, ink }) => [id, ink]));
+  let isChanged = false;
 
-  if (!marks.some((mark) => mark.id === id && mark.ink !== ink)) {
-    return marks;
-  }
+  const next = marks.flatMap((mark) => {
+    const ink = inks.get(mark.id);
 
-  return ink === ""
-    ? marks.filter((mark) => mark.id !== id)
-    : marks.map((mark) => (mark.id === id ? { ...mark, ink } : mark));
+    if (ink === undefined || ink === mark.ink) {
+      return mark;
+    }
+
+    isChanged = true;
+
+    return ink === "" ? [] : { ...mark, ink };
+  });
+
+  return isChanged ? next : marks;
 }
 
 /** A drawing that only this page has. */
@@ -47,7 +58,28 @@ export function newLocalDrawing(initial: Marks): LocalDrawing {
     }
   }
 
+  function step(next: Marks): void {
+    if (next !== now) {
+      past = [...past, now];
+      future = [];
+      show(next);
+    }
+  }
+
+  function addAll(inks: ReadonlyArray<string>): ReadonlyArray<string> {
+    if (inks.length === 0 || inks.includes("")) {
+      return [];
+    }
+
+    const added = inks.map((ink) => ({ id: newId(), ink, writer: "you" }));
+
+    step([...now, ...added]);
+
+    return added.map(({ id }) => id);
+  }
+
   return {
+    addAll,
     marks: () => now,
     subscribe: (hear) => {
       listeners.add(hear);
@@ -57,13 +89,14 @@ export function newLocalDrawing(initial: Marks): LocalDrawing {
       };
     },
     save: (id, ink) => {
-      const next = withInk(now, id, ink);
-
-      if (next !== now) {
-        past = [...past, now];
-        future = [];
-        show(next);
+      if (id !== null) {
+        step(withInks(now, [{ id, ink }]));
+      } else {
+        addAll([ink]);
       }
+    },
+    saveAll: (changes) => {
+      step(withInks(now, changes));
     },
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,

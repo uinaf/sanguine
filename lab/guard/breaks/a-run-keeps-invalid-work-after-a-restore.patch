@@ -1,0 +1,11 @@
+Break: Invalid work of a run from before a restore goes into unsaved work
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/restored.test.ts > nothing from an old run goes into the new page's unsaved work, even an invalid change
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -439,2 +439,2 @@
+-    if (agent?.wasRestored()) {
++    if (agent !== undefined && agent.runOf === "") {
+       return turnAway(runIsOver);

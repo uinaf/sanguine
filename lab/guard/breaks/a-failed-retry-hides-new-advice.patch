@@ -1,0 +1,12 @@
+Break: A failed retry hides the new advice when a closed tab has the missing change
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > new advice for the same change replaces a failure and the failure stays gone
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -204,3 +204,3 @@
+-    if (failed && (failed.id !== first.id || failed.message !== message)) {
++    if (failed && failed.id !== first.id) {
+       failed = undefined;
+     }

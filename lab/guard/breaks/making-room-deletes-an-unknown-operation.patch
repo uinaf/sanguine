@@ -1,0 +1,12 @@
+Break: After a restart, making room deletes an operation that nobody could look up yet
+Promise: every-edit-ends
+Rule: #667
+Test: packages/cloudflare/test/intents.test.ts > after a restart a run is kept until somebody could tell how its edit ended
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -365,3 +365,3 @@
+       for (const row of kept) {
+         const { operation, payload } = parse(Asked, row);
+-        const isRefused = attempts.get(keyOf(run, operation))?.isRefused ?? false;
++        const isRefused = attempts.get(keyOf(run, operation))?.isRefused ?? true;

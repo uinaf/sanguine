@@ -33,6 +33,9 @@ export const patience = {
  */
 export const places = { edits: openEdits, requests: stopPlaces, questions: 16 };
 
+/** W9. Skip new drag places when a whole round is waiting. Ends and edits still go out. */
+export const dragBufferBytes = 8 * 1024;
+
 export const lookMs = 1000;
 
 /**
@@ -62,6 +65,9 @@ export const asking = {
   ...{ turnMs: 2000, tellMs: 100, answerMs: 30_000, warnedMs: 60_000 },
   ...{ firstPauseMs: 1000, longestPauseMs: 60_000 },
 };
+
+/** A fraction of the time the server keeps a place. Leave time for the pass and the hello. */
+export const returning = { from: 0.83, to: 0.88 };
 
 /** How often a page renews what somebody has in the hand, once the last answer is there (H8). */
 export const renewMs = 1000;

@@ -52,7 +52,7 @@ function listenToChangedAlerts() {
   }).observe(document, { subtree: true, characterData: true });
 }
 
-async function open({ name }: State) {
+async function open({ name }: State, finished: typeof onTestFinished) {
   const page = await (browser ?? expect.fail("no browser runs")).newPage({
     viewport: { width: 1000, height: 700 },
     ...{ locale: "en-GB", timezoneId: "UTC" },
@@ -60,7 +60,7 @@ async function open({ name }: State) {
 
   const evidence = await watchPage(page);
 
-  onTestFinished(async ({ task }) => {
+  finished(async ({ task }) => {
     if (task.result?.state === "fail") {
       await evidence.keep(task.name);
     }
@@ -96,27 +96,29 @@ const buttonsOf = (page: Page): Promise<Array<string | null>> =>
     .getByRole("button", { disabled: false })
     .evaluateAll((all) => all.map((each) => each.getAttribute("aria-label") ?? each.textContent));
 
-const says = async (page: Page, wanted: ReadonlyArray<string>): Promise<void> => {
-  await expect.poll(() => wordsOf(page), { timeout: patienceMs }).toEqual(wanted);
+const says = async (
+  page: Page,
+  wanted: ReadonlyArray<string>,
+  check: typeof expect,
+): Promise<void> => {
+  await check.poll(() => wordsOf(page), { timeout: patienceMs }).toEqual(wanted);
 };
 
-test.for(states)(
+test.concurrent.for(states)(
   "$name says how it is, a screen reader hears it, and it fits on a narrow screen",
-  async (state) => {
-    const { page, heard } = await open(state);
+  async (state, { onTestFinished: finished, expect: check }) => {
+    const { page, heard } = await open(state, finished);
 
     const { buttons = [], hears = state.says } = state;
 
-    await says(page, state.says);
-    await expect
+    await says(page, state.says, check);
+    await check
       .poll(() => buttonsOf(page), { timeout: patienceMs })
       .toEqual(buttons.map(({ name }) => name));
 
     const isHeard = () => hears.every((words) => heard.some((each) => each.startsWith(words)));
 
-    await expect
-      .poll(isHeard, { timeout: 5000, message: `heard: ${heard.join(" | ")}` })
-      .toBe(true);
+    await check.poll(isHeard, { timeout: 5000, message: `heard: ${heard.join(" | ")}` }).toBe(true);
 
     await page.setViewportSize({ width: 390, height: 700 });
 
@@ -128,7 +130,7 @@ test.for(states)(
           .map(({ textContent }) => textContent),
       );
 
-    expect(cutOff, "what a narrow screen cuts off").toEqual([]);
+    check(cutOff, "what a narrow screen cuts off").toEqual([]);
   },
 );
 
@@ -155,7 +157,7 @@ test("Tab goes through the cards as a person sees them, and a card that moves ke
   };
 
   await page.goto(`${url}/?state=canvas-card_moves`);
-  await says(page, ["Saved"]);
+  await says(page, ["Saved"], expect);
   expect([await next(), await next(), await next()]).toEqual([
     "Week of Borrow the tents",
     "Week of Find a stage",
@@ -211,13 +213,13 @@ const presses = states.flatMap((state) =>
   (state.buttons ?? []).map((button) => ({ state, button, name: state.name, press: button.name })),
 );
 
-test.for(presses)(
+test.concurrent.for(presses)(
   'in $name, "$press" works without a mouse, and the focus stays',
-  async ({ state, button: { name, then } }) => {
-    const { page } = await open(state);
+  async ({ state, button: { name, then } }, { onTestFinished: finished, expect: check }) => {
+    const { page } = await open(state, finished);
     const button = page.getByRole("button", { name, exact: true });
 
-    await says(page, state.says);
+    await says(page, state.says, check);
 
     for (let tabs = 0; tabs < mostTabs; tabs += 1) {
       if (await button.evaluate((element) => element === document.activeElement)) {
@@ -228,11 +230,11 @@ test.for(presses)(
     }
 
     await page.keyboard.press("Enter");
-    await says(page, then);
+    await says(page, then, check);
 
     const isLost = await page.evaluate(() => document.activeElement === document.body);
 
-    expect(isLost, "the focus is lost").toBe(false);
+    check(isLost, "the focus is lost").toBe(false);
   },
 );
 

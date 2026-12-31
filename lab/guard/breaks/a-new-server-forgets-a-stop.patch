@@ -1,0 +1,15 @@
+Break: A server that takes over loads the end of a run and leaves the run open
+Promise: stop-is-final
+Rule: S8
+Test: packages/room/test/stop-takeover.test.ts > a server that takes over knows a Stop that the dead one had stored
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -183,3 +183,6 @@
+     top.head += 1
+-    core.runs.follow(base, mut top, entry.kind, writers)
++    match entry.kind {
++        .RunEnded(_) => {}
++        _ => core.runs.follow(base, mut top, entry.kind, writers)
++    }
+     top.raise_floor(base, id, floor)

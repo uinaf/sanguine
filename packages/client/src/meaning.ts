@@ -1,8 +1,15 @@
 import { type Edit, RunEnd } from "@sanguine.build/proto/v1";
-import type { Kept, UnseenEdit, Work } from "./client.ts";
+import type { Item, Kept, OpenEdit, UnseenEdit, Work } from "./client.ts";
 import type { InitialName } from "./initial.ts";
+import type { Confirmed } from "./seen.ts";
 
 export const undoMeaning = 2;
+
+/**
+ * The reply can arrive before the entry. It belongs to this edit and the item that shows it, even
+ * when another edit uses the same changes. After a reload only the entry tells.
+ */
+export const savedAt = new WeakMap<OpenEdit | Item, Confirmed>();
 
 export const textOf = (random: Uint8Array): string =>
   Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");

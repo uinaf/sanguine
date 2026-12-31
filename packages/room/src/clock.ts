@@ -58,18 +58,22 @@ class NoAnswer extends Error {
   override readonly name = "NoAnswer";
 }
 
-/** One limit for the wait for all answers that go through it. Call `stop` when the last one is there. */
+/**
+ * One limit for the wait for all answers that go through it. Call `stop` when the last one is there.
+ * `why` gives what kept the answer back, if anybody knows.
+ */
 export function deadline(
   clock: Clock,
   ms: number,
   who: string,
+  why: () => ErrorOptions | undefined = () => undefined,
 ): { answer: <Answer>(answer: Promise<Answer>) => Promise<Answer>; stop: () => void } {
   const { promise: late, reject } = Promise.withResolvers<never>();
 
   late.catch(() => {});
 
   const stop = later(clock, ms, () => {
-    reject(new NoAnswer(`${who} gave no answer in ${ms / 1000} seconds`));
+    reject(new NoAnswer(`${who} gave no answer in ${ms / 1000} seconds`, why()));
   });
 
   return { answer: async (answer) => Promise.race([answer, late]), stop };

@@ -1,0 +1,11 @@
+Break: A tab that borrows a place forgets the other pages that it still waits for
+Promise: return-to-the-drawing
+Rule: #664
+Test: lab/test/door.test.ts > a place that went from tab to tab waits for each of them
+
+--- a/apps/www/worker/door.ts
++++ b/apps/www/worker/door.ts
+@@ -111,3 +111,2 @@
+       places.delete(waiting[0]);
+-      [, before] = waiting;
+     }

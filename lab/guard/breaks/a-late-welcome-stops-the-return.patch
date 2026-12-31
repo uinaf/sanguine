@@ -1,0 +1,13 @@
+Break: A second welcome with the old pass cancels the early request for a new one
+Promise: return-to-the-drawing
+Rule: #664
+Test: packages/client/test/passes.test.ts > two losses of a live connection can each shorten one pause
+
+--- a/packages/client/src/passes.ts
++++ b/packages/client/src/passes.ts
+@@ -381,4 +381,2 @@
+     taken: (used) => {
+-      if (!judged.has(used)) {
+-        stopReturning();
+-      }
++      stopReturning();

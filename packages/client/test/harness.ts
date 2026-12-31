@@ -2,7 +2,7 @@ import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
 import { largestName } from "@sanguine.build/core/inside";
-import { afterEach, expect, vi } from "vite-plus/test";
+import { afterEach, expect, onTestFinished, vi } from "vite-plus/test";
 import {
   type Answer,
   type Change,
@@ -43,6 +43,8 @@ export type Line = {
   /** Its socket throws at the next message. */
   isBroken: boolean;
   state: "open" | "closed";
+  /** The page said before its close that it comes back. */
+  returns: boolean;
 };
 
 export const work = (changes: ReadonlyArray<Change>): Work => ({ kind: "changes", changes });
@@ -203,6 +205,37 @@ export function closedTabsOf(store: Store): ClosedTabs {
   };
 }
 
+/** Cores for one page. A test can hold the next one back, and then let it open or fail. */
+export function newCores() {
+  let next: { readonly reach: () => void; readonly ready: Promise<void> } | undefined;
+
+  return {
+    openCore: async () => {
+      const held = next;
+
+      next = undefined;
+      held?.reach();
+      await held?.ready;
+
+      return newCore();
+    },
+    holdNext: () => {
+      const reached = Promise.withResolvers<void>();
+      const ready = Promise.withResolvers<void>();
+
+      ready.promise.catch(() => {});
+      onTestFinished(() => ready.resolve());
+      next = { reach: reached.resolve, ready: ready.promise };
+
+      return {
+        reached: reached.promise,
+        open: () => ready.resolve(),
+        fail: () => ready.reject(new Error("no memory for a core")),
+      };
+    },
+  };
+}
+
 /** A tab with nothing on it yet, and the server at the other end of its lines. */
 export function newWires(
   device: TestDevice = newDevice(),
@@ -223,6 +256,7 @@ export function newWires(
       said: [],
       isBroken: false,
       state: "open",
+      returns: false,
       tell: (kind) => {
         const message = encodeServerMessage({ kind });
 
@@ -264,6 +298,9 @@ export function newWires(
             ? `sent ${message.value.kind.value.number}`
             : `said ${message.value.kind.case}`,
         );
+      },
+      willReturn: () => {
+        line.returns = line.state === "open";
       },
       close: () => {
         line.state = "closed";

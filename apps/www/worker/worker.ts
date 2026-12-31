@@ -49,6 +49,10 @@ async function page(request: Request, env: Env, tester: Tester): Promise<Respons
     return guarded(asset);
   }
 
+  if (tester.until <= Date.now()) {
+    return deny(403);
+  }
+
   const visit = await askEntrance(env, "visit", tester, request);
 
   if (visit.status === 403 || visit.status === 429) {
@@ -72,29 +76,43 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
     return deny(403);
   }
 
-  const verdict = await verify(request.headers.get("Cf-Access-Jwt-Assertion"), config);
+  const known = actions.get(pathname);
+  const isUpgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+  const isOwn = request.headers.get("Origin") === config.ORIGIN;
+
+  const asksForPass =
+    known?.action === "pass" && request.method === known.method && !isUpgrade && isOwn;
+
+  const signed = request.headers.get("Cf-Access-Jwt-Assertion");
+  const verdict = await verify(signed, config, asksForPass);
+
+  if (verdict.tag === "ended") {
+    const { id } = verdict;
+
+    return guarded(await askEntrance(env, "ended", { id, until: 0 }, request), "no-store");
+  }
 
   if (verdict.tag !== "tester") {
     return deny(verdict.tag === "refused" ? 403 : 503);
   }
 
-  const known = actions.get(pathname);
-
   if (known === undefined) {
     return page(request, env, verdict.tester);
   }
-
-  const isUpgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
 
   if (request.method !== known.method || isUpgrade !== (known.action !== "pass")) {
     return deny(405);
   }
 
-  if (request.headers.get("Origin") !== config.ORIGIN) {
+  if (!isOwn) {
     return deny(403);
   }
 
   const given = await askEntrance(env, known.action, verdict.tester, request);
+
+  if (asksForPass && given.ok && verdict.tester.until <= Date.now()) {
+    return guarded(deny(401), "no-store");
+  }
 
   return given.status === 101 ? given : guarded(given, "no-store");
 }

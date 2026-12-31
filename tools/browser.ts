@@ -1,4 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -36,11 +37,10 @@ export const pinnedName = (name: BrowserName): string => browsers[name].pinned;
 const wrong = /^it is version .+$/mu;
 const missingPackage = /loading shared libraries: (?<library>[^\s:]+)|missing dependencies/u;
 
-export async function checkBrowser(root: string): Promise<Finding> {
-  const name = browserName();
-
+export async function checkBrowser(root: string, name = browserName()): Promise<Finding> {
   try {
     const { stdout } = await run(process.execPath, [join(root, "tools/browser-probe.ts")], {
+      env: { ...process.env, SANGUINE_BROWSER: name },
       timeout: startLimitMs,
     });
 
@@ -65,11 +65,11 @@ export async function checkBrowser(root: string): Promise<Finding> {
   }
 }
 
-function installBrowser(root: string): void {
+async function installBrowser(root: string): Promise<void> {
   const name = browserName();
 
   try {
-    execFileSync(
+    const child = spawn(
       process.execPath,
       [
         join(root, "node_modules/playwright/cli.js"),
@@ -77,6 +77,12 @@ function installBrowser(root: string): void {
       ],
       { stdio: "inherit" },
     );
+
+    await once(child, "close");
+
+    if (child.exitCode !== 0) {
+      throw new Error(`Playwright installer ended with ${child.signalCode ?? child.exitCode}`);
+    }
   } catch (error) {
     throw new CouldNotRun(`could not install ${name} for the browser tests, see the lines above`, {
       cause: error,
@@ -91,7 +97,7 @@ export async function repairBrowser(root: string): Promise<Finding> {
     return before;
   }
 
-  installBrowser(root);
+  await installBrowser(root);
 
   return checkBrowser(root);
 }

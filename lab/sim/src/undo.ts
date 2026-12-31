@@ -127,7 +127,7 @@ export function trace(
   }
 }
 
-type Reason = "changed" | "blocked" | "in use";
+type Reason = "changed" | "held" | "blocked" | "in use";
 
 const sayFieldBack = (id: string, name: string, to: Omit<Field, "position"> | undefined): string =>
   `${name} of ${id} goes back to ${to === undefined ? "nothing" : `${to.value} by ${to.writer}`}`;
@@ -254,13 +254,14 @@ const cut = (value: number): number => Math.max(-bound, Math.min(bound, value));
 const isMissing = (value: string | undefined): value is undefined => value === undefined;
 
 /**
- * Undoes a run by SPEC.md, section 5a, without the product. No page of the stories holds an object, and
- * no card is near a limit, so nothing here has the reasons `held` and `full`.
+ * Undoes a run by SPEC.md, section 5a, without the product. No card is near a limit, so nothing here
+ * has the reason `full`.
  */
 export function takeBack(
   canvas: { readonly cards: Cards; readonly deleted: ReadonlySet<string>; readonly head: number },
   { author: run, traces }: { readonly author: string; readonly traces: Traces },
   asker: string,
+  held: ReadonlySet<string> = new Set(),
 ): { cards: Cards; deleted: ReadonlySet<string>; did: ReadonlyArray<string> } {
   const position = canvas.head + 1;
   const cards = new Map(canvas.cards);
@@ -293,6 +294,8 @@ export function takeBack(
 
       if (now !== undefined && !isOwn(now)) {
         stays(id, `${name} of ${id}`, "changed", now.writer);
+      } else if (now !== undefined && held.has(id) && gone === undefined) {
+        stays(id, `${name} of ${id}`, "held", now.writer);
       } else if (now !== undefined) {
         if (before === undefined) {
           fields.delete(name);
@@ -349,6 +352,8 @@ export function takeBack(
     if (home !== undefined || order !== undefined) {
       if (!isOwn(card.place)) {
         placeStays(id, "changed", card.place.writer);
+      } else if (held.has(id) && gone === undefined) {
+        placeStays(id, "held");
       } else if (hasValue(order)) {
         next = { ...next, place: { ...order, parent: card.place.parent, position } };
 
@@ -363,6 +368,8 @@ export function takeBack(
     if (home !== undefined || point !== undefined) {
       if (!isOwn(card.point)) {
         pointStays(id, "changed", card.point.writer);
+      } else if (held.has(id) && gone === undefined) {
+        pointStays(id, "held");
       } else if (hasValue(point)) {
         next = { ...next, point: { ...point, position } };
 
@@ -393,7 +400,13 @@ export function takeBack(
     if (home !== undefined && isOwn(card.place) && isOwn(card.point)) {
       if (gone === undefined) {
         cards.set(id, card);
-        waiting.set(id, home);
+
+        if (held.has(id)) {
+          placeStays(id, "held");
+          pointStays(id, "held");
+        } else {
+          waiting.set(id, home);
+        }
       } else {
         waiting.set(id, { ...home, at: gone.at, gone: { ...gone, card } });
       }
@@ -438,6 +451,7 @@ export function takeBack(
     return (
       isMade(id) &&
       card !== undefined &&
+      !held.has(id) &&
       [place, point, ...card.fields.values()].every((each) => each !== undefined && isOwn(each)) &&
       childrenOf(cards, id).length === 0
     );
@@ -583,7 +597,7 @@ export function takeBack(
 
       const other = newest ?? inOrder(card).find((each) => !isOwn(each));
 
-      say(id, sayStays(id, "in use", other?.writer ?? run));
+      say(id, sayStays(id, held.has(id) ? "held" : "in use", other?.writer ?? run));
     }
   }
 

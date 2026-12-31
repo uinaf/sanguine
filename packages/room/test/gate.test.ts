@@ -21,6 +21,7 @@ import {
   holdMs,
   joinAnswerMs,
   leastMessageBytes,
+  releasedMs,
   usualWindows,
   strangers,
   unusedMs,
@@ -39,6 +40,7 @@ import {
   passesMs,
   settle,
   trappingCore,
+  type Tab,
   type World,
 } from "./harness.ts";
 
@@ -996,6 +998,172 @@ test("an edit that waits for a look into the log is not decided after the end of
 
   again.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
   await hears(again, "A1 saved");
+});
+
+test("a pass ends with a second drop waiting, and the mark waits for the first drop", async () => {
+  const { here } = world();
+  const iat = here.clock.now() / 1000;
+  const ann = await enters(here, { iat, exp: iat + 4 });
+  const ben = await joined(here, "B", { author: "ben" });
+  const stored = Promise.withResolvers<undefined>();
+
+  onTestFinished(() => stored.resolve(undefined));
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.say(dragOf(7));
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 7 })]));
+  ann.say({ case: "drag", value: { objectId: "card", fields: [], nextEdit: 2 } });
+  await becomes(() => here.batches.length, 1);
+  ann.say({ case: "drag", value: { ...dragOf(9).value, nextEdit: 2 } });
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.splice(1)).toEqual(["A drags card to 7", "A drags card to 9"]);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 9)]));
+  ann.say({ case: "drag", value: { objectId: "card", fields: [], nextEdit: 3 } });
+  await settle();
+  here.clock.pass(4000);
+  await becomes(ann.connection, "closed");
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.slice(1), "the first drop has no answer").toEqual([]);
+  stored.resolve(undefined);
+  await hears(ben, "entry 1 is A1");
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.slice(1)).toEqual(["entry 1 is A1", "A ends its drag of card"]);
+  expect(here.batches).toHaveLength(1);
+});
+
+test("a pass ends with a second copy of the drop waiting, and the mark waits for the first copy", async () => {
+  const { here } = world();
+  const ann = await enters(here);
+  const ben = await joined(here, "B", { author: "ben" });
+  const stored = Promise.withResolvers<undefined>();
+  const drop = edit("A1/x", "ann", [create("card", { x: 7 })]);
+
+  onTestFinished(() => stored.resolve(undefined));
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.say(dragOf(7));
+  ann.edit(drop);
+  ann.say({ case: "drag", value: { objectId: "card", fields: [], nextEdit: 2 } });
+  await becomes(() => here.batches.length, 1);
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.splice(1)).toEqual(["A drags card to 7"]);
+  ann.leaves();
+
+  const iat = Math.floor(here.clock.now() / 1000);
+  const again = await enters(here, { iat, exp: iat + 4 });
+
+  again.edit(drop);
+  await settle();
+  here.clock.pass(4000);
+  await becomes(again.connection, "closed");
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.slice(1), "the first copy has no answer").toEqual([]);
+  stored.resolve(undefined);
+  await hears(ben, "entry 1 is A1");
+  await passesMs(here, 2 * dragsMs);
+  expect(ben.heard.slice(1)).toEqual(["entry 1 is A1"]);
+  expect(here.batches).toHaveLength(1);
+});
+
+async function secondCopyForgotten(agent: "before the drop" | "on the next server") {
+  const { here } = world();
+  const ann = await enters(here);
+  const bot = await joined(here, "B", { author: "bot for ben" });
+  const ben = await joined(here, "C", { author: "ben" });
+  const first = Promise.withResolvers<undefined>();
+  const group = Promise.withResolvers<undefined>();
+  const drop = edit("A2/x", "ann", [set("card", "x", 5)]);
+
+  onTestFinished(() => {
+    first.resolve(undefined);
+    group.resolve(undefined);
+  });
+  ann.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(ann, "A1 saved");
+  bot.edit(asks("B1/x", "bot for ben", startRun("Tidy up")));
+  await hears(bot, "B1 saved");
+  ann.say({ case: "hold", value: { grab: 1, objectIds: ["card"], over: false } });
+  await hears(ann, `hold 1 for ${holdMs - clockMarginMs}`);
+  here.answer(async (batch, really) => {
+    await (batch.expectedHead === 2 ? first : group).promise;
+
+    return batch.entries.length > 1 ? { tag: "failed", reason: "too_large" } : really(batch);
+  });
+  ben.edit(edit("C1/x", "ben", [create("other")]));
+  await becomes(() => here.batches.length, 3);
+
+  if (agent === "before the drop") {
+    bot.edit(edit("B2/x", "bot 2/ben", [set("card", "y", 1)]));
+  }
+
+  ben.edit(edit("C2/x", "ben", [set("other", "x", 1)]));
+  ann.edit(drop);
+  ann.say({ case: "hold", value: { grab: 1, objectIds: [], over: true } });
+  first.resolve(undefined);
+  await becomes(() => here.batches.length, 4);
+  expect(here.batches[3]?.entries, "the other person's edit and the drop").toHaveLength(2);
+  ann.leaves();
+
+  const iat = Math.floor(here.clock.now() / 1000);
+  const again = await enters(here, { iat, exp: iat + 4 });
+
+  again.edit(drop);
+  await settle();
+  here.clock.pass(4000);
+  await becomes(again.connection, "closed");
+  expect(again.reason()).toBe(ReconnectReason.passNeeded);
+  expect(here.batches, "the first copy is still being stored").toHaveLength(4);
+
+  return { here, bot, goOn: () => group.resolve(undefined) };
+}
+
+const linesOf = ({ heard }: Tab, start: string) => heard.filter((line) => line.startsWith(start));
+
+test("the hold keeps an agent out when the pass of the second copy ends", async () => {
+  const { bot, goOn } = await secondCopyForgotten("before the drop");
+
+  expect(linesOf(bot, "B2 ")).toEqual([]);
+  goOn();
+  await becomes(() => bot.heard.some((line) => line.endsWith(" is A2")), true);
+  await becomes(() => linesOf(bot, "B2 ").length, 1);
+  expect(linesOf(bot, "B2 ")).toEqual([`B2 refused held: card by ann for ${releasedMs}`]);
+  expect(linesOf(bot, "entry ").slice(-2)).toEqual(["entry 4 is C2", "entry 5 is A2"]);
+});
+
+test("the next server waits for the drop when the pass of the second copy ends", async () => {
+  const { here, goOn } = await secondCopyForgotten("on the next server");
+  const stopping = here.rooms.stop();
+
+  goOn();
+  await stopping;
+  expect(here.batches, "the drop was not decided").toHaveLength(4);
+
+  const rooms = openRooms(here.host("the next server"), here.out);
+
+  onTestFinished(() => rooms.stop());
+
+  const next = { ...here, rooms };
+  const bot = await joined(next, "D", { author: "bot for ben" });
+
+  bot.edit(edit("D1/x", "bot 2/ben", [set("card", "y", 1)]));
+  await settle();
+  expect(linesOf(bot, "D1 "), "the drop can still come").toEqual([]);
+
+  const back = await enters(next);
+
+  back.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+  await hears(back, "A2 saved");
+  expect(back.savedAt).toEqual(["A2 at 4"]);
+  expect(linesOf(bot, "D1 ")).toEqual([]);
+  await passesMs(next, claims.lastsMs + clockMarginMs);
+  await hears(bot, "D1 saved");
+  expect(bot.savedAt).toEqual(["D1 at 5"]);
 });
 
 test("a smaller pass ends the drag that the others see", async () => {

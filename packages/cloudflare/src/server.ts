@@ -3,7 +3,7 @@ import { type AnyAgent, checkAgents, checkNames, Refusal } from "@sanguine.build
 import { parse } from "valibot";
 
 import { addressOf, AgentStates, type Asked } from "./asked.ts";
-import { canvasClass } from "./canvas.ts";
+import { type CanvasClass, canvasClass } from "./canvas.ts";
 import type { ObjectNamespace } from "./platform.ts";
 
 export type { AnyAgent } from "@sanguine.build/server/agents";
@@ -96,8 +96,10 @@ export function cloudflareServer<Env extends Bindings>({
     );
   }
 
+  const Canvas: CanvasClass = canvasClass({ canvases, agents, objectBytes });
+
   return {
-    Canvas: canvasClass({ canvases, agents, objectBytes }),
+    Canvas,
     fetch: async (request: Request, env: Env): Promise<Response> => {
       const { origin, pathname } = new URL(request.url);
       const isUpgrade = request.headers.get("upgrade")?.toLowerCase() === "websocket";

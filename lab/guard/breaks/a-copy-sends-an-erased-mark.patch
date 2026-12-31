@@ -1,0 +1,11 @@
+Break: The shared drawing checks only the first copy for empty ink
+Promise: copy-together
+Rule: #12
+Test: packages/client/test/drawing.test.ts > empty ink in a group of new strokes leaves nothing to send or retry
+
+--- a/packages/client/src/drawing/open.ts
++++ b/packages/client/src/drawing/open.ts
+@@ -454,2 +454,2 @@
+-      if (inks.includes("")) {
++      if (inks[0] === "") {
+         throw new Error("A new stroke cannot have empty ink.");

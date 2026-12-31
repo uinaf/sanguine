@@ -4,10 +4,15 @@ Each file in [`breaks`](breaks) is a deliberate mistake in our code. The guard p
 
 ```sh
 pnpm guard                                # everything
+pnpm guard --part 1/3                     # first of three parts, with all controls
 pnpm guard lab/guard/breaks/NAME.patch    # one or more breaks
 pnpm guard --list                         # every promise with its breaks
 pnpm guard --page                         # writes docs/promises.md
 ```
+
+A named run checks only the patches you give it. It skips the controls and the check for promises without a break. Use the full guard when you change how it judges results or cannot tell which breaks depend on a shared helper.
+
+After a merge, three jobs divide the breaks in filename order. The first takes breaks 1, 4, 7 and so on. Every job reports unreadable files and missing breaks and runs all controls. Only the job that plants a patch checks whether it fits.
 
 ## Add a break
 

@@ -1,0 +1,15 @@
+Break: An artist has one step less, so nine strokes leave none for finish
+Promise: an-artist-has-steps-for-nine-strokes
+Rule: #658
+Test: lab/test/artist.test.ts > an artist finishes after nine strokes, on its last step with tools
+
+diff --git a/apps/artists/src/limits.ts b/apps/artists/src/limits.ts
+index 6bb1d09..0da82c8 100644
+--- a/apps/artists/src/limits.ts
++++ b/apps/artists/src/limits.ts
+@@ -10,4 +10,4 @@ export const noteLength = { plan: 600, part: 60 } as const;
+  * Model steps in one drawing. OpenCode runs no tools on the last one. With one call per reply, the
+  * others are enough for `observe`, nine strokes and `finish`. The room owns the number of strokes.
+  */
+-export const drawingSteps = 12;
++export const drawingSteps = 11;

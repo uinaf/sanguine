@@ -1,0 +1,12 @@
+Break: An operation leaves while the decision of its caller is still a promise
+Promise: every-edit-ends
+Rule: #667
+Test: packages/cloudflare/test/intents.test.ts > what the caller writes with the intent cannot wait, so a promise sends nothing
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -227,3 +227,3 @@
+     storage.transactionSync(() => {
+-      issueNow(attempt.issue);
++      attempt.issue?.();
+       rows(

@@ -1,0 +1,12 @@
+Break: A rollback can keep an arrow move but loses a drag
+Promise: private-retry
+Rule: #706
+Test: packages/client/test/editor.test.ts > the app can end a move once before rolling the drawing back
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -300,3 +300,3 @@
+   function commitMove() {
+-    if (gesture?.kind !== "nudge" && gesture?.kind !== "drag") {
++    if (gesture?.kind !== "nudge") {
+       return;

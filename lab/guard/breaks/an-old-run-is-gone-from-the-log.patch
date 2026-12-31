@@ -1,0 +1,16 @@
+Break: The core forgets a run after 900 newer ones, so a log with a later undo of it does not open
+Promise: saved-stays-saved
+Rule: #46
+Test: packages/core/test/format-5.test.ts > a log of format 5 opens as it was: a run undone after 1,000 others ended
+
+diff --git a/blood/core/runs.blood b/blood/core/runs.blood
+index 0639c05..a25d855 100644
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -62,5 +62,5 @@ priv fn changed_at(runs: Vec<Changed>, number: u64) -> Option<u64> {
+ pub fn stage_of(base: core.state.State, top: core.state.Layer, number: u64) -> Option<Stage> {
+     if changed_at(top.runs, number) is .Some(at) { return .Some(top.runs[at].stage) }
+     let (found, at) = place_of(base.runs, number)
+-    if found { .Some(base.runs[at].stage) } else { .None }
++    if found && base.runs.len() - at <= 900 { .Some(base.runs[at].stage) } else { .None }
+ }

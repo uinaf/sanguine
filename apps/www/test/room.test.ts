@@ -553,3 +553,37 @@ test("a room dies after storage, reconnects and saves again in the same page", a
     }),
   ).toBe(40);
 }, 45_000);
+
+test("a group of strokes is one entry in the room, and a missing stroke stops all of it", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const { page, errors } = await visit(cleanup);
+
+  const result = await page.evaluate(async () => {
+    const drawing = await demoModule.openDrawing(["one", "two"]);
+    const seeds = drawing.marks().slice(40);
+    const before = (await demoModule.entries()).length;
+    const inks = () => drawing.marks().map(({ ink }) => ink);
+    const moved = seeds.map(({ id }) => ({ id, ink: "moved" }));
+    const saving = drawing.changeAll(moved);
+    const preview = inks().slice(40);
+    await saving;
+    const after = (await demoModule.entries()).length;
+
+    const problem = await drawing
+      .changeAll([...seeds.map(({ id }) => ({ id, ink: "again" })), { id: "gone", ink: "again" }])
+      .then(() => "", String);
+
+    const kept = inks().slice(40);
+    await drawing.close();
+
+    return { preview, kept, problem, added: after - before };
+  });
+
+  expect(result).toEqual({
+    preview: ["moved", "moved"],
+    kept: ["moved", "moved"],
+    problem: "Error: This mark is no longer on the canvas",
+    added: 1,
+  });
+  expect(errors).toEqual([]);
+});

@@ -71,7 +71,12 @@ function find(pattern: RegExp, text = workflow): string {
 }
 
 const list = /^ {2}checks:\n {4}strategy:\n.*\n.*\n {8}part: \[(.+)\]$/mu;
-const jobs = [...find(list).split(", "), "tools"];
+
+const jobs = find(/^ {8}part:\n((?: {10}- [\w-]+\n)+)/mu)
+  .trim()
+  .split(/\s*-\s+/u)
+  .slice(1);
+
 const whole = await readScript("verify");
 const parts = await Promise.all(jobs.map((job) => readScript(`verify:${job}`)));
 
@@ -94,14 +99,31 @@ const filesOfAll = async (folder: string): Promise<Array<string>> => {
 };
 
 test("the jobs together do all that `pnpm verify` does", () => {
-  expect(find(list, afterMerge)).toBe("tools, breaks");
+  expect(jobs).toContain("judge");
+  expect(jobs).toContain("sim-commands");
+  expect(new Set(jobs).size).toBe(jobs.length);
+  expect(find(list, afterMerge)).toBe("breaks-1, breaks-2, breaks-3");
 
   for (const each of [workflow, afterMerge]) {
     expect(find(/^ {8}run: pnpm run "verify:(.+)"$/mu, each)).toBe("$PART");
   }
 
-  expect([...new Set(parts.flatMap(({ others }) => others))].toSorted()).toEqual(
-    whole.others.toSorted(),
+  const comparison = whole.others.find((step) => step.includes(" model/src/main.ts --core "));
+  expect(comparison).toBeDefined();
+  const commands = parts.flatMap(({ others }) => others);
+  const shards = commands.filter((step) => step.startsWith(`${comparison} --part `));
+
+  expect(shards).toEqual([1, 2, 3, 4, 5].map((part) => `${comparison} --part ${part}/5`));
+  const stories = whole.others.find((step) => step.endsWith(" daily.ts --verify"));
+  expect(stories).toBeDefined();
+  const runs = commands.filter((step) => step.startsWith(`${stories} --part `));
+  expect(runs).toEqual([1, 2, 3].map((part) => `${stories} --part ${part}/3`));
+  const split = new Set([...shards, ...runs]);
+  expect([...new Set(commands.filter((step) => !split.has(step)))].toSorted()).toEqual(
+    [
+      ...whole.others.filter((step) => step !== comparison && step !== stories),
+      `.: ${process.execPath} tools/setup.ts --runtime`,
+    ].toSorted(),
   );
 });
 
@@ -110,29 +132,63 @@ test("every test file runs in exactly one job", async () => {
   expect(await filesOfAll(root)).toEqual((await filesOf([], root)).toSorted());
 });
 
+test("only jobs that need the codec build it, and programs still checks Blood", () => {
+  const jobsWith = (command: string) =>
+    jobs.filter((_, index) => parts[index]?.others.some((step) => step.endsWith(command)));
+
+  expect(jobsWith("build.ts codec").toSorted()).toEqual(["lab", "programs", "schema", "tooling"]);
+  expect(jobsWith("pinned.ts blood check")).toContain("programs");
+  expect(jobsWith("pinned.ts blood lint")).toContain("programs");
+  expect(jobsWith("build.ts core")).toEqual(jobs);
+});
+
 test("a test in a new folder runs in exactly one job", async () => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "sanguine-jobs-")));
 
   const files = [
+    "apps/new/a.test.ts",
     "blood-lint/a.test.ts",
+    "examples/main-demo/test/commits.test.ts",
+    "examples/main-demo/test/kill.test.ts",
+    "examples/new/a.test.ts",
     "lab/a.test.ts",
     "lab/bench/test/a.test.ts",
     "lab/guard/test/a.test.ts",
     "lab/new/test/a.test.ts",
+    "lab/panel/a.test.ts",
+    "lab/sim/a.test.ts",
+    "lab/sim/test/exits.guard.test.ts",
+    "lab/sim/test/exits.holds.test.ts",
+    "lab/sim/test/exits.new.test.ts",
+    "lab/sim/test/exits.test.ts",
+    "lab/states/a.test.ts",
     "lab/test/a.test.ts",
+    "lab/test/browser.test.ts",
+    "lab/test/leave.test.ts",
     "lab/test/new/a.test.ts",
     "labs/a.test.ts",
     "model/a.test.ts",
     "model/new/deep/a.test.ts",
+    "model/protocol/a.test.ts",
     "models/a.test.ts",
     "new/a.disk.test.ts",
     "new/a.test.ts",
     "new/model/a.test.ts",
     "new/tools/blood-lint/a.test.ts",
+    "packages/client/a.test.ts",
+    "packages/cloudflare/a.test.ts",
+    "packages/journal/a.test.ts",
+    "packages/room/a.test.ts",
+    "packages/room/b.disk.test.ts",
+    "packages/server/a.test.ts",
+    "packages/server/full.disk.test.ts",
     "tools/blood-lint/new/a.test.ts",
     "tools/blood-lints/a.test.ts",
     "tools/new/a.test.ts",
     "tools/pack/test/a.test.ts",
+    "tools/pack/test/starter-app.test.ts",
+    "tools/pack/test/starter-festival.test.ts",
+    "tools/schema/a.test.ts",
     "tools/test/a.test.ts",
     "top.test.ts",
   ];

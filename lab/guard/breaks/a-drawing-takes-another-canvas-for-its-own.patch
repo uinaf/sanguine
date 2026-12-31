@@ -1,0 +1,12 @@
+Break: The name of a canvas changes how its objects stack
+Promise: a-node-reads-as-written
+Rule: #672
+Test: packages/client/test/drawing.test.ts > initial strokes and another canvas of the same name keep their original order keys
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -442,3 +442,3 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }:
+       nextId,
+-      canvas === Drawing && !initial ? strokeOrders(client.picture, lastOrder) : undefined,
++      canvas.name === Drawing.name && !initial ? strokeOrders(client.picture, lastOrder) : undefined,
+     );

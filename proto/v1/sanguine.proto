@@ -751,6 +751,9 @@ message Hello {
   // The signed pass (S10). A server takes an empty one only when its host says who is on the connection,
   // and never because the page left it out.
   string pass = 6 [(sanguine.limits.field) = {max_bytes: 4096}];
+  // Without this the page sees only single drags. When they join a group, the room ends just those
+  // drags for this page. It sees the move when it is saved.
+  GroupDrags group_drags = 7;
 }
 
 // A pass for the same person and agent, on the connection that is open (S10). It takes the place of the
@@ -767,6 +770,13 @@ message DragPreview {
   // The number that the next edit of this page gets. The entry of an edit of this page with this number
   // or a higher one ends the drag of each object that it changes. An older entry does not.
   uint64 next_edit = 3 [(sanguine.limits.field) = {min: 1}];
+  // The other objects in the same hand. They have the same place, and all of them change together.
+  MoreObjects more = 4;
+}
+
+// With the first one these are 100, as many as one connection may hold (H1).
+message MoreObjects {
+  repeated string object_ids = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 99}];
 }
 
 // Eight random bytes that the server puts into the stream of one connection. The page sends them back
@@ -818,7 +828,11 @@ message Welcome {
   // The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot
   // read all of them, so a client below it shows an older state.
   uint64 unread_up_to = 5;
+  // Without this a room reads only the first object of a drag. Send single objects only.
+  GroupDrags group_drags = 6;
 }
+
+message GroupDrags {}
 
 message PeerDrag {
   Sender sender = 1 [(sanguine.limits.field) = {required: true}];

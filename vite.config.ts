@@ -20,17 +20,28 @@ const generated = [
 
 const still = ["check", "licenses", "workflows"];
 
-const builds = [
-  "setup-all",
-  "@sanguine.build/blood#build",
-  "@sanguine.build/blood-lint#build",
-  "@sanguine.build/guard#build",
-];
+const core = ["setup-runtime", "@sanguine.build/blood#ci-core"];
+const all = ["setup-all", "@sanguine.build/blood#ci-core"];
+const codec = ["setup-all", "@sanguine.build/blood#build"];
+const builds = [...codec, "@sanguine.build/blood-lint#build", "@sanguine.build/guard#build"];
+
+const disk = "--exclude '**/*.disk.test.ts'";
+const recovery = ["commits", "device"];
+const crashes = ["holds", "kill"];
+
+const ci = (args: string, dependsOn = core) => ({
+  command: `vp test run ${args}`,
+  cache: false as const,
+  dependsOn,
+});
+
+const reusable = (args: string, dependsOn = core) => ({ ...ci(args, dependsOn), cache: replay });
 
 export default defineConfig({
   run: {
     tasks: {
       "setup-build": { command: "node tools/setup.ts --build", cache: false },
+      "setup-runtime": { command: "node tools/setup.ts --runtime", cache: false },
       "setup-all": {
         command: "node tools/setup.ts",
         cache: false,
@@ -38,6 +49,57 @@ export default defineConfig({
       },
       check: { command: "vp check", cache: false },
       test: { command: "vp test run", cache: false, dependsOn: builds },
+      "ci-rest": reusable(
+        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare,journal,room}/**' ${disk}`,
+      ),
+      "ci-client": reusable(`--dir packages/client ${disk}`),
+      "ci-journal": reusable(`packages/journal/ packages/room/ ${disk}`),
+      "ci-cloudflare": reusable(`--dir packages/cloudflare ${disk}`),
+      "ci-apps": reusable(`--dir apps ${disk}`),
+      "ci-server": reusable(`--dir packages/server ${disk}`),
+      "ci-demo": reusable(
+        `--maxWorkers=6 --dir examples --exclude 'main-demo/test/{${[...recovery, ...crashes].join(",")}}.test.ts' ${disk}`,
+      ),
+      "ci-recovery": reusable(
+        [
+          "--maxConcurrency=7",
+          ...recovery.map((name) => `examples/main-demo/test/${name}.test.ts`),
+        ].join(" "),
+      ),
+      "ci-crashes": reusable(
+        crashes.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
+      ),
+      "ci-journeys": ci("--dir lab/test --exclude '{browser,device,leave}.test.ts'"),
+      "ci-browser": ci("lab/test/browser.test.ts lab/test/device.test.ts lab/test/leave.test.ts"),
+      "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim,states}/**'", builds),
+      "ci-states": ci("--dir lab/states"),
+      "ci-packed": reusable(
+        "--dir tools/pack --exclude 'test/starter-{app,festival}.test.ts'",
+        all,
+      ),
+      "ci-starters": reusable(
+        "tools/pack/test/starter-app.test.ts tools/pack/test/starter-festival.test.ts",
+        all,
+      ),
+      "ci-schema": reusable("--dir tools --exclude '{pack,blood-lint,test}/**'", codec),
+      "ci-tools": {
+        command: ["vp test run --dir tools/blood-lint", "vp test run --dir tools/test"],
+        cache: false,
+        dependsOn: builds,
+      },
+      "ci-panel": ci("lab/bench/ lab/panel/"),
+      "ci-judge": ci("--dir lab/sim --exclude 'test/{exits,exits.guard}.test.ts'"),
+      "ci-sim-commands": ci("lab/sim/test/exits.test.ts lab/sim/test/exits.guard.test.ts"),
+      "ci-model": {
+        command: "vp test run --dir model --exclude 'protocol/**'",
+        cache: replay,
+        dependsOn: ["@sanguine.build/blood#ci-core"],
+      },
+      "ci-protocol": {
+        command: "vp test run --dir model/protocol",
+        cache: replay,
+        dependsOn: ["@sanguine.build/blood#ci-core"],
+      },
       "test-model": {
         command: "vp test run --dir model",
         cache: replay,
@@ -71,7 +133,8 @@ export default defineConfig({
         cache: replay,
         dependsOn: builds,
       },
-      "test-disk": { command: "vp test run .disk.test.ts", cache: false, dependsOn: builds },
+      "ci-disk": ci(".disk.test.ts"),
+      "test-disk": ci(".disk.test.ts", all),
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
         command: [

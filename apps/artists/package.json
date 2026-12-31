@@ -1,0 +1,16 @@
+{
+  "name": "@sanguine.build/artists",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./workerd": "./src/workerd.ts"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.6.7",
+    "@opencode/sdk": "2.6.7",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

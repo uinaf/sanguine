@@ -209,14 +209,14 @@ export const dragsMs = 60;
 
 /**
  * What all clients together may send to each reader in one round. A drag counts as `leastMessageBytes`
- * or more, so this is 32 objects.
+ * or more, so this is at most 32 messages. One message can move a group.
  */
 export const dragBytes = 8 * 1024;
 
 /**
- * The same for all readers together, and with more than 112 readers it is the smaller one. An honest
- * page drags one object. For 270 readers this is 13 objects, or 3,500 messages and about 20 ms of work.
- * A larger group still moves, but not in each round. #89 decides how it should.
+ * The same for all readers together, and with more than 112 readers it is the smaller one. For 270
+ * readers this is 13 small messages per reader, or 3,500 messages and about 20 ms of work. The shared
+ * drawing editor sends up to 32 marks in one message.
  */
 export const dragRoomBytes = 896 * 1024;
 
@@ -325,6 +325,9 @@ export const stopPlaces = sharedStopPlaces;
  * pages come again.
  */
 export const openingAnswerMs = 30_000;
+
+/** Only a read failure in the latter half of the wait can explain an opening timeout. */
+export const openingFailureAfterMs = openingAnswerMs / 2;
 
 /**
  * How long a page waits for the list of client ids, for all its questions together. It hangs up by itself

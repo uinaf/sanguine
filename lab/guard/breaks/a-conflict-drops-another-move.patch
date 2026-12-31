@@ -1,0 +1,12 @@
+Break: A conflict with another tab drops a move still in progress on an untouched stroke
+Promise: private-retry
+Rule: #706
+Test: lab/test/private-retry.test.ts > a conflict keeps the last move of a stroke that the other tab left alone
+
+--- a/apps/www/src/room/device.ts
++++ b/apps/www/src/room/device.ts
+@@ -201,3 +201,3 @@
+           try {
+-            beforeRollback?.();
++            if (!Conflict.is(error)) beforeRollback?.();
+           } catch (cause) {

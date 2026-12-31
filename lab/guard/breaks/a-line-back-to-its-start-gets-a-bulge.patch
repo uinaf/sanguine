@@ -1,0 +1,14 @@
+Break: A closed stroke of three points that returns to its start closes a second time and gets a bulge
+Promise: a-line-back-to-its-start-stays-straight
+Rule: #658
+Test: lab/test/artist.test.ts > a closed stroke straight back to its start is saved as one straight line
+
+diff --git a/apps/artists/src/ink.ts b/apps/artists/src/ink.ts
+index f81c15a..09c942e 100644
+--- a/apps/artists/src/ink.ts
++++ b/apps/artists/src/ink.ts
+@@ -98,3 +98,3 @@
+   const { points, color, ends } = parse(line, input);
+-  const back = points.length > 4 && points.slice(0, 2).join() === points.slice(-2).join();
++  const back = points.length > 6 && points.slice(0, 2).join() === points.slice(-2).join();
+   const closed = back || (ends === "closed" && points.length > 4);

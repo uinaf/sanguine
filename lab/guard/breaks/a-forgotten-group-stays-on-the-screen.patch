@@ -12,6 +12,6 @@ diff --git a/blood/core/core.blood b/blood/core/core.blood
      }
 -    c.confirm(move layer)
 +    if always is .Some(_) { c.confirm(move layer) }
-     released(move answers)
+     released(move answers, [])
  }
  

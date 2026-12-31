@@ -85,6 +85,36 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
 
   const example = element<SVGSVGElement>("#example");
 
+  function track(begin: () => Promise<void>) {
+    pending++;
+    buttons();
+    const previousFailure = failedEdit;
+    const write = begin();
+    void write
+      .then(() => {
+        edited = true;
+
+        if (previousFailure && previousFailure === failedEdit && !room.stopped.aborted) {
+          failedEdit = undefined;
+          problem.hidden = true;
+          problem.textContent = "";
+        }
+      })
+      .catch((error: unknown) => {
+        if (room.stopped.aborted) {
+          return;
+        }
+
+        failedEdit = write;
+        problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
+        problem.hidden = false;
+      })
+      .finally(() => {
+        pending--;
+        buttons();
+      });
+  }
+
   const view = surface(
     paper,
     {
@@ -93,35 +123,8 @@ function connect(room: Awaited<ReturnType<typeof openDrawing>>) {
         button("fit").textContent = `${Math.round(percent)}%`;
         cursor.hidden = true;
       },
-      save(id, ink) {
-        pending++;
-        buttons();
-        const previousFailure = failedEdit;
-        const write = id === null ? room.add(ink) : room.change(id, ink);
-        void write
-          .then(() => {
-            edited = true;
-
-            if (previousFailure && previousFailure === failedEdit && !room.stopped.aborted) {
-              failedEdit = undefined;
-              problem.hidden = true;
-              problem.textContent = "";
-            }
-          })
-          .catch((error: unknown) => {
-            if (room.stopped.aborted) {
-              return;
-            }
-
-            failedEdit = write;
-            problem.textContent = `Edit failed. ${error instanceof Error ? error.message : "Try again."}`;
-            problem.hidden = false;
-          })
-          .finally(() => {
-            pending--;
-            buttons();
-          });
-      },
+      save: (id, ink) => track(() => (id === null ? room.add(ink) : room.change(id, ink))),
+      saveAll: (changes) => track(() => room.changeAll(changes)),
     },
     example.getScreenCTM(),
   );

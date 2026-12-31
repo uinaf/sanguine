@@ -13,9 +13,10 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { promisify } from "node:util";
 
+import type { Browser, Page } from "playwright";
 import { array, number, object, parse, string } from "valibot";
 import { build } from "vite";
-import { onTestFinished } from "vite-plus/test";
+import { expect, onTestFinished } from "vite-plus/test";
 
 import { readBuilt } from "../../../tools/built.ts";
 import { startWorkerd } from "../../../tools/workerd.ts";
@@ -52,6 +53,12 @@ async function bundle(file: string, isWorker: boolean): Promise<string> {
 }
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+/** What Cloudflare Access publishes. */
+export const accessKeys = [
+  { ...publicKey.export({ format: "jwk" }), kid: "one", alg: "RS256", use: "sig" },
+];
+
 const stranger = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 
 type Changes = {
@@ -83,7 +90,7 @@ export function assertionFor(email: string, changes: Changes = {}, isForged = fa
   return `${text}.${signature.toString("base64url")}`;
 }
 
-const settings = (origin: string) => ({
+export const settings = (origin: string) => ({
   ORIGIN: origin,
   ACCESS_ISSUER: issuer,
   ACCESS_AUDIENCE: audience,
@@ -156,10 +163,8 @@ export default { fetch(request) {
 `;
 
 function outbound(): string {
-  const keys = [{ ...publicKey.export({ format: "jwk" }), kid: "one", alg: "RS256", use: "sig" }];
-
   return `export default { fetch: ({ url }) => url === "${issuer}/cdn-cgi/access/certs"
-    ? Response.json(${JSON.stringify({ keys })})
+    ? Response.json(${JSON.stringify({ keys: accessKeys })})
     : new Response(null, { status: 403 }) };`;
 }
 
@@ -290,7 +295,9 @@ async function siteAssets(folder: string) {
   const imports: Array<string> = [];
   const content: Record<string, Uint8Array | string> = {};
 
-  for await (const path of glob(["index.html", "_astro/*", "fonts/*"], { cwd: folder })) {
+  for await (const path of glob(["index.html", "example/index.html", "_astro/*", "fonts/*"], {
+    cwd: folder,
+  })) {
     const mime = types.get(extname(path));
 
     if (!mime) {
@@ -298,7 +305,7 @@ async function siteAssets(folder: string) {
     }
 
     const id = `file${modules.length}`;
-    const route = path === "index.html" ? "/" : `/${path}`;
+    const route = `/${path}`.replace(/\/index\.html$/u, "/");
     modules.push(`(name = "${id}", data = embed "${id}"),`);
     imports.push(`import ${id} from "${id}";`);
     entries.push(`[${JSON.stringify(route)}, [${id}, "${mime}"]]`);
@@ -392,3 +399,24 @@ export const signedIn = (origin: string, signed: string) => ({
   ...{ name: accessCookie, value: signed, url: origin },
   ...{ httpOnly: true, secure: true },
 });
+
+export const upgrade = (origin: string) => ({
+  ...{ Connection: "Upgrade", Upgrade: "websocket", Origin: origin },
+  ...{ "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "c2FuZ3VpbmUtcm9vbS0xMg==" },
+});
+
+export const cookieIn = (header: string | Array<string> | undefined): string =>
+  [header].flat()[0]?.split(";")[0] ?? expect.fail("there is no cookie");
+
+export async function visit(browser: Browser, origin: string, signed: string): Promise<Page> {
+  const profile = await browser.newContext({ ignoreHTTPSErrors: true });
+
+  await profile.addCookies([signedIn(origin, signed)]);
+
+  const page = await profile.newPage();
+
+  expect((await page.goto(origin))?.status()).toBe(200);
+  await page.waitForFunction(() => "restricted" in globalThis);
+
+  return page;
+}

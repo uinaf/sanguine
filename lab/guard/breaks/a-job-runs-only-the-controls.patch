@@ -1,0 +1,12 @@
+Break: A job accepts a part with only controls
+Promise: guard-parts
+Rule: #710
+Test: lab/guard/test/parts.test.ts > the guard refuses an impossible or empty part
+
+--- a/lab/guard/jobs.ts
++++ b/lab/guard/jobs.ts
+@@ -46,3 +46,3 @@
+-  if (total > count) {
++  if (total > count + 1) {
+     throw new CouldNotRun(`--part asks for ${total} parts of ${count} breaks`);
+   }

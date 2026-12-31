@@ -1,0 +1,11 @@
+Break: A reusable order key changes the place of a stroke already written
+Promise: a-node-reads-as-written
+Rule: #672
+Test: packages/core/test/define.test.ts > a group can choose canvas order keys, which count towards the encoded size
+
+--- a/packages/core/src/define/translate.ts
++++ b/packages/core/src/define/translate.ts
+@@ -331,2 +331,2 @@ export function writeChanges<C extends AnyCanvas>(
+       const id = change.kind === "create" ? newId() : change.node;
+-      const key = change.kind === "create" && newOrder ? Uint8Array.from(newOrder()) : undefined;
++      const key = change.kind === "create" && newOrder ? newOrder() : undefined;

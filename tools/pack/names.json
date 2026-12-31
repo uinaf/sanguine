@@ -69,6 +69,7 @@
     "Device": "type",
     "DeviceBlocked": "value",
     "Difference": "type",
+    "Drags": "type",
     "GetPass": "type",
     "Item": "type",
     "Kept": "type",

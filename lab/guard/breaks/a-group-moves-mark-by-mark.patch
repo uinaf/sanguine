@@ -1,0 +1,15 @@
+Break: A page sends each mark of a group separately, so others see it come apart
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/whole-drag.test.ts > each next place of a group comes to others as one
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1185,3 +1185,5 @@
+-        sendDrag([...places], fields, nextNumber);
+-
++        for (const objectId of places) {
++          sendDrag([objectId], fields, nextNumber);
++        }
++
+         for (const objectId of places) {

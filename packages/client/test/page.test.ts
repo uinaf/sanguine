@@ -1,16 +1,19 @@
+import { CoreTrapped } from "@sanguine.build/core";
 import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { describe, expect, test, vi } from "vite-plus/test";
 
-import { bytesOf, entry, fieldSet, set, withEdit } from "../../core/test/words.ts";
+import { bytesOf, entry, fieldSet, newCore, set, withEdit } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
-import type { Kept } from "../src/client.ts";
+import type { Kept, Tab } from "../src/client.ts";
 import {
   answer,
+  cannotTell,
   card,
   entries,
   type Line,
   listOf,
+  newCores,
   newDevice,
   newPage,
   newTab,
@@ -18,6 +21,7 @@ import {
   pauseOf,
   refused,
   sees,
+  sentOn,
   sightsOf,
   type Store,
   unseen,
@@ -63,8 +67,12 @@ function greet(line: Line, clientId: string, ...more: ReadonlyArray<Uint8Array>)
   line.tell(entries(0, card, ...more));
 }
 
-async function livePage(store: Store, device = newDevice(undefined, store)) {
-  const page = await newPage(store, device);
+async function livePage(
+  store: Store,
+  device = newDevice(undefined, store),
+  openCore?: Tab["openCore"],
+) {
+  const page = await newPage(store, device, openCore);
   let server = await page.line(0);
 
   greet(server, "N");
@@ -115,6 +123,257 @@ test("moves that closed tabs never sent wait for the person, from all tabs at on
   expect(listOf(page)).toEqual(["C/1 unknown", "C/2 left", "N/1 waiting"]);
   expect(recordsIn(store)).toEqual({ own: "N/1 sent,C/1 unknown,C/2 left" });
 });
+
+test.each(["the core stops", "the device is full", "the connection ends before its turn"])(
+  "E5: a changed retry of a closed-tab edit stays on the list when %s",
+  async (how) => {
+    const original = move("A", 1, 1);
+
+    const store = storeOf({ old: recordOf("A", { edits: [{ edit: original, state: "open" }] }) });
+    const device = newDevice(undefined, store);
+    let mustTrap = false;
+
+    const page = await newPage(store, device, async () => {
+      const core = await newCore();
+
+      return {
+        ...core,
+        step: (input) => {
+          if (mustTrap) {
+            mustTrap = false;
+            throw new CoreTrapped("planted");
+          }
+
+          return core.step(input);
+        },
+      };
+    });
+
+    const server = await page.line(0);
+    const id = keyFor("A/1");
+    const changed = work([set("card", "x", 2)]);
+    const listed = () => page.client.picture().list;
+    const isChecking = () => listed().map((item) => item.isChecking === true);
+    const kept = { key: id, work: changed, state: "refused", reason: "not kept" };
+
+    greet(server, "N");
+    await sees(() => wordsOf(server), ["hello", "question"]);
+    tellFound(server, notInLog);
+    await sees(isChecking, [false]);
+
+    const written = Promise.withResolvers<void>();
+
+    if (how === "the core stops") {
+      mustTrap = true;
+    } else if (how === "the device is full") {
+      device.isFull = true;
+    } else {
+      device.slow = written.promise;
+
+      const before = device.asked;
+
+      void page.client.add(work([set("card", "y", 5)]));
+      await sees(() => device.asked, before + 1);
+    }
+
+    const retry = page.client.add(changed, id);
+
+    if (how === "the connection ends before its turn") {
+      server.cut();
+      written.resolve();
+    }
+
+    await expect(retry).rejects.toThrow();
+    device.isFull = false;
+    expect(listed().filter(({ key }) => key === id)).toMatchObject([{ ...kept, isChecking: true }]);
+    expect(device.kept?.unseen.map(({ edit }) => edit)).toEqual([original]);
+    await expect(page.client.add(changed, id)).rejects.toThrow("not been confirmed absent");
+
+    if (how !== "the device is full") {
+      server.cut();
+    }
+
+    page.clock.pass(patience.longestPauseMs);
+
+    const next = how === "the device is full" ? server : await page.line(1);
+
+    if (next !== server) {
+      if (how === "the core stops") {
+        greet(next, "N");
+      } else {
+        next.tell(welcome(1, "N"));
+      }
+
+      await sees(() => wordsOf(next).includes("question"), true);
+    }
+
+    const { random } = original;
+
+    next.tell({ case: "found", value: { editNumber: 1, random, outcome: notInLog } });
+    await sees(() => listed().find(({ key }) => key === id)?.isChecking, undefined);
+    expect(listed().filter(({ key }) => key === id)).toMatchObject([kept]);
+
+    if (how === "the device is full") {
+      const dropping = Promise.withResolvers<void>();
+      const before = device.asked;
+
+      device.slow = dropping.promise;
+      const dropped = page.client.seen(id);
+      await sees(() => device.asked, before + 1);
+      expect(listed().filter(({ key }) => key === id)).toMatchObject([kept]);
+      device.slow = Promise.resolve();
+      dropping.reject(new Error("the device is full"));
+      await expect(dropped).rejects.toThrow("the device did not take the change");
+      expect(listed().filter(({ key }) => key === id)).toMatchObject([kept]);
+      expect(device.kept?.unseen.map(({ edit }) => edit)).toEqual([original]);
+    }
+
+    await page.client.add(changed, id);
+    expect(sentOn(next).at(-1)?.changes).toEqual(changed.kind === "changes" && changed.changes);
+    expect(page.lines.flatMap(sentOn).map((each) => each.random)).not.toContainEqual(random);
+    expect(listed().filter(({ key }) => key === id)).toEqual([]);
+    expect(device.kept?.unseen).toEqual([]);
+  },
+);
+
+test("E5: an oversized changed retry only rejects, and never takes a row", async () => {
+  const original = move("A", 1, 1);
+  const store = storeOf({ old: recordOf("A", { edits: [{ edit: original, state: "open" }] }) });
+  const device = newDevice(undefined, store);
+  const page = await newPage(store, device);
+  const server = await page.line(0);
+  const id = keyFor("A/1");
+  const tooLarge = work(Array.from({ length: 20 }, () => set("card", "x", "a".repeat(60_000))));
+  const listed = () => page.client.picture().list;
+
+  greet(server, "N");
+  await sees(() => wordsOf(server), ["hello", "question"]);
+  tellFound(server, notInLog);
+  await sees(() => listed().map((item) => item.isChecking === true), [false]);
+
+  await expect(page.client.add(tooLarge, id)).rejects.toThrow(
+    "the change is not allowed: EditContent",
+  );
+  expect(listOf(page)).toEqual(["A/1 left"]);
+  expect(listed().map(({ work }) => work)).not.toContainEqual(tooLarge);
+  expect(device.kept?.unseen.map(({ edit }) => edit)).toEqual([original]);
+
+  server.cut();
+  page.clock.pass(patience.longestPauseMs);
+  const next = await page.line(1);
+  next.tell(welcome(1, "N"));
+  await sees(() => wordsOf(next).includes("question"), true);
+  tellFound(next, { case: "saved", value: { position: 1 } });
+  await sees(() => listOf(page), ["A/1 saved"]);
+  expect(listed().map(({ work }) => work)).not.toContainEqual(tooLarge);
+  expect(listed().map(({ key }) => key)).toEqual([id]);
+});
+
+test.each(["before its reply", "after its reply"])(
+  "E5: closing reports a changed retry that a full device did not keep, %s",
+  async (when) => {
+    const original = move("A", 1, 1);
+    const store = storeOf({ old: recordOf("A", { edits: [{ edit: original, state: "open" }] }) });
+    const device = newDevice(undefined, store);
+    const page = await newPage(store, device);
+    const server = await page.line(0);
+    const id = keyFor("A/1");
+    const changed = work([set("card", "x", 2)]);
+    const listed = () => page.client.picture().list;
+
+    greet(server, "N");
+    await sees(() => wordsOf(server), ["hello", "question"]);
+    tellFound(server, notInLog);
+    await sees(() => listed().map((item) => item.isChecking === true), [false]);
+
+    device.isFull = true;
+    await expect(page.client.add(changed, id)).rejects.toThrow("the device did not keep");
+    device.isFull = false;
+    expect(device.kept?.unseen.map(({ edit }) => edit)).toEqual([original]);
+    expect(listed().find(({ key }) => key === id)).toMatchObject({ work: changed });
+
+    if (when === "after its reply") {
+      await sees(() => wordsOf(server), ["hello", "question", "question"]);
+      server.tell({
+        case: "found",
+        value: {
+          editNumber: 1,
+          random: original.random,
+          outcome: { case: "saved", value: { position: 1 } },
+        },
+      });
+      await sees(() => listed().find(({ key }) => key !== id)?.work, changed);
+      expect(listed().find(({ key }) => key === id)).toMatchObject({ state: "saved" });
+    }
+
+    await page.client.close();
+    expect(page.problems).toEqual([
+      "the canvas is closed, and the device did not keep 1 changes: ",
+    ]);
+  },
+);
+
+test.each([
+  { outcome: { case: "saved", value: { position: 1 } }, state: "saved", queued: false },
+  { outcome: { case: "saved", value: { position: 1 } }, state: "saved", queued: true },
+  { outcome: cannotTell, state: "unknown", queued: false },
+  {
+    outcome: { case: "refused", value: { reason: RefusalReason.objectMissing } },
+    state: "refused",
+    queued: false,
+  },
+] as const)(
+  "E5: a changed retry stays separate when its original is $state, queued: $queued",
+  async ({ outcome, state, queued }) => {
+    const original = move("A", 1, 1);
+    const store = storeOf({ old: recordOf("A", { edits: [{ edit: original, state: "open" }] }) });
+    const device = newDevice(undefined, store);
+    const page = await newPage(store, device);
+    const server = await page.line(0);
+    const id = keyFor("A/1");
+    const changed = work([set("card", "x", 2)]);
+    const listed = () => page.client.picture().list;
+
+    greet(server, "N");
+    await sees(() => wordsOf(server), ["hello", "question"]);
+    tellFound(server, notInLog);
+    await sees(() => listed().map((item) => item.isChecking === true), [false]);
+    device.isFull = true;
+    await expect(page.client.add(changed, id)).rejects.toThrow("the device did not keep");
+    device.isFull = false;
+    await sees(() => wordsOf(server), ["hello", "question", "question"]);
+
+    const found = {
+      case: "found",
+      value: { editNumber: 1, random: original.random, outcome },
+    } as const;
+
+    if (queued) {
+      const before = device.asked;
+      const written = Promise.withResolvers<void>();
+      device.slow = written.promise;
+      const saving = page.client.add(work([set("card", "y", 5)]));
+      await sees(() => device.asked, before + 1);
+      server.tell(found);
+      expect(listed().find(({ key }) => key === id)).toMatchObject({ work: changed });
+      const dropped = page.client.seen(id);
+      written.resolve();
+      await Promise.all([saving, dropped]);
+      expect(listed().find(({ key }) => key === id)).toMatchObject({ state });
+      expect(listed().map(({ work }) => work)).not.toContainEqual(changed);
+
+      return;
+    }
+
+    server.tell(found);
+    await settle();
+    const retry = listed().find(({ key }) => key !== id);
+    expect(retry).toMatchObject({ work: changed, state: "refused", reason: "not kept" });
+    expect(listed().find(({ key }) => key === id)).toMatchObject({ state });
+    await page.client.seen(retry?.key ?? expect.fail("missing retry"));
+    expect(listed().map(({ key }) => key)).toEqual([id]);
+  },
+);
 
 describe("two people at one computer", () => {
   const ofBob = recordOf("B", {
@@ -247,6 +506,7 @@ describe("two people at one computer", () => {
 
     (await page.line(0)).tell(welcome(1, "A", "history", "bob"));
     await sees(() => page.client.picture().connection, "offline");
+    expect(page.lines[0]).toMatchObject({ state: "closed", returns: false });
     page.clock.pass(patience.otherPersonMs - 1);
     await settle();
     expect(page.lines, "within the minute").toHaveLength(1);
@@ -431,10 +691,10 @@ const savedMove = bytesOf(
   }),
 );
 
-async function pageWithSavedMove(more: Partial<Kept> = {}) {
+async function pageWithSavedMove(more: Partial<Kept> = {}, openCore?: Tab["openCore"]) {
   const edits = [{ edit: move("A", 1, 1), state: "sent" as const }];
   const store = storeOf({ one: recordOf("A", { edits, ...more }) });
-  const page = await livePage(store);
+  const page = await livePage(store, undefined, openCore);
 
   return { ...page, store, other: await lineOf(page, "A") };
 }
@@ -538,6 +798,64 @@ test("a closed tab that is in the restored canvas before its page says saved onc
   await comesBack(page, "restored", savedMove);
   expect(listOf(page)).toEqual(["A/1 saved"]);
 });
+
+test.each(["opens late", "fails to open at first"])(
+  "a saved move of a closed tab waits for its page when the restored canvas %s",
+  async (how) => {
+    const cores = newCores();
+    const page = await pageWithSavedMove({}, cores.openCore);
+    const opening = cores.holdNext();
+    const isLate = how === "opens late";
+
+    const comeBack = async () => {
+      const { length } = page.lines;
+
+      page.clock.pass(patience.longestPauseMs);
+
+      const line = await lineOf(page, "N", length);
+
+      line.tell(welcome(2, "N", "restored"));
+      line.tell(entries(0, card, savedMove));
+
+      return line;
+    };
+
+    page.server.cut();
+
+    const own = await comeBack();
+
+    await opening.reached;
+
+    if (!isLate) {
+      opening.fail();
+      await sees(() => own.state, "closed");
+    }
+
+    page.other.tell(welcome(2, "A", "restored"));
+    page.other.tell(entries(0, card, savedMove));
+    page.other.tell({ case: "mark", value: { bytes: new Uint8Array(8) } });
+    await sees(
+      () => page.other.state === "closed" || wordsOf(page.other).includes("mark"),
+      true,
+      "the closed tab has read its entry",
+    );
+    expect(page.client.confirmed().historyId).toBe("history");
+    expect(listOf(page), "while the page shows the old canvas").toEqual(["A/1 waiting"]);
+
+    if (isLate) {
+      opening.open();
+    } else {
+      await comeBack();
+    }
+
+    await sees(() => page.client.confirmed(), { historyId: "restored", position: 2 });
+    await sees(() => listOf(page), ["A/1 saved"]);
+    await sees(() => page.clock.sleeping().includes(lookMs), true);
+    page.clock.pass(lookMs);
+    await sees(() => recordsIn(page.store), { own: "" });
+    expect(listOf(page), "once the page has taken it over").toEqual(["A/1 saved"]);
+  },
+);
 
 test("a move that a closed tab saved in the restored canvas stays on the list", async () => {
   const page = await pageWithSavedMove();

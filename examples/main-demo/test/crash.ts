@@ -57,6 +57,7 @@ export type Setup = { readonly place: Place; readonly sdk: Sdk };
 type Told = {
   readonly atKill: ReadonlyArray<Line>;
   readonly deadUntil: number;
+  readonly isStruck: boolean;
   readonly atEnd: ReadonlyArray<Line>;
   readonly model: Weeks;
   readonly beforeUndo: Weeks;
@@ -197,6 +198,8 @@ async function play(
   let atKill: ReadonlyArray<Line> | undefined;
   let isBack = false;
   let deadUntil = 0;
+  let isStruck = false;
+  let isTooShort = false;
 
   async function strike(): Promise<void> {
     for (const wire of wires) {
@@ -205,18 +208,18 @@ async function play(
     }
 
     if (!isInside) {
-      await until(`entry ${position - 1}`, () => watcher.wire.head >= position - 1);
+      await until(`entry ${position - 1}`, () => isTooShort || watcher.wire.head >= position - 1);
     }
 
     if (moment === "before" && isByAnn) {
       await until(
         "something that Ann sends",
-        () => ann.wire.lost > 0 || watcher.wire.head >= position,
+        () => isTooShort || ann.wire.lost > 0 || watcher.wire.head >= position,
       );
     } else if (isInside) {
       const deadline = performance.now() + deadlineMs;
 
-      while (!(await place.isInside(app.url))) {
+      while (!isTooShort && !(await place.isInside(app.url))) {
         if (performance.now() > deadline) {
           throw new Error(`waited too long: the insert of entry ${position}`);
         }
@@ -224,9 +227,14 @@ async function play(
         await sleep(5);
       }
     } else if (moment === "after") {
-      await until(`entry ${position}`, () => watcher.wire.head >= position);
+      await until(`entry ${position}`, () => isTooShort || watcher.wire.head >= position);
     }
 
+    if (isTooShort) {
+      return;
+    }
+
+    isStruck = true;
     await app.kill();
 
     if (moment === "during, rolled back") {
@@ -321,7 +329,16 @@ async function play(
 
     const clicks = await clicking;
 
-    return [...answers, ...[...clicks, await ann.canvas.undo(run)].map(({ status }) => status)];
+    const last = await ann.canvas.undo(run);
+
+    if (!isStruck) {
+      const late = await openTab(app.url);
+
+      parts.use(late.canvas);
+      isTooShort = late.wire.mustHave < position;
+    }
+
+    return [...answers, ...[...clicks, last].map(({ status }) => status)];
   }
 
   const [, answers] = await Promise.all([strike(), live()]);
@@ -350,6 +367,7 @@ async function play(
   return {
     atKill: atKill ?? [],
     deadUntil,
+    isStruck,
     atEnd,
     beforeUndo: weeksIn(
       log.slice(
@@ -373,18 +391,15 @@ const notMovedOnce = ({ cards, changes }: Story, weeks: Weeks, isCutOff: boolean
 const isOfAgent = ({ writer }: Line): boolean => writer.includes(" in run ");
 
 export type Verdict = {
-  /** False when the server died at another commit. The promises count all the same. */
+  /** False when the server died at another commit, or the story had no such commit. The promises count all the same. */
   readonly isHit: boolean;
   readonly broken: ReadonlyArray<string>;
 };
 
 /** Plays the story with a real `kill -9` at one moment of one commit, and says which promises broke. */
 export async function playWithKill(setup: Setup, story: Story, kill: Kill): Promise<Verdict> {
-  const { atKill, deadUntil, atEnd, model, beforeUndo, seen, answers, printed } = await play(
-    setup,
-    story,
-    kill,
-  );
+  const { atKill, deadUntil, isStruck, atEnd, model, beforeUndo, seen, answers, printed } =
+    await play(setup, story, kill);
 
   const starts = atEnd.flatMap(({ kind }, at) => (kind === "runStarted" ? [at] : []));
   const isRunOfTheDead = starts.some((at) => at < deadUntil);
@@ -392,6 +407,7 @@ export async function playWithKill(setup: Setup, story: Story, kill: Kill): Prom
   const moves = atEnd.filter((line) => line.kind === "edit" && isOfAgent(line)).length;
 
   const facts: ReadonlyArray<readonly [what: string, got: unknown, wanted: unknown]> = [
+    ["a kill, or a log without its commit", isStruck || atEnd.length < kill.position, true],
     ["what Ann was told", answers, answers.map(() => "saved")],
     ["the log in the model", model, wantedIn(story)],
     ["what both tabs show", seen, [model, model]],
@@ -420,7 +436,9 @@ export async function playWithKill(setup: Setup, story: Story, kill: Kill): Prom
   ];
 
   return {
-    isHit: atKill.length === (kill.moment === "after" ? kill.position : kill.position - 1),
+    isHit:
+      atEnd.length >= kill.position &&
+      atKill.length === (kill.moment === "after" ? kill.position : kill.position - 1),
     broken: facts.flatMap(([what, got, wanted]) =>
       isDeepStrictEqual(got, wanted)
         ? []

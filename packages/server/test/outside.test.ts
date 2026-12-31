@@ -414,6 +414,8 @@ test("finish counts proposals after the suggestion pass expires", async () => {
     vi.restoreAllMocks();
   });
   const { call } = await openWeeks("Paint");
+  const shortReconnect = 0.05;
+  vi.spyOn(Math, "random").mockReturnValue(shortReconnect);
   const run = runIn(await call("start", claude));
   const update = refIn(await call("read", { run, ...all }));
   const proposal = { run, changes: [{ update, set: { week: 2 } }], why: "Delay" };

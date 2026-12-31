@@ -1,0 +1,11 @@
+Break: A stroke drawn after the welcome goes out before the page has the drawing it belongs on
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > a new stroke during the first load waits for the person, also after a disconnect
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -501,2 +501,2 @@
+-    if (!initial && agent === undefined && mustLoadFirst(written.changes)) {
++    if (!initial && agent === undefined && client.history() === "" && mustLoadFirst(written.changes)) {
+       return putAside(notLoaded, readWork(written.changes), meant, written.changes);

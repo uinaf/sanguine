@@ -66,6 +66,7 @@ export async function retryLookup<T>(
   stopped: AbortSignal,
   work: () => Promise<T>,
   stale: (answer: T) => boolean,
+  failed: (cause: unknown) => void = () => {},
 ): Promise<T> {
   let cause: unknown;
 
@@ -83,6 +84,8 @@ export async function retryLookup<T>(
     } catch (error) {
       cause = error;
     }
+
+    failed(cause);
 
     if (attempt < accessLookup.tries) {
       await pauseAfter(attempt, clock, stopped);

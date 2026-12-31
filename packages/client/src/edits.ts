@@ -8,10 +8,13 @@ import {
   type StoredValue,
   writeChanges,
 } from "@sanguine.build/core/define";
-import type { Change as SavedChange } from "@sanguine.build/proto/v1";
+import { largestName } from "@sanguine.build/core/inside";
+import { type Change as SavedChange, encodeEditContent } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
 import { type Client, type Item, personOf, type Picture, runIn, type Work } from "./client.ts";
+import { Drawing } from "./drawing/model.ts";
+import { placeStrokes, strokeOrders } from "./drawing/order.ts";
 import {
   type End,
   invalid,
@@ -29,6 +32,7 @@ import {
   tooMany,
 } from "./ends.ts";
 import { type InitialName, initialId, isInitialWork, prepareWork } from "./initial.ts";
+import { retryOrder } from "./needs.ts";
 import type { PagePicture } from "./page.ts";
 import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
@@ -56,8 +60,14 @@ type Node = { readonly id: string; readonly type: string };
 
 type Parts = {
   readonly canvas: AnyCanvas;
-  readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history" | "initialName"> & {
-    readonly picture: () => Picture & Partial<Pick<PagePicture, "mayUndo">>;
+  readonly lastOrder?: () => Uint8Array | undefined;
+  readonly idsInOrder?: boolean;
+  readonly client: Pick<
+    Client,
+    "add" | "seen" | "confirmed" | "history" | "announced" | "initialName"
+  > & {
+    readonly picture: () => Picture &
+      Partial<Pick<PagePicture, "mayUndo" | "arriving" | "mayFindMore" | "isClosedTabUnreadable">>;
   };
   readonly find: (id: string) => Node | undefined;
   readonly report: (problem: Error) => void;
@@ -66,7 +76,12 @@ type Parts = {
 
 type Asked = Extract<Work, { kind: "changes" }>;
 
-type Run = { readonly run: number; readonly runOf: string; readonly seen: Seen };
+type Run = {
+  readonly run: number;
+  readonly runOf: string;
+  readonly seen: Seen;
+  readonly wasRestored: () => boolean;
+};
 
 type Meant = { readonly node: string; readonly type: string };
 
@@ -163,7 +178,10 @@ const turnAway = ({ code, message, next }: Refusal): EditResult<never> => ({
   ...{ status: "refused", id: null, code, message, next },
 });
 
-const answer = (id: string, { message, next, canSendAgain: _, ...how }: End): EditResult<never> =>
+const answer = (
+  id: string,
+  { message, next, canSendAgain: _, isChecking: _checking, ...how }: End,
+): EditResult<never> =>
   how.status === "refused"
     ? { ...how, id, message, next }
     : { status: "undecided", id, message, next };
@@ -194,16 +212,6 @@ const whyGone = {
 
 type Gone = keyof typeof whyGone;
 
-function readFailure({ key, item, gone = "closed" }: Settled): EditResult<never> | undefined {
-  if (item === undefined) {
-    return { status: "undecided", id: key, ...whyGone[gone] };
-  }
-
-  const end = readEnd(item);
-
-  return end && answer(key, end);
-}
-
 function watched<T>(answered: Promise<T>): Promise<T> {
   answered.catch(() => {});
 
@@ -213,7 +221,6 @@ function watched<T>(answered: Promise<T>): Promise<T> {
 type Settled = {
   readonly key: string;
   readonly item: Item | undefined;
-  readonly history: string;
   readonly gone?: Gone;
 };
 
@@ -224,7 +231,7 @@ function again(work: Work, replaces: string | undefined) {
 }
 
 /** Turns what an app asks for into work of the client, and each end of that work into an answer. */
-export function newEdits({ canvas, client, find, report, announce }: Parts) {
+export function newEdits({ canvas, client, find, report, announce, lastOrder, idsInOrder }: Parts) {
   const waiting = new Map<string, Array<(end: Omit<Settled, "key">) => void>>();
   const leaving = new Set<string>();
   const works = new WeakMap<ReadonlyArray<SavedChange>, { types: string; work: UnsavedChanges }>();
@@ -234,11 +241,18 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   let adding = 0;
   let isClosed = false;
   let firstHistory = "";
+  let loadedHistory: string | undefined;
   let person: string | undefined;
 
-  const held = (): Array<number> => [
+  const isLoaded = (): boolean =>
+    loadedHistory === client.history() || client.picture().connection === "live";
+
+  const mustLoadFirst = (changes: ReadonlyArray<SavedChange>): boolean =>
+    canvas === Drawing && !isLoaded() && changes.some(({ kind }) => kind.case === "create");
+
+  const held = (aside = untaken): Array<number> => [
     ...sizesIn(client.picture().list),
-    ...untaken.map(({ bytes }) => bytes),
+    ...aside.map(({ bytes }) => bytes),
   ];
 
   function findWrongType(all: ReadonlyArray<Meant>): Refusal | undefined {
@@ -277,14 +291,13 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
   function letGo(gone: Gone): void {
     for (const resolve of [...waiting.values()].flat()) {
-      resolve({ item: undefined, history: "", gone });
+      resolve({ item: undefined, gone });
     }
 
     waiting.clear();
   }
 
-  function noticePerson(): void {
-    const { you } = client.picture();
+  function noticePerson(you: Picture["you"]): void {
     const now = you && personOf(you);
 
     if (person !== undefined && person !== now) {
@@ -296,10 +309,15 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   function look(): void {
+    const { you, connection, list } = client.picture();
     firstHistory ||= client.confirmed().historyId;
-    noticePerson();
+    noticePerson(you);
 
-    for (const item of client.picture().list) {
+    if (connection === "live") {
+      loadedHistory = client.history();
+    }
+
+    for (const item of list) {
       const { key, state } = item;
 
       const isWithoutEntry =
@@ -314,7 +332,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       waiting.delete(key);
 
       for (const resolve of heard) {
-        resolve({ item, history: client.confirmed().historyId });
+        resolve({ item });
       }
 
       if (state === "saved" && item.position !== undefined && adding === 0 && !leaving.has(key)) {
@@ -373,7 +391,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
       report(new Error("an edit was not kept", { cause: error }));
 
-      return { key: item.key, item, history: "" };
+      return { key: item.key, item };
     } finally {
       adding -= 1;
     }
@@ -384,12 +402,29 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       };
 
       if (isClosed) {
-        hear({ item: undefined, history: "" });
+        hear({ item: undefined });
       } else {
         waiting.set(key, [...(waiting.get(key) ?? []), hear]);
         look();
       }
     });
+  }
+
+  function readFailure({ key, item, gone = "closed" }: Settled): EditResult<never> | undefined {
+    if (item === undefined) {
+      return { status: "undecided", id: key, ...whyGone[gone] };
+    }
+
+    const end = readEnd(item);
+
+    if (end && item.work.kind === "changes") {
+      return answer(
+        key,
+        retryOrder(client.picture(), untaken, isLoaded()).read(key, end, item.work.changes, item),
+      );
+    }
+
+    return end && answer(key, end);
   }
 
   async function send(
@@ -408,6 +443,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   ): Promise<EditResult<ResultsOf<Changes>>> {
     if (isClosed) {
       throw new Error("the canvas is closed");
+    }
+
+    if (agent?.wasRestored()) {
+      return turnAway(runIsOver);
     }
 
     const given: ReadonlyArray<Change> = "kind" in changes ? [changes] : changes;
@@ -431,11 +470,21 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       : undefined;
 
     let index = 0;
+    let nextId = newId;
+
+    if (placeholder !== undefined) {
+      nextId = () => initialId(placeholder.random, index++);
+    } else if (idsInOrder && list.length > 1 && list.every(({ kind }) => kind === "create")) {
+      const ids = list.map(newId).sort();
+
+      nextId = () => ids[index++] ?? newId();
+    }
 
     let written = writeChanges(
       canvas,
       list,
-      placeholder === undefined ? newId : () => initialId(placeholder.random, index++),
+      nextId,
+      canvas === Drawing && !initial ? strokeOrders(client.picture, lastOrder) : undefined,
     );
 
     const refuse = (end: Refusal) =>
@@ -479,6 +528,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         return turnAway(notLoaded);
       }
 
+      return putAside(notLoaded, readWork(written.changes), meant, written.changes);
+    }
+
+    if (!initial && agent === undefined && mustLoadFirst(written.changes)) {
       return putAside(notLoaded, readWork(written.changes), meant, written.changes);
     }
 
@@ -537,7 +590,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return ended;
     }
 
-    const nodes = written.ids.map((id) => find(id) ?? null);
+    const restored =
+      agent !== undefined && (agent.wasRestored() || agent.runOf !== client.confirmed().historyId);
+
+    const nodes = written.ids.map((id) => (restored ? null : (find(id) ?? null)));
 
     if (!isOneOf<Changes>(list, nodes)) {
       throw new Error("the canvas has another type of node under an id of this edit");
@@ -558,15 +614,21 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     }
 
     const own = untaken.find((each) => each.id === id);
-    const item = client.picture().list.find(({ key }) => key === id);
-    const end = own?.end ?? (item && (readEnd(item) ?? readHeldBack(item)));
+    const picture = client.picture();
+    const item = picture.list.find(({ key }) => key === id);
+    const previous = own?.end ?? (item && (readEnd(item) ?? readHeldBack(item)));
 
-    const work: Work | undefined =
+    let work: Work | undefined =
       own === undefined ? item?.work : { kind: "changes", changes: own.changes };
 
-    if (end === undefined || work === undefined) {
+    if (previous === undefined || work === undefined) {
       throw new Error(`there is no unsaved work ${id}`);
     }
+
+    const end =
+      work.kind === "changes"
+        ? retryOrder(picture, untaken, isLoaded()).read(id, previous, work.changes, item)
+        : previous;
 
     if (!end.canSendAgain) {
       return answer(id, end);
@@ -574,6 +636,34 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     if (client.picture().you === undefined) {
       return answer(id, notLoaded);
+    }
+
+    if (own && canvas === Drawing) {
+      if (mustLoadFirst(own.changes)) {
+        return answer(id, notLoaded);
+      }
+
+      const changes = placeStrokes(own.changes, strokeOrders(client.picture, lastOrder));
+      const content = encodeEditContent({ changes, run: 0, countsIn: "", ...largestName });
+
+      if (!content.ok) {
+        const large = invalid(
+          "These changes are too large for one edit. Save them in smaller steps.",
+        );
+
+        untaken = untaken.map((each) => (each === own ? { ...each, end: large } : each));
+        announce();
+
+        return answer(id, large);
+      }
+
+      const others = untaken.filter((item) => item !== own);
+
+      if (!hasRoomFor(held(others), [content.bytes.length])) {
+        return answer(id, tooMany);
+      }
+
+      work = { kind: "changes", changes };
     }
 
     const wrongType = own && findWrongType(own.meant);
@@ -617,7 +707,10 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   function readUnsaved(): ReadonlyArray<Unsaved> {
-    const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
+    const picture = client.picture();
+    const retry = retryOrder(picture, untaken, isLoaded());
+
+    const ofClient = picture.list.flatMap((item): Array<Unsaved> => {
       const end = readEnd(item) ?? readHeldBack(item);
       const asked = askedIn(item);
       const work = asked === undefined ? requestIn(item) : readWork(asked.changes);
@@ -626,23 +719,28 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         ? []
         : [
             {
-              ...end,
+              ...(asked ? retry.read(item.key, end, asked.changes, item) : end),
               ...{ id: item.key, work },
               isOnDevice: !item.key.startsWith("new/"),
             },
           ];
     });
 
-    const ofPage = untaken.map(({ id, end, work }) => ({ ...end, id, work, isOnDevice: false }));
+    const ofPage = untaken.map(({ id, end, work, changes }) => ({
+      ...retry.read(id, end, changes),
+      ...{ id, work, isOnDevice: false },
+    }));
+
     const before = new Map(known.map((each) => [each.id, each]));
 
-    const now = [...ofClient, ...ofPage].map((each) => {
+    const now = retry.order([...ofClient, ...ofPage]).map((each) => {
       const old = before.get(each.id);
 
       return old?.code === each.code &&
         old.message === each.message &&
         old.next === each.next &&
         old.canSendAgain === each.canSendAgain &&
+        old.isChecking === each.isChecking &&
         isSameWork(old.work, each.work)
         ? old
         : each;
@@ -683,7 +781,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     const shown = history || firstHistory;
 
-    if (shown !== "" && shown !== client.history()) {
+    if (shown !== "" && shown !== client.announced().id) {
       return turnAway({
         ...noSuchRun,
         message: "The canvas was restored. This number can now belong to another run.",
@@ -702,19 +800,16 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return readFailure(settled) ?? { status: "saved" };
   }
 
-  async function request(
-    work: Exclude<Work, Asked>,
-    runOf?: string,
-  ): Promise<{ readonly position: number | undefined; readonly history: string }> {
-    const settled = await settle(work, runOf === undefined ? {} : { runOf });
-    const { item, history } = settled;
+  async function request(work: Exclude<Work, Asked>, runOf: string): Promise<number | undefined> {
+    const settled = await settle(work, { runOf });
+    const { item } = settled;
     const failure = readFailure(settled);
 
     if (failure !== undefined && failure.status !== "saved") {
       throw new Error(`${failure.message} ${failure.next}`);
     }
 
-    return { position: item?.state === "saved" ? item.position : undefined, history };
+    return item?.state === "saved" ? item.position : undefined;
   }
 
   return {
@@ -725,7 +820,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       (agent: Run) =>
       <Changes extends OneOrMore<Change>>(changes: Changes) =>
         watched(save(changes, agent)),
-    request: (work: Exclude<Work, Asked>, runOf?: string) => watched(request(work, runOf)),
+    request: (work: Exclude<Work, Asked>, runOf: string) => watched(request(work, runOf)),
     unsaved: readUnsaved,
     drop: async (id: string): Promise<void> => {
       if (untaken.some((each) => each.id === id)) {
@@ -735,7 +830,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         await client.seen(id);
 
         for (const resolve of waiting.get(id) ?? []) {
-          resolve({ item: undefined, history: "", gone: "dropped" });
+          resolve({ item: undefined, gone: "dropped" });
         }
 
         waiting.delete(id);

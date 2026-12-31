@@ -65,7 +65,9 @@ const Board = () => (
 
 - **Without `room` it needs no server,** and has undo and redo. The drawing is gone with the page, unless your app keeps what `onMarksChange` gives and brings it back as `defaultMarks`.
 - **With `room` it draws together with others.** The server needs the canvas `Drawing` from `@sanguine.build/client/drawing`. `url`, `presence` and `getPass` say where the room is and who may enter. With a `url`, give an `id` too. The `id` separates device records and leaves the server address unchanged. `nameOf` gives the name beside the cursor of each writer. There is no undo in a room yet.
+- **A person can move, erase or duplicate several marks at once.** Ctrl+D or Command+D duplicates. Without a room this is one step to undo. In a room it is one edit: all of it is saved, or nothing.
 - **Wait for device writes before changing rooms or replacing `getPass`.** Either change closes the current drawing. A stroke in progress is cancelled, and work held only in this page can be lost, including moves or erases waiting for a new stroke to reach the device.
+- **An editor can leave the page and come back while its drawing still opens,** also with a new `key`. The new one waits until the old opening has ended, and then opens with its own `getPass`. Two editors of the same `id` on one page at the same time do not work: the second one does not open.
 - **In a room it says what is saved,** and why something is not. Work that was refused, or that a closed page never sent, stays on a list until the person sends it again or drops it. Nothing on the list goes out by itself.
 - **A change of the room, its addresses or `getPass` gives up a stroke that is under way,** so it can never land in the next room.
 - **The editor does not save what stands in a `<Place>`.** Your app keeps it, and shares it when it has to. `useEditor().toCanvas` turns the place of a pointer into `x` and `y`. A person can touch it only with the tool `select`; with every other tool they draw over it.
@@ -139,7 +141,7 @@ const Title = ({ node }: NodeProps<typeof Task>) => {
 - **Call `letGo` after the last edit,** without waiting for its answer. The node shows the change at once, also without a network, where the answer can take hours. Agents wait until that edit is decided. It also lets go when the component leaves the page.
 - **Use one `useHold` for each way to hold a node,** for example one for typing and one for dragging. The first `letGo` ends the hold of its own `useHold`, whoever called `take`.
 - **A person never waits.** `isGranted` only says that agents are refused now, so do not disable anything with it.
-- **The page does not send or display live drags yet (W9).** A local drag that saves a move on drop is an ordinary edit; keep the node with `useHold` while it moves.
+- **`Editor` with a `room` shares live pointer drags of up to 32 marks (W9).** A larger selection moves for others on drop. For your own nodes, `useHold` keeps agents away while a node moves. It does not share the movement.
 
 ## What was not saved
 

@@ -1,0 +1,15 @@
+Break: A stroke that an agent makes during a restore lands on the list of its person, who can send it as their own
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/client/test/drawing.test.ts > an agent's stroke during a restore ends with its run and is not left to the person
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -439,2 +439,2 @@
+-    if (agent?.wasRestored()) {
++    if (canvas !== Drawing && agent?.wasRestored()) {
+       return turnAway(runIsOver);
+@@ -516,2 +516,2 @@
+-    if (!initial && agent === undefined && mustLoadFirst(written.changes)) {
++    if (!initial && mustLoadFirst(written.changes)) {
+       return putAside(notLoaded, readWork(written.changes), meant, written.changes);

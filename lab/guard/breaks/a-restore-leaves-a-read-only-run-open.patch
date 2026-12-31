@@ -1,0 +1,12 @@
+Break: The server says that a run is still open after a restore repaired a read-only canvas
+Promise: a-restore-ends-every-run
+Rule: E11
+Test: packages/server/test/agents.test.ts > a restore that repairs a read-only canvas while the agent waits ends the run without a failed edit
+
+--- a/packages/server/src/runs.ts
++++ b/packages/server/src/runs.ts
+@@ -291,3 +291,3 @@
+       const end = (reason: "finished" | "stopped" | "failed"): Promise<void> => {
+         if (run.wasRestored()) {
+-          tally.run = "ended";
++          tally.run = "started";

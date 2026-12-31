@@ -86,6 +86,7 @@ function describeKept(part: Undone["kept"][number], nameOf: Name): string {
   }
 
   const stays = { node: "new card", place: "place", point: "position" };
+
   const what =
     part.what === "field"
       ? `${part.field} ${part.value === undefined ? "a value this page cannot read" : String(part.value)}`

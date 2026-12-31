@@ -12,6 +12,7 @@ import { type Grant, GrantSource } from "@sanguine.build/core/inside";
 import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
 import {
   type Held as HeldObject,
+  type Hold,
   type HoldGranted,
   type Answer,
   type AnswerOutcome,
@@ -113,6 +114,16 @@ export interface Clients {
 /** What went wrong and goes to the operator. The error alone does not say where. */
 export type Problem = { canvas: string; error: Error };
 
+type HoldObserver = {
+  readonly began: (client: string) => () => void;
+  readonly granted: (connection: object, client: string, request: Hold, until: number) => void;
+  readonly released: (connection: object, grab?: number) => void;
+  readonly opening: (group: ReadonlyArray<Proposal>) => void;
+  readonly settledRefusal?: (edit: Proposal["edit"]) => void;
+  readonly tookOnly: (group: ReadonlyArray<Proposal>) => void;
+  readonly closed: () => void;
+};
+
 export type Host = {
   readonly journal: Journal;
   /** How this server gets a canvas and keeps it, such as `keepWithTimer`. */
@@ -148,6 +159,7 @@ export type Host = {
    * gets a hold, and an agent can change what a person drags.
    */
   readonly grantsHolds: boolean;
+  readonly observeHolds?: (core: Core, canvas: string) => HoldObserver;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
   /** `true` on a host that takes an unused canvas out of the memory itself. Then no room does. */
@@ -233,6 +245,7 @@ type Connection = {
   peer: Peer;
   state: "hello" | "joining" | "live" | "offline";
   client: string;
+  canDragGroups: boolean;
   page: string;
   readonly away: Set<Submission>;
   readonly unanswered: Map<number, Question & { readonly asked: boolean }>;
@@ -257,7 +270,7 @@ type Submission = Waiting &
     readonly name: string;
     readonly free: () => void;
     readonly cost: Cost;
-    held: ReadonlyArray<HeldObject>;
+    held?: () => ReadonlyArray<HeldObject>;
     isAway: boolean;
   };
 
@@ -601,7 +614,8 @@ function runRoom(start: Start): Room {
   let isWaitingForHolds = false;
   const unsure: Array<() => void> = [];
   const windows = windowsOf(host.windows);
-  const pending = newPending();
+  const observer = host.observeHolds?.(core, canvas);
+  const pending = newPending(observer?.began);
   const holds = newHolds(kept, pending);
 
   const longest = longestOf(host.longestLog);
@@ -820,6 +834,7 @@ function runRoom(start: Start): Room {
     if (connection.state === "live") {
       pending.leaves(connection.client);
       drags.leaves(connection.client);
+      observer?.released(connection);
       holds.leaves(connection);
     }
 
@@ -881,6 +896,7 @@ function runRoom(start: Start): Room {
   async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
     if ((await pass.renew(signed)) && connection.state === "live") {
       if (pass.may("hold") !== "yes") {
+        observer?.released(connection);
         holds.leaves(connection);
       }
 
@@ -1159,6 +1175,14 @@ function runRoom(start: Start): Room {
 
     const wrong = findWrong(answers, group, log, positions);
 
+    if (wrong === undefined && observer?.settledRefusal) {
+      for (const [index, { proposal }] of group.entries()) {
+        if (answers[index]?.outcome.case === "refused") {
+          observer.settledRefusal(proposal.edit);
+        }
+      }
+    }
+
     for (const connection of connections) {
       if (connection.state === "live") {
         tell(connection, wrong === undefined ? answers : [], group, before);
@@ -1359,7 +1383,10 @@ function runRoom(start: Start): Room {
 
     if (others.length > 0) {
       putBack(others);
-      holds.tookOnly(group.map(({ proposal }) => proposal));
+      const taken = group.map(({ proposal }) => proposal);
+
+      observer?.tookOnly(taken);
+      holds.tookOnly(taken);
     }
   }
 
@@ -1385,6 +1412,7 @@ function runRoom(start: Start): Room {
     group: ReadonlyArray<Submission>,
     grants: ReadonlyArray<Grant>,
     savedAt: number,
+    heldIds: Array<string>,
   ): CoreOutputKind {
     const edits = group.map(({ proposal }) => proposal.edit);
 
@@ -1400,15 +1428,9 @@ function runRoom(start: Start): Room {
       : { grants };
 
     try {
-      const held = holds.opened(proposals);
-
-      for (const each of group) {
-        each.held = held.of(each.proposal.edit);
-      }
-
       const output = ask(core, {
         case: "decide",
-        value: { proposals, savedAt, heldIds: held.ids, access },
+        value: { proposals, savedAt, heldIds, access },
       });
 
       for (const edit of edits) {
@@ -1475,15 +1497,45 @@ function runRoom(start: Start): Room {
   }
 
   async function decide(group: Array<Submission>, grants: ReadonlyArray<Grant>): Promise<Decision> {
-    const savedAt = nextTime();
-
     if (group.some(blocked)) {
       putBack(group);
 
       return nothing;
     }
 
-    const output = askToDecide(group, grants, savedAt);
+    const proposals = group.map((each) => each.proposal);
+
+    observer?.opening(proposals);
+
+    try {
+      const held = holds.opened(proposals);
+      const decision = await decideWith(group, grants, held.ids);
+      let last = 0;
+
+      for (const { answer, indexes } of decision.released?.held ?? []) {
+        const each = group[answer - 1];
+
+        if (!each || answer <= last) {
+          throw Error("invalid held answer");
+        }
+
+        each.held = held.of(indexes);
+        last = answer;
+      }
+
+      return decision;
+    } finally {
+      observer?.closed();
+    }
+  }
+
+  async function decideWith(
+    group: Array<Submission>,
+    grants: ReadonlyArray<Grant>,
+    heldIds: Array<string>,
+  ): Promise<Decision> {
+    const savedAt = nextTime();
+    const output = askToDecide(group, grants, savedAt, heldIds);
 
     if (output.case === "fault" && output.value === Fault.accessEnded) {
       void stepDown();
@@ -2151,8 +2203,10 @@ function runRoom(start: Start): Room {
     () => {
       endOldPasses();
 
-      return [...connections].flatMap(({ state: isAt, client, reader }) =>
-        isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
+      return [...connections].flatMap(({ state: isAt, client, reader, canDragGroups }) =>
+        isAt === "live" && reader !== undefined
+          ? [{ client, canDragGroups, send: reader.openRound() }]
+          : [],
       );
     },
     pending,
@@ -2248,6 +2302,7 @@ function runRoom(start: Start): Room {
     }
 
     connection.client = client;
+    connection.canDragGroups = hello.groupDrags !== undefined;
     connection.page = page;
     connection.state = "live";
 
@@ -2276,7 +2331,7 @@ function runRoom(start: Start): Room {
       {
         case: "welcome",
         value: {
-          ...{ you: sender, clientId: client },
+          ...{ you: sender, clientId: client, groupDrags: {} },
           ...{ historyId: claim.history, position: head, unreadUpTo: opened.unreadUpTo ?? 0 },
         },
       },
@@ -2449,7 +2504,6 @@ function runRoom(start: Start): Room {
         name,
         free,
         cost,
-        held: [],
         isAway: false,
         isAsking: false,
         seen: undefined,
@@ -2483,9 +2537,14 @@ function runRoom(start: Start): Room {
     }
   }
 
-  function forget({ from, free, proposal }: Submission): void {
+  function forget({ from, free, proposal: { edit } }: Submission): void {
     free();
-    answered(proposal.edit, false);
+    pending.forget(edit);
+
+    if (!pending.has(edit.clientId, edit.number)) {
+      drags.answered(edit, false);
+    }
+
     from.reader?.expectNoAnswer();
   }
 
@@ -2573,7 +2632,15 @@ function runRoom(start: Start): Room {
       mayShow();
 
       const { client, reader } = connection;
-      const tell = (granted: HoldGranted) => reader?.granted(granted);
+
+      const tell = (granted: HoldGranted, until: number) => {
+        observer?.granted(connection, client, kind.value, until);
+        reader?.granted(granted);
+      };
+
+      if (kind.value.over) {
+        observer?.released(connection, kind.value.grab);
+      }
 
       holds.ask(connection, { client, sender: connection.peer.sender, tell }, kind.value);
     } else if (kind.case === "ping" && connection.state === "live") {
@@ -2695,7 +2762,7 @@ function runRoom(start: Start): Room {
         ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
         ...{ page: "", questions: [], away: new Set(), unanswered: new Map() },
         ...{ hasDropped: false, isFull: false, isHeld: false, newest: 0, debtor: undefined },
-        ...{ isPassWanted: false, countsUntil: Infinity },
+        ...{ isPassWanted: false, countsUntil: Infinity, canDragGroups: false },
         stopWaiting: () => {},
       };
 

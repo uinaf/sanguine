@@ -76,12 +76,14 @@ async function newEditor(opening = Promise.resolve()) {
     options = given;
 
     return {
-      ...{ loaded: Promise.resolve(), marks: () => [], peers: () => [], save: ask },
+      ...{ loaded: Promise.resolve(), marks: () => [], peers: () => [], save: ask, saveAll: ask },
+      addAll: () => ({ ids: ["copy"], saved: ask() }),
       ...{ unsaved: () => unsaved, drop: ask, sendAgain: ask },
       state: () => ({
         ...{ isSaved: true, waiting: 0, keeping: 0, why: null, canEdit: true, you: "ann" },
       }),
       showPresence: () => {},
+      ...{ drags: () => new Map(), showDrag: () => {} },
       close: () => {
         active.delete(given.id);
         closed();
@@ -115,6 +117,13 @@ async function newEditor(opening = Promise.resolve()) {
     draw: () =>
       act(async () => {
         vi.mocked(Frame).mock.lastCall?.[0].save(null, "ink");
+      }),
+    move: () =>
+      act(async () => {
+        vi.mocked(Frame).mock.lastCall?.[0].saveAll([
+          { id: "a", ink: "one" },
+          { id: "b", ink: "two" },
+        ]);
       }),
     answer: (at: number, problem: string | null, list = unsaved) =>
       act(async () => {
@@ -210,4 +219,13 @@ test("work that a failed action took off the list is not lost in silence", async
   await click("Send again");
   await answer(0, full, []);
   expect(alerts()).toEqual([full]);
+});
+
+test("a move of several strokes that fails is one problem", async () => {
+  const { move, answer, alerts, reported } = await newEditor();
+
+  await move();
+  await answer(0, full);
+  expect(alerts()).toEqual([full]);
+  expect(reported).toEqual([full]);
 });

@@ -85,11 +85,13 @@ import type {
   HelloJson,
   NewPassJson,
   DragPreviewJson,
+  MoreObjectsJson,
   MarkJson,
   PingJson,
   HoldJson,
   ClientMessageJson,
   WelcomeJson,
+  GroupDragsJson,
   PeerDragJson,
   DragsOverJson,
   EntryPartJson,
@@ -183,12 +185,14 @@ export type {
   HelloJson,
   NewPassJson,
   DragPreviewJson,
+  MoreObjectsJson,
   MarkJson,
   PingJson,
   HoldJson,
   ClientMessageKindJson,
   ClientMessageJson,
   WelcomeJson,
+  GroupDragsJson,
   PeerDragJson,
   DragsOverJson,
   EntryPartJson,
@@ -879,6 +883,10 @@ export const Found: Schema.Codec<v1.Found, FoundJson> = message("Found", {
   ]),
 });
 
+export type GroupDrags = v1.GroupDrags;
+
+export const GroupDrags: Schema.Codec<v1.GroupDrags, GroupDragsJson> = message("GroupDrags", {});
+
 export type Hello = v1.Hello;
 
 export const Hello: Schema.Codec<v1.Hello, HelloJson> = message("Hello", {
@@ -888,6 +896,7 @@ export const Hello: Schema.Codec<v1.Hello, HelloJson> = message("Hello", {
   position: whole(0, 9007199254740991),
   page: bytes(0, 16),
   pass: text(0, 4096),
+  groupDrags: maybe(GroupDrags),
 });
 
 /** A pass for the same person and agent, on the connection that is open (S10). It takes the place of the old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED. */
@@ -898,6 +907,14 @@ export const NewPass: Schema.Codec<v1.NewPass, NewPassJson> = message("NewPass",
   pass: text(1, 4096),
 });
 
+/** With the first one these are 100, as many as one connection may hold (H1). */
+export type MoreObjects = v1.MoreObjects;
+
+/** With the first one these are 100, as many as one connection may hold (H1). */
+export const MoreObjects: Schema.Codec<v1.MoreObjects, MoreObjectsJson> = message("MoreObjects", {
+  objectIds: list(text(1, 64), 99),
+});
+
 /** What a drag shows before it is an edit. It is never stored. */
 export type DragPreview = v1.DragPreview;
 
@@ -906,6 +923,7 @@ export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = messag
   objectId: text(1, 64),
   fields: list(Field, 1014),
   nextEdit: whole(1, 9007199254740991),
+  more: maybe(MoreObjects),
 });
 
 /** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
@@ -957,6 +975,7 @@ export const Welcome: Schema.Codec<v1.Welcome, WelcomeJson> = message("Welcome",
   historyId: text(1, 64),
   position: whole(0, 9007199254740991),
   unreadUpTo: whole(0, 9007199254740991),
+  groupDrags: maybe(GroupDrags),
 });
 
 export type PeerDrag = v1.PeerDrag;

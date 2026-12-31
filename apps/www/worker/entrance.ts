@@ -2,28 +2,25 @@ import { randomBytes } from "node:crypto";
 
 import { readPass, type Secrets, signPass } from "@sanguine.build/access";
 import { cloudflareServer } from "@sanguine.build/cloudflare";
-import {
-  decodeServerMessage,
-  encodeClientMessage,
-  ReconnectReason,
-  type Welcome,
-} from "@sanguine.build/proto/v1";
+import { decodeServerMessage, encodeClientMessage, type Welcome } from "@sanguine.build/proto/v1";
 import { pageBytes, protocol } from "@sanguine.build/proto/protocol";
-import { instance, is, string } from "valibot";
+import { instance, is, pipe, string, uuid } from "valibot";
 
 import type { Tester } from "./access.ts";
 import { type Env, readConfig } from "./config.ts";
 import { Drawing } from "./drawing.ts";
-import { passSeconds, presence as presenceLimits, seats, sockets } from "./limits.ts";
+import { openDoor } from "./door.ts";
+import { passSeconds, presence as presenceLimits, sockets } from "./limits.ts";
 import { type ObjectState, openSocket, type ServerSocket, takeSocket } from "./platform.ts";
 import { openPresence } from "./presence.ts";
 import { openProfiles, type Profile } from "./profiles.ts";
-import { openSeat, turnAway } from "./seat.ts";
 
-export type Action = "visit" | "pass" | "canvas" | "presence";
+/** `ended`: the Worker saw the sign-in end, so this only tells whether the profile is still good. */
+export type Action = "visit" | "pass" | "ended" | "canvas" | "presence";
 
 const writerHeader = "X-Sanguine-Writer";
 const canvas = Drawing.name;
+const streamId = pipe(string(), uuid());
 
 export const canvasPath = `/sanguine/canvas/${encodeURIComponent(canvas)}`;
 
@@ -49,6 +46,19 @@ export function askEntrance(
 
   asked.search = String(new URLSearchParams({ id, until: String(until) }));
 
+  if (action === "presence") {
+    const streams = new URL(request.url).searchParams.getAll("stream");
+    const [stream] = streams;
+
+    if (stream !== undefined) {
+      if (streams.length !== 1 || !is(streamId, stream)) {
+        return Promise.resolve(say(400));
+      }
+
+      asked.searchParams.set("stream", stream);
+    }
+  }
+
   const headers = new Headers({ cookie: request.headers.get("cookie") ?? "" });
 
   if (action === "canvas" || action === "presence") {
@@ -60,6 +70,14 @@ export function askEntrance(
 
 const say = (status: number, text: string | null = null, headers?: HeadersInit): Response =>
   new Response(text, { status, ...(headers && { headers }) });
+
+const refusalOf = (profile: Profile | undefined, { until }: Tester): 401 | 403 | undefined => {
+  if (profile === undefined) {
+    return 403;
+  }
+
+  return until > Date.now() ? undefined : 401;
+};
 
 function report(error: Error): void {
   // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
@@ -75,8 +93,7 @@ export class Entrance {
   readonly #profiles: ReturnType<typeof openProfiles>;
   readonly #secrets: Secrets = [randomBytes(32).toString("base64")];
   readonly #join = openPresence();
-  readonly #pages = new Map<ServerSocket, string>();
-  readonly #cursors = new Map<ServerSocket, string>();
+  readonly #door = openDoor();
   #room: Promise<Pick<Welcome, "historyId" | "position">> | undefined;
 
   constructor({ storage }: ObjectState, env: Env) {
@@ -177,23 +194,10 @@ export class Entrance {
     return say(200, pass, { "Content-Type": "text/plain; charset=utf-8" });
   }
 
-  #isFull(taken: ReadonlyMap<ServerSocket, string>, writer: string): boolean {
-    const own = [...taken.values()].filter((each) => each === writer);
-
-    return taken.size >= seats.most || own.length >= seats.eachProfile;
-  }
-
   #seat({ writer }: Profile): Response {
     const { answer, socket: page } = openSocket();
 
-    if (this.#isFull(this.#pages, writer)) {
-      turnAway(page, ReconnectReason.full);
-
-      return answer;
-    }
-
-    this.#pages.set(page, writer);
-    openSeat({
+    this.#door.knock(writer, {
       ...{ page, report },
       read: async (signed) => {
         const { historyId: history } = await this.#reached();
@@ -202,20 +206,21 @@ export class Entrance {
         return read.tag === "pass" && read.pass.person.id === writer ? read.pass : undefined;
       },
       openRoom: () => this.#openRoom(writer),
-      over: () => {
-        this.#pages.delete(page);
-      },
     });
 
     return answer;
   }
 
-  #show({ writer }: Profile, until: number): Response {
-    if (this.#isFull(this.#cursors, writer)) {
+  #show({ writer }: Profile, until: number, id: string | undefined): Response {
+    const own: Parameters<ReturnType<typeof openDoor>["show"]>[1] = { id };
+    const forget = this.#door.show(writer, own);
+
+    if (forget === undefined) {
       return say(503);
     }
 
     const { answer, socket } = openSocket();
+    let isOver = false;
     const expires = Math.min(until, Date.now() + passSeconds.most * 1000);
 
     const stream = this.#join(
@@ -237,7 +242,9 @@ export class Entrance {
     );
 
     const leave = () => {
-      if (this.#cursors.delete(socket)) {
+      if (!isOver) {
+        isOver = true;
+        forget();
         clearTimeout(timer);
         stream.leave();
         socket.close();
@@ -246,10 +253,13 @@ export class Entrance {
 
     const timer = setTimeout(leave, expires - Date.now());
 
-    this.#cursors.set(socket, writer);
+    own.close = leave;
+
     socket.addEventListener("close", leave);
     socket.addEventListener("error", leave);
     socket.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+      own.isDoubted = false;
+
       if (!is(string(), data) || !stream.receive(data)) {
         leave();
       }
@@ -264,29 +274,46 @@ export class Entrance {
     const cookies = request.headers.get("cookie");
 
     if (pathname === "/visit") {
+      if (!(tester.until > Date.now())) {
+        return say(403);
+      }
+
       const cookie = await this.#profiles.visit(cookies, tester);
 
       return is(string(), cookie) ? say(204, null, { "Set-Cookie": cookie }) : say(cookie);
     }
 
     const profile = this.#profiles.find(cookies, tester);
-    const until = Math.min(tester.until, profile?.expires ?? 0);
 
-    if (profile === undefined || !(until > Date.now())) {
-      return say(403);
+    if (pathname === "/ended") {
+      return say(profile === undefined ? 403 : 401);
     }
+
+    const refusal = refusalOf(profile, tester);
+
+    if (profile === undefined || refusal !== undefined) {
+      return say(pathname === "/pass" ? (refusal ?? 403) : 403);
+    }
+
+    const until = Math.min(tester.until, profile.expires);
 
     switch (pathname) {
       case "/pass":
-        return this.#sign(profile, until).catch((cause: unknown) => {
+        try {
+          const signed = await this.#sign(profile, until);
+          const late = refusalOf(this.#profiles.find(cookies, tester), tester);
+
+          return late === undefined ? signed : say(late);
+        } catch (cause) {
           report(new Error("cannot sign a pass", { cause }));
 
           return say(503);
-        });
+        }
+
       case "/canvas":
         return this.#seat(profile);
       case "/presence":
-        return this.#show(profile, until);
+        return this.#show(profile, until, searchParams.get("stream") ?? undefined);
       default:
         return say(404);
     }

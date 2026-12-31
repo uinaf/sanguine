@@ -55,6 +55,7 @@ const choices: Cases<string> = {
   ...allOf(["person sent again: unknown", "person dropped: unknown"], nobodyCanTell),
   "the same edit sent again": "often",
   "retry waits for the original edit lookup": "rare",
+  "a changed retry lost its connection before its turn": "rare",
   ...allOften([
     "person saw: saved",
     "person sent again after someone else changed the card",
@@ -76,10 +77,7 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
   changed: "often",
-  held: {
-    never:
-      "no page of the stories asks for a hold yet (#45). The tests of the room and of the core have them",
-  },
+  held: "often",
   runEnded: "often",
   runMissing: { never: "a page asks only for a run that it shows. The tests of the core do" },
   fieldsOnly: { never: "the core undoes everything" },
@@ -117,6 +115,8 @@ const answers: Cases<string> = {
 };
 
 const others: Cases<string> = {
+  ...{ "refused for a hold that waited for an edit": "rare", "undo left a held card": "rare" },
+  ...{ "undo left a card held only by the allowance": "rare" },
   "undo has to wait: no connection": "rare",
   "a dismissed note is still on the device": "often",
   ...allOf(
@@ -145,6 +145,15 @@ const others: Cases<string> = {
     ...["answer undone", "done by somebody else", "a second click on a run"],
     "undo has to wait: saving first",
     "refused again on one connection",
+    ...[
+      "hold granted",
+      "let go of a granted hold",
+      "let go without a grant",
+      "looked at a held card",
+    ],
+    ...["a connection ended with a hold", "page died with a card in the hand"],
+    ...["clock of a page too slow", "message stalled up", "message stalled down"],
+    ...["refused with the names of who holds", "got a hold after the bad day"],
     "refused before an edit that waited for a look",
     "refused before an edit that waited for holds",
     "stored after an undo, because an older server had refused it",
@@ -229,16 +238,27 @@ const oneServer: Cases<string> = {
 /** From here on, a run is long. */
 export const longRun = 20_000;
 
+const needed = (each: Case, stories: number) =>
+  each === "often" || (each === "rare" && stories >= longRun);
+
+export function requiredCases(stories: number) {
+  return Object.entries(oneServer).flatMap(([name, each]) => (needed(each, stories) ? [name] : []));
+}
+
 /** What a run of one server did not do and must do, or did and cannot do. */
-export function findGaps(counts: ReadonlyMap<string, number>, stories: number): Array<string> {
+export function findGaps(
+  counts: ReadonlyMap<string, number>,
+  stories: number,
+  partial = false,
+): Array<string> {
   return Object.entries(oneServer).flatMap(([name, each]) => {
     const count = counts.get(name) ?? 0;
 
-    if (each === "often" || (each === "rare" && stories >= longRun)) {
-      return count === 0 ? [`never occurred: ${name}`] : [];
+    if (needed(each, stories)) {
+      return !partial && count === 0 ? [`never occurred: ${name}`] : [];
     }
 
-    return each !== "rare" && count > 0
+    return each !== "often" && each !== "rare" && count > 0
       ? [`occurred ${count} times: ${name}. The list says that it cannot, because ${each.never}`]
       : [];
   });

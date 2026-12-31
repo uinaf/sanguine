@@ -1,4 +1,4 @@
-import type { Color, Mark, Presence, Tool } from "@sanguine.build/client/editor";
+import type { Callbacks, Color, Mark, Point, Presence, Tool } from "@sanguine.build/client/editor";
 import {
   createElement,
   type CSSProperties,
@@ -33,10 +33,14 @@ export type FrameProps = Look & {
   /** With another number, a stroke that is under way is given up and the view starts again. */
   readonly session?: number;
   readonly marks: ReadonlyArray<Mark>;
-  readonly save: (id: string | null, ink: string) => void;
+  readonly save: Callbacks["save"];
+  readonly saveAll: NonNullable<Callbacks["saveAll"]>;
+  readonly addAll: NonNullable<Callbacks["addAll"]>;
   readonly history?: History;
   /** Hears where this person is, to show it to others. */
   readonly presence?: (now: Presence | null) => void;
+  readonly drag?: Callbacks["drag"];
+  readonly drags?: ReadonlyMap<string, Point>;
   readonly peers?: ReactNode;
   readonly isOpen?: boolean;
   readonly status?: string | null;
@@ -44,6 +48,7 @@ export type FrameProps = Look & {
 };
 
 const typing = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+const still: ReadonlyMap<string, Point> = new Map();
 
 export function Frame(props: FrameProps): ReactNode {
   const { marks, history, isOpen = true, status = null, tools = everyTool, session = 0 } = props;
@@ -55,7 +60,13 @@ export function Frame(props: FrameProps): ReactNode {
   const [color, setColor] = useState<Color>("white");
   const [percent, setPercent] = useState(100);
   const save = useEffectEvent(props.save);
+  const saveAll = useEffectEvent(props.saveAll);
+  const addAll = useEffectEvent(props.addAll);
   const tellPresence = useEffectEvent((now: Presence | null) => props.presence?.(now));
+
+  const drag = useEffectEvent((ids: ReadonlyArray<string>, by: Point | null) =>
+    props.drag?.(ids, by),
+  );
 
   useLayoutEffect(() => {
     if (svg === null || layer === null) {
@@ -67,6 +78,11 @@ export function Frame(props: FrameProps): ReactNode {
       save: (id, ink) => {
         save(id, ink);
       },
+      saveAll: (changes) => {
+        saveAll(changes);
+      },
+      addAll: (inks) => addAll(inks),
+      drag: (ids, by) => drag(ids, by),
       presence: (now) => {
         tellPresence(now);
       },
@@ -84,6 +100,10 @@ export function Frame(props: FrameProps): ReactNode {
   useLayoutEffect(() => {
     board.render(marks);
   }, [board, marks]);
+
+  useLayoutEffect(() => {
+    board.drags(props.drags ?? still);
+  }, [board, props.drags]);
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const isUndoKey = event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey);

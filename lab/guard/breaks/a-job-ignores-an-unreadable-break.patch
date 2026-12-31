@@ -1,0 +1,12 @@
+Break: A job ignores an unreadable break
+Promise: guard-parts
+Rule: #710
+Test: lab/guard/test/parts.test.ts > a bad break stops every part from passing
+
+--- a/lab/guard/jobs.ts
++++ b/lab/guard/jobs.ts
+@@ -34,3 +34,3 @@
+     if (each.tag === "unreadable" || each.planted.expect !== undefined) {
+-      selected.push(each);
++      if (each.tag === "read") selected.push(each);
+       continue;

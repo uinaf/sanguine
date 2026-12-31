@@ -1,0 +1,19 @@
+Break: A page with almost no places left shows a part of a group, so it comes apart
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a group that does not fit into 3,200 places changes nothing, and one that just fits shows whole
+
+--- a/packages/client/src/drawing/drags.ts
++++ b/packages/client/src/drawing/drags.ts
+@@ -109,3 +109,3 @@
+-    if (fields.length !== 2 || !fits(x) || !fits(y) || count + added > drags.places) {
++    if (fields.length !== 2 || !fits(x) || !fits(y) || (added > 0 && count >= drags.places)) {
+       return false;
+     }
+@@ -113,3 +113,6 @@
+     for (const id of inked) {
++      if (count >= drags.places && places.get(id)?.has(clientId) !== true) {
++        break;
++      }
+       isChanged = put(id, clientId, { by: { x, y }, nextEdit }) || isChanged;
+     }

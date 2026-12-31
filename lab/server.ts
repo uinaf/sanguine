@@ -146,6 +146,8 @@ async function askAgent(request: IncomingMessage, response: ServerResponse): Pro
 
   if (moved === "failed") {
     response.writeHead(500).end();
+  } else if (moved === "restored") {
+    response.writeHead(204).end();
   } else {
     response.end(String(moved));
   }

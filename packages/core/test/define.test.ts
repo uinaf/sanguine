@@ -147,6 +147,33 @@ test("each change has the id of its node, in order", () => {
   ).toMatchObject({ tag: "changes", ids: ["node-1", "node-1", "node-2"] });
 });
 
+test("a group can choose canvas order keys, which count towards the encoded size", () => {
+  const changes = [Note.create({ text: "one" }), Note.create({ text: "two" })];
+  const order = new Uint8Array(64).fill(255);
+  let key = 1;
+  const result = writeChanges(Plan, changes, newIds(), () => order.fill(key++));
+
+  if (result.tag !== "changes") {
+    expect.fail(result.message);
+  }
+
+  order.fill(0);
+  expect(result.changes.map((change) => objectFrom([change]).place)).toEqual([
+    { parentId: "", order: new Uint8Array(64).fill(1) },
+    { parentId: "", order: new Uint8Array(64).fill(2) },
+  ]);
+  expect(objectFrom(saved(...changes)).place).toEqual({ parentId: "", order: Uint8Array.of(128) });
+
+  for (const length of [0, 65]) {
+    expect(writeChanges(Plan, changes, newIds(), () => new Uint8Array(length)).tag).toBe("invalid");
+  }
+
+  const text = "a".repeat(65_420);
+  const large = Array.from({ length: 16 }, () => Note.create({ text }));
+  expect(writeChanges(Plan, large, newIds()).tag).toBe("changes");
+  expect(writeChanges(Plan, large, newIds(), () => new Uint8Array(64)).tag).toBe("invalid");
+});
+
 test("an update writes only the fields that it names", () => {
   expect(saved(Task.update(task, { week: 4 }))).toEqual([
     {

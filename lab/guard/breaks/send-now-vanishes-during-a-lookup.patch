@@ -1,0 +1,11 @@
+Break: Send now loses focus when the server checks a closed tab after a disconnect
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > Send now stays focused while the server checks a closed tab again
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -230,2 +230,2 @@
+-    send.hidden = !first.canSendAgain && !checking;
++    send.hidden = !first.canSendAgain;
+     send.textContent = first.code === "never_sent" ? "Send now" : "Send again";

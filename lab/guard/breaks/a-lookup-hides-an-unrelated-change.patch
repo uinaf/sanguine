@@ -1,0 +1,12 @@
+Break: A lookup keeps hiding a change after the person has moved on
+Promise: choose-a-change
+Rule: E12
+Test: lab/test/recovery.test.ts > leaving the panel during a lookup reveals a change that can go out
+
+--- a/apps/www/src/drawing/shared.ts
++++ b/apps/www/src/drawing/shared.ts
+@@ -187,3 +187,3 @@
+     if (relatedTarget !== button("send") && relatedTarget !== button("drop")) {
+-      queueMicrotask(render);
++      queueMicrotask(() => undefined);
+     }

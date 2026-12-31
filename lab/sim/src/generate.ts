@@ -7,6 +7,7 @@ import {
   moments,
   pageMoments,
   questionTroubles,
+  stalls,
   snapshotMoments,
   snapshotTroubles,
   type runActs,
@@ -30,6 +31,7 @@ type Fault = Exclude<
   | "outage"
   | "hold"
   | "stall"
+  | "slow clock"
 >;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
@@ -352,6 +354,7 @@ type Agent = {
   readonly agents: Array<number>;
   readonly steps: Array<Step>;
   readonly onlyMoves: boolean;
+  readonly worksUntil: number;
 };
 
 function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): Agent | undefined {
@@ -423,6 +426,7 @@ function newAgent(seed: number, { tabs, authors, lengthMs, firstId }: Around): A
   }
 
   return {
+    worksUntil: over,
     onlyMoves: luckOf(seed, "agent only moves") < 0.7,
     agents: Array.from({ length: tabs }, (_, index) =>
       index + 1 === owner ? 1 + (owner % Math.max(tabs, 2)) : 0,
@@ -456,6 +460,98 @@ function withGroups(seed: number, act: Act, id: number): Act {
     default:
       return act;
   }
+}
+
+type Shared = Pick<Around, "tabs" | "firstId"> & {
+  readonly worksUntil: number;
+  readonly homes: ReadonlyArray<number> | undefined;
+  readonly isAgent: (tab: number) => boolean;
+};
+
+function newHolds(
+  seed: number,
+  { tabs, homes, worksUntil, firstId, isAgent }: Shared,
+): Array<Step> {
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `hold ${name}`) * most);
+  const all = Array.from({ length: tabs }, (_, index) => index + 1);
+  const agents = all.filter(isAgent);
+
+  const people = all.filter(
+    (tab) =>
+      !isAgent(tab) &&
+      agents.some((agent) => (homes?.[agent - 1] ?? 1) === (homes?.[tab - 1] ?? 1)),
+  );
+
+  if (people.length === 0 || luckOf(seed, "hold") >= 0.3) {
+    return [];
+  }
+
+  let id = firstId;
+
+  return Array.from({ length: 1 + upTo(3, "count") }, (_, index) => index).flatMap((nth) => {
+    const at = 500 + upTo(worksUntil, `at ${nth}`);
+
+    const lasts =
+      1000 + upTo(luckOf(seed, `hold long ${nth}`) < 0.5 ? 4000 : 19_000, `lasts ${nth}`);
+
+    const tab = people[upTo(people.length, `by ${nth}`)] ?? 1;
+    const card = 1 + upTo(5, `card ${nth}`);
+    const other = 1 + ((card + upTo(4, `other ${nth}`)) % 5);
+
+    const near = agents.filter((agent) => (homes?.[agent - 1] ?? 1) === (homes?.[tab - 1] ?? 1));
+    const agent = near[upTo(near.length, `agent ${nth}`)] ?? 1;
+
+    const wishes =
+      luckOf(seed, `hold wanted ${nth}`) < 0.5
+        ? Array.from({ length: 1 + upTo(4, `wishes ${nth}`) }, (__, wish): Step => ({
+            ...{ do: "edit", at: at + upTo(lasts + 500, `wish ${nth} ${wish}`), tab: agent },
+            ...{ act: "move", card, id: id++ },
+          }))
+        : [];
+
+    const stalled = upTo(lasts, `stall at ${nth}`);
+
+    const stall: Step = {
+      ...{
+        do: "stall",
+        at: at + stalled,
+        tab,
+        way: stalls[upTo(stalls.length, `way ${nth}`)] ?? "up",
+      },
+      lasts: 500 + upTo(5500, `stall lasts ${nth}`),
+    };
+
+    const hold: Step = {
+      ...{ do: "hold", at, tab, lasts, id: id++ },
+      cards: luckOf(seed, `hold two ${nth}`) < 0.3 ? [card, other] : [card],
+    };
+
+    const create: Step = { do: "edit", at: at - 200, tab, act: "create", card, id: id++ };
+
+    const late: Step = {
+      ...{ do: "edit", at: at + lasts + 1000 + upTo(9000, `late ${nth}`), tab: agent },
+      ...{ act: "move", card, id: id++ },
+    };
+
+    const undo: Step = {
+      ...{ do: "run", at: at + upTo(lasts, `undo ${nth}`), tab, how: "undo", of: agent, id: id++ },
+    };
+
+    const slow: Step = {
+      ...{ do: "slow clock", at, tab, percent: 1 + upTo(5, `slow ${nth}`) },
+    };
+
+    const isSometimes = (name: string, share: number) =>
+      luckOf(seed, `hold ${name} ${nth}`) < share;
+
+    return [
+      ...[create, hold, ...wishes],
+      ...(isSometimes("stalled", 0.5) ? [stall] : []),
+      ...(isSometimes("wanted late", 0.5) ? [late] : []),
+      ...(isSometimes("undone", 0.4) ? [undo] : []),
+      ...(isSometimes("counted slowly", 0.3) ? [slow] : []),
+    ];
+  });
 }
 
 /** The same seed always gives the same story. */
@@ -602,12 +698,22 @@ export function newStory(seed: number, servers: number): Story {
     return { ...step, id: editCount + 1 + index };
   });
 
+  const holds = newHolds(seed, {
+    ...{ tabs, homes, worksUntil: agent?.worksUntil ?? 0 },
+    firstId: editCount + steps.length + 1 + (agent?.steps.length ?? 0),
+    isAgent: (tab) => (agent?.agents[(authors?.[tab - 1] ?? tab) - 1] ?? 0) > 0,
+  });
+
   return {
     ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
     ...(homes && { homes }),
     ...(authors && { authors }),
     ...(agent && { agents: agent.agents }),
-    lasts: Math.max(lasts, ...(agent?.steps ?? []).map(({ at }) => at + 1)),
+    lasts: Math.max(
+      lasts,
+      ...(agent?.steps ?? []).map(({ at }) => at + 1),
+      ...holds.map((step) => step.at + (step.do === "hold" ? step.lasts : 0) + 1),
+    ),
     steps: [
       ...edits.map(spoil),
       ...decided,
@@ -617,6 +723,7 @@ export function newStory(seed: number, servers: number): Story {
       ...claimFaults,
       ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
       ...(agent?.steps ?? []),
+      ...holds,
     ].toSorted((one, other) => one.at - other.at),
   };
 }

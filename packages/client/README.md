@@ -34,13 +34,21 @@ let loaded = false;
 const room = await openDrawing({ onChange: render });
 const view = surface(svg, {
   save: (id, ink) => void room.save(id, ink).catch(reportError),
+  saveAll: (changes) => void room.saveAll(changes).catch(reportError),
+  addAll(inks) {
+    const { ids, saved } = room.addAll(inks);
+    saved.catch(reportError);
+    return ids;
+  },
   presence: room.showPresence,
+  drag: room.showDrag,
   select() {},
   zoom() {},
 });
 
 function render() {
   view.render(room.marks());
+  view.drags(room.drags());
   container.inert = !loaded || !room.state().canEdit;
 }
 
@@ -50,16 +58,61 @@ loaded = true;
 render();
 ```
 
+`room.saveAll` changes several marks in one edit, so the server saves all of them or none. Together
+they must fit into one edit. When they are too large, the server refuses them all. While one of them
+is a new stroke that the device does not have yet, at most 500 marks and 512 KiB can wait. More than
+that rejects the whole call. So does a mark that is there twice, or one that is gone, at any time.
+
+`room.addAll` adds several marks in one edit and keeps their order relative to each other. It gives
+their `ids` at once, so they can be changed before the server answers. Empty ink erases a mark, so
+`addAll` rejects the whole group if any ink is empty. If the server refuses the edit, all the new
+marks disappear.
+
+`room.drags()` maps mark ids to temporary movements in canvas pixels. The room carries them on the same
+connection as edits, even without a cursor service. They leave `marks()` and the saved history alone.
+If two people drag the same mark, the most recent movement shows until that person lets go. Passing
+`room.showDrag` to `surface` shares pointer drags of up to 32 marks in one message. The first movement
+goes out at once, then the newest one every 60 ms. An older room or page can show only single marks
+moving live. When a mark joins a group, an older page ends that person's preview of the mark.
+Other previews stay in place, even when the hands are still. If the room already knows of a drop,
+it waits for the answer before ending the preview, even if the person picked up the mark again
+and let go. The room can skip a whole group if the message is too large for one round or the marks
+would take it past the host's limit. A drop that still waits for an answer counts too.
+Others see larger selections, arrow key changes and resizes when the edit reaches them. A local
+gesture takes precedence over someone else's temporary movement.
+
 Keep the drawing disabled until it loads. Only `state().isSaved` means the drawing includes
 the confirmed edits. A refused change stays in `unsaved()` for the person to review.
 Call `sendAgain(id)` or `drop(id)` only when they choose. When leaving, call `view.dispose()`
 and `room.close()`.
 
+**Stacking.** `marks()` lists strokes from back to front. A new stroke goes above those the page
+can see, including its own waiting strokes. This also applies to `edit` on the built-in `Drawing`.
+Pages drawing at the same time or offline can choose the same order key. The stroke IDs break ties
+in UTF-8 byte order, also when a custom writer has used the largest possible key. Erasing a stroke
+clears its ink and leaves its place. If the device fails to store a stroke, `sendAgain` keeps the
+place it had when you drew it. Strokes that arrived since can cover it.
+
+**A new stroke needs the loaded drawing** so the page can place it above the others. Before then,
+`save` rejects and `edit` answers `refused` with `unavailable`. If there is room in `unsaved()`, the
+whole edit waits there, including changes to existing strokes. It stays in memory only. If the list
+is full, the app must keep the ink. Wait for `loaded` before offering to `sendAgain`. Sending earlier
+fails and leaves the edit on the list.
+
+After a restore, wait for the new drawing too. `loaded` resolves only once, so wait for the page to
+come online and finish loading. Once the page has loaded the current history it takes new strokes
+offline and while catching up.
+
+When upgrading from a page that sorted by ID alone, update every writer and reload open pages once
+their work is safe on the device. Existing strokes keep their keys. An old page can still save, but
+its new strokes can appear behind newer ones and the pages can disagree about which stroke is on top.
+
 **After a reload,** `unsaved()` gets what a closed page left once the server has said who this is.
 Show `message` and `next`, and offer `sendAgain` only while `canSendAgain` is true:
 
-- `never_sent`: the page first asks the server about the old edit. `canSendAgain` is false until the
-  server has said that it is not there.
+- `never_sent`: the page first asks the server about the old edit. While `isChecking` is true,
+  keep the focused change and disable Send. Check `canSendAgain` again after the answer: the
+  change can still need another one first.
 - A refused stroke keeps its reason, and is not on the drawing.
 - `unknown`: nobody can tell if it was saved. Sending it again can draw it twice.
 
@@ -79,11 +132,12 @@ For live cursors, pass a `presence` WebSocket address and draw `room.peers()` ov
 The relay must identify each writer with the same ID as the room. Call `room.save` inside the
 surface callback so the saved mark can take the place of the unfinished line.
 
-**The relay must check access itself.** The page sends nothing while it may not edit or has no
-connection to the room, and it closes the presence connection for `no_access` and `no_pass`. That
-protects nobody from a changed page. So check who connects, take the writer from that check and never
-from a message, pass on samples only from people who may edit, and close the connection when their
-access ends. `getPass` is not used for this connection.
+**The relay must check access itself.** The page sends nothing while it may not edit. It closes the
+presence connection for `no_access`, `no_pass` and whenever it loses the room connection. It waits
+for the room to welcome it again before it opens a new cursor socket. While the room is full, a page
+that could edit can still keep new strokes on the device. Check who connects, take the writer from
+that check and never from a message, pass on samples only from people who may edit, and close the
+connection when their access ends. `getPass` is not used for this connection.
 
 ## A page without React
 
@@ -153,7 +207,7 @@ draw();
 - **`canStop` and `canUndo` say what works now.** That can change before the click. When it cannot be done any more, the answer is `refused` with a `message` and what to do `next`, so show both. When the same was already done, by anybody, the answer is `saved`.
 - **`whyNoUndo` gives a `message` and what to do `next`.** Show both beside the button. Use `canUndo` to enable it. `whyNoUndo` can also be `null` while a request waits, while the page checks closed tabs or when there is nothing to undo.
 - **`you()` is who this page is,** or `null` before the server has said it. Compare its `id` with `person` and `by.id` of a run.
-- **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says that the server has granted the hold. After `letGo()`, agents still wait until the last edit is decided. Live drags are not sent or displayed by any page yet (W9); a local drag whose move is saved on drop is an ordinary edit.
+- **`hold([id])` keeps agents away from a node** while a person drags it or types in it. Call `letGo()` after the last edit. Never wait for `isGranted()`: a person can always edit, and it only says that the server has granted the hold. After `letGo()`, agents still wait until the last edit is decided. Taking a hold does not share the movement with other people.
 - **On a slow connection,** `isGranted()` can turn false for a moment while agents are still refused. That begins when a round trip needs more than 2 seconds. Above 4 seconds, an agent can get in between two holds.
 - **A tab that nobody sees lets go by itself,** behind its last edit, as `letGo()` does. Until that edit has left, it keeps the hold. It holds the node again when it is back in sight. A tab that is killed or frozen loses its hold after 4 seconds.
 - **Show `unsaved()` too.** It has what was refused, and what a closed tab could not send.
@@ -193,9 +247,16 @@ drawing.tool("pen");
 ```
 
 - **A new stroke has the id `null`.** An erased one has an empty `ink`.
+- **A person can select several marks,** with Shift and a click, with Shift and Enter, or with a frame around whole marks. A drag, the arrow keys and Delete then change all of them. `select` gives the one selected mark, and `null` for none or several.
+- **`saveAll` gets the change of several marks at once.** Save all of it or nothing, as one step to undo. It is optional: without it, `save` gets each mark on its own, and then some can be saved while others fail. For one mark it is always `save`.
+- **`addAll` gets copies of the selection** when a person presses Ctrl+D or Command+D. Add them as one step to undo and return their ids at once. The drawing selects them as soon as `render` has them, unless the person has done something else by then. Without `addAll`, these keys do nothing here and stay with the browser.
+- **Held arrow keys move the selection at once, and save it once:** when the last arrow goes up, when the focus leaves the drawing, or before the next command, such as `tool`, a press or another key. Escape and `dispose()` give the move up.
+- **One selected box or ellipse has a handle on each corner.** The opposite corner stays, and so does the width of the stroke. Alt with an arrow key moves the lower right corner. Only the exact paths that `stroke` writes for these two tools have handles. A shape needs at least 40 pixels on each side, including its selection frame, to show the handles.
+- **`strokePreview(true)` tells the app when a stroke or shape starts.** `strokePreview(false)` ends the preview, just before `save` or when the person cancels. Use this to let someone finish a stroke before disabling the drawing. Leaving the window can hide a cursor without ending a stroke.
 - **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view. `zoom` and `fit` move the drawing under a resting pointer, so they send the new place. A change in the size of the element does not: the next move does.
 - **Limit how often you send it.** It comes with every move of the pointer.
-- **`drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
+- **`presence.drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
+- **`drag(ids, by)` is optional.** It gives the displacement since the press, in canvas pixels. It calls `drag(ids, null)` after `save` or `saveAll` on a drop, or by itself on cancellation.
 - **Call `dispose()`** when the page takes the drawing away. `save` can call it too.
 
 What `surface(svg, callbacks, initial, colors)` gives you:
@@ -203,6 +264,8 @@ What `surface(svg, callbacks, initial, colors)` gives you:
 | Name            | What it does                                                                                                         |
 | --------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `render(marks)` | Shows these marks, in this order. It leaves out a mark whose ink it cannot read                                      |
+| `commitMove()`  | Saves a drag, resize or held arrow move at its visible position. Leaves a new stroke or shape under way              |
+| `drags(places)` | Shows other people's movements over the current marks. An empty map clears them                                      |
 | `tool`, `color` | Choose what the next press does. `tool` gives up a stroke that is under way                                          |
 | `zoom(factor)`  | Zooms around the middle, between 20% and 800%                                                                        |
 | `fit()`         | Goes back to (0, 0) at 100%, which shows 1000 x 600 units, or 860 x 700 when the element is narrower than 700 pixels |
@@ -236,7 +299,8 @@ const plan = await openCanvas(Plan, {
 ```
 
 - **Give `null` only when this person has no access.** The page closes its connection at once and asks no more until it loads again. `saveState().why` is `no_access`. The canvas stays on the screen, so hide it if they must not see it any longer.
-- **Throw when your backend cannot answer.** The page asks again after 1 second, then after longer and longer pauses of up to a minute. All tabs of the site share these pauses. While the old pass counts, nothing changes. Then `why` is `no_pass`, and the edits wait on the device.
+- **Throw when your backend cannot answer.** The page asks again after 1 second, then after longer and longer pauses of up to a minute. All tabs of the site share these pauses. The page keeps using its old pass until it expires or the page gives it up. If a request fails while the page is disconnected, `why` changes from `offline` to `no_pass`. Edits wait on the device.
+- **If the server keeps a place for a disconnected page**, set `placeKeptMs` to that time in milliseconds. After losing a live connection, the page gives up that connection's pass and asks for a new one before trying the socket again. Failed socket attempts can make a browser delay later attempts. The page can shorten one pause for a pass before the place runs out. A slow answer or a late disconnect notice can still cost the page its place.
 - **Sign a new pass on each call.** The page counts half of its life from the moment it gets it, so an old one costs an extra connection.
 - **A call has 30 seconds.** After that it counts as failed, but its pass is still taken when it comes.
 - **No edit is refused because a pass ended.** It goes out again under the next one.
@@ -279,6 +343,9 @@ if (answer.status !== "saved") {
 - **A refused or undecided change stays until its entry comes, or the person calls `drop(id)` or `sendAgain(id)`.** Another page or a `sendAgain` can store it later; its entry then takes it off the list. It is there after the page was closed only with `isOnDevice: true`; with `isOnDevice: false` it is lost with the page. When `edit` returns `id: null` because the list is full, it is not on the list: keep what the person asked for.
 - **`edit` rejects when the next person is just signing in on this tab.** The change is then kept nowhere, not even for the person who made it. This is a short time, but handle the error.
 - **Show `next` before `sendAgain` and check `canSendAgain`.** For `never_sent`, the device has no record of sending the edit. An older copy can say that even after a successful retry. For `unknown`, it may already be saved. Sending it again can store it twice.
+- **Save the node before a change that needs it.** If an unsaved edit adds a missing node or parent, `unsaved()` lists it before the change. The change cannot go out until the node appears or the person drops the edit that adds it. A change refused for a missing node or parent can be sent again once both are there. A refusal for a deleted node stays final.
+- **A closed tab can be ahead of this page.** Its change can still be waiting for room on this device, waiting for a reply or already saved. If this page learns that either tab saved the node, it waits until it reads that entry in the same history. A later deletion or a restore can leave the node missing again.
+- **Before the canvas has loaded, a missing node can still be on it.** `next` then says to wait or drop the change. It says the same while the page checks closed tabs or cannot read one. An unreadable tab does not hold back Undo. The page says only to drop the change once nothing can add the node.
 - **`sendAgain` assigns a new number.** For refused or never-sent work, it keeps the edit id when the content is unchanged. The server can then find an earlier save. For `unknown`, nobody knows whether the old edit was saved. `sendAgain` assigns a new id too and can store the change twice.
 - **Calling `edit` again by hand is a manual resubmission.** It always makes a new edit with a new id, also when the earlier change was refused, and it can store the change twice. Use `sendAgain` for refused or never-sent work.
 - **A closed tab’s `never_sent` edit waits for a lookup.** Until the server confirms that the original edit is absent, `canSendAgain` is false and `sendAgain` sends nothing. The page checks again on reconnect and when the device cannot keep a retry. A saved answer removes the edit. If the server cannot tell, the person must decide about `unknown`.
@@ -296,9 +363,10 @@ const item = client.picture().list.find((each) => each.key === key);
 ```
 
 - **Look at `work.kind`.** It is `changes`, `start`, `end` or `undo`.
-- **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`. After a restore the run is over, and another one can get its number. So keep `history()` of the moment when the start was saved, and give it to `add` as the third argument with each later work. `add` then throws instead of writing into the wrong run, and the server takes nothing in a run without it.
+- **An agent starts a run first.** Keep the object that `announced()` returns before calling `add` with `{ kind: "start", name, plannedObjects }`. Pass that same object as the third argument of `add` for the start and every later call in the run. Wait until the start is `saved`. Its `position` is the number of the run. Name it as `run` in each later edit and end the run with `{ kind: "end", target, reason, run }`.
+- **A restore ends the run.** Its start can still be there and its answer can come later. Another run can get the number. `announced()` changes as soon as a server names a different history, even if the client cannot open it. `history()` gives the id of the last history it opened. After a restore, `add` rejects the old object with `RunIsOver`, even if an earlier server welcomes the page again. If the restored canvas fails to open, `add` rejects the new object too. Wait for it to open before starting a new run. A reconnect to the same history keeps the object. It belongs to this client alone. Older callers can still pass a string, which checks only the latest id.
 - **An agent says what it has seen.** When it reads an object, keep `confirmed()` of that moment. Each change of it needs that `position` as `seenUpTo`, and the work needs that `historyId` as `countsIn`. Without them, a write over the value of somebody else is refused with `changed`. `startLocalServer` does all of this for your agents.
-- **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`. It also rejects while the next person signs in, and then the work is on no list.
+- **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`. If a replacement for an edit from a closed tab fails to encode, the original stays on the list and the replacement gets no row. If the device cannot store a changed retry, closing the page reports its loss even when the original was saved. `add` also rejects while the next person signs in, and then the work is on no list.
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
 - **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Open work that the device kept stays and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, or for an edit whose answer had `id: null` or work with `isOnDevice: false`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
 - **It is `server`** when the server has the older protocol. The page goes on trying.

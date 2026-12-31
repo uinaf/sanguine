@@ -1,0 +1,12 @@
+Break: A page that reads only one mark of a group can keep a second mark displaced after a cancellation
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > an older reader clears a single drag when the mark joins a group
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -206,3 +206,3 @@
+-    if (item.client !== client && (item.to === "all" || item.to === takes)) {
++    if (item.client !== client) {
+       send(item.message);
+     }

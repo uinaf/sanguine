@@ -1,0 +1,12 @@
+Break: A page tells the room that a drop was cancelled while its edit waits for a new mark
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a drop that waits for a new mark is no cancellation
+
+--- a/packages/client/src/drawing/drags.ts
++++ b/packages/client/src/drawing/drags.ts
+@@ -210,3 +210,3 @@
+     ending = true;
+-    await send([], [], undefined, new Set(dropping.keys()));
++    await send([], []);
+     ending = false;

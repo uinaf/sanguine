@@ -1,0 +1,12 @@
+Break: An object that an edit took out of a waiting group still moves with it after the entry
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/drag-groups.test.ts > an edit takes its objects out of a group that waits, also the first one
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -114,3 +114,3 @@
+-  if (ids.length === place.size) {
++  if (ids.length > 0) {
+     return place.message;
+   }

@@ -1,0 +1,12 @@
+Break: The page says the planner changed nothing when a restore took the count away
+Promise: an-agent-waits-to-be-asked
+Rule: E11
+Test: lab/test/board.test.ts > a planner that lost its count in a restore lets the person ask again
+
+--- a/lab/page/board.ts
++++ b/lab/page/board.ts
+@@ -127,3 +127,3 @@
+-  if (!answer.ok || answer.status === 204) {
++  if (!answer.ok) {
+     return "lost";
+   }

@@ -40,9 +40,13 @@ jobs:
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm run setup
-      - run: pnpm exec vp run @sanguine.build/blood#build
-      - run: pnpm --dir apps/www verify
-      - run: pnpm --dir apps/www exec playwright install --with-deps chromium firefox webkit
+      - name: Build the site while Playwright installs browsers
+        run: |
+          pnpm --dir apps/www exec playwright install --with-deps chromium firefox webkit &
+          browsers=$!
+          pnpm exec vp run @sanguine.build/blood#build
+          pnpm --dir apps/www verify
+          wait "$browsers"
       - run: node apps/www/test/website.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

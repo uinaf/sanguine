@@ -1,0 +1,11 @@
+Break: A page that loaded an earlier drawing trusts its order after a restore
+Promise: same-canvas
+Rule: #672
+Test: packages/client/test/drawing.test.ts > an early stroke takes its place in the restored drawing after it loads
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -235,2 +235,2 @@
+   const isLoaded = (): boolean =>
+-    loadedHistory === client.history() || client.picture().connection === "live";
++    loadedHistory !== undefined || client.picture().connection === "live";

@@ -1,0 +1,13 @@
+Break: A refusal names the first held id instead of the one that blocked the edit
+Promise: a-hand-keeps-its-card
+Rule: H9
+Test: packages/room/test/h9-create.test.ts > a hold on an unused id cannot block creation under a held parent
+
+--- a/packages/room/src/holds.ts
++++ b/packages/room/src/holds.ts
+@@ -75,4 +75,4 @@
+   for (let i = 0; i < indexes.length; i += 2) {
+     const index = positions.getUint16(i);
+-    const id = ids[index - 1];
++    const id = ids[0];
+     const item = id === undefined ? undefined : held.get(id);

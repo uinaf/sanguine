@@ -9,7 +9,7 @@ diff --git a/blood/core/core.blood b/blood/core/core.blood
 @@ -129,7 +129,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
  
  priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { Failed } {
-     let Group { proposals: _, answers, entries } = c.close(head)?
+     let Group { proposals: _, answers, held, entries } = c.close(head)?
 -    let after = c.confirmed.head
 +    let after = head
      let layer = std.mem.replace(mut c.layer, core.state.Layer.new(head))

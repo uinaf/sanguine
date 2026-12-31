@@ -1,5 +1,6 @@
 import { decode, stroke, type Color, type Ink, type Point, type DrawingTool } from "./ink.ts";
-import { viewport } from "./viewport.ts";
+import { canResize, resize, type Corner } from "./resize.ts";
+import { viewport, type Shown } from "./viewport.ts";
 
 export type { Color };
 
@@ -19,10 +20,30 @@ export type Presence = {
 
 export type Callbacks = {
   save: (id: string | null, ink: string) => void;
+  /**
+   * One move or erase of several selected marks. Save all of it or nothing. Without it, `save` gets
+   * each mark on its own, so some of them can fail and each one can be its own step to undo.
+   */
+  saveAll?: ((changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) => void) | undefined;
+  /**
+   * Copies of the selected marks, for Ctrl+D or Command+D. Add all of them or none, and give their ids in
+   * the same order at once, or none when you add nothing. The next `render` that has them selects them.
+   * Without it, these keys stay with the browser.
+   */
+  addAll?: ((inks: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined;
+  /** The selected mark, and `null` while none or several are selected. */
   select: (id: string | null) => void;
   zoom: (percent: number) => void;
+  /** True when a stroke or shape starts, false when its preview ends, also on cancellation. */
+  strokePreview?: ((active: boolean) => void) | undefined;
   /** Called on each move, without a limit on how often. `null` when the person has left. */
   presence?: ((presence: Presence | null) => void) | undefined;
+  /**
+   * The selected marks while the pointer drags them, and how far they are from where the drag began, in
+   * the coordinates of the drawing. Called on each move, without a limit on how often. `null` ends the
+   * drag: after its `save` or `saveAll` has returned, or at once when the person gives it up.
+   */
+  drag?: ((ids: ReadonlyArray<string>, by: Point | null) => void) | undefined;
 };
 
 function element<K extends keyof SVGElementTagNameMap>(
@@ -40,9 +61,15 @@ function element<K extends keyof SVGElementTagNameMap>(
 
 const palette: Readonly<Record<Color, string>> = { white: "#f8f8f8", red: "#dc1f3a" };
 
+function tracksFocus(node: Node): node is Document | ShadowRoot {
+  return "activeElement" in node;
+}
+
 function translate(node: SVGGElement, { x, y }: Point) {
   node.setAttribute("transform", `translate(${x} ${y})`);
 }
+
+const hitWidth = 24;
 
 function createMark(id: string, ink: Ink) {
   const group = element("g", { "data-mark": id, role: "button" });
@@ -50,8 +77,9 @@ function createMark(id: string, ink: Ink) {
 
   const hit = element("path", {
     stroke: "transparent",
-    "stroke-width": "24",
+    "stroke-width": String(hitWidth),
     "vector-effect": "non-scaling-stroke",
+    visibility: "hidden",
     "pointer-events": "stroke",
   });
 
@@ -60,14 +88,79 @@ function createMark(id: string, ink: Ink) {
   return { id, group, path, hit, ink, value: "", writer: "", number: 0 };
 }
 
-type Visible = ReturnType<typeof createMark>;
+type Visible = ReturnType<typeof createMark> & { bounds?: DOMRect | undefined };
+
+type Change = { by: Point; corner: Corner | null };
+
+const still: Change = { by: { x: 0, y: 0 }, corner: null };
+
+const shift = (ink: Ink, by: Point): Ink => ({ ...ink, x: ink.x + by.x, y: ink.y + by.y });
+
+function changed(ink: Ink, { by, corner }: Change): Ink {
+  return corner ? { ...ink, d: resize(ink.d, corner, by) } : shift(ink, by);
+}
+
+const corners: ReadonlyArray<Corner> = [
+  { x: "left", y: "top" },
+  { x: "right", y: "top" },
+  { x: "right", y: "bottom" },
+  { x: "left", y: "bottom" },
+];
+
+const roomForHandles = 40;
+
+function isInside({ path }: Visible, at: Point, one: Point, other: Point) {
+  const { x, y, width, height } = path.getBBox();
+  const left = x + at.x;
+  const top = y + at.y;
+
+  return (
+    left >= Math.min(one.x, other.x) &&
+    left + width <= Math.max(one.x, other.x) &&
+    top >= Math.min(one.y, other.y) &&
+    top + height <= Math.max(one.y, other.y)
+  );
+}
+
+const arrows: ReadonlyMap<string, Point> = new Map([
+  ["ArrowLeft", { x: -1, y: 0 }],
+  ["ArrowRight", { x: 1, y: 0 }],
+  ["ArrowUp", { x: 0, y: -1 }],
+  ["ArrowDown", { x: 0, y: 1 }],
+]);
+
+const modifiers: ReadonlySet<string> = new Set(["Shift", "Control", "Meta", "Alt"]);
+
+const isDuplicate = ({ key, ctrlKey, metaKey, shiftKey, altKey }: KeyboardEvent) =>
+  key.toLowerCase() === "d" && ctrlKey !== metaKey && !shiftKey && !altKey;
 
 type Gesture =
   | { kind: "draw"; ink: Ink; path: (end: Point) => string }
-  | { kind: "drag"; mark: Visible; start: Point; end: Point }
+  | {
+      kind: "drag";
+      marks: Set<Visible>;
+      start: Point;
+      by: Point;
+      corner: Corner | null;
+      pressed: Visible | null;
+      ids: ReadonlyArray<string> | null;
+    }
+  | {
+      kind: "nudge";
+      marks: ReadonlySet<Visible>;
+      by: Point;
+      corner: Corner | null;
+      held: Set<string>;
+    }
+  | { kind: "marquee"; start: Point; end: Point }
   | { kind: "erase"; mark: Visible }
   | { kind: "pan"; start: Point };
 
+/**
+ * Use `drags` to replace the temporary movements of other people, measured from the latest ink of
+ * each mark. They affect what the person sees and can pick. A local move takes precedence, and
+ * `save` and `saveAll` receive only local changes.
+ */
 export function surface(
   svg: SVGSVGElement,
   callbacks: Callbacks,
@@ -84,9 +177,46 @@ export function surface(
 
   const controller = new AbortController();
   const { signal } = controller;
-  const view = viewport(svg, callbacks.zoom, initial);
+  const preview = element("path", { "pointer-events": "none" });
+  const liveInk = element("g", { "pointer-events": "none" });
+  const fullLayer = element("rect", { style: "fill: transparent; stroke: none" });
+  liveInk.style.willChange = "transform";
+  liveInk.append(fullLayer);
+  let shown: Shown = { x: 0, y: 0, width: 0, height: 0, scale: 1 };
+  let aligned = "";
+
+  function alignToPixels() {
+    const { x, y, width, height, scale } = shown;
+    const pixels = scale * window.devicePixelRatio;
+    const next = [x, y, width, height, pixels].join(" ");
+
+    if (next === aligned) {
+      return;
+    }
+
+    aligned = next;
+    liveInk.setAttribute("transform", `translate(${x} ${y}) scale(${1 / pixels})`);
+    preview.setAttribute("transform", `scale(${pixels}) translate(${-x} ${-y})`);
+    fullLayer.setAttribute("width", String(Math.ceil(width * pixels)));
+    fullLayer.setAttribute("height", String(Math.ceil(height * pixels)));
+  }
+
+  const selected = new Map<string, SVGRectElement>();
+
+  function followView(next: Shown) {
+    const scale = shown?.scale;
+    shown = next;
+    alignToPixels();
+
+    if (selected.size === 1 && scale !== next.scale) {
+      showGrips();
+    }
+  }
+
+  const view = viewport(svg, callbacks.zoom, followView, initial);
   const visible = new Map<string, Visible>();
   const groups = new WeakMap<EventTarget, Visible>();
+  let peers: ReadonlyMap<string, Point> = new Map();
 
   function target(event: Event) {
     const group = event.composedPath().find((node) => groups.has(node));
@@ -97,11 +227,13 @@ export function surface(
   const pointers = new Map<number, Point>();
   let tool: Tool = "select";
   let color: Color = "white";
-  let selected: string | null = null;
+  let reported: string | null = null;
   let gesture: Gesture | undefined;
   let place: Point | null = null;
   let screen: Point | null = null;
   let pinched = false;
+  let isRendering = false;
+  let copies: ReadonlyArray<string> = [];
 
   function tell(next: Point | null, pointer: Point | null = null) {
     if (!next && !place) {
@@ -131,7 +263,6 @@ export function surface(
     "stroke-linejoin": "round",
   });
 
-  const preview = element("path", { "pointer-events": "none" });
   const crosshair = element("g", { "pointer-events": "none", "aria-hidden": "true" });
 
   for (const [stroke, width] of [
@@ -146,11 +277,43 @@ export function surface(
   const exit = element("g", { tabindex: "-1", role: "group", "aria-label": "End of drawing" });
   let cursor: Point | undefined;
 
-  const frame = element("rect", {
-    "pointer-events": "none",
-    stroke: colors.white,
-    "stroke-dasharray": "4 4",
-    "vector-effect": "non-scaling-stroke",
+  const dashed = () =>
+    element("rect", {
+      "pointer-events": "none",
+      stroke: colors.white,
+      "stroke-dasharray": "4 4",
+      "vector-effect": "non-scaling-stroke",
+    });
+
+  const marquee = dashed();
+
+  const grips = element("g", { "aria-hidden": "true" });
+  const cornerOf = new Map<Element, Corner>();
+
+  const dots = corners.map((corner) => {
+    const dot = element("path", {
+      "pointer-events": "none",
+      stroke: colors.white,
+      "stroke-width": "8",
+      "stroke-linecap": "square",
+      "vector-effect": "non-scaling-stroke",
+    });
+
+    const grip = element("path", {
+      "data-corner": `${corner.x} ${corner.y}`,
+      stroke: "transparent",
+      "stroke-width": "20",
+      "stroke-linecap": "square",
+      "vector-effect": "non-scaling-stroke",
+      "pointer-events": "stroke",
+    });
+
+    grip.style.cursor =
+      (corner.x === "left") === (corner.y === "top") ? "nwse-resize" : "nesw-resize";
+    cornerOf.set(grip, corner);
+    grips.append(dot, grip);
+
+    return { corner, parts: [dot, grip] };
   });
 
   svg.replaceChildren(layer, exit);
@@ -164,12 +327,10 @@ export function surface(
     mark.group.style.cursor = tool === "select" ? "move" : "inherit";
   }
 
-  function outline() {
-    const mark = selected === null ? undefined : visible.get(selected);
+  function outline(mark: Visible) {
+    const frame = selected.get(mark.id);
 
-    if (!mark) {
-      frame.remove();
-
+    if (!frame) {
       return;
     }
 
@@ -180,52 +341,302 @@ export function surface(
     frame.setAttribute("width", String(bounds.width + 2 * pad));
     frame.setAttribute("height", String(bounds.height + 2 * pad));
     mark.group.append(frame);
+    showGrips();
   }
 
-  function select(id: string | null) {
-    if (selected === id) {
+  function resizable() {
+    const [id] = selected.keys();
+    const mark = selected.size === 1 && id !== undefined ? visible.get(id) : undefined;
+
+    return mark && canResize(mark.ink.d) ? mark : undefined;
+  }
+
+  function showGrips() {
+    const mark = resizable();
+    const frame = mark && selected.get(mark.id);
+
+    if (!frame) {
+      grips.remove();
+
       return;
     }
 
-    if (selected !== null) {
-      visible.get(selected)?.group.setAttribute("aria-pressed", "false");
+    const [x = 0, y = 0, width = 0, height = 0] = ["x", "y", "width", "height"].map((name) =>
+      Number(frame.getAttribute(name)),
+    );
+
+    if (Math.min(width, height) * view.scale() < roomForHandles) {
+      grips.remove();
+
+      return;
     }
 
-    selected = id;
+    for (const { corner, parts } of dots) {
+      const at = `M${corner.x === "left" ? x : x + width} ${corner.y === "top" ? y : y + height}h0`;
 
-    if (id !== null) {
-      visible.get(id)?.group.setAttribute("aria-pressed", "true");
-    }
-
-    outline();
-    callbacks.select(id);
-  }
-
-  function render(marks: ReadonlyArray<Mark>) {
-    const present = new Set(marks.map(({ id }) => id));
-
-    for (const [id, mark] of visible) {
-      if (!present.has(id)) {
-        mark.group.remove();
-        visible.delete(id);
+      for (const part of parts) {
+        if (part.getAttribute("d") !== at) {
+          part.setAttribute("d", at);
+        }
       }
     }
 
-    const focus = document.activeElement && groups.get(document.activeElement)?.group;
+    if (mark.group.lastChild !== grips) {
+      mark.group.append(grips);
+    }
+  }
+
+  function select(ids: ReadonlyArray<string>) {
+    const next = new Set(ids);
+
+    for (const [id, frame] of selected) {
+      if (!next.has(id) || !visible.has(id)) {
+        frame.remove();
+        selected.delete(id);
+        visible.get(id)?.group.setAttribute("aria-pressed", "false");
+      }
+    }
+
+    for (const id of next) {
+      const mark = visible.get(id);
+
+      if (mark && !selected.has(id)) {
+        selected.set(id, dashed());
+        mark.group.setAttribute("aria-pressed", "true");
+        outline(mark);
+      }
+    }
+
+    const [first = null] = selected.keys();
+    const only = selected.size === 1 ? first : null;
+
+    if (only !== reported) {
+      showGrips();
+      reported = only;
+      callbacks.select(only);
+    }
+  }
+
+  function toggle(id: string) {
+    const others = [...selected.keys()].filter((other) => other !== id);
+    select(selected.has(id) ? others : [...others, id]);
+  }
+
+  function saveMarks(marks: Iterable<Visible>, change: (ink: Ink) => string) {
+    const present = [...marks].filter((mark) => visible.get(mark.id) === mark);
+
+    if (callbacks.saveAll && present.length > 1) {
+      callbacks.saveAll(present.map(({ id, ink }) => ({ id, ink: change(ink) })));
+
+      return;
+    }
+
+    for (const mark of present) {
+      if (signal.aborted) {
+        return;
+      }
+
+      if (visible.get(mark.id) === mark) {
+        callbacks.save(mark.id, change(mark.ink));
+      }
+    }
+  }
+
+  function inkNow(mark: Visible) {
+    return gesture && "by" in gesture && gesture.marks.has(mark)
+      ? changed(mark.ink, gesture)
+      : mark.ink;
+  }
+
+  function isMovedHere(mark: Visible) {
+    return (
+      (gesture?.kind === "nudge" || (gesture?.kind === "drag" && gesture.ids !== null)) &&
+      gesture.marks.has(mark)
+    );
+  }
+
+  function placeNow(mark: Visible): Ink {
+    const by = isMovedHere(mark) ? undefined : peers.get(mark.id);
+
+    return by ? shift(mark.ink, by) : inkNow(mark);
+  }
+
+  function settle(mark: Visible) {
+    const ink = placeNow(mark);
+    translate(mark.group, ink);
+
+    if (mark.path.getAttribute("d") !== ink.d) {
+      mark.bounds = undefined;
+      mark.path.setAttribute("d", ink.d);
+      mark.hit.setAttribute("d", ink.d);
+      outline(mark);
+    }
+  }
+
+  function drags(next: ReadonlyMap<string, Point>) {
+    const before = peers;
+    peers = new Map([...next].map(([id, { x, y }]) => [id, { x, y }]));
+
+    for (const id of new Set([...before.keys(), ...peers.keys()])) {
+      const mark = visible.get(id);
+      const { x, y } = before.get(id) ?? { x: 0, y: 0 };
+      const by = peers.get(id) ?? { x: 0, y: 0 };
+
+      if (mark && (by.x !== x || by.y !== y) && !isMovedHere(mark)) {
+        settle(mark);
+      }
+    }
+  }
+
+  function selectCopies() {
+    const [first] = copies;
+    const mark = first === undefined ? undefined : visible.get(first);
+
+    if (!mark || signal.aborted) {
+      return;
+    }
+
+    select(copies);
+    copies = [];
+
+    if (svg.contains(activeElement())) {
+      mark.group.focus({ preventScroll: true });
+    }
+  }
+
+  function duplicate(event: KeyboardEvent, addAll: NonNullable<Callbacks["addAll"]>) {
+    event.preventDefault();
+
+    if (event.repeat) {
+      return;
+    }
+
+    const by = { x: 16, y: 16 };
+
+    const inks = [...selection()]
+      .sort((a, b) => a.number - b.number)
+      .map((mark) => JSON.stringify(shift(inkNow(mark), by)));
+
+    commit();
+
+    if (!signal.aborted) {
+      copies = addAll(inks);
+      selectCopies();
+    }
+  }
+
+  function saveChange(marks: ReadonlySet<Visible>, change: Change) {
+    const isSame = ({ ink }: Visible) => changed(ink, change).d === ink.d;
+
+    if (!change.corner || ![...marks].every(isSame)) {
+      saveMarks(marks, (ink) => JSON.stringify(changed(ink, change)));
+    }
+  }
+
+  function selection() {
+    return new Set([...selected.keys()].flatMap((id) => visible.get(id) ?? []));
+  }
+
+  function commit() {
+    if (gesture?.kind === "nudge") {
+      commitMove();
+    }
+  }
+
+  function commitMove() {
+    if (gesture?.kind !== "nudge" && gesture?.kind !== "drag") {
+      return;
+    }
+
+    if (!signal.aborted && (gesture.by.x || gesture.by.y)) {
+      drop(gesture);
+    } else {
+      cancel();
+    }
+  }
+
+  function activeElement() {
+    const root = svg.getRootNode();
+
+    return tracksFocus(root) ? root.activeElement : null;
+  }
+
+  function render(marks: ReadonlyArray<Mark>) {
+    const isNested = isRendering;
+    isRendering = true;
+
+    try {
+      show(marks);
+    } finally {
+      isRendering = isNested;
+    }
+
+    if (!isNested && gesture?.kind === "nudge" && !svg.contains(activeElement())) {
+      commit();
+    }
+  }
+
+  function removeMark(mark: Visible) {
+    mark.group.remove();
+    visible.delete(mark.id);
+
+    if (gesture?.kind === "drag") {
+      gesture.marks.delete(mark);
+
+      if (gesture.pressed === mark) {
+        gesture.pressed = null;
+      }
+    }
+  }
+
+  function show(marks: ReadonlyArray<Mark>) {
+    const active = activeElement();
+    const focus = active && groups.get(active)?.group;
     let previous: Element | null = null;
     let number = 0;
+    let at = 0;
 
-    for (const { id, writer, ink: value } of marks) {
+    for (const { id, writer, ink } of marks) {
+      const mark = visible.get(id);
+
+      if (!mark && !ink) {
+        at++;
+        continue;
+      }
+
+      if (mark?.number !== number + 1 || mark.writer !== writer || mark.value !== ink) {
+        break;
+      }
+
+      previous = mark.group;
+      number++;
+      at++;
+    }
+
+    if (number < visible.size) {
+      const present = new Set(marks.map(({ id }) => id));
+
+      for (const [id, mark] of visible) {
+        if (!present.has(id)) {
+          removeMark(mark);
+        }
+      }
+    }
+
+    for (let item = marks[at]; item !== undefined; item = marks[++at]) {
+      const { id, writer, ink: value } = item;
       const existing = visible.get(id);
       const ink = existing?.value === value ? existing.ink : decode(value);
 
       if (!ink) {
-        existing?.group.remove();
-        visible.delete(id);
+        if (existing) {
+          removeMark(existing);
+        }
+
         continue;
       }
 
-      const mark = existing ?? createMark(id, ink);
+      const mark: Visible = existing ?? createMark(id, ink);
       number++;
 
       if (!existing) {
@@ -248,12 +659,11 @@ export function surface(
       if (mark.value !== value) {
         mark.ink = ink;
         mark.value = value;
+        mark.bounds = undefined;
         paint(mark.path, ink);
         mark.hit.setAttribute("d", ink.d);
-        translate(
-          mark.group,
-          gesture?.kind === "drag" && gesture.mark === mark ? gesture.end : ink,
-        );
+        settle(mark);
+        outline(mark);
       }
 
       const next: Element | null = previous ? previous.nextElementSibling : layer.firstElementChild;
@@ -265,36 +675,97 @@ export function surface(
       previous = mark.group;
     }
 
-    if (selected !== null && !visible.has(selected)) {
-      select(null);
-    } else {
-      outline();
+    select([...selected.keys()]);
+
+    if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {
+      (layer.contains(focus) ? focus : svg).focus({ preventScroll: true });
     }
 
-    if (focus && layer.contains(focus) && document.activeElement !== focus) {
-      focus.focus({ preventScroll: true });
+    selectCopies();
+  }
+
+  function drawInk({ d }: Ink) {
+    alignToPixels();
+    preview.setAttribute("d", d);
+  }
+
+  function clear() {
+    const ended = gesture;
+    gesture = undefined;
+
+    if (ended?.kind === "pan") {
+      svg.style.cursor = "grab";
+    }
+
+    if (ended && "by" in ended) {
+      ended.marks.forEach(settle);
+    }
+
+    marquee.remove();
+    preview.remove();
+
+    if (ended?.kind === "draw") {
+      callbacks.strokePreview?.(false);
+    }
+  }
+
+  function endDrag(ended: Gesture | undefined) {
+    if (ended?.kind === "drag" && !ended.corner && ended.ids) {
+      callbacks.drag?.(ended.ids, null);
     }
   }
 
   function cancel() {
-    if (gesture?.kind === "pan") {
-      svg.style.cursor = "grab";
-    }
-
-    if (gesture?.kind === "drag") {
-      translate(gesture.mark.group, gesture.mark.ink);
-    }
-
-    preview.remove();
-    gesture = undefined;
+    const ended = gesture;
+    clear();
+    endDrag(ended);
   }
 
   function begin(next: DrawingTool, start: Point) {
     const path = stroke(next, start);
     const ink = { d: path(start), x: 0, y: 0, color, width: 4 };
     gesture = { kind: "draw", ink, path };
+    alignToPixels();
     paint(preview, ink);
-    layer.append(preview);
+    liveInk.append(preview);
+    callbacks.strokePreview?.(true);
+  }
+
+  function drawMarquee(start: Point, end: Point) {
+    marquee.setAttribute("x", String(Math.min(start.x, end.x)));
+    marquee.setAttribute("y", String(Math.min(start.y, end.y)));
+    marquee.setAttribute("width", String(Math.abs(end.x - start.x)));
+    marquee.setAttribute("height", String(Math.abs(end.y - start.y)));
+    layer.append(marquee);
+  }
+
+  function press(mark: Visible | undefined, start: Point, isAdding: boolean) {
+    if (!mark) {
+      if (!isAdding) {
+        select([]);
+      }
+
+      svg.focus({ preventScroll: true });
+      gesture = { kind: "marquee", start, end: start };
+
+      return;
+    }
+
+    if (isAdding) {
+      toggle(mark.id);
+    } else if (!selected.has(mark.id)) {
+      select([mark.id]);
+    }
+
+    if (!selected.has(mark.id)) {
+      svg.focus({ preventScroll: true });
+
+      return;
+    }
+
+    mark.group.focus({ preventScroll: true });
+    const pressed = isAdding ? null : mark;
+    gesture = { kind: "drag", start, marks: selection(), ...still, pressed, ids: null };
   }
 
   function leaveKeyboard() {
@@ -306,8 +777,64 @@ export function surface(
     }
   }
 
+  function beside(point: Point, found: Visible | undefined) {
+    const reach = hitWidth / (2 * view.scale());
+
+    for (let node = layer.lastElementChild; node; node = node.previousElementSibling) {
+      const mark = groups.get(node);
+
+      if (!mark) {
+        continue;
+      }
+
+      if (mark === found) {
+        break;
+      }
+
+      const ink = placeNow(mark);
+      const x = point.x - ink.x;
+      const y = point.y - ink.y;
+      const box = (mark.bounds ??= mark.path.getBBox());
+      const outside = Math.max(box.x - x, x - box.x - box.width, box.y - y, y - box.y - box.height);
+
+      if (outside > 0 && outside <= reach && mark.hit.isPointInStroke(new DOMPoint(x, y))) {
+        return mark;
+      }
+    }
+
+    return found;
+  }
+
+  function hit(event: PointerEvent, start: Point) {
+    if ((tool !== "select" && tool !== "eraser") || pointers.size > 0 || event.button !== 0) {
+      return { id: null, corner: null };
+    }
+
+    const root = svg.getRootNode();
+    const scope = tracksFocus(root) ? root : svg.ownerDocument;
+    const hits = scope.elementsFromPoint(event.clientX, event.clientY);
+    const painted = hits.find((node) => node.hasAttribute("data-ink") && layer.contains(node));
+    const grip = grips.isConnected && hits.find((node) => cornerOf.has(node));
+    const corner = (grip && cornerOf.get(grip)) || null;
+    const path = painted ?? hits.find((node) => node.localName === "path" && layer.contains(node));
+    const id = path?.parentElement?.getAttribute("data-mark") ?? null;
+
+    if (painted || corner) {
+      return { id, corner };
+    }
+
+    const mark = beside(start, id === null ? undefined : visible.get(id));
+
+    return { id: mark?.id ?? null, corner };
+  }
+
   function down(event: PointerEvent) {
-    if (event.button !== 0) {
+    const start = view.point(event);
+    const { id, corner } = hit(event, start);
+    copies = [];
+    commit();
+
+    if (event.button !== 0 || signal.aborted) {
       return;
     }
 
@@ -322,21 +849,17 @@ export function surface(
       return;
     }
 
-    const start = view.point(event);
-
-    const painted = document
-      .elementsFromPoint(event.clientX, event.clientY)
-      .find((node) => node.hasAttribute("data-ink") && layer.contains(node));
-
-    const id = painted?.parentElement?.getAttribute("data-mark") ?? target(event);
     const mark = id === null ? undefined : visible.get(id);
 
     if (tool === "select") {
-      (mark?.group ?? svg).focus({ preventScroll: true });
-      select(id);
+      const single = corner && resizable();
 
-      if (mark) {
-        gesture = { kind: "drag", start, mark, end: mark.ink };
+      if (single) {
+        single.group.focus({ preventScroll: true });
+        const marks = new Set([single]);
+        gesture = { kind: "drag", start, marks, ...still, corner, pressed: null, ids: null };
+      } else {
+        press(mark, start, event.shiftKey);
       }
 
       return;
@@ -390,11 +913,32 @@ export function surface(
         view.move(gesture.start, event);
         break;
       case "drag": {
-        const { mark, start } = gesture;
-        gesture.end = { x: mark.ink.x + (end.x - start.x), y: mark.ink.y + (end.y - start.y) };
-        translate(mark.group, gesture.end);
+        const { marks, start, by } = gesture;
+        const next = { x: end.x - start.x, y: end.y - start.y };
+
+        if (!marks.size || (next.x === by.x && next.y === by.y)) {
+          break;
+        }
+
+        gesture.by = next;
+
+        if (gesture.ids?.length !== marks.size) {
+          gesture.ids = [...marks].map(({ id }) => id);
+        }
+
+        marks.forEach(settle);
+
+        if (!gesture.corner) {
+          callbacks.drag?.(gesture.ids, { ...next });
+        }
+
         break;
       }
+
+      case "marquee":
+        gesture.end = end;
+        drawMarquee(gesture.start, end);
+        break;
 
       case "draw":
         for (const sample of event.getCoalescedEvents?.() ?? []) {
@@ -402,9 +946,10 @@ export function surface(
         }
 
         gesture.ink.d = gesture.path(end);
-        preview.setAttribute("d", gesture.ink.d);
+        drawInk(gesture.ink);
         break;
       case "erase":
+      case "nudge":
         break;
     }
   }
@@ -419,29 +964,53 @@ export function surface(
     }
 
     pointers.delete(event.pointerId);
-    const action = gesture;
-    cancel();
 
-    if (!action || event.type !== "pointerup" || action.kind === "pan") {
+    if (gesture?.kind === "nudge") {
       return;
     }
 
+    const action = gesture;
+
+    if (!action || event.type !== "pointerup" || action.kind === "pan") {
+      cancel();
+
+      return;
+    }
+
+    drop(action);
+  }
+
+  function drop(action: Exclude<Gesture, { kind: "pan" }>) {
+    clear();
+
+    try {
+      complete(action);
+    } finally {
+      endDrag(action);
+    }
+  }
+
+  function complete(action: Exclude<Gesture, { kind: "pan" }>) {
     if (action.kind === "draw") {
       callbacks.save(null, JSON.stringify(action.ink));
 
       return;
     }
 
-    const { mark } = action;
+    if (action.kind === "marquee") {
+      const { start, end } = action;
 
-    if (visible.get(mark.id) !== mark) {
-      return;
-    }
+      const inside = [...visible.values()].filter((mark) =>
+        isInside(mark, placeNow(mark), start, end),
+      );
 
-    if (action.kind === "erase") {
-      callbacks.save(mark.id, "");
-    } else if (action.end.x !== mark.ink.x || action.end.y !== mark.ink.y) {
-      callbacks.save(mark.id, JSON.stringify({ ...mark.ink, ...action.end }));
+      select([...selected.keys(), ...inside.map(({ id }) => id)]);
+    } else if (action.kind === "erase") {
+      saveMarks([action.mark], () => "");
+    } else if (action.by.x || action.by.y) {
+      saveChange(action.marks, action);
+    } else if (action.kind === "drag" && action.pressed) {
+      select([action.pressed.id]);
     }
   }
 
@@ -491,7 +1060,7 @@ export function surface(
 
     if (gesture?.kind === "draw") {
       gesture.ink.d = gesture.path({ ...point });
-      preview.setAttribute("d", gesture.ink.d);
+      drawInk(gesture.ink);
     }
 
     crosshair.setAttribute(
@@ -525,7 +1094,75 @@ export function surface(
     }
   }
 
+  function nudge(event: KeyboardEvent, { x, y }: Point) {
+    event.preventDefault();
+    const single = event.altKey ? resizable() : undefined;
+
+    if (gesture?.kind === "nudge" && !gesture.corner === !!single) {
+      commit();
+    }
+
+    const marks = selection();
+
+    if (signal.aborted || !marks.size) {
+      return;
+    }
+
+    if (gesture?.kind !== "nudge") {
+      const corner: Corner | null = single ? { x: "right", y: "bottom" } : null;
+      gesture = { kind: "nudge", marks, ...still, corner, held: new Set() };
+    }
+
+    const step = event.shiftKey ? 10 : 1;
+    const { by, held } = gesture;
+    held.add(event.code);
+    gesture.by = { x: by.x + x * step, y: by.y + y * step };
+    gesture.marks.forEach(settle);
+  }
+
+  function keyUp(event: KeyboardEvent) {
+    if (gesture?.kind !== "nudge") {
+      return;
+    }
+
+    gesture.held.delete(event.code);
+
+    if (!gesture.held.size || event.key === "Meta") {
+      commit();
+    }
+  }
+
   function key(event: KeyboardEvent) {
+    const arrow = arrows.get(event.key);
+    const activate = event.key === "Enter" || event.key === " ";
+
+    if (activate && event.repeat && target(event) !== null) {
+      event.preventDefault();
+
+      return;
+    }
+
+    const isOnDrawing = event.target === svg || target(event) !== null;
+    const isFree = !gesture || gesture.kind === "nudge";
+
+    if (callbacks.addAll && isDuplicate(event) && selected.size && isOnDrawing && isFree) {
+      duplicate(event, callbacks.addAll);
+
+      return;
+    }
+
+    if (!modifiers.has(event.key)) {
+      copies = [];
+    }
+
+    if (!arrow && event.key !== "Shift" && event.key !== "Escape") {
+      commit();
+
+      if (signal.aborted) {
+        return;
+      }
+    }
+
     if (event.key === "Tab" && !event.shiftKey && event.target === svg && tool === "select") {
       const first = layer.querySelector<SVGGElement>("g[data-mark]");
 
@@ -541,7 +1178,7 @@ export function surface(
       leaveKeyboard();
       cancel();
       tellAgain();
-      select(null);
+      select([]);
 
       if (target(event) !== null) {
         exit.focus({ preventScroll: true });
@@ -564,55 +1201,47 @@ export function surface(
 
     const id = target(event);
 
-    if (id === null || gesture) {
+    if ((gesture && gesture.kind !== "nudge") || (id === null && event.target !== svg)) {
       return;
     }
 
-    const mark = visible.get(id);
-
-    if (!mark) {
-      return;
-    }
-
-    if (event.key === "Enter" || event.key === " ") {
+    if (id !== null && activate) {
       event.preventDefault();
-      select(id);
+
+      if (event.shiftKey) {
+        toggle(id);
+      } else {
+        select([id]);
+      }
 
       return;
     }
 
-    if (id !== selected) {
-      return;
-    }
-
-    const ink = { ...mark.ink };
-    const step = event.shiftKey ? 10 : 1;
-
-    switch (event.key) {
-      case "ArrowLeft":
-        ink.x -= step;
-        break;
-      case "ArrowRight":
-        ink.x += step;
-        break;
-      case "ArrowUp":
-        ink.y -= step;
-        break;
-      case "ArrowDown":
-        ink.y += step;
-        break;
-      case "Delete":
-      case "Backspace":
+    if (id === null ? !selected.size : !selected.has(id)) {
+      if (arrow && gesture?.kind === "nudge" && gesture.held.has(event.code)) {
         event.preventDefault();
-        callbacks.save(id, "");
+      }
 
-        return;
-      default:
-        return;
+      return;
     }
 
-    event.preventDefault();
-    callbacks.save(id, JSON.stringify(ink));
+    if (arrow) {
+      nudge(event, arrow);
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      saveMarks(selection(), () => "");
+    }
+  }
+
+  function leaveFocus({ relatedTarget }: FocusEvent) {
+    const staysHere =
+      relatedTarget !== null &&
+      (relatedTarget === svg || relatedTarget === exit || groups.has(relatedTarget));
+
+    if (!isRendering && !staysHere) {
+      copies = [];
+      commit();
+    }
   }
 
   svg.addEventListener("pointerdown", down, { signal });
@@ -627,6 +1256,9 @@ export function surface(
   svg.addEventListener("pointerleave", leave, { signal });
   window.addEventListener("blur", leave, { signal });
   svg.addEventListener("keydown", key, { signal });
+  svg.addEventListener("keyup", keyUp, { signal });
+  svg.addEventListener("focusout", leaveFocus, { signal });
+  window.addEventListener("blur", commit, { signal });
   svg.addEventListener("blur", leaveKeyboard, { signal });
   svg.addEventListener(
     "wheel",
@@ -642,7 +1274,11 @@ export function surface(
 
   return {
     render,
+    commitMove,
+    drags,
     tool(next: Tool) {
+      copies = [];
+      commit();
       leaveKeyboard();
       cancel();
       tool = next;
@@ -652,7 +1288,13 @@ export function surface(
       }
 
       if (tool !== "select") {
-        select(null);
+        select([]);
+      }
+
+      if (tool === "select" || tool === "eraser" || tool === "hand") {
+        liveInk.remove();
+      } else if (!liveInk.isConnected) {
+        layer.append(liveInk);
       }
 
       svg.style.cursor =
@@ -683,6 +1325,7 @@ export function surface(
       view.dispose();
       leaveKeyboard();
       cancel();
+      liveInk.remove();
       pointers.clear();
       tell(null);
     },

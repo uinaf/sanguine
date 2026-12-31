@@ -1,9 +1,16 @@
 import { openDrawing } from "@sanguine.build/client/browser";
 import type { Peer, DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
+import { object, parse, string } from "valibot";
 import { button, element, label, paper } from "./controls.ts";
+import { placeKeptMs } from "./limits.ts";
 
-type Board = (callbacks: Pick<Callbacks, "save" | "presence">) => ReturnType<typeof surface>;
+export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview" | "drag"> & {
+  readonly saveAll: NonNullable<Callbacks["saveAll"]>;
+  readonly addAll: NonNullable<Callbacks["addAll"]>;
+};
+
+type Board = (callbacks: BoardCallbacks) => ReturnType<typeof surface>;
 
 function notice({ why, isSaved, waiting, keeping, canEdit }: DrawingState, onDevice: boolean) {
   if (!onDevice) {
@@ -66,14 +73,20 @@ function put(node: Element, name: string, value: string) {
 
 function peersLayer() {
   const ns = "http://www.w3.org/2000/svg";
-  const group = document.createElementNS(ns, "g");
-  group.setAttribute("pointer-events", "none");
-  group.setAttribute("aria-hidden", "true");
-  paper.append(group);
+  const overlay = document.createElementNS(ns, "svg");
+  overlay.id = "peers";
+  overlay.setAttribute("aria-hidden", "true");
+  paper.after(overlay);
   const items = new Map<string, ReturnType<typeof make>>();
   let drawn: ReadonlyArray<Peer> = [];
 
   function resize() {
+    const view = paper.getAttribute("viewBox");
+
+    if (view !== null) {
+      put(overlay, "viewBox", view);
+    }
+
     const scale = paper.viewBox.baseVal.width / paper.clientWidth;
 
     if (Number.isFinite(scale) && scale > 0) {
@@ -85,6 +98,7 @@ function peersLayer() {
 
   const observer = new MutationObserver(resize);
   observer.observe(paper, { attributes: true, attributeFilter: ["viewBox"] });
+  resize();
 
   function make(tab: string) {
     const trail = document.createElementNS(ns, "polyline");
@@ -106,7 +120,7 @@ function peersLayer() {
     const badge = document.createElementNS(ns, "g");
     badge.append(arrow, name);
     cursor.append(badge);
-    group.append(trail, cursor);
+    overlay.append(trail, cursor);
 
     const item = { trail, cursor, name, badge };
     items.set(tab, item);
@@ -144,7 +158,13 @@ function peersLayer() {
     drawn = peers;
   }
 
-  return { render, close: () => observer.disconnect() };
+  return {
+    render,
+    close() {
+      observer.disconnect();
+      overlay.remove();
+    },
+  };
 }
 
 async function share() {
@@ -163,15 +183,44 @@ async function share() {
 
 function recovery(room: OpenDrawing) {
   const panel = label("recovery");
-  const send = button("send");
-  const drop = button("drop");
   const reason = label("reason");
+  let shown: string | undefined;
   let busy = false;
-  let failure = "";
+  let failed: { id: string; message: string } | undefined;
+  let pressed: HTMLButtonElement | undefined;
+
+  panel.onkeydown = (event) => {
+    const disabled = panel.querySelector('button:focus[aria-disabled="true"]') !== null;
+
+    if ((event.repeat || disabled) && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+    }
+  };
+
+  panel.addEventListener("focusout", ({ relatedTarget }) => {
+    if (relatedTarget !== button("send") && relatedTarget !== button("drop")) {
+      queueMicrotask(render);
+    }
+  });
 
   function render() {
+    const focused = document.activeElement;
+    const restore = focused?.matches("#send, #drop") ? focused.id : undefined;
     const changes = room.unsaved();
-    const first = changes[0];
+    const current = changes.find((change) => change.id === shown);
+    const keeps = current?.canSendAgain || (restore && current?.isChecking);
+    const next = changes.find((change) => change.canSendAgain) ?? changes[0];
+    const first = keeps ? current : next;
+
+    if (shown !== first?.id) {
+      for (const control of [button("send"), button("drop")]) {
+        control.replaceWith(control.cloneNode(true));
+      }
+
+      shown = first?.id;
+      failed = undefined;
+    }
+
     panel.hidden = !first;
 
     if (!first) {
@@ -181,38 +230,69 @@ function recovery(room: OpenDrawing) {
     label("pending").textContent =
       changes.length === 1 ? "Unsaved change" : `${changes.length} unsaved changes`;
     const message = `${first.message} ${first.next}`;
-    const text = failure || message;
+
+    if (failed && (failed.id !== first.id || failed.message !== message)) {
+      failed = undefined;
+    }
+
+    const text = failed ? "Couldn’t finish. Check the drawing before trying again." : message;
 
     if (reason.textContent !== text) {
       reason.textContent = text;
     }
 
-    send.hidden = !first.canSendAgain;
-    send.textContent = first.code === "never_sent" ? "Send now" : "Send again";
-    send.disabled = busy || !room.state().canEdit || room.state().why !== null;
-    drop.disabled = busy;
-    send.onclick = () => {
-      if (first.code !== "unknown" || window.confirm(message)) {
-        void act(() => room.sendAgain(first.id));
-      }
-    };
+    const send = button("send");
+    const drop = button("drop");
+    const { why, canEdit } = room.state();
 
-    drop.onclick = () => {
-      if (window.confirm("Discard this change from this device?")) {
-        void act(() => room.drop(first.id));
+    const checking = first.isChecking && restore === "send";
+
+    send.hidden = !first.canSendAgain && !checking;
+    send.textContent = first.code === "never_sent" ? "Send now" : "Send again";
+
+    function offer(control: HTMLButtonElement, disabled: boolean, choose: () => void) {
+      control.disabled = disabled && restore !== control.id;
+      control.ariaDisabled = String(disabled);
+      control.onpointerdown = () => {
+        pressed = disabled ? undefined : control;
+      };
+
+      control.onclick = (event) => {
+        const here = event.detail === 0 || pressed === control;
+        pressed = undefined;
+
+        if (here && !disabled) {
+          choose();
+        }
+      };
+    }
+
+    offer(send, busy || !canEdit || why !== null || !first.canSendAgain, () => {
+      if (first.code !== "unknown" || window.confirm(message)) {
+        void act(first.id, message, room.sendAgain);
       }
-    };
+    });
+
+    offer(drop, busy, () => {
+      if (window.confirm("Discard this change from this device?")) {
+        void act(first.id, message, room.drop);
+      }
+    });
+
+    if (restore && document.activeElement === document.body) {
+      button(restore).focus({ preventScroll: true });
+    }
   }
 
-  async function act(change: () => Promise<void>) {
+  async function act(id: string, message: string, change: (id: string) => Promise<void>) {
     busy = true;
-    failure = "";
+    failed = undefined;
     render();
 
     try {
-      await change();
+      await change(id);
     } catch {
-      failure = "Couldn’t finish. Check the drawing before trying again.";
+      failed = { id, message };
     } finally {
       busy = false;
       render();
@@ -222,7 +302,19 @@ function recovery(room: OpenDrawing) {
   return render;
 }
 
-async function getPass(expired: () => void) {
+const Claims = object({ sub: string() });
+
+function writerIn(pass: string) {
+  try {
+    const [, claims = ""] = pass.split(".");
+
+    return parse(Claims, JSON.parse(atob(claims.replaceAll("-", "+").replaceAll("_", "/")))).sub;
+  } catch {
+    return undefined;
+  }
+}
+
+async function askForPass() {
   const answer = await fetch("/profile/pass", {
     method: "POST",
     headers: { "X-Requested-With": "XMLHttpRequest" },
@@ -230,21 +322,73 @@ async function getPass(expired: () => void) {
     cache: "no-store",
   });
 
-  if (answer.status === 401) {
-    expired();
+  return { status: answer.status, pass: answer.status === 200 ? await answer.text() : "" };
+}
+
+function newSignIn(you: () => string | null, onChange: () => void) {
+  let expired = false;
+  let isOver = false;
+  let asked = 0;
+  let settled = 0;
+
+  function become(now: boolean) {
+    expired = now;
+    onChange();
+  }
+
+  function stop(hasExpired: boolean) {
+    isOver = true;
+    become(hasExpired);
 
     return null;
   }
 
-  if (answer.status === 403) {
-    return null;
+  async function getPass() {
+    asked += 1;
+    const call = asked;
+    const { status, pass } = await askForPass();
+
+    if (isOver) {
+      return null;
+    }
+
+    if (call <= settled) {
+      throw new Error("A later answer has settled this.");
+    }
+
+    if (status === 401) {
+      settled = call;
+      become(true);
+      throw new Error("The sign-in has ended.");
+    }
+
+    if (status === 403) {
+      return stop(false);
+    }
+
+    if (call < asked) {
+      throw new Error("The page has asked for another pass.");
+    }
+
+    const writer = writerIn(pass);
+
+    if (status !== 200 || writer === undefined) {
+      throw new Error("Couldn’t connect to the preview.");
+    }
+
+    const established = you();
+
+    if (established !== null && writer !== established) {
+      return stop(true);
+    }
+
+    settled = call;
+    become(false);
+
+    return pass;
   }
 
-  if (answer.status !== 200) {
-    throw new Error("Couldn’t connect to the preview.");
-  }
-
-  return answer.text();
+  return { getPass, hasExpired: () => expired };
 }
 
 export async function join(board: Board) {
@@ -253,17 +397,16 @@ export async function join(board: Board) {
   let view: ReturnType<Board> | undefined;
   let show: ReturnType<typeof peersLayer> | undefined;
   let prior: ReadonlyArray<Mark> | undefined;
+  let places: ReturnType<OpenDrawing["drags"]> | undefined;
   let loaded = false;
-  let expired = false;
+  const signIn = newSignIn(() => (view ? room.state().you : null), render);
 
   const room = await openDrawing({
     id: "drawing",
     url: "/sanguine/canvas/drawing",
-    presence: "/presence",
-    getPass: () =>
-      getPass(() => {
-        expired = true;
-      }),
+    presence: `/presence?stream=${crypto.randomUUID()}`,
+    getPass: signIn.getPass,
+    placeKeptMs,
     onChange: render,
   });
 
@@ -275,6 +418,7 @@ export async function join(board: Board) {
     }
 
     const state = room.state();
+    const expired = signIn.hasExpired();
     const enabled = loaded && state.canEdit && !expired;
     label("controls").inert = !enabled;
     label("studio").inert = !enabled;
@@ -296,7 +440,21 @@ export async function join(board: Board) {
       prior = marks;
     }
 
+    const drags = room.drags();
+
+    if (places !== drags) {
+      view.drags(drags);
+      places = drags;
+    }
+
     show?.render(room.peers());
+  }
+
+  function watch(saving: Promise<void>) {
+    invitation.hidden = true;
+    void saving.catch(() => {
+      status.textContent = "Not saved";
+    });
   }
 
   try {
@@ -304,11 +462,14 @@ export async function join(board: Board) {
     label("studio").hidden = false;
     view = board({
       presence: room.showPresence,
-      save(id, ink) {
-        invitation.hidden = true;
-        void room.save(id, ink).catch(() => {
-          status.textContent = "Not saved";
-        });
+      drag: room.showDrag,
+      save: (id, ink) => watch(room.save(id, ink)),
+      saveAll: (changes) => watch(room.saveAll(changes)),
+      addAll(inks) {
+        const { ids, saved } = room.addAll(inks);
+        watch(saved);
+
+        return ids;
       },
     });
     show = peersLayer();

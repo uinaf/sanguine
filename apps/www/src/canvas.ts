@@ -1,5 +1,6 @@
 import { bindTools, button, element, label, paper } from "./drawing/controls.ts";
-import { surface, type Callbacks } from "@sanguine.build/client/editor";
+import { surface } from "@sanguine.build/client/editor";
+import type { BoardCallbacks } from "./drawing/shared.ts";
 import { enableOffline } from "./offline/register.ts";
 import { openDevice } from "./room/device.ts";
 
@@ -19,11 +20,16 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
   const redo = button("redo");
   let pending = 0;
   let failed = false;
+  let drawing = false;
   const discard = button("discard");
+
+  function block() {
+    label("studio").inert = failed && !drawing;
+  }
 
   function resume() {
     failed = false;
-    label("studio").inert = false;
+    block();
     notice.hidden = true;
     render();
   }
@@ -48,8 +54,8 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
           : "Private · This device";
   }
 
-  async function change(write: () => Promise<void>) {
-    if (failed && write !== room.retry) {
+  async function change(write: () => Promise<void>, isNewStroke = false) {
+    if (failed && write !== room.retry && !isNewStroke) {
       return;
     }
 
@@ -65,7 +71,7 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
       }
     } catch (error) {
       failed = true;
-      label("studio").inert = true;
+      block();
       const stale = room.staleStep();
       button("retry").hidden = stale;
       discard.textContent = stale ? "Return to drawing" : "Discard unsaved changes";
@@ -80,7 +86,28 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
     }
   }
 
-  const view = board({ save: (id, ink) => void change(() => room.save(id, ink)) });
+  const view = board({
+    save: (id, ink) => void change(() => room.save(id, ink), id === null),
+    saveAll: (changes) => void change(() => room.saveAll(changes)),
+    strokePreview(active) {
+      drawing = active;
+
+      if (failed) {
+        block();
+      }
+    },
+    addAll(inks) {
+      let added: ReadonlyArray<string> = [];
+      void change(() => {
+        const { ids, saved } = room.addAll(inks);
+        added = ids;
+
+        return saved;
+      });
+
+      return added;
+    },
+  });
 
   undo.onclick = () => void change(() => room.undo());
   redo.onclick = () => void change(() => room.redo());
@@ -95,8 +122,17 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
     }
 
     event.preventDefault();
-    (event.shiftKey ? redo : undo).click();
+
+    if (event.repeat && pending) {
+      return;
+    }
+
+    if (event.shiftKey ? room.canRedo() : room.canUndo()) {
+      void change(event.shiftKey ? room.redo : room.undo);
+    }
   });
+
+  room.onFailure(view.commitMove);
 
   const unsubscribe = room.subscribe(render);
   render();
@@ -109,7 +145,7 @@ function mountPrivate(room: Awaited<ReturnType<typeof openDevice>>) {
   });
 }
 
-function board(callbacks: Pick<Callbacks, "save" | "presence">) {
+function board(callbacks: BoardCallbacks) {
   const example = element<SVGSVGElement>("#example");
 
   const view = surface(

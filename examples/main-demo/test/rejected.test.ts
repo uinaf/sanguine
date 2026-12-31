@@ -69,6 +69,7 @@ test("refused titles and weeks keep drafts, stay off cards, say why, and Escape/
   await renamed.fill("   ");
   await renamed.press("Enter");
   await expect.poll(() => renamed.inputValue()).toBe("Choose a new date");
+  await expect.poll(() => page.locator(".bar [role=status]").textContent()).toBe("Saved");
 
   const filler = page.getByLabel("Title of Thank everybody", { exact: true });
 

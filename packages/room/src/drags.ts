@@ -1,4 +1,4 @@
-import type { Edit, PeerDrag } from "@sanguine.build/proto/v1";
+import { decodeServerMessage, type Edit, type PeerDrag } from "@sanguine.build/proto/v1";
 
 import { dragBytes, dragRoomBytes, dragsMs, leastMessageBytes } from "./budget.ts";
 import type { Clock } from "./clock.ts";
@@ -6,11 +6,16 @@ import type { Pending } from "./pending.ts";
 import { Broken, encode } from "./sending.ts";
 import type { Shares } from "./shares.ts";
 
+type Place = Uint8Array | { readonly message: Uint8Array; readonly size: number; waiting: number };
+
 type Dragged = {
-  place: Uint8Array | undefined;
-  arrived: number;
+  place: Place | undefined;
+  readonly arrived: number;
+  readonly order: number;
+  readonly firstEdit: number;
   nextEdit: number;
-  isShown: boolean;
+  shownWith: number | undefined;
+  single: "shown" | "ending" | number | undefined;
   isOver: boolean;
   drop: number | undefined;
 };
@@ -23,10 +28,17 @@ type Mine = {
   kept: number;
 };
 
-type Next = { readonly message: Uint8Array; readonly sent: () => void };
+type Next = {
+  readonly message: Uint8Array;
+  readonly to: "all" | "groups" | "singles";
+  readonly sent: () => void;
+};
+
+type Sent = Pick<Next, "message" | "to"> & { readonly client: string };
 
 export type RoundReader = {
   readonly client: string;
+  readonly canDragGroups: boolean;
   readonly send: (message: Uint8Array) => void;
 };
 
@@ -47,60 +59,248 @@ export type Drags = {
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
 
-const isDue = ({ isOver, drop }: Dragged): boolean => isOver && drop === undefined;
+const isDue = ({ isOver, drop, shownWith }: Dragged): boolean =>
+  isOver && drop === undefined && shownWith !== undefined;
+
+function waitingGroups(objects: Mine["objects"]) {
+  const groups = new Map<Dragged["shownWith"], Set<number>>();
+
+  for (const dragged of objects.values()) {
+    if (dragged.isOver && !isDue(dragged)) {
+      const { shownWith, nextEdit } = dragged;
+
+      groups.set(shownWith, (groups.get(shownWith) ?? new Set<number>()).add(nextEdit));
+    }
+  }
+
+  return groups;
+}
+
+function firstEnd(objects: Mine["objects"]) {
+  let waiting: ReturnType<typeof waitingGroups> | undefined;
+
+  return objects.entries().find(([, dragged]) => {
+    if (!isDue(dragged)) {
+      return false;
+    }
+
+    waiting ??= waitingGroups(objects);
+
+    return waiting.get(dragged.shownWith)?.has(dragged.nextEdit) !== true;
+  });
+}
+
+const endsSingle = ({ single, drop }: Dragged): boolean =>
+  single === "ending" && drop === undefined;
 
 const hasNews = ({ objects }: Mine): boolean =>
-  objects.values().some((dragged) => dragged.place !== undefined || isDue(dragged));
+  objects.values().some((dragged) => dragged.place !== undefined || endsSingle(dragged)) ||
+  firstEnd(objects) !== undefined;
 
 const touches = ({ changes }: Edit, objectId: string): boolean =>
   changes.some(({ kind }) => kind.case !== "unknown" && kind.value.objectId === objectId);
 
-function nextOf(mine: Mine, most: number): Next | undefined {
-  const { client, sender, objects } = mine;
+const idsOf = ({ objectId, more }: PeerDrag["drag"]): Set<string> =>
+  new Set([objectId, ...(more?.objectIds ?? [])]);
+
+function encodeFor(value: PeerDrag, ids: Iterable<string>): Uint8Array {
+  const [objectId = "", ...objectIds] = ids;
+  const more = objectIds.length === 0 ? undefined : { objectIds };
+
+  return encode({ case: "drag", value: { ...value, drag: { ...value.drag, objectId, more } } });
+}
+
+function endOf(mine: Mine, most: number): Next | undefined {
+  const { client: clientId, sender, objects } = mine;
+  const due = firstEnd(objects);
+
+  if (due === undefined) {
+    return undefined;
+  }
+
+  const [first, { nextEdit, shownWith, single }] = due;
+
+  let ids = [...objects].flatMap(([id, dragged]) =>
+    dragged.shownWith === shownWith && dragged.nextEdit === nextEdit && isDue(dragged) ? [id] : [],
+  );
+
+  const value = { sender, clientId, drag: { objectId: first, fields: [], nextEdit } };
+  let message = encodeFor(value, ids);
+
+  while (costOf(message) > most && ids.length > 1) {
+    ids = ids.slice(0, Math.ceil(ids.length / 2));
+    message = encodeFor(value, ids);
+  }
+
+  return {
+    message,
+    to: single === "shown" ? "all" : "groups",
+    sent: () => {
+      for (const objectId of ids) {
+        const dragged = objects.get(objectId);
+
+        if (dragged && waitsForDrop(dragged.single)) {
+          dragged.shownWith = undefined;
+        } else {
+          objects.delete(objectId);
+        }
+      }
+    },
+  };
+}
+
+function stillMoving(place: Place, ids: ReadonlyArray<string>): Uint8Array {
+  if (ArrayBuffer.isView(place)) {
+    return place;
+  }
+
+  if (ids.length === place.size) {
+    return place.message;
+  }
+
+  const read = decodeServerMessage(place.message);
+
+  if (!read.ok || read.value.kind.case !== "drag") {
+    throw new Broken("the room cannot read its own drag");
+  }
+
+  return encodeFor(read.value.kind.value, ids);
+}
+
+const waitsForDrop = (single: Dragged["single"]): single is number =>
+  single !== undefined && single !== "shown" && single !== "ending";
+
+function forgetSingle(mine: Mine, id: string, dragged: Dragged): void {
+  dragged.single = undefined;
+
+  if (dragged.shownWith === undefined && dragged.place === undefined) {
+    mine.objects.delete(id);
+  }
+}
+
+function endSingle(mine: Mine): Next | undefined {
+  const { client: clientId, sender, objects } = mine;
 
   for (const [objectId, dragged] of objects) {
-    if (isDue(dragged)) {
+    if (endsSingle(dragged)) {
       const drag = { objectId, fields: [], nextEdit: dragged.nextEdit };
 
       return {
-        message: encode({ case: "drag", value: { sender, clientId: client, drag } }),
-        sent: () => {
-          objects.delete(objectId);
-        },
+        message: encode({ case: "drag", value: { clientId, sender, drag } }),
+        to: "singles",
+        sent: () => forgetSingle(mine, objectId, dragged),
       };
     }
-  }
-
-  for (const [objectId, dragged] of [...objects]) {
-    const message = dragged.place;
-
-    if (message === undefined) {
-      continue;
-    }
-
-    if (costOf(message) <= most) {
-      return {
-        message,
-        sent: () => {
-          mine.kept -= costOf(message);
-          objects.delete(objectId);
-          objects.set(objectId, { ...dragged, place: undefined, isShown: true });
-        },
-      };
-    }
-
-    forgetPlace(mine, objectId, dragged);
   }
 
   return undefined;
 }
 
-function forgetPlace(mine: Mine, objectId: string, dragged: Dragged): void {
-  mine.kept -= dragged.place === undefined ? 0 : costOf(dragged.place);
-  dragged.place = undefined;
+function nextOf(mine: Mine, most: number, hasOlderReader: boolean): Next | undefined {
+  const { objects } = mine;
+  const end = endSingle(mine) ?? endOf(mine, most);
 
-  if (!dragged.isShown) {
+  if (end !== undefined) {
+    return end;
+  }
+
+  for (const [first, { place, arrived }] of objects) {
+    if (place === undefined) {
+      continue;
+    }
+
+    const ids = ArrayBuffer.isView(place)
+      ? [first]
+      : [...objects]
+          .filter(([, dragged]) => dragged.place === place)
+          .toSorted(([, one], [, other]) => one.order - other.order)
+          .map(([id]) => id);
+
+    const message = stillMoving(place, ids);
+
+    if (costOf(message) <= most) {
+      const isGroup = ids.length > 1;
+
+      return {
+        message,
+        to: isGroup ? "groups" : "all",
+        sent: () => {
+          for (const objectId of ids) {
+            const dragged = objects.get(objectId);
+
+            if (dragged !== undefined) {
+              const single = isGroup ? afterGroup(dragged.single, hasOlderReader) : "shown";
+
+              takeOut(mine, dragged);
+              objects.delete(objectId);
+              objects.set(objectId, { ...dragged, shownWith: arrived, single });
+            }
+          }
+        },
+      };
+    }
+
+    forgetWhole(mine, place);
+  }
+
+  return undefined;
+}
+
+function afterGroup(single: Dragged["single"], hasOlderReader: boolean): Dragged["single"] {
+  if (!hasOlderReader) {
+    return undefined;
+  }
+
+  return single === "shown" ? "ending" : single;
+}
+
+function beforeMove(known: Dragged | undefined): Dragged["single"] {
+  if (known?.single === "shown" && known.drop !== undefined && known.drop >= known.nextEdit) {
+    return known.drop;
+  }
+
+  return known?.single;
+}
+
+function takeOut(mine: Mine, dragged: Dragged): void {
+  const { place } = dragged;
+
+  if (ArrayBuffer.isView(place)) {
+    mine.kept -= costOf(place);
+  } else if (place !== undefined) {
+    place.waiting -= 1;
+
+    if (place.waiting === 0) {
+      mine.kept -= costOf(place.message);
+    }
+  }
+
+  dragged.place = undefined;
+}
+
+function forgetPlace(mine: Mine, objectId: string, dragged: Dragged): void {
+  takeOut(mine, dragged);
+
+  if (dragged.shownWith === undefined && dragged.single === undefined) {
     mine.objects.delete(objectId);
+  }
+}
+
+function forgetWhole(mine: Mine, place: Place): void {
+  for (const [objectId, dragged] of mine.objects) {
+    if (dragged.place === place) {
+      forgetPlace(mine, objectId, dragged);
+    }
+  }
+}
+
+function deliver(round: ReadonlyArray<Sent>, { client, canDragGroups, send }: RoundReader): void {
+  const takes = canDragGroups ? "groups" : "singles";
+
+  for (const item of round) {
+    if (item.client !== client && (item.to === "all" || item.to === takes)) {
+      send(item.message);
+    }
   }
 }
 
@@ -132,20 +332,21 @@ export function relayDrags(
     const { own, all } = left(mine.client);
 
     while (mine.kept > 0 && (mine.kept > own || isAllTooMuch(all))) {
-      const [oldest] = [...mine.objects]
-        .filter(([, { place }]) => place !== undefined)
-        .toSorted(([, one], [, other]) => one.arrived - other.arrived);
+      const [oldest] = [...mine.objects.values()]
+        .filter(({ place }) => place !== undefined)
+        .toSorted((one, other) => one.arrived - other.arrived);
 
-      if (oldest === undefined) {
+      if (oldest?.place === undefined) {
         return;
       }
 
-      forgetPlace(mine, ...oldest);
+      forgetWhole(mine, oldest.place);
     }
   }
 
   function sendRound(): void {
     const readers = openRound();
+    const older = readers.filter(({ canDragGroups }) => !canDragGroups);
     const most = Math.min(dragBytes, dragRoomBytes / Math.max(readers.length, 1));
 
     const turns = [...clients.values()].flatMap((mine) =>
@@ -153,18 +354,19 @@ export function relayDrags(
     );
 
     const inOrder = [...turns];
+    const round: Array<Sent> = [];
     let left = most;
 
     for (let turn = turns[0]; turn !== undefined; turn = turns[0]) {
       const { mine } = turn;
-      const others = readers.filter(({ client }) => client !== mine.client);
 
-      if (others.length === 0) {
+      if (!readers.some(({ client }) => client !== mine.client)) {
         mine.objects.clear();
         mine.kept = 0;
       }
 
-      const next = nextOf(mine, most);
+      const hasOlderReader = older.some(({ client }) => client !== mine.client);
+      const next = nextOf(mine, most, hasOlderReader);
 
       turns.shift();
 
@@ -173,10 +375,7 @@ export function relayDrags(
       }
 
       next.sent();
-
-      for (const { send } of others) {
-        send(next.message);
-      }
+      round.push({ client: mine.client, message: next.message, to: next.to });
 
       turn.used += costOf(next.message);
       left -= costOf(next.message);
@@ -195,6 +394,10 @@ export function relayDrags(
       if (used > 0 && mine.objects.size > 0) {
         clients.set(mine.client, mine);
       }
+    }
+
+    for (const reader of readers) {
+      deliver(round, reader);
     }
   }
 
@@ -228,26 +431,46 @@ export function relayDrags(
 
   function show(mine: Mine, value: PeerDrag): void {
     const { objects } = mine;
-    const { objectId, nextEdit } = value.drag;
-    const known = objects.get(objectId);
+    const { nextEdit } = value.drag;
+    const ids = idsOf(value.drag);
+    const added = [...ids].filter((id) => !objects.has(id)).length;
 
-    if (known === undefined && objects.size >= mostObjects) {
+    if (objects.size + added > mostObjects) {
       return;
     }
 
-    const place = encode({ case: "drag", value });
-    const before = known?.place;
-
     arrivals += 1;
-    mine.kept += costOf(place) - (before === undefined ? 0 : costOf(before));
-    objects.set(objectId, {
-      ...{ place, nextEdit, arrived: arrivals, isOver: false, drop: undefined },
-      isShown: known?.isShown ?? false,
-    });
+
+    const message = encodeFor(value, ids);
+    const place: Place = ids.size === 1 ? message : { message, size: ids.size, waiting: ids.size };
+    let order = 0;
+
+    for (const objectId of ids) {
+      const known = objects.get(objectId);
+
+      if (known !== undefined) {
+        takeOut(mine, known);
+      }
+
+      objects.set(objectId, {
+        place,
+        arrived: arrivals,
+        order,
+        firstEdit: known?.drop === undefined ? nextEdit : known.firstEdit,
+        nextEdit,
+        single: beforeMove(known),
+        isOver: false,
+        drop: known?.drop,
+        shownWith: known?.shownWith,
+      });
+      order += 1;
+    }
+
+    mine.kept += costOf(message);
     shrink(mine);
   }
 
-  function end(mine: Mine, { objectId, nextEdit }: PeerDrag["drag"]): void {
+  function end(mine: Mine, objectId: string, nextEdit: number): void {
     const { objects, newestAnswer } = mine;
     const dragged = objects.get(objectId);
 
@@ -257,12 +480,34 @@ export function relayDrags(
 
     const newest = nextEdit - 1;
 
-    if (newest >= dragged.nextEdit && newest > newestAnswer) {
-      dragged.drop ??= newest;
+    if (
+      newest >= dragged.nextEdit &&
+      newest > newestAnswer &&
+      (dragged.drop === undefined || dragged.drop < dragged.nextEdit)
+    ) {
+      dragged.drop = newest;
     }
 
     dragged.isOver = true;
     forgetPlace(mine, objectId, dragged);
+  }
+
+  function earlierDrop(client: string, objectId: string, { firstEdit, drop }: Dragged) {
+    if (drop === undefined || drop <= firstEdit) {
+      return undefined;
+    }
+
+    let latest: number | undefined;
+
+    for (const edit of pending.deciding(client)) {
+      const { number } = edit;
+
+      if (number >= firstEdit && number < drop && touches(edit, objectId)) {
+        latest = Math.max(latest ?? number, number);
+      }
+    }
+
+    return latest;
   }
 
   return {
@@ -280,7 +525,9 @@ export function relayDrags(
       clients.set(client, mine);
 
       if (drag.fields.length === 0) {
-        end(mine, drag);
+        for (const objectId of idsOf(drag)) {
+          end(mine, objectId, drag.nextEdit);
+        }
       } else if (bytes <= dragBytes) {
         show(mine, place);
       }
@@ -312,11 +559,23 @@ export function relayDrags(
       mine.newestAnswer = Math.max(mine.newestAnswer, number);
 
       for (const [objectId, dragged] of [...mine.objects]) {
-        if (dragged.drop === number && isSaved && touches(edit, objectId)) {
+        if (dragged.single === number) {
+          if (isSaved && touches(edit, objectId)) {
+            forgetSingle(mine, objectId, dragged);
+          } else {
+            dragged.single = "ending";
+          }
+        }
+
+        if (dragged.drop !== number) {
+          continue;
+        }
+
+        if (number >= dragged.nextEdit && isSaved && touches(edit, objectId)) {
           forgetPlace(mine, objectId, dragged);
           mine.objects.delete(objectId);
-        } else if (dragged.drop === number) {
-          dragged.drop = undefined;
+        } else {
+          dragged.drop = earlierDrop(clientId, objectId, dragged);
         }
       }
 
@@ -330,8 +589,12 @@ export function relayDrags(
       }
 
       for (const [objectId, dragged] of [...mine.objects]) {
+        if (waitsForDrop(dragged.single) && !pending.has(client, dragged.single)) {
+          dragged.single = "ending";
+        }
+
         if (dragged.drop !== undefined && !pending.has(client, dragged.drop)) {
-          dragged.drop = undefined;
+          dragged.drop = earlierDrop(client, objectId, dragged);
         }
 
         dragged.isOver = true;

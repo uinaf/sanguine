@@ -4,7 +4,7 @@ These rules are binding for the core, the server and the clients. Code, tests an
 
 Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes.
 
-Each rule needs that test before the first release. Some of these bugs are kept, at least one for each promise to users, and are planted again after a merge. Merges that follow each other quickly can share one run. [The list](promises.md) links every promise and every rule to its test.
+Each rule needs that test before the first release. We keep some of these bugs, at least one for each promise to users, and plant them again in a separate run for each merge. [The list](promises.md) links every promise and every rule to its test.
 
 ## Words
 
@@ -400,7 +400,7 @@ type Answer =
 
 ## 10. Not proven yet
 
-- The page does not send or show live drags yet (W9), only the server relays them, and the room tests cover that relay. No guide or promise about drags describes what a page displays; a local drag that saves its move on drop is an ordinary edit. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
+- The shared drawing editor sends and shows live pointer drags of up to 32 marks (W9). Larger selections, arrow keys and the card demo show the move to others only after the drop. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
 - The numbers of section 11 on a real network. They come from a trial on one machine, where a program between the sockets lost packets. Cloudflare needs smaller ones, and nobody has tried a room there that sleeps while a mark is out.
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - An entry that stops the core and stands before the newest snapshot. The server opens the canvas from that snapshot and never loads the entry. A page that has nothing still reads the whole log, and its own core stops.
@@ -424,7 +424,7 @@ type Answer =
 - J8 and J9 while two servers take a canvas from each other again and again. The model has them, the room follows them, and stories play servers that lose their claim or wait for one.
 - Passes, S6, S7 and S10 to S15. For signed passes, the room gives the core current rights for each decision (S12). The local server signs the passes of its own people and agents itself, and no page ever gets one. The check for a new run after a Stop (S13) is still open, and a room with passes refuses to start for a network: [#47](https://github.com/uinaf/sanguine/issues/47) builds the rest.
 - S16 and S17. The [removal model](../model/protocol/README.md) checks the order. The room calls the core to end access and distinguishes a local shut-out on a read-only canvas. Qualification of durable removal remains open in [#48](https://github.com/uinaf/sanguine/issues/48).
-- Holds, in [#45](https://github.com/uinaf/sanguine/issues/45). The two models have H1 to H6 and H9 to H12, the core works out H7, and the room has H1 to H6 and H8 to H12. The simulator has none. The 4 seconds and the clock margin are not measured. T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
+- Holds, in [#45](https://github.com/uinaf/sanguine/issues/45). The two models have H1 to H6 and H9 to H12, the core works out H7, and the room has H1 to H6 and H8 to H12. The simulator checks the holds at group opening and follows them through stalls, takeovers and undo. The 4 seconds and the clock margin are not measured. T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
 - **Unproven on Cloudflare: S2 and S3.** The room waits after every start without a timer claim. The object still needs qualification under [#72](https://github.com/uinaf/sanguine/issues/72).
 - H5 on Cloudflare is tested only in `workerd`. The object stores a moment 5 seconds ahead, and nobody has compared the clocks of two of Cloudflare's machines ([#45](https://github.com/uinaf/sanguine/issues/45)).
 - O6, S3 and H5 on Cloudflare. The model has them, and [#73](https://github.com/uinaf/sanguine/issues/73) builds the room there. What an old instance can still read and write was measured on a real deployment of an early version, not the current one. Nobody can cut the network between Cloudflare's machines in a test. So nobody has seen an old instance that keeps its connections, and the model takes the worst case.

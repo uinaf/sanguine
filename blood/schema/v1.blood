@@ -1210,6 +1210,9 @@ pub struct Hello {
     /// The signed pass (S10). A server takes an empty one only when its host says who is on the connection,
     /// and never because the page left it out.
     pub pass: str
+    /// Without this the page sees only single drags. When they join a group, the room ends just those
+    /// drags for this page. It sees the move when it is saved.
+    pub group_drags: Option<GroupDrags>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1232,6 +1235,16 @@ pub struct DragPreview {
     /// The number that the next edit of this page gets. The entry of an edit of this page with this number
     /// or a higher one ends the drag of each object that it changes. An older entry does not.
     pub next_edit: u64
+    /// The other objects in the same hand. They have the same place, and all of them change together.
+    pub more: Option<MoreObjects>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// With the first one these are 100, as many as one connection may hold (H1).
+@derive(Eq, Show)
+pub struct MoreObjects {
+    pub object_ids: Vec<str>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1302,6 +1315,14 @@ pub struct Welcome {
     /// The newest saved entry while the canvas can only be read (R4), and 0 otherwise. The server cannot
     /// read all of them, so a client below it shows an older state.
     pub unread_up_to: u64
+    /// Without this a room reads only the first object of a drag. Send single objects only.
+    pub group_drags: Option<GroupDrags>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct GroupDrags {
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -5240,6 +5261,7 @@ priv fn read_hello(data: [u8], mut r: schema.wire.Reader, end: u64) -> Hello fai
     let position_: u64 = 0
     let page_: Vec<u8> = []
     let pass_: str = ""
+    let group_drags_: Option<GroupDrags> = .None
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -5277,17 +5299,28 @@ priv fn read_hello(data: [u8], mut r: schema.wire.Reader, end: u64) -> Hello fai
                 let value = r.text(data, end, 0, 4096)?
                 pass_ = move value
             }
+            58 => {
+                seen = schema.wire.once(seen, 128, 128, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_group_drags(data, mut r, stop)?
+                group_drags_ = .Some(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 126, start, end)?
+                newer = newer + r.skip(data, key, 254, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, page: move page_, pass: move pass_, unknown: r.unknown(data, from, end, 126, newer) }
+    Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, page: move page_, pass: move pass_, group_drags: move group_drags_, unknown: r.unknown(data, from, end, 254, newer) }
 }
 
 priv fn write_hello(m: Hello, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 126, "Hello.unknown")?
+    w.unknown(m.unknown, 254, "Hello.unknown")?
+    if m.group_drags is .Some(value) {
+        let before = w.used()
+        write_group_drags(value, mut w)?
+        w.message(58, before)?
+    }
     if m.pass.len() > 0 {
         w.text(50, m.pass, 0, 4096, "Hello.pass")?
     }
@@ -5338,6 +5371,7 @@ priv fn read_drag_preview(data: [u8], mut r: schema.wire.Reader, end: u64) -> Dr
     let object_id_: str = ""
     let fields_: Vec<Field> = []
     let next_edit_: u64 = 0
+    let more_: Option<MoreObjects> = .None
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -5361,17 +5395,28 @@ priv fn read_drag_preview(data: [u8], mut r: schema.wire.Reader, end: u64) -> Dr
                 let value = r.unsigned(data, end, 1, 9007199254740991)?
                 next_edit_ = move value
             }
+            34 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_more_objects(data, mut r, stop)?
+                more_ = .Some(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 14, start, end)?
+                newer = newer + r.skip(data, key, 30, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 10, end)?
-    DragPreview { object_id: move object_id_, fields: move fields_, next_edit: move next_edit_, unknown: r.unknown(data, from, end, 14, newer) }
+    DragPreview { object_id: move object_id_, fields: move fields_, next_edit: move next_edit_, more: move more_, unknown: r.unknown(data, from, end, 30, newer) }
 }
 
 priv fn write_drag_preview(m: DragPreview, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 14, "DragPreview.unknown")?
+    w.unknown(m.unknown, 30, "DragPreview.unknown")?
+    if m.more is .Some(value) {
+        let before = w.used()
+        write_more_objects(value, mut w)?
+        w.message(34, before)?
+    }
     w.unsigned(24, m.next_edit, 1, 9007199254740991, "DragPreview.next_edit")?
     let count_fields = m.fields.len()
     w.count(count_fields, 1014, "DragPreview.fields")?
@@ -5381,6 +5426,36 @@ priv fn write_drag_preview(m: DragPreview, mut w: schema.wire.Writer) fails { sc
         w.message(18, before)?
     }
     w.text(10, m.object_id, 1, 64, "DragPreview.object_id")?
+}
+
+priv fn read_more_objects(data: [u8], mut r: schema.wire.Reader, end: u64) -> MoreObjects fails { schema.wire.ReadRefused } {
+    let object_ids_: Vec<str> = []
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                r.room(object_ids_.len(), 99, start)?
+                let value = r.text(data, end, 1, 64)?
+                object_ids_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    MoreObjects { object_ids: move object_ids_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_more_objects(m: MoreObjects, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "MoreObjects.unknown")?
+    let count_object_ids = m.object_ids.len()
+    w.count(count_object_ids, 99, "MoreObjects.object_ids")?
+    for index in 0..count_object_ids {
+        w.text(10, m.object_ids[count_object_ids - 1 - index], 1, 64, "MoreObjects.object_ids")?
+    }
 }
 
 priv fn read_mark(data: [u8], mut r: schema.wire.Reader, end: u64) -> Mark fails { schema.wire.ReadRefused } {
@@ -5606,6 +5681,7 @@ priv fn read_welcome(data: [u8], mut r: schema.wire.Reader, end: u64) -> Welcome
     let history_id_: str = ""
     let position_: u64 = 0
     let unread_up_to_: u64 = 0
+    let group_drags_: Option<GroupDrags> = .None
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -5639,18 +5715,29 @@ priv fn read_welcome(data: [u8], mut r: schema.wire.Reader, end: u64) -> Welcome
                 let value = r.unsigned(data, end, 0, 9007199254740991)?
                 unread_up_to_ = move value
             }
+            50 => {
+                seen = schema.wire.once(seen, 64, 64, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_group_drags(data, mut r, stop)?
+                group_drags_ = .Some(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 62, start, end)?
+                newer = newer + r.skip(data, key, 126, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 12, end)?
     let .Some(you_) = move you_ else { fail schema.wire.missing(end) }
-    Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unread_up_to: move unread_up_to_, unknown: r.unknown(data, from, end, 62, newer) }
+    Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unread_up_to: move unread_up_to_, group_drags: move group_drags_, unknown: r.unknown(data, from, end, 126, newer) }
 }
 
 priv fn write_welcome(m: Welcome, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 62, "Welcome.unknown")?
+    w.unknown(m.unknown, 126, "Welcome.unknown")?
+    if m.group_drags is .Some(value) {
+        let before = w.used()
+        write_group_drags(value, mut w)?
+        w.message(50, before)?
+    }
     if m.unread_up_to != 0 {
         w.unsigned(40, m.unread_up_to, 0, 9007199254740991, "Welcome.unread_up_to")?
     }
@@ -5662,6 +5749,25 @@ priv fn write_welcome(m: Welcome, mut w: schema.wire.Writer) fails { schema.wire
     let before_you = w.used()
     write_sender(m.you, mut w)?
     w.message(10, before_you)?
+}
+
+priv fn read_group_drags(data: [u8], mut r: schema.wire.Reader, end: u64) -> GroupDrags fails { schema.wire.ReadRefused } {
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            _ => {
+                newer = newer + r.skip(data, key, 0, start, end)?
+            }
+        }
+    }
+    GroupDrags { unknown: r.unknown(data, from, end, 0, newer) }
+}
+
+priv fn write_group_drags(m: GroupDrags, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 0, "GroupDrags.unknown")?
 }
 
 priv fn read_peer_drag(data: [u8], mut r: schema.wire.Reader, end: u64) -> PeerDrag fails { schema.wire.ReadRefused } {
@@ -7215,6 +7321,9 @@ pub fn Found.has_unknown_kind(m: Found) -> bool {
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Hello.has_unknown(m: Hello) -> bool {
     if m.unknown.len() > 0 { return true }
+    if m.group_drags is .Some(value) {
+        if value.has_unknown() { return true }
+    }
     false
 }
 
@@ -7230,6 +7339,9 @@ pub fn DragPreview.has_unknown(m: DragPreview) -> bool {
     for item in m.fields {
         if item.has_unknown() { return true }
     }
+    if m.more is .Some(value) {
+        if value.has_unknown() { return true }
+    }
     false
 }
 
@@ -7238,6 +7350,12 @@ pub fn DragPreview.has_unknown_kind(m: DragPreview) -> bool {
     for item in m.fields {
         if item.has_unknown_kind() { return true }
     }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn MoreObjects.has_unknown(m: MoreObjects) -> bool {
+    if m.unknown.len() > 0 { return true }
     false
 }
 
@@ -7300,6 +7418,15 @@ pub fn ClientMessage.has_unknown_kind(m: ClientMessage) -> bool {
 pub fn Welcome.has_unknown(m: Welcome) -> bool {
     if m.unknown.len() > 0 { return true }
     if m.you.has_unknown() { return true }
+    if m.group_drags is .Some(value) {
+        if value.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn GroupDrags.has_unknown(m: GroupDrags) -> bool {
+    if m.unknown.len() > 0 { return true }
     false
 }
 

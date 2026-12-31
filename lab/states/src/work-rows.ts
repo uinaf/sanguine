@@ -94,7 +94,15 @@ const again = (row: Row, what: string, ...then: ReadonlyArray<string>): Row => (
 
 type Code = Exclude<Unsaved["code"], "too_many_unsaved">;
 
-type Others = "not_kept" | "stop" | "undo" | "undo_too_large" | "restored" | "restored_stop";
+type Others =
+  | "deleted"
+  | "found"
+  | "not_kept"
+  | "stop"
+  | "undo"
+  | "undo_too_large"
+  | "restored"
+  | "restored_stop";
 
 export const unsaved: Record<Code | Others, Row> = {
   canvas_full: again(
@@ -107,9 +115,32 @@ export const unsaved: Record<Code | Others, Row> = {
     "Saving",
   ),
   missing: refused({
-    server: refuses(RefusalReason.objectMissing),
+    server: servers.empty,
+    setup: { closedTab: "missing" },
+    what: "week 20 for card card-1",
+    rest: ["Saved", "No cards yet."],
+    others: [{ name: "Add 40 cards", then: ["Saving"] }],
     words: "Something that this changes is not on the canvas any more. Drop this change.",
     proof: room("refusals.test.ts", "leaves only after the journal has said that the claim holds"),
+  }),
+  found: again(
+    refused({
+      server: servers.cards,
+      setup: { closedTab: "missing" },
+      words:
+        "The missing node is on the canvas now. Send it again, or drop it. It can undo newer work.",
+      proof: room(
+        "retry-order.test.ts",
+        "two explicit retries save the missing task and its change",
+      ),
+    }),
+    week20,
+    "Saving",
+  ),
+  deleted: refused({
+    server: refuses(RefusalReason.objectDeleted),
+    words: "Something that this changes is not on the canvas any more. Drop this change.",
+    proof: onlyClient,
   }),
   too_large: refused({
     server: refuses(RefusalReason.objectTooLarge),

@@ -1,0 +1,11 @@
+Break: A pointer misses the resize that the app made while hearing the zoom
+Promise: a-pointer-finds-what-is-under-it
+Rule: #660
+Test: packages/client/test/viewport.test.ts > the first pointer follows a second resize inside the app's zoom callback
+
+--- a/packages/client/src/editor/viewport.ts
++++ b/packages/client/src/editor/viewport.ts
+@@ -67,2 +67,2 @@
+       report(Math.round(zoom * 100));
+-      const next = svg.getBoundingClientRect();
++      const next = rect;

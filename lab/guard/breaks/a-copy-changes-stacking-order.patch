@@ -1,0 +1,11 @@
+Break: The last stroke selected always comes to the front of the copy
+Promise: copy-selection
+Rule: #12
+Test: packages/client/test/editor.test.ts > copies keep the stacking order even when selected from the top down
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -330,3 +330,2 @@
+     const inks = [...selection()]
+-      .sort((a, b) => a.number - b.number)
+       .map((mark) => JSON.stringify(shift(inkNow(mark), by)));

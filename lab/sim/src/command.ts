@@ -18,6 +18,7 @@ export type Values = {
   readonly minutes?: string | undefined;
   readonly least: string;
   readonly "counts-to"?: string | undefined;
+  readonly "no-fixed"?: boolean | undefined;
   readonly real: boolean;
   readonly all: boolean;
   readonly quick: boolean;
@@ -226,6 +227,7 @@ async function playStories(options: Options, values: Values): Promise<number> {
     ...{ all, from },
     stories: wholeNumber("stories", values.stories, { least: 1 }),
     servers: wholeNumber("servers", values.servers, { least: 1, most: 2 }),
+    ...(values["no-fixed"] === true ? { fixed: false } : null),
   };
 
   const { stories, counts, found, events, digest, noted } = await play(options, {
@@ -237,7 +239,13 @@ async function playStories(options: Options, values: Values): Promise<number> {
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
   if (values["counts-to"] !== undefined) {
-    const played = { stories, from, found: found.length, counts: Object.fromEntries(counts) };
+    const played = {
+      stories,
+      from,
+      found: found.length,
+      counts: Object.fromEntries(counts),
+      fixed: plan.servers === 1 && plan.fixed !== false,
+    };
 
     await writeFile(values["counts-to"], JSON.stringify(played));
   }

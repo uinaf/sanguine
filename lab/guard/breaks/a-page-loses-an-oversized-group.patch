@@ -1,0 +1,11 @@
+Break: A group made before the first welcome disappears when its new order keys make it too large to send
+Promise: wrong-edits-change-nothing
+Rule: #672
+Test: packages/client/test/drawing.test.ts > an early group that no longer fits one edit stays on the page
+
+--- a/packages/client/src/edits.ts
++++ b/packages/client/src/edits.ts
+@@ -593,2 +593,2 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }:
+-        untaken = untaken.map((each) => (each === own ? { ...each, end: large } : each));
++        untaken = untaken.filter((each) => each !== own);
+         announce();

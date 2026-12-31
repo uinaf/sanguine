@@ -6,6 +6,7 @@ import {
   type Place,
   decodeEntry,
   type EditContent,
+  KeptReason,
   type RefusalReason,
   RunEnd,
   type SavedEdit,
@@ -21,6 +22,9 @@ import { sayUndone, takeBack, trace, type Traces } from "./undo.ts";
 /** What somebody asks for: changes, or one request about a run. */
 export type Task = Pick<EditContent, "changes" | "run" | "request" | "countsIn">;
 
+/** What a hold can keep an agent from: the cards that it changes, and where it puts something. */
+export type Met = { readonly ids: ReadonlyArray<string>; readonly parents: ReadonlyArray<string> };
+
 /** An entry as the journal has it. Its first writer made it. */
 export type Stored = SavedEdit & {
   /** What it says about a run. */
@@ -32,6 +36,10 @@ export type Stored = SavedEdit & {
   readonly author: string;
   readonly writers: ReadonlyArray<Author>;
   readonly savedAt: number;
+  readonly isByAgent: boolean;
+  readonly met: Met;
+  /** The cards that an undo left alone because somebody held them. Only an undo has this. */
+  readonly heldBack?: ReadonlySet<string>;
 };
 
 export function readStored(bytes: Uint8Array): Stored | undefined {
@@ -42,11 +50,18 @@ export function readStored(bytes: Uint8Array): Stored | undefined {
   }
 
   const { writers, savedAt, kind } = entry.value;
-  const rest = { author: sayWriter(writers[0]), writers, savedAt };
+
+  const rest = {
+    ...{ author: sayWriter(writers[0]), writers, savedAt },
+    ...{ isByAgent: writers[0]?.agent !== undefined, met: { ids: [], parents: [] } },
+  };
 
   switch (kind.case) {
     case "edit":
-      return { ...kind.value, ...rest, about: undefined, name: undefined };
+      return {
+        ...{ ...kind.value, ...rest, about: undefined, name: undefined },
+        met: metBy(kind.value.changes),
+      };
     case "runStarted":
       return { ...kind.value, ...rest, changes: [], about: sayStart(kind.value.name) };
     case "runEnded":
@@ -55,6 +70,23 @@ export function readStored(bytes: Uint8Array): Stored | undefined {
       return {
         ...{ ...kind.value, ...rest, changes: [], about: sayUndo(kind.value.run), name: undefined },
         did: sayUndone(kind.value, writers),
+        met: {
+          ids: kind.value.objects.flatMap(({ objectId, back }) =>
+            back.length > 0 ? [objectId] : [],
+          ),
+          parents: [],
+        },
+        heldBack: new Set(
+          kind.value.objects.flatMap(
+            ({ objectId, keptFields, placeStays, pointStays, objectStays }) =>
+              keptFields.some(({ reason }) => reason === KeptReason.held) ||
+              placeStays === KeptReason.held ||
+              pointStays === KeptReason.held ||
+              objectStays === KeptReason.held
+                ? [objectId]
+                : [],
+          ),
+        ),
       };
     default:
       return undefined;
@@ -249,6 +281,23 @@ export const objectIn = ({ kind }: Change | StoredChange): string => {
   }
 };
 
+export const metBy = (changes: ReadonlyArray<Change | StoredChange>): Met => ({
+  ids: changes.flatMap((change) =>
+    change.kind.case === "create" || change.kind.case === "created" ? [] : [objectIn(change)],
+  ),
+  parents: changes.flatMap(({ kind }) => {
+    switch (kind.case) {
+      case "create":
+      case "created":
+      case "move":
+      case "moved":
+        return kind.value.place.parentId === "" ? [] : [kind.value.place.parentId];
+      default:
+        return [];
+    }
+  }),
+});
+
 export const say = (changes: ReadonlyArray<Change | StoredChange>): string =>
   changes.map(sayChange).join("; ");
 
@@ -381,7 +430,12 @@ const isRightEnd = ({ kind }: NonNullable<Task["request"]>): boolean =>
   kind.case !== "endRun" ||
   [RunEnd.finished, RunEnd.stopped, RunEnd.failed].some((known) => known === kind.value.reason);
 
-function decideUndo(canvas: Canvas, target: number, author: string): Decision {
+function decideUndo(
+  canvas: Canvas,
+  target: number,
+  author: string,
+  held: ReadonlySet<string>,
+): Decision {
   const past = canvas.pasts.get(target);
   const position = canvas.head + 1;
 
@@ -389,7 +443,7 @@ function decideUndo(canvas: Canvas, target: number, author: string): Decision {
     return no("runMissing");
   }
 
-  const { cards, deleted, did } = takeBack(canvas, past, author);
+  const { cards, deleted, did } = takeBack(canvas, past, author, held);
   const runs = new Map(canvas.runs);
 
   runs.delete(target);
@@ -407,6 +461,7 @@ function decideRequest(
   canvas: Canvas,
   { sender, task }: Asked,
   { kind }: NonNullable<Task["request"]>,
+  held: ReadonlySet<string>,
 ): Decision {
   const head = canvas.head + 1;
   const runs = new Map(canvas.runs);
@@ -425,7 +480,7 @@ function decideRequest(
   }
 
   if (kind.case === "undoRun") {
-    return decideUndo(canvas, kind.value.run, authorIn(sender, task.run));
+    return decideUndo(canvas, kind.value.run, authorIn(sender, task.run), held);
   }
 
   if (kind.case !== "endRun") {
@@ -532,7 +587,11 @@ export function whyNotIn(
  * Decides one edit by the rules, without the product: all of it or nothing. A run counts only in the
  * history in which it began (E11).
  */
-export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
+export function decide(
+  canvas: Canvas,
+  { sender, task }: Asked,
+  held: ReadonlySet<string> = new Set(),
+): Decision {
   const { changes, run, request, countsIn } = task;
   const cards = new Map(canvas.cards);
   const deleted = new Set(canvas.deleted);
@@ -568,7 +627,7 @@ export function decide(canvas: Canvas, { sender, task }: Asked): Decision {
   }
 
   if (request !== undefined) {
-    return decideRequest(canvas, { sender, task }, request);
+    return decideRequest(canvas, { sender, task }, request, held);
   }
 
   if (sender.agent !== undefined && isUnseen(canvas, task, author)) {

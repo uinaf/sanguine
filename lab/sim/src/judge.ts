@@ -1,7 +1,8 @@
-import { openBooks } from "./books.ts";
-import type { Task } from "./canvas.ts";
-import { type Devices, watchDevices } from "./devices.ts";
+import { digestOf, type Edit, openBooks } from "./books.ts";
+import { type Task, taskOf } from "./canvas.ts";
+import { type Devices, lineOf, watchDevices } from "./devices.ts";
 import { sayError } from "./errors.ts";
+import { type Hands, watchHands } from "./hands.ts";
 import type { Caller, Mail } from "./network.ts";
 import { type Owners, watchOwners } from "./owners.ts";
 import { type People, watchPeople, type Watched } from "./people.ts";
@@ -15,23 +16,13 @@ export type Judge = Omit<
 > &
   Pick<Devices, "keeps" | "tries" | "goesBack"> &
   Pick<Talks, "hears"> &
-  Omit<Owners, "arrived"> & {
+  Omit<Owners, "arrived" | "losesHolds"> &
+  Pick<Hands, "holds" | "letsGo" | "losesHolds" | "mustHold" | "openedGroup" | "settledRefusal"> & {
     /** `replaces` is the key of the item that the person sends again. */
     readonly asks: (tab: number, id: number, task: Task, replaces?: string) => void;
     /** The person sends an item again as it is. Gives the edit, which stays the same one. */
     readonly asksAgain: (tab: number, key: string) => number | undefined;
     readonly doesNotTake: (id: number, error: Error) => void;
-    /** A person took these cards in the hand. `isGranted` asks the page, at any time. */
-    readonly holds: (
-      tab: number,
-      id: number,
-      cards: ReadonlyArray<string>,
-      isGranted: () => boolean,
-    ) => void;
-    /** The edits that the page made before this still belong to the hold. */
-    readonly letsGo: (tab: number, id: number) => void;
-    /** A side of the connection knows that it is over. */
-    readonly losesHolds: (tab: number) => void;
     readonly leavesPage: (mail: Omit<Mail, "server">) => void;
     readonly arrives: (mail: Mail) => void;
     readonly reported: (who: string, problem: Error, from?: From) => void;
@@ -56,23 +47,53 @@ export type Court = {
   readonly isPlanted: (error: Error) => boolean;
 };
 
+const leftIn = (edit: Edit | undefined) => lineOf(edit).find((each) => each.said?.state === "left");
+
 export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge {
   const { object, saw } = stage;
   const books = openBooks(stage, read);
   const devices = watchDevices(stage, books);
   const people = watchPeople(stage, books, devices);
-  const owners = watchOwners(stage, books, people, canvas);
+  const hands = watchHands(stage, books, people);
+  const owners = watchOwners(stage, books, people, hands, canvas);
   const talks = watchTalks(stage, books, devices, people);
 
   const early = new Set<number>();
 
+  function lostLookup({ tab, replaces, content }: Edit, error: Error): boolean {
+    const original = leftIn(replaces);
+
+    if (
+      original === undefined ||
+      content === original.content ||
+      sayError(error) !==
+        "the page does not take it, because the closed-tab edit has not been confirmed absent"
+    ) {
+      return false;
+    }
+
+    const picture = tabs.get(tab)?.page()?.picture();
+    const retry = picture?.list.find(({ key }) => key === original.name);
+
+    return (
+      picture?.isWelcome === false &&
+      picture.connection !== "live" &&
+      devices.of(tab).held.has(original) &&
+      retry?.state === "refused" &&
+      retry.reason === "not kept" &&
+      retry.isChecking === true &&
+      digestOf(taskOf(retry.work)) === content
+    );
+  }
+
   function retry(tab: number, key: string | undefined) {
     const edit = people.listedAs(tab, key);
+    const original = leftIn(edit);
 
-    if (edit?.said?.state === "left" && !talks.mayRetry(tab, edit.name)) {
-      stage.fail("retry before lookup", `${books.who(edit)} was retried before an absence`, {
+    if (original && original.name === key && !talks.mayRetry(tab, key)) {
+      stage.fail("retry before lookup", `${books.who(original)} was retried before an absence`, {
         tab,
-        about: `edit ${edit.id}`,
+        about: `edit ${original.id}`,
       });
     }
 
@@ -83,7 +104,29 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     ...people,
     ...owners,
     ...{ keeps: devices.keeps, tries: devices.tries, goesBack: devices.goesBack },
-    hears: talks.hears,
+    ...{ holds: hands.holds, letsGo: hands.letsGo, mustHold: hands.mustHold },
+    openedGroup: hands.openedGroup,
+    settledRefusal: hands.settledRefusal,
+    losesHolds: (tab, who) => {
+      owners.losesHolds(tab);
+      hands.losesHolds(tab, who);
+    },
+    closes: (tab) => {
+      people.closes(tab);
+      hands.closes(tab);
+    },
+    claims: (server, claim) => {
+      owners.claims(server, claim);
+      hands.claims(server, claim.fence);
+    },
+    left: (mail) => {
+      hands.left(mail);
+      owners.left(mail);
+    },
+    hears: (mail) => {
+      hands.hears(mail);
+      talks.hears(mail);
+    },
     opens: (tab) => {
       people.opens(tab);
       talks.opens(tab);
@@ -125,14 +168,20 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
       if (isHeldBack) {
         saw("undo turned away at the click");
+      } else if (lostLookup(edit, error)) {
+        saw("a changed retry lost its connection before its turn");
       } else if (!early.has(id) && !isPlanted(error)) {
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
       }
     },
-    holds: () => {},
-    letsGo: () => {},
-    leavesPage: talks.sends,
-    arrives: owners.arrived,
+    leavesPage: (mail) => {
+      hands.leavesPage(mail);
+      talks.sends(mail);
+    },
+    arrives: (mail) => {
+      hands.arrives(mail);
+      owners.arrived(mail);
+    },
     reported: (name, problem, from) => {
       saw(from === undefined ? "server reported a problem" : "page reported a problem");
       stage.note(`${name} reports: ${sayError(problem)}`);
@@ -147,6 +196,8 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       for (const [tab, watched] of tabs) {
         people.look(tab, watched);
       }
+
+      hands.look();
     },
     mustBeLive: (tab) => {
       const watched = tabs.get(tab);

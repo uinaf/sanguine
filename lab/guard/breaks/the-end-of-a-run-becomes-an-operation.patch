@@ -1,0 +1,19 @@
+Break: The end of a run takes the name of an operation that was never sent
+Promise: every-edit-ends
+Rule: #667
+Test: packages/cloudflare/test/intents-proof.test.ts > the end of a run is never kept as an operation that was not sent
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -441,5 +441,4 @@
+             attempt?.run === current &&
+-            attempt.random === undefined &&
+-            attempts.get(keyOf(current, attempt.operation)) === attempt
++            attempt.random === undefined
+           ) {
+             attempt.random = name;
+@@ -465,3 +464,3 @@
+-              if (own !== undefined && own.edit.request === undefined && own.edit.run !== 0) {
++              if (own !== undefined) {
+                 naming.delete(attempt);
+                 await keep(attempt, own.edit);
