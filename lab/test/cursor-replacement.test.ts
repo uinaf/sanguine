@@ -166,6 +166,30 @@ test("a clock that steps back as people leave keeps no place from the next peopl
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test("a cursor can take a place as soon as a clock that stepped back is right again", () => {
+  const { old, viewer, visit } = crowd();
+
+  for (const one of old) {
+    one.leave();
+  }
+
+  vi.setSystemTime(Date.now() - 5000);
+  vi.advanceTimersByTime(30);
+  vi.setSystemTime(Date.now() + 5000);
+
+  const fresh = old.map((_, at) => visit(`new${at}`));
+
+  for (const [at, one] of fresh.entries()) {
+    expect(one.send(0, 100 + at)).toBe(true);
+  }
+
+  viewer.block(false);
+  vi.advanceTimersByTime(26);
+  expect(old.map((one) => samplesOf(viewer, one))).toEqual(old.map((_, at) => [at, null]));
+  expect(fresh.map((one) => samplesOf(viewer, one))).toEqual(fresh.map((_, at) => [100 + at]));
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 test("a cursor that waits for a clear shows its newest move, and nothing after it clears or leaves", () => {
   const { old, viewer, visit } = crowd();
 

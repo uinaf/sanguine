@@ -729,6 +729,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [After the clear, the place still counts for the tab that left](../lab/guard/breaks/a-cursor-forgets-its-borrowed-place.patch)
   - Caught this mistake: [New cursors have to move again when all places hold a clear](../lab/guard/breaks/a-new-cursor-has-to-move-again.patch)
   - Caught this mistake: [A new cursor removes the clear of a tab that left](../lab/guard/breaks/a-new-cursor-removes-a-clear.patch)
+- Checked by: [a cursor can take a place as soon as a clock that stepped back is right again](../lab/test/cursor-replacement.test.ts)
+  - Caught this mistake: [The next cursor inherits the whole wait of a clock that stepped back](../lab/guard/breaks/a-new-cursor-inherits-a-long-wait.patch)
 - Checked by: [a cursor that waits for a clear shows its newest move, and nothing after it clears or leaves](../lab/test/cursor-replacement.test.ts)
   - Caught this mistake: [A waiting cursor that leaves replaces the clear before it](../lab/guard/breaks/a-waiting-cursor-replaces-a-clear.patch)
 - Checked by: [a waiting cursor keeps its one place when another place becomes free](../lab/test/cursor-replacement.test.ts)

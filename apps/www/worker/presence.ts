@@ -66,6 +66,7 @@ function viewer(connection: string, opened: number, send: Send) {
       }
 
       if (clear || move) {
+        next = Math.min(next, now + limits.everyMs);
         timer = setTimeout(flush, Math.max(0, next - now));
       }
     }
