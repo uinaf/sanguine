@@ -529,8 +529,8 @@ describe.each(["left", "refused", "unknown"] as const)("a retry of an edit that 
     }
   });
 
-  test("E5: an oversized one never takes more than one row", async () => {
-    const { client, id, listed, device, original } = await pageWithEnded(state);
+  test("E5: an oversized one takes no row and leaves the original on the list", async () => {
+    const { client, id, listed, rowOf, device, original } = await pageWithEnded(state);
 
     const reused = oversizedMove();
 
@@ -539,6 +539,7 @@ describe.each(["left", "refused", "unknown"] as const)("a retry of an edit that 
     }
 
     expect(listed()).toHaveLength(1);
+    expect(rowOf(id)).toMatchObject({ state, work: sameMove });
     expect(device.kept?.unseen.map(({ edit }) => edit)).toEqual([original]);
   });
 
