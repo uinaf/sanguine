@@ -113,9 +113,14 @@ test("the jobs together do all that `pnpm verify` does", () => {
   const shards = commands.filter((step) => step.startsWith(`${comparison} --part `));
 
   expect(shards).toEqual([1, 2, 3, 4, 5].map((part) => `${comparison} --part ${part}/5`));
-  expect([...new Set(commands.filter((step) => !shards.includes(step)))].toSorted()).toEqual(
+  const stories = whole.others.find((step) => step.endsWith(" daily.ts --verify"));
+  expect(stories).toBeDefined();
+  const runs = commands.filter((step) => step.startsWith(`${stories} --part `));
+  expect(runs).toEqual([1, 2, 3].map((part) => `${stories} --part ${part}/3`));
+  const split = new Set([...shards, ...runs]);
+  expect([...new Set(commands.filter((step) => !split.has(step)))].toSorted()).toEqual(
     [
-      ...whole.others.filter((step) => step !== comparison),
+      ...whole.others.filter((step) => step !== comparison && step !== stories),
       `.: ${process.execPath} tools/setup.ts --runtime`,
     ].toSorted(),
   );

@@ -47,7 +47,9 @@ jobs:
           - compare-4
           - compare-5
           - programs
-          - stories
+          - stories-1
+          - stories-2
+          - stories-3
           - known
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -100,6 +102,15 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      - name: Save simulator coverage
+        if: ${{ !cancelled() && startsWith(matrix.part, 'stories-') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sim-${{ matrix.part }}
+          path: lab/sim/dist/*.json
+          if-no-files-found: error
+          overwrite: true
+
       - name: Keep what the browser test saw, sent and stored
         if: failure() && steps.verify.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -134,8 +145,25 @@ jobs:
           test "$RESULTS" = "success"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: model-compare-*
+          pattern: "{model-compare-*,sim-stories-*}"
           path: reports
+      - name: Require every seed, the fixed stories once and all simulator cases
+        run: |
+          jq -es '
+            ([.[].played[]] | sort_by(.from)) as $runs |
+            if length != 3 or any(.[]; (.played | length) != 4 or .codes != [0,0,0,0] or .gaps != []) or
+              ($runs | map(.from)) != [range(1;1501;125)] or
+              any($runs[]; .stories != 125 or .found != 0 or .fixed != (.from == 1) or
+                (.counts | type) != "object" or (.counts | length) == 0 or
+                any(.counts[]; type != "number" or . < 0))
+            then error("missing or invalid simulator report") else . end |
+            if (map(.required) | unique | length) != 1 or (.[0].required | length) == 0
+            then error("inconsistent simulator cases") else . end |
+            ([$runs[].counts | to_entries[] | select(.value > 0) | .key] | unique) as $seen |
+            (.[0].required - $seen) as $missing |
+            if $missing == [] then "1500 stories, no gaps"
+            else error("never occurred: " + ($missing | join(", "))) end
+          ' reports/sim-stories-*/*.json
       - name: Require every model input and reachable case
         run: |
           jq -es '

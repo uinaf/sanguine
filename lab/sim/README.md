@@ -12,6 +12,8 @@ node lab/sim/main.ts --help                # every option and exit code
 
 On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
 
+`pnpm run verify:stories` plays seeds 1 through 1,500 and the fixed stories. CI splits those seeds across three jobs. Only the first worker of the first job plays the fixed stories. Each job rejects impossible cases and reports its counts. The required `verify` job checks every seed range and looks for missing cases across all three reports.
+
 It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays up to 24,000 new stories with one server and 12,000 with two each day, in four parts beside each other. Each part stops after a fixed time and says how many it played and from which seed. The run is red when a story breaks a promise, when a part played less than a quarter of its stories, which counts as no answer, or when a case occurred in none of the parts. Then its output is kept with the token.
 
 ## When it finds something

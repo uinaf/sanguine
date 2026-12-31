@@ -239,7 +239,13 @@ async function playStories(options: Options, values: Values): Promise<number> {
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
   if (values["counts-to"] !== undefined) {
-    const played = { stories, from, found: found.length, counts: Object.fromEntries(counts) };
+    const played = {
+      stories,
+      from,
+      found: found.length,
+      counts: Object.fromEntries(counts),
+      fixed: plan.servers === 1 && plan.fixed !== false,
+    };
 
     await writeFile(values["counts-to"], JSON.stringify(played));
   }

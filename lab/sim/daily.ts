@@ -1,19 +1,20 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 
-import { number, object, parse, record, string } from "valibot";
+import { boolean, number, object, parse, record, string } from "valibot";
 
 import { runMain } from "../../tools/exit.ts";
-import { findGaps } from "./src/cases.ts";
+import { findGaps, requiredCases } from "./src/cases.ts";
 import { verifyReports } from "./src/verify.ts";
 import { exitCodes } from "./src/verdict.ts";
 
 const Played = object({
   ...{ stories: number(), from: number(), found: number() },
   counts: record(string(), number()),
+  fixed: boolean(),
 });
 
 type Run = {
@@ -22,6 +23,7 @@ type Run = {
   readonly minutes?: number;
   readonly from?: number;
   readonly verify?: boolean;
+  readonly job?: number;
 };
 
 const parts = 4;
@@ -36,7 +38,7 @@ const verifyRun: Run = { servers: 1, stories: 1500, from: 1, verify: true };
 const today = Math.floor(Date.now() / 86_400_000);
 
 async function playPart(
-  { servers, stories, minutes, from, verify }: Run,
+  { servers, stories, minutes, from, verify, job }: Run,
   part: number,
   file: string,
 ) {
@@ -49,7 +51,7 @@ async function playPart(
       ...["--servers", `${servers}`, "--from", `${(from ?? today * stories) + part * each}`],
       ...["--stories", `${each}`],
       ...(minutes === undefined ? [] : ["--minutes", `${minutes}`, "--least", `${each / 4}`]),
-      ...(verify === true && part > 0 ? ["--no-fixed"] : []),
+      ...(verify === true && (part > 0 || (job ?? 1) > 1) ? ["--no-fixed"] : []),
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
@@ -105,7 +107,14 @@ async function playAll(run: Run, folder: string): Promise<number> {
     }));
 
     const problems = verifyReports(expected, all);
-    const gaps = problems.length === 0 && run.servers === 1 ? findGaps(counts, stories) : [];
+    const gaps = problems.length === 0 ? findGaps(counts, stories, run.job !== undefined) : [];
+
+    if (run.job !== undefined) {
+      const out = join(import.meta.dirname, "dist");
+      await mkdir(out, { recursive: true });
+      const coverage = { required: requiredCases(verifyRun.stories), played, codes, gaps };
+      await writeFile(join(out, `${run.job}.json`), JSON.stringify(coverage));
+    }
 
     for (const problem of problems) {
       console.log(problem);
@@ -139,13 +148,31 @@ async function playAll(run: Run, folder: string): Promise<number> {
   return gaps.length > 0 ? exitCodes.incomplete : Math.max(...codes);
 }
 
+function verification(): Run {
+  const args = process.argv.slice(3);
+
+  if (args.length === 0) {
+    return verifyRun;
+  }
+
+  const job = ["1/3", "2/3", "3/3"].indexOf(args[1] ?? "") + 1;
+
+  if (args.length !== 2 || args[0] !== "--part" || !job) {
+    throw Error("expected --verify --part 1/3, 2/3 or 3/3");
+  }
+
+  const stories = verifyRun.stories / 3;
+
+  return { ...verifyRun, job, stories, from: 1 + (job - 1) * stories };
+}
+
 await runMain(async () => {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-daily-"));
   const codes: Array<number> = [];
   const verify = process.argv.includes("--verify");
 
   try {
-    for (const run of verify ? [verifyRun] : runs) {
+    for (const run of verify ? [verification()] : runs) {
       codes.push(await playAll(run, folder));
     }
   } finally {

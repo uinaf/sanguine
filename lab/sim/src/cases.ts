@@ -234,16 +234,27 @@ const oneServer: Cases<string> = {
 /** From here on, a run is long. */
 export const longRun = 20_000;
 
+const needed = (each: Case, stories: number) =>
+  each === "often" || (each === "rare" && stories >= longRun);
+
+export function requiredCases(stories: number) {
+  return Object.entries(oneServer).flatMap(([name, each]) => (needed(each, stories) ? [name] : []));
+}
+
 /** What a run of one server did not do and must do, or did and cannot do. */
-export function findGaps(counts: ReadonlyMap<string, number>, stories: number): Array<string> {
+export function findGaps(
+  counts: ReadonlyMap<string, number>,
+  stories: number,
+  partial = false,
+): Array<string> {
   return Object.entries(oneServer).flatMap(([name, each]) => {
     const count = counts.get(name) ?? 0;
 
-    if (each === "often" || (each === "rare" && stories >= longRun)) {
-      return count === 0 ? [`never occurred: ${name}`] : [];
+    if (needed(each, stories)) {
+      return !partial && count === 0 ? [`never occurred: ${name}`] : [];
     }
 
-    return each !== "rare" && count > 0
+    return each !== "often" && each !== "rare" && count > 0
       ? [`occurred ${count} times: ${name}. The list says that it cannot, because ${each.never}`]
       : [];
   });
