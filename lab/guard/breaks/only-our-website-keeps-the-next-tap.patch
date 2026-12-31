@@ -1,0 +1,11 @@
+Break: Only our website keeps the tap on a button after a quick stroke, and an app with the editor loses it
+Promise: the-next-tap-counts
+Rule: #89
+Test: lab/test/after-stroke.test.ts > in the React editor a tap on a control after a quick stroke counts once
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1257,2 +1257,2 @@
+-  svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
++  if (svg.id === "paper") svg.addEventListener("touchstart", keepNextTap, { signal, passive: false });
+   host.addEventListener("pointerdown", down, { signal });
