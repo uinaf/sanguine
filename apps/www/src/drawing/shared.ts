@@ -183,15 +183,20 @@ function recovery(room: OpenDrawing) {
     }
   };
 
+  panel.addEventListener("focusout", ({ relatedTarget }) => {
+    if (relatedTarget !== button("send") && relatedTarget !== button("drop")) {
+      queueMicrotask(render);
+    }
+  });
+
   function render() {
     const focused = document.activeElement;
     const restore = focused?.matches("#send, #drop") ? focused.id : undefined;
     const changes = room.unsaved();
     const current = changes.find((change) => change.id === shown);
-
-    const first = current?.canSendAgain
-      ? current
-      : (changes.find((change) => change.canSendAgain) ?? current ?? changes[0]);
+    const keeps = current?.canSendAgain || (restore && current?.isChecking);
+    const next = changes.find((change) => change.canSendAgain) ?? changes[0];
+    const first = keeps ? current : next;
 
     if (shown !== first?.id) {
       for (const control of [button("send"), button("drop")]) {
@@ -226,10 +231,7 @@ function recovery(room: OpenDrawing) {
     const drop = button("drop");
     const { why, canEdit } = room.state();
 
-    const checking =
-      first.code === "never_sent" &&
-      focused === send &&
-      (why !== null || send.ariaDisabled === "true");
+    const checking = first.isChecking && restore === "send";
 
     send.hidden = !first.canSendAgain && !checking;
     send.textContent = first.code === "never_sent" ? "Send now" : "Send again";

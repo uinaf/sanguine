@@ -485,12 +485,39 @@ test("the list has the create first already while the server looks for both edit
   await sees(() => questionsOn(plan.server), 2);
   expect(idsIn(plan), "during the lookup").toEqual(createFirst);
   expect(mayAll(plan)).toEqual([false, false]);
+  expect(plan.canvas.unsaved().map((change) => change.isChecking)).toEqual([true, true]);
   expect(nextOf(plan, 1)).toBe("Wait for the server to check the original edit.");
   tellFound(plan.server, notInLog, notInLog);
   await sees(() => mayAll(plan), [true, false]);
   expect(idsIn(plan), "after the lookup").toEqual(createFirst);
+  expect(plan.canvas.unsaved().some((change) => change.isChecking)).toBe(false);
   expect(nextOf(plan, 1)).toBe(saveOrDrop);
   expect(sentOn(plan.server)).toEqual([]);
+});
+
+test("each lookup changes only the offer for its own edit", async () => {
+  const plan = await openWith(
+    [{ state: "left" }, set("one", "week", 7)],
+    [{ state: "left" }, create("two", {}, "task")],
+  );
+
+  await sees(() => questionsOn(plan.server), 2);
+
+  const asked = plan.server.said.flatMap(({ kind }) =>
+    kind.case === "question" ? [kind.value] : [],
+  );
+
+  for (const [at, { editNumber, random }] of asked.entries()) {
+    plan.server.tell({ case: "found", value: { editNumber, random, outcome: notInLog } });
+    await sees(() => plan.canvas.unsaved().filter((change) => change.canSendAgain).length, at + 1);
+
+    const checking = plan.canvas.unsaved().filter((change) => change.isChecking);
+
+    expect(checking.map(({ id }) => id)).toEqual(
+      asked.slice(at + 1).map((question) => Buffer.from(question.random).toString("hex")),
+    );
+    expect(sentOn(plan.server)).toEqual([]);
+  }
 });
 
 test("a change of a run from before a restore keeps its place during a lookup", async () => {

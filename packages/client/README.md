@@ -85,8 +85,9 @@ its new strokes can appear behind newer ones and the pages can disagree about wh
 **After a reload,** `unsaved()` gets what a closed page left once the server has said who this is.
 Show `message` and `next`, and offer `sendAgain` only while `canSendAgain` is true:
 
-- `never_sent`: the page first asks the server about the old edit. `canSendAgain` is false until the
-  server has said that it is not there.
+- `never_sent`: the page first asks the server about the old edit. While `isChecking` is true,
+  keep the focused change and disable Send. Check `canSendAgain` again after the answer: the
+  change can still need another one first.
 - A refused stroke keeps its reason, and is not on the drawing.
 - `unknown`: nobody can tell if it was saved. Sending it again can draw it twice.
 

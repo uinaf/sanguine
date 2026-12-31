@@ -6,7 +6,7 @@ import { openSharedPage } from "../../apps/www/test/shared-page.ts";
 
 type Left = Pick<
   ReturnType<OpenDrawing["unsaved"]>[number],
-  "id" | "code" | "message" | "next" | "canSendAgain" | "isOnDevice"
+  "id" | "code" | "message" | "next" | "canSendAgain" | "isOnDevice" | "isChecking"
 >;
 
 declare global {
@@ -221,9 +221,31 @@ test("Send keeps keyboard focus through a disconnect unless the person moves on"
 
 const checking = (id: string): Left => ({
   ...ready(id),
+  isChecking: true,
   message: "Checking whether this edit was saved.",
   next: "Wait for the server to check the original edit.",
   canSendAgain: false,
+});
+
+test("when the create is refused, Discard offers it before the change that needs it", async () => {
+  const page = await openRecovery();
+  const drop = page.locator("#drop");
+
+  const create = {
+    ...blocked("add"),
+    code: "too_large",
+    message: "A node would become too large.",
+    next: "Save less in this node. Then drop this change.",
+  } as const;
+
+  const move = { ...blocked("move"), next: "Drop the change that adds it first." };
+
+  await leave(page, blocked("move"));
+  await drop.focus();
+  await leave(page, create, move);
+  expect(await page.locator("#reason").innerText(), "the change to drop").toContain(create.message);
+  await page.keyboard.press("Enter");
+  expect(await acted(page)).toEqual(["drop add"]);
 });
 
 test.each(["send", "drop"])(
@@ -247,6 +269,70 @@ test.each(["send", "drop"])(
     expect(await acted(page), "the same change").toEqual([`${id} group`]);
   },
 );
+
+test.each(["send", "drop"])(
+  "a lookup keeps %s on the offered change when another one can go out",
+  async (id) => {
+    const page = await openRecovery();
+    const focused = () => page.evaluate(() => document.activeElement?.id);
+
+    const other: Left = {
+      ...ready("other"),
+      code: "canvas_full",
+      message: "The canvas is full.",
+      next: "Remove something from it. Then send this one again.",
+    };
+
+    await leave(page, ready("group"));
+    await page.locator(`#${id}`).focus();
+
+    for (const order of [
+      [checking("group"), other],
+      [other, checking("group")],
+    ]) {
+      await page.evaluate((next) => window.offline(true, next), order);
+      expect(await page.locator("#reason").innerText()).toContain(checking("group").message);
+      await page.evaluate(() => window.offline(false));
+      expect(await page.locator("#reason").innerText()).toContain(checking("group").message);
+      expect(await focused()).toBe(id);
+    }
+
+    await leave(page, other, ready("group"));
+    await page.keyboard.press("Enter");
+    expect(await acted(page), "the same change").toEqual([`${id} group`]);
+  },
+);
+
+test("leaving the panel during a lookup reveals a change that can go out", async () => {
+  const page = await openRecovery();
+  const send = page.locator("#send");
+
+  await leave(page, ready("first"), ready("second"));
+  await send.focus();
+  await leave(page, checking("first"), ready("second"));
+  expect(await send.isDisabled(), "keep the focused change").toBe(true);
+  await page.locator("#share").focus();
+  expect(await send.isEnabled(), "show the change that can go out").toBe(true);
+  expect(await page.locator("#share:focus").count()).toBe(1);
+  await send.click();
+  expect(await acted(page)).toEqual(["send second"]);
+});
+
+test("Send keeps focus when a lookup finds its change saved before the next answer", async () => {
+  const page = await openRecovery();
+  const send = page.locator("#send");
+
+  await leave(page, ready("first"), ready("second"));
+  await send.focus();
+  await leave(page, checking("first"), checking("second"));
+  await leave(page, checking("second"));
+  expect(await page.locator("#send:focus").count(), "still checking the next one").toBe(1);
+  await page.keyboard.press("Enter");
+  expect(await acted(page)).toEqual([]);
+  await leave(page, ready("second"));
+  await page.keyboard.press("Enter");
+  expect(await acted(page)).toEqual(["send second"]);
+});
 
 test("Send now stays focused while the server checks a closed tab again", async () => {
   const page = await openRecovery();

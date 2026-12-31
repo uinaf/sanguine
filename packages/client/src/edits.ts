@@ -169,7 +169,10 @@ const turnAway = ({ code, message, next }: Refusal): EditResult<never> => ({
   ...{ status: "refused", id: null, code, message, next },
 });
 
-const answer = (id: string, { message, next, canSendAgain: _, ...how }: End): EditResult<never> =>
+const answer = (
+  id: string,
+  { message, next, canSendAgain: _, isChecking: _checking, ...how }: End,
+): EditResult<never> =>
   how.status === "refused"
     ? { ...how, id, message, next }
     : { status: "undecided", id, message, next };
@@ -713,6 +716,7 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }: 
         old.message === each.message &&
         old.next === each.next &&
         old.canSendAgain === each.canSendAgain &&
+        old.isChecking === each.isChecking &&
         isSameWork(old.work, each.work)
         ? old
         : each;
