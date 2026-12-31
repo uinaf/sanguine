@@ -242,17 +242,27 @@ const canComeAgain = ({ clients }: State, entry: Entry, rules: Rules): boolean =
 const forgetMessages = ({ servers, clients }: State, person: Person, rules: Rules): Client => {
   const client = clients[person];
 
-  const open = serverNames.flatMap((name) => {
-    const server = servers[name];
+  let sent = client.sent;
 
-    return server.phase === "down" ? [] : [server.connections[person]];
-  });
+  if (sent.length > 0 && rules.has("the server ignores old connections")) {
+    sent = keep(sent, (message) =>
+      serverNames.some((name) => {
+        const server = servers[name];
 
-  const sent = rules.has("the server ignores old connections")
-    ? keep(client.sent, (message) =>
-        open.some((connection) => connection !== 0 && message.startsWith(`${connection}:`)),
-      )
-    : client.sent;
+        if (server.phase === "down") {
+          return false;
+        }
+
+        const connection = server.connections[person];
+
+        return connection !== 0 && message.startsWith(`${connection}:`);
+      }),
+    );
+  }
+
+  if (client.answers.saved.length === 0 && client.answers.refused.length === 0) {
+    return sent === client.sent ? client : { ...client, sent };
+  }
 
   const isAwaited = (message: Message): boolean =>
     client.at !== "removed" &&
