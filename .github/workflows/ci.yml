@@ -81,6 +81,10 @@ jobs:
           key: checks-${{ matrix.part }}-${{ github.run_id }}
           restore-keys: checks-${{ matrix.part }}-
 
+      - name: Reuse compiled JavaScript between Node processes in this job
+        if: matrix.part == 'recovery' || matrix.part == 'judge'
+        run: echo "NODE_COMPILE_CACHE=$RUNNER_TEMP/node-compile" >> "$GITHUB_ENV"
+
       - name: Verify
         id: verify
         env:
