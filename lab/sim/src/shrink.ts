@@ -84,6 +84,12 @@ function* simplerSteps(step: Step): Generator<Step> {
       break;
     }
 
+    case "slow clock":
+      if (step.percent > 1) {
+        yield { ...step, percent: 1 };
+      }
+
+      break;
     case "stall":
       if (step.way === "both") {
         yield { ...step, way: "up" };

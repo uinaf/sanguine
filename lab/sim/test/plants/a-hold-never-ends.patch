@@ -1,0 +1,6 @@
+--- a/packages/room/src/holds.ts
++++ b/packages/room/src/holds.ts
+@@ -144,2 +144,2 @@ export function newHolds(
+   const liveAt = ({ lifetime }: Grab, at: number): boolean =>
+-    lifetime === undefined || (lifetime.waiting?.() ?? lifetime.until > at);
++    lifetime === undefined || (lifetime.waiting?.() ?? lifetime.until > 0);

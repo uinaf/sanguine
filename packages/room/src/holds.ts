@@ -15,7 +15,7 @@ type Grab = {
   readonly client: string;
   readonly holder: Sender;
   readonly objects: ReadonlySet<string>;
-  readonly tell: (granted: HoldGranted) => void;
+  readonly tell: (granted: HoldGranted, until: number) => void;
   lifetime?: Lifetime;
   isToRenew: boolean;
 };
@@ -46,7 +46,7 @@ export type Holds = {
 export type Holder = {
   readonly client: string;
   readonly sender: Sender;
-  readonly tell: (granted: HoldGranted) => void;
+  readonly tell: (granted: HoldGranted, until: number) => void;
 };
 
 export type HeldNow = {
@@ -203,7 +203,7 @@ export function newHolds(
         grab.lifetime.until = until;
       }
 
-      grab.tell({ grab: grab.number, lifeMs: ms - marginMs });
+      grab.tell({ grab: grab.number, lifeMs: ms - marginMs }, until);
     }
   }
 
@@ -253,7 +253,8 @@ export function newHolds(
   }
 
   function release(connection: object, isIts: (grab: Grab) => boolean): void {
-    const grabs = connections.get(connection) ?? [];
+    const at = now();
+    const grabs = (connections.get(connection) ?? []).filter((grab) => liveAt(grab, at));
 
     for (const grab of grabs) {
       if (isIts(grab) && grab.lifetime !== undefined) {
@@ -266,7 +267,7 @@ export function newHolds(
       connection,
       grabs.filter((grab) => !isIts(grab)),
     );
-    tidy();
+    tidy(at);
   }
 
   return {

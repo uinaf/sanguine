@@ -95,7 +95,7 @@ export type Watch = {
   readonly isTold: (mail: Mail) => void;
   readonly left: (mail: Mail) => void;
   /** Once for each connection of a page, when the first of its two sides knows that it is over. */
-  readonly ends: (tab: number) => void;
+  readonly ends: (tab: number, who: End) => void;
 };
 
 export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
@@ -137,9 +137,9 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
 
     const isOver = () => states.tab === "closed" && states.server === "closed";
 
-    const end = () => {
+    const end = (who: End) => {
       if (!isKnownToEnd && client === 1) {
-        watch.ends(tab);
+        watch.ends(tab, who);
       }
 
       isKnownToEnd = true;
@@ -154,7 +154,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     const tabHears = () => {
       if (states.tab !== "closed") {
         states.tab = "closed";
-        end();
+        end("tab");
         finish();
 
         if (process.isAlive) {
@@ -167,7 +167,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       whenAwake(stage, line.server, "news", () => {
         if (states.server !== "closed") {
           states.server = "closed";
-          end();
+          end("server");
           finish();
 
           if (line.server.isAlive) {
@@ -400,7 +400,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         states[gone] = "closed";
 
         if (gone === "tab") {
-          end();
+          end("tab");
         }
 
         if (stage.luck("last words") < 0.5) {
@@ -461,7 +461,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       close: () => {
         if (states.server === "open" && line.server.isAlive) {
           states.server = "closed";
-          end();
+          end("server");
           put("down", "close");
           stage.after(stage.delay("close"), `${name}: the server is told of its close`, () => {
             whenAwake(stage, line.server, "news", () => {
@@ -536,7 +536,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       close: () => {
         if (process.isAlive && !isClosing && states.tab !== "closed") {
           isClosing = true;
-          end();
+          end("tab");
 
           if (isDead) {
             stage.after(3000, `${name}: gives up closing`, tabHears);

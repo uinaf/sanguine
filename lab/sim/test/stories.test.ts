@@ -150,6 +150,22 @@ test("in a quarter of the stories, the question about the claim fails one to thr
   ]);
 });
 
+test("in about two of ten stories with an agent, people hold cards", () => {
+  const stories = Array.from({ length: 2000 }, (_, seed) => newStory(seed, 1));
+  const withAgent = stories.filter(({ agents = [] }) => agents.some((person) => person > 0));
+  const held = withAgent.filter(({ steps }) => steps.some((step) => step.do === "hold"));
+  const share = held.length / withAgent.length;
+
+  expect(share).toBeGreaterThan(0.12);
+  expect(share).toBeLessThan(0.25);
+
+  for (const what of ["stall", "slow clock"]) {
+    const some = held.filter(({ steps }) => steps.some((step) => step.do === what));
+
+    expect(some.length / held.length, what).toBeGreaterThan(0.25);
+  }
+});
+
 test("in three of ten stories, a server nearly loses its claim or stops while it saves", () => {
   const stories = Array.from({ length: 2000 }, (_, seed) => newStory(seed, 2));
 

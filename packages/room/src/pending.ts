@@ -4,7 +4,7 @@ type Id = Pick<Edit, "clientId" | "number">;
 
 type Waiting = "came" | Edit | { readonly copies: Set<Edit> };
 
-type Token = { done: boolean };
+type Token = { done: boolean; readonly finish: (() => void) | undefined };
 
 type Entry = { readonly token: Token; state: Waiting };
 
@@ -29,13 +29,15 @@ export type Pending = {
   readonly has: (clientId: string, number: number) => boolean;
 };
 
-export function newPending(): Pending {
+export function newPending(began?: (client: string) => () => void): Pending {
   const clients = new Map<string, Map<number, Entry>>();
 
   const add = ({ clientId, number }: Id, state: Waiting): void => {
     const numbers = clients.get(clientId) ?? new Map<number, Entry>();
 
-    clients.set(clientId, numbers.set(number, { token: { done: false }, state }));
+    const token = { done: false, finish: began?.(clientId) };
+
+    clients.set(clientId, numbers.set(number, { token, state }));
   };
 
   const answered = ({ clientId, number }: Id): void => {
@@ -47,6 +49,7 @@ export function newPending(): Pending {
     }
 
     entry.token.done = true;
+    entry.token.finish?.();
     numbers.delete(number);
 
     if (numbers.size === 0) {

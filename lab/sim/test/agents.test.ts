@@ -239,7 +239,7 @@ test("the judge leaves what somebody else changed or deleted after the run", () 
 
   expect(storedAfter()).toEqual([
     "title of card goes from B back to A by Ann",
-    "week of card stays by Ann",
+    "week of card stays by Ann, because it is changed",
   ]);
 
   const remove: Task = {

@@ -171,6 +171,12 @@ const Step = variant("do", [
     how: picklist(tampers),
   }),
   object({ do: literal("slow"), at: whole, tab: place, ms: whole, lasts: whole }),
+  object({
+    do: literal("slow clock"),
+    at: whole,
+    tab: place,
+    percent: pipe(whole, minValue(1), maxValue(5)),
+  }),
   object({ do: literal("stall"), at: whole, tab: place, way: picklist(stalls), lasts: whole }),
   object({
     do: literal("hold"),
@@ -371,6 +377,8 @@ export function inWords(step: Step): string {
 
     case "slow":
       return `${nameOf(step.tab)} reads one message in ${seconds(step.ms)}, for ${seconds(step.lasts)}`;
+    case "slow clock":
+      return `the clock of ${nameOf(step.tab)} runs ${step.percent}% too slow from now on`;
     case "stall":
       return `nothing gets ${{ up: "from", down: "to", both: "from or to" }[step.way]} ${nameOf(step.tab)} for ${seconds(step.lasts)}, and then everything in its order`;
     case "hold":
