@@ -20,7 +20,8 @@ const generated = [
 
 const still = ["check", "licenses", "workflows"];
 
-const core = ["setup-all", "@sanguine.build/blood#ci-core"];
+const core = ["setup-runtime", "@sanguine.build/blood#ci-core"];
+const all = ["setup-all", "@sanguine.build/blood#ci-core"];
 const codec = ["setup-all", "@sanguine.build/blood#build"];
 const builds = [...codec, "@sanguine.build/blood-lint#build", "@sanguine.build/guard#build"];
 
@@ -40,6 +41,7 @@ export default defineConfig({
   run: {
     tasks: {
       "setup-build": { command: "node tools/setup.ts --build", cache: false },
+      "setup-runtime": { command: "node tools/setup.ts --runtime", cache: false },
       "setup-all": {
         command: "node tools/setup.ts",
         cache: false,
@@ -68,9 +70,13 @@ export default defineConfig({
       "ci-browser": ci("lab/test/browser.test.ts lab/test/leave.test.ts"),
       "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim,states}/**'", builds),
       "ci-states": ci("--dir lab/states"),
-      "ci-packed": reusable("--dir tools/pack --exclude 'test/starter-{app,festival}.test.ts'"),
+      "ci-packed": reusable(
+        "--dir tools/pack --exclude 'test/starter-{app,festival}.test.ts'",
+        all,
+      ),
       "ci-starters": reusable(
         "tools/pack/test/starter-app.test.ts tools/pack/test/starter-festival.test.ts",
+        all,
       ),
       "ci-schema": reusable("--dir tools --exclude '{pack,blood-lint,test}/**'", codec),
       "ci-tools": {
@@ -123,7 +129,8 @@ export default defineConfig({
         cache: replay,
         dependsOn: builds,
       },
-      "test-disk": ci(".disk.test.ts"),
+      "ci-disk": ci(".disk.test.ts"),
+      "test-disk": ci(".disk.test.ts", all),
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
         command: [

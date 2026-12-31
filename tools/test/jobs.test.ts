@@ -114,7 +114,10 @@ test("the jobs together do all that `pnpm verify` does", () => {
 
   expect(shards).toEqual([1, 2, 3, 4, 5].map((part) => `${comparison} --part ${part}/5`));
   expect([...new Set(commands.filter((step) => !shards.includes(step)))].toSorted()).toEqual(
-    whole.others.filter((step) => step !== comparison).toSorted(),
+    [
+      ...whole.others.filter((step) => step !== comparison),
+      `.: ${process.execPath} tools/setup.ts --runtime`,
+    ].toSorted(),
   );
 });
 
