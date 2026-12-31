@@ -721,6 +721,21 @@ Everybody gets the same changes in the same order, and what your page only guess
 - Checked by: [a page waiting outside a full room gives up its cursor until it gets back in](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [A page outside a full room keeps a cursor that a page inside needs](../lab/guard/breaks/a-waiting-page-takes-a-cursor.patch)
 
+#### After a short stall, a page sees the newest cursors and clears those of people who left
+
+- Checked by: [a clock that steps back as people leave keeps no place from the next people](../lab/test/cursor-replacement.test.ts)
+  - Caught this mistake: [A clock that steps back during a departure can leave a cursor in somebody else's place](../lab/guard/breaks/a-clock-step-keeps-a-cursor.patch)
+- Checked by: [everybody else is replaced while a viewer is blocked: 15 clears and 15 new cursors arrive](../lab/test/cursor-replacement.test.ts)
+  - Caught this mistake: [After the clear, the place still counts for the tab that left](../lab/guard/breaks/a-cursor-forgets-its-borrowed-place.patch)
+  - Caught this mistake: [New cursors have to move again when all places hold a clear](../lab/guard/breaks/a-new-cursor-has-to-move-again.patch)
+  - Caught this mistake: [A new cursor removes the clear of a tab that left](../lab/guard/breaks/a-new-cursor-removes-a-clear.patch)
+- Checked by: [a cursor can take a place as soon as a clock that stepped back is right again](../lab/test/cursor-replacement.test.ts)
+  - Caught this mistake: [The next cursor inherits the whole wait of a clock that stepped back](../lab/guard/breaks/a-new-cursor-inherits-a-long-wait.patch)
+- Checked by: [a cursor that waits for a clear shows its newest move, and nothing after it clears or leaves](../lab/test/cursor-replacement.test.ts)
+  - Caught this mistake: [A waiting cursor that leaves replaces the clear before it](../lab/guard/breaks/a-waiting-cursor-replaces-a-clear.patch)
+- Checked by: [a waiting cursor keeps its one place when another place becomes free](../lab/test/cursor-replacement.test.ts)
+  - Caught this mistake: [A waiting cursor takes a second place as soon as one is free](../lab/guard/breaks/a-waiting-cursor-takes-a-second-place.patch)
+
 ### Only the right people get in
 
 Nobody takes over the connection of another person. A canvas that asks for a pass opens only with a good one. Passes are not finished yet, so do not open a canvas to a network today.

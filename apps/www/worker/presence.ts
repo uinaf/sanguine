@@ -22,7 +22,7 @@ type Send = (text: string) => boolean;
 function viewer(connection: string, opened: number, send: Send) {
   const tabs = new Map<string, ReturnType<typeof follow>>();
 
-  function follow(tab: string) {
+  function follow() {
     let next = 0;
     let clear: Delivery | undefined;
     let move: Delivery | undefined;
@@ -37,7 +37,7 @@ function viewer(connection: string, opened: number, send: Send) {
         return;
       }
 
-      const { capturedAt, sample, writer, sequence, expires, ended } = item;
+      const { tab, capturedAt, sample, writer, sequence, expires, ended } = item;
       const stale = now >= expires || now - capturedAt >= limits.staleMs;
 
       if (stale || now >= next) {
@@ -48,27 +48,33 @@ function viewer(connection: string, opened: number, send: Send) {
         }
 
         if (stale || send(JSON.stringify({ connection, tab, writer, sequence, elapsed, sample }))) {
-          if (ended) {
-            tabs.delete(tab);
-          }
-
           if (sample === null) {
             clear = undefined;
           } else {
             move = undefined;
           }
+
+          if (ended) {
+            tabs.delete(tab);
+
+            if (move) {
+              tabs.set(move.tab, own);
+              next = 0;
+            }
+          }
         }
       }
 
       if (clear || move) {
+        next = Math.min(next, now + limits.everyMs);
         timer = setTimeout(flush, Math.max(0, next - now));
       }
     }
 
-    return {
-      offer(item: Delivery) {
+    const own = {
+      offer(item: Delivery): void {
         if (item.sample === null) {
-          clear = item;
+          clear = clear?.ended ? clear : item;
           move = undefined;
         } else {
           move = item;
@@ -78,9 +84,19 @@ function viewer(connection: string, opened: number, send: Send) {
           flush();
         }
       },
-      ended: () => clear?.ended,
-      close: () => clearTimeout(timer),
+      hasMove: (tab: string): boolean => move?.tab === tab,
+      canTakeMove: (): boolean => clear?.ended === true && move === undefined,
+      close: (): void => clearTimeout(timer),
     };
+
+    return own;
+  }
+
+  function waitingPlace(tab: string) {
+    const all = [...tabs.values()];
+    const waiting = all.find((one) => one.hasMove(tab));
+
+    return waiting ?? (tabs.size < seats.most ? undefined : all.find((one) => one.canTakeMove()));
   }
 
   return {
@@ -89,22 +105,12 @@ function viewer(connection: string, opened: number, send: Send) {
         return;
       }
 
-      const known = tabs.get(item.tab);
+      const known = tabs.get(item.tab) ?? waitingPlace(item.tab);
 
       if (known) {
         known.offer(item);
-      } else if (!item.ended) {
-        if (tabs.size >= seats.most) {
-          for (const [tab, old] of tabs) {
-            if (old.ended()) {
-              old.close();
-              tabs.delete(tab);
-              break;
-            }
-          }
-        }
-
-        const fresh = follow(item.tab);
+      } else if (!item.ended && tabs.size < seats.most) {
+        const fresh = follow();
 
         tabs.set(item.tab, fresh);
         fresh.offer(item);
@@ -187,7 +193,7 @@ export function openPresence() {
       leave: (): void => {
         if (streams.delete(own)) {
           own.close();
-          tell(null, Date.now(), true);
+          tell(null, Math.max(Date.now(), opened + last), true);
         }
       },
     };
