@@ -634,14 +634,6 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
   - **A field that stays** exists after the undo. The writer of a mark is the one that its property has after the undo. With `changed` this is not the run, and with every other mark on a property it is. With `held` on an object it is the run, and with `in_use` it is the writer of any property of this object. The writer 0 stands only where another writer had no room, or with `deleted`.
   - **After all lines together** the objects are a tree as section 2 says, and no object is above the object limit. The order of the work is not in the entry, and nobody has to find it again.
 
-**An undo that comes from format 5.** Some writers of that format compared only the run number to decide whether a field belonged to the run. Such an undo can stand in a log that was changed to format 6. So accept the recorded outcome if that comparison fits the entire undo, when all of this is true:
-
-- The run wrote only fields of objects that it had not made. A run that did more could not be undone in format 5.
-- No object came back or goes, and no line says anything about a place or a point. An object has no mark other than `deleted`, and a field none other than `changed` or `held`, with a writer.
-- No field goes back to a writer with the number of the run.
-
-Never switch comparisons between fields or objects. The named writer of a field that stays must still match the full writer in the copy. In everything else about an undo, and in every new decision, "the run" is the full author. An entry that still has the format 5 is not read.
-
 **The core does not check more about an undo.** It takes what comes back as it is stored, and does not compare it with the earlier values in its own record. It cannot know if somebody held an object.
 
 An entry with an older time than the one before it still fits.
