@@ -130,10 +130,13 @@
     "presenceLimits": "value"
   },
   "@sanguine.build/client/editor": {
+    "Box": "type",
     "Callbacks": "type",
+    "Change": "type",
     "Color": "type",
     "DrawingTool": "type",
     "Ink": "type",
+    "Item": "type",
     "Mark": "type",
     "Point": "type",
     "Presence": "type",
@@ -391,6 +394,7 @@
     "Editor": "value",
     "EditorProps": "type",
     "EditorView": "type",
+    "EditorViews": "type",
     "Mark": "type",
     "Place": "value",
     "PlaceProps": "type",
