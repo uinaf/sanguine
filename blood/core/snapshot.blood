@@ -63,7 +63,7 @@ pub struct Old {
     priv returned: core.map.Set
     /// The floor that a client had, and only the saved numbers that it has forgotten since.
     priv clients: core.map.Map<core.state.Client>
-    priv ends: core.map.Map<u64>
+    priv ends: core.map.Map<core.pack.Packed>
     /// In the order in which they changed.
     priv runs: Vec<OldRun>
     /// Where each of them is, with the first one to give at the end.
@@ -195,13 +195,13 @@ pub fn Snapshot.keep_client(mut s: Snapshot, id: str, client: core.state.Client,
 /// Keep the first displaced position. A new person has no position at the snapshot head.
 pub fn Snapshot.keep_end(mut s: Snapshot, move id: str, position: u64) {
     if s.is_going && position <= s.old.position && s.place.is_before(.Ends, id) {
-        s.old.ends.insert(move id, position)
+        core.state.put_end(mut s.old.ends, id, position)
     }
 }
 
 priv fn Old.end_of(old: Old, base: core.state.State, id: str) -> u64 {
-    if old.ends.get_view(id) is .Some(position) { return position }
-    let .Some(position) = base.ends.get_view(id) else { assert false }
+    if core.state.end_of(old.ends, id) is .Some(position) { return position }
+    let .Some(position) = core.state.end_of(base.ends, id) else { assert false }
     position
 }
 
@@ -522,7 +522,7 @@ pub fn Snapshot.next_part(mut s: Snapshot, base: core.state.State) -> schema.v1.
                 }
                 left -= size
                 let position = s.old.end_of(base, id)
-                let _ = s.old.ends.remove(id)
+                let _ = core.state.remove_end(mut s.old.ends, id)
                 part.ends.push(schema.v1.SnapshotEnd { person_id: move id, position })
                 s.place.pass()
             }

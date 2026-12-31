@@ -352,7 +352,7 @@ pub fn settle(base: core.state.State, mut top: core.state.Layer, author: core.wr
 pub fn end_access(base: core.state.State, mut top: core.state.Layer, end: schema.v1.AccessEnded) {
     top.head += 1
     let position = top.head
-    top.ends.insert(end.person_id.clone(), position)
+    core.state.put_end(mut top.ends, end.person_id, position)
     if !end.ends_runs { return }
     let open: Vec<u64> = []
     for run in base.runs.all {
@@ -459,16 +459,16 @@ pub fn absorb(mut below: Below, move above: Above, mut snapshot: core.snapshot.S
 
 /// Whether one end of access can have closed both runs at the position where the first one closed.
 @cold
-priv fn ended_together(one: Run, other: Run, ends: core.map.Map<u64>) -> bool {
+priv fn ended_together(one: Run, other: Run, ends: core.map.Map<core.pack.Packed>) -> bool {
     if one.stage != .Ended || other.stage != .Ended || one.author.person != other.author.person { return false }
-    let .Some(position) = ends.get_view(one.author.person) else { return false }
+    let .Some(position) = core.state.end_of(ends, one.author.person) else { return false }
     position >= one.closed_at
 }
 
 /// Puts the closings of a snapshot in order. The runs come in the order of their numbers, so those at one
 /// position stay in it. False means that there are too many, or two at one position that did not end together.
 @cold
-pub fn Below.settle(mut below: Below, forgotten: u64, ends: core.map.Map<u64>) -> bool {
+pub fn Below.settle(mut below: Below, forgotten: u64, ends: core.map.Map<core.pack.Packed>) -> bool {
     below.forgotten = forgotten
     for run in below.all {
         if run.closed_at == 0 { continue }

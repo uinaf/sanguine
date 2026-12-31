@@ -34,7 +34,7 @@ pub struct State {
     pub document: core.document.Document
     pub clients: core.map.Map<Client>
     pub refusals: Refusals
-    pub ends: core.map.Map<u64>
+    pub ends: core.map.Map<core.pack.Packed>
     pub runs: core.runs.Below
 }
 
@@ -45,7 +45,7 @@ pub struct Layer {
     pub clients: core.map.Map<Client>
     /// In the order in which the edits were decided.
     pub refused: Vec<Refusal>
-    pub ends: core.map.Map<u64>
+    pub ends: core.map.Map<core.pack.Packed>
     pub runs: core.runs.Above
 }
 
@@ -55,6 +55,36 @@ pub fn State.new(head: u64) -> State {
 
 pub fn Layer.new(head: u64) -> Layer {
     Layer { head, document: core.document.Layer.new(), clients: core.map.Map.new(), refused: [], ends: core.map.Map.new(), runs: core.runs.Above.new() }
+}
+
+/// The ends map keeps a position in the `size` of a packed value, so that it shares one map type.
+pub fn end_of(ends: core.map.Map<core.pack.Packed>, id: str) -> Option<u64> {
+    match ends.get_view(id) {
+        .Some(known) => .Some(known.size)
+        .None => .None
+    }
+}
+
+pub fn put_end(mut ends: core.map.Map<core.pack.Packed>, id: str, position: u64) {
+    ends.insert(id.clone(), core.pack.Packed { bytes: [], size: position })
+}
+
+pub fn replace_end(mut ends: core.map.Map<core.pack.Packed>, id: str, position: u64) -> Option<u64> {
+    let was = ends.replace(id.clone(), core.pack.Packed { bytes: [], size: position })
+    match was {
+        .Some(known) => .Some(known.size)
+        .None => .None
+    }
+}
+
+pub fn remove_end(mut ends: core.map.Map<core.pack.Packed>, id: str) -> bool {
+    ends.remove(id) is .Some(_)
+}
+
+pub fn pop_end(mut ends: core.map.Map<core.pack.Packed>) -> Option<(str, u64)> {
+    let .Some(entry) = ends.pop_first() else { return .None }
+    let (id, known) = move entry
+    .Some((move id, known.size))
 }
 
 impl std.Default for Client { fn default() -> Self { Client.new(1) } }
@@ -280,9 +310,9 @@ pub fn State.absorb(mut base: State, move top: Layer, mut snapshot: core.snapsho
     absorb_clients(mut base.clients, move clients, mut base.refusals.count, mut snapshot)
     for refusal in refused { base.refusals.queue.push(refusal.clone()) }
     base.forget_refusals()
-    while ends.pop_first() is .Some(entry) {
+    while core.state.pop_end(mut ends) is .Some(entry) {
         let (id, position) = move entry
-        let was = base.ends.replace(id.clone(), position)
+        let was = core.state.replace_end(mut base.ends, id, position)
         if was is .Some(before) { snapshot.keep_end(move id, before) }
     }
     core.runs.absorb(mut base.runs, move runs, mut snapshot)

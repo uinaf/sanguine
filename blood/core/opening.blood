@@ -273,7 +273,7 @@ pub fn Opening.add(mut o: Opening, part: schema.v1.SnapshotPart) fails { BadPart
         o.enter(ENDS)?
         o.follow(end.person_id)?
         fits(o.is_place(end.position))?
-        o.state.ends.insert(end.person_id.clone(), end.position)
+        core.state.put_end(mut o.state.ends, end.person_id, end.position)
     }
     for index in 0..part.runs.len() { o.run(part.runs[index], authors, index == 0)? }
     o.next += 1

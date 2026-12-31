@@ -25,6 +25,7 @@ pub struct Packed { pub bytes: Vec<u8>, pub size: u64 }
 
 impl std.Default for Packed { fn default() -> Self { Packed { bytes: [], size: 0 } } }
 
+@inline(never)
 priv fn put_number(mut out: Vec<u8>, value: u64) {
     let left = value
     while left > 127 {
@@ -40,6 +41,7 @@ priv fn put_bytes(mut out: Vec<u8>, bytes: [u8]) {
 }
 
 /// Near to 0 on both sides, a number is short.
+@inline(never)
 priv fn put_signed(mut out: Vec<u8>, value: i64) { put_number(mut out, if value < 0 { (-1 - value).to_u64() * 2 + 1 } else { value.to_u64() * 2 }) }
 
 /// An object that is nowhere has nobody here, as 0.
@@ -178,6 +180,7 @@ pub fn pack_past(past: core.past.Past) -> Packed {
     fitted(out, 0)
 }
 
+@inline(never)
 priv fn take_number(bytes: [u8], mut at: u64) -> u64 {
     let value: u64 = 0
     let shift: u64 = 0
@@ -192,12 +195,14 @@ priv fn take_number(bytes: [u8], mut at: u64) -> u64 {
     value | (next.to_u64() << shift)
 }
 
+@inline(never)
 priv fn take_signed(bytes: [u8], mut at: u64) -> i64 {
     let value = take_number(bytes, mut at)
     let half = (value >> 1).to_i64()
     if (value & 1) == 1 { -1 - half } else { half }
 }
 
+@inline(never)
 priv fn take_mark(bytes: [u8], mut at: u64) -> core.document.Mark {
     let place = take_number(bytes, mut at)
     let position = take_number(bytes, mut at)
@@ -205,6 +210,7 @@ priv fn take_mark(bytes: [u8], mut at: u64) -> core.document.Mark {
 }
 
 /// Moves behind the next bytes and says where they start.
+@inline(never)
 priv fn skip_bytes(bytes: [u8], mut at: u64) -> u64 {
     let length = take_number(bytes, mut at)
     let start = at
@@ -212,6 +218,7 @@ priv fn skip_bytes(bytes: [u8], mut at: u64) -> u64 {
     start
 }
 
+@inline(never)
 priv fn take_text(bytes: [u8], mut at: u64) -> str {
     let start = skip_bytes(bytes, mut at)
     try { std.bytes.to_str(bytes[start..at])? } catch {
@@ -222,6 +229,7 @@ priv fn take_text(bytes: [u8], mut at: u64) -> str {
     }
 }
 
+@inline(never)
 priv fn take_writer(bytes: [u8], mut at: u64) -> core.writers.Writer {
     let id = take_text(bytes, mut at)
     let run = take_number(bytes, mut at)
@@ -229,6 +237,7 @@ priv fn take_writer(bytes: [u8], mut at: u64) -> core.writers.Writer {
     core.writers.Writer { id: move id, run, person: move person }
 }
 
+@inline(never)
 priv fn take_value(bytes: [u8], mut at: u64) -> core.document.Value {
     let kind = bytes[at]
     at += 1
