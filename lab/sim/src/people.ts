@@ -387,6 +387,27 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     page.listed = listed;
 
+    for (const [edit, item] of items) {
+      if (item.state !== "refused" || item.reason !== "not kept" || !edit.replaces) {
+        continue;
+      }
+
+      const retry = lineOf(edit).find((each) => each.replaces?.number !== undefined);
+      const original = retry?.replaces;
+      const other = original && items.get(original);
+
+      if (
+        retry &&
+        original &&
+        other &&
+        other.key === original.name &&
+        other.key !== item.key &&
+        (other.state === "saved" || isProblem(saidIn(other)))
+      ) {
+        retry.replaces = undefined;
+      }
+    }
+
     for (const edit of all) {
       const item = items.get(edit);
       const before = edit.said;
@@ -822,6 +843,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }
 
       return (isDone) => {
+        const remaining = lineOf(edit);
+
         const isSentAgain = editsOf(tab).some(
           (other) => other.state === "asking" && other.replaces === edit,
         );
@@ -829,8 +852,25 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         for (const each of line) {
           each.drops -= 1;
 
+          if (!remaining.includes(each)) {
+            if (each.choice === "asked" && each.drops === 0) {
+              each.choice = undefined;
+            }
+
+            continue;
+          }
+
           if (!isDone && each.choice === "asked") {
             undoAgain(each);
+          }
+
+          if (
+            isDone &&
+            each.choice === undefined &&
+            each.before !== undefined &&
+            !devices.of(tab).held.has(each)
+          ) {
+            each.before = { ...each.before, choice: "done" };
           }
 
           if (each.choice === "asked" && !isSentAgain && (isDone || each.number === undefined)) {

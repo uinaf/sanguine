@@ -1,0 +1,12 @@
+Break: A room that does not open in time hides the failure that took most of the time
+Promise: a-problem-names-its-canvas
+Rule: #495
+Test: packages/room/test/opening.test.ts > a room that does not open in time says why only if that took most of it: two failures take most of the time
+
+--- a/packages/room/src/opening.ts
++++ b/packages/room/src/opening.ts
+@@ -304,3 +304,3 @@
+-    const reading = await answered(clock, read, failures.why).finally(() => {
++    const reading = await answered(clock, read).finally(() => {
+       failures.stop();
+       over.abort();

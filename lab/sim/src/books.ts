@@ -58,7 +58,7 @@ export type Edit = {
   /** How many entries the log had when the person made it. */
   readonly askedAt: number;
   /** The person sent this in the place of that one. */
-  readonly replaces: Edit | undefined;
+  replaces: Edit | undefined;
   /** The person sends it again, and the device still has it as it was before that. */
   before: Before | undefined;
   /** A server told this person that the log does not have it. */
@@ -82,7 +82,9 @@ export type Edit = {
 type Before = Pick<
   Edit,
   "state" | "client" | "number" | "wasSent" | "wasLeft" | "said" | "isDenied" | "refusals"
->;
+> & {
+  readonly choice?: "done";
+};
 
 export type Books = {
   readonly edits: ReadonlyMap<number, Edit>;

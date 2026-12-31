@@ -1,0 +1,10 @@
+Break: A changed retry disappears before the device accepts the drop
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/page.test.ts > E5: a changed retry of a closed-tab edit stays on the list when the device is full
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2375,1 +2375,2 @@
++    notKept = notKept.filter((item) => item.key !== key);
+     const removing = unseen.find(({ edit }) => keyOf(edit) === key);

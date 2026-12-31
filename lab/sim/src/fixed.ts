@@ -153,8 +153,11 @@ export const fixed: ReadonlyArray<Fixed> = [
       { do: "full", at: 1200, tab: 1, times: 2, stays: false },
     ]),
   },
-  {
-    name: "a page that starts again takes an edit, loses its connection and is live again",
+  ...(["cut", "core stops"] as const).map((how) => ({
+    name:
+      how === "cut"
+        ? "a page that starts again takes an edit, loses its connection and is live again"
+        : "a page that starts again takes an edit, loses its core and is live again",
     rule: "E9",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "create", 1),
@@ -163,12 +166,12 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(2100, "Bo", 3, "create", 3),
       {
         ...{ do: "moment", at: 2100, tab: 1, when: "after a write while it starts over" },
-        ...{ how: "cut", that: "adds an edit", skip: 0, lasts: 0 },
+        ...{ how, that: "adds an edit", skip: 0, lasts: 0 },
       },
       { do: "slow", at: 2150, tab: 1, ms: 1000, lasts: 5000 },
       ...[2400, 2900, 3400, 3900, 4400].map((at, index) => edit(at, "Ann", 4 + index, "move", 1)),
     ]),
-  },
+  })),
   {
     name: "a page that misses an entry keeps its picture",
     rule: "E9",
@@ -931,6 +934,23 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "a room does not open in time, because an outage makes its reads fail one after another",
+    rule: "J12",
+    story: {
+      ...calm(1, 1, [{ do: "outage", at: 110, server: 1, lasts: 23_248 }]),
+      ...{ seed: 499_616_119, calm: false, tabs: 4, lasts: 32_000 },
+      ...{ homes: [1, 1, 2, 1], authors: [1, 2, 1, 4], agents: [2, 0, 0, 0] },
+    },
+  },
+  {
+    name: "the only room of a server does not open in time, because its reads fail in an outage",
+    rule: "J12",
+    story: {
+      ...calm(1, 1, [{ do: "outage", at: 800, server: 1, lasts: 21_000 }]),
+      ...{ seed: 499_629_355, calm: false, tabs: 1, homes: [2], lasts: 31_866 },
+    },
+  },
+  {
     name: "an edit that a server without its canvas refused and never answered is stored after the undo",
     rule: "E14",
     story: {
@@ -964,6 +984,81 @@ export const fixed: ReadonlyArray<Fixed> = [
         { do: "run", at: 13_000, tab: 1, how: "start", of: 1, id: 26 },
         edit(16_000, "Ann", 7, "move", 3),
         { do: "close", at: 21_000, tab: 1, crashes: true, lasts: 1163, forGood: false },
+      ],
+    },
+  },
+  {
+    name: "a changed retry waits for a new lookup when the connection ends before its turn",
+    rule: "E5",
+    story: {
+      ...calm(2, 1, [
+        { do: "cut", at: 3000, tab: 1, how: "clean" },
+        edit(3000, "Ann", 2, "create", 2),
+        { do: "close", at: 3400, tab: 1, lasts: 139, crashes: true, forGood: true },
+        edit(12_000, "Ann", 3, "move", 5),
+        { do: "decide", at: 12_000, tab: 1, how: "send", item: 0, id: 21 },
+      ]),
+      ...{ seed: 249_819_354, tabs: 1, lasts: 12_001 },
+    },
+  },
+  {
+    name: "Bo changes a second closed-tab edit just before the connection drops",
+    rule: "E5",
+    story: {
+      ...calm(2, 1, [
+        edit(1000, "Bo", 9, "move", 3),
+        edit(1400, "Bo", 11, "move", 5),
+        edit(1400, "Bo", 18, "move", 4),
+        { do: "close", at: 1600, tab: 2, lasts: 1563, crashes: true, forGood: true },
+        edit(4300, "Bo", 13, "move", 1),
+        { do: "decide", at: 10_000, tab: 2, how: "drop", item: 0, id: 36 },
+        { do: "decide", at: 10_700, tab: 2, how: "send", item: 1, id: 37 },
+      ]),
+      ...{ seed: 249_824_371, calm: false, lasts: 10_701 },
+    },
+  },
+  {
+    name: "two reads fail before the room runs out of time on the third",
+    rule: "J12",
+    story: {
+      ...calm(2, 1, [{ do: "outage", at: 300, server: 1, lasts: 29_610 }]),
+      ...{ seed: 249_824_491, calm: false, tabs: 1, lasts: 31_000 },
+    },
+  },
+  {
+    name: "the core stops while a person changes and sends again what a closed tab left",
+    rule: "E5",
+    story: {
+      ...{ seed: 499_621_187, calm: false, tabs: 1, servers: 1, last: 1, lasts: 20_001 },
+      steps: [
+        {
+          do: "kill",
+          at: 10_200,
+          server: 1,
+          when: "now",
+          down: 481,
+          vanishes: false,
+          gently: false,
+        },
+        edit(12_000, "Ann", 4, "move", 3),
+        { do: "close", at: 12_400, tab: 1, lasts: 1685, crashes: true, forGood: true },
+        { do: "page core", at: 20_000, tab: 1 },
+        { do: "decide", at: 20_000, tab: 1, how: "send", item: 0, id: 19 },
+      ],
+    },
+  },
+  {
+    name: "a page closes after a drop, before the device has the same edit again",
+    rule: "E5",
+    story: {
+      ...{ seed: 499_609_294, calm: false, tabs: 1, servers: 1, last: 1, lasts: 8601 },
+      steps: [
+        edit(4000, "Ann", 1, "create", 1),
+        edit(4000, "Ann", 3, "move", 2),
+        { do: "decide", at: 7000, tab: 1, how: "drop", item: 0, id: 17 },
+        { do: "device", at: 7000, tab: 1, ms: 767, lasts: 1324 },
+        { do: "decide", at: 7000, tab: 1, how: "send", item: 0, id: 18 },
+        { do: "close", at: 8600, tab: 1, lasts: 3725, crashes: false, forGood: false },
       ],
     },
   },
