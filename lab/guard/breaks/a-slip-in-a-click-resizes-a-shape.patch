@@ -1,0 +1,14 @@
+Break: A hand that slips in a click on a corner resizes the shape
+Promise: a-click-moves-nothing
+Rule: #89
+Test: packages/client/test/resize.test.ts > a hand that slips in a click on a corner resizes nothing at any zoom
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -931,5 +931,5 @@ export function surface(
+       case "drag": {
+         const { marks, start, by } = gesture;
+-        const next = withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
++        const next = gesture.corner ? { x: end.x - start.x, y: end.y - start.y } : withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
+ 
+         if (!marks.size || (next.x === by.x && next.y === by.y)) {

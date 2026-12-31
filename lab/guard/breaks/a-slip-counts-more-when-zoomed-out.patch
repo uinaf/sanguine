@@ -1,0 +1,14 @@
+Break: The room for a slip is measured in the drawing, so a click moves the stroke when zoomed out
+Promise: a-click-moves-nothing
+Rule: #89
+Test: packages/client/test/drags.test.ts > at zoom 0.5 a hand that slips in a click moves nothing, and a small slow drag starts without a jump
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -931,5 +931,5 @@ export function surface(
+       case "drag": {
+         const { marks, start, by } = gesture;
+-        const next = withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
++        const next = withoutSlip({ x: end.x - start.x, y: end.y - start.y }, 1);
+ 
+         if (!marks.size || (next.x === by.x && next.y === by.y)) {

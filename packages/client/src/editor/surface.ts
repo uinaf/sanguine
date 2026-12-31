@@ -109,6 +109,18 @@ const corners: ReadonlyArray<Corner> = [
 
 const roomForHandles = 40;
 
+const slip = 3;
+const caughtUp = 9;
+
+function withoutSlip({ x, y }: Point, scale: number): Point {
+  const pixels = Math.hypot(x, y) * scale;
+
+  const part =
+    pixels < caughtUp ? (Math.max(0, 1 - slip / pixels) * caughtUp) / (caughtUp - slip) : 1;
+
+  return { x: x * part, y: y * part };
+}
+
 function isInside({ path }: Visible, at: Point, one: Point, other: Point) {
   const { x, y, width, height } = path.getBBox();
   const left = x + at.x;
@@ -914,7 +926,7 @@ export function surface(
         break;
       case "drag": {
         const { marks, start, by } = gesture;
-        const next = { x: end.x - start.x, y: end.y - start.y };
+        const next = withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
 
         if (!marks.size || (next.x === by.x && next.y === by.y)) {
           break;

@@ -735,6 +735,16 @@ Everybody gets the same changes in the same order, and what your page only guess
 - Checked by: [the right edge of an ellipse stays put when the left edge lands between tenths](../packages/client/test/resize.test.ts)
   - Caught this mistake: [Rounding the left side and the width separately moves the opposite side of an ellipse](../lab/guard/breaks/an-ellipse-rounds-its-width-twice.patch)
 
+#### A click on a stroke or a corner changes nothing when the hand slips, and a drag starts without a jump
+
+- Checked by: [at zoom 1 a hand that slips in a click moves nothing, and a small slow drag starts without a jump](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [A stroke jumps to the pointer when a drag starts](../lab/guard/breaks/a-drag-starts-with-a-jump.patch)
+  - Caught this mistake: [A hand that slips one pixel in a click moves the stroke and saves it](../lab/guard/breaks/a-slip-in-a-click-moves-a-stroke.patch)
+- Checked by: [at zoom 0.5 a hand that slips in a click moves nothing, and a small slow drag starts without a jump](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [The room for a slip is measured in the drawing, so a click moves the stroke when zoomed out](../lab/guard/breaks/a-slip-counts-more-when-zoomed-out.patch)
+- Checked by: [a hand that slips in a click on a corner resizes nothing at any zoom](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A hand that slips in a click on a corner resizes the shape](../lab/guard/breaks/a-slip-in-a-click-resizes-a-shape.patch)
+
 #### The pen keeps the bends between the ends of a stroke
 
 - Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)

@@ -171,7 +171,7 @@ test("a drag tells how far the whole group is from its start, and ends after the
     await page.mouse.down();
     expect(await heard(page)).toEqual([]);
     await page.mouse.move(501, 200);
-    expect(await heard(page)).toEqual([["drag", ["a", "b"], { x: 1, y: 0 }]]);
+    expect(await heard(page), "one pixel is a slip").toEqual([]);
     await page.mouse.move(520, 230);
     await page.mouse.move(510, 190);
     await page.mouse.up();
@@ -598,3 +598,50 @@ test("a click and a marquee find a mark where someone else has dragged it", asyn
     expect(await pressed(page)).toEqual(["a"]);
   });
 });
+
+for (const zoom of [0.5, 1, 4]) {
+  test(`at zoom ${zoom} a hand that slips in a click moves nothing, and a small slow drag starts without a jump`, async () => {
+    await withLines(async (page) => {
+      await page.evaluate((by) => window.dragging.drawing.zoom(by), zoom);
+      await page.mouse.move(500, 300);
+      await page.mouse.down();
+      await page.mouse.move(501, 300);
+      await page.mouse.move(502, 302);
+      await page.mouse.up();
+      expect(await heard(page), "no drag and no save").toEqual([]);
+      expect(await places(page)).toEqual(rest);
+      expect(await pressed(page), "the click selects").toEqual(["b"]);
+
+      const onScreen = async () => {
+        const { b } = await places(page);
+
+        return Number(b?.split(" ")[0]) * zoom;
+      };
+
+      const steps: Array<number> = [];
+      let last = 0;
+      await page.mouse.down();
+
+      for (let x = 503; x <= 520; x++) {
+        await page.mouse.move(x, 302);
+        const now = await onScreen();
+        steps.push(now - last);
+        last = now;
+      }
+
+      expect(Math.max(...steps), "no jump").toBeLessThan(2);
+      expect(Math.min(...steps), "never back").toBeGreaterThanOrEqual(0);
+      expect(last, "the stroke is under the pointer again").toBeCloseTo(18);
+      await page.mouse.up();
+      await heard(page);
+
+      await page.mouse.move(520, 302);
+      await page.mouse.down();
+      await page.mouse.move(525, 302, { steps: 5 });
+      await page.mouse.up();
+      const ending = await heard(page);
+      expect(ending.filter(([kind]) => kind === "save")).toHaveLength(1);
+      expect(await onScreen(), "a drag of five pixels counts").toBeGreaterThan(last);
+    });
+  });
+}
