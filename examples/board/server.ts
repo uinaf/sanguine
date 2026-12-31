@@ -5,6 +5,7 @@ import { defineAgent } from "@sanguine.build/client/agent";
 import { startLocalServer } from "@sanguine.build/server";
 import { createServer } from "vite";
 
+import { withoutReload } from "../main-demo/page.ts";
 import { Board, Card, cardHeight, cardWidth } from "./board.ts";
 
 const groupSize = 5;
@@ -36,8 +37,8 @@ const organizer = defineAgent(Board, {
         cards.map(({ id }, at) => [
           id,
           {
-            x: 20 + Math.floor(at / groupSize) * (cardWidth + gapX),
-            y: 20 + (at % groupSize) * (cardHeight + gapY),
+            x: -455 + Math.floor(at / groupSize) * (cardWidth + gapX),
+            y: -260 + (at % groupSize) * (cardHeight + gapY),
           },
         ]),
       );
@@ -106,6 +107,7 @@ await startLocalServer({
     createServer({
       root: import.meta.dirname,
       appType: "mpa",
+      plugins: [withoutReload],
       cacheDir: join(
         import.meta.dirname,
         "node_modules",

@@ -9,16 +9,16 @@ import { until } from "./wait.ts";
 const titles = Array.from({ length: 20 }, (_, at) => `Card ${at + 1}`);
 
 const startPlace = (at: number) => ({
-  x: 10 + (at % 4) * 230,
-  y: 10 + Math.floor(at / 4) * 106,
+  x: -455 + (at % 4) * 230,
+  y: -260 + Math.floor(at / 4) * 106,
 });
 
 const targetPlace = (title: string) => {
   const at = [...titles].toSorted().indexOf(title);
 
   return {
-    x: 20 + Math.floor(at / 5) * (220 + 10),
-    y: 20 + (at % 5) * (96 + 10),
+    x: -455 + Math.floor(at / 5) * (220 + 10),
+    y: -260 + (at % 5) * (96 + 10),
   };
 };
 
