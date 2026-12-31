@@ -402,7 +402,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         other &&
         other.key === original.name &&
         other.key !== item.key &&
-        (other.state === "saved" || other.state === "unknown" || other.state === "refused")
+        (other.state === "saved" || isProblem(saidIn(other)))
       ) {
         retry.replaces = undefined;
       }
@@ -843,12 +843,22 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }
 
       return (isDone) => {
+        const remaining = lineOf(edit);
+
         const isSentAgain = editsOf(tab).some(
           (other) => other.state === "asking" && other.replaces === edit,
         );
 
         for (const each of line) {
           each.drops -= 1;
+
+          if (!remaining.includes(each)) {
+            if (each.choice === "asked" && each.drops === 0) {
+              each.choice = undefined;
+            }
+
+            continue;
+          }
 
           if (!isDone && each.choice === "asked") {
             undoAgain(each);

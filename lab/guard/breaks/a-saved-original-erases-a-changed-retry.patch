@@ -1,7 +1,7 @@
 Break: A late save of the original edit erases the changed retry
 Promise: every-edit-ends
 Rule: E5
-Test: packages/client/test/page.test.ts > E5: a changed retry stays separate when its original is saved
+Test: packages/client/test/page.test.ts > E5: a changed retry stays separate when its original is saved, queued: false
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

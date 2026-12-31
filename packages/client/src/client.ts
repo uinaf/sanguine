@@ -706,7 +706,7 @@ export async function openClient(
     historyId: string;
     isLost: boolean;
     retry?: Edit;
-    isChanged?: boolean;
+    separateKey?: string;
   }> = [];
 
   const lost = new WeakSet<Item>();
@@ -1422,9 +1422,9 @@ export async function openClient(
 
   function separateRetry(edit: Edit): void {
     notKept = notKept.map((item) =>
-      item.retry === edit && item.isChanged
+      item.retry === edit && item.separateKey !== undefined
         ? {
-            key: `new/${(lastKey += 1)}`,
+            key: item.separateKey,
             work: item.work,
             historyId: item.historyId,
             isLost: false,
@@ -1558,7 +1558,9 @@ export async function openClient(
     }
 
     if (mine.how.state === "left" && outcome.case !== "unknown") {
-      notKept = notKept.filter(({ retry, isChanged }) => retry !== asked || isChanged === true);
+      notKept = notKept.filter(
+        ({ retry, separateKey }) => retry !== asked || separateKey !== undefined,
+      );
     }
 
     if ((mine.goesAfter === true || mine.how.state === "left") && outcome.case === "notInLog") {
@@ -2393,7 +2395,7 @@ export async function openClient(
       return;
     }
 
-    notKept = notKept.filter((item) => item.key !== key || item.isChanged === true);
+    notKept = notKept.filter((item) => item.key !== key || item.separateKey !== undefined);
     const checked = connection?.notInLog;
     const wasAbsent = checked?.delete(removing.edit);
 
@@ -2773,7 +2775,8 @@ export async function openClient(
           {
             ...{ key: failed, work: withHistory(current, runOf) },
             ...{ historyId: clickedIn, isLost: !left && lost.has(item) },
-            ...(left && { retry: left.edit, isChanged: changed.has(item) }),
+            ...(left && { retry: left.edit }),
+            ...(left && changed.has(item) && { separateKey: key }),
           },
         ];
 
@@ -2786,13 +2789,21 @@ export async function openClient(
         throw error;
       }
     },
-    seen: (key) =>
-      inOpenTurn(async () => {
-        if (listAll().some((item) => item.key === key)) {
-          await forget(key);
+    seen: (key) => {
+      const clicked = notKept.find((item) => item.key === key);
+
+      return inOpenTurn(async () => {
+        const target =
+          clicked?.separateKey !== undefined && !notKept.includes(clicked)
+            ? clicked.separateKey
+            : key;
+
+        if (listAll().some((item) => item.key === target)) {
+          await forget(target);
           await sendNow();
         }
-      }),
+      });
+    },
     isHolding,
     goOn: () => inOpenTurn(sendNow),
     adopt: (more, closed, theirs) =>

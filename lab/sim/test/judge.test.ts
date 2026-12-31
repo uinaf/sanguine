@@ -1649,46 +1649,57 @@ test.each([true, false])("a changed retry loses its lookup twice, second absence
   expect(whats(now)).toEqual(again ? [] : ["retry before lookup"]);
 });
 
-test.each(["drop", "send"])("a separate retry leaves the original alone after %s", (how) => {
-  const failure = new Error("not kept");
-  const now = court(undefined, failure);
-  const { judge } = now;
-  refusesOne(now);
+test.each(["drop", "send", "queued"])(
+  "a separate retry leaves the original alone after %s",
+  (how) => {
+    const failure = new Error("not kept");
+    const now = court(undefined, failure);
+    const { judge } = now;
+    refusesOne(now);
 
-  const original = now.listed(1, refused(RefusalReason.objectMissing));
-  const changes = changesOf("create", 1, 2);
-  const key = "new/2";
-  const work = { kind: "changes", changes } as const;
+    const original = now.listed(1, refused(RefusalReason.objectMissing));
+    const changes = changesOf("create", 1, 2);
+    const key = "new/2";
+    const work = { kind: "changes", changes } as const;
 
-  judge.asks(1, 2, byHand(changes), keyFor(1));
-  judge.doesNotTake(2, failure);
-  now.draws({
-    list: [...original, { key, work, state: "refused", reason: "not kept", isFromBefore: false }],
-  });
+    judge.asks(1, 2, byHand(changes), keyFor(1));
+    judge.doesNotTake(2, failure);
+    const retry = { key, work, state: "refused", reason: "not kept", isFromBefore: false } as const;
+    now.draws({ list: [{ ...retry, key: keyFor(1) }] });
+    const pending = how === "queued" ? judge.drops(1, keyFor(1)) : undefined;
+    now.draws({ list: [...original, retry] });
 
-  if (how === "drop") {
-    judge.drops(1, key)(true);
-    now.draws({ list: original });
-  } else {
-    expect(judge.asksAgain(1, key)).toBe(2);
+    if (how !== "send") {
+      (pending ?? judge.drops(1, key))(true);
+      now.draws({ list: original });
+    } else {
+      expect(judge.asksAgain(1, key)).toBe(2);
 
-    const edit = {
-      ...nameOf(2),
-      ...{ clientId: "id", number: 2, digest: digestOf(changes, 2), changes, run: 0, countsIn: "" },
-    };
+      const edit = {
+        ...nameOf(2),
+        ...{
+          clientId: "id",
+          number: 2,
+          digest: digestOf(changes, 2),
+          changes,
+          run: 0,
+          countsIn: "",
+        },
+      };
 
-    now.keeps([{ edit, state: "open" }]);
-    judge.takes(2, keyFor(2));
-    now.draws({
-      objects: mapOf([card("card 1", "edit 2")]),
-      list: [...original, { key: keyFor(2), work, state: "waiting", step: "kept" }],
-    });
-  }
+      now.keeps([{ edit, state: "open" }]);
+      judge.takes(2, keyFor(2));
+      now.draws({
+        objects: mapOf([card("card 1", "edit 2")]),
+        list: [...original, { key: keyFor(2), work, state: "waiting", step: "kept" }],
+      });
+    }
 
-  expect(whats(now)).toEqual([]);
-  now.draws({ list: [] });
-  expect(whats(now)).toContain("the page forgot an edit");
-});
+    expect(whats(now)).toEqual([]);
+    now.changesEnd(1, undefined);
+    expect(whats(now)).toContain("the page forgot an edit");
+  },
+);
 
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();

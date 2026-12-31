@@ -1,0 +1,12 @@
+Break: A drop behind a late answer dismisses the original and keeps the changed retry
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/page.test.ts > E5: a changed retry stays separate when its original is saved, queued: true
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2795,3 +2795,3 @@
+         if (listAll().some((item) => item.key === target)) {
+-          await forget(target);
++          await forget(key);
+           await sendNow();

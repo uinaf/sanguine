@@ -237,15 +237,17 @@ test.each(["the core stops", "the device is full", "the connection ends before i
 );
 
 test.each([
-  { outcome: { case: "saved", value: { position: 1 } }, state: "saved" },
-  { outcome: cannotTell, state: "unknown" },
+  { outcome: { case: "saved", value: { position: 1 } }, state: "saved", queued: false },
+  { outcome: { case: "saved", value: { position: 1 } }, state: "saved", queued: true },
+  { outcome: cannotTell, state: "unknown", queued: false },
   {
     outcome: { case: "refused", value: { reason: RefusalReason.objectMissing } },
     state: "refused",
+    queued: false,
   },
 ] as const)(
-  "E5: a changed retry stays separate when its original is $state",
-  async ({ outcome, state }) => {
+  "E5: a changed retry stays separate when its original is $state, queued: $queued",
+  async ({ outcome, state, queued }) => {
     const original = move("A", 1, 1);
     const store = storeOf({ old: recordOf("A", { edits: [{ edit: original, state: "open" }] }) });
     const device = newDevice(undefined, store);
@@ -263,7 +265,30 @@ test.each([
     await expect(page.client.add(changed, id)).rejects.toThrow("the device did not keep");
     device.isFull = false;
     await sees(() => wordsOf(server), ["hello", "question", "question"]);
-    server.tell({ case: "found", value: { editNumber: 1, random: original.random, outcome } });
+
+    const found = {
+      case: "found",
+      value: { editNumber: 1, random: original.random, outcome },
+    } as const;
+
+    if (queued) {
+      const before = device.asked;
+      const written = Promise.withResolvers<void>();
+      device.slow = written.promise;
+      const saving = page.client.add(work([set("card", "y", 5)]));
+      await sees(() => device.asked, before + 1);
+      server.tell(found);
+      expect(listed().find(({ key }) => key === id)).toMatchObject({ work: changed });
+      const dropped = page.client.seen(id);
+      written.resolve();
+      await Promise.all([saving, dropped]);
+      expect(listed().find(({ key }) => key === id)).toMatchObject({ state });
+      expect(listed().map(({ work }) => work)).not.toContainEqual(changed);
+
+      return;
+    }
+
+    server.tell(found);
     await settle();
     const retry = listed().find(({ key }) => key !== id);
     expect(retry).toMatchObject({ work: changed, state: "refused", reason: "not kept" });
