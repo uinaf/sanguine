@@ -231,6 +231,7 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
     await waitSaved(fresh);
 
     await fresh.setViewportSize({ width: 390, height: 844 });
+
     const underPanel = await fresh.evaluate(() => {
       const panel = document.querySelector(".board-panel")?.getBoundingClientRect();
 
@@ -242,6 +243,7 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
         .filter((node) => node.closest(".board-panel") === null)
         .flatMap((node) => {
           const box = node.getBoundingClientRect();
+
           const overlaps =
             box.width > 0 &&
             box.height > 0 &&
@@ -250,7 +252,9 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
             box.top < panel.bottom &&
             box.bottom > panel.top;
 
-          return overlaps ? [node.getAttribute("aria-label") ?? node.textContent ?? node.tagName] : [];
+          return overlaps
+            ? [node.getAttribute("aria-label") ?? node.textContent ?? node.tagName]
+            : [];
         });
     });
 

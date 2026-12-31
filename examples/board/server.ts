@@ -7,7 +7,6 @@ import { createServer, type Plugin } from "vite";
 
 import { Board, Card, cardHeight, cardWidth } from "./board.ts";
 
-/** The page stays as it is while the server is away. Without a reload, the client of Vite has no work. */
 const withoutReload: Plugin = {
   name: "without-reload",
   transformIndexHtml: (html) =>
