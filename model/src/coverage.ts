@@ -566,9 +566,8 @@ interface Around {
   readonly document: Document;
   readonly isCovered: boolean;
   readonly wrote: Run["wrote"];
+  readonly run?: Author;
 }
-
-const writerOf = ({ writer }: { readonly writer: Author }): Author => writer;
 
 const isHeldLine = ({ keptFields, placeStays, pointStays, objectStays }: Line): boolean =>
   keptFields.some(isKept) || [placeStays, pointStays, objectStays].includes(KeptReason.held);
@@ -2004,7 +2003,12 @@ export class Coverage implements Watcher {
       this.#saw("undo: a held object that was deleted", isGone);
       this.#saw("undo: an object with both parts", went.length > 0 && keptFields.length > 0);
       this.#saw("undo: an object that was deleted", line.objectStays === KeptReason.deleted);
-      this.#sawLine(line, { document, isCovered: isCovered(objectId), wrote: own?.wrote ?? null });
+      this.#sawLine(line, {
+        document,
+        isCovered: isCovered(objectId),
+        wrote: own?.wrote ?? null,
+        ...(own && { run: own.author }),
+      });
 
       for (const { field, reason, writer: number } of keptFields) {
         const writer = writers[number - 1];
@@ -2035,7 +2039,7 @@ export class Coverage implements Watcher {
     this.#sawReturned(undo, own?.wrote ?? null);
   }
 
-  #sawLine(line: Line, { document, isCovered, wrote }: Around): void {
+  #sawLine(line: Line, { document, isCovered, wrote, run }: Around): void {
     const { objectId, place, point, placeStays, pointStays, objectStays, removed } = line;
     const { blocked, changed, held, inUse } = KeptReason;
     const object = document.objects.get(objectId);
@@ -2071,9 +2075,12 @@ export class Coverage implements Watcher {
 
     const isOwn =
       object !== undefined &&
-      [object.placeWriter, object.pointWriter, ...[...object.fields.values()].map(writerOf)].every(
-        (writer) => writer.agent?.run === object.placeWriter.agent?.run,
-      );
+      run !== undefined &&
+      [
+        object.placeWriter,
+        object.pointWriter,
+        ...[...object.fields.values()].map(({ writer }) => writer),
+      ].every((writer) => sameAuthor(writer, run));
 
     this.#saw("undo: a made object, only something lies in it", objectStays === inUse && isOwn);
   }

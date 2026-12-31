@@ -844,30 +844,6 @@ const fieldReasons: ReadonlySet<number> = new Set([
   KeptReason.objectFull,
 ]);
 
-const isOfFormat5 = ({ objects, returned }: Undo, wrote: ReadonlyMap<string, Wrote>): boolean => {
-  const { changed, held, deleted } = KeptReason;
-
-  return (
-    returned.length === 0 &&
-    [...wrote.values()].every(
-      ({ made, home, order, point, deleted: gone }) =>
-        !made && home === null && order === null && point === null && gone === null,
-    ) &&
-    objects.every(
-      ({ place, point, placeStays, pointStays, objectStays, removed, keptFields }) =>
-        !place &&
-        !point &&
-        placeStays === 0 &&
-        pointStays === 0 &&
-        !removed &&
-        (objectStays === 0 || objectStays === deleted) &&
-        keptFields.every(
-          ({ reason, writer }) => (reason === changed || reason === held) && writer !== 0,
-        ),
-    )
-  );
-};
-
 /** Does what the lines of a stored undo say, or gives null when they do not fit. Section 6. */
 export const applyUndo = (
   document: Document,
@@ -917,15 +893,6 @@ export const applyUndo = (
   };
 
   const isRun = (writer: Author): boolean => sameAuthor(writer, run);
-  const isNumber = (writer: Author): boolean => writer.agent?.run === run.agent?.run;
-  let byAuthor = true;
-  let byNumber = isOfFormat5(undo, wrote);
-
-  const belongs = (writer: Author, expected: boolean): void => {
-    byAuthor &&= isRun(writer) === expected;
-    byNumber &&= isNumber(writer) === expected;
-    check(byAuthor || byNumber);
-  };
 
   for (const { object } of returned) {
     const { id, type, place, point, fields } = object;
@@ -1005,7 +972,7 @@ export const applyUndo = (
 
     const mark = (reason: number, number: number, writer: Author): void => {
       const isChanged = reason === KeptReason.changed;
-      belongs(writer, !isChanged);
+      check(isRun(writer) === !isChanged);
 
       if (number === 0) {
         check(isChanged && !hasRoom && !list.some((one) => sameAuthor(one, writer)));
@@ -1048,13 +1015,11 @@ export const applyUndo = (
       check(held !== undefined && (value === undefined) === (writer === 0));
 
       if (held) {
-        belongs(held.writer, true);
+        check(isRun(held.writer));
       }
 
       if (value) {
         const given = named(writer);
-        byNumber &&= !isNumber(given);
-        check(byAuthor || byNumber);
         used.numberOf(given);
         next.fields.set(name, { value: plainValue(value), writer: given, at });
       } else {
