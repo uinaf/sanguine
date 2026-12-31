@@ -89,6 +89,7 @@ async function openPage() {
   await page.goto(`http://127.0.0.1:${lab.port}/leave`);
   await page.locator("#open").click();
   await says(page, "live");
+  await page.clock.pauseAt(Date.now() + 1000);
 
   return { page, host };
 }
