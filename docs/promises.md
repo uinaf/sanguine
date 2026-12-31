@@ -1078,12 +1078,14 @@ What an app can expect of our packages, and what an operator can.
 
 #### A page in React renders only what changed, shares one open canvas, and says why it has none
 
+- Checked by: [a drag by a selected box moves the card with it live and as one saved edit](../packages/react/test/editor-canvas.test.ts)
+  - Caught this mistake: [A drag by a selected box leaves the selected card behind](../lab/guard/breaks/a-box-drag-leaves-selected-cards-behind.patch)
 - Checked by: [putting a stroke on the device and confirming it leave the visible marks alone](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [A page draws the same strokes again when the device has kept them](../lab/guard/breaks/a-drawing-replaces-unchanged-marks.patch)
 - Checked by: [focus follows reordered strokes in a shadow root and respects a caller moving it](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A drawing takes focus back after the app moved it to a button](../lab/guard/breaks/a-drawing-takes-focus-back.patch)
 - Checked by: [a box dropped together with a card keeps its frame around it and has no corners](../packages/react/test/editor-canvas.test.ts)
-  - Caught this mistake: [A box dropped together with a card keeps corners that resize nothing](../lab/guard/breaks/a-dropped-box-keeps-its-corners.patch)
+  - Caught this mistake: [A box dropped together with a card keeps corners that resize only the box](../lab/guard/breaks/a-dropped-box-keeps-its-corners.patch)
 - Checked by: [selecting and moving many strokes lays the drawing out once and repaints none of them](../packages/client/test/drags.test.ts)
   - Caught this mistake: [A group drop writes the path of each stroke again, though only its position changed](../lab/guard/breaks/a-group-drop-repaints-each-stroke.patch)
   - Caught this mistake: [Selecting many strokes makes the browser lay out the drawing for each of them](../lab/guard/breaks/selecting-lays-out-each-stroke.patch)
