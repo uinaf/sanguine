@@ -6,18 +6,20 @@ type Part = (place: WriterNumber) => Bytes;
 
 type Kind = { readonly field: number; readonly before: Part; readonly after: Part };
 
-export type OldLog = {
+export type Log = {
   readonly entries: ReadonlyArray<Bytes>;
   readonly run: number;
   /** The position of the undo. */
   readonly undoneAt: number;
   /** The edit that asked for it. */
   readonly asked: { readonly name: string; readonly by: string };
+  /** Whether the record of the run has gone after 1,000 later closings. */
+  readonly tooOld: boolean;
   /** Each card, with who wrote its place, its point and its fields. */
   readonly canvas: Readonly<Record<string, Readonly<Record<string, string>>>>;
 };
 
-export const long = "x".repeat(65_000);
+export const long = "x".repeat(59_000);
 
 const none = new Uint8Array();
 const nothing: Part = () => none;
@@ -106,9 +108,9 @@ const undo = (run: number, ...lines: ReadonlyArray<Part>): Kind => ({
 });
 
 const wentBack =
-  (name: string, value: Bytes, writer: Bytes, replaced: Bytes): Part =>
+  (name: string, value: Bytes, writer: Bytes): Part =>
   (place) =>
-    bytes(2, join(text(1, name), bytes(2, value), count(3, place(writer)), bytes(4, replaced)));
+    bytes(2, join(text(1, name), bytes(2, value), count(3, place(writer))));
 
 const stayed =
   (name: string, writer: Bytes): Part =>
@@ -120,7 +122,7 @@ const lineOf =
   (place) =>
     join(text(1, id), ...parts.map((part) => part(place)));
 
-function newFormat5Log() {
+function newFormat6Log() {
   const entries: Array<Bytes> = [];
   const numbers = new Map<string, number>();
 
@@ -152,7 +154,7 @@ function newFormat5Log() {
       numbers.set(client, number);
       entries.push(
         join(
-          count(1, 5),
+          count(1, 6),
           ...writers.map((each) => bytes(2, each)),
           count(3, 1000),
           bytes(field, content),
@@ -166,7 +168,7 @@ const [ann, ben, dan] = [person("ann"), person("ben"), person("dan")];
 const asked = { name: "D1/d", by: "dan" };
 
 function endedRun() {
-  const log = newFormat5Log();
+  const log = newFormat6Log();
   const bot = agent("bot", 2, "ann");
   const [one, two, three] = [wholeValue(1), wholeValue(2), wholeValue(3)];
   const byBot = ["a", "b", "c", "d"].map((name) => fieldSet("card", name, two, one, ann));
@@ -191,7 +193,7 @@ function endedRun() {
     undoIt: (): void => {
       const line = lineOf(
         "card",
-        wentBack("d", one, ann, two),
+        wentBack("d", one, ann),
         ...["a", "b", "c"].map((name) => stayed(name, ben)),
       );
 
@@ -206,7 +208,7 @@ function endedRun() {
   };
 }
 
-function addOtherRuns({ next, add }: ReturnType<typeof newFormat5Log>): void {
+function addOtherRuns({ next, add }: ReturnType<typeof newFormat6Log>): void {
   for (let runs = 0; runs < 1000; runs += 1) {
     const run = next();
     const cat = agent("cat", run, "ben");
@@ -217,23 +219,23 @@ function addOtherRuns({ next, add }: ReturnType<typeof newFormat5Log>): void {
 }
 
 /** 5 entries, 1,000 other runs with 2 entries each, and the undo. */
-export function undoneLate(): OldLog {
+export function undoneLate(): Log {
   const { log, undoIt, canvas } = endedRun();
 
   addOtherRuns(log);
   undoIt();
 
-  return { entries: log.entries, run: 2, undoneAt: 2006, asked, canvas };
+  return { entries: log.entries, run: 2, undoneAt: 2006, asked, canvas, tooOld: true };
 }
 
 /** The same with the undo first, so a second click comes after 1,000 other runs. */
-export function undoneEarly(): OldLog {
+export function undoneEarly(): Log {
   const { log, undoIt, canvas } = endedRun();
 
   undoIt();
   addOtherRuns(log);
 
-  return { entries: log.entries, run: 2, undoneAt: 6, asked, canvas };
+  return { entries: log.entries, run: 2, undoneAt: 6, asked, canvas, tooOld: true };
 }
 
 const tens = [0, 10, 20, 30, 40, 50, 60];
@@ -249,11 +251,11 @@ function byHand(card: string): string {
 }
 
 /**
- * An agent replaces 70 texts of 65,000 bytes in one run, so what stood there before is larger
- * than 4 MiB. Then Ann writes on 69 of the cards, and the undo itself is small.
+ * An agent replaces 70 texts of 59,000 bytes in one run, close to the 4 MiB that a run may keep.
+ * Then Ann writes on 69 of the cards, and the undo itself is small.
  */
-export function largeRun(): OldLog {
-  const { entries, add } = newFormat5Log();
+export function largeRun(): Log {
+  const { entries, add } = newFormat6Log();
   const bot = agent("bot", 8, "ann");
   const [before, during] = [textValue(long), textValue("y")];
   const last = "c69";
@@ -288,7 +290,7 @@ export function largeRun(): OldLog {
     undo(
       8,
       ...cards.map((card) =>
-        lineOf(card, card === last ? wentBack("body", before, ann, during) : stayed("body", ann)),
+        lineOf(card, card === last ? wentBack("body", before, ann) : stayed("body", ann)),
       ),
     ),
   );
@@ -301,5 +303,5 @@ export function largeRun(): OldLog {
     }),
   );
 
-  return { entries, run: 8, undoneAt: 23, asked, canvas };
+  return { entries, run: 8, undoneAt: 23, asked, canvas, tooOld: false };
 }

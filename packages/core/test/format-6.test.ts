@@ -2,7 +2,7 @@ import { decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { ask, type Core } from "../src/core.ts";
-import { largeRun, long, type OldLog, undoneEarly, undoneLate } from "./format-5.ts";
+import { largeRun, long, type Log, undoneEarly } from "./format-6.ts";
 import {
   asks,
   brief,
@@ -18,10 +18,9 @@ import {
   view,
 } from "./words.ts";
 
-const logs: ReadonlyArray<[what: string, log: OldLog, entries: number]> = [
-  ["a run undone after 1,000 others ended", undoneLate(), 2006],
+const logs: ReadonlyArray<[what: string, log: Log, entries: number]> = [
   ["a run undone before 1,000 others ended", undoneEarly(), 2006],
-  ["a run that replaced more than 4 MiB", largeRun(), 23],
+  ["a run that wrote on 70 objects", largeRun(), 23],
 ];
 
 function add(core: Core, after: number, entries: ReadonlyArray<Uint8Array>): void {
@@ -51,7 +50,7 @@ async function throughSnapshot(core: Core): Promise<Core> {
   return opened;
 }
 
-function canvasOf(core: Core): OldLog["canvas"] {
+function canvasOf(core: Core): Log["canvas"] {
   const { objects } = view(core, "confirmed").whole;
 
   return Object.fromEntries(
@@ -72,13 +71,15 @@ function canvasOf(core: Core): OldLog["canvas"] {
   );
 }
 
-function clickAgain(core: Core, { run, undoneAt, asked }: OldLog): void {
+function clickAgain(core: Core, { run, undoneAt, asked, tooOld }: Log): void {
   for (const [name, by] of [
     ["Y1/y", "yve"],
     ["Z1/z", "zoe"],
   ] as const) {
+    const heard = tooOld ? "refused runTooOld" : `undone at ${undoneAt}`;
+
     expect(brief(core, decide(asks(name, by, undoRun(run))))).toBe(
-      `${name.slice(0, 2)} undone at ${undoneAt}`,
+      `${name.slice(0, 2)} ${heard}`,
     );
   }
 
@@ -87,7 +88,7 @@ function clickAgain(core: Core, { run, undoneAt, asked }: OldLog): void {
   );
 }
 
-function decideUndo(core: Core, { entries, run, undoneAt, asked, canvas }: OldLog): void {
+function decideUndo(core: Core, { entries, run, undoneAt, asked, canvas }: Log): void {
   const said = ask(core, decide(asks(asked.name, asked.by, undoRun(run))));
   const expected = entries.slice(undoneAt - 1, undoneAt);
   const made = said.case === "toStore" ? said.value.entries : [];
@@ -99,7 +100,7 @@ function decideUndo(core: Core, { entries, run, undoneAt, asked, canvas }: OldLo
   expect(canvasOf(core)).toEqual(canvas);
 }
 
-test.each(logs)("the bytes are those of format 5: %s", (_, { entries }, length) => {
+test.each(logs)("the bytes are those of format 6: %s", (_, { entries }, length) => {
   expect(entries).toHaveLength(length);
 
   for (const [index, bytes] of entries.entries()) {
@@ -111,12 +112,12 @@ test.each(logs)("the bytes are those of format 5: %s", (_, { entries }, length) 
 
     const again = encodeEntry(entry.value);
 
-    expect(entry.value.format).toBe(5);
+    expect(entry.value.format).toBe(6);
     expect(again.ok && Buffer.compare(again.bytes, bytes) === 0, `entry ${index + 1}`).toBe(true);
   }
 });
 
-test.each(logs)("a log of format 5 opens as it was: %s", async (_, log) => {
+test.each(logs)("a log of format 6 opens as it was: %s", async (_, log) => {
   const core = await open(log.entries);
 
   expect(view(core, "confirmed").whole.head).toBe(log.entries.length);
