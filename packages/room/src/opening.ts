@@ -3,8 +3,8 @@ import { formatIn } from "@sanguine.build/core/inside";
 import type { Claim, Journal, Snapshot, SnapshotPlace } from "@sanguine.build/journal";
 import { decodeSnapshotPart } from "@sanguine.build/proto/v1";
 
-import { openingAnswerMs, openingTries } from "./budget.ts";
-import { type Clock, deadline } from "./clock.ts";
+import { openingAnswerMs, openingFailureAfterMs, openingTries } from "./budget.ts";
+import { type Clock, deadline, later } from "./clock.ts";
 import { type Ends, noteEnds, readEnds, type Requests, retryLookup } from "./ends.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, type Replay } from "./groups.ts";
@@ -46,14 +46,35 @@ class Elsewhere extends Error {
   override readonly name = "Elsewhere";
 }
 
-async function answered<Answer>(clock: Clock, answer: Promise<Answer>): Promise<Answer> {
-  const limit = deadline(clock, openingAnswerMs, "the journal");
+async function answered<Answer>(
+  clock: Clock,
+  answer: Promise<Answer>,
+  why?: () => ErrorOptions | undefined,
+): Promise<Answer> {
+  const limit = deadline(clock, openingAnswerMs, "the journal", why);
 
   try {
     return await limit.answer(answer);
   } finally {
     limit.stop();
   }
+}
+
+function watchLateFailures(clock: Clock) {
+  let isMostlyOver = false;
+  let last: ErrorOptions | undefined;
+
+  const stop = later(clock, openingFailureAfterMs, () => {
+    isMostlyOver = true;
+  });
+
+  return {
+    stop,
+    why: () => last,
+    failed: (cause: unknown) => {
+      last = isMostlyOver ? { cause } : undefined;
+    },
+  };
 }
 
 type Start = {
@@ -270,15 +291,18 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
 
   const readPage = async (after: number) => {
     const over = new AbortController();
+    const failures = watchLateFailures(clock);
 
     const read = retryLookup(
       clock,
       over.signal,
       () => journal.read({ canvas, log: "", ...claim }, after),
       (page) => page.tag === "entries" && page.head < minimum,
+      failures.failed,
     );
 
-    const reading = await answered(clock, read).finally(() => {
+    const reading = await answered(clock, read, failures.why).finally(() => {
+      failures.stop();
       over.abort();
     });
 

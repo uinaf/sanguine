@@ -82,7 +82,9 @@ export type Edit = {
 type Before = Pick<
   Edit,
   "state" | "client" | "number" | "wasSent" | "wasLeft" | "said" | "isDenied" | "refusals"
->;
+> & {
+  readonly choice?: "done";
+};
 
 export type Books = {
   readonly edits: ReadonlyMap<number, Edit>;

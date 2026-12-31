@@ -1,5 +1,5 @@
-import { openBooks } from "./books.ts";
-import type { Task } from "./canvas.ts";
+import { digestOf, type Edit, openBooks } from "./books.ts";
+import { type Task, taskOf } from "./canvas.ts";
 import { type Devices, watchDevices } from "./devices.ts";
 import { sayError } from "./errors.ts";
 import type { Caller, Mail } from "./network.ts";
@@ -66,6 +66,30 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
   const early = new Set<number>();
 
+  function lostLookup({ tab, replaces, content }: Edit, error: Error): boolean {
+    if (
+      replaces?.said?.state !== "left" ||
+      content === replaces.content ||
+      sayError(error) !==
+        "the page does not take it, because the closed-tab edit has not been confirmed absent"
+    ) {
+      return false;
+    }
+
+    const picture = tabs.get(tab)?.page()?.picture();
+    const retry = picture?.list.find(({ key }) => key === replaces.name);
+
+    return (
+      picture?.isWelcome === false &&
+      picture.connection !== "live" &&
+      devices.of(tab).held.has(replaces) &&
+      retry?.state === "refused" &&
+      retry.reason === "not kept" &&
+      retry.isChecking === true &&
+      digestOf(taskOf(retry.work)) === content
+    );
+  }
+
   function retry(tab: number, key: string | undefined) {
     const edit = people.listedAs(tab, key);
 
@@ -125,6 +149,8 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
 
       if (isHeldBack) {
         saw("undo turned away at the click");
+      } else if (lostLookup(edit, error)) {
+        saw("a changed retry lost its connection before its turn");
       } else if (!early.has(id) && !isPlanted(error)) {
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
       }

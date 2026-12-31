@@ -833,6 +833,15 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
             undoAgain(each);
           }
 
+          if (
+            isDone &&
+            each.choice === undefined &&
+            each.before !== undefined &&
+            !devices.of(tab).held.has(each)
+          ) {
+            each.before = { ...each.before, choice: "done" };
+          }
+
           if (each.choice === "asked" && !isSentAgain && (isDone || each.number === undefined)) {
             each.choice = "done";
           } else if (each.choice === "asked" && each.drops === 0) {

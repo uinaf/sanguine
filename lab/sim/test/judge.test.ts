@@ -1552,6 +1552,67 @@ test.each(["missing", "previous connection", "wrong edit", "current connection"]
   },
 );
 
+test.each([
+  "checking again",
+  "still connected",
+  "still welcome",
+  "another error",
+  "no work",
+  "old work",
+  "unchanged retry",
+  "original missing",
+  "wrong key",
+  "not checking",
+  "another refusal",
+  "no lookup",
+])("when a changed retry loses its lookup before the device takes it: %s", (how) => {
+  const now = court();
+  leaveEdit(now);
+
+  if (how !== "no lookup") {
+    now.hears(notInLog(1, 1, 0));
+  }
+
+  const changes = changesOf("create", 1, how === "unchanged retry" ? 1 : 2);
+  now.judge.asks(1, 2, byHand(changes), keyFor(1));
+
+  if (how === "original missing") {
+    now.keeps([], []);
+  }
+
+  const refused: Item = {
+    key: keyFor(how === "wrong key" ? 2 : 1),
+    work: { kind: "changes", changes: how === "old work" ? changesOf("create", 1, 1) : changes },
+    state: "refused",
+    reason: how === "another refusal" ? "not saved" : "not kept",
+    isChecking: how !== "not checking",
+    isFromBefore: false,
+  };
+
+  now.slips({
+    connection: how === "still connected" ? "live" : "offline",
+    isWelcome: how === "still welcome",
+    list: how === "no work" ? [] : [refused],
+  });
+
+  const cause = new Error(
+    how === "another error" ? "queue failed" : "the closed-tab edit has not been confirmed absent",
+  );
+
+  now.judge.doesNotTake(2, new Error("the page does not take it", { cause }));
+  const expected = `edit 2 of Ann: the page does not take it, because ${cause.message}`;
+
+  if (how === "original missing") {
+    expect(whats(now)).toEqual(["the device lost an edit", expected]);
+
+    return;
+  }
+
+  expect(whats(now)).toEqual(
+    how === "checking again" ? [] : how === "no lookup" ? ["retry before lookup"] : [expected],
+  );
+});
+
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();
   const { judge } = now;
@@ -1600,6 +1661,32 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   now.draws({ list: [] });
 
   expect(whats(now)).toEqual([]);
+});
+
+test.each([
+  { drop: "worked", found: [] },
+  { drop: "failed", found: ["the page forgot an edit"] },
+])("a page closes while an edit goes again, and its earlier drop $drop", ({ drop, found }) => {
+  const now = court();
+  const { judge } = now;
+  const isDone = drop === "worked";
+
+  refusesOne(now);
+
+  const settle = judge.drops(1, keyFor(1));
+
+  judge.asksAgain(1, keyFor(1));
+
+  if (isDone) {
+    now.keeps([], []);
+  }
+
+  settle(isDone);
+  judge.closes(1);
+  judge.opens(1);
+  now.draws({ list: [] });
+
+  expect(whats(now)).toEqual(found);
 });
 
 test.each([

@@ -1,0 +1,12 @@
+Break: A room that does not open in time blames a failure that was over at once
+Promise: a-problem-names-its-canvas
+Rule: #495
+Test: packages/room/test/opening.test.ts > a room that does not open in time says why only if that took most of it: a failure comes at once
+
+--- a/packages/room/src/opening.ts
++++ b/packages/room/src/opening.ts
+@@ -74,3 +74,3 @@
+     failed: (cause: unknown) => {
+-      last = isMostlyOver ? { cause } : undefined;
++      last = { cause };
+     },

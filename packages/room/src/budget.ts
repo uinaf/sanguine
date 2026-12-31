@@ -326,6 +326,9 @@ export const stopPlaces = sharedStopPlaces;
  */
 export const openingAnswerMs = 30_000;
 
+/** Only a read failure in the latter half of the wait can explain an opening timeout. */
+export const openingFailureAfterMs = openingAnswerMs / 2;
+
 /**
  * How long a page waits for the list of client ids, for all its questions together. It hangs up by itself
  * after 10 s without a message.

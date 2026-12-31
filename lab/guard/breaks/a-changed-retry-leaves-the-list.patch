@@ -1,0 +1,12 @@
+Break: A changed edit of a closed tab leaves the list when the core stops during its retry
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/page.test.ts > E5: a changed retry of a closed-tab edit stays on the list when the core stops
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2745,3 +2745,3 @@
+-        if (isOnlyOriginal || (Error.isError(error) && error.name === "RunIsOver")) {
++        if (isOnlyOriginal || (left && !lost.has(item)) || (Error.isError(error) && error.name === "RunIsOver")) {
+           announce();
+           throw error;

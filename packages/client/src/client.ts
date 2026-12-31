@@ -706,9 +706,11 @@ export async function openClient(
     historyId: string;
     isLost: boolean;
     retry?: Edit;
+    isChanged?: boolean;
   }> = [];
 
   const lost = new WeakSet<Item>();
+  const changed = new WeakSet<Item>();
   let lastKey = 0;
   let peopleBefore = 0;
   let connection: Connection | undefined;
@@ -1542,7 +1544,10 @@ export async function openClient(
     }
 
     if (mine.how.state === "left" && outcome.case !== "unknown") {
-      notKept = notKept.filter(({ retry }) => retry !== asked);
+      notKept = notKept.filter(
+        ({ retry, isChanged }) =>
+          retry !== asked || (isChanged === true && outcome.case === "notInLog"),
+      );
     }
 
     if ((mine.goesAfter === true || mine.how.state === "left") && outcome.case === "notInLog") {
@@ -2343,7 +2348,9 @@ export async function openClient(
         .map(({ key, work, historyId: its, retry }): Item => {
           return {
             ...{ key, work, state: "refused", reason: "not kept" },
-            ...(retry && { isChecking: true }),
+            ...(unseen.some((each) => each.edit === retry && checking(each)) && {
+              isChecking: true,
+            }),
             isFromBefore: isFromBefore(its, work),
           };
         }),
@@ -2362,13 +2369,13 @@ export async function openClient(
       dismissed = new Set([...dismissed, key]);
     }
 
-    notKept = notKept.filter((item) => item.key !== key);
     saved = saved.filter((item) => item.key !== key);
     recorded = { ...recorded, saved: recorded.saved.filter((item) => item.key !== key) };
 
     const removing = unseen.find(({ edit }) => keyOf(edit) === key);
 
     if (!removing) {
+      notKept = notKept.filter((item) => item.key !== key);
       showStates();
 
       return;
@@ -2382,7 +2389,7 @@ export async function openClient(
     }
 
     try {
-      await putAside(unseen.filter(isOther));
+      await putAside(unseen.filter(isOther), undefined, key);
     } catch (error) {
       if (wasAbsent) {
         checked?.add(removing.edit);
@@ -2420,6 +2427,10 @@ export async function openClient(
   }
 
   function resumeOriginal(item: Item, original: UnseenEdit): string {
+    if (changed.has(item) && unseen.includes(original)) {
+      throw new Broken("the closed-tab edit has not been confirmed absent");
+    }
+
     const key = keyOf(original.edit);
     keeping = keeping.filter((other) => other.key !== item.key);
     announce();
@@ -2584,7 +2595,11 @@ export async function openClient(
     return { ...all, digest: await digest(content.bytes) };
   }
 
-  async function putAside(aside: ReadonlyArray<UnseenEdit>, closed?: ClosedRecord): Promise<void> {
+  async function putAside(
+    aside: ReadonlyArray<UnseenEdit>,
+    closed?: ClosedRecord,
+    dropped?: string,
+  ): Promise<void> {
     const before = unseen;
 
     unseen = aside;
@@ -2594,6 +2609,10 @@ export async function openClient(
     } catch (error) {
       unseen = before;
       throw new Broken("the device did not take the change of the list", { cause: error });
+    }
+
+    if (dropped !== undefined) {
+      notKept = notKept.filter((item) => item.key !== dropped);
     }
 
     showStates();
@@ -2692,6 +2711,16 @@ export async function openClient(
             throw new RunIsOver("the restored canvas did not open, so no run can begin in it yet");
           }
 
+          if (left && work.kind === "changes") {
+            changed.add(item);
+
+            const { digest: next } = await signed(contentOf(work, clickedIn, runOf), left.edit);
+
+            if (isSame(next, left.edit.digest)) {
+              changed.delete(item);
+            }
+          }
+
           if (left && lookupExpired(left)) {
             return resumeOriginal(item, left);
           }
@@ -2719,7 +2748,9 @@ export async function openClient(
 
         keeping = keeping.filter((other) => other.key !== key);
 
-        if ((left && !lost.has(item)) || (Error.isError(error) && error.name === "RunIsOver")) {
+        const isOnlyOriginal = left !== undefined && !lost.has(item) && !changed.has(item);
+
+        if (isOnlyOriginal || (Error.isError(error) && error.name === "RunIsOver")) {
           announce();
           throw error;
         }
@@ -2729,7 +2760,7 @@ export async function openClient(
           {
             ...{ key: failed, work: withHistory(current, runOf) },
             ...{ historyId: clickedIn, isLost: !left && lost.has(item) },
-            ...(left && { retry: left.edit }),
+            ...(left && { retry: left.edit, isChanged: changed.has(item) }),
           },
         ];
 
