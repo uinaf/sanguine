@@ -47,8 +47,8 @@ const reasons = {
 };
 
 const placeOf = (at: number) => ({
-  x: -455 + (at % 4) * 230,
-  y: -260 + Math.floor(at / 4) * 106,
+  x: -340 + (at % 3) * 230,
+  y: -330 + Math.floor(at / 3) * 106,
 });
 
 function nextTitle(cards: ReadonlyArray<{ readonly title: string }>): string {
