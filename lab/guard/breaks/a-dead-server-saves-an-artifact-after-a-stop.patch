@@ -1,0 +1,13 @@
+Break: A save of an artifact from a dead server lands after a Stop on the next one
+Promise: old-server-writes-nothing
+Rule: rules 1
+Test: packages/room/test/stop-takeover.test.ts > after a takeover and a Stop, an artifact save of the dead server does not land
+
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
+@@ -306,2 +306,4 @@
+-      return owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
++      return canvas?.history === owner.history
++        ? work()
++        : { tag: "fenced", fence: canvas?.fence ?? 0 };
+     });

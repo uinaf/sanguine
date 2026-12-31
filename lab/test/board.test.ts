@@ -1,3 +1,6 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
 import { afterEach, expect, test } from "vite-plus/test";
 
 import {
@@ -96,9 +99,11 @@ test(
         expect(await lookFor(ann.status, "Saved")).toBe("Saved");
 
         const unlock = lockFile(lab);
+        const answer = ann.page.waitForResponse("**/board/agent");
 
         await ann.clicks("Ask the planner");
         await lookFor(ann.note, "The planner begins.");
+        expect((await answer).status()).toBe(500);
         expect(await look(ann.note, (note) => note.endsWith("You can ask again."))).toBe(unknown);
         expect(await ann.button("ask")).toBe("on");
         unlock();
@@ -109,6 +114,69 @@ test(
         expect(next.status === 409 ? "busy" : "free", "after it gave up").toBe("free");
       },
       { SANGUINE_AGENT_WAIT_MS: "1000" },
+    ),
+);
+
+test(
+  "a planner that lost its count in a restore lets the person ask again",
+  { timeout: limitMs },
+  ({ task }) =>
+    withBoard(task.name, async ({ opens }) => {
+      const ann = await opens();
+      const unknown = "No card has a week from the planner. You can ask again.";
+
+      await ann.clicks("Add 40 cards");
+      expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+      await ann.page.route("**/board/agent", (request) => request.fulfill({ status: 204 }));
+      await ann.clicks("Ask the planner");
+      expect(await look(ann.note, (note) => note.endsWith("You can ask again."))).toBe(unknown);
+      expect(await ann.button("ask")).toBe("on");
+    }),
+);
+
+test(
+  "a restore while the planner moves cards gives no count and keeps the weeks already saved",
+  { timeout: limitMs },
+  ({ task }) =>
+    withBoard(
+      task.name,
+      async ({ lab, opens }) => {
+        const ann = await opens();
+
+        await ann.clicks("Add 40 cards");
+        expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+        const answer = ann.page.waitForResponse("**/board/agent");
+
+        await ann.clicks("Ask the planner");
+        expect(
+          await look(
+            () => movesIn(lab).length,
+            (n) => n > 0,
+          ),
+        ).toBeGreaterThan(0);
+
+        using database = new DatabaseSync(join(lab.storage, "lab.db"), { timeout: 5000 });
+
+        database.exec(`
+          UPDATE canvas SET history = 'restored', extended = NULL, address = '', for_stop = 0,
+            earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo',
+              (SELECT head FROM log WHERE canvas = 'board' AND log = '')))
+          WHERE id = 'board'`);
+
+        const saved = movesIn(lab);
+        const weeks = weeksInFile(lab);
+        const note = `The planner set the week of ${saved.length} cards.`;
+
+        expect(saved.length).toBeLessThan(40);
+        expect((await answer).status()).toBe(204);
+        expect(await lookFor(ann.status, "Nothing to save")).toBe("Nothing to save");
+        expect(await look(ann.note, (text) => text.startsWith(note))).toContain(note);
+        expect(await ann.weeks()).toEqual(weeks);
+        expect(await ann.button("ask")).toBe("off");
+        expect(movesIn(lab)).toEqual(saved);
+      },
+      { SANGUINE_AGENT_PAUSE_MS: "400" },
     ),
 );
 
