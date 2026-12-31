@@ -26,7 +26,7 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [The server forgets each restore at once, so the operator never hears that a canvas goes back again and again](../lab/guard/breaks/a-canvas-that-goes-back-again-and-again-is-no-news.patch)
 - Checked by: [an undo of 16 native changes on SQLite survives a kill after the commit](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [On SQLite, a commit stores its entries first, and its head in a second transaction](../lab/guard/breaks/a-commit-on-sqlite-is-two-transactions.patch)
-- Checked by: [a log of format 5 opens as it was: a run that replaced more than 4 MiB](../packages/core/test/format-5.test.ts)
+- Checked by: [a log of format 6 opens as it was: a run that wrote on 70 objects](../packages/core/test/format-6.test.ts)
   - Caught this mistake: [A log does not open when one run wrote on 70 objects](../lab/guard/breaks/a-large-run-does-not-open.patch)
 - Checked by: [a log without its beginning does not open as an empty canvas](../packages/room/test/opening.test.ts)
   - Caught this mistake: [A log that is not complete opens as an empty canvas](../lab/guard/breaks/a-log-without-its-beginning-opens-empty.patch)
@@ -34,8 +34,6 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [The server confirms before it stores, seen in the browser](../lab/guard/breaks/a-person-sees-saved-too-early.patch)
 - Checked by: [a process that is killed after the commit leaves both an entry and what finds it, or neither](../packages/journal/test/object.test.ts)
   - Caught this mistake: [A Durable Object says stored now, and writes 200 ms later](../lab/guard/breaks/an-object-writes-later.patch)
-- Checked by: [a log of format 5 opens as it was: a run undone after 1,000 others ended](../packages/core/test/format-5.test.ts)
-  - Caught this mistake: [The core forgets a run after 900 newer ones, so a log with a later undo of it does not open](../lab/guard/breaks/an-old-run-is-gone-from-the-log.patch)
 - Checked by: [nobody hears anything before the batch is stored](../packages/room/test/room.test.ts)
   - Caught this mistake: [The room confirms before it stores](../lab/guard/breaks/confirm-before-storing.patch)
 - Checked by: [on macOS a journal starts only when a flush reaches the disk](../packages/journal/test/sqlite.test.ts)
@@ -352,6 +350,8 @@ When the page says that your work is saved, it stays saved, also when a server s
 
 - Checked by: [a log with a hole is never read as if it were whole](../packages/journal/test/sqlite.test.ts)
   - Caught this mistake: [A log opens although an entry in the middle is missing](../lab/guard/breaks/a-gap-in-the-log-is-not-seen.patch)
+- Checked by: [a log undone after 1,000 closings is not valid in format 6](../packages/core/test/format-6.test.ts)
+  - Caught this mistake: [The core keeps a run after 1,000 closings, so a log with a later undo of it opens](../lab/guard/breaks/an-old-run-is-gone-from-the-log.patch)
 - Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
   - Caught this mistake: [\`load\` accepts entries after a gap](../lab/guard/breaks/load-accepts-entries-after-a-gap.patch)
 
@@ -614,8 +614,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
 
 #### A second click on Undo or Stop makes no second edit
 
-- Checked by: [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-5.test.ts)
-  - Caught this mistake: [After 1,000 more entries, a second undo of a run gets an entry of its own](../lab/guard/breaks/a-late-second-undo-is-saved.patch)
+- Checked by: [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-6.test.ts)
+  - Caught this mistake: [After 1,000 more closings, a second undo of an undone run gets an entry of its own](../lab/guard/breaks/a-late-second-undo-is-saved.patch)
 - Checked by: [a second click on undo or stop adds nothing](../packages/client/test/runs.test.ts)
   - Caught this mistake: [The page does not see that the same undo or stop already waits](../lab/guard/breaks/a-second-click-is-an-edit.patch)
 
@@ -1243,7 +1243,7 @@ What an app can expect of our packages, and what an operator can.
 | --- | --- |
 | U1 | [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts) (kept) |
 | U2 | [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts) (kept) |
-| U3 | [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-5.test.ts) (kept)<br>[a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
+| U3 | [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-6.test.ts) (kept)<br>[a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
 | U4 | [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
 | U5 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |
 | U6 | Not built: [#46](https://github.com/uinaf/sanguine/issues/46) |

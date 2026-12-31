@@ -1,18 +1,21 @@
-Break: After 1,000 more entries, a second undo of a run gets an entry of its own
+Break: After 1,000 more closings, a second undo of an undone run gets an entry of its own
 Promise: one-click-counts
 Rule: U3
-Test: packages/core/test/format-5.test.ts > a second click hears of the first undo: a run undone before 1,000 others ended
+Test: packages/core/test/format-6.test.ts > a second click hears of the first undo: a run undone before 1,000 others ended
 
-diff --git a/blood/core/decide.blood b/blood/core/decide.blood
-index a871596..5a7bce6 100644
---- a/blood/core/decide.blood
-+++ b/blood/core/decide.blood
-@@ -187,7 +187,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
-         match request.kind {
-             .StartRun(_) => { is_start = true }
-             .UndoRun(undo) => {
--                if core.runs.stage_of(base, top, undo.run) is .Some(.Undone(position)) { return Decided { outcome: .Undone(position), saved: .None } }
-+                if core.runs.stage_of(base, top, undo.run) is .Some(.Undone(position)) { if top.head - position < 1_000 { return Decided { outcome: .Undone(position), saved: .None } } }
-             }
-             _ => {}
-         }
+diff --git a/blood/core/runs.blood b/blood/core/runs.blood
+--- a/blood/core/runs.blood
++++ b/blood/core/runs.blood
+@@ -394,9 +394,9 @@
+         top.runs.passed += 1
+         let .Some(known) = find(base, top, closing.run) else { continue }
+         if known.closed_at != closing.position { continue }
+-        let at = change(base, mut top, closing.run)
+-        top.runs.all[at].is_gone = true
+-        top.runs.all[at].forget()
++        let at = change(base, mut top, closing.run)
++        top.runs.all[at].stage = .Ended
++        top.runs.all[at].forget()
+         top.runs.less_closed += 1
+         if closing.run > top.runs.forgotten { top.runs.forgotten = closing.run }
+     }
