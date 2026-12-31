@@ -1,0 +1,12 @@
+Break: A new claim says an edit was not saved while the same tab can still send it
+Promise: every-edit-ends
+Rule: #667
+Test: packages/cloudflare/test/intents.test.ts > a run is not forgotten while its edits are on their way, also under a new claim of the same object
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -288,3 +288,2 @@
+-    const isFinal = attempt === undefined ? owner.fence > intent.fence : isRefused || isOver;
+-
++    const isFinal = owner.fence > intent.fence || isRefused || isOver;
+     return isFinal ? "not_saved" : "unknown";

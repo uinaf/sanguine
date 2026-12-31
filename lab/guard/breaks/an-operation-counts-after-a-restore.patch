@@ -1,0 +1,12 @@
+Break: An operation from before a restore is answered from the history after it
+Promise: every-edit-ends
+Rule: E11
+Test: packages/cloudflare/test/intents.test.ts > operations from before a restore keep their places, and a full object sends nothing
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -251,3 +251,3 @@
+-    if (intent === undefined || owned === undefined || intent.history !== owned.owner.history) {
++    if (intent === undefined || owned === undefined) {
+       return "unknown";
+     }

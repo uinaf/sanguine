@@ -1,0 +1,17 @@
+Break: The permission of an operation is read when it is asked for, and not when it leaves
+Promise: every-edit-ends
+Rule: #667
+Test: packages/cloudflare/test/intents.test.ts > a permission that ends while an intent waits stops what has not left, and a stop what has
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -227,5 +227,4 @@
+     storage.transactionSync(() => {
+-      issueNow(attempt.issue);
+       rows(
+         "INSERT INTO agent_intent VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         ...[...partsOf(run), operation, payload, edit.madeIn, owner.fence],
+@@ -356,2 +355,3 @@
++      issueNow(issue);
+       attempts.set(key, attempt);
+       attempt.result = send(attempt, () => canvas.edit(changes));

@@ -1,0 +1,15 @@
+Break: A second caller gets the answer of the first although only the first issued an edit
+Promise: every-edit-ends
+Rule: #667
+Test: packages/cloudflare/test/intents.test.ts > of two calls at once only the one that made the edit gets its answer
+
+--- a/packages/cloudflare/src/intents.ts
++++ b/packages/cloudflare/src/intents.ts
+@@ -333,2 +333,2 @@
+       if (open?.result !== undefined && isSame(open.payload, asked)) {
+-        const { outcome } = await open.result;
++        const result = await open.result;
+@@ -336,2 +336,2 @@
+-        return { outcome };
++        return result;
+       }

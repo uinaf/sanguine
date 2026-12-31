@@ -106,8 +106,14 @@ export class Canvas extends app.Canvas {
       case "/inventory": {
         const rows = this.#sql.exec("SELECT state FROM snapshot");
 
+        const intents = this.#sql.exec(
+          "SELECT name FROM sqlite_master WHERE name = 'agent_intent'",
+        );
+
         return Response.json({
           ...inventory(),
+          ownIntents: Object.hasOwn(this, "intents"),
+          tables: [...intents].length,
           ready,
           saved,
           states: [...rows].map((row) => row["state"]),
