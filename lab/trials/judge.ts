@@ -7,7 +7,7 @@ import {
   type Page,
   person,
   type SavedRun,
-  type Scenario,
+  type StreetScenario,
   Task,
   tasks,
 } from "./tasks.ts";
@@ -54,7 +54,7 @@ function checkUndo(run: SavedRun, five: ReadonlySet<string>) {
 }
 
 export function judge(
-  scenario: Scenario,
+  scenario: StreetScenario,
   before: ReadonlyArray<Card>,
   { cards, runs, leftOut }: ReturnType<typeof picture>,
   undone = false,

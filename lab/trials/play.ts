@@ -9,6 +9,7 @@ import { newTab } from "../../packages/testing/src/tab.ts";
 import { type App, startApp } from "../../packages/testing/src/testing.ts";
 import { type Call, caller, conflictRows, rows, runName, stopName, Unknown } from "./http.ts";
 import { judge, picture, requireThat, Wrong } from "./judge.ts";
+import { organizeAttempt } from "./organize.ts";
 import { begin, type RecordEvent } from "./record.ts";
 import {
   agent,
@@ -20,11 +21,12 @@ import {
   type Page,
   Plan,
   type Scenario,
+  type StreetScenario,
   Task,
   tasks,
 } from "./tasks.ts";
 
-async function seed(page: Page, scenario: Scenario) {
+async function seed(page: Page, scenario: StreetScenario) {
   const cards = fixture(scenario);
 
   for (let at = 0; at < cards.length; at += 200) {
@@ -223,7 +225,13 @@ async function lostReply(
   await call("finish", { run });
 }
 
-async function script(app: App, scenario: Scenario, page: Page, call: Call, record: RecordEvent) {
+async function script(
+  app: App,
+  scenario: StreetScenario,
+  page: Page,
+  call: Call,
+  record: RecordEvent,
+) {
   const run = runName(await call("start", { agent, task: tasks[scenario].prompt }));
 
   if (scenario === "lostRead" || scenario === "lostChanged") {
@@ -279,7 +287,7 @@ async function demo(app: App, before: ReadonlyArray<Card>, record: RecordEvent) 
   record({ action: "Ann moved five tasks to week 20", tasks: first.map((card) => card.title) });
 }
 
-async function play(app: App, scenario: Scenario, record: RecordEvent, signal: AbortSignal) {
+async function play(app: App, scenario: StreetScenario, record: RecordEvent, signal: AbortSignal) {
   const page = await app.openTab(Plan);
   const before = await seed(page, scenario);
   record({ stage: "before", cards: before });
@@ -404,6 +412,10 @@ async function decide(action: "approve" | "decline", record: RecordEvent, signal
 }
 
 export async function attempt(folder: string, revision: string, scenario: Scenario) {
+  if (scenario === "organize") {
+    return organizeAttempt(folder, revision);
+  }
+
   const { file, record } = begin(folder, revision, scenario);
 
   try {

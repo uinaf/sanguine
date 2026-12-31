@@ -19,17 +19,25 @@ export class Unknown extends Error {
   override name = Unknown.name;
 }
 
-export function caller(url: string, record: RecordEvent, signal: AbortSignal) {
+export function caller(
+  url: string,
+  record: RecordEvent,
+  signal: AbortSignal,
+  canvas = "street-party",
+) {
   return async (tool: Tool, input: object, expected?: Expected) => {
     record({ tool, input });
 
-    const response = await fetch(`${url}/sanguine/canvas/street-party/tools/${tool}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-      redirect: "error",
-      signal,
-    });
+    const response = await fetch(
+      `${url}/sanguine/canvas/${encodeURIComponent(canvas)}/tools/${tool}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+        redirect: "error",
+        signal,
+      },
+    );
 
     if (expected === "withhold" || expected === "withhold refusal") {
       if (expected === "withhold refusal") {
@@ -135,6 +143,30 @@ export function rows(text: string) {
   return marked(text).map((line) => {
     const value: unknown = JSON.parse(line);
     requireThat(is(row, value), "expected a complete task row");
+    const [id, , fields, ref] = value;
+    requireThat(id !== ref, "missing observation reference");
+
+    return { id, ...fields, ref };
+  });
+}
+
+const placedRow = strictTuple([
+  name,
+  literal("card"),
+  strictObject({
+    title: string(),
+    x: number(),
+    y: number(),
+    width: number(),
+    height: number(),
+  }),
+  name,
+]);
+
+export function placedRows(text: string) {
+  return marked(text).map((line) => {
+    const value: unknown = JSON.parse(line);
+    requireThat(is(placedRow, value), "expected a complete placed card row");
     const [id, , fields, ref] = value;
     requireThat(id !== ref, "missing observation reference");
 

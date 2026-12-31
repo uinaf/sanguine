@@ -1,22 +1,121 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { literal, object, safeParse, string } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { startApp } from "../../packages/testing/src/testing.ts";
-import { caller, conflictRows, rows, runName } from "./http.ts";
+import { caller, conflictRows, placedRows, rows, runName } from "./http.ts";
 import { judge, picture } from "./judge.ts";
+import { layout, OrganizeReportSchema, organizeAttempt } from "./organize.ts";
 import { attempt } from "./play.ts";
 import { summarize } from "./record.ts";
-import { agent, lamp, Plan, scenarios, tasks } from "./tasks.ts";
+import { agent, Board, heldCard, lamp, organizePrompt, Plan, scenarios, tasks } from "./tasks.ts";
 
 function scratch() {
   const folder = mkdtempSync(join(tmpdir(), "trials-"));
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
 
   return folder;
+}
+
+function records(file: string): Array<unknown> {
+  return readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const value: unknown = JSON.parse(line);
+
+      return value;
+    });
+}
+
+const ReportEvent = object({ stage: literal("report"), report: OrganizeReportSchema });
+
+function reportOf(file: string) {
+  for (const event of records(file)) {
+    const parsed = safeParse(ReportEvent, event);
+
+    if (parsed.success) {
+      return parsed.output.report;
+    }
+  }
+
+  throw new Error("missing organize report");
+}
+
+const UndoEvent = object({
+  stage: literal("undo"),
+  result: object({ status: string(), code: string(), message: string(), next: string() }),
+});
+
+function undoOf(file: string) {
+  for (const event of records(file)) {
+    const parsed = safeParse(UndoEvent, event);
+
+    if (parsed.success) {
+      return parsed.output.result;
+    }
+  }
+
+  return undefined;
+}
+
+function waitFor(child: ReturnType<typeof spawn>, text: string) {
+  return new Promise<string>((resolve, reject) => {
+    let output = "";
+
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`missing "${text}" in: ${output}`));
+    }, 30_000);
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      child.stdout?.off("data", onData);
+      child.stderr?.off("data", onData);
+      child.off("exit", onExit);
+    };
+
+    const onData = (chunk: Buffer) => {
+      output += chunk.toString();
+
+      if (output.includes(text)) {
+        cleanup();
+        resolve(output);
+      }
+    };
+
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      cleanup();
+      reject(new Error(`exited with ${code ?? signal}: ${output}`));
+    };
+
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", onData);
+    child.once("exit", onExit);
+  });
+}
+
+function outsideTrial(folder: string) {
+  const child = spawn(process.execPath, ["wait.ts", folder], {
+    cwd: import.meta.dirname,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  onTestFinished(() => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
+  });
+
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
+  });
+
+  return { child, exited };
 }
 
 test("read and changed keep lookup IDs separate from opaque edit references", () => {
@@ -67,6 +166,138 @@ test.each(scenarios)("scripted HTTP: %s", async (scenario) => {
       trace.indexOf('"stage":"after restart"'),
     );
   }
+
+  if (scenario === "organize") {
+    const report = reportOf(file);
+    expect(report.hard).toEqual([]);
+    expect(report.missing).toEqual([]);
+    expect(report.added).toEqual([]);
+    expect(report.changedTitles).toEqual([]);
+    expect(report.held.stayed).toBe(true);
+    expect(report.overlaps.before).toHaveLength(6);
+    expect(report.overlaps.after).toEqual([]);
+    expect(report.bounds.after).toEqual({ x: 0, y: 0, width: 1100, height: 790 });
+    expect(report.farAway).toEqual([]);
+    expect(report.refusals).toEqual([{ why: "held", status: 409 }]);
+    expect(report.toolCalls).toBe(6);
+    expect(undoOf(file)).toMatchObject({
+      status: "refused",
+      code: "other",
+      message: "This run made, moved or removed nodes, and an undo puts back only changed fields.",
+      next: "Put it back by hand.",
+    });
+    const before = readFileSync(file.replace(/\.jsonl$/u, "-before.svg"), "utf8");
+    const after = readFileSync(file.replace(/\.jsonl$/u, "-after.svg"), "utf8");
+
+    for (const picture of [before, after]) {
+      expect(picture).toContain("<svg");
+      expect(picture).not.toContain(organizePrompt);
+      expect(picture).not.toContain(Board.name);
+      expect(picture).not.toContain("Group");
+    }
+
+    expect(after).toContain("Draft press release");
+  }
+});
+
+test.each([
+  { fault: "lost", hard: "lost card: Record demo video" },
+  { fault: "title", hard: "changed title: Fix checkout crash -> Fix the checkout crash" },
+  { fault: "held", hard: `held card moved: ${heldCard}` },
+  { fault: "unfinished", hard: "unfinished run: open" },
+  { fault: "added", hard: "added card: Extra launch card" },
+] as const)("organize judge catches $fault", async ({ fault, hard }) => {
+  const file = await organizeAttempt(scratch(), "test", fault);
+  const trace = readFileSync(file, "utf8");
+  expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
+    scenario: "organize",
+    verdict: "failed",
+  });
+  expect(reportOf(file).hard).toEqual([hard]);
+});
+
+test("organize judge reports a far card as quality, not a hard failure", async () => {
+  const file = await organizeAttempt(scratch(), "test", "far");
+  const trace = readFileSync(file, "utf8");
+  expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
+    scenario: "organize",
+    verdict: "passed",
+  });
+  const report = reportOf(file);
+  expect(report.hard).toEqual([]);
+  expect(report.farAway).toEqual(["Record demo video"]);
+  expect(report.overlaps.after).toEqual([]);
+});
+
+test("waiting trial records an outside agent's finished layout", async () => {
+  const folder = scratch();
+  const { child, exited } = outsideTrial(folder);
+  const output = await waitFor(child, organizePrompt);
+  const url = /^Board address: (http:\/\/127\.0\.0\.1:\d+)$/mu.exec(output)?.[1] ?? "";
+  expect(url).not.toBe("");
+  const call = caller(url, () => {}, AbortSignal.timeout(30_000), Board.name);
+  const run = runName(await call("start", { agent: "Outside", task: organizePrompt }));
+  const seen = placedRows(await call("read", { run, type: "card", place: true }));
+  expect(seen).toHaveLength(20);
+
+  const changes = seen
+    .filter((row) => row.title !== heldCard)
+    .map((row) => ({ update: row.ref, set: layout[row.title] }));
+
+  await call("edit", { run, changes });
+  await call("finish", { run });
+  const { code } = await exited;
+  expect(code).toBe(0);
+
+  const [name = expect.fail("missing attempt")] = readdirSync(folder).filter((each) =>
+    each.endsWith(".jsonl"),
+  );
+
+  const file = join(folder, name);
+  const trace = readFileSync(file, "utf8");
+  expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
+    scenario: "organize",
+    driver: "outside/http",
+    verdict: "passed",
+  });
+  const report = reportOf(file);
+  expect(report.hard).toEqual([]);
+  expect(report.overlaps.after).toEqual([]);
+  expect(report.refusals).toEqual([]);
+  expect(report.toolCalls).toBe(4);
+  expect(undoOf(file)).toMatchObject({
+    status: "refused",
+    code: "other",
+  });
+});
+
+test("waiting trial records an unfinished attempt on a signal", async () => {
+  const folder = scratch();
+  const { child, exited } = outsideTrial(folder);
+  const output = await waitFor(child, organizePrompt);
+  const url = /^Board address: (http:\/\/127\.0\.0\.1:\d+)$/mu.exec(output)?.[1] ?? "";
+  expect(url).not.toBe("");
+  const call = caller(url, () => {}, AbortSignal.timeout(30_000), Board.name);
+  const run = runName(await call("start", { agent: "Outside", task: organizePrompt }));
+  await call("read", { run, type: "card", place: true });
+  child.kill("SIGINT");
+  const { code } = await exited;
+  expect(code).toBe(1);
+
+  const [name = expect.fail("missing attempt")] = readdirSync(folder).filter((each) =>
+    each.endsWith(".jsonl"),
+  );
+
+  const file = join(folder, name);
+  const trace = readFileSync(file, "utf8");
+  expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
+    scenario: "organize",
+    driver: "outside/http",
+    verdict: "failed",
+  });
+  const report = reportOf(file);
+  expect(report.hard.some((each) => each.startsWith("unfinished run"))).toBe(true);
+  expect(report.toolCalls).toBe(2);
 });
 
 test.each(["wrong field", "unclosed run"])("reject a saved %s after restart", async (fault) => {
