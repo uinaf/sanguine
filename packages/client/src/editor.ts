@@ -4,6 +4,7 @@ export {
   surface,
   type Box,
   type Callbacks,
+  type Change,
   type Color,
   type Item,
   type Mark,

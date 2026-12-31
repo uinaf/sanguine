@@ -20,11 +20,17 @@ export type Item = {
   id: string;
   /** In the coordinates of the drawing. */
   box: Box;
-  /** Moves the item to this point of the drawing. */
-  move: (at: Point) => void;
-  /** Removes the item. Without it, Delete leaves the item alone. */
+  /** Moves the item to this point of the drawing. Without `change`, the surface calls this. */
+  move?: ((at: Point) => void) | undefined;
+  /** Removes the item. Without `change`, Delete calls this. */
   remove?: (() => void) | undefined;
 };
+
+/** One part of a change that touches marks and items together. */
+export type Change =
+  | { readonly kind: "ink"; readonly id: string; readonly ink: string }
+  | { readonly kind: "move"; readonly id: string; readonly to: Point }
+  | { readonly kind: "remove"; readonly id: string };
 
 /** Where this person is on the drawing, for showing it to others. */
 export type Presence = {
@@ -43,6 +49,11 @@ export type Callbacks = {
    * each mark on its own, so some of them can fail and each one can be its own step to undo.
    */
   saveAll?: ((changes: ReadonlyArray<Pick<Mark, "id" | "ink">>) => void) | undefined;
+  /**
+   * One move, erase or delete of marks and items together. Save all of it or nothing. When given,
+   * `save`, `saveAll` and the item callbacks are not used for these actions.
+   */
+  change?: ((changes: ReadonlyArray<Change>) => void) | undefined;
   /**
    * Copies of the selected marks, for Ctrl+D or Command+D. Add all of them or none, and give their ids in
    * the same order at once, or none when you add nothing. The next `render` that has them selects them.
@@ -131,13 +142,13 @@ function createMark(id: string, ink: Ink) {
 
 type Visible = ReturnType<typeof createMark> & { bounds?: DOMRect | undefined };
 
-type Change = { by: Point; corner: Corner | null };
+type Displacement = { by: Point; corner: Corner | null };
 
-const still: Change = { by: { x: 0, y: 0 }, corner: null };
+const still: Displacement = { by: { x: 0, y: 0 }, corner: null };
 
 const shift = (ink: Ink, by: Point): Ink => ({ ...ink, x: ink.x + by.x, y: ink.y + by.y });
 
-function changed(ink: Ink, { by, corner }: Change): Ink {
+function changed(ink: Ink, { by, corner }: Displacement): Ink {
   return corner ? { ...ink, d: resize(ink.d, corner, by) } : shift(ink, by);
 }
 
@@ -335,8 +346,37 @@ export function surface(
 
   function moveItems(starts: ReadonlyMap<string, Point>, by: Point) {
     for (const [id, start] of starts) {
-      itemMap.get(id)?.move({ x: start.x + by.x, y: start.y + by.y });
+      itemMap.get(id)?.move?.({ x: start.x + by.x, y: start.y + by.y });
     }
+  }
+
+  function inkChangesFor(
+    marks: Iterable<Visible>,
+    change: Displacement,
+  ): Array<Extract<Change, { kind: "ink" }>> {
+    const present = [...marks].filter((mark) => visible.get(mark.id) === mark);
+
+    if (change.corner && present.every((mark) => changed(mark.ink, change).d === mark.ink.d)) {
+      return [];
+    }
+
+    return present.map((mark) => ({
+      kind: "ink",
+      id: mark.id,
+      ink: JSON.stringify(changed(mark.ink, change)),
+    }));
+  }
+
+  function itemMoveChanges(starts: ReadonlyMap<string, Point>, by: Point): Array<Change> {
+    const changes: Array<Change> = [];
+
+    for (const [id, start] of starts) {
+      if (itemMap.has(id)) {
+        changes.push({ kind: "move", id, to: { x: start.x + by.x, y: start.y + by.y } });
+      }
+    }
+
+    return changes;
   }
 
   function followView(next: Shown) {
@@ -679,12 +719,31 @@ export function surface(
     }
   }
 
-  function saveChange(marks: ReadonlySet<Visible>, change: Change) {
+  function saveChange(marks: ReadonlySet<Visible>, change: Displacement) {
     const isSame = ({ ink }: Visible) => changed(ink, change).d === ink.d;
 
     if (!change.corner || ![...marks].every(isSame)) {
       saveMarks(marks, (ink) => JSON.stringify(changed(ink, change)));
     }
+  }
+
+  function commitMoveChanges(
+    marks: ReadonlySet<Visible>,
+    items: ReadonlyMap<string, Point>,
+    change: Displacement,
+  ) {
+    if (callbacks.change) {
+      const changes = [...inkChangesFor(marks, change), ...itemMoveChanges(items, change.by)];
+
+      if (changes.length > 0) {
+        callbacks.change(changes);
+      }
+
+      return;
+    }
+
+    saveChange(marks, change);
+    moveItems(items, change.by);
   }
 
   function selection() {
@@ -1251,10 +1310,13 @@ export function surface(
 
       select([...chosenIds(), ...inside.map(({ id }) => id), ...insideItems.map(({ id }) => id)]);
     } else if (action.kind === "erase") {
-      saveMarks([action.mark], () => "");
+      if (callbacks.change) {
+        callbacks.change([{ kind: "ink", id: action.mark.id, ink: "" }]);
+      } else {
+        saveMarks([action.mark], () => "");
+      }
     } else if (action.by.x || action.by.y) {
-      saveChange(action.marks, action);
-      moveItems(action.items, action.by);
+      commitMoveChanges(action.marks, action.items, action);
     } else if (action.kind === "drag" && action.pressed !== null) {
       select([action.pressed]);
     }
@@ -1503,12 +1565,24 @@ export function surface(
       nudge(event, arrow);
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
+      const marks = selection();
       const items = selectedItemIds();
 
-      saveMarks(selection(), () => "");
+      if (callbacks.change) {
+        const changes: Array<Change> = [
+          ...[...marks].map((mark): Change => ({ kind: "ink", id: mark.id, ink: "" })),
+          ...items.map((id): Change => ({ kind: "remove", id })),
+        ];
 
-      for (const each of items) {
-        itemMap.get(each)?.remove?.();
+        if (changes.length > 0) {
+          callbacks.change(changes);
+        }
+      } else {
+        saveMarks(marks, () => "");
+
+        for (const each of items) {
+          itemMap.get(each)?.remove?.();
+        }
       }
     }
   }
