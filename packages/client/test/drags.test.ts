@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 import { launchBrowser } from "../../../tools/launch.ts";
 import type { Mark, Point, surface } from "@sanguine.build/client/editor";
+import { countWork } from "./work.ts";
 
 const entry = import.meta.resolve("@sanguine.build/client/editor");
 
@@ -13,9 +14,6 @@ type Heard =
   | readonly ["returned"];
 
 declare global {
-  /** Counts the layouts and the writes since the last call. */
-  var takeWork: () => { layouts: number; writes: Record<string, number> };
-
   interface Window {
     dragging: {
       drawing: ReturnType<typeof surface>;
@@ -174,7 +172,7 @@ test("a drag tells how far the whole group is from its start, and ends after the
     await page.mouse.down();
     expect(await heard(page)).toEqual([]);
     await page.mouse.move(501, 200);
-    expect(await heard(page)).toEqual([["drag", ["a", "b"], { x: 1, y: 0 }]]);
+    expect(await heard(page), "one pixel is a slip").toEqual([]);
     await page.mouse.move(520, 230);
     await page.mouse.move(510, 190);
     await page.mouse.up();
@@ -466,42 +464,8 @@ test("selecting and moving many strokes lays the drawing out once and repaints n
         ink: rig.line(0, i - 100),
       }));
       rig.drawing.render(rig.marks);
-
-      const observer = new MutationObserver(() => {});
-      observer.observe(document.querySelector("svg")!, {
-        ...{ subtree: true, childList: true, attributes: true },
-      });
-
-      const work = { layouts: 0, writes: new Map<string, number>() };
-
-      const count = () => {
-        const records = observer.takeRecords();
-
-        for (const { type, attributeName } of records) {
-          const name = attributeName ?? type;
-          work.writes.set(name, (work.writes.get(name) ?? 0) + 1);
-        }
-
-        return records.length;
-      };
-
-      const { getBBox } = SVGGraphicsElement.prototype;
-
-      SVGGraphicsElement.prototype.getBBox = function (options) {
-        work.layouts += count() ? 1 : 0;
-
-        return getBBox.call(this, options);
-      };
-
-      window.takeWork = () => {
-        count();
-        const taken = { layouts: work.layouts, writes: Object.fromEntries(work.writes) };
-        work.layouts = 0;
-        work.writes.clear();
-
-        return taken;
-      };
     });
+    await countWork(page, "svg");
 
     await page.mouse.move(350, 150);
     await page.mouse.down();
@@ -668,3 +632,50 @@ test("a click and a marquee find a mark where someone else has dragged it", asyn
     expect(await pressed(page)).toEqual(["a"]);
   });
 });
+
+for (const zoom of [0.5, 1, 4]) {
+  test(`at zoom ${zoom} a hand that slips in a click moves nothing, and a small slow drag starts without a jump`, async () => {
+    await withLines(async (page) => {
+      await page.evaluate((by) => window.dragging.drawing.zoom(by), zoom);
+      await page.mouse.move(500, 300);
+      await page.mouse.down();
+      await page.mouse.move(501, 300);
+      await page.mouse.move(502, 302);
+      await page.mouse.up();
+      expect(await heard(page), "no drag and no save").toEqual([]);
+      expect(await places(page)).toEqual(rest);
+      expect(await pressed(page), "the click selects").toEqual(["b"]);
+
+      const onScreen = async () => {
+        const { b } = await places(page);
+
+        return Number(b?.split(" ")[0]) * zoom;
+      };
+
+      const steps: Array<number> = [];
+      let last = 0;
+      await page.mouse.down();
+
+      for (let x = 503; x <= 520; x++) {
+        await page.mouse.move(x, 302);
+        const now = await onScreen();
+        steps.push(now - last);
+        last = now;
+      }
+
+      expect(Math.max(...steps), "no jump").toBeLessThan(2);
+      expect(Math.min(...steps), "never back").toBeGreaterThanOrEqual(0);
+      expect(last, "the stroke is under the pointer again").toBeCloseTo(18);
+      await page.mouse.up();
+      await heard(page);
+
+      await page.mouse.move(520, 302);
+      await page.mouse.down();
+      await page.mouse.move(525, 302, { steps: 5 });
+      await page.mouse.up();
+      const ending = await heard(page);
+      expect(ending.filter(([kind]) => kind === "save")).toHaveLength(1);
+      expect(await onScreen(), "a drag of five pixels counts").toBeGreaterThan(last);
+    });
+  });
+}

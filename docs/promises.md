@@ -169,6 +169,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A change says to drop it as soon as another connection hears that its node was saved](../lab/guard/breaks/a-saved-create-no-longer-helps.patch)
 - Checked by: [an end that came after the look says nothing about an edit that landed between them](../packages/cloudflare/test/intents-proof.test.ts)
   - Caught this mistake: [The end of a run is read past the look, so an edit that landed between them counts as not saved](../lab/guard/breaks/a-saved-operation-counts-as-not-saved.patch)
+- Checked by: [a retry of an edit that is left \> E5: a changed one that waits behind the saved original gets its own row](../packages/client/test/page.test.ts)
+  - Caught this mistake: [A changed retry that waits behind its saved original counts as saved](../lab/guard/breaks/a-saved-original-answers-for-a-changed-retry.patch)
 - Checked by: [E5: a changed retry stays separate when its original is saved, queued: false](../packages/client/test/page.test.ts)
   - Caught this mistake: [A late save of the original edit erases the changed retry](../lab/guard/breaks/a-saved-original-erases-a-changed-retry.patch)
 - Checked by: [of two calls at once only the one that made the edit gets its answer](../packages/cloudflare/test/intents.test.ts)
@@ -215,6 +217,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [The page says to drop a change when an unreadable tab could still add the node](../lab/guard/breaks/an-unreadable-tab-is-empty.patch)
 - Checked by: [a change waits for the unseen create of another closed tab while it does not fit](../packages/client/test/retry-order.test.ts)
   - Caught this mistake: [A change goes out while a refused create still waits for room in another closed tab](../lab/guard/breaks/an-unseen-create-is-invisible-until-it-fits.patch)
+- Checked by: [a shared board keeps cards and ink through a hold, an offline move and a kill](../examples/board/test/journey.test.ts)
+  - Caught this mistake: [An edit made offline is dropped when the page comes back](../lab/guard/breaks/board-a-lost-offline-edit.patch)
 - Checked by: [after a restart a run is kept until somebody could tell how its edit ended](../packages/cloudflare/test/intents.test.ts)
   - Caught this mistake: [After a restart, making room deletes an operation that nobody could look up yet](../lab/guard/breaks/making-room-deletes-an-unknown-operation.patch)
 - Checked by: [the end of a run is never kept as an operation that was not sent](../packages/cloudflare/test/intents-proof.test.ts)
@@ -521,6 +525,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
   - Caught this mistake: [An agent changes an object that a person holds](../lab/guard/breaks/an-agent-takes-a-held-card.patch)
 - Checked by: [before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts)
   - Caught this mistake: [A Durable Object grants a hold and stores nothing, so after a restart an agent changes the card at once](../lab/guard/breaks/an-object-forgets-its-holds-at-a-restart.patch)
+- Checked by: [a shared board keeps cards and ink through a hold, an offline move and a kill](../examples/board/test/journey.test.ts)
+  - Caught this mistake: [An agent moves a card that a person holds on the board](../lab/guard/breaks/board-no-hold.patch)
 - Checked by: [the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts)
   - Caught this mistake: [Forgetting the second copy of a drop lets an agent take the card before the first copy is decided](../lab/guard/breaks/the-second-copy-releases-the-card.patch)
 
@@ -669,6 +675,8 @@ Everybody gets the same changes in the same order, and what your page only guess
   - Caught this mistake: [The first welcome lets an early stroke go out before the drawing arrives](../lab/guard/breaks/an-early-stroke-leaves-before-loading.patch)
 - Checked by: [an early stroke takes its place in the restored drawing after it loads](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [A page that loaded an earlier drawing trusts its order after a restore](../lab/guard/breaks/an-early-stroke-trusts-the-previous-drawing.patch)
+- Checked by: [a shared board keeps cards and ink through a hold, an offline move and a kill](../examples/board/test/journey.test.ts)
+  - Caught this mistake: [A new card stays on the page where it was made and never goes to the room](../lab/guard/breaks/board-a-card-written-only-on-the-page.patch)
 - Checked by: [a move in one tab appears in the other](../lab/test/browser.test.ts)
   - Caught this mistake: [New entries go only to the tab that wrote them](../lab/guard/breaks/entries-reach-only-the-writer.patch)
 - Checked by: [two tabs of the copied starter see a week change, the planner and undo](../tools/pack/test/starter.test.ts)
@@ -735,15 +743,33 @@ Everybody gets the same changes in the same order, and what your page only guess
 - Checked by: [the right edge of an ellipse stays put when the left edge lands between tenths](../packages/client/test/resize.test.ts)
   - Caught this mistake: [Rounding the left side and the width separately moves the opposite side of an ellipse](../lab/guard/breaks/an-ellipse-rounds-its-width-twice.patch)
 
+#### A click on a stroke, a card or a corner changes nothing when the hand slips, and a drag starts without a jump
+
+- Checked by: [at zoom 1 a hand that slips in a click moves nothing, and a small slow drag starts without a jump](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [A stroke jumps to the pointer when a drag starts](../lab/guard/breaks/a-drag-starts-with-a-jump.patch)
+  - Caught this mistake: [A hand that slips one pixel in a click moves the stroke and saves it](../lab/guard/breaks/a-slip-in-a-click-moves-a-stroke.patch)
+- Checked by: [at zoom 0.5 a hand that slips in a click moves nothing, and a small slow drag starts without a jump](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [The room for a slip is measured in the drawing, so a click moves the stroke when zoomed out](../lab/guard/breaks/a-slip-counts-more-when-zoomed-out.patch)
+- Checked by: [a hand that slips in a click on a card moves nothing at any zoom, and a small drag starts without a jump](../packages/react/test/editor-canvas.test.ts)
+  - Caught this mistake: [A hand that slips in a click on a card moves the card and saves it](../lab/guard/breaks/a-slip-in-a-click-moves-a-card.patch)
+- Checked by: [a hand that slips in a click on a corner resizes nothing at any zoom](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [A hand that slips in a click on a corner resizes the shape](../lab/guard/breaks/a-slip-in-a-click-resizes-a-shape.patch)
+
 #### The pen keeps the bends between the ends of a stroke
 
 - Checked by: [the pen keeps the middle bend even when both endpoints match](../lab/guard/test/website.test.ts)
   - Caught this mistake: [The pen drops the middle bend of the line](../lab/guard/breaks/website-pen.patch)
 
-#### On the homepage and in the example, a tap on a control counts after a quick stroke begun with the menus closed
+#### Beside any drawing, a tap on a control counts after a quick stroke begun with the menus closed
 
+- Checked by: [a tap on a drawing in a shadow root closes an open popover, inside or outside of it](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A tap on the drawing leaves a popover open that shares its shadow root](../lab/guard/breaks/a-popover-in-a-shadow-root-stays-open.patch)
 - Checked by: [a tap on the drawing closes an open popover](../lab/test/after-stroke.test.ts)
   - Caught this mistake: [A tap on the drawing leaves the open popover on the screen](../lab/guard/breaks/a-tap-on-the-drawing-leaves-a-popover-open.patch)
+- Checked by: [a browser without popovers also keeps the tap after a stroke](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A browser that does not know popovers loses the tap after a quick stroke](../lab/guard/breaks/an-older-browser-loses-the-next-tap.patch)
+- Checked by: [in the React editor a tap on a control after a quick stroke counts once](../lab/test/after-stroke.test.ts)
+  - Caught this mistake: [Only our website keeps the tap on a button after a quick stroke, and an app with the editor loses it](../lab/guard/breaks/only-our-website-keeps-the-next-tap.patch)
 - Checked by: [in the example a tap on a control after a quick stroke counts once](../lab/test/after-stroke.test.ts)
   - Caught this mistake: [Only the homepage keeps the tap on a button after a quick stroke](../lab/guard/breaks/only-the-homepage-keeps-the-next-tap.patch)
 - Checked by: [taps, a key, the mouse, a pinch and short strokes work as usual](../lab/test/after-stroke.test.ts)
@@ -1056,6 +1082,8 @@ What an app can expect of our packages, and what an operator can.
   - Caught this mistake: [A page draws the same strokes again when the device has kept them](../lab/guard/breaks/a-drawing-replaces-unchanged-marks.patch)
 - Checked by: [focus follows reordered strokes in a shadow root and respects a caller moving it](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A drawing takes focus back after the app moved it to a button](../lab/guard/breaks/a-drawing-takes-focus-back.patch)
+- Checked by: [a box dropped together with a card keeps its frame around it and has no corners](../packages/react/test/editor-canvas.test.ts)
+  - Caught this mistake: [A box dropped together with a card keeps corners that resize nothing](../lab/guard/breaks/a-dropped-box-keeps-its-corners.patch)
 - Checked by: [selecting and moving many strokes lays the drawing out once and repaints none of them](../packages/client/test/drags.test.ts)
   - Caught this mistake: [A group drop writes the path of each stroke again, though only its position changed](../lab/guard/breaks/a-group-drop-repaints-each-stroke.patch)
   - Caught this mistake: [Selecting many strokes makes the browser lay out the drawing for each of them](../lab/guard/breaks/selecting-lays-out-each-stroke.patch)
@@ -1183,8 +1211,8 @@ What an app can expect of our packages, and what an operator can.
 | E2 | [initial strokes and another canvas of the same name keep their original order keys](../packages/client/test/drawing.test.ts) (kept)<br>[an edit already on a device keeps its key when the next page sees higher strokes](../packages/client/test/drawing.test.ts) (kept)<br>[an edit with the digest of another one ends the connection](../packages/room/test/look.test.ts) (kept)<br>[an edit that only looks like an initial edit does not stop setup](../packages/client/test/initial.test.ts) (kept)<br>[setup is shared across people and a different setup cannot take its place](../packages/testing/test/app.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet. |
 | E3 | [an edit that is in the log is saved where it is, under any number and client id](../packages/room/test/look.test.ts) (kept)<br>[nobody hears that an edit is refused when it is stored: alone](../packages/room/test/held.test.ts) (kept)<br>[a look that comes from an older copy is made again](../packages/room/test/look.test.ts) (kept)<br>[one edit does not wait for 1,000 others that are saved](../packages/room/test/turns.test.ts) (kept) |
 | E4 | [the floor forgets every number below it, never above the edit's own number](../packages/core/test/refusals.test.ts)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
-| E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[E5: a changed retry of a closed-tab edit stays on the list when the core stops](../packages/client/test/page.test.ts) (kept)<br>[E5: a changed retry of a closed-tab edit stays on the list when the device is full](../packages/client/test/page.test.ts) (kept)<br>[a stroke drawn after a restored drawing failed to open is still there after a reload](../packages/client/test/restoring.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a press on drop never acts on the change that came under it](../lab/test/recovery.test.ts) (kept)<br>[E5: a changed retry stays separate when its original is saved, queued: true](../packages/client/test/page.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[E5: a changed retry stays separate when its original is saved, queued: false](../packages/client/test/page.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/device.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>[the next change keeps focus on drop and needs a new key press](../lab/test/recovery.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
-| E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
+| E5 | [a full server and a blocked device: the page never says that the device keeps what it does not have](../packages/client/test/edits.test.ts) (kept)<br>[E5: a changed retry of a closed-tab edit stays on the list when the core stops](../packages/client/test/page.test.ts) (kept)<br>[E5: a changed retry of a closed-tab edit stays on the list when the device is full](../packages/client/test/page.test.ts) (kept)<br>[a stroke drawn after a restored drawing failed to open is still there after a reload](../packages/client/test/restoring.test.ts) (kept)<br>[a page that waits for nothing says why it takes no edit on a full device](../packages/client/test/edits.test.ts) (kept)<br>[a drop that the device cannot keep goes back](../lab/test/browser.test.ts) (kept)<br>[a press on drop never acts on the change that came under it](../lab/test/recovery.test.ts) (kept)<br>[E5: a changed retry stays separate when its original is saved, queued: true](../packages/client/test/page.test.ts) (kept)<br>[a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept)<br>[a retry of an edit that is left \> E5: a changed one that waits behind the saved original gets its own row](../packages/client/test/page.test.ts) (kept)<br>[E5: a changed retry stays separate when its original is saved, queued: false](../packages/client/test/page.test.ts) (kept)<br>[a tab beside one that is frozen shows everything, takes no edit and says why](../examples/main-demo/test/device.test.ts) (kept)<br>[a page that is too old tries no more, and its edits go out after it loads again](../packages/client/test/versions.test.ts) (kept)<br>[a shared board keeps cards and ink through a hold, an offline move and a kill](../examples/board/test/journey.test.ts) (kept)<br>[the next change keeps focus on drop and needs a new key press](../lab/test/recovery.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
+| E6 | [a page whose last position before a restore is still in the log gets the whole canvas](../packages/room/test/restored.test.ts) (kept)<br>[a shared board keeps cards and ink through a hold, an offline move and a kill](../examples/board/test/journey.test.ts) (kept)<br>Partly built: [#39](https://github.com/uinaf/sanguine/issues/39) |
 | E7 | [a page that goes on under a new client id gives up what still waits under the old one](../packages/room/test/look.test.ts) (kept)<br>[the newest connection of a client counts, and the older one is closed](../packages/room/test/room.test.ts) (kept)<br>[a page that connects again gives up what its older connection still waits for](../packages/room/test/look.test.ts) (kept) |
 | E8 | [a lost connection sends the same edits again, and names the oldest open one](../packages/client/test/client.test.ts) (kept) |
 | E9 | the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
@@ -1221,7 +1249,7 @@ What an app can expect of our packages, and what an operator can.
 
 | Rule | Its test |
 | --- | --- |
-| H1 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
+| H1 | [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept)<br>[a shared board keeps cards and ink through a hold, an offline move and a kill](../examples/board/test/journey.test.ts) (kept) |
 | H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts) |
 | H3 | [no hold outlives a claim with 250 ms left](../packages/room/test/holds.test.ts) |
 | H4 | [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts) (kept) |
@@ -1229,7 +1257,7 @@ What an app can expect of our packages, and what an operator can.
 | H6 | [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts) (kept) |
 | H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
-| H9 | [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts) (kept)<br>[a hold on an unused id cannot block creation under a held parent](../packages/room/test/h9-create.test.ts) (kept)<br>[nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
+| H9 | [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts) (kept)<br>[a hold on an unused id cannot block creation under a held parent](../packages/room/test/h9-create.test.ts) (kept)<br>[nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept)<br>[a shared board keeps cards and ink through a hold, an offline move and a kill](../examples/board/test/journey.test.ts) (kept) |
 | H10 | [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts) (kept) |
 | H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept)<br>[refused / retry together](../packages/room/test/h11.test.ts) (kept)<br>[the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts) (kept) |
 | H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |

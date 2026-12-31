@@ -5,6 +5,10 @@ Test: packages/client/test/resize.test.ts > a new stroke leaves the handles of a
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -613,1 +613,2 @@
-     select([...selected.keys()]);
+@@ -906,5 +906,6 @@
+     }
+ 
+     select(chosenIds());
 +    selection().forEach((mark) => outline(mark));
+ 
+     if (focus && svg.ownerDocument.activeElement === svg.ownerDocument.body) {

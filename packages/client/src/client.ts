@@ -56,6 +56,8 @@ export type { GetPass, Passes } from "./passes.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
+export { holdObjects };
+
 /** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
  * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4).
  * `storage_full`: the server has no space left. `needs_snapshot`: the server has to save a copy of the
@@ -711,6 +713,7 @@ export async function openClient(
     isLost: boolean;
     retry?: Edit;
     separateKey?: string;
+    content?: Uint8Array;
   }> = [];
 
   const lost = new WeakSet<Item>();
@@ -1432,6 +1435,7 @@ export async function openClient(
             work: item.work,
             historyId: item.historyId,
             isLost: item.isLost,
+            ...(item.content && { content: item.content }),
           }
         : item,
     );
@@ -2446,8 +2450,12 @@ export async function openClient(
   }
 
   function resumeOriginal(item: Item, original: UnseenEdit): string {
-    if (changed.has(item) && unseen.includes(original)) {
-      throw new Broken("the closed-tab edit has not been confirmed absent");
+    if (changed.has(item)) {
+      throw new Broken(
+        unseen.includes(original)
+          ? "the closed-tab edit has not been confirmed absent"
+          : "the original edit was answered first, so its changed retry was not sent",
+      );
     }
 
     const key = keyOf(original.edit);
@@ -2483,6 +2491,10 @@ export async function openClient(
       saved.some((each) => each.key === replaces);
 
     if (replaces !== undefined && isKnown) {
+      if (changed.has(item)) {
+        throw new Broken("the original edit was answered first, so its changed retry was not sent");
+      }
+
       keeping = keeping.filter((other) => other.key !== key);
       notKept = notKept.filter((other) => other.key !== replaces);
       showStates();
@@ -2714,6 +2726,7 @@ export async function openClient(
 
       const preparation = preparations.get(work);
       let current = work;
+      let content: Uint8Array | undefined;
 
       keeping = [...keeping, item];
       announce();
@@ -2730,13 +2743,15 @@ export async function openClient(
             throw new RunIsOver("the restored canvas did not open, so no run can begin in it yet");
           }
 
-          if (left && work.kind === "changes") {
+          if (chosen && work.kind === "changes") {
             changed.add(item);
 
-            const { digest: next } = await signed(contentOf(work, clickedIn, runOf), left.edit);
+            const { digest: next } = await signed(contentOf(work, clickedIn, runOf), chosen.edit);
 
-            if (isSame(next, left.edit.digest)) {
+            if (isSame(next, chosen.edit.digest)) {
               changed.delete(item);
+            } else {
+              content = next;
             }
           }
 
@@ -2763,27 +2778,34 @@ export async function openClient(
           throw error;
         }
 
-        const failed = replaces ?? key;
+        const isSeparate = chosen && changed.has(item) && (!left || !unseen.includes(left));
+        const failed = isSeparate ? key : (replaces ?? key);
 
         keeping = keeping.filter((other) => other.key !== key);
 
-        const isOnlyOriginal =
-          left !== undefined &&
-          !lost.has(item) &&
-          (!changed.has(item) || (Error.isError(error) && "invalidContent" in error));
+        const isOnlyOriginal = changed.has(item)
+          ? Error.isError(error) && "invalidContent" in error
+          : left !== undefined && !lost.has(item);
 
         if (isOnlyOriginal || (Error.isError(error) && error.name === "RunIsOver")) {
           announce();
           throw error;
         }
 
+        const earlier = notKept.filter(
+          (other) => isSeparate && content && other.content && isSame(other.content, content),
+        );
+
+        const isLost = lost.has(item) && (!left || changed.has(item));
+
         notKept = [
-          ...notKept.filter((other) => other.key !== failed),
+          ...notKept.filter((other) => other.key !== failed && !earlier.includes(other)),
           {
             ...{ key: failed, work: withHistory(current, runOf) },
-            ...{ historyId: clickedIn, isLost: lost.has(item) && (!left || changed.has(item)) },
-            ...(left && { retry: left.edit }),
-            ...(left && changed.has(item) && { separateKey: key }),
+            ...{ historyId: clickedIn, isLost: isLost || earlier.some((other) => other.isLost) },
+            ...(content && { content }),
+            ...(left && !isSeparate && { retry: left.edit }),
+            ...(left && !isSeparate && changed.has(item) && { separateKey: key }),
           },
         ];
 
