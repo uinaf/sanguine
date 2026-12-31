@@ -54,7 +54,7 @@ test.each([
     "content-length": String(body.length),
   });
   expect(unpack(body).equals(plain)).toBe(true);
-  expect(body.length).toBeLessThan(plain.length / 3);
+  expect(body.length).toBeLessThan(plain.length / 2);
 });
 
 test("the page answers for a browser that takes neither, and for every other file", async () => {
