@@ -5,8 +5,7 @@ Test: lab/test/recovery.test.ts > a lookup keeps send on the offered change when
 
 --- a/apps/www/src/drawing/shared.ts
 +++ b/apps/www/src/drawing/shared.ts
-@@ -212,3 +212,3 @@
+@@ -198,2 +198,2 @@
      const next = changes.find((change) => change.canSendAgain) ?? changes[0];
 -    const first = keeps ? current : next;
 +    const first = keeps && (current?.canSendAgain || !next?.canSendAgain) ? current : next;
- 

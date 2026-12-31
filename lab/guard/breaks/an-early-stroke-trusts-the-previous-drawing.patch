@@ -5,8 +5,7 @@ Test: packages/client/test/drawing.test.ts > an early stroke takes its place in 
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -247,3 +247,3 @@
+@@ -235,2 +235,2 @@
    const isLoaded = (): boolean =>
 -    loadedHistory === client.history() || client.picture().connection === "live";
 +    loadedHistory !== undefined || client.picture().connection === "live";
- 

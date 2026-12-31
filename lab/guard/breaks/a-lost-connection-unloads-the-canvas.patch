@@ -5,8 +5,7 @@ Test: packages/client/test/retry-order.test.ts > a lost connection keeps the adv
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -247,3 +247,3 @@
+@@ -235,2 +235,2 @@
    const isLoaded = (): boolean =>
 -    loadedHistory === client.history() || client.picture().connection === "live";
 +    client.picture().connection === "live";
- 

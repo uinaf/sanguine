@@ -5,8 +5,7 @@ Test: packages/client/test/drawing.test.ts > a peer's order keys take precedence
 
 --- a/packages/client/src/drawing/order.ts
 +++ b/packages/client/src/drawing/order.ts
-@@ -24,3 +24,3 @@ export function compareIds(one: string, other: string): number {
+@@ -24,2 +24,2 @@ export function compareIds(one: string, other: string): number {
    for (let at = 0; at < length; at += 1) {
 -    const difference = (one.codePointAt(at) ?? 0) - (other.codePointAt(at) ?? 0);
 +    const difference = one.charCodeAt(at) - other.charCodeAt(at);
- 

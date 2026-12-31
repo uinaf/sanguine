@@ -5,8 +5,7 @@ Test: packages/client/test/retry-order.test.ts > a change says to drop it once t
 
 --- a/packages/client/src/arrivals.ts
 +++ b/packages/client/src/arrivals.ts
-@@ -40,3 +40,3 @@
+@@ -40,2 +40,2 @@
      const nodes = createdIn(item.work.changes);
 -    const how = hasRead(item) ? "read" : "saved";
 +    const how = "saved";
- 

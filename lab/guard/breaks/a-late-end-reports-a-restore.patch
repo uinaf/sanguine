@@ -5,8 +5,7 @@ Test: packages/server/test/restored-start.test.ts > a restore while the end of a
 
 --- a/packages/server/src/outside/work.ts
 +++ b/packages/server/src/outside/work.ts
-@@ -366,3 +366,3 @@
+@@ -366,2 +366,2 @@
          return endsWithin(stopMs, run.end("failed")).catch((error: unknown) => {
 -          if (wasOver || !run.wasRestored()) {
 +          if (wasOver || error) {
-             report(

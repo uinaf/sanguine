@@ -5,8 +5,7 @@ Test: packages/client/test/restored.test.ts > the end of another run with the sa
 
 --- a/packages/client/src/inside.ts
 +++ b/packages/client/src/inside.ts
-@@ -287,3 +287,3 @@
+@@ -273,2 +273,2 @@
      if (over === undefined && wasRestored()) {
 -      stop("restored");
 +      unsubscribe();
-     }

@@ -5,8 +5,7 @@ Test: examples/main-demo/test/holds.test.ts > undo names the held field and says
 
 --- a/packages/client/src/ledger.ts
 +++ b/packages/client/src/ledger.ts
-@@ -175,3 +175,3 @@
+@@ -172,2 +172,2 @@
          } else {
 -          const why = reason === KeptReason.held ? "held" : "changed";
 +          const why = "changed";
- 

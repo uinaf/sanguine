@@ -5,8 +5,7 @@ Test: packages/client/test/drawing.test.ts > a group keeps its stacking order wh
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -477,3 +477,3 @@
+@@ -443,2 +443,2 @@
      } else if (idsInOrder && list.length > 1 && list.every(({ kind }) => kind === "create")) {
 -      const ids = list.map(newId).sort();
 +      const ids = list.map(newId);
- 

@@ -3,14 +3,15 @@ Promise: an-artist-needs-a-new-grant
 Rule: #658
 Test: lab/test/artist.test.ts > a server killed during a save comes back closed, and only a new grant draws
 
+diff --git a/apps/artists/src/workerd.ts b/apps/artists/src/workerd.ts
+index 0956e61..4639fee 100644
 --- a/apps/artists/src/workerd.ts
 +++ b/apps/artists/src/workerd.ts
-@@ -22,4 +22,5 @@
+@@ -22,3 +22,4 @@
    const endpoint = `${provider.baseURL}/chat/completions`;
    let current: ReturnType<typeof openTurn> | undefined;
    let busy = false;
 +  let closed = false;
- 
 @@ -96,3 +97,2 @@
 -      const response = await current?.completion(request);
 -

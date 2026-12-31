@@ -5,8 +5,7 @@ Test: packages/client/test/drag-preview.test.ts > a second drag held still outli
 
 --- a/packages/client/src/drawing/drags.ts
 +++ b/packages/client/src/drawing/drags.ts
-@@ -256,3 +256,3 @@
+@@ -256,2 +256,2 @@
    function goOn(change: Waiting, isStarted: boolean): void {
 -    let released = isStarted && latest?.ids.some((id) => change.ids.has(id)) === true;
 +    let released = false;
- 

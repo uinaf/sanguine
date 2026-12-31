@@ -5,8 +5,7 @@ Test: packages/client/test/restored.test.ts > a saved edit of an old run returns
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -593,3 +593,3 @@
+@@ -593,2 +593,2 @@
      const restored =
 -      agent !== undefined && (agent.wasRestored() || agent.runOf !== client.confirmed().historyId);
 +      agent !== undefined && client.announced().id !== client.confirmed().historyId;
- 

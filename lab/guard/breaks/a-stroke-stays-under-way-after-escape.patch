@@ -5,8 +5,7 @@ Test: packages/client/test/editor.test.ts > a stroke preview ends once on cancel
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -941,3 +941,3 @@
+@@ -689,2 +689,2 @@
      if (ended?.kind === "draw") {
 -      callbacks.strokePreview?.(false);
 +      callbacks.strokePreview?.(true);
-     }

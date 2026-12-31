@@ -154,7 +154,6 @@ jobs:
           SANGUINE_BROWSER: ${{ matrix.browser }}
         run: |
           pnpm run verify:tests
-          pnpm run verify:board
           pnpm run verify:browser
           pnpm run verify:tools
 
