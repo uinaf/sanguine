@@ -67,6 +67,16 @@ export default defineConfig({
       },
       "ci-panel": ci("lab/bench/ lab/panel/"),
       "ci-judge": ci("--dir lab/sim"),
+      "ci-model": {
+        command: "vp test run --dir model --exclude 'protocol/**'",
+        cache: replay,
+        dependsOn: ["@sanguine.build/blood#build"],
+      },
+      "ci-protocol": {
+        command: "vp test run --dir model/protocol",
+        cache: replay,
+        dependsOn: ["@sanguine.build/blood#build"],
+      },
       "test-model": {
         command: "vp test run --dir model",
         cache: replay,

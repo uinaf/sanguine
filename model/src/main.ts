@@ -1,7 +1,8 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { relative } from "node:path";
 import { parseArgs } from "node:util";
 
-import { CheckerBroken, nameOf } from "./check.ts";
+import { CheckerBroken, nameOf, sourcesOf } from "./check.ts";
 import type { Found, Source } from "./check.ts";
 import { checkParallel } from "./check-parallel.ts";
 import type { ParallelResult } from "./check-parallel.ts";
@@ -18,6 +19,7 @@ const usage = `node model/src/main.ts --core <file> [options]
   --steps <n>        steps in each sequence, 60 when not given
   --jobs <n>         concurrent checks, by default one per processor up to four
   --partial          do not fail when a case never occurred
+  --part i/n         run one part and write its coverage for CI to combine
 
 It exits with 0 for good, 1 for a difference, a missing case or a case marked
 unreachable that occurred even with --partial, and 2 when it could not run.
@@ -43,9 +45,24 @@ const readOptions = () => {
       steps: { type: "string", default: "60" },
       jobs: { type: "string" },
       partial: { type: "boolean", default: false },
+      part: { type: "string" },
       help: { type: "boolean", default: false },
     },
   });
+
+  let part;
+
+  if (values.part !== undefined) {
+    const match = /^([1-9]\d*)\/([1-9]\d*)$/u.exec(values.part);
+    const index = Number(match?.[1]);
+    const total = Number(match?.[2]);
+
+    if (!Number.isSafeInteger(total) || index > total || values.partial) {
+      throw new Error("expected --part i/n with 1 <= i <= n and no --partial");
+    }
+
+    part = { index, total };
+  }
 
   return {
     ...values,
@@ -55,6 +72,7 @@ const readOptions = () => {
       sequences: wholeNumber(values.sequences, "sequences"),
       steps: wholeNumber(values.steps, "steps"),
       fixed: true,
+      ...(part ? { part } : null),
     },
   };
 };
@@ -152,9 +170,11 @@ const main = async (): Promise<number> => {
   }
 
   const { inputs, edits, changes } = coverage;
-  const from = plan.sequences === 0 ? "" : `, from seed ${plan.seed}`;
-  const allFixed = Object.keys(fixedCases).length;
-  print(`\n${passed.seeds} of ${plan.sequences} sequences passed${from}.`);
+  const sources = sourcesOf(plan);
+  const seeds = sources.filter((source) => source.tag === "seed").length;
+  const from = plan.part || seeds === 0 ? "" : `, from seed ${plan.seed}`;
+  const allFixed = sources.length - seeds;
+  print(`\n${passed.seeds} of ${seeds} sequences passed${from}.`);
   print(`${passed.fixed} of ${allFixed} fixed cases passed.`);
   print(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);
 
@@ -167,6 +187,28 @@ const main = async (): Promise<number> => {
   }
 
   const missing = coverage.missing();
+
+  if (plan.part) {
+    if (passed.seeds !== seeds || passed.fixed !== allFixed || sources.length === 0) {
+      throw new Error("incomplete model part");
+    }
+
+    const required = [...coverage.counts.keys()].filter((name) => !notReachable.has(name));
+
+    const report = {
+      ...plan.part,
+      expected: plan.sequences + Object.keys(fixedCases).length,
+      sources: sources.map(nameOf),
+      required,
+      seen: required.filter((name) => !missing.includes(name)),
+    };
+
+    await mkdir(".sanguine/model", { recursive: true });
+    await writeFile(`.sanguine/model/${plan.part.index}.json`, JSON.stringify(report));
+    print("Coverage is checked across all parts.");
+
+    return 0;
+  }
 
   if (missing.length === 0 || partial) {
     return 0;

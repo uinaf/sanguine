@@ -107,8 +107,14 @@ test("the jobs together do all that `pnpm verify` does", () => {
     expect(find(/^ {8}run: pnpm run "verify:(.+)"$/mu, each)).toBe("$PART");
   }
 
-  expect([...new Set(parts.flatMap(({ others }) => others))].toSorted()).toEqual(
-    whole.others.toSorted(),
+  const comparison = whole.others.find((step) => step.includes(" model/src/main.ts --core "));
+  expect(comparison).toBeDefined();
+  const commands = parts.flatMap(({ others }) => others);
+  const shards = commands.filter((step) => step.startsWith(`${comparison} --part `));
+
+  expect(shards).toEqual([1, 2, 3, 4, 5].map((part) => `${comparison} --part ${part}/5`));
+  expect([...new Set(commands.filter((step) => !shards.includes(step)))].toSorted()).toEqual(
+    whole.others.filter((step) => step !== comparison).toSorted(),
   );
 });
 
@@ -136,6 +142,7 @@ test("a test in a new folder runs in exactly one job", async () => {
     "labs/a.test.ts",
     "model/a.test.ts",
     "model/new/deep/a.test.ts",
+    "model/protocol/a.test.ts",
     "models/a.test.ts",
     "new/a.disk.test.ts",
     "new/a.test.ts",

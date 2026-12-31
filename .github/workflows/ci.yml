@@ -35,6 +35,12 @@ jobs:
           - panel
           - judge
           - model
+          - protocol
+          - compare-1
+          - compare-2
+          - compare-3
+          - compare-4
+          - compare-5
           - programs
           - stories
           - known
@@ -76,6 +82,16 @@ jobs:
           PART: ${{ matrix.part }}
         run: pnpm run "verify:$PART"
 
+      - name: Save model coverage
+        if: startsWith(matrix.part, 'compare-')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-${{ matrix.part }}
+          path: .sanguine/model/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+
       - name: Keep what the browser test saw, sent and stored
         if: failure() && steps.verify.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -108,3 +124,20 @@ jobs:
         run: |
           echo "$RESULTS"
           test "$RESULTS" = "success"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: model-compare-*
+          path: reports
+      - name: Require every model input and reachable case
+        run: |
+          jq -es '
+            sort_by(.index) |
+            (map(.index) == [1,2,3,4,5]) and
+            all(.[]; .total == 5 and (.sources | length > 0)) and
+            (map(.expected) | unique | length == 1) and
+            ([.[].sources[]] | length) == .[0].expected and
+            ([.[].sources[]] | unique | length) == .[0].expected and
+            (map(.required) | unique | length == 1) and
+            (.[0].required | length > 0) and
+            ((.[0].required - [.[].seen[]]) | length == 0)
+          ' reports/model-compare-*/*.json
