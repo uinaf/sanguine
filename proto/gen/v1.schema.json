@@ -3037,7 +3037,7 @@
         },
         "groupDrags": {
           "$ref": "#/$defs/GroupDrags",
-          "description": "A page without this can see only the first object. It misses a group as it would miss a round."
+          "description": "Without this the page sees only single drags. When they join a group, the room ends just those drags for this page. It sees the move when it is saved."
         },
         "unknown": {
           "type": "string",

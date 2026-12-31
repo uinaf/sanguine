@@ -609,7 +609,7 @@ export interface HelloJson {
   readonly page: string;
   /** The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. */
   readonly pass: string;
-  /** A page without this can see only the first object. It misses a group as it would miss a round. */
+  /** Without this the page sees only single drags. When they join a group, the room ends just those drags for this page. It sees the move when it is saved. */
   readonly groupDrags?: GroupDragsJson;
   readonly unknown?: string;
 }

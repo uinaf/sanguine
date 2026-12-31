@@ -1,0 +1,11 @@
+Break: The room gives the canvas back as free while a released hold still waits for the drop
+Promise: a-hand-keeps-its-card
+Rule: H5
+Test: packages/room/test/gate.test.ts > the next server waits for the drop when the pass of the second copy ends
+
+--- a/packages/room/src/holds.ts
++++ b/packages/room/src/holds.ts
+@@ -288,2 +288,2 @@
+-    areLeft: () => granted().some(isLive) || closedUntil > now(),
++    areLeft: () => granted().some((grab) => grab.after === undefined && isLive(grab)) || closedUntil > now(),
+     goOn: grant,

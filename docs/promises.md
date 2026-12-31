@@ -441,12 +441,16 @@ An agent works only when somebody asks it. It never takes a card out of your han
   - Caught this mistake: [A page lets go of a card while its last edit is still here](../lab/guard/breaks/a-page-lets-go-before-its-last-edit-has-left.patch)
 - Checked by: [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts)
   - Caught this mistake: [The room gives a page no margin, so a page with a slow clock still believes in a hold that is over](../lab/guard/breaks/a-page-with-a-slow-clock-believes-too-long.patch)
+- Checked by: [the next server waits for the drop when the pass of the second copy ends](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [The room gives the canvas back as free while a released hold still waits for the drop](../lab/guard/breaks/a-release-tells-the-next-server-the-card-is-free.patch)
 - Checked by: [after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts)
   - Caught this mistake: [After a takeover, an agent changes a card that a person still holds from the last server](../lab/guard/breaks/an-agent-does-not-wait-after-a-takeover.patch)
 - Checked by: [nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts)
   - Caught this mistake: [An agent changes an object that a person holds](../lab/guard/breaks/an-agent-takes-a-held-card.patch)
 - Checked by: [before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts)
   - Caught this mistake: [A Durable Object grants a hold and stores nothing, so after a restart an agent changes the card at once](../lab/guard/breaks/an-object-forgets-its-holds-at-a-restart.patch)
+- Checked by: [the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [Forgetting the second copy of a drop lets an agent take the card before the first copy is decided](../lab/guard/breaks/the-second-copy-releases-the-card.patch)
 
 #### An agent never overwrites a value that somebody else wrote and it has not seen
 
@@ -1100,13 +1104,13 @@ What an app can expect of our packages, and what an operator can.
 | H2 | [while the change of an agent is being stored, nobody gets a new hold](../packages/room/test/holds.test.ts) |
 | H3 | [no hold outlives a claim with 250 ms left](../packages/room/test/holds.test.ts) |
 | H4 | [a hold counts from the question, however late the answer comes](../packages/client/test/holds.test.ts) (kept) |
-| H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
+| H5 | [a page that does not hear of a planned stop keeps its card](../packages/room/test/holds.test.ts) (kept)<br>[the next server waits for the drop when the pass of the second copy ends](../packages/room/test/gate.test.ts) (kept)<br>[after a takeover, agents and undo wait for the holds of the last owner, and nobody else](../packages/room/test/holds.test.ts) (kept)<br>[before a hold the object stores until when it can exist, and the next one waits so long](../packages/cloudflare/test/claims.test.ts) (kept) |
 | H6 | [a page with a slow clock stops believing in its hold before an agent gets the card](../packages/room/test/holds.test.ts) (kept) |
 | H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
 | H9 | [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts) (kept)<br>[nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept) |
 | H10 | [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts) (kept) |
-| H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept) |
+| H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept)<br>[the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts) (kept) |
 | H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |
 
 ### [7. Undo of a run](rules.md#7-undo-of-a-run)

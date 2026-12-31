@@ -1,0 +1,12 @@
+Break: Forgetting the second copy of a drop lets an agent take the card before the first copy is decided
+Promise: a-hand-keeps-its-card
+Rule: H11
+Test: packages/room/test/gate.test.ts > the hold keeps an agent out when the pass of the second copy ends
+
+--- a/packages/room/src/pending.ts
++++ b/packages/room/src/pending.ts
+@@ -91,3 +91,3 @@
+-        if (known.copies.size === 0) {
++        if (known.copies.size <= 1) {
+           answered(edit);
+         }
