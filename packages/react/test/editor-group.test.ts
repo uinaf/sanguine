@@ -124,3 +124,18 @@ test("Ctrl+D in a room selects the copies, and a refusal takes them back and say
   await page.getByText("The canvas is full.", { exact: true }).waitFor();
   expect(await pressed.count()).toBe(0);
 });
+
+test("a hand that slips in a click leaves nothing to undo", async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const { page, shown, undo } = await openEditor(cleanup);
+
+  await expect.poll(shown).toEqual(before);
+  await page.mouse.move(500, 250);
+  await page.mouse.down();
+  await page.mouse.move(501, 251);
+  await page.mouse.up();
+  await page.locator('[data-mark="a"][aria-pressed="true"]').waitFor();
+  expect(await shown()).toEqual(before);
+  expect(await undo.isDisabled()).toBe(true);
+  expect(await page.evaluate(() => heard)).toEqual([]);
+});

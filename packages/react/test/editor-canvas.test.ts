@@ -376,6 +376,68 @@ test("at 200% zoom and after panning, a drag moves the card by the right distanc
     .toEqual({ x: screen.x / scale, y: screen.y / scale });
 });
 
+test("a hand that slips in a click on a card moves nothing at any zoom, and a small drag starts without a jump", async () => {
+  const { page, server, file } = await visit();
+
+  await seed(page);
+  const card = page.locator("[data-item]");
+  const moved = () => card.evaluate((node) => Number.parseFloat(node.style.translate || "0"));
+
+  const press = async () => {
+    const box = (await card.boundingBox()) ?? expect.fail("The card has no box");
+    const from = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.8 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+
+    return from;
+  };
+
+  await page.mouse.move(260, 150);
+  await page.mouse.down();
+  await page.mouse.move(760, 320);
+  await page.mouse.up();
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(2);
+
+  for (const zoom of [1, 2]) {
+    await page.locator("svg.sanguine-paper").evaluate((svg, by) => {
+      const deltaY = -500 * Math.log(by);
+      const at = { clientX: 500, clientY: 300 };
+      svg.dispatchEvent(
+        new WheelEvent("wheel", { deltaY, ...at, bubbles: true, cancelable: true }),
+      );
+    }, zoom);
+
+    const clicked = await press();
+    await page.mouse.move(clicked.x + 2, clicked.y + 2);
+    expect(await moved(), "a slip shows no move").toBe(0);
+    await page.mouse.up();
+    expect(await at(page)).toMatchObject({ x: 50, y: -100 });
+    expect(await transforms(page)).toEqual(["translate(0 0)", "translate(0 0)"]);
+    expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(0);
+    expect(await card.getAttribute("data-selected"), "the click selects the card").toBe("true");
+
+    const from = await press();
+    const steps: Array<number> = [];
+    let last = 0;
+
+    for (let x = 1; x <= 20; x++) {
+      await page.mouse.move(from.x + x, from.y);
+      const now = (await moved()) * zoom;
+      steps.push(now - last);
+      last = now;
+    }
+
+    expect(Math.max(...steps), "no jump").toBeLessThan(2);
+    expect(last, "the card is under the pointer again").toBeCloseTo(20);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await moved()).toBe(0);
+  }
+
+  await server[Symbol.asyncDispose]();
+  expect(readLog(file), "only the seed is saved").toHaveLength(1);
+});
+
 test("touch drags a card in a 390px page", async (context) => {
   if (browserName() !== "chromium") {
     context.skip();

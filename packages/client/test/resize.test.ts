@@ -697,3 +697,22 @@ test("the ink from before a resize brings back the very same shape", async () =>
     expect(await handles(page)).toBe(4);
   });
 });
+
+test("a hand that slips in a click on a corner resizes nothing at any zoom", async () => {
+  await withMarks([inkOf(box)], async (page) => {
+    for (const by of [1, 4, 1 / 8]) {
+      await page.evaluate((factor) => window.board.drawing.zoom(factor), by);
+      await select(page);
+      await pull(page, "right bottom", 2, 2);
+      expect(await shown(page)).toBe(box);
+      await page.mouse.up();
+      expect(await saves(page)).toEqual([]);
+
+      await pull(page, "right bottom", 4, 4);
+      expect(await shown(page), "a small resize counts").not.toBe(box);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      expect(await shown(page)).toBe(box);
+    }
+  });
+});
