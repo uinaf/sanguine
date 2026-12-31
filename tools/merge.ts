@@ -161,7 +161,11 @@ function cleared(comments: InferOutput<typeof pull>["comments"], head: string): 
 }
 
 function requireBase(pr: InferOutput<typeof basePull>, base: string): void {
-  if (pr.baseRefName !== "main" || pr.baseRefOid !== base || pr.baseRef.target.oid !== base) {
+  if (pr.baseRefName !== "main") {
+    throw Error(`Expected a PR against main, but this one targets ${pr.baseRefName}`);
+  }
+
+  if (pr.baseRefOid !== base || pr.baseRef.target.oid !== base) {
     throw Error("The PR and main must both be at BASE_SHA. Update the PR and check it again");
   }
 }

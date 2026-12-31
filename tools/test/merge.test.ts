@@ -253,6 +253,12 @@ test.each([
   expect(call).not.toHaveBeenCalledWith(expect.stringContaining("mutation"), expect.anything());
 });
 
+test("a PR against another branch names the wrong target", async () => {
+  const call = vi.fn().mockResolvedValue(answer({ baseRefName: "other", baseRefOid: head }));
+  await expect(merge(args, call, vi.fn())).rejects.toThrow("this one targets other");
+  expect(call).toHaveBeenCalledTimes(1);
+});
+
 test("only the website deployment may skip a PR run", async () => {
   const preview = {
     ...verify,
