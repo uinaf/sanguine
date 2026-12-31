@@ -668,8 +668,8 @@ test("a person who may not edit any more sends no end for a drop that waited", a
   expect(sent(server)).toHaveLength(1);
 });
 
-async function behindQuestion() {
-  const tab = await afterRestore();
+async function behindQuestion(canDragGroups = false) {
+  const tab = await afterRestore(group, canDragGroups);
   const { drawing, next, added, adding } = tab;
 
   const waiting = failure(
@@ -884,4 +884,61 @@ test("drops that fail together end in messages of at most 100 marks", async () =
 test("an older room gets separate ends when several drops fail together", async () => {
   const ended = await failedDrops(1, false);
   expect(ended.map((ids) => ids.length)).toEqual([1, 1, 1, 1]);
+});
+
+const kindsOn = (line: Line) => line.said.map(({ kind }) => kind.case);
+
+test.each([
+  ["one mark in an older room", false, ["one"]],
+  ["one mark", true, ["one"]],
+  ["a group", true, group],
+] as const)(
+  "a second drag held still outlives the first drop that waited: %s",
+  async (_, canDragGroups, hand) => {
+    const { drawing, next, clock, answerQuestion } = await behindQuestion(canDragGroups);
+
+    const says = (nextEdit: number) =>
+      hand.length === 1 ? place("one", other, nextEdit) : together(hand, other, nextEdit);
+
+    drawing.showDrag(hand, { x: 0, y: 1 });
+    await vi.waitFor(() => expect(sent(next)).toHaveLength(2));
+    await setImmediate();
+    clock.pass(limits.sampleMs);
+    await setImmediate();
+    expect(sent(next), "the hand holds still").toHaveLength(2);
+
+    const number = await answerQuestion();
+
+    expect(sent(next)[1], "the state that this test is about").toEqual(says(number));
+    await setImmediate();
+    clock.pass(limits.sampleMs);
+    await setImmediate();
+    expect(sent(next).at(-1), "the entry of the first drop must not end this place").toEqual(
+      says(number + 1),
+    );
+    expect(kindsOn(next).lastIndexOf("drag")).toBeGreaterThan(kindsOn(next).lastIndexOf("edit"));
+    clock.pass(4 * limits.sampleMs);
+    await setImmediate();
+    expect(sent(next), "one more place, and then quiet").toHaveLength(3);
+  },
+);
+
+test("control: behind a slow device the held second drag already names the edit after the first drop", async () => {
+  const { drawing, server, clock, write, added } = await behindCreate();
+
+  void failure(
+    drawing.saveAll([
+      { id: added, ink: moved },
+      { id: "one", ink: moved },
+    ]),
+  );
+  drawing.showDrag(["one"], null);
+  await setImmediate();
+  drawing.showDrag(["one"], { x: 0, y: 1 });
+  await setImmediate();
+  write.resolve();
+  await vi.waitFor(() => expect(numbersOn(server)).toEqual([1, 2]));
+  await setImmediate();
+  clock.pass(limits.sampleMs);
+  await vi.waitFor(() => expect(sent(server).at(-1)).toEqual(place("one", other, 3)));
 });

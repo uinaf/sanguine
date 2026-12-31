@@ -1,0 +1,11 @@
+Break: A drop that waited ends a newer drag while the hand holds still
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/client/test/drag-preview.test.ts > a second drag held still outlives the first drop that waited: a group
+
+--- a/packages/client/src/drawing/drags.ts
++++ b/packages/client/src/drawing/drags.ts
+@@ -256,2 +256,2 @@
+   function goOn(change: Waiting, isStarted: boolean): void {
+-    let released = isStarted && latest?.ids.some((id) => change.ids.has(id)) === true;
++    let released = false;

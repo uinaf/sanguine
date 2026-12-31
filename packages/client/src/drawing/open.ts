@@ -531,7 +531,7 @@ export async function drawingOn(
             reject(error);
           }
 
-          drags.goOn(later);
+          drags.goOn(later, true);
         },
         stop: () => {
           release();
@@ -550,7 +550,7 @@ export async function drawingOn(
             ),
           );
 
-          drags.goOn(later);
+          drags.goOn(later, false);
         },
       };
 

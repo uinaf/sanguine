@@ -253,8 +253,8 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
     }
   }
 
-  function goOn(change: Waiting): void {
-    let released = false;
+  function goOn(change: Waiting, isStarted: boolean): void {
+    let released = isStarted && latest?.ids.some((id) => change.ids.has(id)) === true;
 
     for (const id of change.ids) {
       if (dropping.get(id) === change) {
