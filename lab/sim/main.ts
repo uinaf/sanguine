@@ -23,6 +23,7 @@ const usage = `node lab/sim/main.ts [options]
   --partial         do not fail when a case never occurred
   --counts          print how often each case occurred
   --counts-to <f>   write that into a file, also when a story fails
+  --no-fixed        do not play the fixed stories before the seeds
   --json            one line of JSON for each trouble, and one for the run
   --patience <s>    how long one story may take in real time. 60 when not given
 
@@ -56,6 +57,7 @@ const options = {
   partial: { type: "boolean", default: false },
   counts: { type: "boolean", default: false },
   "counts-to": { type: "string" },
+  "no-fixed": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   patience: { type: "string", default: usualPatience },
   replay: { type: "string" },

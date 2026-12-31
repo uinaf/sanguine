@@ -27,7 +27,7 @@ test("the demo, the starter and the lab install only what builds the core", asyn
 });
 
 test("whatever starts tests installs everything first", async () => {
-  for (const task of ["test-rest", "test-disk"]) {
+  for (const task of ["test-rest", "test-disk", "test-tools"]) {
     expect((await setupsOf(task)).toSorted(), task).toEqual(["setup.ts", "setup.ts --build"]);
   }
 

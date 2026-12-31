@@ -1,0 +1,130 @@
+import { readFile } from "node:fs/promises";
+
+import { expect, test } from "vite-plus/test";
+
+import { browserName } from "../../../tools/browser.ts";
+import { weeksIn } from "./log.ts";
+import { promiseOnSqlite, ways } from "./places.ts";
+import { lookFor, setStage } from "./stage.ts";
+import { playSteps } from "./steps.ts";
+
+const onPostgres = ways.filter(({ name }) => name.endsWith("Postgres"));
+
+test.each(onPostgres)(
+  "$name: the agent leaves out a card that Ann just changed, and says so",
+  async (way) => {
+    const { ann, other, kill, log, printed, slowDown, isInside } = await setStage(way);
+
+    await ann.clicks("Add 40 cards");
+    expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+    await slowDown(2, 3);
+    await ann.clicks("Move every task one week later");
+    await expect.poll(isInside, { timeout: 10_000 }).toBe(true);
+    await ann.sets("Choose the date", 20);
+
+    const told = "Left out 1 card, because somebody changed it: Choose the date";
+    const finished = "Planner, for you: Move every task one week later. 39 cards. Finished | Undo";
+
+    expect(await lookFor(other.run, finished)).toBe(finished);
+    await expect.poll(printed).toContain(told);
+    expect(printed().split("Left out")).toHaveLength(2);
+    await kill();
+
+    const { "Choose the date": hers, ...others } = weeksIn(await log());
+
+    expect(hers).toBe(20);
+    expect(new Set(Object.values(others))).toEqual(new Set([11]));
+  },
+);
+
+const isTabForTextOnly = process.platform === "darwin" && browserName() === "webkit";
+
+test("a person without a mouse can do all of it with the keyboard", async ({ skip }) => {
+  skip(isTabForTextOnly, "Tab skips buttons in WebKit on a Mac");
+
+  const { ann } = await setStage(promiseOnSqlite);
+  const ask = "Move every task one week later";
+  const line = `Planner, for you: ${ask}.`;
+
+  await ann.presses("Enter", "Add 40 cards");
+  expect(await ann.focus()).toBe("Street party");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.presses("Space", ask);
+  await expect.poll(ann.heard).toContain("Planner is at work. You can edit too.");
+  expect(await ann.focus()).toBe(ask);
+  await ann.presses("Enter", `Stop: ${ask}`);
+  await expect.poll(ann.run).toMatch(/cards?\. Stopped by you \| Undo$/u);
+  await expect.poll(ann.heard).toMatch(/cards?\. Stopped by you/u);
+  expect(await ann.focus()).toContain(line);
+  await ann.presses("Enter", `Undo: ${ask}`);
+  await expect.poll(ann.run).toMatch(/Undone by you\./u);
+  expect(await ann.focus()).toContain(line);
+  expect(new Set(Object.values(await ann.weeks()))).toEqual(new Set([10]));
+
+  await ann.presses("Enter", ask);
+
+  const finished = `${line} 40 cards. Finished | Undo`;
+
+  expect(await lookFor(ann.run, finished)).toBe(finished);
+  expect(await ann.focus()).toBe(ask);
+  await expect.poll(ann.heard).toContain("40 cards. Finished");
+  await ann.picksWeek("Choose the date", 20);
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.presses("Space", `Undo: ${ask}`);
+  await expect
+    .poll(ann.heard)
+    .toContain("Undone by you. 39 cards are back. 1 card stays as it is:");
+  await expect.poll(ann.heard).toContain("Choose the date: week 20, by you");
+  expect(await ann.heard(), "no count on the way").not.toContain("Not finished");
+});
+
+test("arrow keys move a focused card but change the week inside the selector", async () => {
+  const { ann, other } = await setStage(promiseOnSqlite);
+  const title = "Choose the date";
+
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+  const left = await ann.leftOf(title);
+  const top = await ann.topOf(title);
+
+  await ann.focusesCard(title);
+  await ann.pressesKey("ArrowRight");
+  await expect.poll(() => other.leftOf(title)).toBe(left + 10);
+  await ann.pressesKey("ArrowDown");
+  await expect.poll(() => other.topOf(title)).toBe(top + 10);
+  await ann.pressesKey("ArrowLeft");
+  await expect.poll(() => other.leftOf(title)).toBe(left);
+  await ann.pressesKey("ArrowUp");
+  await expect.poll(() => other.topOf(title)).toBe(top);
+
+  await ann.picksWeek(title, 20);
+  expect((await ann.weeks())[title]).toBe(20);
+  expect(`${await ann.leftOf(title)},${await ann.topOf(title)}`).toBe(`${left},${top}`);
+});
+
+test.each(["Runs.tsx", "Unsaved.tsx", "main.tsx", "problems.tsx"])(
+  "the starter has the same %s as the demo",
+  async (name) => {
+    const read = (example: string) =>
+      readFile(new URL(`../../${example}/page/${name}`, import.meta.url), "utf8");
+
+    expect(await read("starter")).toBe(await read("main-demo"));
+  },
+);
+
+test("a step that compares nothing is not reached", async () => {
+  const holds = {
+    name: "it holds",
+    async *play() {
+      yield { what: "a fact", wanted: "1", got: "1" };
+    },
+  };
+
+  const empty = { name: "it is empty", async *play() {} };
+
+  expect(await playSteps([holds, empty], undefined)).toEqual({
+    reached: 1,
+    next: "step 2 compares nothing",
+  });
+});

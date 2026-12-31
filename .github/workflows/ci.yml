@@ -18,7 +18,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tests, browser, model, programs]
+        part:
+          - rest
+          - disk
+          - apps
+          - server
+          - demo
+          - recovery
+          - journeys
+          - lab
+          - packed
+          - schema
+          - tooling
+          - panel
+          - judge
+          - model
+          - programs
+          - stories
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -58,7 +74,7 @@ jobs:
         run: pnpm run "verify:$PART"
 
       - name: Keep what the browser test saw, sent and stored
-        if: failure() && (matrix.part == 'tests' || matrix.part == 'browser') && steps.verify.outcome == 'failure'
+        if: failure() && steps.verify.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.part }}-evidence

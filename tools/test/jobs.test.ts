@@ -71,7 +71,12 @@ function find(pattern: RegExp, text = workflow): string {
 }
 
 const list = /^ {2}checks:\n {4}strategy:\n.*\n.*\n {8}part: \[(.+)\]$/mu;
-const jobs = [...find(list).split(", "), "tools"];
+
+const jobs = find(/^ {8}part:\n((?: {10}- [\w-]+\n)+)/mu)
+  .trim()
+  .split(/\s*-\s+/u)
+  .slice(1);
+
 const whole = await readScript("verify");
 const parts = await Promise.all(jobs.map((job) => readScript(`verify:${job}`)));
 
@@ -94,7 +99,9 @@ const filesOfAll = async (folder: string): Promise<Array<string>> => {
 };
 
 test("the jobs together do all that `pnpm verify` does", () => {
-  expect(find(list, afterMerge)).toBe("tools, breaks-1, breaks-2, breaks-3");
+  expect(jobs).toContain("judge");
+  expect(new Set(jobs).size).toBe(jobs.length);
+  expect(find(list, afterMerge)).toBe("breaks-1, breaks-2, breaks-3");
 
   for (const each of [workflow, afterMerge]) {
     expect(find(/^ {8}run: pnpm run "verify:(.+)"$/mu, each)).toBe("$PART");
@@ -114,11 +121,16 @@ test("a test in a new folder runs in exactly one job", async () => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "sanguine-jobs-")));
 
   const files = [
+    "apps/new/a.test.ts",
     "blood-lint/a.test.ts",
+    "examples/main-demo/test/commits.test.ts",
+    "examples/new/a.test.ts",
     "lab/a.test.ts",
     "lab/bench/test/a.test.ts",
     "lab/guard/test/a.test.ts",
     "lab/new/test/a.test.ts",
+    "lab/panel/a.test.ts",
+    "lab/sim/a.test.ts",
     "lab/test/a.test.ts",
     "lab/test/new/a.test.ts",
     "labs/a.test.ts",
@@ -129,10 +141,13 @@ test("a test in a new folder runs in exactly one job", async () => {
     "new/a.test.ts",
     "new/model/a.test.ts",
     "new/tools/blood-lint/a.test.ts",
+    "packages/server/a.test.ts",
+    "packages/server/full.disk.test.ts",
     "tools/blood-lint/new/a.test.ts",
     "tools/blood-lints/a.test.ts",
     "tools/new/a.test.ts",
     "tools/pack/test/a.test.ts",
+    "tools/schema/a.test.ts",
     "tools/test/a.test.ts",
     "top.test.ts",
   ];

@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tools, breaks-1, breaks-2, breaks-3]
+        part: [breaks-1, breaks-2, breaks-3]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:

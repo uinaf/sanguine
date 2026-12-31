@@ -27,6 +27,15 @@ const builds = [
   "@sanguine.build/guard#build",
 ];
 
+const disk = "--exclude '**/*.disk.test.ts'";
+const recovery = ["commits", "device", "holds", "kill"];
+
+const ci = (args: string) => ({
+  command: `vp test run ${args}`,
+  cache: false as const,
+  dependsOn: builds,
+});
+
 export default defineConfig({
   run: {
     tasks: {
@@ -38,6 +47,28 @@ export default defineConfig({
       },
       check: { command: "vp check", cache: false },
       test: { command: "vp test run", cache: false, dependsOn: builds },
+      "ci-rest": ci(
+        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/server/**' ${disk}`,
+      ),
+      "ci-apps": ci(`--dir apps ${disk}`),
+      "ci-server": ci(`--dir packages/server ${disk}`),
+      "ci-demo": ci(
+        `--dir examples --exclude 'main-demo/test/{${recovery.join(",")}}.test.ts' ${disk}`,
+      ),
+      "ci-recovery": ci(
+        recovery.map((name) => `examples/main-demo/test/${name}.test.ts`).join(" "),
+      ),
+      "ci-journeys": ci("--dir lab/test"),
+      "ci-lab": ci("--dir lab --exclude '{test,bench,panel,sim}/**'"),
+      "ci-packed": ci("--dir tools/pack"),
+      "ci-schema": ci("--dir tools --exclude '{pack,blood-lint,test}/**'"),
+      "ci-tools": {
+        command: ["vp test run --dir tools/blood-lint", "vp test run --dir tools/test"],
+        cache: false,
+        dependsOn: builds,
+      },
+      "ci-panel": ci("lab/bench/ lab/panel/"),
+      "ci-judge": ci("--dir lab/sim"),
       "test-model": {
         command: "vp test run --dir model",
         cache: replay,
