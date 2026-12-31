@@ -5,6 +5,7 @@ Test: lab/test/seats.test.ts > a returning page leaves active cursor streams alo
 
 --- a/apps/www/worker/entrance.ts
 +++ b/apps/www/worker/entrance.ts
-@@ -246,2 +246,1 @@
+@@ -246,3 +246,2 @@
      socket.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
 -      own.isDoubted = false;
+ 

@@ -5,7 +5,8 @@ Test: packages/client/test/drawing.test.ts > a peer's order keys take precedence
 
 --- a/packages/client/src/drawing/open.ts
 +++ b/packages/client/src/drawing/open.ts
-@@ -68,2 +68,2 @@ type Create = {
+@@ -68,3 +68,3 @@ type Create = {
  const byPlace = (one: Read, other: Read): number =>
 -  compareKeys(one.order, other.order) || compareIds(one.mark.id, other.mark.id);
 +  compareIds(one.mark.id, other.mark.id) || compareKeys(one.order, other.order);
+ 

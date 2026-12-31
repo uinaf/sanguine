@@ -5,7 +5,8 @@ Test: packages/client/test/starved-create.test.ts > a second closed tab without 
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -576,2 +576,2 @@
+@@ -576,3 +576,3 @@
    function arrivalsChanged(before: ReadonlyMap<string, Arrival>): boolean {
 -    const now = arrivals();
 +    const now = before;
+ 

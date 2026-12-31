@@ -5,8 +5,9 @@ Test: packages/room/test/gate.test.ts > a pass ends with a second copy of the dr
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -1,3 +1,3 @@
+@@ -2540,4 +2540,4 @@
    function forget({ from, free, proposal: { edit } }: Submission): void {
      free();
 -    pending.forget(edit);
 +    pending.answered(edit);
+ 

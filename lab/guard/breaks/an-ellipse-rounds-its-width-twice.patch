@@ -5,9 +5,10 @@ Test: packages/client/test/resize.test.ts > the right edge of an ellipse stays p
 
 --- a/packages/client/src/editor/resize.ts
 +++ b/packages/client/src/editor/resize.ts
-@@ -53,5 +53,1 @@
+@@ -53,6 +53,2 @@
      moving.x = drag(fixed.x, moving.x, by.x, isRight ? 1 : -1);
 -
 -    if (tool === "ellipse") {
 -      moving.x = Math.round(moving.x * 10) / 10;
 -    }
+   }

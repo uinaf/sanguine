@@ -5,7 +5,8 @@ Test: packages/client/test/retry-order.test.ts > a change says to drop its creat
 
 --- a/packages/client/src/needs.ts
 +++ b/packages/client/src/needs.ts
-@@ -108,2 +108,2 @@
+@@ -108,3 +108,3 @@
    const canComeBack = work.kind === "changes" && wasMissing(item, needsOf(work.changes));
 -  const isFinal = !end.canSendAgain && !item.isChecking && !canComeBack;
 +  const isFinal = false;
+ 

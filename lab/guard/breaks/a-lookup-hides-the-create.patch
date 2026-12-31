@@ -5,7 +5,8 @@ Test: packages/client/test/retry-order.test.ts > the list has the create first a
 
 --- a/packages/client/src/needs.ts
 +++ b/packages/client/src/needs.ts
-@@ -170,2 +170,2 @@
+@@ -170,3 +170,3 @@
      const isMissing = end.code === "missing" && wasMissing(item, needs);
 -    const isChecking = isLookedUp(item, end);
 +    const isChecking = false;
+ 

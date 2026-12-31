@@ -5,7 +5,8 @@ Test: packages/client/test/restoring.test.ts > setup clicked while a restored ca
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -460,2 +460,2 @@
+@@ -460,3 +460,3 @@
      const meant = meantBy(list);
 -    const history = client.history();
 +    const history = client.announced().id;
+ 

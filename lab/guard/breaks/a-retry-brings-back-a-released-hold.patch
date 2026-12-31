@@ -5,10 +5,11 @@ Test: packages/room/test/h11.test.ts > refused / retry together
 
 --- a/packages/room/src/pending.ts
 +++ b/packages/room/src/pending.ts
-@@ -125,2 +125,2 @@
+@@ -125,3 +125,3 @@
      waitingFor: (clientId) => {
 -      const earlier = [...(clients.get(clientId)?.values() ?? [])].map(({ token }) => token);
 +      const earlier = [...(clients.get(clientId)?.keys() ?? [])];
+ 
 @@ -128,3 +128,3 @@
 -      return () => earlier.some(({ done }) => !done);
 +      return () => earlier.some((number) => clients.get(clientId)?.has(number) === true);

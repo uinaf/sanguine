@@ -5,9 +5,10 @@ Test: packages/client/test/viewport.test.ts > on a phone with the drawing of the
 
 --- a/packages/client/src/editor/viewport.ts
 +++ b/packages/client/src/editor/viewport.ts
-@@ -104,4 +104,3 @@ export function viewport(
+@@ -104,5 +104,4 @@ export function viewport(
    function point(screen: Point) {
      const rect = svg.getBoundingClientRect();
 -
 -    const resizedUnheard = rect.width !== placed.width || rect.height !== placed.height;
 +    const resizedUnheard = !placed.width || !placed.height;
+ 

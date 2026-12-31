@@ -5,9 +5,10 @@ Test: packages/client/test/passes.test.ts > two losses of a live connection can 
 
 --- a/packages/client/src/passes.ts
 +++ b/packages/client/src/passes.ts
-@@ -381,4 +381,2 @@
+@@ -381,5 +381,3 @@
      taken: (used) => {
 -      if (!judged.has(used)) {
 -        stopReturning();
 -      }
 +      stopReturning();
+ 

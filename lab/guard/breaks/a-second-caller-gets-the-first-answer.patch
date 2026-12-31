@@ -5,10 +5,11 @@ Test: packages/cloudflare/test/intents.test.ts > of two calls at once only the o
 
 --- a/packages/cloudflare/src/intents.ts
 +++ b/packages/cloudflare/src/intents.ts
-@@ -333,2 +333,2 @@
+@@ -333,3 +333,3 @@
        if (open?.result !== undefined && isSame(open.payload, asked)) {
 -        const { outcome } = await open.result;
 +        const result = await open.result;
+ 
 @@ -336,2 +336,2 @@
 -        return { outcome };
 +        return result;

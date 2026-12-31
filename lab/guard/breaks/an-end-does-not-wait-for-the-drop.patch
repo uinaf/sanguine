@@ -5,7 +5,8 @@ Test: packages/room/test/readers.test.ts > while the drop is being stored, nobod
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -60,2 +60,2 @@
+@@ -60,3 +60,3 @@
  const isDue = ({ isOver, drop, shownWith }: Dragged): boolean =>
 -  isOver && drop === undefined && shownWith !== undefined;
 +  isOver && drop !== 0 && shownWith !== undefined;
+ 

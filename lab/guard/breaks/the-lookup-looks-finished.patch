@@ -5,7 +5,8 @@ Test: packages/client/test/retry-order.test.ts > the list has the create first a
 
 --- a/packages/client/src/ends.ts
 +++ b/packages/client/src/ends.ts
-@@ -312,3 +312,2 @@
+@@ -312,4 +312,3 @@
        next: "Wait for the server to check the original edit.",
        canSendAgain: false,
 -      isChecking: true,
+     };
