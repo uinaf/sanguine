@@ -213,6 +213,13 @@ message Released {
   repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
   // Absent when nothing new was confirmed.
   sanguine.v1.Entries to_send = 2;
+  repeated HeldNames held = 3 [(sanguine.limits.field) = {max_count: 256}];
+}
+
+message HeldNames {
+  uint32 answer = 1 [(sanguine.limits.field) = {min: 1, max: 256}];
+  // One-based positions in Decide.held_ids, increasing, two bytes each, high byte first.
+  bytes indexes = 2 [(sanguine.limits.field) = {min_bytes: 2, max_bytes: 16}];
 }
 
 // What the confirmed copy already knows about the open edits of a preview. Always has at least one

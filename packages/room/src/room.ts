@@ -1386,6 +1386,7 @@ function runRoom(start: Start): Room {
     group: ReadonlyArray<Submission>,
     grants: ReadonlyArray<Grant>,
     savedAt: number,
+    heldIds: Array<string>,
   ): CoreOutputKind {
     const edits = group.map(({ proposal }) => proposal.edit);
 
@@ -1401,15 +1402,9 @@ function runRoom(start: Start): Room {
       : { grants };
 
     try {
-      const held = holds.opened(proposals);
-
-      for (const each of group) {
-        each.held = held.of(each.proposal.edit);
-      }
-
       const output = ask(core, {
         case: "decide",
-        value: { proposals, savedAt, heldIds: held.ids, access },
+        value: { proposals, savedAt, heldIds, access },
       });
 
       for (const edit of edits) {
@@ -1476,15 +1471,37 @@ function runRoom(start: Start): Room {
   }
 
   async function decide(group: Array<Submission>, grants: ReadonlyArray<Grant>): Promise<Decision> {
-    const savedAt = nextTime();
-
     if (group.some(blocked)) {
       putBack(group);
 
       return nothing;
     }
 
-    const output = askToDecide(group, grants, savedAt);
+    const held = holds.opened(group.map((each) => each.proposal));
+    const decision = await decideWith(group, grants, held.ids);
+    let last = 0;
+
+    for (const { answer, indexes } of decision.released?.held ?? []) {
+      const each = group[answer - 1];
+
+      if (!each || answer <= last) {
+        throw Error("invalid held answer");
+      }
+
+      each.held = held.of(indexes);
+      last = answer;
+    }
+
+    return decision;
+  }
+
+  async function decideWith(
+    group: Array<Submission>,
+    grants: ReadonlyArray<Grant>,
+    heldIds: Array<string>,
+  ): Promise<Decision> {
+    const savedAt = nextTime();
+    const output = askToDecide(group, grants, savedAt, heldIds);
 
     if (output.case === "fault" && output.value === Fault.accessEnded) {
       void stepDown();

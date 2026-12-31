@@ -174,6 +174,7 @@ test("the paths reach every message, and every root and list of bytes is here", 
     "LoadPart.part: SnapshotPart",
     "ComparePart.part: SnapshotPart",
     "Batch.entries: Entry",
+    "HeldNames.indexes: not a message",
     "SettledNumber.digest: not a message",
     "Part.part: SnapshotPart",
   ]);

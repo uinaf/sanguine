@@ -11,6 +11,7 @@ import type {
   CoreInputKind,
   CoreOutputKind,
   Entry,
+  HeldNames,
   SettledNumber,
 } from "./messages.ts";
 import { findDifference } from "./values.ts";
@@ -47,6 +48,7 @@ export type ToStore = Entries & Pick<Batch, "decided">;
 export interface Output {
   readonly toStore: ToStore | null;
   readonly answers: ReadonlyArray<Answer>;
+  readonly held: ReadonlyArray<HeldNames>;
   readonly known: ReadonlyArray<Answer>;
   readonly changes: Changed | null;
   readonly toSend: Entries | null;
@@ -128,6 +130,7 @@ export const quiet: Output = {
   fault: null,
   toStore: null,
   answers: [],
+  held: [],
   toSend: null,
   known: [],
   changes: null,
@@ -148,7 +151,7 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     }
 
     case "released": {
-      const { answers, toSend } = output.value;
+      const { answers, held, toSend } = output.value;
       const entries = toSend?.entries ?? [];
 
       const sent = toSend && readEntries(toSend.after, entries);
@@ -162,7 +165,7 @@ export const send = (core: Core, input: Uint8Array): Reply => {
         );
       }
 
-      return { output: { ...quiet, answers, toSend: sent ?? null }, entries };
+      return { output: { ...quiet, answers, held, toSend: sent ?? null }, entries };
     }
 
     case "known": {

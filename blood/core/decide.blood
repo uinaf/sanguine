@@ -121,12 +121,13 @@ priv fn names_of(kind: schema.v1.ChangeKind) -> (Option<str>, Option<str>) {
 /// Whether a hold is against the edit: step 8. An object that is not there gets its own reason.
 priv fn is_held(base: core.document.Document, mut top: core.document.Layer, changes: Vec<schema.v1.Change>) -> bool {
     if top.cover.is_empty() { return false }
+    let previous = ""
     for each in changes {
         let (object, parent) = names_of(each.kind)
-        if object is .Some(id) { if core.document.exists(base, top, id) && core.tree.is_covered(base, mut top, id) { return true } }
-        if parent is .Some(id) { if core.document.exists(base, top, id) && core.tree.is_under(base, top, id) { return true } }
+        if object is .Some(id) { core.tree.collect(base, mut top, id, true, mut previous) }
+        if parent is .Some(id) { core.tree.collect(base, mut top, id, false, mut previous) }
     }
-    false
+    top.cover.names.len() > 0
 }
 
 /// Whether somebody else has written what the agent has not seen: step 9. It leaves the layer as it is.

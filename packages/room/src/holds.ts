@@ -1,5 +1,5 @@
 import type { Proposal } from "@sanguine.build/core";
-import type { Edit, Held, Hold, HoldGranted, Sender } from "@sanguine.build/proto/v1";
+import type { Held, Hold, HoldGranted, Sender } from "@sanguine.build/proto/v1";
 
 import { holdMs, holdObjects, mostHeldObjects, releasedMs, toldHolds } from "./budget.ts";
 import type { Kept } from "./claims.ts";
@@ -52,17 +52,41 @@ export type Holder = {
 export type HeldNow = {
   /** In the order of their bytes, as the core wants them. Empty when the group is only of people. */
   readonly ids: Array<string>;
-  readonly of: (edit: Edit) => () => ReadonlyArray<Held>;
+  readonly of: (indexes: Uint8Array) => () => ReadonlyArray<Held>;
 };
 
 const nothingHeld: HeldNow = { ids: [], of: () => () => [] };
 
 type Captured = { objectId: string; holder: Sender; lifetime: Lifetime };
 
-const objectsOf = ({ changes }: Edit): ReadonlyArray<string> =>
-  changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId]));
+function capture(
+  ids: Array<string>,
+  held: Map<string, Captured>,
+  indexes: Uint8Array,
+  now: () => number,
+) {
+  const selected: Array<Captured> = [];
+  let last = 0;
 
-function capture(selected: ReadonlyArray<Captured>, now: () => number) {
+  if (indexes.length === 0 || indexes.length % 2 !== 0 || indexes.length > toldHolds * 2) {
+    throw new Error("invalid hold count");
+  }
+
+  const positions = new DataView(indexes.buffer, indexes.byteOffset, indexes.length);
+
+  for (let i = 0; i < indexes.length; i += 2) {
+    const index = positions.getUint16(i);
+    const id = ids[index - 1];
+    const item = id === undefined ? undefined : held.get(id);
+
+    if (index <= last || item === undefined) {
+      throw new Error("invalid hold index");
+    }
+
+    selected.push(item);
+    last = index;
+  }
+
   return () => {
     const at = now();
 
@@ -318,16 +342,7 @@ export function newHolds(
 
       const ids = [...held.keys()].toSorted(compareBytes);
 
-      return {
-        ids,
-        of: (edit) => {
-          const selected = [...new Set(objectsOf(edit))]
-            .flatMap((id) => held.get(id) ?? [])
-            .slice(0, toldHolds);
-
-          return capture(selected, now);
-        },
-      };
+      return { ids, of: (indexes) => capture(ids, held, indexes, now) };
     },
     tookOnly: (group) => {
       isOpen = group.some(mayMeetHold);

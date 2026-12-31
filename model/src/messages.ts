@@ -23,6 +23,7 @@ export type {
   CoreOutput,
   CoreOutputKind,
   Decide,
+  HeldNames,
   Read,
   ReadChanges,
   SettledNumber,
