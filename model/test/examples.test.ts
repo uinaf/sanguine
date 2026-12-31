@@ -467,8 +467,8 @@ const undosOfRun2 = {
 } as const;
 
 test.for([
-  ["by the number of the run", null, Fault.badEntry],
-  ["by the number, while somebody holds it", null, Fault.badEntry],
+  ["by the number of the run", Fault.badEntry, Fault.badEntry],
+  ["by the number, while somebody holds it", Fault.badEntry, Fault.badEntry],
   ["by the full author", null, null],
   ["by both in one undo", Fault.badEntry, Fault.badEntry],
   ["by the number, and gives a field to it", Fault.badEntry, Fault.badEntry],
@@ -485,13 +485,11 @@ test.for([
   }
 });
 
-test("a stored undo by the number of the run puts back what it says", () => {
+test("a stored undo by the number of the run is refused", () => {
   const core = openModel();
   const undo = undosOfRun2["by the number of the run"];
-  load(core, 0, [...writtenBySameNumber(false), undo].map(bytesOf));
-  expect(readView(core, "confirmed").objects).toEqual([
-    cardBy("ann", ["x", 0, "ann"], ["y", 0, "ann"], ["z", 0, "ann"]),
-  ]);
+  expect(load(core, 0, writtenBySameNumber(false).map(bytesOf)).output).toEqual(output({}));
+  expect(load(core, 6, [bytesOf(undo)]).output).toEqual(output({ fault: Fault.badEntry }));
 });
 
 test("a stored undo of format 5 itself is refused", () => {
