@@ -2,7 +2,7 @@ import { decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { ask, type Core } from "../src/core.ts";
-import { largeRun, long, type Log, undoneEarly } from "./format-6.ts";
+import { largeRun, long, type Log, undoneEarly, undoneLate } from "./format-6.ts";
 import {
   asks,
   brief,
@@ -140,4 +140,14 @@ test.each(logs)("until a rule sets an end, a snapshot has each run: %s", async (
 
   expect(canvasOf(opened)).toEqual(log.canvas);
   clickAgain(opened, log);
+});
+
+test("a log undone after 1,000 closings is not valid in format 6", async () => {
+  const log = undoneLate();
+  const before = log.entries.slice(0, log.undoneAt - 1);
+  const core = await open(before);
+
+  expect(brief(core, load(before.length, ...log.entries.slice(before.length)))).toBe(
+    "fault badEntry",
+  );
 });
