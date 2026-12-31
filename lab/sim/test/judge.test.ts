@@ -1625,6 +1625,7 @@ test.each([true, false])("a changed retry loses its lookup twice, second absence
 
     const changes = changesOf("create", 1, id);
     now.judge.asks(1, id, byHand(changes), key);
+
     const item = {
       key,
       work: { kind: "changes", changes },

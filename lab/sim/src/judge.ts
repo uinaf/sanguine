@@ -56,6 +56,8 @@ export type Court = {
   readonly isPlanted: (error: Error) => boolean;
 };
 
+const leftIn = (edit: Edit | undefined) => lineOf(edit).find((each) => each.said?.state === "left");
+
 export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge {
   const { object, saw } = stage;
   const books = openBooks(stage, read);
@@ -65,9 +67,6 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
   const talks = watchTalks(stage, books, devices, people);
 
   const early = new Set<number>();
-
-  const leftIn = (edit: Edit | undefined) =>
-    lineOf(edit).find((each) => each.said?.state === "left");
 
   function lostLookup({ tab, replaces, content }: Edit, error: Error): boolean {
     const original = leftIn(replaces);

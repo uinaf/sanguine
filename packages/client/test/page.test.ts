@@ -8,6 +8,7 @@ import { lookMs, patience } from "../src/budget.ts";
 import type { Kept, Tab } from "../src/client.ts";
 import {
   answer,
+  cannotTell,
   card,
   entries,
   type Line,
@@ -237,7 +238,7 @@ test.each(["the core stops", "the device is full", "the connection ends before i
 
 test.each([
   { outcome: { case: "saved", value: { position: 1 } }, state: "saved" },
-  { outcome: { case: "cannotTell", value: {} }, state: "unknown" },
+  { outcome: cannotTell, state: "unknown" },
   {
     outcome: { case: "refused", value: { reason: RefusalReason.objectMissing } },
     state: "refused",
