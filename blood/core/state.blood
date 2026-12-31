@@ -98,6 +98,7 @@ pub fn digest_from(bytes: Vec<u8>) -> [u8; 32] {
     digest
 }
 
+@inline(never)
 pub fn floor_of(base: State, top: Layer, id: str) -> u64 {
     let .Some(changed) = top.clients.get_view(id) else {
         let .Some(client) = base.clients.get_view(id) else { return 1 }

@@ -118,6 +118,7 @@ pub fn Draft.new(position: u64) -> Draft { Draft { notes: [], fresh: [], positio
 pub fn Draft.is_too_large(d: Draft) -> bool { d.size > schema.v1.MAX_ENTRY_SIZE }
 
 /// The caller has looked for unknown kinds, so one here is a mistake in the core.
+@inline(never)
 pub fn value_from(value: schema.v1.Value) -> Value {
     match value.kind {
         .Nothing(_) => .Nothing
@@ -143,10 +144,12 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
     schema.v1.Value { kind: move kind }
 }
 
+@inline(never)
 pub fn Place.from_schema(place: schema.v1.Place) -> Place { Place { parent: place.parent_id.clone(), order: place.order.clone() } }
 
 pub fn Place.to_schema(place: Place) -> schema.v1.Place { schema.v1.Place { parent_id: place.parent.clone(), order: place.order.clone() } }
 
+@inline(never)
 pub fn Point.from_schema(point: schema.v1.Point) -> Point { Point { x: point.x, y: point.y } }
 
 pub fn Point.to_schema(point: Point) -> schema.v1.Point { schema.v1.Point { x: point.x, y: point.y } }
@@ -481,6 +484,7 @@ pub fn Draft.leave(mut d: Draft, mut top: Layer, move object: Object) {
 }
 
 /// An object that came back is in the layer, and its id is still among the deleted ones below.
+@inline(never)
 pub fn is_deleted(base: Document, top: Layer, id: str) -> bool {
     top.deleted.contains(id) || (base.deleted.contains(id) && !top.objects.contains(id))
 }
@@ -503,6 +507,7 @@ pub fn Layer.bring_back(mut top: Layer, base: Document, move object: Object) {
     core.tree.add(base, mut top, id, parent)
 }
 
+@inline(never)
 pub fn exists(base: Document, top: Layer, id: str) -> bool {
     !is_deleted(base, top, id) && (top.objects.contains(id) || base.objects.contains(id))
 }

@@ -40,9 +40,11 @@ pub fn Opening.finish(move o: Opening) -> core.state.State fails { BadPart } {
     state
 }
 
+@inline(never)
 priv fn fits(is_right: bool) fails { BadPart } { if !is_right { fail BadPart {} } }
 
 /// Goes on to a kind of things. The kinds have an order.
+@inline(never)
 priv fn Opening.enter(mut o: Opening, kind: u32) fails { BadPart } {
     fits(o.kind <= kind)?
     if o.kind < kind {
@@ -56,6 +58,7 @@ priv fn Opening.follow(mut o: Opening, id: str) fails { BadPart } {
     o.last = .Some(id.clone())
 }
 
+@inline(never)
 priv fn Opening.is_place(o: Opening, position: u64) -> bool { position >= 1 && position <= o.state.head }
 
 priv fn Opening.object(mut o: Opening, stored: schema.v1.SnapshotObject, authors: Vec<core.writers.Writer>) fails { BadPart } {

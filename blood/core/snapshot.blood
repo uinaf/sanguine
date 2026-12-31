@@ -142,6 +142,7 @@ pub fn Snapshot.none() -> Snapshot { Snapshot { is_going: false, next: 0, place:
 pub fn Snapshot.start(position: u64, forgotten: u64) -> Snapshot { Snapshot { is_going: true, next: 0, place: Place.new(), old: Old.new(position, forgotten) } }
 
 /// Whether an id of this stage is still to come.
+@inline(never)
 priv fn Place.is_before(p: Place, stage: Stage, id: str) -> bool {
     if p.stage != stage { return p.stage.number() < stage.number() }
     match p.last {
@@ -472,6 +473,7 @@ priv fn record_of(author: u32, head: Head, move earlier: Vec<schema.v1.Earlier>)
     schema.v1.SnapshotRun { author, stage, closed_at: head.closed_at, too_old: head.is_too_old, earlier: move earlier, undo_size: head.size.bytes, undo_items: head.size.items.to_u32() }
 }
 
+@inline(never)
 priv fn empty_part(position: u64, number: u32, forgotten_run: u64) -> schema.v1.SnapshotPart {
     schema.v1.SnapshotPart { format: FORMAT, position, number, more: false, writers: [], objects: [], deleted_ids: [], clients: [], runs: [], ends: [], forgotten_run }
 }
@@ -563,8 +565,10 @@ pub struct Use { authors: u32, used: u32 }
 
 pub fn Use.new(authors: u32) -> Use { Use { authors, used: 0 } }
 
+@inline(never)
 pub fn Use.is_whole(u: Use) -> bool { u.used == u.authors }
 
+@inline(never)
 pub fn Use.is_right_or_nobody(mut u: Use, place: u32) -> bool { place == 0 || u.is_right(place) }
 
 /// The numbers in an object, in their order.
@@ -573,6 +577,7 @@ pub fn Use.has_object(mut u: Use, object: schema.v1.CanvasObject) -> bool {
     u.is_right(object.place_writer) && u.is_right(object.point_writer)
 }
 
+@inline(never)
 pub fn Use.is_right(mut u: Use, place: u32) -> bool {
     if place == u.used + 1 && place <= u.authors {
         u.used = place
@@ -678,6 +683,7 @@ priv fn Place.mirror(mut p: Place, base: core.state.State, old: Old, other: sche
 }
 
 /// Whether a client was cut in this part already.
+@inline(never)
 priv fn is_inside(p: Place, part: schema.v1.SnapshotPart) -> bool { p.number != 0 && part.clients.len() > 0 }
 
 /// Whether the part has what comes next in the snapshot of this copy.

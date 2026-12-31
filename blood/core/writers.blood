@@ -18,6 +18,7 @@ pub struct Listing {
     priv known: Vec<u32>
 }
 
+@inline(never)
 pub fn Writer.from_schema(author: schema.v1.Author) -> Writer {
     let id = author.id.clone()
     match author.agent {
@@ -42,6 +43,7 @@ priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
 }
 
 /// The core makes the author of an edit from its sender. A person has no run.
+@inline(never)
 pub fn Writer.from_sender(sender: schema.v1.Sender, run: u64) -> Writer {
     let id = sender.id.clone()
     match sender.agent {

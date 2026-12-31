@@ -6,6 +6,7 @@ pub fn has(held: Vec<str>, id: str) -> bool {
     index_of(held, id) != 0
 }
 
+@inline(never)
 pub fn index_of(held: Vec<str>, id: str) -> u64 {
     let low: u64 = 0
     let high = held.len()
@@ -47,6 +48,7 @@ pub fn include(mut bytes: Vec<u8>, index: u64) {
 /// Each subtree contributes disjoint positions. Small sets use two bytes per position.
 const BITMAP: u64 = 1250
 
+@inline(never)
 priv fn bit(mut bytes: Vec<u8>, index: u64, add: bool) {
     let offset = (index - 1) / 8
     let one: u64 = 1

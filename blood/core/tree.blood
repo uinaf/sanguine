@@ -31,6 +31,7 @@ pub fn parent_of(base: core.document.Document, top: core.document.Layer, id: str
     packed.parent()
 }
 
+@inline(never)
 priv fn point_of(base: core.document.Document, top: core.document.Layer, id: str) -> core.document.Point {
     if top.objects.get_view(id) is .Some(object) { return object.point }
     let .Some(packed) = base.objects.get_view(id) else {
@@ -52,6 +53,7 @@ pub fn ancestors_of(base: core.document.Document, top: core.document.Layer, id: 
     ancestors
 }
 
+@inline(never)
 priv fn height_in(children: Vec<u8>) -> u64 { children.len() / COUNT }
 
 /// The most levels below this object.
@@ -64,6 +66,7 @@ priv fn below(base: core.document.Document, top: core.document.Layer, id: str) -
 pub fn has_children(base: core.document.Document, top: core.document.Layer, id: str) -> bool { below(base, top, id) > 0 }
 
 /// Whether the object can go into this parent, which is there. `is_new` says that it is not there yet.
+@inline(never)
 pub fn check_parent(base: core.document.Document, top: core.document.Layer, id: str, parent: str, is_new: bool) fails { core.document.Refusal } {
     let level: u64 = 0
     let at = parent.clone()
@@ -197,6 +200,7 @@ pub fn lower(base: core.document.Document, mut top: core.document.Layer, id: str
     attach(base, mut top, id, parent)
 }
 
+@inline(never)
 priv fn set_parent(mut top: core.document.Layer, id: str, parent: str) {
     let .Some(object) = top.objects.remove(id) else {
         assert false
