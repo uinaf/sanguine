@@ -82,7 +82,17 @@ A program on this computer can work on a canvas too, with five calls. Each is a 
 curl http://localhost:4000/sanguine/canvas/plan/tools/start \
   -H 'content-type: application/json' \
   -d '{"agent":"Claude","task":"Move every task one week later"}'
+
+curl http://localhost:4000/sanguine/canvas/plan/tools/read \
+  -H 'content-type: application/json' \
+  -d '{"run":"<run from start>","type":"task","where":{"title":"Paint"},"place":true}'
+
+curl http://localhost:4000/sanguine/canvas/plan/tools/edit \
+  -H 'content-type: application/json' \
+  -d '{"run":"<run from start>","changes":[{"update":"<ref from read>","set":{"week":2}}]}'
 ```
+
+Replace the words in `<...>` before sending.
 
 | Call      | Gets                                                    | Answers                                                          |
 | --------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -93,6 +103,7 @@ curl http://localhost:4000/sanguine/canvas/plan/tools/start \
 | `finish`  | `run`                                                   | Saved changes, proposals and unknown outcomes                    |
 
 - **A refusal has the status 409, and says what to do now.** A call with a wrong form has 400.
+- **Each change has one form:** `{"create":"<type>","as":"<name>","set":{...}}`, `{"update":"<ref>","set":{...}}` or `{"remove":"<ref>"}`. Fields and `x`, `y`, `width`, `height` go in `set`.
 - **People see the run and can stop it.** An undo of the whole run works also when it made, moved or removed nodes; it keeps what people changed later.
 - **After a person stops a run, `start` names that Stop.** Undoing an open run also stops it. Undoing a stopped run keeps the original Stop. Undoing a finished or failed run adds no Stop.
 - **Ask the person before sending `after_stop` with that name.** The server remembers the last 1,000 acknowledgments. It can ask again after a restart or when it forgets an acknowledgment. The log still determines which Stop counts. Any local program can acknowledge it. Acknowledgment never replaces a pass check.
