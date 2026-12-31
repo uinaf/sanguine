@@ -48,10 +48,10 @@ export default defineConfig({
       check: { command: "vp check", cache: false },
       test: { command: "vp test run", cache: false, dependsOn: builds },
       "ci-rest": reusable(
-        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare,journal}/**' ${disk}`,
+        `--exclude '{lab,model,tools,apps,examples}/**' --exclude 'packages/{server,client,cloudflare,journal,room}/**' ${disk}`,
       ),
       "ci-client": reusable(`--dir packages/client ${disk}`),
-      "ci-journal": reusable(`--dir packages/journal ${disk}`),
+      "ci-journal": reusable(`packages/journal/ packages/room/ ${disk}`),
       "ci-cloudflare": reusable(`--dir packages/cloudflare ${disk}`),
       "ci-apps": reusable(`--dir apps ${disk}`),
       "ci-server": reusable(`--dir packages/server ${disk}`),

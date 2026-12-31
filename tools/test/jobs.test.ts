@@ -165,6 +165,8 @@ test("a test in a new folder runs in exactly one job", async () => {
     "packages/client/a.test.ts",
     "packages/cloudflare/a.test.ts",
     "packages/journal/a.test.ts",
+    "packages/room/a.test.ts",
+    "packages/room/b.disk.test.ts",
     "packages/server/a.test.ts",
     "packages/server/full.disk.test.ts",
     "tools/blood-lint/new/a.test.ts",
