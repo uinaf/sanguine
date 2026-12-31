@@ -20,6 +20,8 @@ jobs:
       matrix:
         part:
           - rest
+          - client
+          - cloudflare
           - disk
           - apps
           - server
@@ -35,6 +37,7 @@ jobs:
           - model
           - programs
           - stories
+          - known
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
