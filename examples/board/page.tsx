@@ -1,4 +1,3 @@
-import type { EditResult } from "@sanguine.build/client/canvas";
 import {
   type AgentRun,
   type NodeProps,
@@ -6,14 +5,13 @@ import {
   useAgentRuns,
   useCanvas,
   useHold,
-  useLeftOut,
   useNodes,
   useSaveState,
   useUnsaved,
   useYou,
 } from "@sanguine.build/react";
 import { Editor } from "@sanguine.build/react/editor";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
@@ -48,20 +46,13 @@ const reasons = {
     "The server must first save a copy of this canvas. Your changes are kept on this device and are saved after that",
 };
 
-const older =
-  "You see an older state of this canvas. Newer changes are saved, but cannot be shown right now";
-
 const placeOf = (at: number) => ({
-  x: 10 + (at % 4) * 230,
-  y: 10 + Math.floor(at / 4) * 106,
+  x: -455 + (at % 4) * 230,
+  y: -260 + Math.floor(at / 4) * 106,
 });
 
 function nextTitle(cards: ReadonlyArray<{ readonly title: string }>): string {
-  const numbers = cards.flatMap(({ title }) => {
-    const found = /^Card (\d+)$/u.exec(title);
-
-    return found === null ? [] : [Number(found[1])];
-  });
+  const numbers = cards.map(({ title }) => Number(/^Card (\d+)$/u.exec(title)?.[1] ?? 0));
 
   return `Card ${Math.max(0, ...numbers) + 1}`;
 }
@@ -84,7 +75,7 @@ function CardView({ node }: NodeProps<typeof Card>) {
     }
 
     board.edit(Card.update(node, { title })).then(
-      (answer: EditResult<unknown>) => {
+      (answer) => {
         if (answer.status !== "saved" && answer.id === null) {
           setDraft(title);
           setProblem(`${answer.message} ${answer.next}`);
@@ -145,11 +136,7 @@ const timeOf = (at: number): string =>
 
 function describe(run: BoardRun, nameOf: Name): string {
   const { state } = run;
-
-  const count =
-    run.plannedObjects > 0
-      ? `${run.changedObjects} of ${cards(run.plannedObjects)}`
-      : cards(run.changedObjects);
+  const count = cards(run.changedObjects);
 
   if (state.case === "open") {
     return `${count}. Not finished`;
@@ -172,10 +159,11 @@ function describe(run: BoardRun, nameOf: Name): string {
 
   const stay = new Set(state.kept.map(({ node }) => node)).size;
   const back = run.changedObjects - stay;
+  const undone = `Undone by ${nameOf(state.by.id)} ${at}. ${cards(back)} ${back === 1 ? "is" : "are"} back`;
 
   return stay === 0
-    ? `Undone by ${nameOf(state.by.id)} ${at}. ${cards(back)} ${back === 1 ? "is" : "are"} back`
-    : `Undone by ${nameOf(state.by.id)} ${at}. ${cards(back)} ${back === 1 ? "is" : "are"} back. ${stay === 1 ? "1 card stays as it is" : `${stay} cards stay as they are`}:`;
+    ? undone
+    : `${undone}. ${stay === 1 ? "1 card stays as it is" : `${stay} cards stay as they are`}:`;
 }
 
 function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
@@ -190,16 +178,14 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
 
         const title = card?.title || "Card without a title";
 
-        const value =
-          part.why !== "removed"
-            ? part.value === undefined
-              ? "a value this page cannot read"
-              : String(part.value)
-            : "";
+        if (part.why === "removed") {
+          return <li key={part.node}>{title}: deleted</li>;
+        }
 
-        return part.why === "removed" ? (
-          <li key={part.node}>{title}: deleted</li>
-        ) : (
+        const value =
+          part.value === undefined ? "a value this page cannot read" : String(part.value);
+
+        return (
           <li key={`${part.node} ${part.field}`}>
             {title}: {part.field} {value}
             {part.why === "held"
@@ -210,6 +196,24 @@ function Kept({ parts, nameOf }: { parts: Undone["kept"]; nameOf: Name }) {
       })}
     </ul>
   );
+}
+
+function waitingWords(
+  waiting: "stop" | "undo",
+  state: ReturnType<typeof useSaveState>["state"],
+  why: ReturnType<typeof useSaveState>["why"],
+): string {
+  if (why === "offline") {
+    return waiting === "stop" ? "Not stopped yet. No connection" : "Not undone yet. No connection";
+  }
+
+  if (state !== "on_this_device") {
+    return waiting === "stop" ? "Stopping" : "Undoing";
+  }
+
+  return waiting === "stop"
+    ? "Not stopped yet. Kept on this device"
+    : "Not undone yet. Kept on this device";
 }
 
 function Runs() {
@@ -274,28 +278,11 @@ function Runs() {
                 No undo now. {run.whyNoUndo.message} {run.whyNoUndo.next}
               </span>
             )}
-            {run.waiting !== null && (
-              <span>
-                {run.waiting === "stop"
-                  ? why === "offline"
-                    ? "Not stopped yet. No connection"
-                    : state === "on_this_device"
-                      ? "Not stopped yet. Kept on this device"
-                      : "Stopping"
-                  : why === "offline"
-                    ? "Not undone yet. No connection"
-                    : state === "on_this_device"
-                      ? "Not undone yet. Kept on this device"
-                      : "Undoing"}
-              </span>
-            )}
+            {run.waiting !== null && <span>{waitingWords(run.waiting, state, why)}</span>}
             {run.state.case === "undone" && <Kept parts={run.state.kept} nameOf={nameOf} />}
           </li>
         ))}
       </ol>
-      {runs.some(({ canUndo }) => canUndo) && (
-        <p>You cannot take an undo back. Later changes stay.</p>
-      )}
       {problem !== null && <p role="alert">{problem}</p>}
     </>
   );
@@ -331,46 +318,34 @@ function Bar() {
   const board = useCanvas(Board);
   const cards = useNodes(Card);
   const hasCards = cards.length > 0;
-  const leftOut = useLeftOut();
-  const { state, why, hasUnreadable, isOlder } = useSaveState();
+  const { state, why, hasUnreadable } = useSaveState();
   const agents = useAgents();
-  const heading = useRef<HTMLHeadingElement>(null);
   const needsReview = useUnsaved().length > 0;
   const statusText = state === "saved" && needsReview ? "Changes to review" : states[state];
   const [answer, setAnswer] = useState<string | null>(null);
-  const status = useRef<HTMLParagraphElement>(null);
 
   const words =
     [
       ...((state === "saved" && why !== null) || why === "cannot_load" ? [] : [statusText]),
-      ...(why === null || (isOlder && why === "read_only") ? [] : [reasons[why]]),
-      ...(isOlder && why !== "loading" ? [older] : []),
-      ...(isOlder && why === "read_only" ? ["New changes wait"] : []),
+      ...(why === null ? [] : [reasons[why]]),
     ].join(". ") +
     (why === "cannot_load" && state === "on_this_device"
       ? " Your changes wait on this device."
       : "");
 
-  useEffect(() => {
-    if (status.current !== null) {
-      status.current.textContent = words;
-    }
-  }, [words]);
-
   return createPortal(
     <aside className="board-panel" aria-label="Board controls">
       <header>
         <div className="bar">
-          <h1 ref={heading} tabIndex={-1}>
-            Board
-          </h1>
-          <p ref={status} role="status" aria-label="Save state" />
+          <h1>Board</h1>
+          <p role="status" aria-label="Save state">
+            {words}
+          </p>
         </div>
         <div className="actions">
           <button
             type="button"
             onClick={() => {
-              heading.current?.focus();
               void board
                 .edit(Card.create({ title: nextTitle(cards) }, placeOf(cards.length)))
                 .catch(reportError);
@@ -410,8 +385,7 @@ function Bar() {
       </header>
       <Runs />
       <Unsaved />
-      {leftOut > 0 && <p>Saved cards that do not fit board.ts, so they are not shown: {leftOut}</p>}
-      {!hasCards && leftOut === 0 && <p>No cards yet.</p>}
+      {!hasCards && <p>No cards yet.</p>}
     </aside>,
     document.body,
   );
