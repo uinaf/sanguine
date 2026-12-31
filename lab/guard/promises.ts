@@ -400,7 +400,7 @@ export const promises: Array<Promised> = [
     id: "a-click-moves-nothing",
     group: "truth",
     promise:
-      "A click on a stroke or a corner changes nothing when the hand slips, and a drag starts without a jump",
+      "A click on a stroke, a card or a corner changes nothing when the hand slips, and a drag starts without a jump",
   },
   {
     id: "website-pen",

@@ -1,4 +1,13 @@
-import type { Callbacks, Color, Mark, Point, Presence, Tool } from "@sanguine.build/client/editor";
+import type {
+  Callbacks,
+  Change,
+  Color,
+  Item,
+  Mark,
+  Point,
+  Presence,
+  Tool,
+} from "@sanguine.build/client/editor";
 import {
   createElement,
   type CSSProperties,
@@ -33,6 +42,8 @@ export type FrameProps = Look & {
   /** With another number, a stroke that is under way is given up and the view starts again. */
   readonly session?: number;
   readonly marks: ReadonlyArray<Mark>;
+  /** HTML items of the app, in the coordinates of the drawing. Their elements carry `data-item`. */
+  readonly items?: ReadonlyArray<Item> | undefined;
   readonly save: Callbacks["save"];
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
   readonly addAll: NonNullable<Callbacks["addAll"]>;
@@ -40,6 +51,9 @@ export type FrameProps = Look & {
   /** Hears where this person is, to show it to others. */
   readonly presence?: (now: Presence | null) => void;
   readonly drag?: Callbacks["drag"];
+  readonly change?: Callbacks["change"];
+  readonly grab?: Callbacks["grab"];
+  readonly letGo?: Callbacks["letGo"];
   readonly drags?: ReadonlyMap<string, Point>;
   readonly peers?: ReactNode;
   readonly isOpen?: boolean;
@@ -49,9 +63,19 @@ export type FrameProps = Look & {
 
 const typing = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 const still: ReadonlyMap<string, Point> = new Map();
+const noItems: ReadonlyArray<Item> = [];
 
 export function Frame(props: FrameProps): ReactNode {
-  const { marks, history, isOpen = true, status = null, tools = everyTool, session = 0 } = props;
+  const {
+    marks,
+    history,
+    isOpen = true,
+    status = null,
+    tools = everyTool,
+    session = 0,
+    items = noItems,
+  } = props;
+
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [board] = useState(newBoard);
@@ -68,6 +92,14 @@ export function Frame(props: FrameProps): ReactNode {
     props.drag?.(ids, by),
   );
 
+  const change = useEffectEvent((changes: ReadonlyArray<Change>) => props.change?.(changes));
+
+  const grab = useEffectEvent((ids: ReadonlyArray<string>) => props.grab?.(ids));
+  const letGo = useEffectEvent((ids: ReadonlyArray<string>) => props.letGo?.(ids));
+  const hasChange = props.change !== undefined;
+  const hasGrab = props.grab !== undefined;
+  const hasLetGo = props.letGo !== undefined;
+
   useLayoutEffect(() => {
     if (svg === null || layer === null) {
       return;
@@ -83,11 +115,14 @@ export function Frame(props: FrameProps): ReactNode {
       },
       addAll: (inks) => addAll(inks),
       drag: (ids, by) => drag(ids, by),
+      ...(hasChange ? { change: (changes) => change(changes) } : null),
+      ...(hasGrab ? { grab: (ids) => grab(ids) } : null),
+      ...(hasLetGo ? { letGo: (ids) => letGo(ids) } : null),
       presence: (now) => {
         tellPresence(now);
       },
     });
-  }, [board, svg, layer, session]);
+  }, [board, svg, layer, session, hasChange, hasGrab, hasLetGo]);
 
   useLayoutEffect(() => {
     board.tool(tool);
@@ -100,6 +135,10 @@ export function Frame(props: FrameProps): ReactNode {
   useLayoutEffect(() => {
     board.render(marks);
   }, [board, marks]);
+
+  useLayoutEffect(() => {
+    board.items(items);
+  }, [board, items]);
 
   useLayoutEffect(() => {
     board.drags(props.drags ?? still);

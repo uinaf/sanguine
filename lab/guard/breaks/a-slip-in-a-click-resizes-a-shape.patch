@@ -5,10 +5,10 @@ Test: packages/client/test/resize.test.ts > a hand that slips in a click on a co
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -931,5 +931,5 @@ export function surface(
+@@ -1260,5 +1260,5 @@ export function surface(
        case "drag": {
          const { marks, start, by } = gesture;
 -        const next = withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
 +        const next = gesture.corner ? { x: end.x - start.x, y: end.y - start.y } : withoutSlip({ x: end.x - start.x, y: end.y - start.y }, view.scale());
  
-         if (!marks.size || (next.x === by.x && next.y === by.y)) {
+         if ((!marks.size && !gesture.items.size) || (next.x === by.x && next.y === by.y)) {
