@@ -12,6 +12,6 @@ Test: packages/room/test/holds.test.ts > a page with a slow clock stops believin
          grab.lifetime.until = until;
        }
  
--      grab.tell({ grab: grab.number, lifeMs: ms - marginMs });
-+      grab.tell({ grab: grab.number, lifeMs: ms });
+-      grab.tell({ grab: grab.number, lifeMs: ms - marginMs }, until);
++      grab.tell({ grab: grab.number, lifeMs: ms }, until);
      }

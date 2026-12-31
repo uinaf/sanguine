@@ -116,7 +116,7 @@ export type Problem = { canvas: string; error: Error };
 
 type HoldObserver = {
   readonly began: (client: string) => () => void;
-  readonly granted: (connection: object, client: string, request: Hold, lifeMs: number) => void;
+  readonly granted: (connection: object, client: string, request: Hold, until: number) => void;
   readonly released: (connection: object, grab?: number) => void;
   readonly opening: (group: ReadonlyArray<Proposal>) => void;
   readonly tookOnly: (group: ReadonlyArray<Proposal>) => void;
@@ -1497,24 +1497,27 @@ function runRoom(start: Start): Room {
     const proposals = group.map((each) => each.proposal);
 
     observer?.opening(proposals);
-    const held = holds.opened(proposals);
-    const decision = await decideWith(group, grants, held.ids);
-    let last = 0;
 
-    for (const { answer, indexes } of decision.released?.held ?? []) {
-      const each = group[answer - 1];
+    try {
+      const held = holds.opened(proposals);
+      const decision = await decideWith(group, grants, held.ids);
+      let last = 0;
 
-      if (!each || answer <= last) {
-        throw Error("invalid held answer");
+      for (const { answer, indexes } of decision.released?.held ?? []) {
+        const each = group[answer - 1];
+
+        if (!each || answer <= last) {
+          throw Error("invalid held answer");
+        }
+
+        each.held = held.of(indexes);
+        last = answer;
       }
 
-      each.held = held.of(indexes);
-      last = answer;
+      return decision;
+    } finally {
+      observer?.closed();
     }
-
-    observer?.closed();
-
-    return decision;
   }
 
   async function decideWith(
@@ -2621,8 +2624,8 @@ function runRoom(start: Start): Room {
 
       const { client, reader } = connection;
 
-      const tell = (granted: HoldGranted) => {
-        observer?.granted(connection, client, kind.value, granted.lifeMs);
+      const tell = (granted: HoldGranted, until: number) => {
+        observer?.granted(connection, client, kind.value, until);
         reader?.granted(granted);
       };
 

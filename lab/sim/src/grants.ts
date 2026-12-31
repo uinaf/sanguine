@@ -42,7 +42,7 @@ export function watchGrants({ now, fail }: Pick<Stage, "now" | "fail">): Observe
 
       return () => pending.delete(item);
     },
-    granted: (connection, client, { grab, objectIds }, lifeMs) => {
+    granted: (connection, client, { grab, objectIds }, until) => {
       const at = now();
       tidy(at);
 
@@ -60,7 +60,7 @@ export function watchGrants({ now, fail }: Pick<Stage, "now" | "fail">): Observe
         client,
         grab,
         cards: [...new Set(objectIds)],
-        until: at + lifeMs + 250,
+        until,
       });
       let total = 0;
       let own = 0;
@@ -68,7 +68,7 @@ export function watchGrants({ now, fail }: Pick<Stage, "now" | "fail">): Observe
       for (const grant of grants) {
         total += grant.cards.length;
 
-        if (grant.client === client) {
+        if (grant.connection === connection) {
           own += grant.cards.length;
         }
       }
@@ -76,7 +76,7 @@ export function watchGrants({ now, fail }: Pick<Stage, "now" | "fail">): Observe
       if (own > 100 || total > 10_000) {
         fail(
           "granted what nobody asked for",
-          `granted ${own} objects for one client, ${total} in all (H1)`,
+          `granted ${own} objects on one connection, ${total} in all (H1)`,
         );
       }
     },
@@ -116,6 +116,7 @@ export function watchGrants({ now, fail }: Pick<Stage, "now" | "fail">): Observe
     },
     closed: () => {
       open = false;
+      expected = undefined;
     },
   };
 }
