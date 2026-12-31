@@ -21,7 +21,7 @@ export type Views<C extends AnyCanvas> = {
   readonly [N in NodesIn<C> as N["name"]]: ComponentType<NodeProps<N>>;
 };
 
-export type OpenedState =
+type OpenedState =
   | { readonly name: "opening" }
   | { readonly name: "loading"; readonly open: Opened }
   | { readonly name: "live"; readonly open: Opened }
@@ -147,7 +147,7 @@ const Frame = memo(function Frame({ node, View }: FrameProps): ReactNode {
 
 type BoardProps = { readonly open: Opened; readonly views: ReadonlyMap<string, unknown> };
 
-function viewOf<N extends AnyNode>(
+export function viewOf<N extends AnyNode>(
   views: BoardProps["views"],
   type: N,
 ): ComponentType<NodeProps<N>> {

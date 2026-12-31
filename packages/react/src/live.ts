@@ -2,7 +2,7 @@ import { type CanvasOptions, openCanvas } from "@sanguine.build/client/browser";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { createElement, type ReactNode } from "react";
 
-import { sharedCanvas } from "./editor/opened.ts";
+import { sharedCanvas } from "./share.ts";
 import { Shown, type Views } from "./shown.ts";
 
 export type { NodeProps, Views } from "./shown.ts";
