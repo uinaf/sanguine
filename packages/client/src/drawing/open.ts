@@ -110,6 +110,7 @@ export async function drawingOn(
   const loaded = Promise.withResolvers<void>();
   const creates = new Map<string, Mark>();
   let queue: ReadonlyArray<Later> = [];
+  const justQueued = new Set<Later>();
   let queuedChanges = 0;
   let queuedMarks = 0;
   let queuedBytes = 0;
@@ -160,7 +161,7 @@ export async function drawingOn(
 
       return Boolean(object && read(object)?.mark.ink);
     },
-    (ids, fields, until): Promise<void> => page.drag(ids, fields, until),
+    (ids, fields, until, waiting): Promise<boolean> => page.drag(ids, fields, until, waiting),
   );
 
   const page = await openPage(tab, hear, drags);
@@ -529,6 +530,8 @@ export async function drawingOn(
           } catch (error) {
             reject(error);
           }
+
+          drags.goOn(later);
         },
         stop: () => {
           release();
@@ -546,10 +549,16 @@ export async function drawingOn(
                 : "One of these strokes was not saved, so none of these changes was saved.",
             ),
           );
+
+          drags.goOn(later);
         },
       };
 
       queue = [...queue, later];
+      justQueued.add(later);
+      queueMicrotask(() => {
+        justQueued.delete(later);
+      });
     });
   }
 
@@ -679,6 +688,10 @@ export async function drawingOn(
     drags: drags.shown,
     showDrag: (ids, by) => {
       if (!isClosed && isOpen && !mayOnlyLook && page.picture().connection === "live") {
+        for (const change of by ? [] : queue.filter((each) => justQueued.has(each))) {
+          drags.dropLater(change);
+        }
+
         drags.move(ids, by);
       }
     },

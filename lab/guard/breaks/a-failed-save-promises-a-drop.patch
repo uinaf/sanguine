@@ -5,9 +5,9 @@ Test: packages/client/test/drag-preview.test.ts > a failed device write ends the
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -1168,4 +1168,4 @@
-             group.map(([objectId]) => objectId),
-             [],
--            nextEdit,
-+            nextNumber,
-           );
+@@ -1179,4 +1179,4 @@
+               part.map(([objectId]) => objectId),
+               [],
+-              nextEdit,
++              nextNumber,
+             );

@@ -334,12 +334,15 @@ export interface Client {
    * The newest place of a selection, or no objects to let go. Call after `add` on a drop. A room
    * without group support gets single-object gestures only. The page sends up to 100 objects. The
    * room can show fewer, depending on its object limit and the bytes left for each reader.
+   * An object of `waiting` was dropped, but its edit is not in `add` yet, so it is not let go.
+   * Resolves with whether this place went out.
    */
   readonly drag: (
     objectIds: ReadonlyArray<string>,
     fields: ReadonlyArray<Field>,
     until?: AbortSignal,
-  ) => Promise<void>;
+    waiting?: ReadonlySet<string>,
+  ) => Promise<boolean>;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
@@ -1133,11 +1136,12 @@ export async function openClient(
     ids: ReadonlyArray<string>,
     fields: ReadonlyArray<Field>,
     until?: AbortSignal,
-  ): Promise<void> {
+    waiting?: ReadonlySet<string>,
+  ): Promise<boolean> {
     const now = connection;
 
     if (!drags || now?.state !== "live") {
-      return Promise.resolve();
+      return Promise.resolve(false);
     }
 
     return inTurn(async () => {
@@ -1148,7 +1152,7 @@ export async function openClient(
         access() !== undefined ||
         needsNewId
       ) {
-        return;
+        return false;
       }
 
       try {
@@ -1159,16 +1163,24 @@ export async function openClient(
         }
 
         const over = Map.groupBy(
-          [...now.dragging].filter(([objectId]) => !places.has(objectId)),
+          [...now.dragging].filter(
+            ([objectId]) => !places.has(objectId) && waiting?.has(objectId) !== true,
+          ),
           ([, nextEdit]) => nextEdit,
         );
 
+        const together = now.canDragGroups ? holdObjects : 1;
+
         for (const [nextEdit, group] of over) {
-          sendDrag(
-            group.map(([objectId]) => objectId),
-            [],
-            nextEdit,
-          );
+          for (let from = 0; from < group.length; from += together) {
+            const part = group.slice(from, from + together);
+
+            sendDrag(
+              part.map(([objectId]) => objectId),
+              [],
+              nextEdit,
+            );
+          }
 
           for (const [objectId] of group) {
             now.dragging.delete(objectId);
@@ -1176,11 +1188,11 @@ export async function openClient(
         }
 
         if (places.size === 0) {
-          return;
+          return false;
         }
 
         if ((now.socket?.bufferedAmount ?? 0) >= dragBufferBytes) {
-          return;
+          return false;
         }
 
         sendDrag([...places], fields, nextNumber);
@@ -1188,10 +1200,14 @@ export async function openClient(
         for (const objectId of places) {
           now.dragging.set(objectId, nextNumber);
         }
+
+        return true;
       } catch (cause) {
         report(new Broken("the tab cannot send a drag", { cause }));
         now.socket?.close();
         hangUp(now);
+
+        return false;
       }
     });
   }

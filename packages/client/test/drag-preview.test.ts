@@ -6,7 +6,17 @@ import { bytesOf, created, entry, fieldSet } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import { drags as limits } from "../src/drawing/limits.ts";
 import { drawingOn } from "../src/drawing/open.ts";
-import { closedTabsOf, entries, type Line, newWires, refused, sentOn, welcome } from "./harness.ts";
+import {
+  closedTabsOf,
+  entries,
+  type Line,
+  newWires,
+  notInLog,
+  refused,
+  sentOn,
+  tellFound,
+  welcome,
+} from "./harness.ts";
 
 const ink = '{"d":"M5 5L10 10","color":"red","width":4,"x":0,"y":0}';
 const moved = ink.replace('"x":0', '"x":12');
@@ -505,4 +515,373 @@ test("a view-only page still sees drags, but cannot publish even a waiting one",
   server.tell(peer("B", "two", first));
   await vi.waitFor(() => expect(drawing.drags().get("two")).toEqual(by));
   expect(sent(server)).toEqual([together(group, first)]);
+});
+
+const failure = (saving: Promise<void>) => saving.catch((error: unknown) => error);
+const numbersOn = (line: Line) => sentOn(line).map(({ number }) => number);
+
+test("a drag that begins while the device writes a new mark sends no place and no end", async () => {
+  const { drawing, server, device } = await open();
+  const write = Promise.withResolvers<void>();
+
+  onTestFinished(() => write.resolve());
+  device.slow = write.promise;
+  const { ids, saved } = drawing.addAll([ink]);
+  const [added = expect.fail("no new mark")] = ids;
+
+  void failure(saved);
+  void failure(
+    drawing.saveAll([
+      { id: added, ink: moved },
+      { id: "one", ink: moved },
+    ]),
+  );
+  await setImmediate();
+  drawing.showDrag(["one"], by);
+  await setImmediate();
+  void failure(drawing.save("one", farther));
+  drawing.showDrag(["one"], null);
+  write.resolve();
+  await vi.waitFor(() => expect(numbersOn(server)).toEqual([1, 2, 3]));
+  await setImmediate();
+  expect(sent(server)).toEqual([]);
+});
+
+async function behindCreate(hand: ReadonlyArray<string> = ["one"]) {
+  const tab = await open();
+  const { drawing, server, device } = tab;
+  const write = Promise.withResolvers<void>();
+
+  onTestFinished(() => write.resolve());
+  drawing.showDrag(hand, by);
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(1));
+  device.slow = write.promise;
+
+  const { ids, saved } = drawing.addAll([ink]);
+  const [added = expect.fail("no new mark")] = ids;
+  const adding = failure(saved);
+
+  return { ...tab, write, added, adding };
+}
+
+async function behindGroup(hand?: ReadonlyArray<string>) {
+  const tab = await behindCreate(hand);
+  const { drawing, added } = tab;
+
+  const waiting = failure(
+    drawing.saveAll([
+      { id: added, ink: moved },
+      { id: "one", ink: moved },
+    ]),
+  );
+
+  await setImmediate();
+
+  return { ...tab, waiting };
+}
+
+test("a drop that waits for a new mark is no cancellation", async () => {
+  const { drawing, server, write } = await behindGroup();
+
+  void failure(drawing.save("one", farther));
+  drawing.showDrag(["one"], null);
+  await setImmediate();
+  expect(sent(server)).toHaveLength(1);
+  write.resolve();
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(2));
+  expect(numbersOn(server)).toEqual([1, 2, 3]);
+  expect(sent(server).slice(1)).toEqual([place("one", [], 4)]);
+  expect(server.said.at(-1)?.kind.case).toBe("drag");
+});
+
+test("only the marks whose drop waits for a new mark stay in the hand", async () => {
+  const { drawing, server, write } = await behindGroup(group);
+
+  void failure(drawing.save("one", farther));
+  void failure(drawing.save("two", moved));
+  drawing.showDrag(group, null);
+  write.resolve();
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(3));
+  expect(numbersOn(server)).toEqual([1, 2, 3, 4]);
+  expect(sent(server).slice(1)).toEqual([place("two", [], 3), place("one", [], 5)]);
+});
+
+test("Escape does not wait for an earlier change that waits for a new mark", async () => {
+  const { drawing, server, write } = await behindGroup();
+
+  drawing.showDrag(["one"], null);
+  write.resolve();
+  await vi.waitFor(() => expect(numbersOn(server)).toEqual([1, 2]));
+  expect(sent(server).slice(1)).toEqual([place("one", [])]);
+});
+
+test("a second drag that nobody saw leaves the end of the first drop in place", async () => {
+  const { drawing, server, write } = await behindGroup();
+
+  void failure(drawing.save("one", farther));
+  drawing.showDrag(["one"], null);
+  await setImmediate();
+  drawing.showDrag(["one"], { x: 0, y: 1 });
+  drawing.showDrag(["one"], null);
+  write.resolve();
+  await vi.waitFor(() => expect(sent(server)).toHaveLength(2));
+  expect(sent(server).slice(1)).toEqual([place("one", [], 4)]);
+});
+
+test("a drop ends as a cancellation when the new mark that it waits for is not kept", async () => {
+  const { drawing, server, device, write, added, adding } = await behindCreate();
+
+  const dropping = failure(
+    drawing.saveAll([
+      { id: added, ink: moved },
+      { id: "one", ink: moved },
+    ]),
+  );
+
+  drawing.showDrag(["one"], null);
+  await setImmediate();
+  expect(sent(server)).toHaveLength(1);
+  device.slow = undefined;
+  write.reject(new Error("the device is full"));
+  expect(await adding).toBeInstanceOf(Error);
+  expect(await dropping).toBeInstanceOf(Error);
+  await vi.waitFor(() => expect(sent(server).slice(1)).toEqual([place("one", [])]));
+  expect(sentOn(server)).toEqual([]);
+});
+
+test("a person who may not edit any more sends no end for a drop that waited", async () => {
+  const { drawing, server, write } = await behindGroup();
+
+  void failure(drawing.save("one", farther));
+  drawing.showDrag(["one"], null);
+  server.tell({
+    case: "rights",
+    value: {
+      ...{ canView: true, canComment: false, canSuggest: false, canEdit: false },
+      ...{ canApprove: false, canExport: false, canAdmin: false },
+    },
+  });
+  write.resolve();
+  await vi.waitFor(() => expect(drawing.state().canEdit).toBe(false));
+  await vi.waitFor(() => expect(drawing.state().keeping).toBe(0));
+  await setImmediate();
+  expect(sent(server)).toHaveLength(1);
+});
+
+async function behindQuestion() {
+  const tab = await afterRestore();
+  const { drawing, next, added, adding } = tab;
+
+  const waiting = failure(
+    drawing.saveAll([
+      { id: added, ink: moved },
+      { id: "one", ink: moved },
+    ]),
+  );
+
+  await setImmediate();
+  drawing.showDrag(["one"], by);
+  await vi.waitFor(() => expect(sent(next)).toHaveLength(1));
+  void failure(drawing.save("one", farther));
+  drawing.showDrag(["one"], null);
+  await setImmediate();
+  expect(sent(next)).toHaveLength(1);
+  expect(sentOn(next)).toEqual([]);
+
+  const answerQuestion = async () => {
+    tellFound(next, notInLog);
+    expect(await adding).toBeInstanceOf(Error);
+    expect(await waiting).toBeInstanceOf(Error);
+    await vi.waitFor(() => expect(sentOn(next)).toHaveLength(1));
+
+    return sentOn(next)[0]?.number ?? expect.fail("no drop");
+  };
+
+  return { ...tab, answerQuestion };
+}
+
+test("a drop during the question about an older new mark ends behind its edit", async () => {
+  const { next, answerQuestion } = await behindQuestion();
+  const number = await answerQuestion();
+
+  await vi.waitFor(() => expect(sent(next)).toHaveLength(2));
+  expect(sent(next)[1]).toEqual(place("one", [], number + 1));
+});
+
+test("another mark moves at once while a drop waits, and the drop still ends behind its edit", async () => {
+  const { drawing, next, clock, answerQuestion } = await behindQuestion();
+
+  drawing.showDrag(["two"], { x: 0, y: 1 });
+  await vi.waitFor(() => expect(sent(next)).toHaveLength(2));
+  expect(sent(next)[1]).toMatchObject({ objectId: "two", fields: other });
+  const number = await answerQuestion();
+
+  await setImmediate();
+  clock.pass(60);
+  await vi.waitFor(() => expect(sent(next)).toHaveLength(4));
+  expect(sent(next).slice(2)).toEqual([
+    place("one", [], number + 1),
+    place("two", other, number + 1),
+  ]);
+});
+
+test("Escape ends a second drag of the same mark at once while its first drop waits", async () => {
+  const { drawing, next } = await behindQuestion();
+
+  drawing.showDrag(["one"], { x: 0, y: 1 });
+  await vi.waitFor(() => expect(sent(next)).toHaveLength(2));
+  drawing.showDrag(["one"], null);
+  await vi.waitFor(() => expect(sent(next)).toHaveLength(3));
+  expect(sent(next)[2]).toMatchObject({ objectId: "one", fields: [] });
+  expect(sentOn(next)).toEqual([]);
+});
+
+async function afterRestore(ids: ReadonlyArray<string> = group, canDragGroups = false) {
+  const tab = await open(ids);
+  const { drawing, server, line, clock } = tab;
+
+  server.cut();
+  await vi.waitFor(() => expect(drawing.state().why).toBe("offline"));
+  clock.pass(patience.longestPauseMs);
+  const next = await line(1);
+  const hello = welcome(1, "C", "restored");
+
+  expect.assert(hello.case === "welcome");
+  next.tell({
+    case: "welcome",
+    value: { ...hello.value, groupDrags: canDragGroups ? {} : undefined },
+  });
+  const { ids: newIds, saved } = drawing.addAll([ink]);
+  const [added = expect.fail("no new mark")] = newIds;
+  const adding = failure(saved);
+  const strokes = ids.map((id) => created(id, { height: 64, width: 64, ink }, "stroke"));
+
+  next.tell(entries(0, bytesOf(entry("B1/x", "bob", strokes))));
+  await vi.waitFor(() => expect(next.said.some(({ kind }) => kind.case === "question")).toBe(true));
+  await vi.waitFor(() => expect(drawing.state().why).toBeNull());
+
+  return { ...tab, next, added, adding };
+}
+
+async function seenDropWaits() {
+  const tab = await behindQuestion();
+  const { next, answerQuestion } = tab;
+
+  const endsBehindTheDrop = async () => {
+    await setImmediate();
+    expect(sent(next), "the end waits for the drop").toHaveLength(1);
+    const number = await answerQuestion();
+
+    await vi.waitFor(() => expect(sent(next)).toHaveLength(2));
+    expect(sent(next)[1]).toEqual(place("one", [], number + 1));
+  };
+
+  return { ...tab, endsBehindTheDrop };
+}
+
+test("a second drag that ends before its first place goes out does not end a drop that waits", async () => {
+  const { drawing, endsBehindTheDrop } = await seenDropWaits();
+
+  drawing.showDrag(["one"], { x: 0, y: 1 });
+  drawing.showDrag(["one"], null);
+  await endsBehindTheDrop();
+});
+
+test("a second drag that a full socket holds back does not end a drop that waits", async () => {
+  const { drawing, next, socket, endsBehindTheDrop } = await seenDropWaits();
+
+  socket.waiting = 8192;
+  drawing.showDrag(["one"], { x: 0, y: 1 });
+  await setImmediate();
+  expect(sent(next)).toHaveLength(1);
+  drawing.showDrag(["one"], null);
+  await setImmediate();
+  socket.waiting = 0;
+  await endsBehindTheDrop();
+});
+
+test("a group that an older room cannot show does not end a drop that waits", async () => {
+  const { drawing, next, endsBehindTheDrop } = await seenDropWaits();
+
+  drawing.showDrag(group, { x: 0, y: 1 });
+  await setImmediate();
+  expect(sent(next)).toHaveLength(1);
+  drawing.showDrag(group, null);
+  await endsBehindTheDrop();
+});
+
+test("a later drop of an unseen drag that fails does not end an earlier drop that waits", async () => {
+  const { drawing, device, endsBehindTheDrop } = await seenDropWaits();
+
+  device.isFull = true;
+  const { ids, saved } = drawing.addAll([ink]);
+  const [second = expect.fail("no second mark")] = ids;
+  const adding = failure(saved);
+
+  drawing.showDrag(["one"], { x: 0, y: 1 });
+
+  const dropping = failure(
+    drawing.saveAll([
+      { id: second, ink: moved },
+      { id: "one", ink: moved },
+    ]),
+  );
+
+  drawing.showDrag(["one"], null);
+  expect(await adding).toBeInstanceOf(Error);
+  expect(await dropping).toBeInstanceOf(Error);
+  device.isFull = false;
+  await endsBehindTheDrop();
+});
+
+async function failedDrops(width: number, canDragGroups: boolean) {
+  const ids = Array.from({ length: 4 * width + 1 }, (_, i) => `stroke${i}`);
+  const last = ids.at(-1) ?? "";
+  const tab = await afterRestore(ids, canDragGroups);
+  const { drawing, next, clock, added, adding, problems } = tab;
+  const drops: Array<Promise<unknown>> = [];
+
+  for (let hand = 0; hand < 4; hand += 1) {
+    const marks = ids.slice(hand * width, (hand + 1) * width);
+
+    drawing.showDrag(marks, by);
+    await vi.waitFor(() => expect(sent(next)).toHaveLength(hand + 1));
+    drops.push(failure(drawing.saveAll([added, ...marks].map((id) => ({ id, ink: moved })))));
+    drawing.showDrag(marks, null);
+    await setImmediate();
+  }
+
+  drawing.showDrag([last], { x: 0, y: 1 });
+  await vi.waitFor(() => expect(sent(next)).toHaveLength(5));
+  await setImmediate();
+  problems.length = 0;
+  tellFound(next, notInLog);
+  expect(await adding).toBeInstanceOf(Error);
+
+  for (const drop of await Promise.all(drops)) {
+    expect(drop).toBeInstanceOf(Error);
+  }
+
+  clock.pass(limits.sampleMs);
+  await setImmediate();
+  expect(problems).toEqual([]);
+  const after = sent(next).slice(5);
+  const ends = after.filter(({ fields }) => fields.length === 0);
+  const ended = ends.map(({ objectId, more }) => [objectId, ...(more?.objectIds ?? [])]);
+
+  expect(ended.flat().sort()).toEqual(ids.slice(0, -1).sort());
+  expect(after.at(-1)).toMatchObject({ objectId: last, fields: other });
+  expect(next.state).toBe("open");
+
+  return ended;
+}
+
+test("drops that fail together end in messages of at most 100 marks", async () => {
+  const ended = await failedDrops(limits.selection, true);
+  expect(ended.every(({ length }) => length <= 100)).toBe(true);
+});
+
+test("an older room gets separate ends when several drops fail together", async () => {
+  const ended = await failedDrops(1, false);
+  expect(ended.map((ids) => ids.length)).toEqual([1, 1, 1, 1]);
 });

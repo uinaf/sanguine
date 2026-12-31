@@ -10,6 +10,8 @@ type Place = { by: Point; nextEdit: number; until?: number };
 
 type Moving = { ids: ReadonlyArray<string>; by: Point };
 
+type Waiting = { readonly ids: ReadonlySet<string> };
+
 const parts = 64;
 
 const fits = (n: number): boolean => Number.isFinite(n) && Math.abs(n) <= presence.maxCoordinate;
@@ -29,9 +31,10 @@ function lengthOf(part: Field | undefined, name: string): number {
 export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Client["drag"]) {
   const { sleep } = withOwnSignals(clock);
   const places = new Map<string, Map<string, Place>>();
+  const dropping = new Map<string, Waiting>();
   let count = 0;
   let hasDrop = false;
-  let started = false;
+  let latest: Moving | undefined;
   let ending = false;
   let shown = new Map<string, Point>();
   let shared = false;
@@ -167,7 +170,7 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
   }
 
   function stop(): void {
-    started = false;
+    latest = undefined;
     moving?.abort();
     moving = undefined;
     pending = undefined;
@@ -178,7 +181,18 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
       const { ids, by } = pending;
 
       pending = undefined;
-      await send(ids, [field("dx", by.x), field("dy", by.y)], signal);
+
+      const before = dropping.size ? new Map(dropping) : undefined;
+      const fields = [field("dx", by.x), field("dy", by.y)];
+      const sent = await send(ids, fields, signal, before && new Set(before.keys()));
+
+      if (sent && before) {
+        for (const id of ids) {
+          if (dropping.get(id) === before.get(id)) {
+            dropping.delete(id);
+          }
+        }
+      }
 
       if (!signal.aborted) {
         await sleep(drags.sampleMs, signal);
@@ -199,7 +213,7 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
 
   async function end(): Promise<void> {
     ending = true;
-    await send([], []);
+    await send([], [], undefined, new Set(dropping.keys()));
     ending = false;
     start();
   }
@@ -213,7 +227,7 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
       ids.length > drags.selection ||
       !ids.every(hasInk)
     ) {
-      if (started) {
+      if (latest) {
         stop();
 
         if (!ending) {
@@ -224,9 +238,41 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
       return;
     }
 
-    started = true;
-    pending = { ids: [...ids], by: { ...by } };
+    latest = { ids: [...ids], by: { ...by } };
+    pending = latest;
     start();
+  }
+
+  function dropLater(change: Waiting): void {
+    if (latest) {
+      for (const id of change.ids) {
+        if (!dropping.has(id)) {
+          dropping.set(id, change);
+        }
+      }
+    }
+  }
+
+  function goOn(change: Waiting): void {
+    let released = false;
+
+    for (const id of change.ids) {
+      if (dropping.get(id) === change) {
+        dropping.delete(id);
+        released = true;
+      }
+    }
+
+    if (!released) {
+      return;
+    }
+
+    if (latest) {
+      pending ??= latest;
+      start();
+    } else {
+      void end();
+    }
   }
 
   function snapshot(): ReadonlyMap<string, Point> {
@@ -235,5 +281,5 @@ export function newDrags(clock: Clock, hasInk: (id: string) => boolean, send: Cl
     return shown;
   }
 
-  return { hear, saved, clear, stop, move, reconcile, shown: snapshot };
+  return { hear, saved, clear, stop, move, dropLater, goOn, reconcile, shown: snapshot };
 }
