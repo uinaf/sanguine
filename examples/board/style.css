@@ -14,11 +14,6 @@
     sans-serif;
 }
 
-html,
-body {
-  height: 100%;
-}
-
 body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -30,7 +25,6 @@ body {
 #root {
   min-width: 0;
   min-height: 0;
-  height: 100%;
 }
 
 .board-editor {
@@ -80,9 +74,14 @@ header {
   min-height: 34px;
 }
 
+.bar [role="status"],
+.why,
+.board-panel > p {
+  color: var(--quiet);
+}
+
 .bar [role="status"] {
   margin-right: auto;
-  color: var(--quiet);
 }
 
 .actions {
@@ -98,10 +97,6 @@ header {
   overflow: auto;
   border-left: 1px solid var(--line);
   background: var(--ground);
-}
-
-.board-panel > p {
-  color: var(--quiet);
 }
 
 button {
@@ -137,10 +132,6 @@ button[aria-disabled="true"] {
   align-items: center;
   gap: 4px 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.why {
-  color: var(--quiet);
 }
 
 .kept {
@@ -187,10 +178,6 @@ button[aria-disabled="true"] {
   color: var(--quiet);
   font-size: 13px;
   user-select: none;
-}
-
-.card [role="alert"] {
-  color: var(--error);
 }
 
 @media (max-width: 700px) {
