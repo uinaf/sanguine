@@ -711,6 +711,7 @@ export async function openClient(
     isLost: boolean;
     retry?: Edit;
     separateKey?: string;
+    content?: Uint8Array;
   }> = [];
 
   const lost = new WeakSet<Item>();
@@ -1432,6 +1433,7 @@ export async function openClient(
             work: item.work,
             historyId: item.historyId,
             isLost: item.isLost,
+            ...(item.content && { content: item.content }),
           }
         : item,
     );
@@ -2722,6 +2724,7 @@ export async function openClient(
 
       const preparation = preparations.get(work);
       let current = work;
+      let content: Uint8Array | undefined;
 
       keeping = [...keeping, item];
       announce();
@@ -2745,6 +2748,8 @@ export async function openClient(
 
             if (isSame(next, chosen.edit.digest)) {
               changed.delete(item);
+            } else {
+              content = next;
             }
           }
 
@@ -2786,13 +2791,18 @@ export async function openClient(
           throw error;
         }
 
+        const earlier = notKept.filter(
+          (other) => isSeparate && content && other.content && isSame(other.content, content),
+        );
+
+        const isLost = lost.has(item) && (!left || changed.has(item));
+
         notKept = [
-          ...notKept.filter(
-            (other) => other.key !== failed && !(isSeparate && other.work === work),
-          ),
+          ...notKept.filter((other) => other.key !== failed && !earlier.includes(other)),
           {
             ...{ key: failed, work: withHistory(current, runOf) },
-            ...{ historyId: clickedIn, isLost: lost.has(item) && (!left || changed.has(item)) },
+            ...{ historyId: clickedIn, isLost: isLost || earlier.some((other) => other.isLost) },
+            ...(content && { content }),
             ...(left && !isSeparate && { retry: left.edit }),
             ...(left && !isSeparate && changed.has(item) && { separateKey: key }),
           },

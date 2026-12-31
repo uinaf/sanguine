@@ -476,7 +476,7 @@ describe.each(["left", "refused", "unknown"] as const)("a retry of an edit that 
 
   test("E5: a changed one that is on the list is there once when the original is saved", async () => {
     const page = await pageWithEnded(state);
-    const { client, device, server, id, listed, rowOf, saved } = page;
+    const { client, device, server, id, listed, rowOf, saved, problems } = page;
 
     device.isFull = true;
     await expect(client.add(otherMove, id)).rejects.toThrow("the device did not keep");
@@ -496,12 +496,34 @@ describe.each(["left", "refused", "unknown"] as const)("a retry of an edit that 
 
     server.tell(saved);
 
-    const retry = client.add(otherMove, id);
+    const retry = client.add(work([set("card", "x", 2)]), id);
 
     release();
     await expect(retry).rejects.toThrow();
     expect(rowOf(id)).toMatchObject({ state: "saved", work: sameMove });
-    expect(listed().filter((item) => item.work === otherMove)).toHaveLength(1);
+    expect(listed().filter((item) => item.state === "refused")).toMatchObject([
+      { work: otherMove, reason: "not kept" },
+    ]);
+    await client.close();
+    expect(problems).toContain("the canvas is closed, and the device did not keep 1 changes: ");
+  });
+
+  test("E5: a full device leaves one row for each different content", async () => {
+    const { client, device, id, listed } = await pageWithEnded(state);
+    const rows = () => listed().flatMap((item) => ("reason" in item ? [item] : []));
+    const notKept = () => rows().filter(({ reason }) => reason === "not kept");
+
+    device.isFull = true;
+    await expect(client.add(otherMove, id)).rejects.toThrow();
+    await expect(client.add(work([set("card", "x", 2)]), id)).rejects.toThrow();
+    expect(notKept()).toMatchObject([{ work: otherMove }]);
+
+    if (state !== "left") {
+      const third = work([set("card", "x", 3)]);
+
+      await expect(client.add(third, id)).rejects.toThrow();
+      expect(notKept()).toMatchObject([{ work: otherMove }, { work: third }]);
+    }
   });
 
   test("E12: an unchanged one that waits behind the saved original gives its key", async () => {
