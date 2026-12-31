@@ -109,6 +109,22 @@ function Controls() {
       },
       "Seed many",
     ),
+    createElement(
+      "button",
+      {
+        type: "button",
+        disabled,
+        onClick: () => {
+          const ink = { d: "M-200 -100H-100V-20H-200Z", x: 0, y: 0, width: 4, color: "white" };
+
+          void plan.edit([
+            Card.create({ title: "Card one" }, { x: 50, y: -100 }),
+            stroke(JSON.stringify(ink)),
+          ]);
+        },
+      },
+      "Seed box",
+    ),
   );
 }
 
