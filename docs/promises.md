@@ -86,6 +86,8 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A host that did not ask for intents loses a name that it uses for something else](../lab/guard/breaks/a-host-loses-its-own-intents.patch)
 - Checked by: [a room that lost its claim does not say refused objectMissing, also not again](../packages/room/test/refusals.test.ts)
   - Caught this mistake: [The room refuses an edit when the journal says that its claim is lost](../lab/guard/breaks/a-lost-claim-is-refused.patch)
+- Checked by: [a run is not forgotten while its edits are on their way, also under a new claim of the same object](../packages/cloudflare/test/intents.test.ts)
+  - Caught this mistake: [A new claim says an edit was not saved while the same tab can still send it](../lab/guard/breaks/a-new-claim-forgets-an-edit-still-on-its-way.patch)
 - Checked by: [no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts)
   - Caught this mistake: [A page gives up its open edits when its pass has ended](../lab/guard/breaks/a-page-drops-its-edits-with-its-pass.patch)
 - Checked by: [both questions about a client id share the 5 seconds](../packages/room/test/look.test.ts)

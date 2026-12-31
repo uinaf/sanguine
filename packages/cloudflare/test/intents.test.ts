@@ -379,6 +379,7 @@ test("a run is not forgotten while its edits are on their way, also under a new 
 
   const sent = [call("add", one), call("add", two)];
 
+  void Promise.allSettled(sent);
   await expect
     .poll(disk, { message: "the second waits behind the first" })
     .toMatchObject({ intents: 1 });
