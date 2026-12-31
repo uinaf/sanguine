@@ -11,6 +11,7 @@
     "demo": "pnpm --dir examples/main-demo start",
     "prelab": "vp run @sanguine.build/blood#build",
     "lab": "node tools/lab.ts",
+    "merge": "node tools/merge.ts",
     "panel": "node lab/panel/main.ts",
     "setup": "node tools/setup.ts",
     "prestarter": "vp run @sanguine.build/blood#build",

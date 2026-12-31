@@ -44,6 +44,7 @@ For changes to restart or undo, run [verify-collaboration](.agents/skills/verify
 
 ## Deliver
 
+- Only when the user authorized merging this PR, start `pnpm run merge PR HEAD_SHA BASE_SHA` as soon as you open it. Use a trusted checkout, the PR number, the full reviewed commit SHA and the full SHA of `main` you checked against. The command uses `gh` to squash your own same-repository PR once checks pass. It checks the base before requesting the merge and GitHub enforces the expected head. If it stops, inspect the PR before taking further action. Follow any pending advisory review after merge and address findings.
 - The merger follows CI and [After merge](.github/workflows/after-merge.yml) on the merge commit. Investigate failures. Rerun a cancelled job on that commit. If a run is missing or superseded, check the same tree in a clean checkout. Keep the revision unverified until it passes.
 
 - Sign every commit and use short [Conventional Commits](https://www.conventionalcommits.org). Never force-push.
