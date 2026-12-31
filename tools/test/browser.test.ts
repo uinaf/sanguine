@@ -226,9 +226,14 @@ test("setup fails with both versions when the install does not help", async () =
 test("setup shows why the browser could not be installed", async () => {
   await setBrowser("error: Executable doesn't exist at /x");
 
+  const old = `${toolFolder(root, tools.blood)}-old`;
+
+  await mkdir(old);
+
   const { code, output } = start("setup.ts", { STAND_IN_FAILS: "1" });
 
   expect(code).toBe(2);
   expect(output).toContain("no space left on the disk");
   expect(output).toContain("could not install chromium");
+  await expect(access(old)).rejects.toThrow("ENOENT");
 });

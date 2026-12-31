@@ -18,7 +18,7 @@ async function newHost(lab: Lab) {
   const host = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   const codes: Array<number | "open"> = [];
   const pages: Array<Upstream> = [];
-  const state = { isSilent: false, asked: 0 };
+  const state = { silenceFirst: false, asked: 0 };
 
   later(() => {
     for (const page of host.clients) {
@@ -43,7 +43,7 @@ async function newHost(lab: Lab) {
       }
     });
     server.on("message", (data, isBinary) => {
-      if (!state.isSilent) {
+      if (index !== 0 || !state.silenceFirst) {
         page.send(data, { binary: isBinary });
       }
     });
@@ -78,7 +78,10 @@ async function openPage() {
   const host = await newHost(lab);
   const page = await browser.newPage();
 
-  await page.clock.install();
+  const now = Date.now();
+
+  await page.clock.install({ time: new Date(now - 60_000) });
+  await page.clock.pauseAt(new Date(now));
   await page.addInitScript((port) => {
     globalThis.WebSocket = class extends WebSocket {
       constructor() {
@@ -99,7 +102,7 @@ const says = (page: Page, wanted: string): Promise<void> =>
 async function hearsNothing({ page, host }: Awaited<ReturnType<typeof openPage>>) {
   const { asked } = host.state;
 
-  host.state.isSilent = true;
+  host.state.silenceFirst = true;
   await page.clock.fastForward(patience.quietMs);
   await expect.poll(() => host.state.asked).toBe(asked + 1);
   await page.clock.fastForward(patience.answerMs);
@@ -112,7 +115,6 @@ test("a real socket tells the retry of a page from its goodbye", { timeout: 60_0
   await hearsNothing(opened);
   await expect.poll(() => host.codes[0]).not.toBe("open");
   expect(host.codes[0]).toBe(4000);
-  host.state.isSilent = false;
   await page.clock.fastForward(patience.longestPauseMs);
   await says(page, "live");
   expect(host.codes).toEqual([4000, "open"]);
@@ -133,13 +135,12 @@ test(
     const opened = await openPage();
     const { page, host } = opened;
 
-    host.state.isSilent = true;
+    host.state.silenceFirst = true;
     await page.clock.fastForward(patience.quietMs);
     await expect.poll(() => host.state.asked).toBe(1);
     host.pages[0]?.pause();
     await page.clock.fastForward(patience.answerMs);
     await says(page, "offline");
-    host.state.isSilent = false;
     await page.clock.fastForward(patience.longestPauseMs);
     await says(page, "live");
     expect(host.codes).toEqual(["open", "open"]);

@@ -38,12 +38,16 @@ await runMain(async () => {
   }
 
   const [browser] = await Promise.all([
-    repairBrowser(root),
+    repairBrowser(root).catch((cause: unknown) => ({ tag: "failed" as const, cause })),
     ...Object.values(tools).map((tool) => install(root, tool, platform, archives)),
     installSource(root, archives),
   ]);
 
   await Promise.all([removeOldVersions(root, platform), removeUnused(archives)]);
+
+  if (browser.tag === "failed") {
+    throw browser.cause;
+  }
 
   if (browser.tag === "wrong") {
     console.error(`${browser.name}: ${browser.problem}. ${browser.fix}`);
