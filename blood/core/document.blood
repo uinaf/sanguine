@@ -115,6 +115,7 @@ pub fn Layer.new() -> Layer { Layer { objects: core.map.Map.new(), deleted: core
 
 pub fn Draft.new(position: u64) -> Draft { Draft { notes: [], fresh: [], position, size: ENTRY_BASE } }
 
+@inline(never)
 pub fn Draft.is_too_large(d: Draft) -> bool { d.size > schema.v1.MAX_ENTRY_SIZE }
 
 /// The caller has looked for unknown kinds, so one here is a mistake in the core.
@@ -201,6 +202,7 @@ priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 
 }
 
 /// The writer of a change, and whether the last writer in the list had no property before.
+@inline(never)
 priv fn Object.sign(mut object: Object, author: core.writers.Writer) -> (u64, bool) {
     let used = if object.has_spare { object.writers.len() - 1 } else { object.writers.len() }
     let by = object.place_of(author)
@@ -208,8 +210,10 @@ priv fn Object.sign(mut object: Object, author: core.writers.Writer) -> (u64, bo
     (by, by == used)
 }
 
+@inline(never)
 pub fn Object.placer(object: Object) -> view core.writers.Writer { object.writers[object.place_by.writer] }
 
+@inline(never)
 pub fn Object.pointer(object: Object) -> view core.writers.Writer { object.writers[object.point_by.writer] }
 
 pub fn Object.put_place(mut object: Object, place: Place, author: core.writers.Writer, position: u64) {
@@ -225,6 +229,7 @@ pub fn Object.put_point(mut object: Object, point: Point, author: core.writers.W
 }
 
 /// The object is nowhere, and nobody wrote that.
+@inline(never)
 pub fn Object.clear_spot(mut object: Object) {
     object.place = Place { parent: "", order: [] }
     object.place_by = Mark { writer: NOBODY, position: 0 }
@@ -261,6 +266,7 @@ pub fn Object.used_writers(object: Object) -> Vec<core.writers.Writer> {
 }
 
 /// Everything in the object is from this entry.
+@inline(never)
 pub fn Object.stamp(mut object: Object, position: u64) {
     object.gone = position
     object.place_by.position = position
@@ -269,23 +275,30 @@ pub fn Object.stamp(mut object: Object, position: u64) {
 }
 
 /// The bytes of the id, the type, the names and the values.
+@inline(never)
 pub fn Object.content_size(object: Object) -> u64 { object.size - OBJECT_BASE - FIELD_BASE * object.fields.len() }
 
+@inline(never)
 pub fn Object.writer_at(object: Object, field: u64) -> view core.writers.Writer { object.writers[object.fields[field].writer] }
 
 /// Whether another author wrote this after a position.
+@inline(never)
 priv fn Object.is_newer(object: Object, by: Mark, author: core.writers.Writer, seen: u64) -> bool {
     by.position > seen && object.writers[by.writer] != author
 }
 
+@inline(never)
 priv fn Object.mark_at(object: Object, field: u64) -> Mark { Mark { writer: object.fields[field].writer, position: object.fields[field].position } }
 
+@inline(never)
 pub fn Object.is_place_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool { object.is_newer(object.place_by, author, seen) }
 
+@inline(never)
 pub fn Object.is_point_unseen(object: Object, author: core.writers.Writer, seen: u64) -> bool { object.is_newer(object.point_by, author, seen) }
 
 /// Whether a write of this field would overwrite what its author has not seen: section 4, step 9. The
 /// object does not know which fields went away.
+@inline(never)
 pub fn Object.is_field_unseen(object: Object, name: str, author: core.writers.Writer, seen: u64) -> bool {
     let (found, at) = object.find(name)
     if !found { return object.gone > seen }
@@ -381,6 +394,7 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
 }
 
 /// More than the object takes in a part of a snapshot, without its writers.
+@inline(never)
 pub fn Object.part_size(object: Object) -> u64 {
     object.content_size() + PART_OBJECT + PART_FIELD * object.fields.len() + object.place.parent.len() + object.place.order.len()
 }

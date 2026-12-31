@@ -71,6 +71,7 @@ pub fn Listing.find(listing: Listing, writer: Writer) -> (u32, u64) {
 }
 
 /// More than the list grows in a message when this writer is used.
+@inline(never)
 pub fn Listing.more_for(listing: Listing, writer: Writer) -> u64 {
     let (place, _) = listing.find(writer)
     if place != 0 || writer.id == "" { 0 } else { AUTHOR_SIZE + writer.id.len() + writer.person.len() }
@@ -88,12 +89,14 @@ pub fn Listing.place_of(mut listing: Listing, writer: Writer) -> u32 {
 }
 
 /// The same, or 0 for nobody.
+@inline(never)
 pub fn Listing.place_or_nobody(mut listing: Listing, writer: Writer) -> u32 { if writer.id == "" { 0 } else { listing.place_of(writer) } }
 
 /// The first place is 1.
 pub fn Listing.at(listing: Listing, place: u32) -> view Writer { listing.writers[place.to_u64() - 1] }
 
 /// Forgets the object before. The next one has so many writers.
+@inline(never)
 pub fn Listing.next_object(mut listing: Listing, writers: u64) {
     listing.known.clear()
     for _ in 0..writers { listing.known.push(0) }

@@ -137,8 +137,10 @@ pub fn Old.new(position: u64, forgotten: u64) -> Old {
     Old { position, forgotten, objects: Forms.new(), deleted: core.map.Set.new(), returned: core.map.Set.new(), clients: core.map.Map.new(), ends: core.map.Map.new(), runs: [], order: [] }
 }
 
+@inline(never)
 pub fn Snapshot.none() -> Snapshot { Snapshot { is_going: false, next: 0, place: Place.new(), old: Old.new(0, 0) } }
 
+@inline(never)
 pub fn Snapshot.start(position: u64, forgotten: u64) -> Snapshot { Snapshot { is_going: true, next: 0, place: Place.new(), old: Old.new(position, forgotten) } }
 
 /// Whether an id of this stage is still to come.
@@ -163,17 +165,21 @@ priv fn Stage.number(stage: Stage) -> u32 {
 }
 
 /// Whether the old form of an object must stay when it changes now.
+@inline(never)
 pub fn Snapshot.wants_object(s: Snapshot, id: str) -> bool {
     s.is_going && s.place.is_before(.Objects, id) && !s.old.objects.has(id)
 }
 
+@inline(never)
 pub fn Snapshot.keep_object(mut s: Snapshot, move id: str, move was: Option<core.pack.Packed>) { s.old.objects.keep(move id, move was) }
 
+@inline(never)
 pub fn Snapshot.keep_deleted(mut s: Snapshot, id: str) {
     if s.is_going && s.place.is_before(.Deleted, id) && !s.old.returned.remove(id) { let _ = s.old.deleted.insert(id.clone()) }
 }
 
 /// The id is not among the deleted ones any more.
+@inline(never)
 pub fn Snapshot.keep_returned(mut s: Snapshot, id: str) {
     if s.is_going && s.place.is_before(.Deleted, id) && !s.old.deleted.remove(id) { let _ = s.old.returned.insert(id.clone()) }
 }
@@ -194,6 +200,7 @@ pub fn Snapshot.keep_client(mut s: Snapshot, id: str, client: core.state.Client,
 }
 
 /// Keep the first displaced position. A new person has no position at the snapshot head.
+@inline(never)
 pub fn Snapshot.keep_end(mut s: Snapshot, move id: str, position: u64) {
     if s.is_going && position <= s.old.position && s.place.is_before(.Ends, id) {
         core.state.put_end(mut s.old.ends, id, position)
@@ -255,6 +262,7 @@ priv fn Place.fill(mut p: Place, move below: Vec<str>, kept: Vec<str>) {
 priv fn Place.first(p: Place) -> str { p.ready[p.ready.len() - 1].clone() }
 
 /// The first id is done.
+@inline(never)
 priv fn Place.pass(mut p: Place) {
     let done = p.ready.try_pop()
     p.last = move done
@@ -294,6 +302,7 @@ priv fn Old.next_saved(old: Old, base: core.state.State, id: str, above: u64) ->
     next_saved(client.settled, above, old.position)
 }
 
+@inline(never)
 priv fn Old.floor(old: Old, base: core.state.State, id: str) -> u64 {
     if old.clients.get_view(id) is .Some(kept) { return kept.floor }
     match base.clients.get_view(id) {

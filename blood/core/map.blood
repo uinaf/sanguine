@@ -7,12 +7,16 @@ pub struct Map<V> { priv places: std.BTreeMap<str, u32>, priv values: Vec<V>, pr
 
 pub struct Set { priv places: std.BTreeMap<str, u32> }
 
+@inline(never)
 pub fn Map.new<V>() -> Map<V> { Map<V> { places: std.BTreeMap.new(), values: [], free: [] } }
 
+@inline(never)
 pub fn Map.len<V>(m: Map<V>) -> u64 { m.places.len() }
 
+@inline(never)
 pub fn Map.contains<V>(m: Map<V>, id: str) -> bool { m.places.contains(id) }
 
+@inline(never)
 pub fn Map.get_view<V>(m: Map<V>, id: str) -> Option<view V> {
     let .Some(place) = m.places.get_cloned(id) else { return .None }
     m.values.get_view(place.to_u64())
@@ -52,35 +56,47 @@ pub fn Map.pop_first<V: std.Default + std.Storable>(mut m: Map<V>) -> Option<(st
     .Some((move id, m.take(place)))
 }
 
+@inline(never)
 pub fn Map.keys_cloned<V>(m: Map<V>) -> Vec<str> { m.places.keys_cloned() }
 
+@inline(never)
 pub fn Map.keys_behind<V>(m: Map<V>, last: Option<str>, most: u64) -> Vec<str> { behind(m.places, last, most) }
 
+@inline(never)
 pub fn Map.for_each<V>(m: Map<V>, look: |str, V| -> ()) {
     m.places.for_each(|id: str, place: u32| { look(id, m.values[place.to_u64()]) })
 }
 
+@inline(never)
 pub fn Set.new() -> Set { Set { places: std.BTreeMap.new() } }
 
+@inline(never)
 pub fn Set.len(s: Set) -> u64 { s.places.len() }
 
+@inline(never)
 pub fn Set.contains(s: Set, id: str) -> bool { s.places.contains(id) }
 
 /// Whether it is new.
+@inline(never)
 pub fn Set.insert(mut s: Set, move id: str) -> bool { s.places.replace(move id, 0) is .None }
 
+@inline(never)
 pub fn Set.remove(mut s: Set, id: str) -> bool { s.places.remove(id) is .Some(_) }
 
+@inline(never)
 pub fn Set.pop_first(mut s: Set) -> Option<str> {
     let .Some(entry) = s.places.pop_first() else { return .None }
     let (id, _) = move entry
     .Some(move id)
 }
 
+@inline(never)
 pub fn Set.to_vec_cloned(s: Set) -> Vec<str> { s.places.keys_cloned() }
 
+@inline(never)
 pub fn Set.keys_behind(s: Set, last: Option<str>, most: u64) -> Vec<str> { behind(s.places, last, most) }
 
+@inline(never)
 pub fn Set.for_each(s: Set, look: |str| -> ()) { s.places.for_each(|id: str, _: u32| { look(id) }) }
 
 /// The first ids behind the last one, and no more than fit. It walks over the rest without a copy,

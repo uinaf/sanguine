@@ -58,6 +58,7 @@ pub fn Layer.new(head: u64) -> Layer {
 }
 
 /// The ends map keeps a position in the `size` of a packed value, so that it shares one map type.
+@inline(never)
 pub fn end_of(ends: core.map.Map<core.pack.Packed>, id: str) -> Option<u64> {
     match ends.get_view(id) {
         .Some(known) => .Some(known.size)
@@ -65,6 +66,7 @@ pub fn end_of(ends: core.map.Map<core.pack.Packed>, id: str) -> Option<u64> {
     }
 }
 
+@inline(never)
 pub fn put_end(mut ends: core.map.Map<core.pack.Packed>, id: str, position: u64) {
     ends.insert(id.clone(), core.pack.Packed { bytes: [], size: position })
 }
@@ -226,6 +228,7 @@ priv fn change(mut layer: core.map.Map<Client>, base: core.map.Map<Client>, id: 
     layer.insert(id.clone(), move client)
 }
 
+@inline(never)
 pub fn Layer.raise_floor(mut top: Layer, base: State, id: str, floor: u64) {
     change(mut top.clients, base.clients, id, floor, .None)
 }
@@ -235,6 +238,7 @@ pub fn Layer.settle(mut top: Layer, base: State, id: str, number: u64, settled: 
     if is_refusal(settled) { top.refused.push(Refusal { client_id: id.clone(), number }) }
 }
 
+@inline(never)
 priv fn is_refusal(settled: Settled) -> bool {
     match settled.outcome {
         .Saved(_) => false
@@ -242,6 +246,7 @@ priv fn is_refusal(settled: Settled) -> bool {
     }
 }
 
+@inline(never)
 priv fn refusals_in(settled: Vec<Numbered>, below: u64) -> u64 {
     let count: u64 = 0
     for index in 0..place_of(settled, below) {

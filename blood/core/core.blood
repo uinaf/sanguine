@@ -67,6 +67,7 @@ priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8>
     space.to_bytes()
 }
 
+@inline(never)
 priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> schema.v1.Answer {
     let said: schema.v1.AnswerOutcome = match outcome {
         .Saved(position) => .Saved(schema.v1.Saved { position })
@@ -89,6 +90,7 @@ priv fn Core.confirm(mut c: Core, move layer: core.state.Layer) {
     c.layer = core.state.Layer.new(c.confirmed.head)
 }
 
+@inline(never)
 priv fn Core.no_group(c: Core) fails { Failed } {
     if c.group is .Some(_) { fail Failed { fault: .BatchOpen } }
 }
@@ -248,6 +250,7 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
 }
 
 /// Takes the layer out, when the copy has one on top. The caller puts it back.
+@inline(never)
 priv fn Core.take_layer(mut c: Core, layered: bool) -> core.state.Layer {
     let nothing = core.state.Layer.new(c.confirmed.head)
     if layered { std.mem.replace(mut c.layer, move nothing) } else { move nothing }

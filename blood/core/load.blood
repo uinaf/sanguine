@@ -4,6 +4,7 @@ namespace core.load
 @derive(Copy)
 pub struct BadEntry {}
 
+@inline(never)
 priv fn fits(ok: bool) fails { BadEntry } {
     if !ok { fail BadEntry {} }
 }
