@@ -559,7 +559,7 @@ export function relayDrags(
       mine.newestAnswer = Math.max(mine.newestAnswer, number);
 
       for (const [objectId, dragged] of [...mine.objects]) {
-        if (dragged.single === number) {
+        if (dragged.single === number && !dragged.isOver) {
           if (isSaved && touches(edit, objectId)) {
             forgetSingle(mine, objectId, dragged);
           } else {
