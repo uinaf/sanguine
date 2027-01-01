@@ -396,10 +396,12 @@ test("a refused add says why, stays off the cards, and keeps the heading focused
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
 
   const second = await start(project, new URL(first.url).port);
-  const fresh = await openTab(second.url, 0);
   const errors: Array<string> = [];
 
-  fresh.on("pageerror", (error) => errors.push(error.message));
+  ann.context().on("weberror", (problem) => errors.push(problem.error().message));
+
+  const fresh = await openTab(second.url, 0);
+
   onTestFailed(async () => {
     const status = await statusOf(fresh).catch((error: unknown) => `unavailable: ${String(error)}`);
 

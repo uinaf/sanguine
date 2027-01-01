@@ -947,6 +947,15 @@ test("a page whose closed tabs are hidden says that the device is blocked, and l
   expect(sentOn(plan.own)).toEqual([]);
 });
 
+test("a full device is the reason also while closed tabs are hidden", async () => {
+  const plan = await openBesideClosedTab({ isHidden: true });
+
+  await sees(() => plan.canvas.saveState().why, "device_blocked");
+  plan.store.isFull = true;
+  void plan.canvas.edit(Task.create({ title: "b" }));
+  await sees(() => plan.canvas.saveState().why, "device_full");
+});
+
 test("a restore can leave the saved create of a closed tab behind", async () => {
   const plan = await saveInClosedTab();
   await plan.finish();
