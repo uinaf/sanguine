@@ -129,6 +129,8 @@ export function cloudflareServer<Env extends Bindings>({
       backendOf(env, canvas).reached(canvas),
     endAccess: async (env: Env, canvas: string, request: EndAccess): Promise<EndResult> =>
       backendOf(env, canvas).endAccess(canvas, request),
+    erase: async (env: Env, canvas: string, ids: ReadonlySet<string>): Promise<void> =>
+      backendOf(env, canvas).erase(canvas, ids),
     hide: async (env: Env, canvas: string, ids: ReadonlySet<string>): Promise<void> =>
       backendOf(env, canvas).hide(canvas, ids),
     fetch: async (request: Request, env: Env): Promise<Response> => {

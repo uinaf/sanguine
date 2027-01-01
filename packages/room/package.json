@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/rooms.ts",
+    "./erased": "./src/erased.ts",
     "./review": "./src/subject.ts"
   },
   "dependencies": {
