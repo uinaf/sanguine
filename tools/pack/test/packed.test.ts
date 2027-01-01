@@ -754,6 +754,44 @@ test("the packed client README page fits a browser without Node types", async ()
   expect(await compile(project)).toEqual({ code: 0, output: "", problems: "" });
 });
 
+test("the packed client README parent example fits a browser without Node types", async () => {
+  const project = await newProject("browser-types-client-parents");
+
+  await installStrictly(project, ["@sanguine.build/client", "@sanguine.build/core"]);
+
+  const readme = await readFile(
+    join(project, "node_modules/@sanguine.build/client/README.md"),
+    "utf8",
+  );
+
+  const example = readme.split("## Nodes that move together")[1] ?? "";
+  const page = example.split("```ts\n")[1]?.split("```")[0] ?? "";
+
+  expect(page).toContain('from "./plan.ts"');
+  await writeFile(
+    join(project, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        ...{ strict: true, skipLibCheck: false, noEmit: true },
+        ...{ module: "preserve", target: "es2020", lib: ["es2020", "dom", "esnext.disposable"] },
+        types: [],
+        allowImportingTsExtensions: true,
+      },
+    }),
+  );
+  await writeFile(join(project, "page.ts"), page);
+  await writeFile(
+    join(project, "plan.ts"),
+    [
+      'import { defineCanvas, defineNode, field } from "@sanguine.build/core/define";',
+      'export const Table = defineNode("table", { fields: { name: field.string() }, size: { width: 160, height: 120 } });',
+      'export const Guest = defineNode("guest", { fields: { name: field.string() }, size: { width: 90, height: 60 } });',
+      'export const Plan = defineCanvas("plan", { nodes: [Table, Guest] });',
+    ].join("\n"),
+  );
+  expect(await compile(project)).toEqual({ code: 0, output: "", problems: "" });
+});
+
 test("the packed Effect SDK fits a browser without Node types", async () => {
   const project = await newProject("browser-types-effect");
 
