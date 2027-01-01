@@ -21,6 +21,7 @@ import { readBuilt } from "../../../tools/built.ts";
 import { reservePort } from "../../testing/src/port.ts";
 import { startProcess } from "../../testing/src/process.ts";
 import { newTab } from "../../testing/src/tab.ts";
+import type { TestClock } from "../../room/test/harness.ts";
 import { openLocalServer, type Options } from "../src/server.ts";
 import { openStorage } from "../src/storage.ts";
 import { openInnerTab } from "../src/tab.ts";
@@ -40,9 +41,9 @@ export function newFolder(): string {
   return folder;
 }
 
-const ports = { first: 7000, last: 8999, each: 2 };
+const ports = { first: 7000, last: 8999, each: 3 };
 
-/** Nobody else gets it or the next one before the test ends. The lab and the bench take ports above 9,000. */
+/** Nobody else gets it or the next two before the test ends. The lab and the bench take ports above 9,000. */
 export async function freePort(): Promise<number> {
   const { port, free } = await reservePort(ports);
 
@@ -251,6 +252,63 @@ export async function openCountedTab(port: number) {
   return { tab: client, connections: () => connections, states: () => states };
 }
 
+/** Moves time to each waiting timer until the promise settles. */
+export async function drive<T>(clock: TestClock, work: T | PromiseLike<T>): Promise<T> {
+  let settled = false;
+
+  const answer = Promise.resolve<T>(work).finally(() => {
+    settled = true;
+  });
+
+  answer.catch(() => {});
+
+  while (!settled) {
+    await nextTurn();
+
+    if (!settled) {
+      const waiting = clock.sleeping();
+
+      if (waiting.length > 0) {
+        clock.pass(Math.min(...waiting));
+      }
+    }
+  }
+
+  return answer;
+}
+
+/** Like `sees`, while moving a test clock to each waiting timer. */
+export async function seesWith<T>(clock: TestClock, look: () => T, wanted: T): Promise<void> {
+  const matches = (got: T): boolean => {
+    try {
+      expect(got).toEqual(wanted);
+
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const end = performance.now() + deadlineMs;
+
+  while (!matches(look()) && performance.now() < end) {
+    await nextTurn();
+
+    if (!matches(look())) {
+      const waiting = clock.sleeping();
+
+      if (waiting.length > 0) {
+        clock.pass(Math.min(...waiting));
+      }
+    }
+  }
+
+  expect(look()).toEqual(wanted);
+}
+
+const isTestClock = (clock: Host["clock"]): clock is TestClock =>
+  "pass" in clock && "sleeping" in clock;
+
 export const titles = (tab: Page): Array<string> =>
   [...tab.picture().objects.values()].flatMap(({ fields }) =>
     fields.flatMap(({ name, value: { kind } }) =>
@@ -294,7 +352,19 @@ export async function newAgentTabs(
   const file = join(newFolder(), "canvas.db");
   const database = new DatabaseSync(file);
 
+  const clock = host.clock ?? {
+    now: Date.now,
+    sleep: (ms: number, stopped: AbortSignal) =>
+      sleep(ms, undefined, { signal: stopped }).catch(() => {}),
+  };
+
+  const steady = host.clock === undefined ? () => performance.now() : () => clock.now();
+
   database.exec("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA foreign_keys = ON");
+
+  if (host.clock !== undefined) {
+    database.function("unixepoch", { varargs: true }, () => (clock.now() + 0.5) / 1000);
+  }
 
   const { journal: real, clients } = parts.use(
     await openStorage(
@@ -318,20 +388,31 @@ export async function newAgentTabs(
   let isSilent = false;
   let isFull = false;
   let isCut = false;
+  let stored = 0;
   const cuts = new Set<() => void>();
 
   const journal: typeof real = {
     ...real,
-    commit: async (batch) => (isFull ? { tag: "failed", reason: "full" } : real.commit(batch)),
+    commit: async (batch) => {
+      if (isFull) {
+        return { tag: "failed", reason: "full" };
+      }
+
+      const answer = await real.commit(batch);
+
+      if (answer.tag === "stored") {
+        stored += 1;
+      }
+
+      return answer;
+    },
   };
 
-  onTestFinished(() => parts.disposeAsync());
+  const stepping = host.clock !== undefined && isTestClock(host.clock) ? host.clock : undefined;
 
-  const clock = {
-    now: Date.now,
-    sleep: (ms: number, stopped: AbortSignal) =>
-      sleep(ms, undefined, { signal: stopped }).catch(() => {}),
-  };
+  onTestFinished(() =>
+    stepping === undefined ? parts.disposeAsync() : drive(stepping, parts.disposeAsync()),
+  );
 
   const rooms = openRooms({
     ...host,
@@ -350,7 +431,7 @@ export async function newAgentTabs(
     }),
     grantsHolds: true,
     claims: keepWithTimer({
-      ...{ journal, clock, steady: () => performance.now(), newId: randomUUID },
+      ...{ journal, clock, steady, newId: randomUUID },
       ...{ address: "the test", mayLiveAt: () => false },
     }),
     ...{ journal, clients, clock, newId: randomUUID, nextTurn },
@@ -373,6 +454,7 @@ export async function newAgentTabs(
     fill: () => {
       isFull = true;
     },
+    stored: () => stored,
     empty: () => {
       isFull = false;
     },

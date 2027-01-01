@@ -1,3 +1,5 @@
+import { createHook } from "node:async_hooks";
+
 import type { Tab } from "@sanguine.build/client";
 import { openOn, reviewState, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
@@ -22,7 +24,8 @@ import {
   suggest,
 } from "../src/outside/tools.ts";
 import { openOutsideRuns } from "../src/outside/work.ts";
-import { newAgentTabs, sees } from "./harness.ts";
+import { newClock, type TestClock } from "../../room/test/harness.ts";
+import { drive, newAgentTabs, sees, seesWith } from "./harness.ts";
 import { Task, Weeks } from "./planner.ts";
 
 const claude = { agent: "Claude", task: "Move every task" };
@@ -91,8 +94,12 @@ function newGate() {
   };
 }
 
-async function openHost() {
-  const { openTab, silence, reopen, restore, readLog, fill, empty } = await newAgentTabs();
+async function openHost(clock?: TestClock) {
+  const { openTab, silence, reopen, restore, readLog, fill, empty, stored } = await newAgentTabs(
+    undefined,
+    clock === undefined ? {} : { clock },
+  );
+
   const problems: Array<string> = [];
 
   const ann = await openOn(Weeks, "weeks", openTab("weeks", { id: person }));
@@ -107,6 +114,7 @@ async function openHost() {
 
     const runs = openOutsideRuns({
       ...{ quietMs, note: () => {} },
+      ...(clock === undefined ? null : { clock }),
       report: ({ message }) => {
         problems.push(message);
       },
@@ -120,7 +128,9 @@ async function openHost() {
       },
     });
 
-    onTestFinished(() => runs[Symbol.asyncDispose]());
+    onTestFinished(() =>
+      clock === undefined ? runs[Symbol.asyncDispose]() : drive(clock, runs[Symbol.asyncDispose]()),
+    );
 
     const at = { runs, canvas: Weeks, person };
 
@@ -144,12 +154,43 @@ async function openHost() {
     };
   };
 
-  return { ann, problems, openTab, silence, reopen, restore, readLog, openProcess, fill, empty };
+  return {
+    ...{ ann, problems, openTab, silence, reopen, restore, readLog, openProcess, fill, empty },
+    ...{ stored, clock },
+  };
 }
 
 const make = (run: string, week = 3) => ({
   run,
   changes: [{ create: "task", as: "lamps", set: { title: "Lamps", week } }],
+});
+
+const isTimer = (resource: object): resource is NodeJS.Timeout => "hasRef" in resource;
+
+test("a run that waits for its agent keeps no process alive", async () => {
+  const quietMs = 54_321;
+  const timers: Array<NodeJS.Timeout> = [];
+
+  const hook = createHook({
+    init: (_id, type, _trigger, resource) => {
+      if (type === "Timeout" && isTimer(resource)) {
+        timers.push(resource);
+      }
+    },
+  }).enable();
+
+  onTestFinished(() => void hook.disable());
+
+  const { openProcess } = await openHost();
+
+  await openProcess(quietMs).begin();
+
+  const waiting = timers.filter(
+    (timer) => "_idleTimeout" in timer && timer._idleTimeout === quietMs,
+  );
+
+  expect(waiting.length).toBeGreaterThan(0);
+  expect(waiting.filter((timer) => timer.hasRef())).toEqual([]);
 });
 
 const claimsNothing = /not saved|nothing of this call was saved/iu;
@@ -208,17 +249,22 @@ test("finish still counts open suggestions after somebody else loses access", as
 test.each(["quiet", "closing"] as const)(
   "an edit that is stored and has no answer when its run ends (%s) is not called unsaved",
   async (why) => {
-    const { silence, readLog, openProcess } = await openHost();
+    const clock = newClock();
+    const { silence, readLog, stored, openProcess } = await openHost(clock);
     const { runs, at, begin } = openProcess(why === "quiet" ? 300 : 60_000);
     const { name: run } = await begin();
+    const before = stored();
 
     silence();
 
-    const answered = edit(at, make(run));
+    const answered = edit({ ...at, editMs: 20 }, make(run));
+    await sees(() => stored() > before, true);
 
-    if (why === "closing") {
-      await runs[Symbol.asyncDispose]();
+    if (why === "quiet") {
+      clock.pass(300);
     }
+
+    await drive(clock, runs[Symbol.asyncDispose]());
 
     const { text } = await answered;
 
@@ -231,7 +277,7 @@ test.each(["quiet", "closing"] as const)(
     expect(later.text).not.toMatch(claimsNothing);
     expect(later.text).toContain("Calls that nobody knows the end of: 1.");
     expect(later.text).toContain("cannot prove");
-    expect((await readLog())[2]).toBe("3: Claude 2 for ann, edit");
+    expect((await drive(clock, readLog()))[2]).toBe("3: Claude 2 for ann, edit");
   },
 );
 
@@ -341,7 +387,8 @@ test.each([
 ] as const)(
   "a start that a Stop overtakes is no answer to that Stop after a restart, $how",
   async ({ then }) => {
-    const { ann, reopen, openProcess } = await openHost();
+    const clock = newClock();
+    const { ann, reopen, openProcess } = await openHost(clock);
     const before = openProcess();
     const { name: run } = await before.begin();
 
@@ -373,8 +420,8 @@ test.each([
         [false, "ended"],
       ],
     );
-    await before.runs[Symbol.asyncDispose]();
-    await reopen();
+    await drive(clock, before.runs[Symbol.asyncDispose]());
+    await drive(clock, reopen());
 
     const after = openProcess();
 
@@ -420,7 +467,8 @@ test.each(["in the same process", "after a restart"] as const)(
 );
 
 test("a start kept by a restore comes too late for the outside agent, without an error ending it", async () => {
-  const { ann, restore, openProcess, problems } = await openHost();
+  const clock = newClock();
+  const { ann, restore, openProcess, problems } = await openHost(clock);
   const { runs, gate } = openProcess();
 
   gate.missNextAnswer();
@@ -428,14 +476,16 @@ test("a start kept by a restore comes too late for the outside agent, without an
   const starting = runs.start(Weeks, { ...claude, person, afterStop: undefined });
 
   await sees(() => ann.runs()[0]?.number, 2);
-  await restore(2);
+  await drive(clock, restore(2));
+  await drive(clock, starting);
   expect(await starting).toEqual({ tag: "late" });
   expect(problems).toEqual([]);
   expect(ann.runs()).toMatchObject([{ number: 2, state: { case: "open" } }]);
 });
 
 test("after a restore, neither a Stop nor a run of before counts for the new one with its number", async () => {
-  const { ann, restore, openProcess } = await openHost();
+  const clock = newClock();
+  const { ann, restore, openProcess } = await openHost(clock);
   const { at, runs, start: begins, begin } = openProcess();
 
   const stopFirst = async () => {
@@ -452,8 +502,8 @@ test("after a restore, neither a Stop nor a run of before counts for the new one
   const before = await stopFirst();
 
   expect(await begins(before.name)).toMatchObject({ tag: "done" });
-  await restore(1);
-  await sees(() => ann.runs().length, 0);
+  await drive(clock, restore(1));
+  await seesWith(clock, () => ann.runs().length, 0);
 
   const { name: open } = await begin();
 
@@ -475,9 +525,13 @@ test("after a restore, neither a Stop nor a run of before counts for the new one
   expect(ann.runs()).toMatchObject([{ number: numberOf(open), state: { case: "open" } }]);
   expect(ann.list(Task)).toHaveLength(1);
   expect(await edit(at, make(open))).toMatchObject({ tag: "done" });
-  await restore(1);
-  await sees(() => ann.runs().length, 0);
-  await sees(() => runs.find(Weeks, person, open), expect.objectContaining({ why: "restored" }));
+  await drive(clock, restore(1));
+  await seesWith(clock, () => ann.runs().length, 0);
+  await seesWith(
+    clock,
+    () => runs.find(Weeks, person, open),
+    expect.objectContaining({ why: "restored" }),
+  );
 
   const after = await stopFirst();
 
@@ -513,12 +567,13 @@ test("a restore alone, without another time, gives a run another name", () => {
 });
 
 test("a start that is late leaves no open canvas and no place taken, and says that a run can still come", async () => {
-  const { openTab, openProcess } = await openHost();
+  const clock = newClock();
+  const { openTab, openProcess } = await openHost(clock);
   const { at } = openProcess();
   let closed = 0;
 
   await using runs = openOutsideRuns({
-    ...{ startMs: 50, note: () => {}, report: () => {} },
+    ...{ startMs: 50, note: () => {}, report: () => {}, clock },
     openCanvas: async (canvas, sender) => {
       const tab = openTab(canvas.name, sender);
 
@@ -539,7 +594,7 @@ test("a start that is late leaves no open canvas and no place taken, and says th
   });
 
   for (let count = 0; count <= outside.open; count += 1) {
-    const { text } = await start({ ...at, runs }, claude);
+    const { text } = await drive(clock, start({ ...at, runs }, claude));
 
     expect(text).toContain("unavailable");
     expect(text).toContain("A run may still appear on the canvas.");
@@ -548,11 +603,12 @@ test("a start that is late leaves no open canvas and no place taken, and says th
 });
 
 test("a start with a lost reply releases its canvas even after the journal stored it", async () => {
-  const { openTab, silence, readLog } = await openHost();
+  const clock = newClock();
+  const { openTab, silence, readLog } = await openHost(clock);
   let closed = false;
 
   await using runs = openOutsideRuns({
-    ...{ startMs: 1000, note: () => {}, report: () => {} },
+    ...{ startMs: 1000, note: () => {}, report: () => {}, clock },
     openCanvas: async (canvas, sender) => {
       const live = await openOn(canvas, canvas.name, openTab(canvas.name, sender));
       await live.loaded;
@@ -568,11 +624,11 @@ test("a start with a lost reply releases its canvas even after the journal store
     },
   });
 
-  const answer = await start({ runs, canvas: Weeks, person }, claude);
+  const answer = await drive(clock, start({ runs, canvas: Weeks, person }, claude));
 
   expect(answer.text).toContain("unavailable");
-  await expect.poll(() => closed, { timeout: 6000 }).toBe(true);
-  expect((await readLog())[1]).toMatch(/^2: Claude .*starts "Move every task"$/u);
+  await seesWith(clock, () => closed, true);
+  expect((await drive(clock, readLog()))[1]).toMatch(/^2: Claude .*starts "Move every task"$/u);
 });
 
 test("H9: releasing a hold during the wait cannot save either queued copy", async () => {
@@ -758,7 +814,8 @@ test("E15: a blocked edit cannot give a read an optimistic value before a refusa
 });
 
 test("a timed-out edit can be refused even when another writer saved identical values", async () => {
-  const { ann, openProcess, readLog } = await openHost();
+  const clock = newClock();
+  const { ann, openProcess, readLog } = await openHost(clock);
   const { at, begin, gate } = openProcess();
   const work = await begin();
   const run = work.name;
@@ -783,7 +840,9 @@ test("a timed-out edit can be refused even when another writer saved identical v
   expect((await read(at, query)).text).toContain('"week":3');
   expect(work.tally.saved).toBe(0);
   expect(
-    (await readLog()).filter((line) => line.includes("Claude") && line.endsWith(", edit")),
+    (await drive(clock, readLog())).filter(
+      (line) => line.includes("Claude") && line.endsWith(", edit"),
+    ),
   ).toEqual([]);
 });
 
@@ -901,7 +960,8 @@ test.each(["finished", "failed", "open"] as const)(
 );
 
 test("S8: finish closes admission while the previous edit waits for an answer", async () => {
-  const { ann, openProcess, readLog } = await openHost();
+  const clock = newClock();
+  const { ann, openProcess, readLog } = await openHost(clock);
   const { at, begin, gate } = openProcess();
   const { name: run } = await begin();
   gate.hold();
@@ -910,7 +970,10 @@ test("S8: finish closes admission while the previous edit waits for an answer", 
   const ending = Promise.resolve(finish(at, { run }));
 
   try {
-    expect(await endsWithin(stopMs + 500, ending), "finish has its own deadline").toBe(true);
+    expect(
+      await drive(clock, endsWithin(stopMs + 500, ending, clock)),
+      "finish has its own deadline",
+    ).toBe(true);
     expect((await ending).text).toContain("not confirmed");
     expect((await ending).text).toContain("Calls that nobody knows the end of: 1.");
     expect((await edit(at, make(run, 4))).text).toContain("run_ended");
@@ -920,53 +983,68 @@ test("S8: finish closes admission while the previous edit waits for an answer", 
   }
 
   expect((await pending).tag).toBe("done");
-  await sees(() => ann.runs()[0]?.state, expect.objectContaining({ reason: "finished" }));
-  const log = await readLog();
+  await seesWith(
+    clock,
+    () => ann.runs()[0]?.state,
+    expect.objectContaining({ reason: "finished" }),
+  );
+  const log = await drive(clock, readLog());
   expect(log.filter((line) => line.includes("ends 2"))).toHaveLength(1);
   expect(log.filter((line) => line.includes("Claude") && line.endsWith(", edit"))).toHaveLength(1);
 });
 
 test("S8: a late end stays pending until the room stores it once", async () => {
-  const { ann, openProcess, readLog } = await openHost();
+  const clock = newClock();
+  const { ann, openProcess, readLog } = await openHost(clock);
   const { at, begin, gate } = openProcess();
   const { name: run } = await begin();
   gate.hold();
   const ending = finish(at, { run });
   await sees(() => gate.held.length, 1);
-  const answer = await ending;
-  const repeated = await finish(at, { run });
+  const answer = await drive(clock, ending);
+  const repeated = await drive(clock, finish(at, { run }));
   expect(ann.runs()[0]?.state.case).toBe("open");
   gate.letGo("open");
   expect(answer.tag).toBe("refused");
   expect(answer.text).toContain("not confirmed");
   expect(repeated.text).toContain("not confirmed");
-  await sees(() => ann.runs()[0]?.state, expect.objectContaining({ reason: "finished" }));
-  expect((await readLog()).filter((line) => line.includes("ends 2"))).toHaveLength(1);
+  await seesWith(
+    clock,
+    () => ann.runs()[0]?.state,
+    expect.objectContaining({ reason: "finished" }),
+  );
+  expect((await drive(clock, readLog())).filter((line) => line.includes("ends 2"))).toHaveLength(1);
 });
 
 test("S8: closing cancels a pending end without claiming it was stored", async () => {
-  const { ann, openProcess } = await openHost();
+  const clock = newClock();
+  const { ann, openProcess } = await openHost(clock);
   const { at, begin, gate, runs } = openProcess();
   const { name: run } = await begin();
   gate.hold();
   const ending = finish(at, { run });
   await sees(() => gate.held.length, 1);
-  await runs[Symbol.asyncDispose]();
+  await drive(clock, runs[Symbol.asyncDispose]());
   gate.letGo("cut");
-  expect((await ending).text).toContain("not confirmed");
+  expect((await drive(clock, ending)).text).toContain("not confirmed");
   expect(ann.runs()[0]?.state.case).toBe("open");
 });
 
 test("S8: after a full disk delays finish, the same end goes through when space returns", async () => {
-  const { ann, openProcess, fill, empty, readLog } = await openHost();
+  const clock = newClock();
+  const { ann, openProcess, fill, empty, readLog } = await openHost(clock);
   const { at, begin } = openProcess();
   const { name: run } = await begin();
   fill();
-  const answer = await finish(at, { run });
+  const answer = await drive(clock, finish(at, { run }));
   empty();
   expect(answer.text).toContain("not confirmed");
-  await sees(() => ann.runs()[0]?.state, expect.objectContaining({ reason: "finished" }));
-  expect((await readLog()).filter((line) => line.includes("ends 2"))).toHaveLength(1);
+  await seesWith(
+    clock,
+    () => ann.runs()[0]?.state,
+    expect.objectContaining({ reason: "finished" }),
+  );
+  expect((await drive(clock, readLog())).filter((line) => line.includes("ends 2"))).toHaveLength(1);
 });
 
 test("S8: a person stopping a pending finish does not confirm it", async () => {
@@ -984,15 +1062,16 @@ test("S8: a person stopping a pending finish does not confirm it", async () => {
 });
 
 test("S8: an end stored without a reply stays unconfirmed", async () => {
-  const { silence, readLog, openProcess } = await openHost();
+  const clock = newClock();
+  const { silence, readLog, openProcess } = await openHost(clock);
   const { at, begin, runs } = openProcess();
   const { name: run } = await begin();
   silence();
-  const answer = await finish(at, { run });
+  const answer = await drive(clock, finish(at, { run }));
   expect(answer.tag).toBe("refused");
   expect(answer.text).toContain("not confirmed");
-  await runs[Symbol.asyncDispose]();
-  expect((await readLog()).filter((line) => line.includes("ends 2"))).toEqual([
+  await drive(clock, runs[Symbol.asyncDispose]());
+  expect((await drive(clock, readLog())).filter((line) => line.includes("ends 2"))).toEqual([
     "3: Claude 2 for ann ends 2, finished",
   ]);
 });
