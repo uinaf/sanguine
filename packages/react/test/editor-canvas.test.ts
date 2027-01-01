@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineAgent } from "@sanguine.build/client/agent";
 import { Stroke } from "@sanguine.build/client/drawing";
@@ -123,15 +124,17 @@ async function answerAfter(
   edit: () => Promise<{ status: "saved" | "undecided" } | { status: "refused"; code: string }>,
 ): Promise<string> {
   const end = Date.now() + 10_000;
-  let answer: string;
 
-  do {
+  for (;;) {
     const result = await edit();
+    const answer = result.status === "refused" ? result.code : result.status;
 
-    answer = result.status === "refused" ? result.code : result.status;
-  } while (answer === passing && Date.now() < end);
+    if (answer !== passing || Date.now() > end) {
+      return answer;
+    }
 
-  return answer;
+    await sleep(50);
+  }
 }
 
 type EditorPage = Awaited<ReturnType<typeof visit>>["page"];
@@ -1157,7 +1160,7 @@ test("a drag holds the card first when more than 100 nodes are selected", async 
   await page.mouse.down();
   await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
   before.resolve();
-  await expect.poll(() => heldAnswer, { timeout: 3000 }).toBe("held");
+  await expect.poll(() => heldAnswer).toBe("held");
   await page.mouse.up();
 });
 
