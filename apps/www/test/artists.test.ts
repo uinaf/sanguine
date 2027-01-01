@@ -90,32 +90,65 @@ test("the agents of somebody who is removed stop, and those of others go on", ()
   expect(asked.map(({ aborted }) => aborted)).toEqual([true, false]);
 });
 
-test.each(["refused", "never answered"])(
-  "a last stroke that is %s is not called done",
-  async (how) => {
-    vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
+const line = async function* ask() {
+  yield readStroke("white open 0,0 400,400") ?? expect.fail("no stroke");
+};
 
-    const { artists } = open(
-      async () => ({
-        ...{ loaded: Promise.resolve(), list: () => [] },
-        edit: () =>
-          how === "refused" ? Promise.reject(new Error("no room for it")) : new Promise(() => {}),
-        [Symbol.asyncDispose]: async () => {},
-      }),
-      async function* ask() {
-        yield readStroke("white open 0,0 400,400") ?? expect.fail("no stroke");
-      },
-    );
+const roomThat =
+  (edit: () => Promise<never>): Options["openDrawing"] =>
+  async () => ({
+    ...{ loaded: Promise.resolve(), list: () => [], edit },
+    [Symbol.asyncDispose]: async () => {},
+  });
 
-    const added = artists.add(view, "Visitor-1");
+test.each([
+  ["refused", () => Promise.reject(new Error("no room for it"))],
+  ["never answered", () => new Promise<never>(() => {})],
+])("a last stroke that is %s is not called done", async (_, edit) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
 
-    await vi.advanceTimersByTimeAsync(60_000);
+  const { artists } = open(roomThat(edit), line);
+  const added = artists.add(view, "Visitor-1");
 
-    const agent = await added;
+  await vi.advanceTimersByTimeAsync(60_000);
 
-    expect("over" in agent && (await agent.over)).toBe("unsaved");
-  },
-);
+  const agent = await added;
+
+  expect("over" in agent && (await agent.over)).toBe("unsaved");
+});
+
+test("Stop takes the cursor away at once while the last stroke is not answered", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  let isSaving = false;
+
+  const { artists, seen } = open(
+    roomThat(() => {
+      isSaving = true;
+
+      return new Promise(() => {});
+    }),
+    line,
+  );
+
+  const added = artists.add(view, "Visitor-1");
+
+  while (!isSaving) {
+    await vi.advanceTimersByTimeAsync(50);
+  }
+
+  await vi.advanceTimersByTimeAsync(200);
+  expect(seen.at(-1)).not.toEqual(gone);
+
+  const agent = await added;
+
+  void artists.stop("writer" in agent ? agent.writer : "");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(seen.at(-1)).toEqual(gone);
+});

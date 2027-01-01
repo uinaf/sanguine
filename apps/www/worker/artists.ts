@@ -280,7 +280,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
         }
       }
 
-      await savedAll();
+      await Promise.race([savedAll(), aborted(stopped)]);
 
       if (stopped.aborted) {
         return "stopped";
