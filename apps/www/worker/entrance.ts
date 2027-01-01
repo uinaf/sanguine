@@ -34,6 +34,11 @@ const app = cloudflareServer<Env>({
   secrets: (env) => [settingsOf(env).PASS_SECRET],
 });
 
+const inNewRoom = (env: Env): Env => ({
+  ...env,
+  CANVAS: { getByName: (name) => env.CANVAS.getByName(`${name}-6`) },
+});
+
 export const { Canvas } = app;
 
 /** What the Worker asks. It has already checked the tester, the address and the origin. */
@@ -107,12 +112,12 @@ export class Entrance {
     const headers = { origin: settingsOf(this.#env).ORIGIN, upgrade: "websocket" };
 
     return takeSocket(
-      await app.fetch(new Request(headers.origin + canvasPath, { headers }), this.#env),
+      await app.fetch(new Request(headers.origin + canvasPath, { headers }), inNewRoom(this.#env)),
     );
   }
 
   async #sign({ writer }: Profile, until: number): Promise<Response> {
-    const { history, position } = await app.reached(this.#env, canvas);
+    const { history, position } = await app.reached(inNewRoom(this.#env), canvas);
     const now = Date.now();
 
     const lastsSeconds = Math.min(
@@ -141,7 +146,7 @@ export class Entrance {
       ...{ page, report },
       read: async (signed) => {
         const secrets = [settingsOf(this.#env).PASS_SECRET] as const;
-        const { history } = await app.reached(this.#env, canvas);
+        const { history } = await app.reached(inNewRoom(this.#env), canvas);
         const read = await readPass(signed, { secrets, canvas, history });
 
         return read.tag === "pass" && read.pass.person.id === writer ? read.pass : undefined;
