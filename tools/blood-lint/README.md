@@ -19,7 +19,7 @@ The exit code is 0 for clean, 1 for findings and 2 for "could not run". A file t
 | `element-copy` | A value that is not plainly new, as soon as code stores, returns, moves or changes it                                                   | [#649](https://github.com/anomalyco/blood/issues/649), [#6929](https://github.com/anomalyco/blood/issues/6929) |
 | `lost-change`  | A change to a copy that code asked for by name, such as `.get_cloned(k)`, `.to_vec()` or `.clone()`, when nobody uses the copy after it |                                                                                                                |
 
-Blood refuses most changes to a name from an `is` test itself since 0.0.22. `is-binding` stays for the ones that it lets through, such as `let first = cards[0]` and then `if first is .Some(c) { c.x = 8 }`. It also refuses a fresh local, which is safe: write `if move maybe is .Some(c)`, or test the call itself.
+Blood refuses most changes to a name from an `is` test itself. `is-binding` stays for the ones that it lets through, such as `let first = cards[0]` and then `if first is .Some(c) { c.x = 8 }`. It also refuses a fresh local, which is safe: write `if move maybe is .Some(c)`, or test the call itself.
 
 When the lint is not sure, it refuses and says how to write the line so that it is sure: a written type, a name of its own, `.clone()` or `move`. So it also refuses some code that is right, such as `v.push(v.len())`.
 
