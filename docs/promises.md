@@ -12,7 +12,7 @@ Under each promise you find the test that checks it, and the mistakes that this 
 
 [CI](../.github/workflows/ci.yml) splits `pnpm verify` across jobs on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs the deliberate breaks, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
-Of the 112 rules, 53 have a kept break and no listed gap, 25 were tested once by hand with no listed gap, 17 are partly built, 15 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
+Of the 113 rules, 54 have a kept break and no listed gap, 25 were tested once by hand with no listed gap, 17 are partly built, 15 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 
 ## The promises
 
@@ -929,6 +929,17 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 - Checked by: [an undo that brings a deleted hidden object back sends it blank](../packages/room/test/hidden.test.ts)
   - Caught this mistake: [An undo of a delete sends what is in the hidden object](../lab/guard/breaks/an-undo-brings-back-what-is-hidden.patch)
 
+#### What was in an erased object is in no entry and no snapshot any more, and the rest of the canvas stays as it was
+
+- Checked by: [nothing is erased: still on the canvas](../packages/cloudflare/test/erase.test.ts)
+  - Caught this mistake: [An object that is still on the canvas is erased](../lab/guard/breaks/an-object-in-use-is-erased.patch)
+- Checked by: [nothing is erased: the log starts at 2](../packages/cloudflare/test/erase.test.ts)
+  - Caught this mistake: [Erasing deletes the snapshot that the canvas needs to open](../lab/guard/breaks/erasing-deletes-the-only-start.patch)
+- Checked by: [erasing leaves the same canvas, without the content in the log or in a late snapshot](../packages/cloudflare/test/erase.test.ts)
+  - Caught this mistake: [Erasing stops after the first hundred entries](../lab/guard/breaks/erasing-forgets-the-later-entries.patch)
+  - Caught this mistake: [Erasing leaves the old snapshots with the content](../lab/guard/breaks/erasing-forgets-the-snapshots.patch)
+  - Caught this mistake: [Erasing looks once, so what the room saves in between stays](../lab/guard/breaks/erasing-misses-a-late-write.patch)
+
 #### Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature
 
 - Checked by: [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts)
@@ -1300,6 +1311,7 @@ What an app can expect of our packages, and what an operator can.
 | S16 | [nobody says that a run has ended when its person only got other permissions](../packages/cloudflare/test/ended.test.ts) (kept)<br>[S16: a snapshot keeps the latest end for each person and protects their agents](../packages/core/test/snapshots.test.ts) (kept)<br>[a bystander follows a change of rights and removal live and from the first entry](../packages/client/test/runs.test.ts) (kept)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) and [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S17 | [S17: an interrupted call is cleared by its exact removal after repair](../packages/room/test/read-only.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S18 | [what is in a hidden object goes to no reader, and every other entry goes as it is](../packages/room/test/hidden.test.ts) (kept)<br>[a hidden object goes to nobody with its content, also after a restart, until it is shown again](../packages/cloudflare/test/network.test.ts) (kept)<br>[an undo that brings a deleted hidden object back sends it blank](../packages/room/test/hidden.test.ts) (kept) |
+| S19 | [nothing is erased: still on the canvas](../packages/cloudflare/test/erase.test.ts) (kept)<br>[nothing is erased: the log starts at 2](../packages/cloudflare/test/erase.test.ts) (kept)<br>[erasing leaves the same canvas, without the content in the log or in a late snapshot](../packages/cloudflare/test/erase.test.ts) (kept) |
 
 ### [6. Holds](rules.md#6-holds)
 

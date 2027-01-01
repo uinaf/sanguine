@@ -157,7 +157,8 @@ test("erasing leaves the same canvas, without the content in the log or in a lat
   let ends = 0;
 
   await takeSnapshot("first");
-  await eraseObjects(
+
+  const erasing = eraseObjects(
     {
       storage,
       rooms: {
@@ -173,6 +174,8 @@ test("erasing leaves the same canvas, without the content in the log or in a lat
     canvas,
     new Set(["card"]),
   );
+
+  await expect(erasing).resolves.toBeUndefined();
 
   expect(Buffer.concat(entries()).includes(secret)).toBe(false);
   expect(Buffer.concat(entries()).includes("card"), "the object is still in the log").toBe(true);

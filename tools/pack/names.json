@@ -355,7 +355,8 @@
   "@sanguine.build/journal/object": {
     "ObjectStorage": "type",
     "openObjectClients": "value",
-    "openObjectJournal": "value"
+    "openObjectJournal": "value",
+    "rewriteLog": "value"
   },
   "@sanguine.build/journal/postgres": {
     "PostgresPool": "type",
@@ -442,6 +443,9 @@
     "openReview": "value",
     "openRooms": "value",
     "smallHost": "value"
+  },
+  "@sanguine.build/room/erased": {
+    "openEraser": "value"
   },
   "@sanguine.build/room/review": {
     "Review": "type",

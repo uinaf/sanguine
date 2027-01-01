@@ -1,0 +1,26 @@
+Break: Erasing looks once, so what the room saves in between stays
+Promise: erased-means-gone
+Rule: S19
+Test: packages/cloudflare/test/erase.test.ts > erasing leaves the same canvas, without the content in the log or in a late snapshot
+
+diff --git a/packages/cloudflare/src/erase.ts b/packages/cloudflare/src/erase.ts
+index f8955467f..9b7ebf448 100644
+--- a/packages/cloudflare/src/erase.ts
++++ b/packages/cloudflare/src/erase.ts
+@@ -25,15 +25,15 @@ export async function eraseObjects(
+     const eraser = openEraser(ids);
+ 
+     const hasFound = await rewriteLog(storage, canvas, eraser.take, () => {
+       if (eraser.isAlive()) {
+         throw new Error("an object is still on the canvas. Delete it before you erase it");
+       }
+     });
+ 
+-    if (!hasFound) {
++    if (hasFound || !hasFound) {
+       return;
+     }
+   }
+ 
+   throw new Error("the canvas did not become quiet, so call it again");
+ }
