@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { toJsonSchema } from "@valibot/to-json-schema";
 import {
   type BaseIssue,
   getDotPath,
@@ -14,6 +15,7 @@ import {
   answered,
   type At,
   changeForms,
+  descriptions,
   edit,
   finish,
   inputs,
@@ -58,7 +60,13 @@ function newTool<Input extends GenericSchema>(
   };
 }
 
-const tools = new Map<string, Tool>([
+const toolNames = ["start", "read", "edit", "suggest", "finish"] as const;
+
+type ToolName = (typeof toolNames)[number];
+
+const isToolName = (name: string): name is ToolName => Object.hasOwn(inputs, name);
+
+const tools = new Map<ToolName, Tool>([
   ["start", newTool(inputs.start, start)],
   ["read", newTool(inputs.read, read)],
   ["edit", newTool(inputs.edit, edit, [changeForms])],
@@ -85,6 +93,33 @@ async function readBody(request: IncomingMessage): Promise<string | undefined> {
   return Buffer.concat(parts).toString();
 }
 
+function toolList() {
+  return toolNames.map((name) => ({
+    name,
+    description: descriptions[name],
+    inputSchema: toJsonSchema(inputs[name], { ignoreActions: ["max_bytes"] }),
+  }));
+}
+
+/** Lists the tools for the adapter. Whoever calls it is already checked. */
+export function answerList(request: IncomingMessage, response: ServerResponse): void {
+  if (request.method !== "GET") {
+    response.writeHead(405, {
+      "content-type": "text/plain; charset=utf-8",
+      "x-content-type-options": "nosniff",
+    });
+    response.end("Send a GET for the tool list.\n");
+
+    return;
+  }
+
+  response.writeHead(200, {
+    "content-type": "application/json; charset=utf-8",
+    "x-content-type-options": "nosniff",
+  });
+  response.end(JSON.stringify({ tools: toolList() }));
+}
+
 let open = 0;
 
 /** `POST …/tools/edit` for one canvas. Whoever calls it is already checked. */
@@ -103,7 +138,7 @@ export async function answerCall(
     response.end(`${text}\n`);
   };
 
-  const tool = tools.get(name);
+  const tool = isToolName(name) ? tools.get(name) : undefined;
 
   if (tool === undefined) {
     say(404, `There is no such tool. There are: ${[...tools.keys()].join(", ")}.`);
