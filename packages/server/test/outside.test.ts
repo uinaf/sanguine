@@ -1346,4 +1346,11 @@ test("a guest names its table before the agent has read one, and the table keeps
   const table = await read("table");
 
   expect(guest?.[2]).toEqual({ name: "Ada", parent: table?.[0] });
+
+  const leave = { run, changes: [{ update: guest?.[3], set: { parent: null } }] };
+
+  expect(await call("edit", leave)).toMatchObject({
+    status: 400,
+    text: expect.stringContaining('with "place": true before you move it'),
+  });
 });

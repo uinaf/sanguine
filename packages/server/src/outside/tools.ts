@@ -106,7 +106,7 @@ export const descriptions = {
   start:
     "Start a run with your agent name and task. After a Stop, ask the person before sending after_stop.",
   read: `Read rows as [node,type,values,ref]. Use node only for nodes and after. Each row replaces its previous ref. Read with place:true to move, resize or remove a node. ${isData}`,
-  edit: 'Use the latest ref for update or remove. Moving, resizing or removing requires a row with position and size. Ask for place:true when reading. A node inside another shows its parent in values; "parent" in set takes a node ref or null. Read each saved node again before editing it. A stale reference refuses the entire call. A changed reply can include new [node,type,values,ref] rows with the same columns. Reconsider before using the new references.',
+  edit: 'Use the latest ref for update or remove. Moving, resizing, removing or a new parent requires a row with position and size. Ask for place:true when reading. A node inside another shows its parent in values; "parent" in set takes a node ref or null. Read each saved node again before editing it. A stale reference refuses the entire call. A changed reply can include new [node,type,values,ref] rows with the same columns. Reconsider before using the new references.',
   suggest:
     "Propose changes for another person to review. Use the same changes and fresh refs as edit. Give a reason in why. Approval records a decision. It never applies the changes.",
   finish: "End the run and report saved changes, suggestions and unknown outcomes.",

@@ -173,10 +173,12 @@ function write(work: Work, asked: Asked): ReadonlyArray<Change> {
 
   const { place, fields, parent: givenParent } = split(asked.set);
   const parent = givenParent === undefined ? undefined : readParent(work, givenParent);
-  const to = readMove(place, parent !== undefined && parent !== node.parent ? parent : undefined);
+  const to = readMove(place, parent);
 
   if (to !== undefined && !observation.place) {
-    throw new WrongCall(`Read ${short} with "place": true before you move it or change its size.`);
+    throw new WrongCall(
+      `Read ${short} with "place": true before you move it, or change its size or its parent.`,
+    );
   }
 
   const seen = { x: node.x, y: node.y };
