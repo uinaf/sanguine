@@ -158,10 +158,13 @@ function describe(run: BoardRun, nameOf: Name): string {
 
   const stay = new Set(state.kept.map(({ node }) => node)).size;
   const back = run.changedObjects - stay;
-  const undone = `Undone by ${nameOf(state.by.id)} ${at}. ${cards(back)} ${back === 1 ? "is" : "are"} back`;
+  const base = `Undone by ${nameOf(state.by.id)} ${at}`;
+  const undone = `${base}${back === 0 ? "" : `. Its changes to ${cards(back)} are undone`}`;
 
   return stay === 0
-    ? undone
+    ? back === 0
+      ? `${base}.`
+      : undone
     : `${undone}. ${stay === 1 ? "1 card stays as it is" : `${stay} cards stay as they are`}:`;
 }
 
