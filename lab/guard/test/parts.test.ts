@@ -16,7 +16,7 @@ const readings = [...(await readFolder(breaks)), ...(await readFolder(controls))
 const workflow = await readFile(join(guard, "../../.github/workflows/full.yml"), "utf8");
 const scripts: Readonly<Record<string, string>> = manifest.scripts;
 
-test("the full checks plant each break once and every control in each job", async () => {
+test("CI plants each break once and every control in each job", async () => {
   const jobs = /^ {8}part: \[(.+)\]$/mu.exec(workflow)?.[1]?.split(", ") ?? [];
   const planted: Array<string> = [];
   const expected = (await readdir(controls)).toSorted();
