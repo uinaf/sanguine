@@ -1,0 +1,16 @@
+Break: A server that starts again forgets who was removed
+Promise: removed-means-out
+Rule: S4
+Test: packages/server/test/removed.test.ts > whoever is removed receives and saves nothing in any tab, also after a restart
+
+diff --git a/packages/room/src/opening.ts b/packages/room/src/opening.ts
+index 637e5b861..f0ccaf8b6 100644
+--- a/packages/room/src/opening.ts
++++ b/packages/room/src/opening.ts
+@@ -341,5 +341,5 @@ export async function openCanvas(from: From): Promise<Opened | undefined> {
+       }
+ 
+-      noteEnds(ends, requests, after, page);
++      noteEnds(new Map(), requests, after, page);
+       const entries = pending.concat(page.slice(Math.max(0, base - after)));
+       replay.more = after + page.length < head;
