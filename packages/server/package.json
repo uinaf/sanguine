@@ -20,6 +20,7 @@
     "@sanguine.build/journal": "workspace:*",
     "@sanguine.build/proto": "workspace:*",
     "@sanguine.build/room": "workspace:*",
+    "@valibot/to-json-schema": "1.8.1",
     "valibot": "catalog:",
     "ws": "8.23.4"
   },

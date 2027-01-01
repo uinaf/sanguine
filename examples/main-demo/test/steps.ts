@@ -49,7 +49,7 @@ function* afterUndo(log: Log): Generator<Fact> {
 
 const askPlanner = "Move every task one week later";
 const movedLater = "35 on week 11, 5 on week 20";
-const undone = `Planner, for you: ${askPlanner}. Undone by you. 35 cards are back. 5 cards stay as they are:`;
+const undone = `Planner, for you: ${askPlanner}. Undone by you. Its changes to 35 cards are undone. 5 cards stay as they are:`;
 
 const fiveStay = five
   .map((title) => `${title}: week 20, by you`)

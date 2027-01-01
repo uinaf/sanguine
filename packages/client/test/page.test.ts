@@ -1482,3 +1482,59 @@ test("each call explains the whole picture, however a closed tab and an entry me
 
   expect(unexplained).toEqual([]);
 });
+
+test("a closed tab that finishes while a start or an undo goes on is no problem", async () => {
+  const store = storeOf({
+    one: recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "sent" }] }),
+  });
+
+  const page = await livePage(store);
+  const helper = await lineOf(page, "A");
+  const edit = move("A", 1, 1);
+
+  const mine = bytesOf(
+    withEdit(entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]), { digest: edit.digest }),
+  );
+
+  greet(helper, "A");
+  await sees(() => wordsOf(helper), ["hello", "edit 1"]);
+
+  const paused = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let loads = 0;
+
+  store.before = async (name, step) => {
+    if (name === "one" && step === "load") {
+      loads += 1;
+
+      if (loads === 2) {
+        paused.resolve();
+        await release.promise;
+      }
+    }
+  };
+
+  const oldUndo: Edit = {
+    ...move("B", 3, 3),
+    request: { kind: { case: "undoRun", value: { run: 1 } } },
+  };
+
+  try {
+    helper.tell(entries(1, mine));
+    await paused.promise;
+    store.records.set(
+      "two",
+      recordOf("B", {
+        unseen: [{ edit: oldUndo, how: { state: "asked" }, historyId: "history" }],
+      }),
+    );
+    page.clock.pass(lookMs);
+    await settle();
+    expect(page.problems).toEqual([]);
+  } finally {
+    release.resolve();
+  }
+
+  await settle();
+  await page.client.close();
+});

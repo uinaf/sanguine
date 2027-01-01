@@ -50,7 +50,7 @@ test.each(ways)("$name: a kill loses nothing of Ann and doubles nothing", async 
 
   await ann.clicks("Undo");
 
-  const undone = `Planner, for you: Move every task one week later. Undone by you. ${moved - 5} cards are back. 5 cards stay as they are:`;
+  const undone = `Planner, for you: Move every task one week later. Undone by you. Its changes to ${moved - 5} cards are undone. 5 cards stay as they are:`;
 
   expect(await lookFor(other.run, undone)).toBe(undone);
   expect(await lookFor(ann.status, "Saved")).toBe("Saved");
@@ -80,7 +80,7 @@ test("an undo whose answer got lost with the server is there once, and the page 
   await ann.clicks("Undo");
 
   const undone =
-    "Planner, for you: Move every task one week later. Undone by you. 40 cards are back";
+    "Planner, for you: Move every task one week later. Undone by you. Its changes to 40 cards are undone";
 
   expect(await lookFor(other.run, undone), "stored").toBe(undone);
   expect(await ann.run(), "Ann hears nothing").toContain("Undoing");

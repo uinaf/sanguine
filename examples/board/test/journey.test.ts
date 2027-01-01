@@ -415,7 +415,9 @@ export async function expectUndoKeepsAnnMoves({
 
   const words = await runItem(ann).textContent();
 
-  expect(words, "the run says how many cards went back").toContain("16 cards are back");
+  expect(words, "the run says how many cards are undone").toContain(
+    "Its changes to 16 cards are undone",
+  );
   expect(words, "the run says how many cards stay").toContain("4 cards stay as they are");
 
   const expectedKept = [
