@@ -1,3 +1,4 @@
+import { setTimeout as patience } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 import type { Page } from "playwright";
@@ -6,7 +7,7 @@ import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { eraseOwn } from "./cleanup.ts";
 import { collect, printTable } from "./collect.ts";
-import { instrument, waitNewMark, waitPeerAt, waitTrailClear } from "./probe.ts";
+import { instrument, waitNewMark, writerOf, waitPeerAt, waitTrailClear } from "./probe.ts";
 import { sleep, strokeCount } from "./shared.ts";
 import type { Cleanup, Row } from "./shared.ts";
 
@@ -55,7 +56,7 @@ async function welcome(page: Page, name: string): Promise<string> {
 
   return Promise.race([
     joined.promise,
-    sleep(30_000).then(() => {
+    patience(30_000, undefined, { ref: false }).then(() => {
       throw new Error(`The ${name} page never got its cursor welcome`);
     }),
   ]);
@@ -83,11 +84,12 @@ async function measure(from: string): Promise<number> {
     throw new CouldNotRun("--from must begin with https, because the token goes there");
   }
 
-  const browser = await launchBrowser("chromium");
+  const browser = await launchBrowser();
   const created: Array<string> = [];
   let first: Page | undefined;
   let second: Page | undefined;
   let down = false;
+  let writer = "";
   let beforeUp: ReadonlyArray<string>;
   let rows: Array<Row> | undefined;
   let failed: unknown;
@@ -140,6 +142,7 @@ async function measure(from: string): Promise<number> {
 
       await waitPeerAt(second, tab, hover, index + 1);
       await waitTrailClear(second, tab, index + 1);
+      writer = await writerOf(second, tab);
       await first.mouse.down();
       down = true;
       const began = performance.now();
@@ -156,7 +159,7 @@ async function measure(from: string): Promise<number> {
       beforeUp = await markIds(first);
       await first.mouse.up();
       down = false;
-      const id = await waitNewMark(first, beforeUp);
+      const id = await waitNewMark(first, writer, beforeUp);
       created.push(id);
       await second.waitForFunction(
         (id) => document.querySelector(`#paper [data-mark="${CSS.escape(id)}"]`) !== null,
@@ -200,7 +203,7 @@ async function measure(from: string): Promise<number> {
       try {
         beforeUp = await markIds(first);
         await first.mouse.up();
-        const id = await waitNewMark(first, beforeUp);
+        const id = await waitNewMark(first, writer, beforeUp);
 
         if (!created.includes(id)) {
           created.push(id);

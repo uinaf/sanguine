@@ -2,9 +2,11 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { marks, openHome, ready } from "./home-host.ts";
+import { launchBrowser } from "../../../tools/launch.ts";
+import { waitNewMark } from "../speed/probe.ts";
+import { draw, marks, openHome, ready } from "./home-host.ts";
 import { assertionFor } from "./restricted-host.ts";
 
 const main = join(import.meta.dirname, "../speed/main.ts");
@@ -19,14 +21,30 @@ const rows = [
   "peer cursor longest gap (ms)",
 ];
 
-test("speed measures the shared drawing and leaves it empty", async () => {
+test("speed measures the shared drawing and leaves the strokes of others alone", async () => {
   const { host, visit } = await openHome();
   const token = assertionFor("ann@example.org");
+
+  const ben = await visit("ben@example.org", 1280);
+  let isOver = false;
+  let drawn = 0;
+
+  await ready(ben);
+
+  const drawing = (async () => {
+    while (!isOver) {
+      await draw(ben, 620);
+      drawn += 1;
+      await expect.poll(() => marks(ben).count()).toBeGreaterThanOrEqual(drawn);
+    }
+  })();
 
   const { stdout } = await promisify(execFile)(process.execPath, [main, "--from", host.origin], {
     env: { ...process.env, ACCESS_TOKEN: token },
   });
 
+  isOver = true;
+  await drawing;
   expect(stdout).not.toContain(token);
 
   const lines = stdout.trim().split("\n");
@@ -52,8 +70,22 @@ test("speed measures the shared drawing and leaves it empty", async () => {
   const page = await visit("ann@example.org", 1280);
 
   await ready(page);
-  expect(await marks(page).count()).toBe(0);
-  await page.reload();
-  await ready(page);
-  expect(await marks(page).count()).toBe(0);
+  expect(drawn).toBeGreaterThan(5);
+  expect(await marks(page).count()).toBe(drawn);
+  await expect.poll(() => marks(ben).count()).toBe(drawn);
 }, 120_000);
+
+test("a stroke that somebody else draws first is not taken for the own one", async () => {
+  const browser = await launchBrowser();
+
+  onTestFinished(() => browser.close());
+
+  const page = await browser.newPage();
+
+  await page.setContent(`<svg id="paper">
+    <g data-mark="old" data-writer="Visitor-1"></g>
+    <g data-mark="theirs" data-writer="Visitor-2"></g>
+    <g data-mark="own" data-writer="Visitor-1"></g>
+  </svg>`);
+  expect(await waitNewMark(page, "Visitor-1", ["old"])).toBe("own");
+});

@@ -248,14 +248,30 @@ export async function waitTrailClear(page: Page, tab: string, stroke: number): P
   );
 }
 
-export async function waitNewMark(page: Page, before: ReadonlyArray<string>): Promise<string> {
+/** The name that this run draws under, as the other page shows it. */
+export async function writerOf(page: Page, tab: string): Promise<string> {
+  const name = await page.locator(`[data-peer="${tab}"] text`).textContent();
+
+  if (name === null || name === "") {
+    throw new Error("The other page shows no name at the cursor");
+  }
+
+  return name;
+}
+
+/** Somebody else can draw at the same moment, and that stroke is not ours to erase. */
+export async function waitNewMark(
+  page: Page,
+  writer: string,
+  before: ReadonlyArray<string>,
+): Promise<string> {
   const handle = await page.waitForFunction(
-    (before) =>
+    ({ writer, before }) =>
       Array.from(
-        document.querySelectorAll("#paper [data-mark]"),
+        document.querySelectorAll(`#paper [data-mark][data-writer="${CSS.escape(writer)}"]`),
         (node) => node.getAttribute("data-mark") ?? "",
       ).find((id) => id !== "" && !before.includes(id)) ?? null,
-    before,
+    { writer, before },
     { timeout: 15_000 },
   );
 
