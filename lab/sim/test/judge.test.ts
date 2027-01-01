@@ -235,6 +235,7 @@ function court(authors?: Array<number>, planted?: Error) {
   let isWithoutCore = false;
   let isBusy = false;
   let failedCores = 0;
+  let confirmedPosition = -1;
   const cards = new Map<string, WrittenObject>();
 
   const made = newJudge({
@@ -244,7 +245,10 @@ function court(authors?: Array<number>, planted?: Error) {
       [
         1,
         {
-          page: () => ({ picture: () => picture }),
+          page: () => ({
+            picture: () => picture,
+            confirmed: () => ({ position: confirmedPosition }),
+          }),
           isBusy: () => isBusy,
           isWithoutCore: () => isWithoutCore,
           failedCores: () => failedCores,
@@ -500,6 +504,9 @@ function court(authors?: Array<number>, planted?: Error) {
     },
     failsToOpenCores: (times: number) => {
       failedCores = times;
+    },
+    confirms: (position: number) => {
+      confirmedPosition = position;
     },
   };
 
@@ -1103,6 +1110,18 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.draws({});
 
     return ["shows a wrong canvas", "shows a wrong canvas"];
+  },
+  "wrong run list": (now) => {
+    sharesWithAnAgent(now).agentMoves();
+
+    const undo = undoesTheRun(now);
+
+    asksToHold(now, 1, false, 2);
+    grants(now, 1);
+    undo.comes();
+    now.confirms(now.log.length + 1);
+    undo.isStored(KeptReason.held);
+    now.draws({ runs: [] });
   },
   "reads everything again": (now) => {
     now.judge.readsNews(1, { isFirst: true, isWhole: true });
@@ -3202,6 +3221,18 @@ function undoesTheRun(now: Court, isRead = false) {
     objects: mapOf([
       isRead ? card("card 1", "edit 5", Bo, Ann) : card("card 1", "edit 4", run, Ann),
     ]),
+    runs: [
+      {
+        number: 1,
+        name: "edit 3",
+        agent: Bo.id,
+        person: Ann.id,
+        startedAt: 2,
+        plannedObjects: 0,
+        changedObjects: 1,
+        state: { case: "open" },
+      },
+    ],
     list: [
       ...now.listed(2, undefined),
       { key: keyFor(2), work: undo, state: "waiting", step: "sent" },
@@ -3246,7 +3277,61 @@ function undoesTheRun(now: Court, isRead = false) {
         .sends(server, batchOf(fence, "the undo", entry, now.log.length))
         .hears({ tag: "stored", head: now.log.length + 1 });
       now.log.push(entry);
-      now.judge.look();
+
+      const object = now.drawn("card 1");
+
+      if (object === undefined) {
+        throw new Error("there is no card 1");
+      }
+
+      const kept = keptFields.map(({ field, reason }) => {
+        const nowField = object.fields.find(({ name }) => name === field);
+
+        if (nowField === undefined) {
+          throw new Error(`there is no field ${field}`);
+        }
+
+        return {
+          object: "card 1",
+          gone: undefined,
+          what: "field" as const,
+          why:
+            reason === KeptReason.changed
+              ? ("changed" as const)
+              : reason === KeptReason.held
+                ? ("held" as const)
+                : ("objectFull" as const),
+          field,
+          value: nowField.value,
+          writer: nowField.writer,
+        };
+      });
+
+      const position = now.log.length;
+
+      now.draws({
+        runs: [
+          {
+            number: 1,
+            name: "edit 3",
+            agent: Bo.id,
+            person: Ann.id,
+            startedAt: 2,
+            plannedObjects: 0,
+            changedObjects: 1,
+            stoppedAt: { position, at: 2 },
+            state: {
+              case: "undone",
+              position,
+              by: Ann,
+              at: 2,
+              back: 0,
+              elsewhere: [],
+              kept,
+            },
+          },
+        ],
+      });
     },
   };
 }

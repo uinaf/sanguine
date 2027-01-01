@@ -604,6 +604,8 @@ An agent works only when somebody asks it. It never takes a card out of your han
   - Caught this mistake: [An undo also takes the cards that Ann moved back](../lab/guard/breaks/board-undo-takes-anns-moves-back.patch)
 - Checked by: [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts)
   - Caught this mistake: [The client reports a held field as a later edit](../lab/guard/breaks/undo-forgets-why-a-field-stayed.patch)
+- Checked by: the script [lab/sim/main.ts](../lab/sim/main.ts)
+  - Caught this mistake: [The client leaves a held field out of what an undo kept](../lab/guard/breaks/undo-leaves-out-a-kept-field.patch)
 - Checked by: [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts)
   - Caught this mistake: [An undo also takes back what somebody else wrote after the run](../lab/guard/breaks/undo-takes-later-work-back.patch)
 - Checked by: [an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts)
@@ -1273,7 +1275,7 @@ What an app can expect of our packages, and what an operator can.
 | H7 | [a hold covers what the group itself moved into it, and no longer what left it](../packages/core/test/tree.test.ts)<br>Partly built: [#60](https://github.com/uinaf/sanguine/issues/60) |
 | H8 | [a hold ends after 4 seconds, unless its page renews it](../packages/room/test/holds.test.ts) |
 | H9 | [H9: releasing a hold during the wait cannot save either queued copy](../packages/server/test/outside-ends.test.ts) (kept)<br>[a hold on an unused id cannot block creation under a held parent](../packages/room/test/h9-create.test.ts) (kept)<br>[nobody takes a card out of a hand but a person, and an agent hears who holds it](../packages/room/test/holds.test.ts) (kept)<br>[a shared board keeps cards and ink through a hold, an offline move and a kill](../examples/board/test/journey.test.ts) (kept) |
-| H10 | [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts) (kept) |
+| H10 | [undo names the held field and says how to change it](../examples/main-demo/test/holds.test.ts) (kept)<br>the script [lab/sim/main.ts](../lab/sim/main.ts) (kept) |
 | H11 | [the holds of a closed connection go only after its edits are decided](../packages/room/test/holds.test.ts) (kept)<br>[while the last edit cannot leave, the page keeps the hold for it](../packages/client/test/holds.test.ts) (kept)<br>[refused / retry together](../packages/room/test/h11.test.ts) (kept)<br>[the hold keeps an agent out when the pass of the second copy ends](../packages/room/test/gate.test.ts) (kept) |
 | H12 | [a hold that waits goes before the next group, also when an agent never stops](../packages/room/test/holds.test.ts) |
 

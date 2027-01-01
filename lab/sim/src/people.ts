@@ -1,7 +1,14 @@
-import type { Difference, Item, Kept, WrittenObject } from "@sanguine.build/client";
+import type {
+  Difference,
+  Item,
+  Kept,
+  KeptPart,
+  Run as PageRun,
+  WrittenObject,
+} from "@sanguine.build/client";
 import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
 
-import { type Books, type Edit, keyOf, type Said } from "./books.ts";
+import { type Books, type Edit, keyOf, type KeptView, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
 import {
   authorIn,
@@ -9,8 +16,10 @@ import {
   decide,
   empty,
   objectIn,
+  plain,
   sayCanvas,
   sayTask,
+  sayWriter,
   shown,
   taskOf,
 } from "./canvas.ts";
@@ -20,7 +29,11 @@ import { nameOf, presentHistory } from "./story.ts";
 import { idIn } from "./texts.ts";
 
 export type Watched = {
-  readonly page: () => Pick<Client, "picture"> | undefined;
+  readonly page: () =>
+    | (Pick<Client, "picture"> & {
+        readonly confirmed?: () => { readonly position: number };
+      })
+    | undefined;
   /** Does the page still write, or load a core? Then its next picture is on its way. */
   readonly isBusy: () => boolean;
   /** Its core stopped, and it was not live with a new one since. Until then it draws nothing new. */
@@ -105,6 +118,24 @@ const saidIn = (item: Item): Said => {
 
 const sizeOf = (differences: ReturnType<typeof compare>): number =>
   differences.reduce((sum, { place }) => sum + (place.includes(" of ") ? 1 : 3), 0);
+
+const keptOf = (part: KeptPart): KeptView => [
+  part.object,
+  part.what,
+  part.why,
+  part.what === "field" ? part.field : "",
+  part.what === "field" ? plain(part.value) : "",
+  "writer" in part ? sayWriter(part.writer) : "",
+];
+
+const pageUndosOf = (runs: ReadonlyArray<PageRun>): string =>
+  JSON.stringify(
+    runs.flatMap(({ number, state }) =>
+      state.case === "undone"
+        ? [{ number, back: state.back, elsewhere: state.elsewhere, kept: state.kept.map(keptOf) }]
+        : [],
+    ),
+  );
 
 const inOrder = (one: Edit, other: Edit): number =>
   (one.number ?? Infinity) - (other.number ?? Infinity) || one.id - other.id;
@@ -526,12 +557,29 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }, canvases[position] ?? empty);
   }
 
+  function compareRuns(tab: number, seen: ReadonlyArray<PageRun>): void {
+    const page = pageUndosOf(seen);
+    const log = JSON.stringify(books.undos());
+
+    if (page !== log) {
+      fail(
+        "wrong run list",
+        `${nameOf(tab)} lists:\n${page || "nothing"}\nThe log gives:\n${log || "nothing"}`,
+        { tab, about: "runs" },
+      );
+    }
+  }
+
   function judge(
     tab: number,
     page: Page,
-    { objects, connection }: PagePicture,
+    { objects, connection, runs }: PagePicture,
     items: ReadonlyMap<Edit, Item>,
-    { isWithoutCore, isDrawn }: { isWithoutCore: boolean; isDrawn: boolean },
+    {
+      isWithoutCore,
+      isDrawn,
+      visiblePosition,
+    }: { isWithoutCore: boolean; isDrawn: boolean; visiblePosition: number | undefined },
   ): void {
     const isEarly = connection !== "live" || !isDrawn;
 
@@ -564,6 +612,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     const least = Math.max(page.position, connection === "live" ? page.goal : 0);
     const found = find(least, entries.length);
+
+    if (visiblePosition !== undefined && visiblePosition === entries.length) {
+      compareRuns(tab, runs);
+    }
 
     if (found !== undefined) {
       page.position = found;
@@ -913,11 +965,14 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     },
     look: (tab, { page: pageNow, isBusy, isWithoutCore, failedCores }) => {
       const page = pageOf(tab);
-      const picture = pageNow()?.picture();
+      const now = pageNow();
+      const picture = now?.picture();
 
       if (picture === undefined) {
         return;
       }
+
+      const visiblePosition = now?.confirmed?.().position;
 
       const text = [
         `${picture.connection} ${picture.isStuck} ${picture.hasMore}`,
@@ -951,8 +1006,13 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         page.drawn = text;
       }
 
+      const runsSeen =
+        visiblePosition !== undefined && visiblePosition === entries.length
+          ? picture.runs.map((run) => `${run.number} ${run.state.case}`).join(",")
+          : "";
+
       const known = [
-        ...[text, entries.length, page.goal, page.drawn === text],
+        ...[text, runsSeen, entries.length, page.position, page.goal, page.drawn === text],
         ...[isBusy(), isWithoutCore(), failedCores()],
         ...editsOf(tab).map(
           ({ state, number, choice }) => `${number} ${state} ${choice === "done"}`,
@@ -986,6 +1046,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       judge(tab, page, picture, items, {
         isWithoutCore: isWithoutCore(),
         isDrawn: page.drawn === text && !isBusy(),
+        visiblePosition,
       });
     },
     mustBeLive: (tab, { page: pageNow }) => {
