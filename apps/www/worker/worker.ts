@@ -70,11 +70,15 @@ async function ownerAnswer(
 
   const isMark = action === "hide" || action === "show";
   const target = new URLSearchParams(await request.text()).get(isMark ? "mark" : "writer") ?? "";
-  const { ok, status } = await askAsOwner(env, tester, action, target);
+  const answer = await askAsOwner(env, tester, action, target);
 
-  return ok || status === 503
+  if (answer.status === 503) {
+    return answer;
+  }
+
+  return answer.ok
     ? Response.redirect(`${origin}/owner${isMark ? "/marks" : ""}`, 303)
-    : deny(status);
+    : deny(answer.status);
 }
 
 async function page(request: Request, env: Env, tester: Tester): Promise<Response> {

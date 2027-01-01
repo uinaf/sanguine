@@ -103,13 +103,11 @@ test("a mark that open pages can still show is not called hidden, and trying aga
   await hears("until it hides");
 
   const before = await position();
-  const answered = owner.waitForResponse((answer) => answer.url().endsWith("/owner/hide"));
 
-  const clicked = owner.getByRole("button", { name: "Hide it from everybody" }).click();
-
-  expect((await answered).status()).toBe(303);
+  await owner.getByRole("button", { name: "Hide it from everybody" }).click();
+  await owner.getByText("may not have reached everybody").waitFor();
   await hears("always");
-  await clicked;
+  await owner.getByRole("link", { name: "Try again" }).click();
 
   for (const reload of [false, true]) {
     if (reload) {
@@ -147,7 +145,6 @@ test("the owner hears that the drawing does not answer, and nothing is hidden", 
 
   const late = await owner.context().newPage();
   const opened = late.goto(`${origin}/owner/marks`);
-  const answered = owner.waitForResponse((answer) => answer.url().endsWith("/owner/hide"));
   const clicked = owner.getByRole("button", { name: "Hide it from everybody" }).click();
 
   const asked = Date.now();
@@ -159,12 +156,16 @@ test("the owner hears that the drawing does not answer, and nothing is hidden", 
   });
 
   expect((await opened)?.status()).toBe(503);
-  expect((await answered).status()).toBe(303);
-  expect((await second).status()).toBe(303);
+  expect((await second).status()).toBe(503);
   expect(Date.now() - asked, "nobody waits for two").toBeLessThan(15_000);
-  await late.getByText("The drawing did not answer").waitFor();
-  await hears("always");
   await clicked;
+
+  for (const page of [late, owner]) {
+    await page.getByText("The drawing did not answer").waitFor();
+  }
+
+  await hears("always");
+  await owner.getByRole("link", { name: "Try again" }).click();
   await owner.getByText("Tap a mark to hide it").waitFor();
 
   const gone = { method: "POST", signed: assertionFor(ann), headers: { Origin: origin } };
