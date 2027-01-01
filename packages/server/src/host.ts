@@ -90,13 +90,18 @@ function seat(
   connection.on("error", leave);
 }
 
-export async function endsWithin(ms: number, work: Promise<unknown>): Promise<boolean> {
+export const systemClock: Clock = {
+  now: Date.now,
+  sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
+};
+
+export async function endsWithin(ms: number, work: Promise<unknown>, clock = systemClock) {
   const waited = new AbortController();
 
   try {
     return await Promise.race([
       work.then(() => true),
-      sleep(ms, false, { signal: waited.signal }).catch(() => false),
+      clock.sleep(ms, waited.signal).then(() => false),
     ]);
   } finally {
     waited.abort();
