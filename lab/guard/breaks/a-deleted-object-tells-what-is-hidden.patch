@@ -4,15 +4,15 @@ Rule: S18
 Test: packages/room/test/hidden.test.ts > what is in a hidden object goes to no reader, and every other entry goes as it is
 
 diff --git a/packages/room/src/hidden.ts b/packages/room/src/hidden.ts
-index fca38750f..979f2acdc 100644
+index 0220b618c..9afb1e641 100644
 --- a/packages/room/src/hidden.ts
 +++ b/packages/room/src/hidden.ts
-@@ -60,7 +60,7 @@ function changeFor({ kind }: StoredChange, hidden: ReadonlySet<string>): StoredC
+@@ -64,7 +64,7 @@ function changeFor({ kind }: StoredChange, hidden: ReadonlySet<string>): StoredC
          ? {
              kind: {
                case: "deleted",
--              value: { ...kind.value, object: { ...object, fields: object.fields.map(blankIn) } },
-+              value: { ...kind.value, object: { ...object, fields: object.fields } },
+-              value: { ...kind.value, object: blankObject(object) },
++              value: { ...kind.value, object },
              },
            }
          : { kind };

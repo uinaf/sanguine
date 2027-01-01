@@ -119,3 +119,31 @@ test("somebody who comes back from an earlier position gets it blank too", async
   await hears(tab, "entry 1 is A1");
   expect(Buffer.concat(messages).includes(secret), "live").toBe(false);
 });
+
+test("an undo that brings a deleted hidden object back sends it blank", async () => {
+  const here = openWorld({ hidden: () => new Set(["card"]) });
+  const ann = await joined(here, "A");
+  const agent = await joined(here, "B", { author: "planner for ann" });
+  const { tab, messages } = await readerOf(here, "C");
+
+  ann.edit(edit("A1/x", "ann", [create("card", { text: secret }), create("other", { text: "b" })]));
+  await hears(ann, "A1 saved");
+  agent.edit(asks("B1/x", "planner 0/ann", startRun()));
+  await hears(agent, "B1 saved");
+  agent.edit(seenUpTo(2, edit("B2/x", "planner 2/ann", [remove("card"), remove("other")])));
+  await hears(agent, "B2 saved");
+  ann.edit(asks("A2/x", "ann", undoRun(2)));
+  await hears(tab, "entry 4 is A2");
+
+  const late = await readerOf(here, "D");
+
+  await hears(late.tab, "entry 4 is A2");
+
+  for (const sent of [messages, late.messages]) {
+    expect(Buffer.concat(sent).includes(secret)).toBe(false);
+    expect((await read(entriesIn(sent))).objects.map(({ id }) => id).toSorted()).toEqual([
+      "card",
+      "other",
+    ]);
+  }
+});

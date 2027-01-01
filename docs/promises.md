@@ -926,6 +926,8 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
   - Caught this mistake: [An undo still says what it puts back into a hidden object](../lab/guard/breaks/an-undo-tells-what-is-hidden.patch)
 - Checked by: [a hidden object goes to nobody with its content, also after a restart, until it is shown again](../packages/cloudflare/test/network.test.ts)
   - Caught this mistake: [A room that is open does not hear that an object is hidden](../lab/guard/breaks/an-open-room-goes-on-showing-what-is-hidden.patch)
+- Checked by: [an undo that brings a deleted hidden object back sends it blank](../packages/room/test/hidden.test.ts)
+  - Caught this mistake: [An undo of a delete sends what is in the hidden object](../lab/guard/breaks/an-undo-brings-back-what-is-hidden.patch)
 
 #### Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature
 
@@ -1297,7 +1299,7 @@ What an app can expect of our packages, and what an operator can.
 | S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |
 | S16 | [nobody says that a run has ended when its person only got other permissions](../packages/cloudflare/test/ended.test.ts) (kept)<br>[S16: a snapshot keeps the latest end for each person and protects their agents](../packages/core/test/snapshots.test.ts) (kept)<br>[a bystander follows a change of rights and removal live and from the first entry](../packages/client/test/runs.test.ts) (kept)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) and [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S17 | [S17: an interrupted call is cleared by its exact removal after repair](../packages/room/test/read-only.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
-| S18 | [what is in a hidden object goes to no reader, and every other entry goes as it is](../packages/room/test/hidden.test.ts) (kept)<br>[a hidden object goes to nobody with its content, also after a restart, until it is shown again](../packages/cloudflare/test/network.test.ts) (kept) |
+| S18 | [what is in a hidden object goes to no reader, and every other entry goes as it is](../packages/room/test/hidden.test.ts) (kept)<br>[a hidden object goes to nobody with its content, also after a restart, until it is shown again](../packages/cloudflare/test/network.test.ts) (kept)<br>[an undo that brings a deleted hidden object back sends it blank](../packages/room/test/hidden.test.ts) (kept) |
 
 ### [6. Holds](rules.md#6-holds)
 
