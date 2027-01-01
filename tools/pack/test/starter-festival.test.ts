@@ -376,7 +376,9 @@ test("a refused week and title say why, keep the raw draft, and stay off the car
   await expect.poll(() => statusOf(ann)).toBe("Saved");
 });
 
-test("a refused add says why, stays off the cards, and keeps the heading focused", async () => {
+test("a refused add says why, stays off the cards, and keeps the heading focused", async ({
+  onTestFailed,
+}) => {
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
 
   const first = await start(project);
@@ -394,7 +396,19 @@ test("a refused add says why, stays off the cards, and keeps the heading focused
   await rm(join(project, ".sanguine"), { recursive: true, force: true });
 
   const second = await start(project, new URL(first.url).port);
+  const errors: Array<string> = [];
+
+  ann.context().on("weberror", (problem) => errors.push(problem.error().message));
+
   const fresh = await openTab(second.url, 0);
+
+  onTestFailed(async () => {
+    const status = await statusOf(fresh).catch((error: unknown) => `unavailable: ${String(error)}`);
+
+    throw new Error(
+      `The fresh starter tab had status ${JSON.stringify(status)} and page errors ${JSON.stringify(errors)}`,
+    );
+  });
 
   await fresh.locator(".unsaved").first().waitFor();
   await fresh.getByRole("button", { name: "Add 12 cards" }).click();
