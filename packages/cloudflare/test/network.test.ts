@@ -18,7 +18,7 @@ async function openNetwork() {
   const port = await freePort();
   const address = `http://localhost:${port}`;
 
-  await startCloudflare(port, "network-worker.ts", {
+  const server = await startCloudflare(port, "network-worker.ts", {
     secrets: { SECRET: secret },
   });
 
@@ -50,7 +50,13 @@ async function openNetwork() {
     return { live, asked: () => asked };
   };
 
-  return { port, address, sign, come };
+  const hide = async (ids: ReadonlyArray<string>) => {
+    const answer = await fetch(`${address}/hide`, { method: "POST", body: JSON.stringify(ids) });
+
+    expect(answer.ok).toBe(true);
+  };
+
+  return { port, address, sign, come, hide, server };
 }
 
 test("a server that checks passes does not start with agents", () => {
@@ -96,4 +102,37 @@ test("on a network, a person with a pass edits, and neither an agent, a wrong pa
   const answer = await fetch(`${address}/backend`, { method: "POST", body });
 
   expect(parse(Ended, await answer.json())).toMatchObject({ tag: "stored", position: 3 });
+});
+
+test("a hidden object goes to nobody with its content, also after a restart, until it is shown again", async () => {
+  const { sign, come, hide, server } = await openNetwork();
+  const { live: ben } = await come(() => sign("ben"));
+
+  await ben.loaded;
+
+  const made = await ben.edit(Task.create({ title: "a secret", week: 1 }));
+
+  expect((await ben.edit(Task.create({ title: "other", week: 2 }))).status).toBe("saved");
+
+  const id = made.status === "saved" ? made.nodes[0].id : expect.fail(made.status);
+
+  const titles = async () => {
+    const { live } = await come(() => sign("ann"));
+
+    await live.loaded;
+
+    return live
+      .list(Task)
+      .map(({ title }) => title)
+      .toSorted();
+  };
+
+  expect(await titles()).toEqual(["a secret", "other"]);
+  await hide([id]);
+  expect(await titles()).toEqual(["other"]);
+  await server.kill();
+  await server.start();
+  expect(await titles(), "after a restart").toEqual(["other"]);
+  await hide([]);
+  expect(await titles()).toEqual(["a secret", "other"]);
 });

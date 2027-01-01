@@ -1,4 +1,4 @@
-import { parse } from "valibot";
+import { array, parse, string } from "valibot";
 
 import { Weeks } from "../../server/test/planner.ts";
 import { AskedEnd } from "../src/asked.ts";
@@ -14,6 +14,14 @@ export { Checker } from "../src/checker.ts";
 
 export default {
   fetch: async (request: Request, env: Env): Promise<Response> => {
+    if (new URL(request.url).pathname === "/hide") {
+      const ids = parse(array(string()), await request.json());
+
+      await app.hide(env, Weeks.name, new Set(ids));
+
+      return new Response();
+    }
+
     if (new URL(request.url).pathname !== "/backend") {
       return app.fetch(request, env);
     }

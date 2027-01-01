@@ -15,7 +15,15 @@ import { keepWithObject } from "./claims.ts";
 import { type Intents, openIntents } from "./intents.ts";
 import { type ObjectNamespace, type ObjectState, openSocket } from "./platform.ts";
 import { openQuestions } from "./questions.ts";
-import { type AgentState, type Asked, AskedEnd, backendPaths, readAsked } from "./asked.ts";
+import {
+  type AgentState,
+  type Asked,
+  AskedEnd,
+  AskedHidden,
+  backendPaths,
+  readAsked,
+} from "./asked.ts";
+import { type Hidden, openHidden } from "./hidden.ts";
 
 type ObjectEnv = { readonly CHECKER: ObjectNamespace };
 
@@ -170,6 +178,7 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
     declare readonly intents: Intents | undefined;
     readonly #agents: ReadonlyArray<AnyAgent>;
     readonly #rooms: Rooms;
+    readonly #hidden: Hidden;
     readonly #runs: Runs;
     readonly #end: ObjectState["abort"];
 
@@ -221,7 +230,10 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
 
       this.#agents = agents;
 
+      const hidden = openHidden(storage);
+
       const rooms = openRooms({
+        hidden: hidden.ids,
         claims: watching?.watchClaims(claims) ?? claims,
         journal: watching?.watchJournal(journal) ?? journal,
         ...{ windows, memory, longestLog, note, passes: passes?.(env) },
@@ -251,6 +263,7 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
       });
 
       this.#rooms = rooms;
+      this.#hidden = hidden;
       this.#end = (reason) => {
         state.abort(reason);
       };
@@ -299,6 +312,13 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
 
       if (pathname === backendPaths.endAccess) {
         return this.#endAccess(asked.canvas, request);
+      }
+
+      if (pathname === backendPaths.hide) {
+        await this.#hidden.become(parse(AskedHidden, await request.json()));
+        await this.#rooms.reopen(asked.canvas);
+
+        return new Response(null, { status: 204 });
       }
 
       if ((asked.person === undefined) !== (passes !== undefined)) {
