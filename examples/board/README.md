@@ -22,6 +22,28 @@ The board saves in `.sanguine/canvas.db` in the folder where the server runs. St
 kill it with `kill -9`; the saved board stays. Open the address in a fresh browser profile to check
 that the server has it.
 
+## Connect an agent over MCP
+
+Start the board with `pnpm board`, then from the repository root add the stdio adapter to your MCP
+client. The address and canvas are arguments; change them for another port or canvas.
+
+For Claude Code:
+
+```sh
+claude mcp add sanguine -- node "$PWD/examples/board/mcp.ts" http://localhost:4000 board
+```
+
+For Codex:
+
+```sh
+codex mcp add sanguine -- node "$PWD/examples/board/mcp.ts" http://localhost:4000 board
+```
+
+The adapter speaks MCP over stdio and calls the board's HTTP tools at the address you give it. It
+keeps no state and owns none of the tools' words or schemas: `start`, `read`, `edit`, `suggest` and
+`finish` come from the server. It only accepts loopback addresses and never sends an edit again by
+itself. If the board is not running, the agent is told to start it with `pnpm board`.
+
 ## Where each part lives
 
 | Part                              | File                                                                         |
