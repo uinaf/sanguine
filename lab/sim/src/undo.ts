@@ -228,13 +228,9 @@ function endKey(cards: Cards, parent: string): string {
     .toSorted((one, other) => Buffer.compare(one, other))
     .at(-1);
 
-  if (highest === undefined) {
-    return sayOrder(Uint8Array.of(128, 0, 0, 0));
-  }
-
   const first = Buffer.alloc(4);
 
-  first.set(highest.subarray(0, 4));
+  first.set((highest ?? Uint8Array.of(128)).subarray(0, 4));
 
   let next = first.readUInt32BE();
 
