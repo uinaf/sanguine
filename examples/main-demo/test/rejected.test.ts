@@ -110,7 +110,13 @@ test("a refused add says why, stays off the cards, and keeps the heading focused
   const fresh = await context.newPage();
 
   await fresh.goto(app.url);
-  await fresh.locator(".unsaved").first().waitFor();
+
+  const unsaved = fresh.locator(".unsaved");
+
+  await expect.poll(() => unsaved.count()).toBe(8);
+  await expect
+    .poll(() => unsaved.filter({ hasText: "Checking whether this edit was saved." }).count())
+    .toBe(0);
   await fresh.getByRole("button", { name: "Add 40 cards" }).click();
   await fresh.getByRole("alert").filter({ hasText: refusal }).waitFor();
   expect(await fresh.locator("article").count()).toBe(0);

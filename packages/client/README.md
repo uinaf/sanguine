@@ -381,7 +381,17 @@ if (table) {
 
 - **A table moves its guests.** When the table moves, every node inside it moves on the screen too.
 - **Taking a guest out keeps its place.** With only `parent: null`, it stays where it is on the canvas.
-- **Removing a table with guests is refused.** Move or remove its guests first, then remove the table.
+- **Removing a table with guests is refused.** Move or remove its guests first. One edit can do both:
+
+  ```ts
+  const guests = plan.list(Guest, (each) => each.parent === table.id);
+
+  await plan.edit([
+    ...guests.map((each) => Guest.move(each, { parent: null })),
+    Table.remove(table),
+  ]);
+  ```
+
 - **The editor moves and deletes them together.** Dragging a table or moving it with the arrow keys
   moves every node inside it. Deleting a table moves its unselected direct guests to the table's
   parent and removes selected guests too.
