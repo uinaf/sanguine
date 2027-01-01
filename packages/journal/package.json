@@ -26,5 +26,8 @@
     "pg": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "^24.15.0 || >=25.8.0"
   }
 }
