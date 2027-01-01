@@ -92,6 +92,12 @@ const transforms = (page: Awaited<ReturnType<typeof visit>>["page"]) =>
     .locator("[data-mark]")
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("transform")));
 
+const shifted = (ink: string, dx: number): string => {
+  const parsed: { readonly x: number; readonly y: number } = JSON.parse(ink);
+
+  return JSON.stringify({ ...parsed, x: parsed.x + dx });
+};
+
 const active = (page: Awaited<ReturnType<typeof visit>>["page"]) =>
   page.evaluate(() => {
     const node = document.activeElement;
@@ -884,6 +890,78 @@ test("a drag holds every selected node, refuses an agent there, and lets go afte
   after.resolve();
   await expect.poll(() => afterAnswer).toBe("saved");
   await expect.poll(() => at(page)).toMatchObject({ x: 100, y: -80 });
+});
+
+test("a drag holds a selected stroke, refuses an agent there, and lets go after the drop", async () => {
+  const before = Promise.withResolvers<void>();
+  const after = Promise.withResolvers<void>();
+  let heldAnswer: string | undefined;
+  let afterAnswer: string | undefined;
+
+  const hitter = defineAgent(Board, {
+    name: "Hitter",
+    task: "Try to move the stroke",
+    run: async (canvas) => {
+      await before.promise;
+
+      const stroke = canvas.list(Stroke)[0];
+
+      if (stroke === undefined) {
+        heldAnswer = "no stroke";
+
+        return;
+      }
+
+      const first = await canvas.edit(Stroke.update(stroke, { ink: shifted(stroke.ink, 100) }));
+
+      heldAnswer = first.status === "refused" ? first.code : first.status;
+
+      await after.promise;
+
+      const now = canvas.list(Stroke)[0];
+
+      if (now === undefined) {
+        afterAnswer = "no stroke";
+
+        return;
+      }
+
+      const second = await canvas.edit(Stroke.update(now, { ink: shifted(now.ink, 10) }));
+
+      afterAnswer = second.status === "refused" ? second.code : second.status;
+    },
+  });
+
+  const { page, server } = await visit({ agents: [hitter] });
+
+  await seed(page);
+  await page.mouse.move(280, 170);
+  await page.mouse.down();
+  await page.mouse.move(420, 220);
+  await page.mouse.up();
+  expect(await page.locator("[data-mark][aria-pressed='true']").count()).toBe(1);
+
+  const started = await fetch(`${server.url}/sanguine/agents/Hitter`, {
+    method: "POST",
+    headers: { origin: server.url },
+  });
+
+  expect(started.status).toBe(202);
+
+  const from = await inkStart(page, 0);
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
+  await page.waitForTimeout(300);
+  before.resolve();
+  await expect.poll(() => heldAnswer).toBe("held");
+  await page.mouse.up();
+  await expect.poll(() => transforms(page)).toEqual(["translate(40 20)", "translate(0 0)"]);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  after.resolve();
+  await expect.poll(() => afterAnswer).toBe("saved");
+  await expect.poll(() => transforms(page)).toEqual(["translate(50 20)", "translate(0 0)"]);
 });
 
 test("a drag holds the card first when more than 100 nodes are selected", async () => {

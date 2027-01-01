@@ -1,7 +1,15 @@
-import type { Difference, Item, Kept, WrittenObject } from "@sanguine.build/client";
+import type { Difference, Item, Kept, Run as PageRun, WrittenObject } from "@sanguine.build/client";
 import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
 
-import { type Books, type Edit, keyOf, type Said } from "./books.ts";
+import {
+  type Books,
+  type Edit,
+  type ExpectedRun,
+  keyOf,
+  keptViewOf,
+  type KeptView,
+  type Said,
+} from "./books.ts";
 import type { Records } from "./browser.ts";
 import {
   authorIn,
@@ -11,6 +19,7 @@ import {
   objectIn,
   sayCanvas,
   sayTask,
+  sayWriter,
   shown,
   taskOf,
 } from "./canvas.ts";
@@ -20,7 +29,11 @@ import { nameOf, presentHistory } from "./story.ts";
 import { idIn } from "./texts.ts";
 
 export type Watched = {
-  readonly page: () => Pick<Client, "picture"> | undefined;
+  readonly page: () =>
+    | (Pick<Client, "picture"> & {
+        readonly confirmed?: () => { readonly position: number };
+      })
+    | undefined;
   /** Does the page still write, or load a core? Then its next picture is on its way. */
   readonly isBusy: () => boolean;
   /** Its core stopped, and it was not live with a new one since. Until then it draws nothing new. */
@@ -105,6 +118,116 @@ const saidIn = (item: Item): Said => {
 
 const sizeOf = (differences: ReturnType<typeof compare>): number =>
   differences.reduce((sum, { place }) => sum + (place.includes(" of ") ? 1 : 3), 0);
+
+const sayKept = (part: KeptView): string =>
+  JSON.stringify([
+    part.object,
+    part.gone,
+    part.what,
+    part.why,
+    part.field,
+    part.value,
+    part.writer,
+  ]);
+
+const asExpectedRun = (run: PageRun): ExpectedRun => ({
+  ...{
+    number: run.number,
+    name: run.name,
+    agent: run.agent,
+    person: run.person,
+    startedAt: run.startedAt,
+    plannedObjects: run.plannedObjects,
+    changedObjects: run.changedObjects,
+    stoppedAt: run.stoppedAt,
+  },
+  state:
+    run.state.case === "open"
+      ? { case: "open" }
+      : run.state.case === "ended"
+        ? {
+            ...{
+              case: "ended",
+              position: run.state.position,
+              by: sayWriter(run.state.by),
+              at: run.state.at,
+            },
+            reason: run.state.reason,
+          }
+        : {
+            ...{
+              case: "undone",
+              position: run.state.position,
+              by: sayWriter(run.state.by),
+              at: run.state.at,
+              back: run.state.back,
+              elsewhere: run.state.elsewhere,
+            },
+            kept: run.state.kept.map(keptViewOf),
+          },
+});
+
+const sayRun = (run: ExpectedRun): string =>
+  JSON.stringify([
+    run.number,
+    run.name,
+    run.agent,
+    run.person,
+    run.startedAt,
+    run.plannedObjects,
+    run.changedObjects,
+    run.stoppedAt ?? null,
+    run.state.case === "open"
+      ? ["open"]
+      : run.state.case === "ended"
+        ? ["ended", run.state.position, run.state.by, run.state.at, run.state.reason]
+        : [
+            "undone",
+            run.state.position,
+            run.state.by,
+            run.state.at,
+            run.state.back,
+            run.state.elsewhere,
+            run.state.kept.map(sayKept),
+          ],
+  ]);
+
+let nextRunToken = 1;
+
+const pageRuns = new WeakMap<
+  ReadonlyArray<PageRun>,
+  { readonly text: string; readonly token: number }
+>();
+
+const expectedRunTexts = new WeakMap<ReadonlyArray<ExpectedRun>, string>();
+
+const pageRunsOf = (
+  runs: ReadonlyArray<PageRun>,
+): { readonly text: string; readonly token: number } => {
+  let found = pageRuns.get(runs);
+
+  if (found === undefined) {
+    found = {
+      text: runs.map((run) => sayRun(asExpectedRun(run))).join("\n"),
+      token: nextRunToken,
+    };
+    nextRunToken += 1;
+    pageRuns.set(runs, found);
+  }
+
+  return found;
+};
+
+const sayExpectedRuns = (runs: ReadonlyArray<ExpectedRun>): string => {
+  let text = expectedRunTexts.get(runs);
+
+  if (text === undefined) {
+    text = runs.map(sayRun).join("\n");
+    expectedRunTexts.set(runs, text);
+  }
+
+  return text;
+};
 
 const inOrder = (one: Edit, other: Edit): number =>
   (one.number ?? Infinity) - (other.number ?? Infinity) || one.id - other.id;
@@ -526,12 +649,29 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }, canvases[position] ?? empty);
   }
 
+  function compareRuns(tab: number, seen: ReadonlyArray<PageRun>): void {
+    const page = pageRunsOf(seen).text;
+    const log = sayExpectedRuns(books.runs());
+
+    if (page !== log) {
+      fail(
+        "wrong run list",
+        `${nameOf(tab)} lists:\n${page || "nothing"}\nThe log gives:\n${log || "nothing"}`,
+        { tab, about: "runs" },
+      );
+    }
+  }
+
   function judge(
     tab: number,
     page: Page,
-    { objects, connection }: PagePicture,
+    { objects, connection, runs }: PagePicture,
     items: ReadonlyMap<Edit, Item>,
-    { isWithoutCore, isDrawn }: { isWithoutCore: boolean; isDrawn: boolean },
+    {
+      isWithoutCore,
+      isDrawn,
+      visiblePosition,
+    }: { isWithoutCore: boolean; isDrawn: boolean; visiblePosition: number | undefined },
   ): void {
     const isEarly = connection !== "live" || !isDrawn;
 
@@ -564,6 +704,12 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     const least = Math.max(page.position, connection === "live" ? page.goal : 0);
     const found = find(least, entries.length);
+
+    const isLatest = visiblePosition !== undefined && visiblePosition === entries.length;
+
+    if (isLatest) {
+      compareRuns(tab, runs);
+    }
 
     if (found !== undefined) {
       page.position = found;
@@ -913,11 +1059,14 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     },
     look: (tab, { page: pageNow, isBusy, isWithoutCore, failedCores }) => {
       const page = pageOf(tab);
-      const picture = pageNow()?.picture();
+      const now = pageNow();
+      const picture = now?.picture();
 
       if (picture === undefined) {
         return;
       }
+
+      const visiblePosition = now?.confirmed?.().position;
 
       const text = [
         `${picture.connection} ${picture.isStuck} ${picture.hasMore}`,
@@ -951,8 +1100,11 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         page.drawn = text;
       }
 
+      const isLatest = visiblePosition !== undefined && visiblePosition === entries.length;
+      const runsToken = isLatest ? pageRunsOf(picture.runs).token : 0;
+
       const known = [
-        ...[text, entries.length, page.goal, page.drawn === text],
+        ...[text, runsToken, entries.length, page.position, page.goal, page.drawn === text],
         ...[isBusy(), isWithoutCore(), failedCores()],
         ...editsOf(tab).map(
           ({ state, number, choice }) => `${number} ${state} ${choice === "done"}`,
@@ -986,6 +1138,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       judge(tab, page, picture, items, {
         isWithoutCore: isWithoutCore(),
         isDrawn: page.drawn === text && !isBusy(),
+        visiblePosition,
       });
     },
     mustBeLive: (tab, { page: pageNow }) => {

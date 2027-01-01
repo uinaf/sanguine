@@ -48,6 +48,16 @@ const card = (tab: Tab, title: string): WrittenObject => {
   return found;
 };
 
+const object = (tab: Tab, id: string): WrittenObject => {
+  const found = tab.picture().objects.get(id);
+
+  if (found === undefined) {
+    throw new Error(`there is no object ${id}`);
+  }
+
+  return found;
+};
+
 const hasCard = (tab: Tab, title: string): boolean =>
   [...tab.picture().objects.values()].some((one) => titleOf(one) === title);
 
@@ -86,6 +96,7 @@ test("a structural undo keeps three later moves, including a card put back where
       };
 
       await saved(await canvas.edit(Task.move(a, { x: 400, y: 400 })));
+      await saved(await canvas.edit(Task.update(a, { title: "A edited" })));
       await saved(await canvas.edit(Task.move(c, { x: 500, y: 500 })));
       await saved(await canvas.edit(Task.create({ title: "Made", week: 2 })));
       await saved(await canvas.edit(Task.create({ title: "Gone", week: 3 })));
@@ -114,18 +125,19 @@ test("a structural undo keeps three later moves, including a card put back where
     ["A", "B", "C"],
   );
 
+  const beforeRun = new Map(tab.picture().objects);
   const beforeA = card(tab, "A");
   const beforeB = card(tab, "B");
   const beforeC = card(tab, "C");
 
   await press(port, "Planner");
-  await sees(() => notes.at(-1), "Planner is done. 5 edits saved.");
+  await sees(() => notes.at(-1), "Planner is done. 6 edits saved.");
   await sees(() => tab.picture().runs[0]?.state.case, "ended");
   expect(problems).toEqual([]);
 
   const run = tab.picture().runs[0]?.number ?? 0;
   const made = card(tab, "Made");
-  const agentA = card(tab, "A");
+  const agentA = object(tab, beforeA.id);
   const agentC = card(tab, "C");
 
   expect(agentA.point).toEqual(point(400, 400));
@@ -138,7 +150,7 @@ test("a structural undo keeps three later moves, including a card put back where
   await moveTo(tab, made.id, point(320, 160));
   await moveTo(tab, beforeC.id, point(640, 240));
 
-  const humanA = card(tab, "A");
+  const humanA = object(tab, beforeA.id);
   const humanMade = card(tab, "Made");
   const humanC = card(tab, "C");
 
@@ -150,7 +162,7 @@ test("a structural undo keeps three later moves, including a card put back where
   await sees(() => tab.picture().runs.find(({ number }) => number === run)?.state.case, "undone");
   await sees(() => isSaved(tab), true);
 
-  const afterA = card(tab, "A");
+  const afterA = object(tab, beforeA.id);
   const afterB = card(tab, "B");
   const afterC = card(tab, "C");
   const afterMade = card(tab, "Made");
@@ -165,10 +177,26 @@ test("a structural undo keeps three later moves, including a card put back where
   expect(afterMade.point).toEqual(humanMade.point);
   expect(afterMade.pointWriter).toEqual(humanMade.pointWriter);
 
+  const expected = new Map(beforeRun);
+
+  expected.set(beforeA.id, {
+    ...beforeA,
+    point: humanA.point,
+    pointWriter: humanA.pointWriter,
+  });
+  expected.set(beforeC.id, {
+    ...beforeC,
+    point: humanC.point,
+    pointWriter: humanC.pointWriter,
+  });
+  expected.set(made.id, afterMade);
+  expect(new Map(tab.picture().objects), "the rest of the canvas").toEqual(expected);
+
   const undone = tab.picture().runs.find(({ number }) => number === run)?.state;
   const kept = undone?.case === "undone" ? undone.kept : [];
 
   expect(undone?.case).toBe("undone");
+  expect(kept).toHaveLength(3);
   expect(kept.map(({ object, what, why }) => ({ object, what, why }))).toEqual(
     expect.arrayContaining([
       { what: "point", why: "changed", object: afterA.id },

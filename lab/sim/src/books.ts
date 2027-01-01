@@ -1,25 +1,33 @@
 import { createHash } from "node:crypto";
 
-import type { Kept } from "@sanguine.build/client";
+import type { Kept, KeptPart } from "@sanguine.build/client";
+import { withWriters, type WrittenObject } from "@sanguine.build/core";
 import { largestName } from "@sanguine.build/core/inside";
 import {
   type Change,
   type EditContent,
   encodeEditContent,
+  KeptReason,
+  RunEnd,
   type Sender,
 } from "@sanguine.build/proto/v1";
 
 import {
   authorIn,
+  cardOf,
   type Canvas,
   decide,
   empty,
   isDoneBy,
   marksOf,
+  objectIn,
+  plain,
   readStored,
   say,
+  sayCard,
   sayEntry,
   sayTask,
+  sayWriter,
   type Stored,
   type Task,
 } from "./canvas.ts";
@@ -86,11 +94,66 @@ type Before = Pick<
   readonly choice?: "done";
 };
 
+export type KeptView = {
+  readonly object: string;
+  readonly gone: string;
+  readonly what: string;
+  readonly why: string;
+  readonly field: string;
+  readonly value: string;
+  readonly writer: string;
+};
+
+export const keptViewOf = (part: KeptPart): KeptView => ({
+  object: part.object,
+  gone: part.gone === undefined ? "" : sayCard(part.gone.id, cardOf(part.gone)),
+  what: part.what,
+  why: part.why,
+  field: part.what === "field" ? part.field : "",
+  value: part.what === "field" ? plain(part.value) : "",
+  writer: "writer" in part ? sayWriter(part.writer) : "",
+});
+
+export type ExpectedRun = {
+  readonly number: number;
+  readonly name: string;
+  readonly agent: string;
+  readonly person: string;
+  readonly startedAt: number;
+  readonly plannedObjects: number;
+  readonly changedObjects: number;
+  readonly stoppedAt: { readonly position: number; readonly at: number } | undefined;
+  readonly state:
+    | { readonly case: "open" }
+    | {
+        readonly case: "ended";
+        readonly position: number;
+        readonly by: string;
+        readonly at: number;
+        readonly reason: "finished" | "stopped" | "failed";
+      }
+    | {
+        readonly case: "undone";
+        readonly position: number;
+        readonly by: string;
+        readonly at: number;
+        readonly back: number;
+        readonly elsewhere: ReadonlyArray<string>;
+        readonly kept: ReadonlyArray<KeptView>;
+      };
+};
+
+type Run = {
+  -readonly [K in keyof ExpectedRun]: ExpectedRun[K];
+};
+
 export type Books = {
   readonly edits: ReadonlyMap<number, Edit>;
   readonly entries: ReadonlyArray<{ readonly entry: Stored; readonly bytes: Uint8Array }>;
   /** The canvas after each number of entries. */
   readonly canvases: ReadonlyArray<Canvas>;
+  /** The runs of the log at its newest position, newest first. */
+  readonly runs: () => ReadonlyArray<ExpectedRun>;
   readonly add: (tab: number, id: number, task: Task, replaces: Edit | undefined) => void;
   /** The person sends the same edit again. */
   readonly addAgain: (edit: Edit) => void;
@@ -139,6 +202,18 @@ const isPoison = ({ kind }: Change): boolean =>
 
 const sayDigest = (digest: string): string => digest.slice(0, 8);
 
+const whyPlaced = (reason: KeptReason): string | undefined =>
+  reason === KeptReason.unspecified
+    ? undefined
+    : reason === KeptReason.changed
+      ? "changed"
+      : reason === KeptReason.held
+        ? "held"
+        : "blocked";
+
+const whyField = (reason: KeptReason): string =>
+  reason === KeptReason.changed ? "changed" : reason === KeptReason.held ? "held" : "objectFull";
+
 /** `read` gives what is stored after a position. */
 export function openBooks(
   { story, fail, saw }: Stage,
@@ -150,8 +225,200 @@ export function openBooks(
   const places = new Map<number, number>();
   const devices = new Map<string, Set<number>>();
   const numbers = new Map<string, { position: number; digest: string }>();
+  const runs = new Map<number, Run>();
+  const touched = new Map<number, Set<string>>();
+  const gone = new Map<string, WrittenObject>();
+  let runList: ReadonlyArray<ExpectedRun> | undefined;
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
   const order = ({ id }: Edit): number => [...edits.keys()].indexOf(id);
+
+  function noteEntry(entry: Stored, position: number): void {
+    const kind = entry.entryKind;
+    const [first] = entry.writers;
+
+    if (kind.case === "edit") {
+      const { changes } = kind.value;
+      let changed = false;
+
+      for (const change of changes) {
+        if (change.kind.case === "deleted") {
+          const [object] = withWriters({
+            objects: [change.kind.value.object],
+            writers: entry.writers,
+          });
+
+          if (object !== undefined) {
+            gone.set(object.id, object);
+            changed = true;
+          }
+        }
+      }
+
+      const run = first?.agent === undefined ? undefined : runs.get(first.agent.run);
+      const seen = first?.agent === undefined ? undefined : touched.get(first.agent.run);
+
+      if (run !== undefined && seen !== undefined) {
+        for (const change of changes) {
+          const id = objectIn(change);
+
+          if (!seen.has(id)) {
+            seen.add(id);
+            run.changedObjects += 1;
+            changed = true;
+          }
+        }
+      }
+
+      if (changed) {
+        runList = undefined;
+      }
+
+      return;
+    }
+
+    if (kind.case === "runStarted") {
+      if (first === undefined) {
+        return;
+      }
+
+      runs.set(position, {
+        ...{
+          number: position,
+          name: kind.value.name,
+          agent: first.id,
+          person: first.agent?.personId ?? "",
+          startedAt: entry.savedAt,
+          plannedObjects: kind.value.plannedObjects,
+          changedObjects: 0,
+        },
+        stoppedAt: undefined,
+        state: { case: "open" },
+      });
+      touched.set(position, new Set());
+      runList = undefined;
+
+      return;
+    }
+
+    if (kind.case === "runEnded") {
+      const run = runs.get(kind.value.run);
+
+      if (run === undefined) {
+        return;
+      }
+
+      const reason =
+        kind.value.reason === RunEnd.finished
+          ? "finished"
+          : kind.value.reason === RunEnd.stopped
+            ? "stopped"
+            : "failed";
+
+      if (run.state.case === "open" && reason === "stopped" && first?.agent === undefined) {
+        run.stoppedAt = { position, at: entry.savedAt };
+      }
+
+      run.state = {
+        ...{ case: "ended", position, by: sayWriter(first), at: entry.savedAt },
+        reason,
+      };
+      touched.delete(kind.value.run);
+      runList = undefined;
+
+      return;
+    }
+
+    if (kind.case === "undo") {
+      const run = runs.get(kind.value.run);
+
+      if (run === undefined) {
+        return;
+      }
+
+      runList = undefined;
+
+      for (const { object } of kind.value.returned) {
+        gone.delete(object.id);
+      }
+
+      const after = canvases[position] ?? empty;
+      const by = (place: number): string => sayWriter(entry.writers[place - 1]);
+      const kept: Array<KeptView> = [];
+
+      for (const line of kind.value.objects) {
+        const goneObject = gone.get(line.objectId);
+        const goneText = goneObject === undefined ? "" : sayCard(goneObject.id, cardOf(goneObject));
+
+        const view = (what: string, why: string, extra?: Partial<KeptView>): KeptView => ({
+          object: line.objectId,
+          gone: goneText,
+          what,
+          why,
+          field: "",
+          value: "",
+          writer: "",
+          ...extra,
+        });
+
+        const place = whyPlaced(line.placeStays);
+        const point = whyPlaced(line.pointStays);
+
+        if (place !== undefined) {
+          kept.push(view("place", place, { writer: by(line.placeWriter) }));
+        }
+
+        if (point !== undefined) {
+          kept.push(view("point", point, { writer: by(line.pointWriter) }));
+        }
+
+        for (const { field, reason } of line.keptFields) {
+          const now = after.cards.get(line.objectId)?.fields.get(field);
+
+          kept.push(
+            view("field", whyField(reason), {
+              field,
+              value: now?.value ?? "a missing field",
+              writer: now?.writer ?? "nobody",
+            }),
+          );
+        }
+
+        if (line.objectStays === KeptReason.deleted) {
+          kept.push(view("object", "deleted"));
+        } else if (line.objectStays !== KeptReason.unspecified) {
+          kept.push(
+            view("object", line.objectStays === KeptReason.held ? "held" : "inUse", {
+              writer: by(line.objectWriter),
+            }),
+          );
+        }
+      }
+
+      const back = kind.value.objects.reduce(
+        (sum, line) =>
+          sum +
+          line.back.length +
+          Number(line.place !== undefined) +
+          Number(line.point !== undefined) +
+          Number(line.removed),
+        kind.value.returned.length,
+      );
+
+      const elsewhere = kind.value.returned.flatMap(({ object, elsewhere: isElsewhere }) =>
+        isElsewhere && object !== undefined ? [object.id] : [],
+      );
+
+      if (run.state.case === "open") {
+        run.stoppedAt = { position, at: entry.savedAt };
+      }
+
+      run.state = {
+        ...{ case: "undone", position, by: sayWriter(first), at: entry.savedAt, back, elsewhere },
+        kept,
+      };
+      touched.delete(kind.value.run);
+    }
+  }
 
   function check(edit: Edit, entry: Stored, position: number, fence: number): void {
     const { tab, id, sender, task } = edit;
@@ -265,6 +532,7 @@ export function openBooks(
 
   return {
     ...{ edits, entries, canvases, who },
+    runs: () => (runList ??= [...runs.values()].toReversed()),
     add: (tab, id, task, replaces) => {
       const own = structuredClone(task);
 
@@ -362,6 +630,8 @@ export function openBooks(
         } else {
           check(edit, entry, position, fence);
         }
+
+        noteEntry(entry, position);
       }
     },
     checkAll: () => {
