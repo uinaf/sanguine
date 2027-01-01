@@ -39,7 +39,6 @@ type Item = {
 type Pipe = {
   last: number;
   items: Set<Item>;
-  held: Uint8Array | undefined;
   isCut: boolean;
   isGreeted: boolean;
 };
@@ -265,18 +264,6 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
     };
 
-    const release = (way: Way, isOvertaken = false) => {
-      const pipe = line.pipes[way];
-      const { held } = pipe;
-
-      pipe.held = undefined;
-
-      if (held !== undefined) {
-        stage.saw(`message ${isOvertaken ? "swap" : "late"} ${way}`);
-        put(way, held);
-      }
-    };
-
     const push = (way: Way, bytes: Uint8Array) => {
       if (isDead || line.pipes[way].isCut) {
         return;
@@ -309,30 +296,19 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
 
       switch (how) {
-        case "drop": {
-          const pipe = line.pipes[way];
-
-          pipe.held = undefined;
-          pipe.isCut = true;
+        case "drop":
+          line.pipes[way].isCut = true;
           stage.after(2000 * stage.luck("late cut"), `${name}: breaks after a lost message`, () => {
             line.cut("clean");
           });
           break;
-        }
 
         case "double":
           put(way, bytes);
           put(way, bytes);
           break;
-        case "swap":
-          pipe.held = bytes;
-          stage.after(500, `${name}: the held message goes on`, () => {
-            release(way);
-          });
-          break;
         case undefined:
           put(way, bytes);
-          release(way, true);
           break;
       }
     };
@@ -357,15 +333,14 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
 
       pipe.items.clear();
-      pipe.held = undefined;
       pipe.isCut = true;
     };
 
     const line: Line = {
       ...{ name, tab, client, server: address?.process ?? { name: "nobody", isAlive: false } },
       pipes: {
-        up: { last: 0, items: new Set(), held: undefined, isCut: false, isGreeted: false },
-        down: { last: 0, items: new Set(), held: undefined, isCut: false, isGreeted: false },
+        up: { last: 0, items: new Set(), isCut: false, isGreeted: false },
+        down: { last: 0, items: new Set(), isCut: false, isGreeted: false },
       },
       ...{ isSilent: false, isDead: () => isDead && !isOver() },
       isLeft: () => states.tab === "closed",
@@ -553,7 +528,6 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
               serverHears();
             });
           } else {
-            release("up");
             put("up", "close");
           }
         }
