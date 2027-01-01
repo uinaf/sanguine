@@ -1857,6 +1857,16 @@ export function surface(
       tellAgain();
     },
     moved: view.moved,
+    look(at: Point, screen: Point, factor = 1): boolean {
+      if (pointers.size > 0 || gesture !== undefined) {
+        return false;
+      }
+
+      view.move(at, screen, factor);
+      tellAgain();
+
+      return true;
+    },
     zoom(factor: number) {
       view.zoom(factor);
       tellAgain();

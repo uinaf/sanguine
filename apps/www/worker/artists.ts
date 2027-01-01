@@ -403,7 +403,11 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
 
   return {
     prepare,
-    add: async (view: Box, starter: string): Promise<Added> => {
+    add: async (
+      view: Box,
+      starter: string,
+      tellPlace: (space: Box) => void = () => {},
+    ): Promise<Added> => {
       if (working.size >= limits.most) {
         return { why: "full" };
       }
@@ -421,6 +425,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
         stop.signal,
         (found) => {
           space = found;
+          tellPlace(found);
         },
         () => started.resolve("started"),
       )
