@@ -301,6 +301,7 @@ type Asking = {
   readonly method?: string;
   readonly signed?: string;
   readonly cookie?: string;
+  readonly body?: string;
   readonly headers?: Readonly<Record<string, string>>;
 };
 
@@ -397,7 +398,7 @@ export async function openRestricted(
       await server.start();
       port = server.port();
     },
-    ask: async (path: string, { method = "GET", signed, cookie, headers }: Asking = {}) => {
+    ask: async (path: string, { method = "GET", signed, cookie, body, headers }: Asking = {}) => {
       const cookies = [signed && `${accessCookie}=${signed}`, cookie].filter(Boolean).join("; ");
 
       const answered = Promise.withResolvers<{
@@ -433,7 +434,7 @@ export async function openRestricted(
         socket.destroy();
         answered.resolve({ status: answer.statusCode, headers: answer.headers, text: "" });
       });
-      asked.end();
+      asked.end(body);
 
       return answered.promise;
     },

@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 
+import { assertionFor, openRestricted } from "./restricted-host.ts";
 import { draw, marks, openHome, ready } from "./home-host.ts";
 
 const byAgent = (page: Page) =>
@@ -82,3 +83,28 @@ test("four agents draw at once, a fifth hears why not, and Stop keeps what is dr
   await ready(ann);
   expect(await byAgent(ann)).toBe(kept);
 }, 90_000);
+
+test("only a tester with a profile adds agents, and hears it when the model does not answer", async () => {
+  const host = await openRestricted();
+  const signed = assertionFor("ann@example.org");
+  const visit = await host.ask("/", { signed });
+  const cookie = String(visit.headers["set-cookie"]).split(";")[0] ?? "";
+  const body = JSON.stringify({ x: 0, y: 0, width: 800, height: 600 });
+
+  const add = async (asked: Partial<Parameters<typeof host.ask>[1]> = {}) =>
+    (
+      await host.ask("/agents/add", {
+        ...{ method: "POST", signed, cookie, body, headers: { Origin: host.origin } },
+        ...asked,
+      })
+    ).status;
+
+  expect(await add({ headers: { Origin: "https://example.com" } })).toBe(403);
+  expect(await add({ cookie: "" })).toBe(403);
+  expect(await add({ body: '{"x":0}' })).toBe(400);
+  expect(await add()).toBe(200);
+
+  await host.kill();
+  await host.start({ ARTIST_KEY: "a-wrong-key" });
+  expect(await add()).toBe(502);
+}, 60_000);
