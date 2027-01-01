@@ -29,7 +29,9 @@ type SavedObject = {
   readonly point: Point;
 };
 
-type SavedObjects = { readonly get: (id: string) => SavedObject | undefined };
+type PlacedObject = Pick<SavedObject, "id" | "place" | "point">;
+
+type PlacedObjects = { readonly get: (id: string) => PlacedObject | undefined };
 
 const isNodeId = (id: string): id is NodeId => id !== "";
 
@@ -78,7 +80,7 @@ const pointInPixels = ({ x, y }: Point) => ({ x: x / partsOfAPixel, y: y / parts
 
 type PartsPoint = { readonly x: number; readonly y: number };
 
-function canvasPoint(object: SavedObject, objects?: SavedObjects): PartsPoint {
+function canvasPoint(object: PlacedObject, objects?: PlacedObjects): PartsPoint {
   let x = object.point.x;
   let y = object.point.y;
   let parent = objects?.get(object.place.parentId);
@@ -117,7 +119,7 @@ const isNode = <N extends AnyNode>(
 export function readNode<C extends AnyCanvas>(
   canvas: C,
   object: SavedObject,
-  objects?: SavedObjects,
+  objects?: PlacedObjects,
 ): AnyNodeOf<C> | undefined {
   const type = typeIn(canvas, object.type);
 
@@ -443,7 +445,7 @@ export function writeChanges<C extends AnyCanvas>(
   changes: ReadonlyArray<ChangeFor<C>>,
   newId: () => string,
   newOrder?: () => Uint8Array,
-  objects?: SavedObjects,
+  objects?: PlacedObjects,
 ): Written {
   try {
     const planned = changes.map((change: Change) => {
@@ -563,7 +565,7 @@ export function readChange(
   canvas: AnyCanvas,
   { kind }: SavedChange,
   type: string | undefined,
-  objects?: SavedObjects,
+  objects?: PlacedObjects,
 ): ReadableChange {
   const read = (fields: ReadonlyArray<Field>, of: string | undefined) => {
     const isOurs = of === undefined || typeIn(canvas, of) !== undefined;

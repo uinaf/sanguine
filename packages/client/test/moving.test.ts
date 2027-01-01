@@ -202,6 +202,25 @@ test("changing only the parent keeps the screen place", async () => {
   expect(t1.id).not.toBe(t2.id);
 });
 
+test("a refused edit lists where it would put a table and its guest on the canvas", async () => {
+  const { ann, t1, ada } = await setup(openWorld());
+
+  const edit = ann.canvas.edit([
+    Table.move(t1, { x: 180, y: 160 }),
+    Guest.move(ada, { x: 204, y: 176 }),
+    Guest.create({ name: "Lost" }, { parent: idOf("missing"), x: 10, y: 20 }),
+  ]);
+
+  expect(await edit).toMatchObject({ status: "refused" });
+  expect(ann.canvas.unsaved()[0]?.work).toMatchObject({
+    changes: [
+      { node: t1.id, fields: { x: 180, y: 160 } },
+      { node: ada.id, fields: { x: 204, y: 176 } },
+      { fields: { x: 10, y: 20 } },
+    ],
+  });
+});
+
 test("two people offline move table and guest and meet at the table's new place", async () => {
   const here = openWorld();
   const ann = await seat(here, "ann");
