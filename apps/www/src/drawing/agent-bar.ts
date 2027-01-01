@@ -2,7 +2,7 @@ import type { Mark } from "@sanguine.build/client/editor";
 import type { OpenDrawing } from "@sanguine.build/client/drawing";
 
 import { agentIn } from "./agents.ts";
-import { button, label, paper } from "./controls.ts";
+import { button, element, label, paper } from "./controls.ts";
 
 const post = (path: string, body: string): Promise<Response> =>
   fetch(path, { method: "POST", body, redirect: "error", cache: "no-store" });
@@ -24,6 +24,22 @@ async function stop(writer: string): Promise<void> {
   } catch {
     say("Couldn’t stop the agent. Try again.");
   }
+}
+
+function freeView() {
+  const { x, y, width } = paper.viewBox.baseVal;
+  const scale = width / paper.clientWidth;
+  const tools = label("tools").getBoundingClientRect();
+  const isBeside = tools.height > tools.width;
+  const left = isBeside ? tools.right : 0;
+  const top = element("header").getBoundingClientRect().bottom;
+  const bottom = isBeside ? element(".sdk").getBoundingClientRect().top : tools.top;
+
+  return {
+    ...{ x: x + left * scale, y: y + top * scale },
+    width: Math.max(1, (paper.clientWidth - left) * scale),
+    height: Math.max(1, (bottom - top) * scale),
+  };
 }
 
 /** "Add agent", and a row for each agent that this page has seen: stop it, or take away all it drew. */
@@ -106,14 +122,12 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
   }
 
   async function addOne(): Promise<void> {
-    const { x, y, width, height } = paper.viewBox.baseVal;
-
     adding += 1;
     add.ariaBusy = "true";
     say("");
 
     try {
-      const { ok, status } = await post("/agents/add", JSON.stringify({ x, y, width, height }));
+      const { ok, status } = await post("/agents/add", JSON.stringify(freeView()));
 
       if (!ok) {
         say(

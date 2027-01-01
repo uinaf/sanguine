@@ -103,11 +103,26 @@ function openPen(join: Options["join"], writer: string) {
  */
 export function openArtists({ openDrawing, join, ask, report }: Options) {
   const working = new Map<string, Artist>();
+  const unused = new Set<string>();
+
+  function nextLetter(): string {
+    if (unused.size === 0) {
+      for (const each of letters) {
+        unused.add(each);
+      }
+    }
+
+    const letter = oneOf([...unused]) ?? "B";
+
+    unused.delete(letter);
+
+    return letter;
+  }
 
   async function* strokesOf(stopped: AbortSignal) {
     for (let picture = 0; picture < limits.pictures && !stopped.aborted; picture += 1) {
       try {
-        for await (const stroke of ask(oneOf(letters) ?? "B", stopped)) {
+        for await (const stroke of ask(nextLetter(), stopped)) {
           yield { picture, stroke };
         }
       } catch (cause) {

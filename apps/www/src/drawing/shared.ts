@@ -442,6 +442,7 @@ export async function join(board: Board) {
     const marks = room.marks();
 
     if (prior !== marks) {
+      invitation.hidden ||= marks.some(({ ink }) => ink !== "");
       view.render(marks);
       prior = marks;
     }

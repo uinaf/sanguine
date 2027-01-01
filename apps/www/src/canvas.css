@@ -104,8 +104,12 @@
 .canvas .agents li {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
+  width: fit-content;
+  margin: 0 0 6px auto;
+  padding-left: 12px;
+  border: 1px solid #343434;
+  border-radius: 12px;
+  background: #161616;
 }
 .canvas .agents li span {
   margin-right: 6px;
@@ -263,6 +267,11 @@
   .canvas .agents {
     top: calc(var(--top) + 88px);
   }
+  .canvas #add-agent,
+  .canvas #share {
+    flex: none;
+    padding-inline: 12px;
+  }
   .canvas .sheet::before {
     display: none;
   }
@@ -303,5 +312,12 @@
   }
   .canvas #colors {
     inset: auto 12px calc(var(--base) + 62px) auto;
+  }
+}
+@media (max-width: 480px) {
+  .canvas:has(#share) .brand {
+    width: 40px;
+    overflow: hidden;
+    white-space: nowrap;
   }
 }
