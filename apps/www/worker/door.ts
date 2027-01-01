@@ -27,6 +27,7 @@ export function openDoor() {
   const places = new Map<string, Place>();
   const lobby = new Map<ServerSocket, { readonly writer: string; readonly isOwn: boolean }>();
   const cursors = new Map<Stream, Cursor>();
+  let isReplacing = false;
 
   function forgetOld(): void {
     const now = Date.now();
@@ -102,7 +103,9 @@ export function openDoor() {
     const older = places.get(key)?.close;
 
     if (older !== undefined) {
+      isReplacing = true;
       older();
+      isReplacing = false;
       doubtCursors(writer);
     }
 
@@ -139,7 +142,10 @@ export function openDoor() {
 
       wait(writer, holds);
 
-      if (![...places.values()].some((each) => each.writer === writer && each.close)) {
+      if (
+        !isReplacing &&
+        ![...places.values()].some((each) => each.writer === writer && each.close)
+      ) {
         endCursors(writer);
       }
     };

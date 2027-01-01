@@ -304,9 +304,9 @@ export function openPresence() {
       },
       leave: (): void => {
         if (streams.delete(own)) {
+          tellHereSoon();
           own.close();
           tell(null, Math.max(Date.now(), opened + last), true);
-          tellHereSoon();
         }
       },
     };
