@@ -13,6 +13,7 @@ import {
 } from "valibot";
 
 import type { HiddenMark } from "./marks.ts";
+import type { Box } from "./sketch.ts";
 import { button, escaped, owner, ownerHtml } from "./owner-page.ts";
 
 export type ShownMark = { readonly id: string; readonly ink: string; readonly writer: string };
@@ -35,7 +36,7 @@ const colors = { white: "#fff", red: "#f33" };
 const room = 24;
 const numbers = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/giu;
 
-function inkOf({ ink }: Pick<ShownMark, "ink">): Ink | undefined {
+export function inkOf({ ink }: Pick<ShownMark, "ink">): Ink | undefined {
   const { success, output } = safeParse(Ink, ink);
 
   return success ? output : undefined;
@@ -60,6 +61,21 @@ function cornersOf({ d, x, y }: Ink): ReadonlyArray<readonly [number, number]> {
 
     return [x + left, y + top] as const;
   });
+}
+
+export function boxOfInk(ink: Ink): Box {
+  const corners = cornersOf(ink).filter((corner) => corner.every(Number.isFinite));
+
+  const [left, top] = [
+    Math.min(...corners.map(([x]) => x)),
+    Math.min(...corners.map(([, y]) => y)),
+  ];
+
+  return {
+    ...{ x: left, y: top },
+    width: Math.max(...corners.map(([x]) => x)) - left,
+    height: Math.max(...corners.map(([, y]) => y)) - top,
+  };
 }
 
 function boxOf(inks: ReadonlyArray<Ink>): string {

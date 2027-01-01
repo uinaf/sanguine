@@ -47,6 +47,7 @@ const Config = object({
       nonEmpty(),
     ),
   ),
+  ARTIST_KEY: optional(pipe(string(), trim(), nonEmpty())),
   TESTERS: pipe(
     string(),
     transform((list) =>
