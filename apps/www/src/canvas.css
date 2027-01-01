@@ -88,48 +88,66 @@
     rotate: 1turn;
   }
 }
-.canvas .agents {
-  position: fixed;
-  z-index: 1;
-  top: calc(var(--top) + 58px);
-  right: var(--edge);
-  font-size: 13px;
-  text-align: right;
-}
-.canvas .agents ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.canvas .agents li {
+.canvas #drawers {
   display: flex;
   align-items: center;
-  width: fit-content;
-  margin: 0 0 6px auto;
-  padding-left: 12px;
+  gap: 6px;
+  padding-inline: 12px;
   border: 1px solid #343434;
-  border-radius: 12px;
   background: #161616;
+  color: #fafafa;
+  font-weight: 600;
 }
-.canvas .agents li span {
-  margin-right: 6px;
-  color: #ddd;
+.canvas #drawers[hidden] {
+  display: none;
+}
+.canvas #drawers.busy svg {
+  fill: #ff5265;
+  stroke: #ff5265;
+}
+.canvas #agents {
+  pointer-events: auto;
+  position: fixed;
+  inset: calc(var(--top) + 54px) var(--edge) auto auto;
+  overflow-y: auto;
+  max-height: 50dvh;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid #343434;
+  border-radius: 13px;
+  background: #161616;
+  font-size: 14px;
+  list-style: none;
+}
+.canvas #agents li {
+  display: flex;
+  align-items: center;
+}
+.canvas #agents li span {
+  flex: 1;
+  margin: 0 20px 0 10px;
+  color: #eee;
   font-weight: 500;
 }
-.canvas .agents button {
+.canvas #agents button {
   position: static;
   padding-inline: 10px;
   border-radius: 8px;
   color: #bbb;
-  font-size: 13px;
+  font-size: 14px;
 }
-.canvas .agents button:hover {
+.canvas #agents button:hover {
   color: #fff;
   background: #262626;
 }
-.canvas .agents p {
-  margin: 4px 0;
+.canvas #agent-problem {
+  position: fixed;
+  z-index: 1;
+  top: calc(var(--top) + 58px);
+  right: var(--edge);
+  margin: 0;
   color: #ff9aa5;
+  font-size: 13px;
 }
 .canvas .invitation {
   position: absolute;
@@ -264,8 +282,11 @@
   .canvas .storage {
     font-size: 12px;
   }
-  .canvas .agents {
+  .canvas #agent-problem {
     top: calc(var(--top) + 88px);
+  }
+  .canvas #drawers {
+    padding-inline: 8px;
   }
   .canvas #add-agent,
   .canvas #share {

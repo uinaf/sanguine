@@ -154,30 +154,61 @@ const shared = (one: number, size: number, other: number, otherSize: number): nu
 const overlap = (one: Box, other: Box): number =>
   shared(one.x, one.width, other.x, other.width) * shared(one.y, one.height, other.y, other.height);
 
-const places = [0, 1, 2, 3, 4, 5, 6].map((step) => step / 6);
-const size = { ofView: 0.36, least: 90, most: 600 };
+const steps = Array.from({ length: 13 }, (_, step) => step / 12);
+const size = { ofView: 0.216, least: 90, most: 600, smaller: [1, 0.75, 0.55], margin: 0.06 };
+const rings = [1, 2, 3, 4, 5, 6];
 
-/** The emptiest square in what somebody sees. `random` decides between equal ones. */
+function squares(view: Box, side: number, ring: number): ReadonlyArray<Box> {
+  const gap = ring * side * 1.1;
+  const [x, y] = [view.x - gap, view.y - gap];
+  const [width, height] = [view.width + 2 * gap - side, view.height + 2 * gap - side];
+
+  return steps.flatMap((across) =>
+    steps
+      .filter((down) => ring === 0 || [across, down].some((at) => at === 0 || at === 1))
+      .map((down) => ({
+        ...{ x: x + width * across, y: y + height * down },
+        ...{ width: side, height: side },
+      })),
+  );
+}
+
+/**
+ * Where an agent draws: a free square in what somebody sees, else a smaller one, else one just outside.
+ * Only when all of that is full does it draw over something. `random` decides between equal ones.
+ */
 export function findSpace(view: Box, taken: ReadonlyArray<Box>, random: () => number): Box {
   const side = Math.min(
     size.most,
-    Math.max(size.least, Math.max(view.width, view.height) * size.ofView * 0.6),
+    Math.max(size.least, Math.max(view.width, view.height) * size.ofView),
     Math.min(view.width, view.height),
   );
 
-  const free = { x: view.width - side, y: view.height - side };
+  const covered = (box: Box): number => {
+    const margin = box.width * size.margin;
 
-  const [best] = places
-    .flatMap((across) =>
-      places.map((down): Box => ({
-        ...{ x: view.x + free.x * across, y: view.y + free.y * down },
-        ...{ width: side, height: side },
-      })),
-    )
-    .map((box) => ({
-      box,
-      cost: taken.reduce((sum, other) => sum + overlap(box, other), 0) + random(),
-    }))
+    const around = {
+      ...{ x: box.x - margin, y: box.y - margin },
+      ...{ width: box.width + 2 * margin, height: box.height + 2 * margin },
+    };
+
+    return taken.reduce((sum, other) => sum + overlap(around, other), 0);
+  };
+
+  const inView = size.smaller.map((part) => squares(view, side * part, 0));
+  const outside = rings.map((ring) => squares(view, side, ring));
+
+  for (const some of [...inView, ...outside]) {
+    const free = some.filter((box) => covered(box) === 0);
+    const one = free[Math.floor(random() * free.length)];
+
+    if (one !== undefined) {
+      return one;
+    }
+  }
+
+  const [best] = (inView[0] ?? [])
+    .map((box) => ({ box, cost: covered(box) }))
     .toSorted((one, other) => one.cost - other.cost);
 
   return best?.box ?? { ...view, width: side, height: side };
