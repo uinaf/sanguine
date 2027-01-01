@@ -21,8 +21,25 @@ export type Tool = {
 };
 
 const workspace = readFileSync(join(import.meta.dirname, "../blood/workspace.blood"), "utf8");
-const bloodVersion = /toolchain:\s*"(?<version>[^"]+)"/u.exec(workspace)?.groups?.["version"] ?? "";
-const oldNodeVersion = /\d+\.\d+\.\d+/u.exec(journal.engines.node)?.[0] ?? "";
+
+function versionIn(file: string, text: string, pattern: RegExp): string {
+  const version = pattern.exec(text)?.[0];
+
+  if (version === undefined) {
+    throw new CouldNotRun(`${file} names no version`);
+  }
+
+  return version;
+}
+
+const bloodVersion = versionIn("blood/workspace.blood", workspace, /(?<=toolchain:\s*")[^"]+/u);
+
+const oldNodeVersion = versionIn(
+  "packages/journal/package.json",
+  journal.engines.node,
+  /\d+\.\d+\.\d+/u,
+);
+
 const wasiVersion = "35";
 const arbitreVersion = "3.1.0";
 const zizmorVersion = "1.33.1";
