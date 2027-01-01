@@ -604,6 +604,17 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page hears that its older edit is forgotten after its device goes back",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "nothing", 1),
+      { do: "old copy", at: 1015, tab: 1, lasts: 9000 },
+      { do: "journal", at: 1025, server: 1, how: "stored, answer late", times: 1 },
+      edit(2000, "Ann", 2, "create", 2),
+      { do: "cut", at: 9000, tab: 1, how: "clean" },
+    ]),
+  },
+  {
     name: "a page that sends an edit again hears only the answer to that one",
     rule: "E3",
     story: {
