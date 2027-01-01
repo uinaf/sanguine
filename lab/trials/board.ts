@@ -92,10 +92,21 @@ export async function startProxy(
     "u",
   );
 
+  const listPath = `/sanguine/canvas/${encodeURIComponent(canvas)}/tools`;
+
   const server = createServer((request, response) => {
     const task = (async () => {
       const body = (await buffer(request)).toString();
       const path = request.url ?? "/";
+
+      if (request.method === "GET" && path === listPath) {
+        const list = await fetch(new URL(path, target));
+        response.writeHead(list.status, { "content-type": "application/json; charset=utf-8" });
+        response.end(await list.text());
+
+        return;
+      }
+
       const tool = toolPath.exec(path)?.[1];
 
       if (!tool) {
