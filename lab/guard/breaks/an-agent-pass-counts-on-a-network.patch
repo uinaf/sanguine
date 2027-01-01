@@ -1,0 +1,20 @@
+Break: A good pass of an agent opens a canvas on a network
+Promise: no-agents-on-a-network
+Rule: #47
+Test: packages/room/test/gate.test.ts > on a network, a good pass of an agent opens nothing, and the same person comes in
+
+diff --git a/packages/access/src/held.ts b/packages/access/src/held.ts
+index 9478e96c3..508c869b1 100644
+--- a/packages/access/src/held.ts
++++ b/packages/access/src/held.ts
+@@ -138,9 +138,9 @@ export function holdPass(options: HoldOptions): HeldPass {
+     }
+   }
+ 
+   function whyOver(pass: Pass): WhyEnded | undefined {
+-    if (refusesAgents && pass.agent !== undefined) {
++    if (refusesAgents && pass.agent === null) {
+       return "agent";
+     }
+ 
+     if (answer(pass, "join") !== "yes") {

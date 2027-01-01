@@ -6,7 +6,7 @@ Test: packages/room/test/trouble.test.ts > a problem names its canvas, also when
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
 @@ -306,7 +306,7 @@
-       let isKnown = visitor.sender !== undefined || visitor.getPass !== undefined;
+       let isKnown = isVouchedFor;
  
        const report = (error: Error) => {
 -        host.report({ canvas: isKnown ? canvas : strangeName(canvas), error });

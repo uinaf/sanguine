@@ -11,7 +11,7 @@ const canvas = Weeks.name;
 
 export const Canvas = canvasClass({
   ...{ canvases: [Weeks], agents: [], objectBytes: undefined },
-  passes: { secrets: [secret], watches: true, reach: "this_computer" },
+  passes: () => ({ secrets: [secret], watches: true, reach: "this_computer" }),
 });
 
 export { Checker } from "../src/checker.ts";
@@ -19,7 +19,9 @@ export { Checker } from "../src/checker.ts";
 export default {
   fetch: async (request: Request, { CANVAS }: Bindings): Promise<Response> => {
     if (request.headers.get("upgrade") === "websocket") {
-      return CANVAS.getByName(canvas).fetch(new Request(addressOf({ canvas }), request));
+      const person = new URL(request.url).searchParams.get("as") ?? undefined;
+
+      return CANVAS.getByName(canvas).fetch(new Request(addressOf({ canvas, person }), request));
     }
 
     const backend = openBackend(CANVAS);

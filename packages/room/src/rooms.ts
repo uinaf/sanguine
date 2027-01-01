@@ -11,7 +11,7 @@ import { helloBytes, silenceMs, strangers } from "./budget.ts";
 import { checkedEnd, type EndAccess, type EndResult } from "./ends.ts";
 import { answerTo } from "./commit.ts";
 import { later, withOwnSignals } from "./clock.ts";
-import { openGate, type PeerPass, type Reached } from "./gate.ts";
+import { openGate, type PeerPass, type Reached, refusesAgents } from "./gate.ts";
 import { newOut, OnlyReadable, type Out } from "./out.ts";
 import { newPlace } from "./place.ts";
 import {
@@ -129,7 +129,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
 
   if (host.passes?.reach === "network") {
     throw new Error(
-      "Until durable removal is qualified for network use (#48), a server with passes may only listen on this computer.",
+      "A server with agents may only listen on this computer, because a stopped agent could start again with an old pass (S13, #47).",
     );
   }
 
@@ -495,6 +495,12 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
       await host.claims.stop();
     },
     join: (canvas, visitor) => {
+      const isVouchedFor = visitor.sender !== undefined || visitor.getPass !== undefined;
+
+      if (isVouchedFor && host.passes !== undefined && refusesAgents(host.passes)) {
+        throw new Error("On a network, every page has to bring its own pass.");
+      }
+
       const signed = Promise.withResolvers<string>();
       let hello: Uint8Array | undefined;
       let seat: Seat | "left" | undefined;
@@ -522,7 +528,7 @@ export function openRooms(host: Host, out: Out = newOut(host.clock)): Rooms {
         visitor.close();
       };
 
-      let isKnown = visitor.sender !== undefined || visitor.getPass !== undefined;
+      let isKnown = isVouchedFor;
 
       const report = (error: Error) => {
         host.report({ canvas: isKnown ? canvas : strangeName(canvas), error });

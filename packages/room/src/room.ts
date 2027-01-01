@@ -26,6 +26,7 @@ import {
   type Question,
   LaterReason,
   ReconnectReason,
+  RefusalReason,
   type Rights,
   RunEnd,
   type RunRequestKind,
@@ -1457,12 +1458,26 @@ function runRoom(start: Start): Room {
     return isWelcome(from, now) ? authority(from.peer)?.grant : undefined;
   }
 
+  function refuseStart({ proposal: { edit }, from }: Submission): AnswerOutcome | undefined {
+    const isRefused =
+      edit.request?.kind.case === "startRun" && from.peer.pass?.startsRuns === false;
+
+    return isRefused
+      ? (findInLog(edit, log) ?? {
+          case: "refused",
+          value: { reason: RefusalReason.unknownKind },
+        })
+      : undefined;
+  }
+
   function answerKnown(group: ReadonlyArray<Submission>): Array<Submission> {
     return group.filter((each) => {
       const verdict = look.judge(each);
 
       const outcome =
-        verdict.tag === "there" ? verdict.outcome : answerFromLog(traps, each.proposal.edit, log);
+        verdict.tag === "there"
+          ? verdict.outcome
+          : (refuseStart(each) ?? answerFromLog(traps, each.proposal.edit, log));
 
       if (outcome !== undefined) {
         answerFound(each, outcome, verdict.tag !== "there" || verdict.needsClaim);

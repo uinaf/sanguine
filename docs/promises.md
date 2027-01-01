@@ -918,8 +918,21 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
 
 - Checked by: [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts)
   - Caught this mistake: [The canvas opens before the pass of the page is read](../lab/guard/breaks/a-stranger-opens-a-canvas.patch)
+- Checked by: [an object that checks passes lets nobody in whom the Worker names](../packages/cloudflare/test/removed.test.ts)
+  - Caught this mistake: [An object that checks passes still believes a Worker that names a person](../lab/guard/breaks/an-object-believes-a-named-person.patch)
 - Checked by: [on Cloudflare, whoever is removed receives and saves nothing in any tab, also after a restart](../packages/cloudflare/test/removed.test.ts)
   - Caught this mistake: [An object lets a page in without looking at its pass](../lab/guard/breaks/an-object-looks-at-no-pass.patch)
+
+#### No agent works on a canvas that a network reaches, until a stopped agent can no longer start again with an old pass
+
+- Checked by: [a server that checks passes does not start with agents](../packages/cloudflare/test/network.test.ts)
+  - Caught this mistake: [A Cloudflare server that checks passes on a network starts with agents](../lab/guard/breaks/a-network-server-starts-with-agents.patch)
+- Checked by: [on a network, nobody starts a run, and the host cannot vouch for anybody](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [The room hands a start of a run from a network to the core](../lab/guard/breaks/a-person-starts-a-run-on-a-network.patch)
+- Checked by: [on a network, a person with a pass edits, and neither an agent, a wrong pass nor a run comes in](../packages/cloudflare/test/network.test.ts)
+  - Caught this mistake: [A page that starts a run on a network loses its connection instead of hearing a refusal](../lab/guard/breaks/a-start-of-a-run-costs-the-connection.patch)
+- Checked by: [on a network, a good pass of an agent opens nothing, and the same person comes in](../packages/room/test/gate.test.ts)
+  - Caught this mistake: [A good pass of an agent opens a canvas on a network](../lab/guard/breaks/an-agent-pass-counts-on-a-network.patch)
 
 #### The local server has no login, so it answers only this computer and its own page
 
@@ -1267,7 +1280,7 @@ What an app can expect of our packages, and what an operator can.
 | S11 | [a failed queued pong closes only its reader before the next rights note](../packages/room/test/gate.test.ts) (kept)<br>[no edit is lost or refused because a pass ended](../packages/client/test/signed.test.ts) (kept)<br>[expiry while answering a saved retry frees the next edit and leaves other writers live](../packages/room/test/gate.test.ts) (kept) |
 | S12 | [a smaller pass keeps the first answer and refuses only new edits](../packages/core/test/refusals.test.ts) (kept)<br>[a smaller pass applies to waiting edits and preserves a saved retry](../packages/room/test/gate.test.ts) (kept)<br>[core checks all grant sources before lookup, after the open group](../model/test/grants.test.ts) (kept) |
 | S13 | Not built: [#47](https://github.com/uinaf/sanguine/issues/47) |
-| S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept)<br>[on Cloudflare, whoever is removed receives and saves nothing in any tab, also after a restart](../packages/cloudflare/test/removed.test.ts) (kept) |
+| S14 | [a stranger with a wrong signature costs no claim, no load and no question](../packages/room/test/gate.test.ts) (kept)<br>[an object that checks passes lets nobody in whom the Worker names](../packages/cloudflare/test/removed.test.ts) (kept)<br>[on Cloudflare, whoever is removed receives and saves nothing in any tab, also after a restart](../packages/cloudflare/test/removed.test.ts) (kept) |
 | S15 | [without a timer, nothing goes to somebody whose pass is over](../packages/room/test/gate.test.ts) (kept) |
 | S16 | [nobody says that a run has ended when its person only got other permissions](../packages/cloudflare/test/ended.test.ts) (kept)<br>[S16: a snapshot keeps the latest end for each person and protects their agents](../packages/core/test/snapshots.test.ts) (kept)<br>[a bystander follows a change of rights and removal live and from the first entry](../packages/client/test/runs.test.ts) (kept)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) and [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S17 | [S17: an interrupted call is cleared by its exact removal after repair](../packages/room/test/read-only.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |

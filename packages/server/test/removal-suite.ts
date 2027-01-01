@@ -15,6 +15,8 @@ export type PassHost = {
   readonly reached: () => Promise<Reached>;
   readonly endAccess: (request: EndAccess) => Promise<EndResult>;
   readonly restart: () => Promise<void>;
+  /** Asked last, because a host may stop for it. */
+  readonly countEntries: () => Promise<number>;
 };
 
 const canvas = "weeks";
@@ -140,7 +142,7 @@ async function openTeam(open: (port: number) => Promise<PassHost>) {
     },
     letBack: () => barred.delete("ben"),
     restart: host.restart,
-    countEntries: async () => (await host.reached()).position,
+    countEntries: host.countEntries,
   };
 }
 
