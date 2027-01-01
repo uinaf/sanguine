@@ -1,0 +1,12 @@
+Break: A suspended owner sends an entry after another process removes the visitor
+Promise: removed-means-out
+Rule: S4
+Test: packages/room/test/gate.test.ts > S4: a suspended owner wakes after removal in another process
+
+--- a/packages/room/src/claims.ts
++++ b/packages/room/src/claims.ts
+@@ -209,3 +209,3 @@
+-        if (isLive()) {
++        if (!lost.signal.aborted) {
+           return true;
+         }
