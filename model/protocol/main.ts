@@ -65,7 +65,7 @@ const run = (): number => {
     .filter((_, at) => isInPart(at));
 
   if (chosen.length === 0) {
-    throw new Error("no case has this name. A wide case also needs --wide");
+    throw new Error("no case has this name, or this part has none. A wide case also needs --wide");
   }
 
   if (values.list) {
