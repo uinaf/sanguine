@@ -384,6 +384,59 @@ test("the second device of an author that lost its first one has an author of it
   expect(story).toMatchObject({ tabs: 2, authors: [1, 2] });
 });
 
+test("a refusal under an old number counts when the page goes back to that number", async () => {
+  const story: Story = {
+    ...{ seed: 1_204_442, calm: false, tabs: 2, servers: 1, last: 1, lasts: 33_600 },
+    steps: [
+      { do: "edit", at: 1000, tab: 2, act: "move", card: 5, id: 23 },
+      { do: "cut", at: 1000, tab: 2, how: "half-open" },
+      { do: "edit", at: 5000, tab: 2, act: "create", card: 1, id: 1 },
+      { do: "edit", at: 6000, tab: 2, act: "move", card: 5, id: 16 },
+      { do: "journal", at: 9000, server: 1, how: "stored, answer lost", times: 1 },
+      { do: "close", at: 15_000, tab: 2, lasts: 1201, crashes: true, forGood: false },
+      { do: "old copy", at: 17_000, tab: 2, lasts: 6322 },
+      { do: "edit", at: 17_000, tab: 2, act: "create and delete", card: 5, id: 24 },
+    ],
+  };
+
+  expect((await runStory(story, { module })).troubles).toEqual([]);
+});
+
+test("an original row still matches after a failed retry hides it", async () => {
+  const story: Story = {
+    ...{ seed: 1_205_637, calm: true, tabs: 1, servers: 1, last: 1, lasts: 15_000 },
+    steps: [
+      { do: "edit", at: 4000, tab: 1, act: "move", card: 5, id: 22 },
+      { do: "full", at: 6000, tab: 1, times: 1, stays: true },
+      { do: "decide", at: 6000, tab: 1, how: "send", item: 0, id: 34 },
+      { do: "decide", at: 11_000, tab: 1, how: "send", item: 0, id: 35 },
+    ],
+  };
+
+  expect((await runStory(story, { module })).troubles).toEqual([]);
+});
+
+test("a stored edit waits for its lookup before the page says it is saved", async () => {
+  const story: Story = {
+    ...{ seed: 1_206_179, calm: false, tabs: 4, servers: 1, last: 1, lasts: 19_000 },
+    steps: [
+      { do: "edit", at: 2000, tab: 1, act: "move", card: 3, id: 9 },
+      { do: "edit", at: 3000, tab: 3, act: "move", card: 3, id: 4 },
+      { do: "edit", at: 4000, tab: 3, act: "move", card: 1, id: 3 },
+      { do: "edit", at: 4000, tab: 4, act: "move", card: 1, id: 7 },
+      { do: "edit", at: 4458, tab: 2, act: "move", card: 2, id: 13 },
+      { do: "edit", at: 4500, tab: 2, act: "create", card: 1, id: 1 },
+      { do: "edit", at: 4500, tab: 3, act: "move", card: 5, id: 14 },
+      { do: "edit", at: 5000, tab: 2, act: "move", card: 5, id: 15 },
+      { do: "old copy", at: 5000, tab: 2, lasts: 6678 },
+      { do: "close", at: 10_000, tab: 2, lasts: 500, crashes: true, forGood: true },
+      { do: "slow", at: 10_000, tab: 2, ms: 2384, lasts: 1000 },
+    ],
+  };
+
+  expect((await runStory(story, { module })).troubles).toEqual([]);
+});
+
 test("a token holds the whole story", () => {
   const story = newStory(7, 2);
 
