@@ -1,0 +1,15 @@
+Break: A page whose closed tabs are hidden looks saved
+Promise: a-page-says-why-it-waits
+Rule: E5
+Test: packages/client/test/retry-order.test.ts > a page whose closed tabs are hidden says that the device is blocked, and looks again
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -657,7 +657,6 @@ export async function openPage(
+ 
+       return {
+         ...mine,
+-        noDevice: mine.noDevice ?? (closedTabs.areHidden?.() === true ? "blocked" : null),
+         whyLate: [mine, ...others].find(({ whyLate }) => whyLate !== null)?.whyLate ?? null,
+         ...savedHere(own, mine.list, fromClosedTabs(mine.list), coming),
+         hasMore,

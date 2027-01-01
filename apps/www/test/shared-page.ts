@@ -30,6 +30,7 @@ const html = `<link rel="stylesheet" href="/site.css" />
   <script type="importmap">{"imports":{
     "valibot": "/valibot",
     "@sanguine.build/client/browser": "/room.js",
+    "@sanguine.build/client/drawing": "/drawing.js",
     "@sanguine.build/client/editor": "/client/editor.ts"
   }}</script>`;
 
@@ -61,6 +62,14 @@ export async function openSharedPage(room: string, hasTouch = false) {
 
     if (path === "/room.js") {
       await route.fulfill({ contentType, body: room });
+
+      return;
+    }
+
+    if (path === "/drawing.js") {
+      const body = 'export { presence as presenceLimits } from "/client/drawing/limits.ts";';
+
+      await route.fulfill({ contentType, body });
 
       return;
     }
