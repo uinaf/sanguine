@@ -261,15 +261,15 @@ drawing.tool("pen");
 
 What `surface(svg, callbacks, initial, colors)` gives you:
 
-| Name            | What it does                                                                                                         |
-| --------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `render(marks)` | Shows these marks, in this order. It leaves out a mark whose ink it cannot read                                      |
-| `commitMove()`  | Saves a drag, resize or held arrow move at its visible position. Leaves a new stroke or shape under way              |
-| `drags(places)` | Shows other people's movements over the current marks. An empty map clears them                                      |
-| `tool`, `color` | Choose what the next press does. `tool` gives up a stroke that is under way                                          |
-| `zoom(factor)`  | Zooms around the middle, between 20% and 800%                                                                        |
-| `fit()`         | Goes back to (0, 0) at 100%, which shows 1000 x 600 units, or 860 x 700 when the element is narrower than 700 pixels |
-| `moved()`       | If the view is away from where it opened, or from the last `fit()`                                                   |
+| Name            | What it does                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `render(marks)` | Shows these marks, in this order. It leaves out a mark whose ink it cannot read                                             |
+| `commitMove()`  | Saves a drag, resize or held arrow move at its visible position. Leaves a new stroke or shape under way                     |
+| `drags(places)` | Shows other people's movements over the current marks. An empty map clears them                                             |
+| `tool`, `color` | Choose what the next press does. `tool` gives up a stroke that is under way                                                 |
+| `zoom(factor)`  | Zooms around the middle, between 20% and 800%                                                                               |
+| `fit()`         | Goes back to (0, 0) in the middle of the view at 100%, showing 1000 x 600 units, or 860 x 700 when narrower than 700 pixels |
+| `moved()`       | If the view is away from where it opened, or from the last `fit()`                                                          |
 
 - **`initial` is the view that it opens with.** Give a `DOMMatrix` from the drawing to the window, or an `<svg>` whose view it takes over and follows until the person moves. Without it, the drawing opens as after `fit()`.
 - **There are two inks, `white` and `red`.** These names are what a mark stores, and any other makes its ink unreadable. `colors` says how your theme paints them: `{ white: "var(--ink)" }`. The frame of the selection and the cross of the keyboard take the color of `white`. Without it they are `#f8f8f8` and `#dc1f3a`.
@@ -337,6 +337,7 @@ if (answer.status !== "saved") {
 }
 ```
 
+- **One `edit` takes one change or several,** all saved or none: `await plan.edit([Task.update(task, { week: 4 }), Task.update(other, { week: 5 })]);`.
 - **Look at `saveState().hasUnreadable` too, not only at `state`.** The state can be `saved` while a closed tab still has work that this version cannot read. Show: "A closed tab has changes that this page cannot read. They stay on this device."
 - **A change written by hand must name the type that its node has.** With another type, the whole edit is refused with `invalid`, and nothing of it is sent. For a node that the page does not have, the server decides, and it does not compare the type yet ([#31](https://github.com/uinaf/sanguine/issues/31)).
 - **Do not wait for the answer in a click.** The change shows at once. Without a network, the answer can take hours.
@@ -409,7 +410,7 @@ await page.add({ kind: "undo", target: run.number });
 
 - **Somebody else can do it for you.** An undo is `saved` when the log has an undo of that run, and an end when the run is not open any more.
 - **Until then, the canvas and the run stay as they are.** Only the list shows that an undo waits.
-- **`kept` says what an undo left alone,** with the value that it had at that moment. `gone` has the last state of an object that is deleted.
+- **`kept` lists only parts of what the run had changed that the undo left alone,** with their values then; a later change to a node the run never touched stays too, without being listed. `gone` has the last state of an object that is deleted.
 - **An undo puts back everything the run changed, and keeps what somebody else changed later.** It brings back nodes that the run deleted, moves nodes home, and removes nodes that the run made only when nobody else changed them, holds them or put anything inside. A run is refused whole when its undo would go above 4,194,304 bytes or 20,400 items, and an edit that would make a run full is refused with `run_full`, so every saved run can be undone.
 - **Ask `picture().mayUndo` first.** `add` rejects an undo until the server has answered what a closed tab sent. An undo that a closed tab never sent waits for the person, as an edit does. Its stop goes out by itself. A tab can close just before the click: then `add` rejects too, and the undo is on the list as `not kept`. While another tab holds up the device, `mayUndo` is `no device`, because nobody can see what closed tabs left.
 - **After a restore, an old request cannot be sent again,** because the number can mean another run. Choose the run in the new list.
