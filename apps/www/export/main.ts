@@ -1,5 +1,5 @@
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { open, readFile, realpath, rm, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { protocol } from "@sanguine.build/proto/protocol";
@@ -14,25 +14,41 @@ node apps/www/export/main.ts read <file>
 
 take needs ACCESS_TOKEN, the token of Cloudflare Access. read prints one line of JSON for each stroke.`;
 
-async function isInCheckout(file: string): Promise<boolean> {
-  const folder = dirname(file);
+async function isInCheckout(folder: string): Promise<boolean> {
   const found = await stat(join(folder, ".git")).catch(() => undefined);
 
-  return found !== undefined || (folder !== dirname(folder) && (await isInCheckout(folder)));
+  return (
+    found !== undefined || (folder !== dirname(folder) && (await isInCheckout(dirname(folder))))
+  );
 }
 
 const readBack = async (file: string) =>
   readDrawing(parse(DrawingFile, JSON.parse(await readFile(file, "utf8"))));
 
+async function writeNew(file: string, text: string): Promise<void> {
+  const opened = await open(file, "wx", 0o600);
+
+  try {
+    await opened.writeFile(text);
+    await opened.sync();
+  } catch (error) {
+    await rm(file);
+    throw error;
+  } finally {
+    await opened.close();
+  }
+}
+
 async function take(from: string, to: string, speaks: number): Promise<number> {
-  const file = resolve(to);
+  const folder = await realpath(dirname(to));
+  const file = join(folder, basename(to));
   const accessToken = process.env["ACCESS_TOKEN"];
 
   if (accessToken === undefined || accessToken === "") {
     throw new CouldNotRun("ACCESS_TOKEN is missing");
   }
 
-  if (await isInCheckout(file)) {
+  if (await isInCheckout(folder)) {
     throw new CouldNotRun(
       "the drawing belongs to its testers, so keep it out of every Git checkout",
     );
@@ -40,7 +56,7 @@ async function take(from: string, to: string, speaks: number): Promise<number> {
 
   const drawing = await takeDrawing({ from, accessToken, protocol: speaks });
 
-  await writeFile(file, `${JSON.stringify(drawing)}\n`, { mode: 0o600, flag: "wx" });
+  await writeNew(file, `${JSON.stringify(drawing)}\n`);
 
   const strokes = await readBack(file);
 

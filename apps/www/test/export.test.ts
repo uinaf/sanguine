@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -88,5 +88,6 @@ test("take writes the whole drawing into a private file, and never over another 
   ).toEqual(inks);
   await expect(take(file)).rejects.toThrow("EEXIST");
   expect(await readFile(file, "utf8")).toBe(before);
-  await expect(take(join(import.meta.dirname, "drawing.json"))).rejects.toThrow("Git checkout");
+  await symlink(import.meta.dirname, join(folder, "link"));
+  await expect(take(join(folder, "link/drawing.json"))).rejects.toThrow("Git checkout");
 });

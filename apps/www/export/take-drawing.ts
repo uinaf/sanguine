@@ -24,6 +24,10 @@ async function enter({ from, accessToken }: Source): Promise<Record<string, stri
 
   await page.body?.cancel();
 
+  if (page.status === 429) {
+    throw new Error("this tester has no free browser profile. Use the account of another tester");
+  }
+
   if (page.status !== 200 || profile === undefined) {
     throw new Error(`the site did not let us in: ${page.status}. Sign in again`);
   }
