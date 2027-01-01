@@ -287,6 +287,30 @@ test("an unfinished line never runs ahead of its cursor", async () => {
   });
 });
 
+test("a long stroke that loses its oldest points still moves between two samples", async () => {
+  const page = await openPeers();
+  await controlled(page);
+  await page.evaluate(() => {
+    for (const first of [0, 8]) {
+      const trail = Array.from({ length: 11 }, (_, at) => ({ x: first + at * 4, y: 2 }));
+
+      window.deliver([
+        { tab: "a", writer: "Ann", at: { x: first + 40, y: 2 }, color: "red", trail },
+      ]);
+    }
+  });
+
+  const shown = [];
+
+  for (const part of [1 / 4, 1 / 2, 3 / 4, 1.01]) {
+    const { cursor, trail } = await frame(page, 100 + 33 * part);
+
+    shown.push([cursor, trail[0], trail.at(-1)]);
+  }
+
+  expect(shown).toEqual([42, 44, 46, 48].map((x) => [`translate(${x} 2)`, "8,2", `${x},2`]));
+});
+
 test("reduced motion jumps to the newest cursor at once", async () => {
   const page = await openPeers();
   await page.emulateMedia({ reducedMotion: "reduce" });

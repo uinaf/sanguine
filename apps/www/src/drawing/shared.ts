@@ -2,6 +2,7 @@ import { openDrawing } from "@sanguine.build/client/browser";
 import type { DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
 import { object, parse, string } from "valibot";
+import { agentBar } from "./agent-bar.ts";
 import { button, element, label } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
 import { peersLayer } from "./peers.ts";
@@ -310,6 +311,7 @@ export async function join(board: Board) {
   });
 
   const recover = recovery(room);
+  const agents = agentBar(room);
 
   function render() {
     if (!view) {
@@ -321,6 +323,7 @@ export async function join(board: Board) {
     const enabled = loaded && state.canEdit && !expired;
     label("controls").inert = !enabled;
     label("studio").inert = !enabled;
+    button("add-agent").disabled = !enabled;
 
     const onDevice = room.unsaved().every((change) => change.isOnDevice);
 
@@ -335,6 +338,7 @@ export async function join(board: Board) {
     const marks = room.marks();
 
     if (prior !== marks) {
+      invitation.hidden ||= marks.some(({ ink }) => ink !== "");
       view.render(marks);
       prior = marks;
     }
@@ -347,6 +351,7 @@ export async function join(board: Board) {
     }
 
     show?.render(room.peers());
+    agents.render();
   }
 
   function watch(saving: Promise<void>) {

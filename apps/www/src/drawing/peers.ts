@@ -1,4 +1,6 @@
 import type { Peer } from "@sanguine.build/client/drawing";
+
+import { agentIn } from "./agents.ts";
 import { paper } from "./controls.ts";
 
 type Point = Peer["at"];
@@ -135,25 +137,23 @@ export function peersLayer() {
       put(item.trail, "stroke", color);
       put(item.cursor, "fill", color);
 
-      if (item.name.textContent !== peer.writer) {
-        item.name.textContent = peer.writer;
+      const name = agentIn(peer.writer) ?? peer.writer;
+
+      if (item.name.textContent !== name) {
+        item.name.textContent = name;
       }
 
-      const length = points
-        .slice(1)
-        .reduce((total, point, index) => total + distance(point, points[index] ?? point), 0);
-
       const was = jump ? peer.at : pointAt(item.line, item.shown).at;
-      item.base = follows && !jump && item.line === item.points ? Math.min(item.shown, length) : 0;
-      item.line = follows ? points : [was, peer.at];
       item.points = points;
-      item.length = follows ? length : distance(peer.at, was);
-      item.shown = follows ? item.shown : 0;
+      item.line = follows ? points : [was, peer.at];
+      item.length = item.line
+        .slice(1)
+        .reduce((total, point, index) => total + distance(point, item.line[index] ?? point), 0);
+      item.base = Math.max(0, item.length - distance(was, peer.at));
+      item.shown = item.base;
       item.start = performance.now();
 
-      if (jump || distance(peer.at, was) === 0) {
-        item.shown = follows ? item.length : 0;
-        item.base = item.shown;
+      if (item.base === item.length) {
         draw(item);
       } else {
         frame ??= requestAnimationFrame(step);
