@@ -1218,6 +1218,30 @@ export const fixed: ReadonlyArray<Fixed> = [
       ],
     },
   },
+  {
+    name: "a closed tab finishes while a start or an undo goes on",
+    rule: "E14",
+    story: {
+      ...{
+        seed: 951_044,
+        calm: false,
+        tabs: 4,
+        agents: [2, 0, 0, 0],
+        servers: 2,
+        last: 1,
+        lasts: 34_000,
+      },
+      steps: [
+        { do: "close", at: 14_000, tab: 1, lasts: 621, crashes: true, forGood: false },
+        { do: "edit", at: 16_700, tab: 3, act: "move", card: 3, id: 4 },
+        { do: "edit", at: 16_700, tab: 3, act: "create", card: 2, id: 2 },
+        { do: "close", at: 17_000, tab: 3, lasts: 1253, crashes: true, forGood: true },
+        { do: "edit", at: 19_000, tab: 3, act: "create", card: 1, id: 1 },
+        { do: "edit", at: 19_000, tab: 2, act: "move", card: 4, id: 5 },
+        { do: "close", at: 19_200, tab: 3, lasts: 28, crashes: true, forGood: true },
+      ],
+    },
+  },
 ];
 
 export type Known = Fixed & {

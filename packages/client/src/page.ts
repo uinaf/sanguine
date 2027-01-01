@@ -199,7 +199,9 @@ export async function openPage(
     own.isHolding() ? "for an unresolved undo" : holdOwnBack();
 
   async function goOnAll(): Promise<void> {
-    await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ goOn }) => goOn()));
+    const going = [own, ...helpers.filter(({ isEnding }) => !isEnding).map(({ client }) => client)];
+
+    await Promise.all(going.map(({ goOn }) => goOn()));
   }
 
   function goOnLater(): void {
