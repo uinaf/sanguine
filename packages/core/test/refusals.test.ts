@@ -28,6 +28,22 @@ const unknownChange: Change = { seenUpTo: 0, kind: { case: "unknown" }, unknown:
 const answersTo = (core: Core, ...proposals: ReadonlyArray<Proposal>) =>
   tell(core, decide(...proposals));
 
+const createWith = (...names: ReadonlyArray<string>): Change => ({
+  seenUpTo: 0,
+  kind: {
+    case: "create",
+    value: {
+      objectId: "new",
+      type: "card",
+      ...{ place: { parentId: "", order: Uint8Array.of(0x80) }, point: { x: 0, y: 0 } },
+      fields: names.map((name, at) => ({
+        name,
+        value: { kind: { case: "whole", value: at } },
+      })),
+    },
+  },
+});
+
 async function withCard(): Promise<Core> {
   const core = await newCore();
 
@@ -85,27 +101,8 @@ test.for<[string, ReadonlyArray<Change>, string]>([
     [set("card", "x", 1), create("new"), remove("none")],
     "objectMissing",
   ],
-  [
-    "a field twice",
-    [
-      {
-        seenUpTo: 0,
-        kind: {
-          case: "create",
-          value: {
-            objectId: "new",
-            type: "card",
-            ...{ place: { parentId: "", order: Uint8Array.of(0x80) }, point: { x: 0, y: 0 } },
-            fields: [1, 2].map((whole) => ({
-              name: "x",
-              value: { kind: { case: "whole", value: whole } },
-            })),
-          },
-        },
-      },
-    ],
-    "fieldTwice",
-  ],
+  ["a field twice", [createWith("x", "x")], "fieldTwice"],
+  ["a later field twice", [createWith("x", "y", "y")], "fieldTwice"],
 ])("an edit with %s is refused and changes nothing", async ([, changes, reason]) => {
   const core = await withCard();
   const asked = edit("A1/x", "bot", changes);

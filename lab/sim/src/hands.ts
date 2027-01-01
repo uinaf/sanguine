@@ -25,7 +25,7 @@ function meets(
 ): string | undefined {
   return held.find(
     (card) =>
-      parents.some((parent) => pathOf(canvas, parent).includes(card)) ||
+      parents.some((parent) => canvas.cards.has(parent) && pathOf(canvas, parent).includes(card)) ||
       ids.some(
         (id) =>
           canvas.cards.has(id) &&
@@ -130,6 +130,8 @@ export type Hands = {
   ) => void;
   /** The ids that the room held when the core decided this stored entry. */
   readonly heldFor: (bytes: Uint8Array) => ReadonlySet<string> | undefined;
+  /** A core stopped on these edits. A single one blocks its client for a minute (R3). */
+  readonly coreStops: (server: string, digests: ReadonlyArray<Uint8Array>) => void;
   /** Why nobody can have held one of these cards since the edit came, or undefined. */
   readonly lieAboutHold: (refused: Refused) => string | undefined;
   /** Whether somebody held a card in its way for all the time since the edit came. */
@@ -141,7 +143,7 @@ export type Hands = {
 
 export function watchHands(
   { fail, saw, now, story }: Stage,
-  { entries, canvases, editsOf, placeOf }: Books,
+  { edits, entries, canvases, editsOf, placeOf }: Books,
   people: Pick<People, "editAt">,
 ): Hands {
   const hands = new Set<Hand>();
@@ -161,6 +163,8 @@ export function watchHands(
   >();
 
   const heldByBytes = new Map<string, ReadonlyArray<string>>();
+  const blockedUntil = new Map<string, number>();
+  const skipped = new Set<Edit>();
 
   const groups = new Map<string, { number: number; at: number; isOpen: boolean }>();
   const marks = new Map<string, ReadonlyArray<string>>();
@@ -209,7 +213,10 @@ export function watchHands(
       return hand.isGranted();
     }
 
-    return hand.before.some((edit) => !isDecided(edit)) && (untilOf(hand) > now() || waits(hand));
+    return (
+      hand.before.some((edit) => !isDecided(edit) && !skipped.has(edit)) &&
+      (untilOf(hand) > now() || waits(hand))
+    );
   }
 
   function settle(): void {
@@ -424,6 +431,12 @@ export function watchHands(
       if (kind.case === "edit") {
         const { clientId, number, digest } = kind.value;
         const key = `${server} ${clientId}`;
+        const edit = people.editAt(tab, clientId, number);
+        const until = blockedUntil.get(key);
+
+        if (edit !== undefined && until !== undefined && until > now()) {
+          skipped.add(edit);
+        }
 
         undecided.set(key, openOf(server, clientId).add(number));
         const at = `${server} ${hex(digest)}`;
@@ -620,6 +633,21 @@ export function watchHands(
       const ids = heldByBytes.get(Buffer.from(bytes).toString("hex"));
 
       return ids === undefined ? undefined : new Set(ids);
+    },
+    coreStops: (server, digests) => {
+      const [only, ...others] = digests;
+
+      if (only === undefined || others.length > 0) {
+        return;
+      }
+
+      const digest = hex(only);
+
+      for (const edit of edits.values()) {
+        if (edit.digest === digest) {
+          blockedUntil.set(`${server} ${edit.client}`, now() + 60_000);
+        }
+      }
     },
     isSurelyHeld: ({ server, since, entries: before, edit }) => {
       const opening = opened.get(`${fences.get(server)} ${server} ${edit.client} ${edit.number}`);

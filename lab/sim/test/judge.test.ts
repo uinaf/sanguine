@@ -1745,6 +1745,22 @@ test.each([
   );
 });
 
+test("a retry that the device did not keep still hears a new absence", () => {
+  const failure = new Error("not kept");
+  const now = court(undefined, failure);
+
+  leaveEdit(now);
+  now.hears(notInLog(1, 1, 0));
+  now.judge.asksAgain(1, keyFor(1));
+  now.judge.doesNotTake(1, failure);
+  now.draws({ list: now.listed(1, { state: "refused", reason: "not kept", isFromBefore: false }) });
+  now.hears(notInLog(1, 1, 0));
+  now.draws({ list: now.listed(1, { state: "left", isFromBefore: false }) });
+  now.judge.asksAgain(1, keyFor(1));
+
+  expect(whats(now)).toEqual([]);
+});
+
 test.each([true, false])("a changed retry loses its lookup twice, second absence: %s", (again) => {
   const now = court();
   const key = keyFor(1);
@@ -1832,6 +1848,32 @@ test.each(["drop", "send", "queued"])(
     expect(whats(now)).toContain("the page forgot an edit");
   },
 );
+
+test("a changed retry that the device did not take leaves the original row as not kept", () => {
+  const failure = new Error("not kept");
+  const now = court(undefined, failure);
+  const { judge } = now;
+
+  refusesOne(now);
+  judge.asksAgain(1, keyFor(1));
+  judge.doesNotTake(1, failure);
+  const notKept = { state: "refused", reason: "not kept", isFromBefore: false } as const;
+  now.draws({ list: now.listed(1, notKept) });
+
+  const changes = changesOf("create", 1, 2);
+  judge.asks(1, 2, byHand(changes), keyFor(1));
+  judge.doesNotTake(2, failure);
+
+  const retry = {
+    key: "new/3",
+    work: { kind: "changes", changes },
+    ...notKept,
+  } as const;
+
+  now.draws({ list: [...now.listed(1, notKept), retry] });
+
+  expect(whats(now)).toEqual([]);
+});
 
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();
@@ -3067,6 +3109,24 @@ test.each([
   expect(whats(now)).toEqual(found);
 });
 
+test("a release does not wait for an edit of a client blocked by a trap", () => {
+  const now = court();
+  const { agentMoves } = sharesWithAnAgent(now);
+
+  now.judge.coreStops("server", [digestOf(changesOf("create", 1, 1), 1)]);
+
+  asksToHold(now, 1, false, 9);
+  grants(now, 1);
+  now.judge.holds(1, 50, ["card 1"], () => true);
+  now.asks(5, "nothing", 2);
+  now.sends(5);
+  now.judge.letsGo(1, 50);
+  asksToHold(now, 1, true, 5);
+
+  agentMoves();
+  expect(whats(now)).toEqual([]);
+});
+
 const refusals = (now: Court): ReadonlyArray<string> =>
   whats(now).filter((what) => what === "refused a good edit");
 
@@ -3429,6 +3489,54 @@ test.each([
     ]),
   );
   expect(whats(now).filter((what) => what === "refused for no hold")).toEqual(found);
+});
+
+test("a hold on an id that no object has does not cover a move into its id", () => {
+  const now = court();
+  const start = { kind: "start", name: "edit 3", plannedObjects: 0 } as const;
+
+  now.says({ case: "hold", value: { grab: 1, objectIds: ["card 2"], over: false } }, 9);
+  grants(now, 1);
+  now.passes(1);
+  now.agents[0] = 2;
+
+  const agent = { ...Ann, agent: { personId: Bo.id, run: 1 } };
+  const value = { ...requestOf(3, start), name: "edit 3", plannedObjects: 0 };
+
+  now.judge.asks(1, 3, taskOf(start));
+  now.stores(
+    must(
+      encodeEntry({
+        ...{ format: 4, savedAt: 2, writers: [agent] },
+        kind: { case: "runStarted", value },
+      }),
+    ),
+  );
+  now.gives();
+  now.getsFromBo(1, "create");
+  now.getsFromBo(2, "move", card("card 1", "edit 1", Bo));
+
+  const changes = changesOf("put into a group", 1, 4, new Map([["card 1", ""]])).map((change) => ({
+    ...change,
+    seenUpTo: 1,
+  }));
+
+  const task = { changes, run: 1, countsIn: "history" };
+  const content = must(encodeEditContent({ ...task, ...nameOf(4) }));
+  const digest = createHash("sha256").update(content).digest();
+
+  now.judge.asks(1, 4, task);
+  now.keeps([
+    { edit: { ...task, ...nameOf(4), clientId: "id", number: 4, digest }, state: "sent" },
+  ]);
+  now.leaves(4);
+  now.judge.openedGroup("server", [{ clientId: "id", number: 4 }], ["card 2"]);
+  now.hears({
+    case: "answer",
+    value: { clientId: "id", editNumber: 4, outcome: refusedFor(RefusalReason.changed) },
+  });
+
+  expect(refusals(now)).toEqual([]);
 });
 
 test.each([
