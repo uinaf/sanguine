@@ -21,21 +21,20 @@ const jobs = (workflow: string): Map<string, string> =>
       .map((job) => [/^ {2}(\S+):/u.exec(job)?.[1] ?? "", job]),
   );
 
-test("a pull request runs the quick and lost-edits checks, gated by verify", async () => {
+test("a pull request runs quick as verify and lost-edits beside it", async () => {
   const workflow = await readWorkflow("ci");
   const all = jobs(workflow);
-  const checks = all.get("checks") ?? "";
+  const verify = all.get("verify") ?? "";
 
   expect(triggers(workflow)).toEqual(["pull_request"]);
-  expect([...all.keys()]).toEqual(["checks", "verify"]);
-  expect(checks).toMatch(/^ {6}fail-fast: false$/mu);
-  expect(checks).toMatch(/^ {8}suite: \[quick, lost-edits\]$/mu);
-  expect(checks).toMatch(/^ {8}run: pnpm run "verify:\$\{\{ matrix\.suite \}\}"$/mu);
-  expect(checks).toMatch(/^ {10}name: evidence-\$\{\{ matrix\.suite \}\}$/mu);
-  expect(all.get("verify")).toMatch(/^ {4}needs: checks$/mu);
-  expect(all.get("verify")).toMatch(/^ {4}if: always\(\)$/mu);
-  expect(all.get("verify")).toMatch(/^ {10}RESULT: \$\{\{ needs\.checks\.result \}\}$/mu);
-  expect(all.get("verify")).toMatch(/^ {8}run: test "\$RESULT" = "success"$/mu);
+  expect([...all.keys()]).toEqual(["verify"]);
+  expect(verify).toMatch(/^ {4}name: \$\{\{ matrix\.check \}\}$/mu);
+  expect(verify).toMatch(/^ {6}fail-fast: false$/mu);
+  expect(verify).toMatch(/^ {10}- check: verify\n {12}suite: quick$/mu);
+  expect(verify).toMatch(/^ {10}- check: lost-edits\n {12}suite: lost-edits$/mu);
+  expect(verify).toMatch(/^ {8}run: pnpm run "verify:\$\{\{ matrix\.suite \}\}"$/mu);
+  expect(verify).toMatch(/^ {10}name: evidence-\$\{\{ matrix\.suite \}\}$/mu);
+  expect(verify).not.toMatch(/^ {4}needs:/mu);
 });
 
 test("a merge runs the full checks one run at a time", async () => {

@@ -47,19 +47,18 @@ export const slow: ReadonlyArray<SlowTest> = [
   },
   { files: "packages/artifacts/test/{folder,real}.test.ts", place: "full" },
   { files: "packages/checker/test/{check,thread}.test.ts", place: "full" },
+  {
+    files: "packages/client/test/{drag-preview,drags,editor,resize,viewport}.test.ts",
+    place: "full",
+  },
   { files: "packages/client/test/client.test.ts", place: "lost-edits" },
-  { files: "packages/client/test/drag-preview.test.ts", place: "lost-edits" },
-  { files: "packages/client/test/drags.test.ts", place: "lost-edits" },
   { files: "packages/client/test/drawing.test.ts", place: "lost-edits" },
-  { files: "packages/client/test/editor.test.ts", place: "lost-edits" },
   { files: "packages/client/test/edits.test.ts", place: "lost-edits" },
   { files: "packages/client/test/ledger.test.ts", place: "lost-edits" },
   { files: "packages/client/test/memory.test.ts", place: "lost-edits" },
   { files: "packages/client/test/page.test.ts", place: "lost-edits" },
-  { files: "packages/client/test/resize.test.ts", place: "lost-edits" },
   { files: "packages/client/test/server.test.ts", place: "lost-edits" },
   { files: "packages/client/test/shared.test.ts", place: "lost-edits" },
-  { files: "packages/client/test/viewport.test.ts", place: "lost-edits" },
   { files: "packages/client/test/waiters.test.ts", place: "lost-edits" },
   {
     files:

@@ -10,11 +10,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  verify:
+    name: ${{ matrix.check }}
     strategy:
       fail-fast: false
       matrix:
-        suite: [quick, lost-edits]
+        include:
+          - check: verify
+            suite: quick
+          - check: lost-edits
+            suite: lost-edits
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -71,16 +76,3 @@ jobs:
             .sanguine/evidence/*/storage/lab.db-wal
           include-hidden-files: true
           if-no-files-found: warn
-
-  verify:
-    needs: checks
-    if: always()
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions: {}
-
-    steps:
-      - name: Require every check
-        env:
-          RESULT: ${{ needs.checks.result }}
-        run: test "$RESULT" = "success"
