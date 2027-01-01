@@ -11,11 +11,11 @@ import { keepSizes, measure } from "./sizes.ts";
 await runMain(async () => {
   useRunFolder();
 
-  const [target = "", ...others] = process.argv.slice(2);
+  const [target = "", version, ...others] = process.argv.slice(2);
 
-  if (target === "" || others.length > 0) {
+  if (target === "" || others.length > 0 || (target.startsWith("--") && version !== undefined)) {
     throw new CouldNotRun(
-      "use: node tools/pack/src/main.ts FOLDER, or --accept-sizes, or --accept-names",
+      "use: node tools/pack/src/main.ts FOLDER [VERSION], or --accept-sizes, or --accept-names",
     );
   }
 
@@ -37,7 +37,7 @@ await runMain(async () => {
     return exit.ok;
   }
 
-  for (const { tarball } of await packAll(resolve(target))) {
+  for (const { tarball } of await packAll(resolve(target), version)) {
     console.log(tarball);
   }
 

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
 import { installedTool, tools } from "../../toolchain.ts";
-import { packAll, type Packed } from "../src/pack.ts";
+import { packAll, type Packed, refuseAssets } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { type Ended, run } from "../src/run.ts";
 import { compareSizes, measure, readSizes } from "../src/sizes.ts";
@@ -25,7 +25,7 @@ let registry: Registry = { url: "", close: () => {} };
 
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "sanguine-packed-"));
-  packed = await packAll(join(folder, "tarballs"));
+  packed = await packAll(join(folder, "tarballs"), "1.2.3");
   registry = await openRegistry(
     [...packed, await packNextCore()],
     [
@@ -416,9 +416,9 @@ test.each([
 
     expect(refused).toMatchObject({ code: 1, output: "" });
     expect(refused.problems).toContain(
-      `${core} ${nextVersion} opened this canvas, but the client or the room needs 0.0.0. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
+      `${core} ${nextVersion} opened this canvas, but the client or the room needs 1.2.3. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
     );
-    expect(await add(project, ...names().map((name) => `${name}@0.0.0`))).toMatchObject({
+    expect(await add(project, ...names().map((name) => `${name}@1.2.3`))).toMatchObject({
       code: 0,
     });
     expect(await start()).toEqual({
@@ -885,4 +885,52 @@ test("a package that is new, gone or much larger is named", () => {
     "gone had 5 bytes and has 0",
     "added had 0 bytes and has 7",
   ]);
+});
+
+test("a release has one version, checksums and a license for all that it installs", async () => {
+  const release = join(folder, "tarballs");
+  const version = "1.2.3";
+  const ours = new Set(packed.map(({ manifest }) => manifest.name));
+
+  for (const { manifest } of packed) {
+    expect(manifest.version).toBe(version);
+
+    const needed = Object.entries({
+      ...manifest.dependencies,
+      ...manifest.peerDependencies,
+    }).filter(([name]) => ours.has(name));
+
+    for (const [name, range] of needed) {
+      expect(range, `${manifest.name} needs ${name}`).toBe(version);
+    }
+  }
+
+  expect(await run("sha512sum", ["-c", "SHA512SUMS"], release)).toMatchObject({ code: 0 });
+
+  const project = await newProject("licenses");
+  const wanted = names().map((name) => `${name}@${version}`);
+  const locked = await runNpm(project, "install", "--package-lock-only", ...wanted);
+  expect(locked.code, locked.problems).toBe(0);
+
+  const lock = parse(
+    looseObject({ packages: record(string(), unknown()) }),
+    JSON.parse(await readFile(join(project, "package-lock.json"), "utf8")),
+  );
+
+  const installed = Object.keys(lock.packages)
+    .map((path) => path.split("node_modules/").at(-1) ?? "")
+    .filter((name) => name !== "" && !name.startsWith("@sanguine.build/"));
+
+  expect(JSON.parse(await readFile(join(release, "licenses.json"), "utf8"))).toEqual(
+    installed.toSorted().map((name) => ({ name, license: "MIT" })),
+  );
+});
+
+test("a release refuses a wrong version and a folder with an older one", async () => {
+  await expect(packAll(join(folder, "wrong"), "1.2.3-a..b")).rejects.toThrow("not a version");
+  await expect(packAll(join(folder, "tarballs"), "1.2.4")).rejects.toThrow("is not empty");
+});
+
+test("packing with a version refuses a picture", () => {
+  expect(() => refuseAssets("example", ["src/picture.png"])).toThrow("src/picture.png");
 });

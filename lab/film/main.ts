@@ -209,7 +209,7 @@ await sleep(1800);
 
 await button("Undo").click();
 
-await sees("35 cards are back. 5 cards stay as they are:");
+await sees("Its changes to 35 cards are undone. 5 cards stay as they are:");
 
 await cardsOnWeek(10, 35);
 

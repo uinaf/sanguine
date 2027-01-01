@@ -58,7 +58,7 @@ test("each person sees who asked the agent, who changed a card and who undid the
   await ben.clicks("Undo");
 
   const undone = (person: string, by: string) =>
-    `Planner, for ${person}: ${ask}. Undone by ${by}. 39 cards are back. 1 card stays as it is:`;
+    `Planner, for ${person}: ${ask}. Undone by ${by}. Its changes to 39 cards are undone. 1 card stays as it is:`;
 
   expect(await lookFor(ann.run, undone("Ben", "Ben"))).toBe(undone("Ben", "Ben"));
   expect(await lookFor(ben.run, undone("you", "you"))).toBe(undone("you", "you"));

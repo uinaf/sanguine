@@ -4,10 +4,12 @@ Turns `proto`, `proto/effect` and every folder in `packages` into the file that 
 
 ```sh
 node tools/pack/src/main.ts FOLDER          # one .tgz for each package
+node tools/pack/src/main.ts FOLDER VERSION  # one shared version, plus SHA512SUMS and licenses.json
 node tools/pack/src/main.ts --accept-sizes  # takes the new sizes, when a package had to grow or shrink
 node tools/pack/src/main.ts --accept-names  # takes the new public names
 ```
 
+- **A release folder is ready for a later signing job.** Every package and its dependency on another package of ours get `VERSION`. `SHA512SUMS` checks the tarballs with `sha512sum -c`, and `licenses.json` lists every third-party package users install with ours and its license. Packing with a version refuses a font or picture. The checkout does not change, nothing is signed or published, and two runs from one commit give the same bytes.
 - **Inside the repository the packages stay TypeScript,** so nobody builds before a test. A user gets JavaScript with types, because Node loads no TypeScript from `node_modules`.
 - **`files` in a `package.json` says what ships.** `exports` names the sources, and packing turns each `.ts` in it into its JavaScript and its types.
 - **`core.wasm` in the package of the core is a link** to the built core. Packing takes the file only when it comes from the sources of this checkout.

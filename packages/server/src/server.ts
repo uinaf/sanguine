@@ -17,7 +17,7 @@ import { newCopies } from "./copies.ts";
 import { coreFile, type Ears, endsWithin, openHost } from "./host.ts";
 import { listen, turnAway } from "./listen.ts";
 import { checkNames } from "./names.ts";
-import { answerCall } from "./outside/door.ts";
+import { answerCall, answerList } from "./outside/door.ts";
 import { openReviews, type ReviewCall } from "./outside/reviews.ts";
 import { openOutsideRuns } from "./outside/work.ts";
 import { openPackedCore } from "./packed-core.ts";
@@ -192,7 +192,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       request.headers.origin === undefined || door.access?.isFromOurPage(request) === true;
 
     function answerTool(request: IncomingMessage, response: ServerResponse): boolean {
-      const [, path = "", tool = ""] = /^(.+)\/tools\/([^/]*)$/u.exec(pathOf(request)) ?? [];
+      const [, path = "", tool] = /^(.+)\/tools(?:\/([^/]*))?$/u.exec(pathOf(request)) ?? [];
       const canvas = options.canvases.find(({ name }) => name === paths.get(path));
 
       if (canvas === undefined) {
@@ -200,24 +200,28 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       }
 
       if (mayCall(request)) {
-        answerCall(
-          { runs: outsideRuns, canvas, person: person.name, visit },
-          tool,
-          request,
-          response,
-        ).catch((error: unknown) => {
-          options.report(new Error(`a call of ${tool} failed`, { cause: error }));
+        if (tool === undefined) {
+          answerList(request, response);
+        } else {
+          answerCall(
+            { runs: outsideRuns, canvas, person: person.name, visit },
+            tool,
+            request,
+            response,
+          ).catch((error: unknown) => {
+            options.report(new Error(`a call of ${tool} failed`, { cause: error }));
 
-          if (response.headersSent) {
-            response.destroy();
-          } else {
-            say(
-              response,
-              500,
-              "The server could not answer this call. Tell the person you work for.",
-            );
-          }
-        });
+            if (response.headersSent) {
+              response.destroy();
+            } else {
+              say(
+                response,
+                500,
+                "The server could not answer this call. Tell the person you work for.",
+              );
+            }
+          });
+        }
       } else {
         say(response, 403, "Another site cannot call this.");
       }

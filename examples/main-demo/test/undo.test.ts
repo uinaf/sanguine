@@ -69,7 +69,7 @@ test("a partial undo of two fields says fields, and keeps the single-field summa
   await ann.clicks("Undo");
 
   const undone =
-    "Renamer, for you: Change a title and a week. Undone by you. 1 field is back. 1 change stays as it is:";
+    "Renamer, for you: Change a title and a week. Undone by you. Its changes to 1 field are undone. 1 change stays as it is:";
 
   expect(await lookFor(ann.run, undone)).toBe(undone);
   expect(await ann.kept()).toBe("Choose the date: week 20, by you");
@@ -108,6 +108,6 @@ test("two runs with the same name have separate Undo controls, and the newest ac
   }
 
   await ann.presses("Enter", labels[0] ?? "");
-  await expect.poll(ann.run).toMatch(/Undone by you\. 40 cards are back$/u);
+  await expect.poll(ann.run).toMatch(/Undone by you\. Its changes to 40 cards are undone$/u);
   expect(new Set(Object.values(await ann.weeks()))).toEqual(new Set([11]));
 });
