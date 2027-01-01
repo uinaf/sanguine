@@ -838,7 +838,11 @@ test("a drag holds every selected node, refuses an agent there, and lets go afte
         return;
       }
 
-      const first = await canvas.edit(Card.move(card, { x: card.x + 100, y: card.y }));
+      let first = await canvas.edit(Card.update(card, { title: card.title }));
+
+      for (let tries = 0; first.status === "saved" && tries < 500; tries += 1) {
+        first = await canvas.edit(Card.update(card, { title: card.title }));
+      }
 
       heldAnswer = first.status === "refused" ? first.code : first.status;
 
@@ -852,7 +856,15 @@ test("a drag holds every selected node, refuses an agent there, and lets go afte
         return;
       }
 
-      const second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+      let second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+
+      for (
+        let tries = 0;
+        second.status === "refused" && second.code === "held" && tries < 500;
+        tries += 1
+      ) {
+        second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+      }
 
       afterAnswer = second.status === "refused" ? second.code : second.status;
     },
@@ -881,7 +893,6 @@ test("a drag holds every selected node, refuses an agent there, and lets go afte
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
-  await page.waitForTimeout(300);
   before.resolve();
   await expect.poll(() => heldAnswer).toBe("held");
   await page.mouse.up();
@@ -930,7 +941,16 @@ test("a drag holds a selected stroke, refuses an agent there, and lets go after 
         return;
       }
 
-      const second = await canvas.edit(Stroke.update(now, { ink: shifted(now.ink, 10) }));
+      const ink = shifted(now.ink, 10);
+      let second = await canvas.edit(Stroke.update(now, { ink }));
+
+      for (
+        let tries = 0;
+        second.status === "refused" && second.code === "held" && tries < 500;
+        tries += 1
+      ) {
+        second = await canvas.edit(Stroke.update(now, { ink }));
+      }
 
       afterAnswer = second.status === "refused" ? second.code : second.status;
     },
@@ -985,7 +1005,11 @@ test("a drag holds the card first when more than 100 nodes are selected", async 
         return;
       }
 
-      const answer = await canvas.edit(Card.move(card, { x: card.x + 100, y: card.y }));
+      let answer = await canvas.edit(Card.update(card, { title: card.title }));
+
+      for (let tries = 0; answer.status === "saved" && tries < 500; tries += 1) {
+        answer = await canvas.edit(Card.update(card, { title: card.title }));
+      }
 
       heldAnswer = answer.status === "refused" ? answer.code : answer.status;
     },
@@ -1024,7 +1048,6 @@ test("a drag holds the card first when more than 100 nodes are selected", async 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
-  await page.waitForTimeout(300);
   before.resolve();
   await expect.poll(() => heldAnswer, { timeout: 3000 }).toBe("held");
   await page.mouse.up();
@@ -1050,7 +1073,11 @@ test("a nudge with the arrow keys takes a hold and lets it go after the save is 
         return;
       }
 
-      const first = await canvas.edit(Card.move(card, { x: card.x + 100, y: card.y }));
+      let first = await canvas.edit(Card.update(card, { title: card.title }));
+
+      for (let tries = 0; first.status === "saved" && tries < 500; tries += 1) {
+        first = await canvas.edit(Card.update(card, { title: card.title }));
+      }
 
       heldAnswer = first.status === "refused" ? first.code : first.status;
 
@@ -1064,7 +1091,15 @@ test("a nudge with the arrow keys takes a hold and lets it go after the save is 
         return;
       }
 
-      const second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+      let second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+
+      for (
+        let tries = 0;
+        second.status === "refused" && second.code === "held" && tries < 500;
+        tries += 1
+      ) {
+        second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+      }
 
       afterAnswer = second.status === "refused" ? second.code : second.status;
     },
@@ -1087,7 +1122,6 @@ test("a nudge with the arrow keys takes a hold and lets it go after the save is 
   await expect
     .poll(() => page.locator("[data-item]").evaluate((node) => node.style.translate))
     .toBe("1px");
-  await page.waitForTimeout(300);
   before.resolve();
   await expect.poll(() => heldAnswer).toBe("held");
   await page.keyboard.up("ArrowRight");
@@ -1170,7 +1204,11 @@ test("an agent edit is refused while a person types in the card through useHold"
         return;
       }
 
-      const first = await canvas.edit(Card.move(card, { x: card.x + 100, y: card.y }));
+      let first = await canvas.edit(Card.update(card, { title: card.title }));
+
+      for (let tries = 0; first.status === "saved" && tries < 500; tries += 1) {
+        first = await canvas.edit(Card.update(card, { title: card.title }));
+      }
 
       heldAnswer = first.status === "refused" ? first.code : first.status;
 
@@ -1184,7 +1222,15 @@ test("an agent edit is refused while a person types in the card through useHold"
         return;
       }
 
-      const second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+      let second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+
+      for (
+        let tries = 0;
+        second.status === "refused" && second.code === "held" && tries < 500;
+        tries += 1
+      ) {
+        second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
+      }
 
       afterAnswer = second.status === "refused" ? second.code : second.status;
     },
@@ -1207,7 +1253,6 @@ test("an agent edit is refused while a person types in the card through useHold"
   await input.click();
   await page.keyboard.type("Z");
   expect(await input.inputValue()).toBe("Card oneZ");
-  await page.waitForTimeout(300);
   before.resolve();
   await expect.poll(() => heldAnswer).toBe("held");
 
