@@ -22,7 +22,12 @@ export const AskedEnd = object({
   requestId: array(number()),
 });
 
-export const backendPaths = { reached: "/reached", endAccess: "/end-access" } as const;
+/** The ids of all objects that are hidden from now on. */
+export const AskedHidden = array(string());
+
+export const backendPaths = {
+  ...{ reached: "/reached", endAccess: "/end-access", hide: "/hide" },
+} as const;
 
 export function addressOf({ canvas, person, agent }: Asked, path = "/"): string {
   const asked = new URLSearchParams({ canvas });

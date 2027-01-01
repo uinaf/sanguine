@@ -71,6 +71,7 @@ import { relayDrags } from "./drags.ts";
 import { newLog, type Log } from "./log.ts";
 import { newOlder } from "./older.ts";
 import { type Opened, openCanvas } from "./opening.ts";
+import { withoutHidden } from "./hidden.ts";
 import { mayMeetHold, newHolds } from "./holds.ts";
 import { newPending } from "./pending.ts";
 import { type Inquiry, openQuestions, type Settled } from "./questions.ts";
@@ -153,6 +154,12 @@ export type Host = {
   readonly note?: (line: string) => void;
   /** With it, somebody without a `sender` can join with a signed pass. */
   readonly passes?: Passes | undefined;
+  /**
+   * The ids of the objects whose values no reader gets, also not from older entries. The journal keeps
+   * them. The room asks when it opens, so use `reopen` after a change. An object that people already see
+   * stays on their screens until an edit deletes it.
+   */
+  readonly hidden?: ((canvas: string) => ReadonlySet<string>) | undefined;
   /** Agents can propose changes but cannot write directly, even with edit permission. */
   readonly requireAgentApproval?: boolean;
   /**
@@ -1123,11 +1130,25 @@ function runRoom(start: Start): Room {
     return undefined;
   }
 
+  const hidden = host.hidden?.(canvas);
+
+  function forReaders(entry: Uint8Array): Uint8Array | undefined {
+    try {
+      return hidden === undefined || hidden.size === 0 ? entry : withoutHidden(entry, hidden);
+    } catch (error) {
+      report(new Broken("an entry cannot go to readers", { cause: error }));
+      void stepDown();
+
+      return undefined;
+    }
+  }
+
   const pieces = sharePieces(
     log,
     older,
     () => connections.values().some(({ reader }) => reader?.isBehind() === true),
     memory.keptPieceBytes,
+    forReaders,
   );
 
   function tell(
