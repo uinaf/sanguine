@@ -24,10 +24,12 @@
   "devDependencies": {
     "@sanguine.build/testing": "workspace:*",
     "@types/sql.js": "1.4.9",
+    "@types/ws": "8.18.2",
     "astro": "7.5.3",
     "playwright": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "ws": "8.23.4"
   }
 }
