@@ -1,6 +1,7 @@
 import type { Browser, Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { otherSecret } from "../../../packages/access/test/by-hand.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import {
   assertionFor,
@@ -83,13 +84,26 @@ test("nobody gets a file, a profile or a socket without a good Access assertion"
   expect(other.status).toBe(403);
 });
 
-test.each(["ORIGIN", "ACCESS_ISSUER", "ACCESS_AUDIENCE", "TESTERS"])(
-  "without %s the host serves nobody",
+const closed = "This canvas is closed for now. Your strokes are safe. Try again later.";
+
+test("with a secret that is too short, the host serves nobody and says so", async () => {
+  const { ask, kill, start } = await openRestricted();
+
+  await kill();
+  await start({ PASS_SECRET: "x".repeat(31) });
+  expect(await ask("/", { signed: assertionFor(ann) })).toMatchObject({
+    status: 503,
+    text: closed,
+  });
+});
+
+test.each(["ORIGIN", "ACCESS_ISSUER", "ACCESS_AUDIENCE", "PASS_SECRET", "TESTERS"])(
+  "without %s the host serves nobody and says so",
   async (name) => {
     const { ask } = await openRestricted(name);
     const { status, text } = await ask("/", { signed: assertionFor(ann) });
 
-    expect({ status, text }).toEqual({ status: 503, text: "" });
+    expect({ status, text }).toEqual({ status: 503, text: closed });
   },
 );
 
@@ -236,7 +250,23 @@ test("the room hears nobody without a pass of the same profile, and a pass ends"
   expect((await page.request.get(origin)).status()).toBe(403);
 });
 
-test("two profiles draw, see each other, and find every stroke once after a crash", async () => {
+test("a new pass reaches the room, so the page keeps its connection past the end of the old one", async () => {
+  const { origin } = await openRestricted();
+  const exp = Math.floor(Date.now() / 1000) + 6;
+  const page = await visit(await launch(), origin, assertionFor(ann, { exp }));
+  let sockets = 0;
+
+  page.on("websocket", () => {
+    sockets += 1;
+  });
+  await draw(page);
+  await page.context().addCookies([signedIn(origin, assertionFor(ann))]);
+  await expect.poll(() => Date.now(), { timeout: 10_000 }).toBeGreaterThan(exp * 1000 + 500);
+  expect(await save(page, "with the new pass")).toBe("saved");
+  expect(sockets).toBe(1);
+});
+
+test("two profiles draw, see each other, and find every stroke once after a crash and with a new secret", async () => {
   const host = await openRestricted();
   const browser = await launch();
   const first = await visit(browser, host.origin, assertionFor(ann));
@@ -302,7 +332,7 @@ test("two profiles draw, see each other, and find every stroke once after a cras
   await expect
     .poll(() => first.evaluate(() => restricted.canvas?.state().state))
     .toBe("on_this_device");
-  await host.start();
+  await host.start({ PASS_SECRET: otherSecret });
   expect(await offline).toBe("saved");
 
   const all = ["ann 1", "ann offline", "ben 1"];
