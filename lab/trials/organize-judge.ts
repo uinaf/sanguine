@@ -45,24 +45,24 @@ const whyOf = (text: string, status: number): string =>
   /^(?:Not saved|Not started|Not done|Not suggested): ([\w-]+)\./u.exec(text)?.[1] ??
   (status === 400 ? "invalid" : `status_${status}`);
 
-const CallEvent = object({ tool: string() });
-const AnswerEvent = object({ status: number(), text: string() });
+const CallEvent = object({ call: number(), tool: string() });
+const AnswerEvent = object({ call: number(), status: number(), text: string() });
 
 function callsFrom(events: ReadonlyArray<object>) {
   const refusals: Array<{ why: string; status: number }> = [];
-  let tool: string | undefined;
-  let toolCalls = 0;
+  const tools = new Map<number, string>();
 
   for (const event of events) {
     if (is(CallEvent, event)) {
-      tool = event.tool;
-      toolCalls += 1;
-    } else if (tool === "edit" && is(AnswerEvent, event) && [400, 409].includes(event.status)) {
-      refusals.push({ why: whyOf(event.text, event.status), status: event.status });
+      tools.set(event.call, event.tool);
+    } else if (is(AnswerEvent, event) && tools.get(event.call) === "edit") {
+      if ([400, 409].includes(event.status)) {
+        refusals.push({ why: whyOf(event.text, event.status), status: event.status });
+      }
     }
   }
 
-  return { toolCalls, refusals };
+  return { toolCalls: tools.size, refusals };
 }
 
 const overlapCount = (cards: ReadonlyArray<BoardCardNode>): number =>

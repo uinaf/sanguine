@@ -221,13 +221,14 @@ async function runOrganize(
   const control = controlOf(fault);
   const stop = new AbortController();
   const onSignal = () => stop.abort();
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
+
+  if (mode === "wait") {
+    process.once("SIGINT", onSignal);
+    process.once("SIGTERM", onSignal);
+  }
+
   let before: ReadonlyArray<BoardCardNode> = [];
   let recorded = false;
-  let endedWhy: "run" | "signal" | "too many calls" = "run";
-  let totalCalls = 0;
-  let extraCalls = 0;
 
   try {
     await using app = await startBoard();
@@ -266,27 +267,21 @@ async function runOrganize(
         const unsubscribe = page.subscribe(check);
         check();
         process.stdout.write(`Board address: ${proxy.url}\nTask: ${organizePrompt}\n`);
-        endedWhy = await done.promise;
+        const why = await done.promise;
         unsubscribe();
         stop.signal.removeEventListener("abort", onAbort);
-        record({
-          action: {
-            run: "run ended",
-            signal: "stopped by signal",
-            "too many calls": "too many calls",
-          }[endedWhy],
-        });
+        const action = why === "run" ? "run ended" : why === "signal" ? "stopped by signal" : why;
+        record({ action });
       } else {
         await script(page, proxy.url, record, fault);
       }
-
-      totalCalls = proxy.calls();
-      extraCalls = proxy.extra();
     } finally {
       hold?.letGo();
       await proxy?.close();
     }
 
+    const totalCalls = proxy?.calls() ?? 0;
+    const extraCalls = proxy?.extra() ?? 0;
     await app.kill();
     await app.start();
     page = await app.openTab(Board);
@@ -298,14 +293,10 @@ async function runOrganize(
     record({ stage: "report", report });
     let hard = [...report.hard];
     const [run] = after.runs;
+    const finished = run?.state.case === "ended" && run.state.reason === "finished";
+    let undoReport: ReturnType<typeof reviewUndo> | undefined;
 
-    if (
-      endedWhy === "run" &&
-      hard.length === 0 &&
-      run &&
-      run.state.case === "ended" &&
-      run.state.reason === "finished"
-    ) {
+    if (run && finished && hard.length === 0 && extraCalls === 0) {
       const moves = personMoves.filter((move) => move.title !== control.skipMove);
       const byTitle = new Map(page.list(BoardCard).map((card) => [card.title, card]));
 
@@ -345,12 +336,17 @@ async function runOrganize(
       }
 
       const afterSecond = boardPicture(page);
-      const undoReport = reviewUndo(before, undone, afterSecond);
+      undoReport = reviewUndo(before, undone, afterSecond);
       record({ stage: "undo report", report: undoReport });
       hard = [...hard, ...undoReport.hard];
     }
 
-    if (endedWhy === "too many calls") {
+    const passed =
+      finished && undoReport?.hard.length === 0 && hard.length === 0 && extraCalls === 0;
+
+    if (passed) {
+      record({ verdict: "passed" });
+    } else if (extraCalls > 0) {
       record({
         verdict: "failed",
         reason: "too many calls",
@@ -358,10 +354,11 @@ async function runOrganize(
         recorded: maxCalls,
         extra: extraCalls,
       });
-    } else if (hard.length > 0) {
-      record({ verdict: "failed", reason: hard.join("; ") });
     } else {
-      record({ verdict: "passed" });
+      record({
+        verdict: "failed",
+        reason: hard.join("; ") || (finished ? "undo report missing" : "run did not finish"),
+      });
     }
 
     recorded = true;

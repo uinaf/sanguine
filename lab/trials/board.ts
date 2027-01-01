@@ -105,9 +105,9 @@ export async function startProxy(
         return;
       }
 
-      calls += 1;
+      const call = ++calls;
 
-      if (calls > maxCalls) {
+      if (call > maxCalls) {
         extra += 1;
 
         if (!stopped) {
@@ -127,7 +127,7 @@ export async function startProxy(
         input = JSON.parse(body);
       } catch {}
 
-      record({ tool, input });
+      record({ call, tool, input });
 
       const answer = await fetch(new URL(path, target), {
         method: "POST",
@@ -149,7 +149,7 @@ export async function startProxy(
               ? "invalid"
               : "unavailable";
 
-      record({ status: answer.status, outcome, text: answer.text });
+      record({ call, status: answer.status, outcome, text: answer.text });
       response.writeHead(answer.status, { "content-type": "text/plain; charset=utf-8" });
       response.end(answer.text);
     })().catch(() => {
