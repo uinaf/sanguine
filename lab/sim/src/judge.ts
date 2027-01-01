@@ -107,6 +107,10 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
     ...owners,
     ...{ keeps: devices.keeps, tries: devices.tries, goesBack: devices.goesBack },
     ...{ holds: hands.holds, letsGo: hands.letsGo, mustHold: hands.mustHold },
+    coreStops: (server, digests) => {
+      owners.coreStops(server, digests);
+      hands.coreStops(server, digests);
+    },
     openedGroup: hands.openedGroup,
     settledRefusal: hands.settledRefusal,
     losesHolds: (tab, who) => {

@@ -302,7 +302,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     const edit = devices.of(from.tab).mine.get(key);
     const { absent } = speakerOf(from);
 
-    if (edit?.number === editNumber && outcome.case === "notInLog") {
+    if ((edit?.number ?? edit?.before?.number) === editNumber && outcome.case === "notInLog") {
       absent.add(key);
     } else {
       absent.delete(key);

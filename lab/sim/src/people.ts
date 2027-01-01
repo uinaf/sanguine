@@ -389,7 +389,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           each.number === undefined &&
           each.state === wanted &&
           each.choice !== "done" &&
-          !isReplaced(all, each),
+          (each === page.listed.get(item.key) || !isReplaced(all, each)),
       );
 
       const edit = isNew

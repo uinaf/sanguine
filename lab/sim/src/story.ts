@@ -59,7 +59,7 @@ export const runActs = ["start", "finish", "stop", "undo"] as const;
 
 export const cuts = ["clean", "late", "half-open"] as const;
 export const stalls = ["up", "down", "both"] as const;
-export const tampers = ["drop", "double", "swap"] as const;
+export const tampers = ["drop", "double"] as const;
 
 export const moments = [
   "now",
@@ -371,7 +371,6 @@ export function inWords(step: Step): string {
       return {
         drop: `the next message ${way} ${nameOf(step.tab)} is lost`,
         double: `the next message ${way} ${nameOf(step.tab)} arrives twice`,
-        swap: `the next message ${way} ${nameOf(step.tab)} arrives after the one behind it`,
       }[step.how];
     }
 
