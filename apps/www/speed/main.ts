@@ -36,14 +36,15 @@ const rowGap = 95;
 const cookieName = "CF_Authorization";
 const profileName = "__Host-sanguine-profile";
 
+const Profiles = pipe(string(), parseJson(), array(string()));
+
 const profilesOf = ({ host }: URL) =>
   join(import.meta.dirname, "../../../.sanguine/speed", `${host.replace(":", "-")}.json`);
 
-const readProfiles = async (url: URL): Promise<ReadonlyArray<string>> =>
-  parse(
-    pipe(string(), parseJson(), array(string())),
-    await readFile(profilesOf(url), "utf8").catch(() => "[]"),
-  );
+const readProfiles = (url: URL): Promise<ReadonlyArray<string>> =>
+  readFile(profilesOf(url), "utf8")
+    .then((text) => parse(Profiles, text))
+    .catch(() => []);
 
 async function keepProfiles(url: URL, contexts: ReadonlyArray<BrowserContext>): Promise<void> {
   const cookies = (await Promise.all(contexts.map((context) => context.cookies(url.href)))).flat();
@@ -151,7 +152,7 @@ async function measure(from: string): Promise<number> {
       page.setDefaultTimeout(30_000);
       const answer = await page.goto(url.href);
 
-      if (answer?.status() === 403 && known.length > 0) {
+      if (answer?.status() === 403 && /^This profile belongs to/u.test(await answer.text())) {
         await rm(profilesOf(url), { force: true });
         throw new CouldNotRun("The site does not know the profiles of the last run. Run it again.");
       }

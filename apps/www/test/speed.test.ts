@@ -34,12 +34,12 @@ test("speed measures the shared drawing and leaves the strokes of others alone",
   await expect.poll(() => marks(ben).count()).toBe(1);
   await ready(ben);
 
-  const run = () =>
+  const run = (token: string) =>
     promisify(execFile)(process.execPath, [main, "--from", host.origin], {
       env: { ...process.env, ACCESS_TOKEN: token },
     });
 
-  const { stdout } = await run();
+  const { stdout } = await run(token);
 
   expect(stdout).not.toContain(token);
 
@@ -72,9 +72,18 @@ test("speed measures the shared drawing and leaves the strokes of others alone",
   const kept = join(root, ".sanguine/speed", `${new URL(host.origin).host.replace(":", "-")}.json`);
 
   onTestFinished(() => rm(kept, { force: true }));
-  expect(JSON.parse(await readFile(kept, "utf8"))).toHaveLength(2);
+
+  const good = await readFile(kept, "utf8");
+
+  expect(JSON.parse(good)).toHaveLength(2);
+  await expect(run("expired")).rejects.toThrow(/The page answered 403/u);
+  expect(await readFile(kept, "utf8"), "a bad sign-in says nothing about the profiles").toBe(good);
+  await writeFile(kept, good.slice(0, 20));
+  await expect(run("expired"), "half a file is no profile").rejects.toThrow(
+    /The page answered 403/u,
+  );
   await writeFile(kept, JSON.stringify(["0", "0"]));
-  await expect(run()).rejects.toThrow(/does not know the profiles of the last run/u);
+  await expect(run(token)).rejects.toThrow(/does not know the profiles of the last run/u);
   await expect(readFile(kept)).rejects.toThrow(/ENOENT/u);
 }, 120_000);
 
