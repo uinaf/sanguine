@@ -6,12 +6,14 @@ import {
   minLength,
   nonEmpty,
   object,
+  optional,
   pipe,
   rawCheck,
   regex,
   safeParse,
   string,
   transform,
+  trim,
 } from "valibot";
 
 import type { Fetcher } from "./platform.ts";
@@ -36,6 +38,14 @@ const Config = object({
         addIssue();
       }
     }),
+  ),
+  OWNER: optional(
+    pipe(
+      string(),
+      trim(),
+      transform((email) => email.toLowerCase()),
+      nonEmpty(),
+    ),
   ),
   TESTERS: pipe(
     string(),

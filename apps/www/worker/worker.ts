@@ -1,6 +1,6 @@
 import { type Tester, verify } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
-import { type Action, askEntrance, canvasPath } from "./entrance.ts";
+import { type Action, askAsOwner, askEntrance, canvasPath } from "./entrance.ts";
 
 export { Checker } from "@sanguine.build/cloudflare/checker";
 
@@ -32,6 +32,37 @@ function guarded(answer: Response, cache = "private, no-cache", cookie?: string 
   return new Response(answer.body, { status, statusText, headers });
 }
 
+async function ownerAnswer(
+  request: Request,
+  env: Env,
+  tester: Tester,
+  isOwn: boolean,
+): Promise<Response> {
+  const { origin, pathname, searchParams } = new URL(request.url);
+  const action = pathname === "/owner" ? "people" : pathname.slice("/owner/".length);
+
+  if (action === "people" && request.method === "GET") {
+    return askAsOwner(env, tester, action, searchParams.get("remove") ?? "");
+  }
+
+  if (action !== "remove" && action !== "restore") {
+    return deny(404);
+  }
+
+  if (request.method !== "POST") {
+    return deny(405);
+  }
+
+  if (!isOwn) {
+    return deny(403);
+  }
+
+  const writer = new URLSearchParams(await request.text()).get("writer") ?? "";
+  const { ok, status } = await askAsOwner(env, tester, action, writer);
+
+  return ok ? Response.redirect(`${origin}/owner`, 303) : deny(status);
+}
+
 async function page(request: Request, env: Env, tester: Tester): Promise<Response> {
   const { pathname } = new URL(request.url);
 
@@ -54,6 +85,13 @@ async function page(request: Request, env: Env, tester: Tester): Promise<Respons
   }
 
   const visit = await askEntrance(env, "visit", tester, request);
+
+  if (visit.status === 410) {
+    return guarded(
+      new Response("The owner has removed you from this drawing.", { status: 403 }),
+      "no-store",
+    );
+  }
 
   if (visit.status === 403 || visit.status === 429) {
     const message =
@@ -94,6 +132,10 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
 
   if (verdict.tag !== "tester") {
     return deny(verdict.tag === "refused" ? 403 : 503);
+  }
+
+  if (verdict.isOwner && (pathname === "/owner" || pathname.startsWith("/owner/"))) {
+    return guarded(await ownerAnswer(request, env, verdict.tester, isOwn), "no-store");
   }
 
   if (known === undefined) {

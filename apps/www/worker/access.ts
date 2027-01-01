@@ -24,7 +24,7 @@ import { accessKeys, assertion as limits } from "./limits.ts";
 export type Tester = { readonly id: string; readonly until: number };
 
 export type Verdict =
-  | { readonly tag: "tester"; readonly tester: Tester }
+  | { readonly tag: "tester"; readonly tester: Tester; readonly isOwner: boolean }
   | { readonly tag: "ended"; readonly id: string }
   | { readonly tag: "refused" }
   | { readonly tag: "unavailable" };
@@ -174,5 +174,7 @@ export async function verify(
 
   const until = Math.min(claims.exp * 1000, Date.now() + limits.longestSeconds * 1000);
 
-  return { tag: "tester", tester: { id: claims.sub, until } };
+  const isOwner = claims.email.toLowerCase() === config.OWNER;
+
+  return { tag: "tester", tester: { id: claims.sub, until }, isOwner };
 }
