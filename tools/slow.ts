@@ -87,10 +87,12 @@ export const slow: ReadonlyArray<SlowTest> = [
   { files: "packages/room/test/snapshots.test.ts", place: "lost-edits" },
   { files: "packages/room/test/window.test.ts", place: "lost-edits" },
   { files: "packages/server/test/access.test.ts", place: "lost-edits" },
+  { files: "packages/server/test/agents.test.ts", place: "lost-edits" },
   { files: "packages/server/test/late.test.ts", place: "lost-edits" },
+  { files: "packages/server/test/outside.test.ts", place: "lost-edits" },
+  { files: "packages/server/test/outside-ends.test.ts", place: "lost-edits" },
   {
-    files:
-      "packages/server/test/{agents,agents-interrupted,host,outside,outside-ends,postgres,server}.test.ts",
+    files: "packages/server/test/{agents-interrupted,host,postgres,server}.test.ts",
     place: "full",
   },
   { files: "packages/testing/test/app.test.ts", place: "full" },
