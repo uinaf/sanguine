@@ -34,7 +34,7 @@ test("a merge runs the full checks one run at a time", async () => {
 
   expect(workflow).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]$/mu);
   expect(workflow).toMatch(
-    /^concurrency:\n {2}group: full-checks-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false$/mu,
+    /^concurrency:\n {2}group: full-checks-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false$/mu,
   );
 });
 

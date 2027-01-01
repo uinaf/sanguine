@@ -9,7 +9,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: full-checks-${{ github.ref }}
+  group: full-checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
