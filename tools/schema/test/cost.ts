@@ -30,7 +30,7 @@ const SMALLEST_UNKNOWN = 2;
 /**
  * The most that a message can take above twice its bytes and `perItem` for each item in it, if no
  * block that a growing list gave back were ever used again. The sizes of blocks are those of
- * `std/rt/buf.blood` and `compiler/llvm/runtime/freestanding.blood` in Blood 0.0.29. A block
+ * `std/rt/buf.blood` and `compiler/llvm/runtime/freestanding.blood` in Blood. A block
  * has 8 bytes for the allocator and 8 that guard its end, and only a text gets room to grow.
  */
 export const spareOf = (
