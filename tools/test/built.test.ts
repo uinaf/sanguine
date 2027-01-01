@@ -14,7 +14,7 @@ const nextBlood = "0.0.0-next";
 let root = "";
 
 const copied = [
-  ...["blood", "packages/core", "proto", "tools"],
+  ...["blood", "packages/core", "packages/journal/package.json", "proto", "tools"],
   ...[".gitignore", ".node-version", "package.json", "tsconfig.json", "vite.config.ts"],
 ];
 
@@ -81,7 +81,7 @@ test("single tests run on the files that this checkout built", async () => {
 });
 
 test("a single test right after a new compiler refuses the files of the old one", async () => {
-  await change("tools/toolchain.ts", `"${tools.blood.version}"`, `"${nextBlood}"`);
+  await change("blood/workspace.blood", `"${tools.blood.version}"`, `"${nextBlood}"`);
 
   expect(await runSingleTests()).toEqual([
     "core.wasm comes from Blood OLD, but this checkout uses NEW",
@@ -117,7 +117,7 @@ const otherBytes = `${core} is not the file that its stamp names. Run: node tool
 test.each([
   {
     what: "another compiler",
-    edit: () => change("tools/toolchain.ts", `"${tools.blood.version}"`, `"${nextBlood}"`),
+    edit: () => change("blood/workspace.blood", `"${tools.blood.version}"`, `"${nextBlood}"`),
     says: `${core} comes from Blood ${tools.blood.version}, but this checkout uses ${nextBlood}. Run: node tools/build.ts core`,
   },
   {

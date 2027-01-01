@@ -13,8 +13,8 @@ node tools/pack/src/main.ts --accept-names  # takes the new public names
 - **Inside the repository the packages stay TypeScript,** so nobody builds before a test. A user gets JavaScript with types, because Node loads no TypeScript from `node_modules`.
 - **`files` in a `package.json` says what ships.** `exports` names the sources, and packing turns each `.ts` in it into its JavaScript and its types.
 - **`core.wasm` in the package of the core is a link** to the built core. Packing takes the file only when it comes from the sources of this checkout.
-- **Node 24.15 and newer, but not 25.0 to 25.7.** The journal needs `database.limits` of `node:sqlite`, which older ones do not have. [`toolchain.ts`](../toolchain.ts) pins the oldest one, and the test runs an app on it.
-- **Bun 1.4.5** installs the packages and runs the same app. We have tried no other version of Bun.
+- **The Node versions that [`packages/journal/package.json`](../../packages/journal/package.json) names in `engines`.** The journal needs `database.limits` of `node:sqlite`, which older ones do not have. [`toolchain.ts`](../toolchain.ts) installs the oldest one, and the test runs an app on it.
+- **The Bun version pinned in [`toolchain.ts`](../toolchain.ts)** installs the packages and runs the same app. We have tried no other version of Bun.
 - **[`sizes.json`](sizes.json)** has the unpacked bytes of each package without `core.wasm`. The test fails when the larger one of the old and the new size is more than 1.25 times the smaller one.
 - **[`names.json`](names.json)** has every public name of every entry, and says whether it is a type or a value. The test fails when a name comes, goes or changes its kind, so each change of the public API stands in the diff, and a reviewer sees it there. It does not see that a type itself has changed.
 

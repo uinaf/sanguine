@@ -30,6 +30,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test } from "vite-plus/t
 
 import { bloodSource, sourceFolder } from "../blood-source.ts";
 import { cacheFolder, toolFolder, tools } from "../toolchain.ts";
+import { copyTools } from "./copy.ts";
 
 const pinned = join(import.meta.dirname, "../pinned.ts");
 let root = "";
@@ -86,7 +87,7 @@ test.each([
   [["test", "-k", "vm"]],
   [["build", "swap.run"]],
 ])("gives blood %j a new store and takes it away", async (args) => {
-  await cp(join(pinned, ".."), join(root, "tools"), { recursive: true });
+  await copyTools(root);
 
   const folder = toolFolder(root, tools.blood);
 
@@ -198,7 +199,7 @@ test("a build gives the same file in another folder and after another history", 
 }, 120_000);
 
 async function buildWith(script: string): Promise<ChildProcessByStdio<null, Readable, Readable>> {
-  await cp(join(pinned, ".."), join(root, "tools"), { recursive: true });
+  await copyTools(root);
 
   const folder = toolFolder(root, tools.blood);
 

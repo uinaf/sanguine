@@ -1,7 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CouldNotRun } from "./exit.ts";
+import journal from "../packages/journal/package.json" with { type: "json" };
 
 const platforms = ["darwin-arm64", "linux-x64", "linux-arm64"] as const;
 
@@ -19,15 +20,16 @@ export type Tool = {
   programs: Array<{ path: string; reports: string }>;
 };
 
-const bloodVersion = "0.0.28";
+const workspace = readFileSync(join(import.meta.dirname, "../blood/workspace.blood"), "utf8");
+const bloodVersion = /toolchain:\s*"(?<version>[^"]+)"/u.exec(workspace)?.groups?.["version"] ?? "";
+const oldNodeVersion = /\d+\.\d+\.\d+/u.exec(journal.engines.node)?.[0] ?? "";
 const wasiVersion = "35";
 const arbitreVersion = "3.1.0";
 const zizmorVersion = "1.33.1";
 const newestPostgres = "19.0.0";
 const oldestPostgres = "15.20.0";
-const oldNodeVersion = "24.15.0";
 const bunVersion = "1.4.5";
-const workerdVersion = "1.20261223.1";
+const workerdPin = "1.20261223.1";
 
 const bloodRelease = `https://github.com/anomalyco/blood/releases/download/v${bloodVersion}/blood-${bloodVersion}`;
 const wasiRelease = `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${wasiVersion}/wasi-sdk-${wasiVersion}.0`;
@@ -39,7 +41,7 @@ const bunRelease = (platform: string) =>
   `https://registry.npmjs.org/@oven/bun-${platform}/-/bun-${platform}-${bunVersion}.tgz`;
 
 const workerdRelease = (platform: string) =>
-  `https://registry.npmjs.org/@cloudflare/workerd-${platform}/-/workerd-${platform}-${workerdVersion}.tgz`;
+  `https://registry.npmjs.org/@cloudflare/workerd-${platform}/-/workerd-${platform}-${workerdPin}.tgz`;
 
 const wasiPlatform: Record<Platform, string> = {
   "darwin-arm64": "arm64-macos",
@@ -63,6 +65,9 @@ const postgresMembers = (version: string, platform: Platform): Array<string> =>
   ["bin/initdb", "bin/postgres", "lib", "share"].map(
     (member) => `${postgresFolder(version, platform)}/${member}`,
   );
+
+const postgresShort = (version: string) => version.replace(/\.\d+$/u, "");
+const workerdReports = workerdPin.replace(/^\d+\.(\d{4})(\d{2})(\d{2})\..*$/u, "workerd $1-$2-$3");
 
 export const tools = {
   blood: {
@@ -180,8 +185,8 @@ export const tools = {
     strip: 1,
     members: (platform) => postgresMembers(newestPostgres, platform),
     programs: [
-      { path: "bin/postgres", reports: "postgres (PostgreSQL) 19.0" },
-      { path: "bin/initdb", reports: "initdb (PostgreSQL) 19.0" },
+      { path: "bin/postgres", reports: `postgres (PostgreSQL) ${postgresShort(newestPostgres)}` },
+      { path: "bin/initdb", reports: `initdb (PostgreSQL) ${postgresShort(newestPostgres)}` },
     ],
   },
   oldestPostgres: {
@@ -205,8 +210,8 @@ export const tools = {
     strip: 1,
     members: (platform) => postgresMembers(oldestPostgres, platform),
     programs: [
-      { path: "bin/postgres", reports: "postgres (PostgreSQL) 15.20" },
-      { path: "bin/initdb", reports: "initdb (PostgreSQL) 15.20" },
+      { path: "bin/postgres", reports: `postgres (PostgreSQL) ${postgresShort(oldestPostgres)}` },
+      { path: "bin/initdb", reports: `initdb (PostgreSQL) ${postgresShort(oldestPostgres)}` },
     ],
   },
   oldNode: {
@@ -258,7 +263,7 @@ export const tools = {
   },
   workerd: {
     name: "workerd",
-    version: workerdVersion,
+    version: workerdPin,
     license: "Apache-2.0",
     archives: {
       "darwin-arm64": {
@@ -276,7 +281,7 @@ export const tools = {
     },
     strip: 1,
     members: () => ["package/bin/workerd"],
-    programs: [{ path: "bin/workerd", reports: "workerd 2026-12-23" }],
+    programs: [{ path: "bin/workerd", reports: workerdReports }],
   },
 } as const satisfies Record<string, Tool>;
 
