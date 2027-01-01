@@ -1,0 +1,18 @@
+Break: An undo still says what it puts back into a hidden object
+Promise: hidden-goes-to-nobody
+Rule: S18
+Test: packages/room/test/hidden.test.ts > what is in a hidden object goes to no reader, and every other entry goes as it is
+
+diff --git a/packages/room/src/hidden.ts b/packages/room/src/hidden.ts
+index fca38750f..0f161bd58 100644
+--- a/packages/room/src/hidden.ts
++++ b/packages/room/src/hidden.ts
+@@ -88,7 +88,7 @@ function kindFor(kind: EntryKind, hidden: ReadonlySet<string>): EntryKind {
+               ...object,
+               back: object.back.map(({ value, ...rest }) => ({
+                 ...rest,
+-                ...(value && { value: blank(value) }),
++                ...(value && { value }),
+               })),
+             }
+           : object,
