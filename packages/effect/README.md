@@ -109,7 +109,7 @@ export default { fetch: app.fetch };
 
 ## In a browser
 
-**Browser types:** Use TypeScript 5.7 or later with `ES2020` or later and `DOM`. Effect 4.2.2 includes the `ESNext.Disposable` types that the [Promise SDK](https://github.com/uinaf/sanguine/blob/main/packages/client/README.md#a-page-without-react) needs. Browsers with `Symbol.asyncDispose` need no polyfill for it.
+**Browser types:** Use the TypeScript version and browser types that the [Promise SDK](https://github.com/uinaf/sanguine/blob/main/packages/client/README.md#a-page-without-react) names. The Effect version in [`pnpm-workspace.yaml`](https://github.com/uinaf/sanguine/blob/main/pnpm-workspace.yaml) includes the `ESNext.Disposable` types that it needs. Browsers with `Symbol.asyncDispose` need no polyfill for it.
 
 `openCanvas` asks for the service `CanvasClient`. `/browser` has the one of a page, and nothing else loads it:
 

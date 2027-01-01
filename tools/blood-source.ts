@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { cacheFolder } from "./toolchain.ts";
+import { cacheFolder, tools } from "./toolchain.ts";
 
 const commit = "c3b7430d145ebedb7248e0b92a86780d14c8c211";
 
@@ -17,7 +17,7 @@ export type Source = {
  * archive of a commit, so each folder has the tree id that it has in that commit.
  */
 export const bloodSource: Source = {
-  version: "0.0.28",
+  version: tools.blood.version,
   commit,
   url: `https://codeload.github.com/anomalyco/blood/tar.gz/${commit}`,
   folders: {

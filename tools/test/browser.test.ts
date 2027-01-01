@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import {
   access,
   chmod,
-  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -19,6 +18,7 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { bloodSource, sourceFolder } from "../blood-source.ts";
 import { toolFolder, tools } from "../toolchain.ts";
+import { copyTools } from "./copy.ts";
 
 const source = join(import.meta.dirname, "../..");
 const pinned = "161.0.8219.4";
@@ -77,11 +77,7 @@ async function installs(): Promise<string> {
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sanguine-browser-"));
-  await Promise.all(
-    ["tools", "package.json", ".node-version"].map((path) =>
-      cp(join(source, path), join(root, path), { recursive: true }),
-    ),
-  );
+  await copyTools(root);
 
   const playwright = join(root, "node_modules/playwright");
   const core = join(root, "node_modules/playwright-core");

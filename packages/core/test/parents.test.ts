@@ -314,3 +314,25 @@ test("a loop of parents is written, for the core to refuse, also with a node ins
 
   expect(parents).toEqual(["b", "a", "a"]);
 });
+
+test("a move with only x keeps the y of the given node on the canvas, and the saved y in a parent", () => {
+  const before = new Map([
+    ["top", nodeAt("top", "", 10)],
+    ["t", nodeAt("t", "", 100)],
+    ["in", nodeAt("in", "t", 10)],
+  ]);
+
+  const edit = ["top", "in"].map((id) => moveOf(id, { x: 300 }, before));
+
+  const down = (id: string, parentId: string): CanvasObject => ({
+    ...nodeAt(id, parentId, 10),
+    point: { x: 10 * 64, y: 64 },
+  });
+
+  const now = new Map([...before, ["top", down("top", "")], ["in", down("in", "t")]]);
+
+  expect(saved(writeChanges(Plan, edit, () => "new", undefined, now))).toMatchObject([
+    { kind: { value: { objectId: "top", point: { x: 300 * 64, y: 0 } } } },
+    { kind: { value: { objectId: "in", point: { x: 200 * 64, y: 64 } } } },
+  ]);
+});

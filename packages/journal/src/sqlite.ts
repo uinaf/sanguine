@@ -57,7 +57,7 @@ function requireDurable(database: DatabaseSync, platform: string): void {
 function requireLimits(database: Partial<Pick<DatabaseSync, "limits">>): void {
   if (database.limits === undefined) {
     throw new Error(
-      `the journal needs Node 24.15 or newer, but not 25.0 to 25.7. This is Node ${process.versions.node}`,
+      `the journal needs database.limits of node:sqlite, which Node ${process.versions.node} does not have. See the engines field in the package.json of @sanguine.build/journal`,
     );
   }
 }

@@ -10,7 +10,10 @@ import type { PagePicture } from "./page.ts";
 export type Kept<C extends AnyCanvas> = {
   /** Fits `get` with each type of the canvas, because a run can change nodes of any type. */
   readonly node: NodeId<never>;
-  /** What a removed node was at the end. Missing also when it does not fit the definition. */
+  /**
+   * What a removed node was at the end. Missing also when it does not fit the definition. When its
+   * parent is removed too, `x` and `y` count from that parent, because nobody keeps where it was.
+   */
   readonly gone: AnyNodeOf<C> | undefined;
 } & (
   | { readonly what: "node"; readonly why: "removed" }

@@ -68,7 +68,7 @@ export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
   const isCore = touched.some((path) => path.startsWith("blood/"));
 
   if (isCore) {
-    for (const path of ["blood", "tools", "package.json"]) {
+    for (const path of ["blood", "tools", "package.json", "packages/journal/package.json"]) {
       await cp(join(root, path), join(copy, path), {
         recursive: true,
         filter: (source) => !notSource.has(basename(source)),
