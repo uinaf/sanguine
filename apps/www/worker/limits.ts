@@ -37,7 +37,7 @@ export const passMessageBytes = 8 * 1024;
  */
 export const presence = {
   bytes: presenceLimits.maxBytes,
-  everyMs: 25,
+  everyMs: Math.ceil(presenceLimits.sampleMs / 2),
   burst: Math.ceil((2 * presenceLimits.staleMs) / presenceLimits.sampleMs),
   staleMs: presenceLimits.staleMs,
 };

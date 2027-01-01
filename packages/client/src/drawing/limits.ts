@@ -7,7 +7,7 @@ export const orderBytes = 64;
  * unfinished stroke. `maxBytes`: the largest message, and what may wait in the socket of a page.
  */
 export const presence = {
-  ...{ sampleMs: 50, staleMs: 3000, maxPoints: 128, maxBytes: 8192 },
+  ...{ sampleMs: 25, staleMs: 3000, maxPoints: 128, maxBytes: 8192 },
   ...{ firstRetryMs: 500, longestRetryMs: 10_000 },
   ...{ maxCoordinate: 1e6, maxWriter: 128 },
 };
