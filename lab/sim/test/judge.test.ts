@@ -1726,6 +1726,22 @@ test.each([
   );
 });
 
+test("a retry that the device did not keep still hears a new absence", () => {
+  const failure = new Error("not kept");
+  const now = court(undefined, failure);
+
+  leaveEdit(now);
+  now.hears(notInLog(1, 1, 0));
+  now.judge.asksAgain(1, keyFor(1));
+  now.judge.doesNotTake(1, failure);
+  now.draws({ list: now.listed(1, { state: "refused", reason: "not kept", isFromBefore: false }) });
+  now.hears(notInLog(1, 1, 0));
+  now.draws({ list: now.listed(1, { state: "left", isFromBefore: false }) });
+  now.judge.asksAgain(1, keyFor(1));
+
+  expect(whats(now)).toEqual([]);
+});
+
 test.each([true, false])("a changed retry loses its lookup twice, second absence: %s", (again) => {
   const now = court();
   const key = keyFor(1);
