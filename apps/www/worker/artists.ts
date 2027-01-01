@@ -3,12 +3,14 @@ import { object, parseJson, pipe, safeParse, string } from "valibot";
 
 import { heart, wings } from "../src/art.ts";
 import { agentNames } from "../src/drawing/agents.ts";
-import type { OpenedDrawing } from "./drawing-client.ts";
+import type { OpenedDrawing as WholeDrawing } from "./drawing-client.ts";
 import { Stroke } from "./drawing.ts";
 import { artists as limits } from "./limits.ts";
 import { boxOfInk, inkOf } from "./marks-page.ts";
 import type { openPresence } from "./presence.ts";
 import { type Box, findSpace, type PenStroke, placeStroke, type Point } from "./sketch.ts";
+
+type OpenedDrawing = Pick<WholeDrawing, "loaded" | "list" | "edit" | typeof Symbol.asyncDispose>;
 
 type Options = {
   readonly openDrawing: (writer: string) => Promise<OpenedDrawing>;
@@ -228,6 +230,10 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       }
     }
 
+    async function savedAll(): Promise<void> {
+      await Promise.race([Promise.all(unsaved), sleep(limits.lastSaveMs, never)]);
+    }
+
     function isAlone(): boolean {
       if (hasPeople()) {
         lastSeen = Date.now();
@@ -274,11 +280,13 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
         }
       }
 
+      await savedAll();
+
       if (stopped.aborted) {
         return "stopped";
       }
 
-      if (hasFailed) {
+      if (hasFailed || unsaved.size > 0) {
         return "unsaved";
       }
 
@@ -313,7 +321,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       return await drawAll(drawing);
     } finally {
       pen.leave();
-      await Promise.race([Promise.all(unsaved), sleep(limits.lastSaveMs, never)]);
+      await savedAll();
       await drawing?.[Symbol.asyncDispose]();
     }
   }

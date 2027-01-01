@@ -2,6 +2,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { openArtists } from "../worker/artists.ts";
 import { artists as limits } from "../worker/limits.ts";
+import { readStroke } from "../worker/sketch.ts";
 import { openPresence } from "../worker/presence.ts";
 
 type Options = Parameters<typeof openArtists>[0];
@@ -9,7 +10,7 @@ type Options = Parameters<typeof openArtists>[0];
 const view = { x: 0, y: 0, width: 800, height: 600 };
 const gone = expect.stringContaining('"sample":null');
 
-function open(openDrawing: Options["openDrawing"]) {
+function open(openDrawing: Options["openDrawing"], ask?: Options["ask"]) {
   const join = openPresence();
   const seen: Array<string> = [];
   const asked: Array<AbortSignal> = [];
@@ -29,6 +30,7 @@ function open(openDrawing: Options["openDrawing"]) {
         stopped.addEventListener("abort", resolve);
       });
     },
+    ...(ask && { ask }),
   });
 
   return { artists, seen, asked };
@@ -87,3 +89,33 @@ test("the agents of somebody who is removed stop, and those of others go on", ()
 
   expect(asked.map(({ aborted }) => aborted)).toEqual([true, false]);
 });
+
+test.each(["refused", "never answered"])(
+  "a last stroke that is %s is not called done",
+  async (how) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    const { artists } = open(
+      async () => ({
+        ...{ loaded: Promise.resolve(), list: () => [] },
+        edit: () =>
+          how === "refused" ? Promise.reject(new Error("no room for it")) : new Promise(() => {}),
+        [Symbol.asyncDispose]: async () => {},
+      }),
+      async function* ask() {
+        yield readStroke("white open 0,0 400,400") ?? expect.fail("no stroke");
+      },
+    );
+
+    const added = artists.add(view, "Visitor-1");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const agent = await added;
+
+    expect("over" in agent && (await agent.over)).toBe("unsaved");
+  },
+);

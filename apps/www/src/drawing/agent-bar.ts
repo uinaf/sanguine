@@ -17,10 +17,14 @@ function say(problem: string): void {
 }
 
 async function stop(writer: string): Promise<void> {
+  say("");
+
   try {
     const { ok } = await post("/agents/stop", writer);
 
-    say(ok ? "" : "Couldn’t stop the agent. Try again.");
+    if (!ok) {
+      say("Couldn’t stop the agent. Try again.");
+    }
   } catch {
     say("Couldn’t stop the agent. Try again.");
   }

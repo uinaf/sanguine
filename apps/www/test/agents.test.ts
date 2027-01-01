@@ -152,13 +152,32 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
         drags: () => new Map(), showDrag() {}, peers: () => peers, showPresence() {}, close() {} };
     }`);
 
-  await page.route("**/agents/stop", (route) => route.fulfill({ status: 204 }));
+  const refused = Promise.withResolvers<void>();
+
+  await page.route("**/agents/stop", async (route) => {
+    await refused.promise;
+    await route.fulfill({ status: 204 });
+  });
 
   const undo = page.getByRole("button", { name: "Undo everything Pip drew" });
   const problem = page.locator("#agent-problem");
 
   await undo.click();
   await expect.poll(() => problem.textContent()).toBe("Couldn’t undo everything. Try again.");
+
+  const stopped = page.waitForEvent("requestfinished");
+
+  refused.resolve();
+  await stopped;
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      }),
+  );
+  expect(await problem.textContent(), "after a Stop that worked").toBe(
+    "Couldn’t undo everything. Try again.",
+  );
   expect(await marks(page).count()).toBe(2);
 
   await undo.click();
