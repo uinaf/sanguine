@@ -319,6 +319,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           });
           break;
         }
+
         case "double":
           put(way, bytes);
           put(way, bytes);
