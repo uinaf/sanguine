@@ -9,7 +9,6 @@ import {
   object,
   optional,
   parseJson,
-  picklist,
   pipe,
   safeParse,
   string,
@@ -20,9 +19,8 @@ import {
 
 type Reply = { readonly status: number; readonly text: string };
 
-const versions = picklist(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]);
 const defaultVersion = "2025-11-25";
-const supported = new Set<string>(versions.options);
+const supported = new Set(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]);
 
 const IdSchema = union([string(), number(), null_()]);
 
@@ -117,6 +115,7 @@ async function ask(method: "GET" | "POST", tool?: string, args?: Args): Promise<
   const response = await fetch(url, {
     method,
     redirect: "error",
+    signal: AbortSignal.timeout(30_000),
     headers:
       tool === undefined
         ? { accept: "application/json" }
@@ -128,35 +127,31 @@ async function ask(method: "GET" | "POST", tool?: string, args?: Args): Promise<
 }
 
 const cannotReach = (risky: boolean): string =>
-  `Could not reach the board at ${origin}. Start it with: pnpm board.${risky ? " Do not send this call again; it may already be saved. Check the board first." : ""}`;
+  `Could not reach the board at ${origin}; start it with: pnpm board${risky ? ", and do not send this call again because it may already be saved" : ""}.`;
 
 async function list(id: Id): Promise<void> {
-  let reply: Reply;
-
   try {
-    reply = await ask("GET");
+    const reply = await ask("GET");
+
+    if (reply.status !== 200) {
+      error(id, -32_603, reply.text.trim() || `The board at ${origin} answered ${reply.status}.`);
+
+      return;
+    }
+
+    const json = safeParse(Json, reply.text);
+    const body = json.success ? safeParse(ToolList, json.output) : undefined;
+
+    if (body === undefined || !body.success) {
+      error(id, -32_603, `The board at ${origin} gave no tool list.`);
+
+      return;
+    }
+
+    result(id, { tools: body.output.tools });
   } catch {
     error(id, -32_603, cannotReach(false));
-
-    return;
   }
-
-  if (reply.status !== 200) {
-    error(id, -32_603, reply.text.trim() || `The board at ${origin} answered ${reply.status}.`);
-
-    return;
-  }
-
-  const json = safeParse(Json, reply.text);
-  const body = json.success ? safeParse(ToolList, json.output) : undefined;
-
-  if (body === undefined || !body.success) {
-    error(id, -32_603, `The board at ${origin} gave no tool list.`);
-
-    return;
-  }
-
-  result(id, { tools: body.output.tools });
 }
 
 async function call(id: Id, params: CallParams): Promise<void> {
@@ -248,7 +243,9 @@ const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("line", (line) => {
   if (line.trim() !== "") {
-    void handle(line);
+    void handle(line).catch(() => {
+      error(null, -32_603, "The adapter could not answer this call.");
+    });
   }
 });
 

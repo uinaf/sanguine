@@ -101,7 +101,7 @@ function toolList() {
   }));
 }
 
-/** `GET …/tools` for one canvas. Whoever calls it is already checked. */
+/** Lists the tools for the adapter. Whoever calls it is already checked. */
 export function answerList(request: IncomingMessage, response: ServerResponse): void {
   if (request.method !== "GET") {
     response.writeHead(405, {
