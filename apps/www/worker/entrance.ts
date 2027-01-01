@@ -34,6 +34,11 @@ const app = cloudflareServer<Env>({
   secrets: (env) => [settingsOf(env).PASS_SECRET],
 });
 
+const inNewRoom = (env: Env): Env => ({
+  ...env,
+  CANVAS: { getByName: (name) => env.CANVAS.getByName(`${name}-6`) },
+});
+
 export const { Canvas } = app;
 
 /** What the Worker asks. It has already checked the tester, the address and the origin. */
@@ -88,6 +93,11 @@ function report(error: Error): void {
 /**
  * Who comes to the canvas: the profiles, their passes and what they show while they draw. The room
  * checks each pass again by itself.
+ *
+ * It finds the room under a name with "-6", the format of the saved entries. The object under the plain
+ * name has the old drawing in format 5, which no version since undo can open. It stays for the way back
+ * to the version before, and can be deleted later. The name with "-6" has to stay, because the new
+ * drawing is stored under it.
  */
 export class Entrance {
   readonly #env: Env;
@@ -96,7 +106,7 @@ export class Entrance {
   readonly #door = openDoor();
 
   constructor({ storage }: ObjectState, env: Env) {
-    this.#env = env;
+    this.#env = inNewRoom(env);
     this.#profiles = openProfiles({
       sql: storage.sql,
       sync: () => storage.sync(),
