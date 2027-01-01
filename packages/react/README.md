@@ -94,7 +94,7 @@ const App = () => (
 - **The editor opens the canvas itself;** `room.id` only separates device records (default `canvas.name`), while `room.url` changes the address. The hooks above work in its `children`, `controls` and card views.
 - **Both editors open with (0, 0) in the middle;** when at least 700 pixels wide, the first view shows about x -500 to 500 and y -300 to 300, so put new cards near it.
 - **One drag or delete is one edit,** also when it moves or removes cards and strokes together.
-- **A drag moves only the selected nodes;** the editor's drag has no hook for moving nodes that belong together today, so an app needs its own drag handle for that and sends all moves in one edit: `await board.edit([Card.move(a, { x: a.x + 80 }), Card.move(b, { x: b.x + 80 })]);`.
+- **Nodes inside a dragged node go with it,** such as the guests at a table, and the app needs no drag code for that. [Nodes that move together](../client/README.md#nodes-that-move-together) shows how to put one node inside another.
 - **A press on a field, link, button, select or label inside a card does not start a drag;** leave part of the card free or add a handle that is not one of those.
 - **The editor hears a press before React does,** so `stopPropagation()` in a React `onPointerDown` handler does not keep it from dragging; later pointer events of that drag do not reach the card.
 - **Dragging takes a hold on up to 100 selected nodes, cards first,** until the drop is decided, so agents wait. A larger selection holds its cards and then as many strokes as fit.
