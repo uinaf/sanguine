@@ -8,6 +8,7 @@ declare const saved: Array<number>;
 declare const refuse: () => void;
 declare const preview: (id: string, x: number, y: number) => void;
 declare const drags: Array<[ReadonlyArray<string>, { x: number; y: number } | null]>;
+declare const appDrags: typeof drags;
 
 declare function showSession(session: number): void;
 declare function closeEditor(): void;
@@ -34,7 +35,7 @@ test("one Undo in the editor takes back the move or the erase of all selected ma
   expect(await page.evaluate(() => heard.map((marks) => marks.length))).toEqual([2, 2, 0, 2]);
 });
 
-test("the room editor shows a peer's drag and shares its own before the drop", async () => {
+test("the room editor shows a peer's drag, and tells the peers and the app of its own", async () => {
   await using cleanup = new AsyncDisposableStack();
   const { page, shown, selectBoth } = await openEditor(cleanup, "/room");
 
@@ -50,6 +51,10 @@ test("the room editor shows a peer's drag and shares its own before the drop", a
   await page.mouse.up();
   await expect.poll(shown).toEqual(["translate(30 -40)", "translate(30 60)"]);
   expect(await page.evaluate(() => drags.at(-1))).toEqual([["a", "b"], null]);
+  expect(await page.evaluate(() => [appDrags.length > 1, appDrags])).toEqual([
+    true,
+    await page.evaluate(() => drags),
+  ]);
 });
 
 test("a held move cannot reach a different session or save after unmount", async () => {
