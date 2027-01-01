@@ -18,7 +18,9 @@ Install Node from [`.node-version`](.node-version) and [pnpm](https://pnpm.io/in
 
 Start with the test that shows the change. Run the affected checks below before opening the pull request. For a shared input, generated code or a change whose reach is unclear, run `pnpm verify` or start the [full checks](.github/workflows/full.yml) with `gh workflow run full.yml --ref BRANCH` and check its exact commit.
 
-[CI](.github/workflows/ci.yml) runs `pnpm run verify:quick` on every pull request: every test except those in [`slow.ts`](tools/slow.ts). It must answer in two minutes. Add a test file there only when it takes two seconds or more in CI. The full checks run everything and every deliberate break before a release.
+[CI](.github/workflows/ci.yml) runs `pnpm run verify:quick` on every pull request: every test except those in [`slow.ts`](tools/slow.ts). It must answer in two minutes. Add a test file there only when it takes two seconds or more in CI. A slower file that guards a main promise stays out of it while the run stays under 100 seconds. The full checks run everything and every deliberate break before a release.
+
+Before you merge a change to `blood/`, `proto/` or the core, room, journal, server, client or Cloudflare package, run the full checks once on the final commit of the branch.
 
 For a simulator failure, replay the seed, then keep the smallest failing story as a regression. Repeat the full incident search only when its range or deadline matters. Daily owns the longer searches and the other platforms.
 

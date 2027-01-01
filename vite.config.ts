@@ -31,11 +31,26 @@ const disk = "--exclude '**/*.disk.test.ts'";
 const recovery = ["commits", "device"];
 const crashes = ["holds", "kill"];
 
+const withoutCore = [
+  "lab/crowd-proof",
+  "model/test",
+  "packages/access",
+  "packages/artifacts",
+  "packages/journal",
+  "tools/schema",
+  "tools/test",
+];
+
 const needBuilds = [
+  "lab/guard/test/sample",
+  "model/test/grants",
+  "tools/schema/test/confined",
+  "tools/schema/test/pack",
   "tools/schema/test/refused",
   "tools/schema/test/trap",
-  "lab/guard/test/sample",
 ].map((name) => `${name}.test.ts`);
+
+const without = (files: Array<string>) => files.map((each) => `--exclude '${each}'`).join(" ");
 
 const ci = (args: string, dependsOn = core) => ({
   command: `vp test run ${args}`,
@@ -144,13 +159,17 @@ export default defineConfig({
       },
       "ci-disk": ci(".disk.test.ts"),
       "test-disk": ci(".disk.test.ts", all),
+      "quick-early": reusable(
+        `${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slow, ...needBuilds])}`,
+        [],
+      ),
       "quick-tests": reusable(
-        [...slow, ...needBuilds].map((files) => `--exclude '${files}'`).join(" "),
+        without([...slow, ...needBuilds, ...withoutCore.map((folder) => `${folder}/**`)]),
       ),
       "quick-builds": {
         command: ["node tools/build.ts sample", `vp test run ${needBuilds.join(" ")}`],
         cache: false,
-        dependsOn: ["@sanguine.build/blood#quick"],
+        dependsOn: ["setup-runtime", "@sanguine.build/blood#quick"],
       },
       "quick-website": {
         command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
@@ -162,6 +181,7 @@ export default defineConfig({
         cache: false,
         dependsOn: [
           ...still,
+          "quick-early",
           "quick-tests",
           "quick-builds",
           "quick-website",

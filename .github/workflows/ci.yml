@@ -43,6 +43,9 @@ jobs:
           key: quick-${{ github.run_id }}
           restore-keys: quick-
 
+      - name: Reuse compiled JavaScript between Node processes in this job
+        run: echo "NODE_COMPILE_CACHE=$RUNNER_TEMP/node-compile" >> "$GITHUB_ENV"
+
       - name: Verify
         id: verify
         run: pnpm run verify:quick
