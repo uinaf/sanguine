@@ -68,6 +68,8 @@ export type Setting = {
   /** By the name of the canvas. */
   readonly judges: ReadonlyMap<string, Judge>;
   readonly judgeOf: (canvas: string) => Judge;
+  /** The app's own list of removed people, from the moment that it asked for the removal. */
+  readonly removedByApp: (canvas: string, personId: string) => boolean;
   readonly module: WebAssembly.Module;
   readonly newId: () => string;
   readonly newMark: () => Uint8Array;
@@ -138,7 +140,9 @@ function coreOf(module: WebAssembly.Module): AwayCore {
 const keepsAll = 1_000_000;
 
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judges, judgeOf, module, newId, newMark, digest, lost } = setting;
+  const { stage, disk, judges, judgeOf, removedByApp, module, newId, newMark, digest, lost } =
+    setting;
+
   const { damaged, unreadable } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
@@ -1015,7 +1019,9 @@ export function newServer(number: number, setting: Setting): Server {
         now &&
         waits && {
           process,
-          accepts: (sender) => !judgeOf(canvas).isRemoved(sender.agent?.personId ?? sender.id),
+          accepts: (sender) =>
+            !removedByApp(canvas, sender.agent?.personId ?? sender.id) &&
+            !judgeOf(canvas).isRemoved(sender.agent?.personId ?? sender.id),
           join: (peer) =>
             waits.enter(canvas, peer, (inner) => now.join(canvas, vouched(canvas, inner))),
         }
