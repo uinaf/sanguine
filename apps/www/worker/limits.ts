@@ -46,3 +46,14 @@ export const presence = {
 export const accessKeys = { keptMs: 300_000, againMs: 30_000, answerMs: 5000 };
 
 export const assertion = { length: 8192, aheadSeconds: 60, longestSeconds: 24 * 60 * 60 };
+
+/**
+ * `most`: agents at one time. Each has its own copy of the drawing in the memory of the entrance.
+ * `pictures`: what one draws before it leaves. `strokes` and `tokens` are for one picture. `penSpeed`:
+ * sides of its square in a second.
+ */
+export const artists = {
+  ...{ most: 4, pictures: 3, strokes: 24, tokens: 2000, answerMs: 30_000, unsaved: 8 },
+  ...{ penSpeed: 2.2, leastStrokeMs: 120, mostStrokeMs: 1600, leastMoveMs: 60, mostMoveMs: 280 },
+  ...{ url: "https://ollama.com/v1/chat/completions", model: "glm-5.4" },
+};

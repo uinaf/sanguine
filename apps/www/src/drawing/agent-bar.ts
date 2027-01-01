@@ -1,0 +1,136 @@
+import type { Mark } from "@sanguine.build/client/editor";
+import type { OpenDrawing } from "@sanguine.build/client/drawing";
+
+import { agentIn } from "./agents.ts";
+import { button, label, paper } from "./controls.ts";
+
+const post = (path: string, body: string): Promise<Response> =>
+  fetch(path, { method: "POST", body, redirect: "error", cache: "no-store" });
+
+const most = 4;
+
+const inkedBy = (marks: ReadonlyArray<Mark>, writer: string): ReadonlyArray<Mark> =>
+  marks.filter((mark) => mark.writer === writer && mark.ink !== "");
+
+function say(problem: string): void {
+  label("agent-problem").textContent = problem;
+}
+
+async function stop(writer: string): Promise<void> {
+  try {
+    const { ok } = await post("/agents/stop", writer);
+
+    say(ok ? "" : "Couldn’t stop the agent. Try again.");
+  } catch {
+    say("Couldn’t stop the agent. Try again.");
+  }
+}
+
+/** "Add agent", and a row for each agent that this page has seen: stop it, or take away all it drew. */
+export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">) {
+  const add = button("add-agent");
+  const list = label("agents");
+  const rows = new Map<string, ReturnType<typeof makeRow>>();
+  const undone = new Set<string>();
+  const erasing = new Set<string>();
+  let adding = 0;
+
+  function erase(writer: string): void {
+    const gone = inkedBy(room.marks(), writer).filter(({ id }) => !erasing.has(id));
+
+    if (gone.length === 0) {
+      return;
+    }
+
+    for (const { id } of gone) {
+      erasing.add(id);
+    }
+
+    room.saveAll(gone.map(({ id }) => ({ id, ink: "" }))).catch(() => {
+      say("Couldn’t undo everything. Use the eraser.");
+    });
+  }
+
+  function makeRow(writer: string, name: string) {
+    const row = document.createElement("li");
+    const title = document.createElement("span");
+    const halt = document.createElement("button");
+    const undo = document.createElement("button");
+
+    title.textContent = name;
+    halt.textContent = "Stop";
+    halt.ariaLabel = `Stop ${name}`;
+    undo.textContent = "Undo";
+    undo.ariaLabel = `Undo everything ${name} drew`;
+    halt.onclick = () => void stop(writer);
+    undo.onclick = () => {
+      undone.add(writer);
+      void stop(writer);
+      erase(writer);
+      render();
+    };
+
+    row.dataset["agent"] = writer;
+    row.append(title, halt, undo);
+    list.append(row);
+
+    return { row, halt };
+  }
+
+  function render(): void {
+    const here = new Set(room.peers().map(({ writer }) => writer));
+
+    for (const writer of undone) {
+      erase(writer);
+    }
+
+    for (const writer of here) {
+      const name = agentIn(writer);
+
+      if (name !== undefined && !rows.has(writer) && !undone.has(writer)) {
+        rows.set(writer, makeRow(writer, name));
+      }
+    }
+
+    for (const [writer, { row, halt }] of rows) {
+      const isHere = here.has(writer);
+      const isOld = rows.size > most && !isHere;
+
+      halt.hidden = !isHere;
+
+      if (undone.has(writer) || isOld) {
+        row.remove();
+        rows.delete(writer);
+      }
+    }
+  }
+
+  async function addOne(): Promise<void> {
+    const { x, y, width, height } = paper.viewBox.baseVal;
+
+    adding += 1;
+    add.ariaBusy = "true";
+    say("");
+
+    try {
+      const { ok, status } = await post("/agents/add", JSON.stringify({ x, y, width, height }));
+
+      if (!ok) {
+        say(
+          status === 409
+            ? "Four agents are drawing. Wait until one leaves."
+            : "No agent could come. Try again.",
+        );
+      }
+    } catch {
+      say("No agent could come. Try again.");
+    } finally {
+      adding -= 1;
+      add.ariaBusy = String(adding > 0);
+    }
+  }
+
+  add.onclick = () => void addOne();
+
+  return { render };
+}

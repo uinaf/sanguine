@@ -21,9 +21,11 @@ import { expect, onTestFinished } from "vite-plus/test";
 import { secret } from "../../../packages/access/test/by-hand.ts";
 import { readBuilt } from "../../../tools/built.ts";
 import { startWorkerd } from "../../../tools/workerd.ts";
+import { artists } from "../worker/limits.ts";
 
 const issuer = "https://example.cloudflareaccess.com";
 const audience = "restricted-drawing";
+const artistKey = "a-key-for-the-model";
 
 const home =
   "<!doctype html><title>Private drawing</title><script type=module src=/page.js></script>";
@@ -98,6 +100,7 @@ export const settings = (origin: string) => ({
   PASS_SECRET: secret,
   TESTERS: "ann@example.org, Ben@example.org",
   OWNER: "Ann@example.org",
+  ARTIST_KEY: artistKey,
 });
 
 const configFor = (vars: Readonly<Record<string, string>>, modules: string): string =>
@@ -165,10 +168,37 @@ export default { fetch(request) {
 } };
 `;
 
+const house = [
+  "white closed 100,200 300,200 300,360 100,360",
+  "red open 80,210 200,80 320,210",
+  "Here is the door:",
+  "white 180,360 180,280 220,280 220,360",
+  "white circle 260,250 20",
+  "white open 140,360 140,300 160,300",
+  "red circle 330,60 25,20",
+  "white open 40,362 360,362",
+];
+
 function outbound(): string {
-  return `export default { fetch: ({ url }) => url === "${issuer}/cdn-cgi/access/certs"
+  return `const lines = ${JSON.stringify(house)};
+const say = (content) => new TextEncoder().encode(
+  "data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\\n\\n");
+const model = (request) => {
+  if (request.headers.get("Authorization") !== "Bearer ${artistKey}") {
+    return new Response(null, { status: 401 });
+  }
+  return new Response(new ReadableStream({ async start(out) {
+    for (const line of lines) {
+      out.enqueue(say(line.slice(0, 7)));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      out.enqueue(say(line.slice(7) + "\\n"));
+    }
+    out.close();
+  } }));
+};
+export default { fetch: (request) => request.url === "${issuer}/cdn-cgi/access/certs"
     ? Response.json(${JSON.stringify({ keys: accessKeys })})
-    : new Response(null, { status: 403 }) };`;
+    : request.url === "${artists.url}" ? model(request) : new Response(null, { status: 403 }) };`;
 }
 
 async function certificate() {

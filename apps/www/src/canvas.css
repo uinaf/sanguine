@@ -68,6 +68,65 @@
   font-weight: 600;
   border-radius: 12px;
 }
+.canvas #add-agent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  background: #161616;
+  border: 1px solid #343434;
+  color: #fafafa;
+  padding-inline: 12px 16px;
+  font-weight: 600;
+  border-radius: 12px;
+}
+.canvas #add-agent[aria-busy="true"] svg {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+.canvas .agents {
+  position: fixed;
+  z-index: 1;
+  top: calc(var(--top) + 58px);
+  right: var(--edge);
+  font-size: 13px;
+  text-align: right;
+}
+.canvas .agents ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.canvas .agents li {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.canvas .agents li span {
+  margin-right: 6px;
+  color: #ddd;
+  font-weight: 500;
+}
+.canvas .agents button {
+  position: static;
+  padding-inline: 10px;
+  border-radius: 8px;
+  color: #bbb;
+  font-size: 13px;
+}
+.canvas .agents button:hover {
+  color: #fff;
+  background: #262626;
+}
+.canvas .agents p {
+  margin: 4px 0;
+  color: #ff9aa5;
+}
 .canvas .invitation {
   position: absolute;
   left: 50%;
@@ -200,6 +259,9 @@
   }
   .canvas .storage {
     font-size: 12px;
+  }
+  .canvas .agents {
+    top: calc(var(--top) + 88px);
   }
   .canvas .sheet::before {
     display: none;

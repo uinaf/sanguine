@@ -11,6 +11,8 @@ const deny = (status: number, why: string | null = null): Response =>
 
 const actions: ReadonlyMap<string, { readonly action: Action; readonly method: string }> = new Map([
   ["/profile/pass", { action: "pass", method: "POST" }],
+  ["/agents/add", { action: "add-agent", method: "POST" }],
+  ["/agents/stop", { action: "stop-agent", method: "POST" }],
   ["/presence", { action: "presence", method: "GET" }],
   [canvasPath, { action: "canvas", method: "GET" }],
 ]);
@@ -160,7 +162,7 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
     return page(request, env, verdict.tester);
   }
 
-  if (request.method !== known.method || isUpgrade !== (known.action !== "pass")) {
+  if (request.method !== known.method || isUpgrade !== (known.method === "GET")) {
     return deny(405);
   }
 
