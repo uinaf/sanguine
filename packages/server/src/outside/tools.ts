@@ -700,7 +700,7 @@ export const suggest = (at: At, input: Input<"suggest">) =>
         try {
           return { count: count(consult) };
         } catch (error) {
-          if (!Error.isError(error) || error.message !== "pass_needed") {
+          if (!Error.isError(error) || !["pass_needed", "busy"].includes(error.message)) {
             throw error;
           }
         }
