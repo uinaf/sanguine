@@ -1,7 +1,8 @@
 import { expect, test } from "vite-plus/test";
 
+import { heart, wings } from "../src/art.ts";
 import { boxOfInk } from "../worker/marks-page.ts";
-import { findSpace, placeStroke, readStroke } from "../worker/sketch.ts";
+import { findSpace, paperSize, placeStroke, readStroke } from "../worker/sketch.ts";
 
 test.each([
   ["white open 10,20 30,40", { color: "white", isClosed: false, count: 2 }],
@@ -40,6 +41,17 @@ test("the saved path and the way of the pen start and end at the same places", (
   ]);
 });
 
+test("a stroke that leaves the paper of the model stays in its square", () => {
+  const stroke = readStroke(`white open -${paperSize / 5},0 ${paperSize * 1.2},${paperSize}`);
+  const space = { x: 100, y: 100, width: 50, height: 50 };
+  const { way } = placeStroke(stroke ?? expect.fail("no stroke"), space);
+
+  expect([way[0], way.at(-1)]).toEqual([
+    [100, 100],
+    [150, 150],
+  ]);
+});
+
 test("an agent takes the free part of what the person sees", () => {
   const view = { x: 0, y: 0, width: 1000, height: 500 };
   const left = boxOfInk({ d: "M0 0L700 500", x: 0, y: 0, width: 4, color: "white" });
@@ -48,3 +60,41 @@ test("an agent takes the free part of what the person sees", () => {
   expect(x).toBeGreaterThanOrEqual(700);
   expect([x + width, y + width].map((end, at) => end <= [1000, 500][at]!)).toEqual([true, true]);
 });
+
+test.each([
+  ["a laptop", { x: -720, y: -400, width: 1440, height: 800 }],
+  ["a phone", { x: -400, y: -560, width: 800, height: 1120 }],
+])(
+  "twelve pictures on %s never lie on each other or on the heart, and eight are in view",
+  (_, view) => {
+    const taken: Array<ReturnType<typeof findSpace>> = [];
+    const art = [...heart, ...wings].map(boxOfInk);
+
+    for (let picture = 0; picture < 12; picture += 1) {
+      const random = () => (picture * 0.37) % 1;
+      const box = findSpace(view, [...art, ...taken], random);
+
+      for (const other of [...art, ...taken]) {
+        const isApart =
+          box.x + box.width <= other.x ||
+          other.x + other.width <= box.x ||
+          box.y + box.height <= other.y ||
+          other.y + other.height <= box.y;
+
+        expect(isApart, `picture ${picture + 1}`).toBe(true);
+      }
+
+      taken.push(box);
+    }
+
+    const inView = taken.filter(
+      ({ x, y, width, height }) =>
+        x >= view.x &&
+        y >= view.y &&
+        x + width <= view.x + view.width &&
+        y + height <= view.y + view.height,
+    );
+
+    expect(inView.length).toBeGreaterThanOrEqual(8);
+  },
+);

@@ -42,7 +42,7 @@ type Sample = {
 const Joined = pipe(string(), parseJson(), object({ joined: string() }));
 
 const letters = "ABCDEFGHJKLMNOPRSTUVWZ";
-const waitingMs = 50;
+const waitingMs = 15;
 const never = new AbortController().signal;
 
 const art = [...heart, ...wings].map(boxOfInk);
@@ -128,6 +128,10 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
   const working = new Map<string, Artist>();
   const unused = new Set<string>();
 
+  let ahead:
+    | { stop: AbortController; strokes: ReturnType<typeof readAhead<PenStroke>> }
+    | undefined;
+
   function nextLetter(): string {
     if (unused.size === 0) {
       for (const each of letters) {
@@ -142,9 +146,60 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     return letter;
   }
 
+  function prepare(): void {
+    if (ahead !== undefined || !hasPeople()) {
+      return;
+    }
+
+    const stop = new AbortController();
+    const mine = { stop, strokes: readAhead(ask(nextLetter(), stop.signal)) };
+
+    ahead = mine;
+    mine.strokes.reading.catch((cause: unknown) => {
+      if (ahead === mine) {
+        ahead = undefined;
+        report(new Error("no picture could be prepared", { cause }));
+      }
+    });
+  }
+
+  async function* firstPicture(stopped: AbortSignal) {
+    const taken = ahead;
+
+    if (taken === undefined) {
+      yield* ask(nextLetter(), stopped);
+
+      return;
+    }
+
+    ahead = undefined;
+    stopped.addEventListener("abort", () => taken.stop.abort(), { once: true });
+
+    let hasBegun = false;
+
+    while (!stopped.aborted && !taken.strokes.isOver()) {
+      const stroke = taken.strokes.next();
+
+      if (stroke === undefined) {
+        await sleep(waitingMs, stopped);
+      } else {
+        hasBegun = true;
+        yield stroke;
+      }
+    }
+
+    if (hasBegun || stopped.aborted) {
+      await taken.strokes.reading;
+    } else {
+      yield* ask(nextLetter(), stopped);
+    }
+  }
+
   async function* strokesOf(stopped: AbortSignal) {
     for (let picture = 0; picture < limits.pictures && !stopped.aborted; picture += 1) {
-      for await (const stroke of ask(nextLetter(), stopped)) {
+      for await (const stroke of picture === 0
+        ? firstPicture(stopped)
+        : ask(nextLetter(), stopped)) {
         yield { picture, stroke };
       }
     }
@@ -154,7 +209,8 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     writer: string,
     view: Box,
     stopped: AbortSignal,
-    begun: (space: Box) => void,
+    placed: (space: Box) => void,
+    begun: () => void,
   ): Promise<Why> {
     const pen = openPen(join, writer);
     let drawing: OpenedDrawing | undefined;
@@ -166,7 +222,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     const rest = (color: PenStroke["color"] = "white") =>
       pen.show({ at, stroke: null, color, trail: [] });
 
-    async function move(way: ReadonlyArray<Point>, ms: number, show: (to: number) => void) {
+    async function move(way: ReadonlyArray<Point>, ms: number, show: (passed: number) => void) {
       const lengths = way.map((point, index) => distance(way[index - 1] ?? point, point));
       const length = lengths.reduce((sum, each) => sum + each, 0);
       const start = Date.now();
@@ -183,8 +239,11 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
           index += 1;
         }
 
-        at = way[share === 1 ? way.length - 1 : index] ?? at;
-        show(share === 1 ? way.length : index + 1);
+        const [from, to] = [way[index - 1] ?? at, way[index] ?? at];
+        const part = Math.min(1, left / (lengths[index] || 1));
+
+        at = [from[0] + (to[0] - from[0]) * part, from[1] + (to[1] - from[1]) * part];
+        show(index);
       }
     }
 
@@ -218,8 +277,8 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       await move(
         way,
         between(limits.leastStrokeMs, limits.mostStrokeMs, (length / speed) * 1000),
-        (to) => {
-          const trail = way.slice(0, to).slice(-presenceLimits.maxPoints);
+        (passed) => {
+          const trail = [...way.slice(0, passed), at].slice(-presenceLimits.maxPoints);
 
           pen.show({ at, stroke: id, color, trail });
         },
@@ -243,8 +302,28 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     }
 
     async function drawAll(to: OpenedDrawing): Promise<Why> {
-      let space: Box | undefined;
-      let current = -1;
+      function findPlace(): Box {
+        const drawn = to.list(Stroke).flatMap(({ ink }) => {
+          const read = inkOf({ ink });
+
+          return read === undefined ? [] : [boxOfInk(read)];
+        });
+
+        const others = [...working.values()].flatMap(({ space: theirs }) => theirs() ?? []);
+        const found = findSpace(view, [...art, ...drawn, ...others], Math.random);
+
+        placed(found);
+
+        return found;
+      }
+
+      let space = findPlace();
+      let current = 0;
+      let hasDrawn = false;
+
+      const middle: Point = [space.x + space.width / 2, space.y + space.height / 2];
+
+      await move([at, middle], limits.flyMs, () => rest());
 
       while (!stopped.aborted && !hasFailed && !strokes.isOver()) {
         if (isAlone()) {
@@ -259,18 +338,14 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
           continue;
         }
 
-        if (space === undefined || next.picture !== current) {
-          const drawn = to.list(Stroke).flatMap(({ ink }) => {
-            const read = inkOf({ ink });
-
-            return read === undefined ? [] : [boxOfInk(read)];
-          });
-
-          const others = [...working.values()].flatMap(({ space: theirs }) => theirs() ?? []);
-
+        if (next.picture !== current) {
           current = next.picture;
-          space = findSpace(view, [...art, ...drawn, ...others], Math.random);
-          begun(space);
+          space = findPlace();
+        }
+
+        if (!hasDrawn) {
+          hasDrawn = true;
+          begun();
         }
 
         await draw(to, next.stroke, space);
@@ -292,7 +367,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
 
       await strokes.reading;
 
-      return space === undefined ? "failed" : "done";
+      return hasDrawn ? "done" : "failed";
     }
 
     const strokes = readAhead(strokesOf(stopped));
@@ -327,6 +402,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
   }
 
   return {
+    prepare,
     add: async (view: Box, starter: string): Promise<Added> => {
       if (working.size >= limits.most) {
         return { why: "full" };
@@ -339,10 +415,15 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       const started = Promise.withResolvers<"started">();
       let space: Box | undefined;
 
-      const over = work(writer, view, stop.signal, (found) => {
-        space = found;
-        started.resolve("started");
-      })
+      const over = work(
+        writer,
+        view,
+        stop.signal,
+        (found) => {
+          space = found;
+        },
+        () => started.resolve("started"),
+      )
         .catch((cause: unknown): Why => {
           if (stop.signal.aborted) {
             return "stopped";

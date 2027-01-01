@@ -31,6 +31,9 @@ test("an agent draws beside two people, line by line, and one click takes back a
   await ready(ben);
   await expect.poll(() => byAgent(ann), { timeout: 20_000 }).toBeGreaterThan(8);
 
+  await ann.reload();
+  await ready(ann);
+  await ann.getByRole("button", { name: "1 agent" }).click();
   await ann.getByRole("button", { name: /^Undo everything/u }).click();
   await expect.poll(() => byAgent(ben)).toBe(0);
   await cursor.first().waitFor({ state: "detached" });
@@ -64,6 +67,8 @@ test("four agents draw at once, a fifth hears why not, and Stop keeps what is dr
     .poll(() => ann.locator("#agent-problem").textContent())
     .toContain("Four agents are drawing");
   await expect.poll(() => byAgent(ann), { timeout: 20_000 }).toBeGreaterThan(4);
+
+  await ann.getByRole("button", { name: "4 agents" }).click();
 
   const stops = ann.getByRole("button", { name: /^Stop/u });
 
@@ -162,6 +167,7 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
   const undo = page.getByRole("button", { name: "Undo everything Pip drew" });
   const problem = page.locator("#agent-problem");
 
+  await page.getByRole("button", { name: "1 agent" }).click();
   await undo.click();
   await expect.poll(() => problem.textContent()).toBe("Couldn’t undo everything. Try again.");
 
@@ -179,6 +185,14 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
     "Couldn’t undo everything. Try again.",
   );
   expect(await marks(page).count()).toBe(2);
+
+  const [notice, open] = await Promise.all(
+    [problem, page.locator("#agents")].map((one) => one.boundingBox()),
+  );
+
+  expect(notice?.y, "the open list does not cover it").toBeGreaterThan(
+    (open?.y ?? 0) + (open?.height ?? 0),
+  );
 
   await undo.click();
   await expect.poll(() => marks(page).count()).toBe(1);
@@ -204,7 +218,7 @@ test("the agent of somebody whom the owner removes stops drawing", async () => {
   await owner.goto(`${host.origin}/owner?remove=${writer}`);
   await owner.getByRole("button", { name: "Remove this person" }).click();
   await expect
-    .poll(() => ann.locator("#agents button:visible", { hasText: "Stop" }).count())
+    .poll(() => ann.locator("#agents button:not([hidden])", { hasText: "Stop" }).count())
     .toBe(0);
   expect(await byAgent(ann), "it did not finish").toBeLessThan(21);
 }, 60_000);
