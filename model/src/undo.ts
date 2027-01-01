@@ -326,12 +326,12 @@ class Undoing {
       return object;
     }
 
-    const stays = (isOwn: boolean, writer: Author): Mark => {
+    const stays = (isOwn: boolean, writer: Author, couldGoBack: boolean): Mark => {
       if (!isOwn) {
         return this.#mark(KeptReason.changed, writer);
       }
 
-      return this.#mark(isCovered ? KeptReason.held : KeptReason.blocked);
+      return this.#mark(isCovered && couldGoBack ? KeptReason.held : KeptReason.blocked);
     };
 
     if (isPlaceOwn && !isCovered && order && order !== onlyWritten) {
@@ -343,7 +343,7 @@ class Undoing {
         this.#line(id).place = { place: next.place, writer: order.writer };
       }
     } else if ((home || order) && !made) {
-      this.#line(id).placeStays = stays(isPlaceOwn, object.placeWriter);
+      this.#line(id).placeStays = stays(isPlaceOwn, object.placeWriter, order !== onlyWritten);
     }
 
     if (isPointOwn && !isCovered && point && point !== onlyWritten) {
@@ -355,7 +355,7 @@ class Undoing {
         this.#line(id).point = { point: next.point, writer: point.writer };
       }
     } else if ((home || point) && !made) {
-      this.#line(id).pointStays = stays(isPointOwn, object.pointWriter);
+      this.#line(id).pointStays = stays(isPointOwn, object.pointWriter, point !== onlyWritten);
     }
 
     if (deleted) {

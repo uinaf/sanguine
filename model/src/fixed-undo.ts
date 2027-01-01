@@ -387,6 +387,22 @@ const held = {
       heldIds: ["p"],
     },
   ),
+  "a moved card that somebody dragged, and the run too": story(
+    [
+      ["run", toTop],
+      ["ben", drag("p", "", 3)],
+      ["run", drag("p", "", 4)],
+    ],
+    { heldIds: ["p"] },
+  ),
+  "a moved card that somebody ordered, and the run too": story(
+    [
+      ["run", toTop],
+      ["ben", reorder("p", "", "70")],
+      ["run", reorder("p", "", "60")],
+    ],
+    { heldIds: ["p"] },
+  ),
   "the home of a card": story([["run", toTop]], { heldIds: ["q"] }),
   "a drag": story([["run", drag("p", "q", 9)]], { heldIds: ["q"] }),
   "a new object": story([["run", make("n", "q"), x("n")]], { heldIds: ["n"] }),
