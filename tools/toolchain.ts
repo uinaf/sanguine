@@ -94,15 +94,15 @@ export const tools = {
     archives: {
       "darwin-arm64": {
         url: `${bloodRelease}-macos-arm64.tar.gz`,
-        sha256: "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1",
+        sha256: "f9d08c66232ecf20ac9b57653e9556fd1f21e956e72cae2ba7cf829e303e7e86",
       },
       "linux-x64": {
         url: `${bloodRelease}-linux-x86_64.tar.gz`,
-        sha256: "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
+        sha256: "9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083",
       },
       "linux-arm64": {
         url: `${bloodRelease}-linux-arm64.tar.gz`,
-        sha256: "657610f36a2c0b04148a651f2f1308f58ef304e11f2991a4b7e0ad2207db1bce",
+        sha256: "7d89c373b932ae318c022644e7101fa9a2cd792ff293e76012c19abcc5b51025",
       },
     },
     strip: 0,

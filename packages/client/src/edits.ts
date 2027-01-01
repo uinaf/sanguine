@@ -362,9 +362,24 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder, id
       return before.work;
     }
 
+    const placed = new Map(
+      changes.flatMap(({ kind }) => {
+        if (kind.case !== "create" && kind.case !== "move" && kind.case !== "setPoint") {
+          return [];
+        }
+
+        const { objectId: id, point } = kind.value;
+        const place = kind.case === "setPoint" ? kind.value.from : kind.value.place;
+
+        return [[id, { id, place, point }] as const];
+      }),
+    );
+
+    const after = { get: (id: string) => placed.get(id) ?? objects.get(id) };
+
     const work: UnsavedChanges = {
       kind: "changes",
-      changes: changes.map((change, at) => readChange(canvas, change, types[at], objects)),
+      changes: changes.map((change, at) => readChange(canvas, change, types[at], after)),
     };
 
     works.set(changes, { types: types.join("\0"), work });

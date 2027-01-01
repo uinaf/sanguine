@@ -249,9 +249,9 @@
         }
       },
       "the whole workload": {
-        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "Blood 0.0.29 keeps more constant data in the core, which moves the heap and takes one more page",
         "counts": {
-          "peak KiB of the server's core": 1536,
+          "peak KiB of the server's core": 1600,
           "peak KiB of the largest tab's core": 1728
         }
       }
