@@ -1,0 +1,19 @@
+Break: A removed page stays connected and goes on
+Promise: removed-means-out
+Rule: S4
+Script: lab/sim/main.ts --promise removed-means-out --replay sim1_NY4xCsMwEAT_svUVp-AU0TPSBhcX6wgBWzI6WY3x34MkwjYLszB7wlQD_IOwyLrBl3woocjb4CeCaa6aDd4RVrHSi3w0FoN_3Yhb5sHayjE7ghXdGz8REjyybqkqCFLGhAm7ZkuxOxaJVYZCY7DnEe3_Y-g7-raXd2aervn6AQ
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 4cc300a72..bb997b22e 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1834,8 +1834,9 @@ function runRoom(start: Start): Room {
+     }
+ 
+     for (const connection of connections) {
+       if (
++        false &&
+         affected(connection.peer.sender, request) &&
+         (request.endsRuns || connection.peer.pass !== undefined)
+       ) {
+         finalMessage(connection, {

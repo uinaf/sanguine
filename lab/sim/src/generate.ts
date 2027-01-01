@@ -10,6 +10,8 @@ import {
   stalls,
   snapshotMoments,
   snapshotTroubles,
+  nameOf,
+  senderOf,
   type runActs,
   type Step,
   type Story,
@@ -32,6 +34,7 @@ type Fault = Exclude<
   | "hold"
   | "stall"
   | "slow clock"
+  | "remove"
 >;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
@@ -759,6 +762,208 @@ function newUndoStory(seed: number, servers: number): Story {
   };
 }
 
+type Edits = Array<Extract<Step, { do: "edit" }>>;
+
+function newRemoval(
+  seed: number,
+  {
+    tabs,
+    servers,
+    homes,
+    authors,
+    agents,
+    lengthMs,
+    edits,
+  }: {
+    readonly tabs: number;
+    readonly servers: number;
+    readonly homes: ReadonlyArray<number> | undefined;
+    readonly authors: Array<number> | undefined;
+    readonly agents: Array<number> | undefined;
+    readonly lengthMs: number;
+    readonly edits: Edits;
+  },
+): Array<Step> {
+  if (luckOf(seed, "remove") >= 0.3) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, `remove ${name}`) * most);
+
+  const people = [
+    ...new Set(
+      Array.from({ length: tabs }, (_, index) => {
+        const owner = authors?.[index] ?? index + 1;
+        const agentPerson = agents?.[owner - 1] ?? 0;
+
+        return agentPerson > 0 ? agentPerson : owner;
+      }),
+    ),
+  ];
+
+  const person = people[upTo(people.length, "person")] ?? 1;
+  const personName = nameOf(person);
+
+  const affected = Array.from({ length: tabs }, (_, index) => index + 1).filter((tab) => {
+    const sender = senderOf({ authors, agents }, tab);
+
+    return (sender.agent?.personId ?? sender.id) === personName;
+  });
+
+  const tab = affected[upTo(affected.length, "tab")] ?? affected[0];
+
+  if (tab === undefined) {
+    return [];
+  }
+
+  const canvas = homes?.[tab - 1] ?? 1;
+  const server = 1 + upTo(servers, "server");
+  const id = 950_000 + person;
+
+  const mine = edits
+    .flatMap((edit, index) => (affected.includes(edit.tab) ? [{ edit, index }] : []))
+    .toSorted((one, other) => one.edit.at - other.edit.at);
+
+  const waitingAt = mine[upTo(Math.max(mine.length, 1), "waiting")]?.edit.at;
+
+  const at =
+    waitingAt === undefined
+      ? 1000 + upTo(Math.max(1000, lengthMs - 1000), "at")
+      : waitingAt + 100 + upTo(600, "wait");
+
+  if (waitingAt === undefined) {
+    edits.push({
+      do: "edit",
+      at: Math.max(100, at - 100 - upTo(300, "wait before")),
+      tab,
+      act: "move",
+      card: 1 + upTo(5, "card"),
+      id: 900_000 + tab,
+    });
+  }
+
+  const after = mine.find(({ edit }) => edit.at > at);
+
+  if (after === undefined) {
+    edits.push({
+      do: "edit",
+      at: at + 200 + upTo(800, "after"),
+      tab,
+      act: "move",
+      card: 1 + upTo(5, "card"),
+      id: 910_000 + tab,
+    });
+  }
+
+  const steps: Array<Step> = [];
+  const kind = upTo(6, "kind");
+  const down = 100 + upTo(1200, "down");
+
+  if (kind === 0) {
+    const how =
+      (
+        [
+          "not stored, answer lost",
+          "unavailable",
+          "lands late",
+          "not stored, call throws",
+          "stored, answer lost",
+          "stored, answer unknown",
+        ] as const
+      )[upTo(6, "journal")] ?? "unavailable";
+
+    steps.push({
+      do: "journal",
+      at: Math.max(0, at - 350 - upTo(100, "journal at")),
+      server,
+      how,
+      times: 1 + upTo(2, "times"),
+    });
+  } else if (kind === 1) {
+    steps.push({
+      do: "kill",
+      at: Math.max(0, at - 10),
+      server,
+      when: "now",
+      down,
+      vanishes: false,
+      gently: false,
+    });
+  } else if (kind === 2) {
+    steps.push({
+      do: "stall",
+      at: Math.max(0, at - 150),
+      tab,
+      way: (["up", "down", "both"] as const)[upTo(3, "way")] ?? "both",
+      lasts: 1000 + upTo(4000, "stall"),
+    });
+  } else if (kind === 3 && servers > 1) {
+    const otherTab = 1 + ((tab + upTo(tabs, "other")) % tabs);
+    const otherServer = 1 + ((server + upTo(servers, "other server")) % servers);
+
+    steps.push(
+      { do: "route", at: Math.max(0, at - 150), tab: otherTab, server: otherServer },
+      { do: "cut", at: Math.max(0, at - 150), tab: otherTab, how: "clean" },
+    );
+  } else if (kind === 4) {
+    steps.push({
+      do: "close",
+      at: Math.max(0, at - 100 - upTo(300, "close at")),
+      tab,
+      lasts: 1000 + upTo(4000, "close lasts"),
+      crashes: luckOf(seed, "remove crash") < 0.5,
+      forGood: false,
+    });
+  } else {
+    steps.push({
+      do: "slow",
+      at: Math.max(0, at - 100),
+      tab,
+      ms: 300 + upTo(1500, "slow"),
+      lasts: 1000 + upTo(3000, "slow lasts"),
+    });
+  }
+
+  if (luckOf(seed, "remove restart") < 0.25) {
+    steps.push({
+      do: "kill",
+      at: Math.max(0, at + upTo(200, "kill at")),
+      server,
+      when: "now",
+      down,
+      vanishes: false,
+      gently: false,
+    });
+  }
+
+  if (servers > 1 && luckOf(seed, "remove takeover") < 0.35) {
+    const otherTab = 1 + ((tab + upTo(tabs, "take tab")) % tabs);
+    const otherServer = 1 + ((server + upTo(servers, "take server")) % servers);
+
+    steps.push(
+      {
+        do: "route",
+        at: Math.max(0, at + upTo(150, "take at")),
+        tab: otherTab,
+        server: otherServer,
+      },
+      { do: "cut", at: Math.max(0, at + upTo(150, "take cut")), tab: otherTab, how: "clean" },
+    );
+  }
+
+  steps.push({
+    do: "remove",
+    at,
+    person,
+    canvas,
+    endsRuns: true,
+    server,
+    id,
+  });
+
+  return steps;
+}
+
 /** The same seed always gives the same story. */
 export function newStory(seed: number, servers: number, undo = false): Story {
   if (undo) {
@@ -901,6 +1106,11 @@ export function newStory(seed: number, servers: number, undo = false): Story {
     isAgent: (tab) => (agent?.agents[(authors?.[tab - 1] ?? tab) - 1] ?? 0) > 0,
   });
 
+  const removals = newRemoval(seed, {
+    ...{ tabs, servers, homes, authors, lengthMs, edits },
+    agents: agent?.agents,
+  });
+
   return {
     ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
     ...(homes && { homes }),
@@ -910,6 +1120,8 @@ export function newStory(seed: number, servers: number, undo = false): Story {
       lasts,
       ...(agent?.steps ?? []).map(({ at }) => at + 1),
       ...holds.map((step) => step.at + (step.do === "hold" ? step.lasts : 0) + 1),
+      ...removals.map((step) => step.at + 1),
+      ...edits.map((step) => step.at + 1),
     ),
     steps: [
       ...edits.map(spoil),
@@ -921,6 +1133,7 @@ export function newStory(seed: number, servers: number, undo = false): Story {
       ...newLogFaults(seed, lengthMs, servers, homes !== undefined),
       ...(agent?.steps ?? []),
       ...holds,
+      ...removals,
     ].toSorted((one, other) => one.at - other.at),
   };
 }

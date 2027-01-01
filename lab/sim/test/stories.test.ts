@@ -8,6 +8,7 @@ import {
   canvasesOf,
   fromToken,
   claimTroubles,
+  inWords,
   questionTroubles,
   type Story,
   tell,
@@ -148,6 +149,41 @@ test("in a quarter of the stories, the question about the claim fails one to thr
     ...["question unanswered, 1 times", "question unanswered, 2 times"],
     "question unanswered, 3 times",
   ]);
+});
+
+test("in three of ten stories, the operator removes a person with the runs", () => {
+  const stories = Array.from({ length: 2000 }, (_, seed) => newStory(seed, 2));
+  const removing = stories.filter(({ steps }) => steps.some((step) => step.do === "remove"));
+  const share = removing.length / stories.length;
+
+  expect(share).toBeGreaterThan(0.25);
+  expect(share).toBeLessThan(0.35);
+  expect(
+    removing.every(({ steps }) =>
+      steps
+        .filter((step) => step.do === "remove")
+        .every((step) => step.do === "remove" && step.endsRuns),
+    ),
+  ).toBe(true);
+
+  for (const what of ["journal", "kill", "stall", "close", "route", "slow"]) {
+    expect(
+      removing.some(({ steps }) => steps.some((step) => step.do === what)),
+      what,
+    ).toBe(true);
+  }
+
+  expect(
+    inWords({
+      do: "remove",
+      at: 1000,
+      person: 1,
+      canvas: 2,
+      endsRuns: true,
+      server: 1,
+      id: 1,
+    }),
+  ).toBe('the operator removes Ann from "canvas 2" and ends their runs');
 });
 
 test("in about two of ten stories with an agent, people hold cards", () => {

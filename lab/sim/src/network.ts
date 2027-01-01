@@ -16,6 +16,8 @@ type Cut = Extract<Step, { do: "cut" }>["how"];
 export type Address = {
   readonly process: Process;
   readonly join: (peer: Peer) => Seat;
+  /** The host asks itself this when the connection arrives, not when the page dials (S16). */
+  readonly accepts: (sender: Sender) => boolean;
 };
 
 export type Caller = {
@@ -473,7 +475,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           return;
         }
 
-        if (!address.process.isAlive) {
+        if (!address.process.isAlive || !address.accepts(sender)) {
           states.server = "closed";
           closeWire("server");
           tabHears();

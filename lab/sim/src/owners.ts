@@ -184,6 +184,7 @@ export function watchOwners(
   people: People,
   hands: Pick<Hands, "lieAboutHold" | "isSurelyHeld" | "sends" | "settled" | "tries">,
   canvas: string,
+  isFinalSavedAnswer: (mail: Mail, position: number) => boolean = () => false,
 ): Owners {
   const owners = new Map<string, Owner>();
 
@@ -206,6 +207,7 @@ export function watchOwners(
   const reachOf = new Map<string, number>();
   const partOf = new Map<string, { position: number; bytes: number }>();
   const marksOn = new Map<string, Array<string>>();
+  const awaitingClose = new Set<string>();
   const arrivals = new Map<string, string>();
   const lastLines = new Map<number, string>();
   const endedLines = new Set<string>();
@@ -700,6 +702,21 @@ export function watchOwners(
 
     const kind = plainAnswer(decoded.value.kind);
     const client = clientOf.get(line);
+
+    if (awaitingClose.has(line)) {
+      if (kind.case === "reconnect") {
+        awaitingClose.delete(line);
+      } else if (kind.case !== "answer") {
+        fail(
+          "saved before its entry",
+          `${server} says ${kind.case} to ${nameOf(tab)} after a saved answer before its entry`,
+          { tab },
+        );
+
+        return;
+      }
+    }
+
     const newestLine = lineOf.get(`${server} ${client}`);
     const { knows, surely } = owners.get(server) ?? { knows: 0, surely: 0 };
 
@@ -882,11 +899,15 @@ export function watchOwners(
             !waitsForJournal(server, reachOf.get(line) ?? 0) &&
             (marksOn.get(line) ?? []).length === 0
           ) {
-            fail(
-              "saved before its entry",
-              `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and ${line} only has the entries up to ${reachOf.get(line) ?? 0}`,
-              { tab, about: `number ${editNumber}` },
-            );
+            if (isFinalSavedAnswer(mail, position)) {
+              awaitingClose.add(line);
+            } else {
+              fail(
+                "saved before its entry",
+                `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and ${line} only has the entries up to ${reachOf.get(line) ?? 0}`,
+                { tab, about: `number ${editNumber}` },
+              );
+            }
           }
         } else if (outcome.case === "undone") {
           const { position } = outcome.value;
@@ -1318,7 +1339,10 @@ export function watchOwners(
       stopped.add(server);
     },
     losesHolds: (tab) => {
-      endedLines.add(lastLines.get(tab) ?? "");
+      const last = lastLines.get(tab) ?? "";
+
+      awaitingClose.delete(last);
+      endedLines.add(last);
     },
     coreStops: (server, digests) => {
       const [only, ...others] = digests;

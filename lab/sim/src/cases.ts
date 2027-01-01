@@ -174,7 +174,9 @@ const others: Cases<string> = {
     ...["first message double up", "first message double down"],
     ...["device full", "device stays full", "device slow", "core of a page stopped"],
     ...["core stopped by a group", "core stopped by an edit", "core stopped by chance"],
+    "removal stored",
   ]),
+  ...allOf(["removal not yet", "removal out here only"], "rare"),
 };
 
 const snapshots: Cases<string> = {
