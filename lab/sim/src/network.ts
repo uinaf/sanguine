@@ -309,11 +309,16 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
 
       switch (how) {
-        case "drop":
+        case "drop": {
+          const pipe = line.pipes[way];
+
+          pipe.held = undefined;
+          pipe.isCut = true;
           stage.after(2000 * stage.luck("late cut"), `${name}: breaks after a lost message`, () => {
             line.cut("clean");
           });
           break;
+        }
         case "double":
           put(way, bytes);
           put(way, bytes);

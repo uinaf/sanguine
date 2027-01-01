@@ -40,7 +40,7 @@ In about two of ten stories with an agent, people hold cards for up to 20 second
 
 More than half of the stories have groups. People and agents put cards into them, take them out, move and delete whole groups, and try to put a group into itself. The judge follows the parent, the order and the point of each card, and who wrote them, by [section 5 of the specification](../../model/SPEC.md) and not by the core. Each move carries the id of its edit in its point.
 
-In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. An entry can stop every core that loads it, so the canvas can only be read (R4) until the bad day is over. The log always starts at entry 1.
+In every story the servers take, check and replace snapshots, from 250 bytes of log on, and a server that starts again opens the canvas from the newest one (P8). A story can damage a part of the newest one or of all, lose the answer to a step, and kill or stop the server before or after each step. An entry can stop every core that loads it, so the canvas can only be read (R4) until the bad day is over. The log always starts at entry 1. When a message is lost, nothing more of that direction arrives on that connection until the connection breaks, as a WebSocket keeps its order; the sender does not notice until then.
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
