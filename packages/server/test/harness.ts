@@ -289,7 +289,9 @@ export async function seesWith<T>(clock: TestClock, look: () => T, wanted: T): P
     }
   };
 
-  while (!matches(look())) {
+  const end = performance.now() + deadlineMs;
+
+  while (!matches(look()) && performance.now() < end) {
     await nextTurn();
 
     if (!matches(look())) {
@@ -300,6 +302,8 @@ export async function seesWith<T>(clock: TestClock, look: () => T, wanted: T): P
       }
     }
   }
+
+  expect(look()).toEqual(wanted);
 }
 
 const isTestClock = (clock: Host["clock"]): clock is TestClock =>
