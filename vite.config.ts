@@ -159,7 +159,6 @@ export default defineConfig({
     globalSetup: "./tools/run-folder.ts",
     exclude: ignoredByGit,
     passWithNoTests: false,
-    // A full run takes over 10 GB with 16 workers, and is no faster than with 8.
     maxWorkers: Math.min(8, availableParallelism()),
     reporters: [
       "default",
