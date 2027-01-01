@@ -66,8 +66,8 @@ test("the index shows partial, unbuilt and definition-only rules", () => {
   expect(coverage.partial).toContain("E2");
   expect(coverage.partial).toContain("W9");
   expect(coverage.definitions).toEqual(["J7", "O5"]);
-  expect(coverage.partial).toEqual(expect.arrayContaining(["S2", "S3", "S5"]));
-  expect(coverage.unbuilt).toContain("S4");
+  expect(coverage.partial).toEqual(expect.arrayContaining(["S2", "S3", "S4", "S5"]));
+  expect(coverage.unbuilt).toContain("S13");
   expect(page).toContain(
     "Partly built: [#39](https://github.com/uinaf/sanguine/issues/39)<br>Note: The rest of E2 has no test of its own yet.",
   );
