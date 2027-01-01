@@ -157,7 +157,11 @@ test("each change of a peer is drawn, and nothing beside it is written", async (
   expect(await deliver(page, [white, ben])).toEqual(["polyline stroke"]);
 
   const renamed = { ...white, writer: "Anna" };
-  expect(await deliver(page, [renamed, ben])).toEqual(["text childList", "rect width"]);
+  expect(await deliver(page, [renamed, ben])).toEqual([
+    "g data-writer",
+    "text childList",
+    "rect width",
+  ]);
 
   expect(await deliver(page, [{ ...renamed, trail: [] }, ben])).toEqual(["polyline points"]);
 
@@ -589,7 +593,7 @@ test("every name stays on the screen at each edge, also after the view moved", a
     const paper = document.querySelector<SVGSVGElement>("#paper");
     const { x, y, width, height } = paper?.viewBox.baseVal ?? new DOMRect();
 
-    paper?.setAttribute("viewBox", `${x - 60} ${y - 60} ${width} ${height}`);
+    paper?.setAttribute("viewBox", `${x + 60} ${y + 60} ${width} ${height}`);
   });
   await page.evaluate(() => new Promise(requestAnimationFrame));
   expect(await outside(), "the names turn back where there is room").toBe(0);

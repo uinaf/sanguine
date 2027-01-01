@@ -215,6 +215,8 @@ export function peersLayer() {
       put(item.trail, "stroke", color);
       put(item.cursor, "fill", agent === undefined ? personColor : "#f8f8f8");
 
+      put(item.cursor, "data-writer", peer.writer);
+
       const name = agent === undefined ? guestIn(peer.writer) : `${agent} · agent`;
 
       if (item.name !== null && item.name.textContent !== name) {
