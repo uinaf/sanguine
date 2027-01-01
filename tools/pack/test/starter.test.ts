@@ -146,6 +146,114 @@ test("only tracked files are copied from the starter folder", async () => {
   }
 });
 
+test("a page whose closed tab is slow to read says so, and shows its edits when the read answers", async () => {
+  await rm(join(project, ".sanguine"), { recursive: true, force: true });
+
+  const first = await start(project);
+  const context = await browser.newContext();
+
+  onTestFinished(() => context.close());
+
+  const ann = await context.newPage();
+
+  onTestFinished(() => ann.close());
+  await ann.goto(first.url);
+  await ann.getByRole("button", { name: "Add 12 cards" }).click();
+  await expect.poll(() => cardsOf(ann)).toHaveLength(12);
+  await expect.poll(() => statusOf(ann)).toBe("Saved");
+  await first.kill();
+  await ann.getByText("No connection").waitFor();
+  await ann.locator("input").first().fill("Closed tab edit");
+  await ann.locator("input").first().press("Enter");
+  await ann.getByText("Kept on this device. No connection").waitFor();
+
+  const record = await ann.evaluate(() => sessionStorage.getItem("sanguine plan"));
+
+  expect(record).not.toBeNull();
+  await ann.close();
+
+  const second = await start(project, new URL(first.url).port);
+  const fresh = await context.newPage();
+  const errors: Array<string> = [];
+
+  fresh.on("pageerror", (error) => errors.push(error.message));
+  await fresh.addInitScript(
+    ({ name }) => {
+      const get = IDBObjectStore.prototype.get;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      let isHeld = true;
+
+      addEventListener(
+        "release closed tab gets",
+        () => {
+          isHeld = false;
+          resolve();
+        },
+        { once: true },
+      );
+
+      IDBObjectStore.prototype.get = function (key) {
+        const request = get.call(this, key);
+
+        if (key !== name && key !== `steps of ${name}`) {
+          return request;
+        }
+
+        const add = (
+          type: string,
+          listener: EventListenerOrEventListenerObject | null,
+          options?: boolean | AddEventListenerOptions,
+        ) => {
+          EventTarget.prototype.addEventListener.call(request, type, listener, options);
+        };
+
+        Object.defineProperty(request, "addEventListener", {
+          configurable: true,
+          value(
+            type: string,
+            listener: EventListenerOrEventListenerObject | null,
+            options?: boolean | AddEventListenerOptions,
+          ) {
+            if (type !== "success" || !isHeld || listener === null) {
+              add(type, listener, options);
+
+              return;
+            }
+
+            add(
+              type,
+              (event: Event) => {
+                void promise.then(() => {
+                  if ("handleEvent" in listener) {
+                    listener.handleEvent(event);
+                  } else {
+                    listener(event);
+                  }
+                });
+              },
+              options,
+            );
+          },
+        });
+
+        return request;
+      };
+    },
+    { name: record ?? "" },
+  );
+  await fresh.goto(second.url);
+
+  const heldUp = "Another tab of this page holds up this browser. Close it, or open it again";
+
+  await expect.poll(() => statusOf(fresh), { timeout: 15_000 }).toBe(heldUp);
+  expect(await fresh.locator(".unsaved").count(), "while the closed tab is hidden").toBe(0);
+  await fresh.evaluate(() => {
+    dispatchEvent(new Event("release closed tab gets"));
+  });
+  await expect.poll(() => fresh.locator(".unsaved").count(), { timeout: 15_000 }).toBe(1);
+  expect(errors.join("\n")).toContain("the device takes too long to answer");
+});
+
 test("the starter guide links work outside the checkout", async () => {
   const guide = await readFile(join(project, "README.md"), "utf8");
 

@@ -923,6 +923,30 @@ test("a change waits while nobody can see what a closed tab left, and can be dro
   expect(sentOn(plan.own)).toEqual([]);
 });
 
+test("a page whose closed tabs are hidden says that the device is blocked, and looks again", async () => {
+  const plan = await openBesideClosedTab({ isHidden: true });
+
+  await sees(() => plan.canvas.saveState(), {
+    state: "saved",
+    waiting: 0,
+    why: "device_blocked",
+    hasUnreadable: false,
+    isOlder: false,
+  });
+  expect(plan.store.records.has("old")).toBe(true);
+  plan.store.isHidden = false;
+
+  for (let looks = 0; looks < 2; looks += 1) {
+    await sees(() => plan.clock.sleeping().includes(lookMs), true);
+    plan.clock.pass(lookMs);
+    await settle();
+  }
+
+  await sees(() => plan.canvas.saveState().why, null);
+  await sees(() => plan.store.records.has("old"), false);
+  expect(sentOn(plan.own)).toEqual([]);
+});
+
 test("a restore can leave the saved create of a closed tab behind", async () => {
   const plan = await saveInClosedTab();
   await plan.finish();
