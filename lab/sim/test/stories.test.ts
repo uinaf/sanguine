@@ -384,6 +384,24 @@ test("the second device of an author that lost its first one has an author of it
   expect(story).toMatchObject({ tabs: 2, authors: [1, 2] });
 });
 
+test("a refusal under an old number counts when the page goes back to that number", async () => {
+  const story: Story = {
+    ...{ seed: 1_204_442, calm: false, tabs: 2, servers: 1, last: 1, lasts: 33_600 },
+    steps: [
+      { do: "edit", at: 1000, tab: 2, act: "move", card: 5, id: 23 },
+      { do: "cut", at: 1000, tab: 2, how: "half-open" },
+      { do: "edit", at: 5000, tab: 2, act: "create", card: 1, id: 1 },
+      { do: "edit", at: 6000, tab: 2, act: "move", card: 5, id: 16 },
+      { do: "journal", at: 9000, server: 1, how: "stored, answer lost", times: 1 },
+      { do: "close", at: 15_000, tab: 2, lasts: 1201, crashes: true, forGood: false },
+      { do: "old copy", at: 17_000, tab: 2, lasts: 6322 },
+      { do: "edit", at: 17_000, tab: 2, act: "create and delete", card: 5, id: 24 },
+    ],
+  };
+
+  expect((await runStory(story, { module })).troubles).toEqual([]);
+});
+
 test("a token holds the whole story", () => {
   const story = newStory(7, 2);
 

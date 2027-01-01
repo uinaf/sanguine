@@ -658,6 +658,10 @@ export function watchOwners(
         const kind = wasStored ? "refused but stored" : "refused a good edit";
 
         failRefusal(kind, tab, edit, reason, lie);
+      } else {
+        owners
+          .get(server)
+          ?.gave.add(`${keyOf(then.client, then.number ?? 0)} ${then.digest} ${reason}`);
       }
 
       return;
