@@ -1,0 +1,16 @@
+Break: A move in a parent writes the canvas point instead of the point from its parent
+Promise: a-node-reads-as-written
+Rule: #17
+Test: packages/client/test/moving.test.ts > one edit moves table and guest by 80 in canvas pixels (table first)
+
+--- a/packages/core/src/define/translate.ts
++++ b/packages/core/src/define/translate.ts
+@@ -351,7 +351,7 @@
+       const given = current.parentId === "" ? seenBy(change) : current.point;
+ 
+       const x = hasX
+-        ? checkPart(type.name, "x", parts.x) - parent.x
++        ? checkPart(type.name, "x", parts.x)
+         : parentChanged
+           ? current.seen.x - parent.x
+           : given.x;

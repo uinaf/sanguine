@@ -5,7 +5,12 @@ Test: packages/client/test/drawing.test.ts > initial strokes and another canvas 
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -510,2 +510,2 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder }:
-           let at = 0;
--          const ready = writeChanges(canvas, list, () => initialId(name.random, at++));
-+          const ready = writeChanges(canvas, list, () => initialId(name.random, at++), strokeOrders(client.picture, lastOrder));
+@@ -569,7 +569,7 @@
+             canvas,
+             list,
+             () => initialId(name.random, at++),
+-            undefined,
++            strokeOrders(client.picture, lastOrder),
+             client.picture().objects,
+           );
+ 

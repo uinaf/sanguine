@@ -91,7 +91,7 @@ const task = readTask(objectFrom(saved(Task.create({ title: "Paint", week: 3 }))
 describe("a node that is written and read again", () => {
   test("has the same values, the defaults, and its size in pixels", () => {
     expect(task).toEqual({
-      ...{ id: "node-1", type: "task", x: 0, y: 0, width: 180, height: 80.5 },
+      ...{ id: "node-1", type: "task", parent: null, x: 0, y: 0, width: 180, height: 80.5 },
       ...{ title: "Paint", week: 3, done: false, color: "red", owner: null },
     });
   });
@@ -231,7 +231,7 @@ describe("a move", () => {
 
     expect(write(Task.move(task, to))).toEqual({
       ...{ tag: "invalid", field: "wisth" },
-      message: "A move of task has no wisth. It takes x, y, width, height.",
+      message: "A move of task has no wisth. It takes x, y, width, height, parent.",
     });
   });
 
