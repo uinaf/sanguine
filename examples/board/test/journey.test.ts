@@ -112,6 +112,13 @@ test(journey, { timeout: 120_000 }, ({ task }) =>
 
     await focusTitle(ann, "Card 2");
     await ben.getByRole("button", { name: "Organize the cards into groups", exact: true }).click();
+    const heldTitle = titleBox(ann, "Card 2");
+
+    await heldTitle.press("End");
+    await ann.keyboard.type(" held");
+    expect(await heldTitle.inputValue(), "the held title takes typing").toBe("Card 2 held");
+    await heldTitle.press("Escape");
+    expect(await heldTitle.inputValue(), "Escape keeps the saved title while held").toBe("Card 2");
     await waitRunFinished(ben);
     await waitRunFinished(ann);
     await waitSaved(ann);
