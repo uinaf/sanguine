@@ -330,7 +330,7 @@ export async function merge(
 if (import.meta.main) {
   await runMain(async () => {
     const sha = await merge(process.argv.slice(2), github, sleep);
-    console.log(`Merged ${sha}. Follow the review.`);
+    console.log(`Merged ${sha}. Follow the review and full checks.`);
 
     return exit.ok;
   });

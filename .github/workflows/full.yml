@@ -1,10 +1,16 @@
 name: Full checks
 
 on:
+  push:
+    branches: [main]
   workflow_call:
   workflow_dispatch:
 
 permissions: {}
+
+concurrency:
+  group: full-checks-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   checks:

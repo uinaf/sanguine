@@ -29,11 +29,24 @@ test("a pull request runs the quick checks in one job", async () => {
   expect(workflow).toMatch(/^ {8}run: pnpm run verify:quick$/mu);
 });
 
+test("a merge runs the full checks one run at a time", async () => {
+  const workflow = await readWorkflow("full");
+
+  expect(workflow).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]$/mu);
+  expect(workflow).toMatch(
+    /^concurrency:\n {2}group: full-checks-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false$/mu,
+  );
+});
+
 test("the website is deployed by hand, after the full checks", async () => {
   const workflow = await readWorkflow("website");
   const all = jobs(workflow);
 
-  expect(triggers(await readWorkflow("full"))).toEqual(["workflow_call", "workflow_dispatch"]);
+  expect(triggers(await readWorkflow("full"))).toEqual([
+    "push",
+    "workflow_call",
+    "workflow_dispatch",
+  ]);
   expect(triggers(workflow)).toEqual(["workflow_dispatch"]);
   expect([...all.keys()]).toEqual(["plan", "checks", "preview"]);
   expect(all.get("plan")).toMatch(/if: github\.ref != 'refs\/heads\/main'\n.*\n.*\n +exit 1$/mu);
