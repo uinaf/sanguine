@@ -355,6 +355,37 @@ if (answer.status !== "saved") {
 - **A tab that stands still in the middle of a write or a read keeps the others off the device,** for example in a debugger or on a phone. After 5 seconds, the others go on as with a full device: they show the work of others and refuse new edits, and `saveState().why` says `device_blocked`. A page that opens meanwhile does the same. What it had on the device before a reload comes back as the work of a closed tab. It ends within 2 seconds after the other tab goes on or closes.
 - **A page takes up to 500 unsaved edits or 512 KiB.** One edit alone can be larger. An edit that does not fit can get `too_many_unsaved` before the list is full. Check the answer to each edit: `saveState().why` describes the page, and can say `offline` instead. Keep the input if `id` is `null`. `drop` and `sendAgain` still work. What a closed tab left waits on the device until it fits. See [the limits](src/budget.ts).
 
+## Nodes that move together
+
+A node can sit inside another node, such as a guest at a table. `x` and `y` are always pixels on the
+canvas. `parent` is the id of the node that holds it, or `null` at the top. With only `parent`, the
+node keeps its place on the screen.
+
+```ts
+import { openCanvas } from "@sanguine.build/client/browser";
+import { Guest, Plan, Table } from "./plan.ts";
+
+const plan = await openCanvas(Plan);
+
+await plan.edit(Table.create({ name: "T1" }, { x: 100, y: 80 }));
+const table = plan.list(Table)[0];
+
+if (table) {
+  await plan.edit(Guest.create({ name: "Ada" }, { parent: table.id, x: 124, y: 96 }));
+  const guest = plan.list(Guest)[0];
+
+  await plan.edit(Table.move(table, { x: 200, y: 120 })); // Ada goes with it
+  if (guest) await plan.edit(Guest.move(guest, { parent: null })); // Ada leaves, and stays where she is
+}
+```
+
+- **A table moves its guests.** When the table moves, every node inside it moves on the screen too.
+- **Taking a guest out keeps its place.** With only `parent: null`, it stays where it is on the canvas.
+- **Removing a table with guests is refused.** Move or remove its guests first, then remove the table.
+- **The editor moves and deletes them together.** Dragging a table or moving it with the arrow keys
+  moves every node inside it. Deleting a table moves its unselected direct guests to the table's
+  parent and removes selected guests too.
+
 ## One list for all work
 
 `add(work)` takes what a person or an agent asks for. It shows at once, and `add` gives its key when the device has it, too. From then on, `picture().list` has an item with that key, and its `state` says how far the work is. The item stays until your app calls `seen(key)`, also when the work is saved. A reload can take saved work off the list. While the device still writes, the item has another key.

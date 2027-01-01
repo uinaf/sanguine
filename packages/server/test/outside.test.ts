@@ -19,25 +19,28 @@ import { Task, Weeks } from "./planner.ts";
 type Called = { readonly status: number; readonly text: string };
 
 const callAt =
-  (port: number) =>
+  (port: number, canvas = "weeks") =>
   async (
     tool: string,
     input: object | null,
     headers: object = {},
     body = JSON.stringify(input),
   ): Promise<Called> => {
-    const answer = await fetch(`http://127.0.0.1:${port}/sanguine/canvas/weeks/tools/${tool}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body,
-    });
+    const answer = await fetch(
+      `http://127.0.0.1:${port}/sanguine/canvas/${encodeURIComponent(canvas)}/tools/${tool}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body,
+      },
+    );
 
     return { status: answer.status, text: await answer.text() };
   };
 
 async function openPage<C extends AnyCanvas>(port: number, definition: C) {
-  const canvas = await openOn(definition, "weeks", {
-    ...newTab(() => `http://localhost:${port}`, "weeks"),
+  const canvas = await openOn(definition, definition.name, {
+    ...newTab(() => `http://localhost:${port}`, definition.name),
     device: newDevice(),
   });
 
@@ -56,6 +59,42 @@ async function openWeeks(...titles: ReadonlyArray<string>) {
   }
 
   return { ...opened, page, call: callAt(opened.port) };
+}
+
+const Table = defineNode("table", {
+  fields: { name: field.string() },
+  size: { width: 160, height: 120 },
+});
+
+const Guest = defineNode("guest", {
+  fields: { name: field.string() },
+  size: { width: 90, height: 60 },
+});
+
+const Seating = defineCanvas("seating", { nodes: [Table, Guest] });
+
+async function openSeating(withGuest = true) {
+  const opened = await open({ canvases: [Seating] });
+  const page = await openPage(opened.port, Seating);
+  const made = await page.edit(Table.create({ name: "T1" }, { x: 100, y: 80 }));
+
+  if (made.status !== "saved") {
+    expect.fail("the table was not saved");
+  }
+
+  const table = made.nodes[0] ?? expect.fail("the table is missing");
+
+  if (withGuest) {
+    const guest = await page.edit(
+      Guest.create({ name: "Ada" }, { parent: table.id, x: 124, y: 96 }),
+    );
+
+    if (guest.status !== "saved") {
+      expect.fail("the guest was not saved");
+    }
+  }
+
+  return { ...opened, page, call: callAt(opened.port, Seating.name), table };
 }
 
 const claude = { agent: "Claude", task: "Move every task" };
@@ -1188,4 +1227,135 @@ test("too many open calls are refused, and there is room again when they end", a
     end();
   });
   await expect.poll(async () => (await call("start", {})).status, { timeout: 5000 }).toBe(400);
+});
+
+test("an outside agent reads a guest with its parent and moves the table with it", async () => {
+  const { page, call } = await openSeating();
+  const run = runIn(await call("start", claude));
+  const read = async (type: string) => rowsIn(await call("read", { run, type, place: true }));
+  const [table = expect.fail("missing table")] = await read("table");
+  const [guest = expect.fail("missing guest")] = await read("guest");
+
+  expect(table[2]).toEqual({ name: "T1", x: 100, y: 80, width: 160, height: 120 });
+  expect(guest[2]).toEqual({
+    name: "Ada",
+    x: 124,
+    y: 96,
+    width: 90,
+    height: 60,
+    parent: table[0],
+  });
+
+  expect(
+    await call("edit", {
+      run,
+      changes: [{ update: table[3], set: { x: 200, y: 120 } }],
+    }),
+  ).toMatchObject({ status: 200 });
+  expect((await read("guest"))[0]?.[2]).toEqual({
+    name: "Ada",
+    x: 224,
+    y: 136,
+    width: 90,
+    height: 60,
+    parent: table[0],
+  });
+  expect(page.list(Guest)[0]).toMatchObject({ x: 224, y: 136, parent: expect.any(String) });
+});
+
+test("an outside agent creates a guest in a table", async () => {
+  const { page, call, table } = await openSeating(false);
+  const run = runIn(await call("start", claude));
+
+  const [parent = expect.fail("missing table")] = rowsIn(
+    await call("read", { run, type: "table", place: true }),
+  );
+
+  expect(
+    await call("edit", {
+      run,
+      changes: [
+        {
+          create: "guest",
+          as: "ada",
+          set: { name: "Ada", parent: parent[3], x: 124, y: 96 },
+        },
+      ],
+    }),
+  ).toMatchObject({ status: 200, text: expect.stringContaining("New nodes: ada = n2.") });
+  expect(rowsIn(await call("read", { run, type: "guest", place: true }))[0]?.[2]).toEqual({
+    name: "Ada",
+    x: 124,
+    y: 96,
+    width: 90,
+    height: 60,
+    parent: parent[0],
+  });
+  await sees(() => page.list(Guest)[0]?.parent, table.id);
+});
+
+test("an outside agent takes a guest out with null and it stays in place", async () => {
+  const { page, call } = await openSeating();
+  const run = runIn(await call("start", claude));
+  await call("read", { run, type: "table", place: true });
+
+  const [guest = expect.fail("missing guest")] = rowsIn(
+    await call("read", { run, type: "guest", place: true }),
+  );
+
+  expect(
+    await call("edit", {
+      run,
+      changes: [{ update: guest[3], set: { parent: null } }],
+    }),
+  ).toMatchObject({ status: 200 });
+  expect(rowsIn(await call("read", { run, type: "guest", place: true }))[0]?.[2]).toEqual({
+    name: "Ada",
+    x: 124,
+    y: 96,
+    width: 90,
+    height: 60,
+  });
+  await sees(() => page.list(Guest)[0]?.parent, null);
+});
+
+test("a wrong parent is refused with what to do next", async () => {
+  const { call } = await openSeating(false);
+  const run = runIn(await call("start", claude));
+  await call("read", { run, type: "table", place: true });
+
+  const answer = await call("edit", {
+    run,
+    changes: [{ create: "guest", as: "bad", set: { name: "Bad", parent: "n9", x: 10, y: 20 } }],
+  });
+
+  expect(answer).toMatchObject({
+    status: 400,
+    text: expect.stringContaining("Not done: invalid."),
+  });
+  expect(answer.text).toContain('No answer of this run has named a node "n9". Read first.');
+  expect(answer.text).toContain("Now: Correct the call.");
+  expect(rowsIn(await call("read", { run, type: "guest", place: true }))).toEqual([]);
+});
+
+test("a guest read without its place names its table, can be renamed there, and cannot leave it", async () => {
+  const { call } = await openSeating();
+  const run = runIn(await call("start", claude));
+  const read = async (type: string) => rowsIn(await call("read", { run, type }))[0];
+  const guest = await read("guest");
+  const table = await read("table");
+
+  expect(guest?.[2]).toEqual({ name: "Ada", parent: table?.[0] });
+
+  const rename = { update: guest?.[3], set: { name: "Ada L.", parent: table?.[3] } };
+
+  expect(await call("edit", { run, changes: [rename] })).toMatchObject({ status: 200 });
+
+  const again = await read("guest");
+  const leave = { run, changes: [{ update: again?.[3], set: { parent: null } }] };
+
+  expect(await call("edit", leave)).toMatchObject({
+    status: 400,
+    text: expect.stringContaining('with "place": true before you move it'),
+  });
 });
