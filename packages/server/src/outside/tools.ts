@@ -38,7 +38,7 @@ import {
   WrongCall,
 } from "./changes.ts";
 import type { openReviews } from "./reviews.ts";
-import type { Known, ShortIds } from "./short-ids.ts";
+import type { Known } from "./short-ids.ts";
 import {
   type Answer,
   asData,
@@ -200,14 +200,24 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
   }
 }
 
-function rowOf({ type, short }: Known, node: object, place: boolean, nodes: ShortIds) {
+function parentIn(work: Work, parent: StoredValue | undefined): string | undefined {
+  if (!is(string(), parent) || !isId(parent)) {
+    return undefined;
+  }
+
+  const type = work.definition.nodes.find((each) => work.live.get(each, parent) !== undefined);
+
+  return (type && work.nodes.add(type, parent)?.short) ?? parent;
+}
+
+function rowOf(work: Work, { type, short }: Known, node: object, place: boolean) {
   const values = valuesOf(node);
   const names = [...describeFields(type).map((field) => field.name), ...(place ? placeNames : [])];
   const fields = Object.fromEntries(names.map((each) => [each, values.get(each) ?? null]));
-  const parent = values.get("parent");
+  const parent = parentIn(work, values.get("parent"));
 
-  if (is(string(), parent) && isId(parent)) {
-    fields["parent"] = nodes.shortOf(parent) ?? parent;
+  if (parent !== undefined) {
+    fields["parent"] = parent;
   }
 
   const ref = `${short}.${randomBytes(16).toString("base64url")}`;
@@ -288,7 +298,7 @@ function readNodes(work: Work, input: Input<"read">): Answer {
       continue;
     }
 
-    const row = rowOf(known, node, place, work.nodes);
+    const row = rowOf(work, known, node, place);
 
     bytes += Buffer.byteLength(row.text);
 
@@ -351,7 +361,7 @@ function changed(work: Work, asked: Input<"edit">["changes"]): Answer {
       continue;
     }
 
-    const row = rowOf(known, node, observation.place, work.nodes);
+    const row = rowOf(work, known, node, observation.place);
 
     if (row.digest === observation.digest) {
       more.push(short);

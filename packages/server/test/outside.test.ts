@@ -1337,3 +1337,13 @@ test("a wrong parent is refused with what to do next", async () => {
   expect(answer.text).toContain("Now: Correct the call.");
   expect(rowsIn(await call("read", { run, type: "guest", place: true }))).toEqual([]);
 });
+
+test("a guest names its table before the agent has read one, and the table keeps that name", async () => {
+  const { call } = await openSeating();
+  const run = runIn(await call("start", claude));
+  const read = async (type: string) => rowsIn(await call("read", { run, type }))[0];
+  const guest = await read("guest");
+  const table = await read("table");
+
+  expect(guest?.[2]).toEqual({ name: "Ada", parent: table?.[0] });
+});

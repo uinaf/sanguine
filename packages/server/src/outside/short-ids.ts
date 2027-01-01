@@ -20,7 +20,6 @@ export type ShortIds = {
   /** `undefined` when this run has met too many nodes. */
   readonly add: (type: AnyNode, id: NodeId) => Known | undefined;
   readonly find: (short: string) => Known | undefined;
-  readonly shortOf: (id: NodeId) => string | undefined;
 };
 
 /** An id has 32 characters, and a model pays for each. So each run counts the nodes that it meets. */
@@ -31,7 +30,6 @@ export function newShortIds(most = call.runNodes): ShortIds {
   return {
     left: () => most - byId.size,
     find: (short) => byShort.get(short),
-    shortOf: (id) => byId.get(id)?.short,
     add: (type, id) => {
       const before = byId.get(id);
 
