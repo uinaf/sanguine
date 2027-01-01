@@ -51,7 +51,7 @@
         }
       },
       "the whole workload": {
-        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "each object has a place and a point with their writers, and the core looks at both; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "peak KiB of the server's core": 1536,
           "peak KiB of the largest tab's core": 1536
@@ -60,7 +60,7 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "messages to the server": 53,
           "bytes to the server": 13681,
@@ -150,7 +150,7 @@
         }
       },
       "the whole workload": {
-        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "each object has a place and a point with their writers, and the core looks at both; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "peak KiB of the server's core": 1472,
           "peak KiB of the largest tab's core": 1472
@@ -159,7 +159,7 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1487,
@@ -189,7 +189,7 @@
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 2184,
@@ -249,7 +249,7 @@
         }
       },
       "the whole workload": {
-        "why": "Blood 0.0.29 keeps more constant data in the core, which moves the heap and takes one more page",
+        "why": "A newer Blood keeps more constant data in the core, which moves the heap and takes one more page",
         "counts": {
           "peak KiB of the server's core": 1600,
           "peak KiB of the largest tab's core": 1728
@@ -357,7 +357,7 @@
         }
       },
       "the whole workload": {
-        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "each object has a place and a point with their writers, and the core looks at both; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "peak KiB of the server's core": 1472,
           "peak KiB of the largest tab's core": 1472
@@ -426,7 +426,7 @@
         }
       },
       "the whole workload": {
-        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "each object has a place and a point with their writers, and the core looks at both; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "peak KiB of the server's core": 1472,
           "peak KiB of the largest tab's core": 1472
@@ -465,7 +465,7 @@
         }
       },
       "the whole workload": {
-        "why": "each object has a place and a point with their writers, and the core looks at both; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "each object has a place and a point with their writers, and the core looks at both; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "peak KiB of the server's core": 1472,
           "peak KiB of the largest tab's core": 1472
@@ -519,7 +519,7 @@
         }
       },
       "the whole workload": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "peak KiB of the server's core": 2496,
           "peak KiB of the largest tab's core": 2688
@@ -588,7 +588,7 @@
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 2193,
@@ -669,7 +669,7 @@
         }
       },
       "the whole workload": {
-        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; Blood 0.0.27 gives a growing list other sizes, and each block of memory a smaller header",
+        "why": "one sorted map serves all kinds of values, and makes one more block for each insert; a newer Blood gives a growing list other sizes, and each block of memory a smaller header",
         "counts": {
           "peak KiB of the server's core": 4928,
           "peak KiB of the largest tab's core": 8320

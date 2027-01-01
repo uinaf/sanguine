@@ -85,12 +85,17 @@ test.each(["", "std"])("names the missing source of Blood: %j", async (folder) =
 });
 
 test("names a tool with the wrong version", async () => {
-  await writeFile(join(toolFolder(root, tools.blood), "blood"), "#!/bin/sh\necho blood 0.0.19 x\n");
+  await writeFile(
+    join(toolFolder(root, tools.blood), "blood"),
+    "#!/bin/sh\necho blood of another version\n",
+  );
 
   const { code, output } = await doctor();
 
   expect(code).toBe(1);
-  expect(output).toContain(`answered "blood 0.0.19 x", need "blood ${tools.blood.version}"`);
+  expect(output).toContain(
+    `answered "blood of another version", need "blood ${tools.blood.version}"`,
+  );
 });
 
 test("has its own exit code when it could not run", async () => {
