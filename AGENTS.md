@@ -16,11 +16,11 @@ Install Node from [`.node-version`](.node-version) and [pnpm](https://pnpm.io/in
 
 ## Prove
 
-Start with the test that shows the change. Run the affected checks below before opening the pull request. For a shared input, generated code or a change whose reach is unclear, run `pnpm verify` or start the [full checks](.github/workflows/full.yml) with `gh workflow run full.yml --ref BRANCH` and check its exact commit.
+Start with the test that shows the change. Run the affected checks below before opening the pull request. For a shared input, generated code or a change whose reach is unclear, run `pnpm verify` or start the [full checks](.github/workflows/full.yml) with `gh workflow run full.yml --ref BRANCH`.
 
-[CI](.github/workflows/ci.yml) runs `pnpm run verify:quick` on every pull request: every test except those in [`slow.ts`](tools/slow.ts). It must answer in two minutes. Add a test file there only when it takes two seconds or more in CI, or needs a build that the quick checks do not make. A slower file that guards a main promise stays out of it while the run stays under 100 seconds. The full checks run everything and every deliberate break before a release.
+[CI](.github/workflows/ci.yml) runs `pnpm run verify:quick` on every pull request: the format, lint and type checks; license and workflow checks; Blood check, lint and VM tests; proto effect types and schema check; the website build and static pages; and every test file not named in [`slow.ts`](tools/slow.ts). It must answer in two minutes. Add a test file to `slow.ts` when it takes two seconds or more in CI, or needs a build that the quick checks do not make. The tests named in `slow.ts`, every deliberate break and the website in all three browsers run in the [full checks](.github/workflows/full.yml), which run by themselves on the exact commit before the website is released and can be started by hand with `gh workflow run full.yml --ref BRANCH`. [Daily](.github/workflows/daily.yml) runs the longer searches and the other browsers and platforms.
 
-Before you merge a change to `blood/`, `proto/` or the core, room, journal, server, client or Cloudflare package, run the full checks once on the final commit of the branch.
+Changes to `blood/`, `proto/`, `apps/www/worker/`, `packages/effect` and the core, room, journal, server, client and Cloudflare packages are fully proven only by the full checks: their slow tests and deliberate breaks do not run in the quick job.
 
 For a simulator failure, replay the seed, then keep the smallest failing story as a regression. Repeat the full incident search only when its range or deadline matters. Daily owns the longer searches and the other platforms.
 

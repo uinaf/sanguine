@@ -174,9 +174,9 @@ jobs:
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm run setup
-      - name: Build the site while Playwright installs browsers
+      - name: Build the site while Playwright installs the other browsers
         run: |
-          pnpm --dir apps/www exec playwright install --with-deps chromium firefox webkit &
+          pnpm --dir apps/www exec playwright install --with-deps firefox webkit &
           browsers=$!
           pnpm exec vp run @sanguine.build/blood#build
           pnpm --dir apps/www verify
