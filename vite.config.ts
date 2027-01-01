@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 
 import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-plus";
@@ -158,7 +159,7 @@ export default defineConfig({
     globalSetup: "./tools/run-folder.ts",
     exclude: ignoredByGit,
     passWithNoTests: false,
-    maxWorkers: "100%",
+    maxWorkers: Math.min(8, availableParallelism()),
     reporters: [
       "default",
       ...(process.env["GITHUB_ACTIONS"] === undefined ? [] : ["github-actions"]),
