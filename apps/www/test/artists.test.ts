@@ -1,0 +1,241 @@
+import { array, number, object, safeParse, tuple, unknown } from "valibot";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
+
+import { openArtists } from "../worker/artists.ts";
+import { artists as limits } from "../worker/limits.ts";
+import { readStroke } from "../worker/sketch.ts";
+import { openPresence } from "../worker/presence.ts";
+
+type Options = Parameters<typeof openArtists>[0];
+
+const view = { x: 0, y: 0, width: 800, height: 600 };
+const gone = expect.stringContaining('"sample":null');
+
+function open(openDrawing: Options["openDrawing"], ask?: Options["ask"]) {
+  const join = openPresence();
+  const seen: Array<string> = [];
+  const asked: Array<AbortSignal> = [];
+
+  join("Visitor-1", (text) => {
+    seen.push(text);
+
+    return true;
+  });
+
+  const artists = openArtists({
+    ...{ join, openDrawing, hasPeople: () => true, report: () => {} },
+    async *ask(_letter, stopped) {
+      asked.push(stopped);
+      yield* [];
+      await new Promise((resolve) => {
+        stopped.addEventListener("abort", resolve);
+      });
+    },
+    ...(ask && { ask }),
+  });
+
+  return { artists, seen, asked };
+}
+
+test("Stop ends the question to the model at once, also while the room does not answer", async () => {
+  const writers: Array<string> = [];
+
+  const { artists, seen, asked } = open((writer) => {
+    writers.push(writer);
+
+    return new Promise(() => {});
+  });
+
+  const added = artists.add(view, "Visitor-1");
+
+  expect(asked.map(({ aborted }) => aborted)).toEqual([false]);
+  await artists.stop(writers[0] ?? expect.fail("no agent"));
+  expect(asked.map(({ aborted }) => aborted)).toEqual([true]);
+  expect(await added).toEqual({ why: "failed" });
+  await expect.poll(() => seen.at(-1)).toEqual(gone);
+});
+
+test("an agent that cannot open the drawing leaves, and its cursor goes", async () => {
+  const { artists, seen, asked } = open(() => Promise.reject(new Error("the room is down")));
+
+  expect(await artists.add(view, "Visitor-1")).toEqual({ why: "failed" });
+  expect(asked.map(({ aborted }) => aborted)).toEqual([true]);
+  await expect.poll(() => seen.at(-1)).toEqual(gone);
+});
+
+test("an agent gives its place back when the room never answers", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const { artists, asked } = open(() => new Promise(() => {}));
+  const added = Array.from({ length: limits.most }, () => artists.add(view, "Visitor-1"));
+
+  expect(await artists.add(view, "Visitor-1")).toEqual({ why: "full" });
+  await vi.advanceTimersByTimeAsync(limits.startMs + limits.lastSaveMs);
+  expect(await Promise.all(added)).toEqual(added.map(() => ({ why: "failed" })));
+  expect(asked.every(({ aborted }) => aborted)).toBe(true);
+
+  void artists.add(view, "Visitor-1");
+  expect(asked).toHaveLength(limits.most + 1);
+});
+
+test("the agents of somebody who is removed stop, and those of others go on", () => {
+  const { artists, asked } = open(() => new Promise(() => {}));
+
+  void artists.add(view, "Visitor-1");
+  void artists.add(view, "Visitor-2");
+  artists.stopAllOf("Visitor-1");
+
+  expect(asked.map(({ aborted }) => aborted)).toEqual([true, false]);
+});
+
+const line = async function* ask() {
+  yield readStroke("white open 0,0 400,400") ?? expect.fail("no stroke");
+};
+
+const roomThat =
+  (edit: () => Promise<never>): Options["openDrawing"] =>
+  async () => ({
+    ...{ loaded: Promise.resolve(), list: () => [], edit },
+    [Symbol.asyncDispose]: async () => {},
+  });
+
+test.each([
+  ["refused", () => Promise.reject(new Error("no room for it"))],
+  ["never answered", () => new Promise<never>(() => {})],
+])("a last stroke that is %s is not called done", async (_, edit) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const { artists } = open(roomThat(edit), line);
+  const added = artists.add(view, "Visitor-1");
+
+  await vi.advanceTimersByTimeAsync(60_000);
+
+  const agent = await added;
+
+  expect("over" in agent && (await agent.over)).toBe("unsaved");
+});
+
+test("Stop takes the cursor away at once while the last stroke is not answered", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  let isSaving = false;
+
+  const { artists, seen } = open(
+    roomThat(() => {
+      isSaving = true;
+
+      return new Promise(() => {});
+    }),
+    line,
+  );
+
+  const added = artists.add(view, "Visitor-1");
+
+  while (!isSaving) {
+    await vi.advanceTimersByTimeAsync(50);
+  }
+
+  await vi.advanceTimersByTimeAsync(200);
+  expect(seen.at(-1)).not.toEqual(gone);
+
+  const agent = await added;
+
+  void artists.stop("writer" in agent ? agent.writer : "");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(seen.at(-1)).toEqual(gone);
+});
+
+test("a prepared picture is the next agent's first one, its pen glides, and Stop ends its question", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const questions: Array<AbortSignal> = [];
+
+  const { artists, seen } = open(
+    roomThat(() => new Promise(() => {})),
+    async function* ask(_letter, stopped) {
+      questions.push(stopped);
+      yield readStroke("white open 0,0 400,0") ?? expect.fail("no stroke");
+      await new Promise((resolve) => {
+        stopped.addEventListener("abort", resolve);
+      });
+    },
+  );
+
+  artists.prepare();
+  artists.prepare();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(questions, "one picture waits").toHaveLength(1);
+
+  const added = artists.add(view, "Visitor-1");
+
+  await vi.advanceTimersByTimeAsync(limits.flyMs + 100);
+  expect("writer" in (await added), "the pen is down").toBe(true);
+  expect(questions).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1000);
+
+  const Drawn = object({
+    sample: object({ at: tuple([number(), number()]), trail: array(unknown()) }),
+  });
+
+  const pen = seen.flatMap((text) => {
+    const read = safeParse(Drawn, JSON.parse(text));
+
+    return read.success && read.output.sample.trail.length > 1 ? [read.output.sample.at[0]] : [];
+  });
+
+  const steps = pen.slice(1).map((x, index) => x - (pen[index] ?? x));
+  const full = steps.slice(1, -1);
+
+  expect(full.length).toBeGreaterThan(3);
+  expect(Math.max(...full) - Math.min(...full), "the same way in each step").toBeLessThan(1);
+
+  const agent = await added;
+
+  void artists.stop("writer" in agent ? agent.writer : "");
+  expect(questions.map(({ aborted }) => aborted)).toEqual([true]);
+});
+
+test("when the prepared picture never begins, the agent asks for another one", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  let questions = 0;
+
+  const { artists } = open(
+    roomThat(() => new Promise(() => {})),
+    async function* ask() {
+      questions += 1;
+
+      if (questions === 1) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1000);
+        });
+
+        throw new Error("no answer in time");
+      }
+
+      yield readStroke("white open 0,0 400,0") ?? expect.fail("no stroke");
+    },
+  );
+
+  artists.prepare();
+
+  const added = artists.add(view, "Visitor-1");
+
+  await vi.advanceTimersByTimeAsync(2000);
+  expect("writer" in (await added)).toBe(true);
+});

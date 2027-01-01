@@ -1,9 +1,22 @@
 import { readPass, signPass } from "@sanguine.build/access";
 import { writerOf } from "@sanguine.build/client/inside";
 import { cloudflareServer } from "@sanguine.build/cloudflare";
-import { is, pipe, string, uuid } from "valibot";
+import {
+  is,
+  maxValue,
+  minValue,
+  number,
+  object,
+  parseJson,
+  pipe,
+  safeParse,
+  string,
+  uuid,
+} from "valibot";
 
 import type { Tester } from "./access.ts";
+import { askForPicture } from "./artist-model.ts";
+import { openArtists } from "./artists.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
 import { openDrawing, type OpenedDrawing } from "./drawing-client.ts";
 import { Drawing, Stroke } from "./drawing.ts";
@@ -23,10 +36,25 @@ import { openPresence } from "./presence.ts";
 import { openProfiles, type Profile } from "./profiles.ts";
 
 /** `ended`: the Worker saw the sign-in end, so this only tells whether the profile is still good. */
-export type Action = "visit" | "pass" | "ended" | "canvas" | "presence";
+export type Action =
+  | "visit"
+  | "pass"
+  | "ended"
+  | "canvas"
+  | "presence"
+  | "add-agent"
+  | "stop-agent";
 
 const canvas = Drawing.name;
 const streamId = pipe(string(), uuid());
+const coordinate = pipe(number(), minValue(-1e6), maxValue(1e6));
+const side = pipe(number(), minValue(1), maxValue(1e6));
+
+const View = pipe(
+  string(),
+  parseJson(),
+  object({ x: coordinate, y: coordinate, width: side, height: side }),
+);
 
 export const canvasPath = `/sanguine/canvas/${encodeURIComponent(canvas)}`;
 
@@ -82,7 +110,11 @@ export function askEntrance(
     headers.set("upgrade", "websocket");
   }
 
-  return env.ENTRANCE.getByName(canvas).fetch(new Request(asked, { headers }));
+  const body = action === "add-agent" || action === "stop-agent" ? request.body : null;
+
+  return env.ENTRANCE.getByName(canvas).fetch(
+    new Request(asked, { headers, ...(body && { method: "POST", body }) }),
+  );
 }
 
 export type OwnerAction = "people" | "remove" | "restore" | "marks" | "hide" | "show";
@@ -182,6 +214,7 @@ export class Entrance {
   readonly #marks: ReturnType<typeof openMarks>;
   readonly #join = openPresence();
   readonly #door = openDoor();
+  readonly #artists: ReturnType<typeof openArtists>;
   readonly #changes = openTurns();
   readonly #listings = openTurns();
 
@@ -192,6 +225,12 @@ export class Entrance {
 
     this.#profiles = openProfiles(bound);
     this.#marks = openMarks(bound);
+    this.#artists = openArtists({
+      ...{ report, join: this.#join, hasPeople: () => this.#door.hasPeople() },
+      openDrawing: (writer) => this.#openDrawing(writer),
+      ask: (letter, stopped) =>
+        askForPicture(settingsOf(this.#env).ARTIST_KEY ?? "", letter, stopped),
+    });
   }
 
   async #openRoom(): Promise<ServerSocket> {
@@ -253,6 +292,8 @@ export class Entrance {
       return say(503);
     }
 
+    this.#prepareAgent();
+
     const { answer, socket } = openSocket();
     let isOver = false;
     const expires = Math.min(until, Date.now() + passSeconds.most * 1000);
@@ -302,13 +343,74 @@ export class Entrance {
     return answer;
   }
 
-  async #signForOwner(): Promise<string> {
+  async #signFor(writer: string): Promise<string> {
     return signPass({
       ...{ secrets: [settingsOf(this.#env).PASS_SECRET], canvas, now: Date.now() },
       ...(await app.reached(this.#env, canvas)),
-      person: { id: owner, name: owner },
+      person: { id: writer, name: writer },
       can: ["view", "edit"],
     });
+  }
+
+  #prepareAgent(): void {
+    if (settingsOf(this.#env).ARTIST_KEY !== undefined) {
+      this.#artists.prepare();
+    }
+  }
+
+  #openDrawing(writer: string): Promise<OpenedDrawing> {
+    return openDrawing({
+      ...{ report, openRoom: () => this.#openRoom(), getPass: () => this.#signFor(writer) },
+    });
+  }
+
+  async #addAgent(asked: string, starter: string): Promise<Response> {
+    const view = safeParse(View, asked);
+
+    if (!view.success) {
+      return say(400);
+    }
+
+    if (settingsOf(this.#env).ARTIST_KEY === undefined) {
+      return say(503);
+    }
+
+    if (!this.#profiles.mayEnter(starter)) {
+      return say(403);
+    }
+
+    const adding = this.#artists.add(view.output, starter);
+
+    this.#prepareAgent();
+
+    const agent = await adding;
+
+    if (!("writer" in agent)) {
+      return say(agent.why === "full" ? 409 : 502);
+    }
+
+    const encoder = new TextEncoder();
+
+    const body = new ReadableStream<Uint8Array>({
+      start: async (told) => {
+        told.enqueue(encoder.encode(`${agent.writer}\n`));
+
+        const why = await agent.over;
+
+        try {
+          told.enqueue(encoder.encode(why));
+          told.close();
+        } catch {}
+      },
+    });
+
+    return new Response(body);
+  }
+
+  async #stopAgent(writer: string): Promise<Response> {
+    await this.#artists.stop(writer);
+
+    return say(204);
   }
 
   async #withDrawing(work: Work, until = Date.now() + ownerAnswerMs): Promise<Response> {
@@ -316,9 +418,7 @@ export class Entrance {
       return notNow();
     }
 
-    const drawing = await openDrawing({
-      ...{ report, openRoom: () => this.#openRoom(), getPass: () => this.#signForOwner() },
-    });
+    const drawing = await this.#openDrawing(owner);
 
     const over = new AbortController();
 
@@ -428,6 +528,7 @@ export class Entrance {
 
     for (const ending of endings) {
       this.#door.endCursors(ending.writer);
+      this.#artists.stopAllOf(ending.writer);
     }
 
     await Promise.all(
@@ -513,6 +614,10 @@ export class Entrance {
           return say(503);
         }
 
+      case "/add-agent":
+        return this.#addAgent(await request.text(), profile.writer);
+      case "/stop-agent":
+        return this.#stopAgent(await request.text());
       case "/canvas":
         return this.#seat(profile);
       case "/presence":

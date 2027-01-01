@@ -1,9 +1,11 @@
 import { openDrawing } from "@sanguine.build/client/browser";
-import type { Peer, DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
+import type { DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
 import { object, parse, string } from "valibot";
-import { button, element, label, paper } from "./controls.ts";
+import { agentBar } from "./agent-bar.ts";
+import { button, element, label } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
+import { peersLayer } from "./peers.ts";
 
 export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview" | "drag"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
@@ -63,108 +65,6 @@ function notice({ why, isSaved, waiting, keeping, canEdit }: DrawingState, onDev
   }
 
   return isSaved ? "Saved" : "Not saved";
-}
-
-function put(node: Element, name: string, value: string) {
-  if (node.getAttribute(name) !== value) {
-    node.setAttribute(name, value);
-  }
-}
-
-function peersLayer() {
-  const ns = "http://www.w3.org/2000/svg";
-  const overlay = document.createElementNS(ns, "svg");
-  overlay.id = "peers";
-  overlay.setAttribute("aria-hidden", "true");
-  paper.after(overlay);
-  const items = new Map<string, ReturnType<typeof make>>();
-  let drawn: ReadonlyArray<Peer> = [];
-
-  function resize() {
-    const view = paper.getAttribute("viewBox");
-
-    if (view !== null) {
-      put(overlay, "viewBox", view);
-    }
-
-    const scale = paper.viewBox.baseVal.width / paper.clientWidth;
-
-    if (Number.isFinite(scale) && scale > 0) {
-      for (const { badge } of items.values()) {
-        put(badge, "transform", `scale(${scale})`);
-      }
-    }
-  }
-
-  const observer = new MutationObserver(resize);
-  observer.observe(paper, { attributes: true, attributeFilter: ["viewBox"] });
-  resize();
-
-  function make(tab: string) {
-    const trail = document.createElementNS(ns, "polyline");
-    trail.setAttribute("fill", "none");
-    trail.setAttribute("stroke-width", "4");
-    trail.setAttribute("stroke-linecap", "round");
-    trail.setAttribute("stroke-linejoin", "round");
-    const cursor = document.createElementNS(ns, "g");
-    cursor.dataset["peer"] = tab;
-    const arrow = document.createElementNS(ns, "path");
-    arrow.setAttribute("d", "M0 0L6 18L9 10L17 8Z");
-    const name = document.createElementNS(ns, "text");
-    name.setAttribute("x", "15");
-    name.setAttribute("y", "23");
-    name.setAttribute("font-size", "13");
-    name.setAttribute("paint-order", "stroke");
-    name.setAttribute("stroke", "#090909");
-    name.setAttribute("stroke-width", "4");
-    const badge = document.createElementNS(ns, "g");
-    badge.append(arrow, name);
-    cursor.append(badge);
-    overlay.append(trail, cursor);
-
-    const item = { trail, cursor, name, badge };
-    items.set(tab, item);
-    resize();
-
-    return item;
-  }
-
-  function render(peers: ReadonlyArray<Peer>) {
-    for (const [tab, item] of items) {
-      if (!peers.some((peer) => peer.tab === tab)) {
-        item.cursor.remove();
-        item.trail.remove();
-        items.delete(tab);
-      }
-    }
-
-    for (const peer of peers) {
-      if (drawn.includes(peer)) {
-        continue;
-      }
-
-      const item = items.get(peer.tab) ?? make(peer.tab);
-      const color = peer.color === "red" ? "#ff5265" : "#f8f8f8";
-      put(item.trail, "stroke", color);
-      put(item.trail, "points", peer.trail.map(({ x, y }) => `${x},${y}`).join(" "));
-      put(item.cursor, "transform", `translate(${peer.at.x} ${peer.at.y})`);
-      put(item.cursor, "fill", color);
-
-      if (item.name.textContent !== peer.writer) {
-        item.name.textContent = peer.writer;
-      }
-    }
-
-    drawn = peers;
-  }
-
-  return {
-    render,
-    close() {
-      observer.disconnect();
-      overlay.remove();
-    },
-  };
 }
 
 async function share() {
@@ -411,6 +311,7 @@ export async function join(board: Board) {
   });
 
   const recover = recovery(room);
+  const agents = agentBar(room);
 
   function render() {
     if (!view) {
@@ -422,6 +323,7 @@ export async function join(board: Board) {
     const enabled = loaded && state.canEdit && !expired;
     label("controls").inert = !enabled;
     label("studio").inert = !enabled;
+    button("add-agent").disabled = !enabled;
 
     const onDevice = room.unsaved().every((change) => change.isOnDevice);
 
@@ -436,6 +338,7 @@ export async function join(board: Board) {
     const marks = room.marks();
 
     if (prior !== marks) {
+      invitation.hidden ||= marks.some(({ ink }) => ink !== "");
       view.render(marks);
       prior = marks;
     }
@@ -448,6 +351,7 @@ export async function join(board: Board) {
     }
 
     show?.render(room.peers());
+    agents.render();
   }
 
   function watch(saving: Promise<void>) {

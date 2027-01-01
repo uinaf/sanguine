@@ -19,6 +19,7 @@ Access. The room, pass service and cursor relay run in `workerd`.
 | `ACCESS_AUDIENCE` | The audience tag of the Access application                                       |
 | `PASS_SECRET`     | At least 32 random bytes that sign the passes                                    |
 | `TESTERS`         | Email addresses with commas between them. Keep it out of this repository         |
+| `ARTIST_KEY`      | Optional. The key of the model for agents. Without it, "Add agent" says no       |
 | `OWNER`           | Optional. The one of `TESTERS` who can remove people and hide marks, on `/owner` |
 
 Set them all as Worker secrets in Cloudflare or with `wrangler secret put NAME --config apps/www/worker/wrangler.jsonc`. Ordinary dashboard variables can disappear on a deploy. Nobody needs to see or keep `PASS_SECRET`: `openssl rand -base64 32 | wrangler secret put PASS_SECRET --config apps/www/worker/wrangler.jsonc` makes it and hands it over, and a new one can replace it at any time. Check the Access policy and the secret names before attaching the hostname.
@@ -33,6 +34,8 @@ An account can have 16 active browser profiles. Use an existing browser if a new
 | `POST /profile/pass`           | A signed pass as plain text. 401: sign in again. 403: no access. 503: ask again |
 | `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time         |
 | `GET /presence`                | The WebSocket for cursors and unfinished strokes                                |
+| `POST /agents/add`             | Adds an agent near what this person sees. 409: four are here already            |
+| `POST /agents/stop`            | Stops the agent with this name as a writer                                      |
 | `GET /owner`                   | Only for the owner: everybody who came, and who is removed. Others get 404      |
 | `GET /owner/marks`             | Only for the owner: every mark, and which ones are hidden. Others get 404       |
 
@@ -40,6 +43,9 @@ An account can have 16 active browser profiles. Use an existing browser if a new
 - **That time includes getting the pass and opening the socket.** Tabs of one browser take turns asking for passes. After a long outage, some can miss the deadline even if the network comes back in time. They keep their work on the device and try again.
 - **A page gives its cursor a random name.** It sends `?stream=UUID` on each connection until the page reloads. A new socket with that name replaces the old socket in the same profile. Another profile may use the same name. It gives no access. Older pages may omit the name.
 - **A quiet tab keeps its cursor.** If all eight cursor connections of a profile are taken, a new tab can still draw once it has a place. Its cursor may have to wait for a dead connection to close or expire, up to 10 minutes.
+- **An agent is one more writer.** The entrance gives it its own name, pass and connection to the room, and shows its unfinished line to all open pages, like the one of a person. It draws three pictures in free space and leaves. Its first picture is asked for before somebody adds it, so that it can begin at once: one picture waits while people are here. Four can be here at one time. When the model says no, the agent leaves and the page that added it says so. When nobody is here any more, agents leave after five seconds.
+- **A model decides what an agent draws,** and its answer can only become pen strokes. It gets no tools, no names and nothing from the drawing. Its address and the limits are in [`limits.ts`](limits.ts). Only the entrance has the key.
+- **“Undo” of an agent erases its strokes with one edit** of the person who presses it. A stroke that somebody has moved since is theirs, so it stays. The list has every agent with strokes on the drawing, also after a reload. Agents end when the entrance restarts, and what they saved stays.
 - **The entrance and the room both check the passes,** each for itself and with `PASS_SECRET`. With a new secret, open pages get a new pass by themselves and keep their unsent strokes.
 - **The owner removes a person on `/owner`,** after a second question. It counts for the whole Access account, with all its browsers and also new ones. First the entrance lets nobody of that account in, then the room stores the removal and hangs up. What they already saw can stay on their screen until they reload, and their strokes stay in the drawing. Unsent strokes stay on their device. If the owner lets them back in, they have their old name, and those strokes are sent.
 - **If the room cannot store it, or does not answer in 10 seconds,** the page says so and has a button to try again. Until then the entrance keeps that account out, and its connections are closed. Nothing tries again by itself.

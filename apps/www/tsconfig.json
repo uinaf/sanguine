@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": { "types": ["node", "vite/client"] },
-  "include": ["export/**/*.ts", "src/**/*.ts", "test/**/*.ts"]
+  "include": ["export/**/*.ts", "speed/**/*.ts", "src/**/*.ts", "test/**/*.ts"]
 }

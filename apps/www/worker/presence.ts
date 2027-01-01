@@ -126,6 +126,79 @@ function viewer(connection: string, opened: number, send: Send) {
   };
 }
 
+type TrailPoint = readonly [number, number];
+
+const trail = { tolerance: 0.75, most: 48 };
+
+function simplify(points: ReadonlyArray<TrailPoint>, tolerance: number): ReadonlyArray<TrailPoint> {
+  if (points.length <= 2) {
+    return points;
+  }
+
+  const keep = new Set<number>([0, points.length - 1]);
+  const stack: Array<[number, number]> = [[0, points.length - 1]];
+  const limit = tolerance * tolerance;
+
+  while (stack.length > 0) {
+    const [first, last] = stack.pop() ?? [0, 0];
+    const start = points[first];
+    const end = points[last];
+
+    if (start === undefined || end === undefined) {
+      continue;
+    }
+
+    const dx = end[0] - start[0];
+    const dy = end[1] - start[1];
+    const squared = dx * dx + dy * dy;
+    let best = -1;
+    let at = -1;
+
+    for (let index = first + 1; index < last; index += 1) {
+      const point = points[index];
+
+      if (point === undefined) {
+        continue;
+      }
+
+      const px = point[0] - start[0];
+      const py = point[1] - start[1];
+      const along = squared === 0 ? 0 : Math.min(1, Math.max(0, (px * dx + py * dy) / squared));
+      const away = (px - along * dx) ** 2 + (py - along * dy) ** 2;
+
+      if (away > best) {
+        best = away;
+        at = index;
+      }
+    }
+
+    if (at >= 0 && best > limit) {
+      keep.add(at);
+      stack.push([first, at], [at, last]);
+    }
+  }
+
+  return points.filter((_, index) => keep.has(index));
+}
+
+function compact(points: ReadonlyArray<TrailPoint>): ReadonlyArray<TrailPoint> {
+  if (points.length <= 2) {
+    return points;
+  }
+
+  let tolerance = trail.tolerance;
+
+  while (true) {
+    const kept = simplify(points, tolerance);
+
+    if (kept.length <= trail.most) {
+      return kept;
+    }
+
+    tolerance *= 1.5;
+  }
+}
+
 const encoder = new TextEncoder();
 
 /** Cursors and unfinished strokes. Nothing here is stored, and each time is relative to its stream. */
@@ -185,7 +258,16 @@ export function openPresence() {
 
         if (capturedAt <= now && now - capturedAt < limits.staleMs) {
           last = output.elapsed;
-          tell(output.sample, capturedAt);
+
+          const sample =
+            output.sample === null
+              ? null
+              : {
+                  ...output.sample,
+                  trail: compact(output.sample.trail).map(([x, y]): [number, number] => [x, y]),
+                };
+
+          tell(sample, capturedAt);
         }
 
         return true;

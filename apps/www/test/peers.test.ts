@@ -12,6 +12,8 @@ declare global {
     saved: Array<string>;
     /** For each frame after it was drawn: where the drawing and the peers stand. */
     places: Array<{ paper: string; peers: string }>;
+    speedNow: number;
+    speedFrames: Array<FrameRequestCallback>;
   }
 }
 
@@ -50,11 +52,23 @@ async function openPeers() {
 }
 
 const deliver = (page: Page, peers: ReadonlyArray<Peer>) =>
-  page.evaluate((next) => {
+  page.evaluate(async (next) => {
     window.writes();
     window.deliver(next);
+    const all: Array<string> = [];
 
-    return window.writes();
+    for (let frame = 0; frame < 20; frame += 1) {
+      await new Promise(requestAnimationFrame);
+      const changed = window.writes();
+
+      if (frame > 0 && changed.length === 0) {
+        return all;
+      }
+
+      all.push(...changed);
+    }
+
+    return all;
   }, peers);
 
 const drawn = (page: Page) =>
@@ -105,7 +119,7 @@ test("a round of 15 drawing peers writes only the two values that each of them c
   const page = await openPeers();
 
   const counts = await page.evaluate(
-    ([first, second]) => {
+    async ([first, second]) => {
       const peers = [...first];
       window.deliver([...peers]);
       window.writes();
@@ -119,6 +133,8 @@ test("a round of 15 drawing peers writes only the two values that each of them c
         window.deliver([...peers]);
       }
 
+      await new Promise(requestAnimationFrame);
+
       return { same, equal, round: window.writes().length };
     },
     [crowd(0), crowd(1)] as const,
@@ -129,6 +145,7 @@ test("a round of 15 drawing peers writes only the two values that each of them c
 
 test("each change of a peer is drawn, and nothing beside it is written", async () => {
   const page = await openPeers();
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await deliver(page, [ann, ben]);
   expect(await drawn(page)).toEqual([annDrawn, benDrawn]);
 
@@ -162,6 +179,153 @@ test("each change of a peer is drawn, and nothing beside it is written", async (
   expect(await drawn(page)).toEqual([benDrawn, annDrawn]);
   await deliver(page, []);
   expect(await drawn(page)).toEqual([]);
+});
+
+async function controlled(page: Page) {
+  await page.evaluate(() => {
+    window.speedNow = 100;
+    window.speedFrames = [];
+    Object.defineProperty(performance, "now", {
+      configurable: true,
+      value: () => window.speedNow,
+    });
+    window.requestAnimationFrame = (callback) => {
+      window.speedFrames.push(callback);
+
+      return window.speedFrames.length;
+    };
+
+    window.cancelAnimationFrame = () => {};
+  });
+}
+
+const frame = async (page: Page, now: number) =>
+  page.evaluate((at) => {
+    window.speedNow = at;
+    window.speedFrames.shift()?.(at);
+    const cursor = document.querySelector('#peers g[data-peer="a"]');
+    const trail = cursor?.previousElementSibling;
+
+    return {
+      cursor: cursor?.getAttribute("transform") ?? "",
+      trail: (trail?.getAttribute("points") ?? "").split(" ").filter(Boolean),
+      frames: window.speedFrames.length,
+    };
+  }, now);
+
+test("a cursor moves between two samples", async () => {
+  const page = await openPeers();
+  await controlled(page);
+  await page.evaluate(() => {
+    window.deliver([{ tab: "a", writer: "Ann", at: { x: 1, y: 2 }, color: "red", trail: [] }]);
+    window.deliver([{ tab: "a", writer: "Ann", at: { x: 9, y: 2 }, color: "red", trail: [] }]);
+  });
+
+  expect(await frame(page, 100 + 33 / 4)).toEqual({
+    cursor: "translate(3 2)",
+    trail: [],
+    frames: 1,
+  });
+  expect(await frame(page, 100 + 33 / 2)).toEqual({
+    cursor: "translate(5 2)",
+    trail: [],
+    frames: 1,
+  });
+  expect(await frame(page, 100 + (33 * 3) / 4)).toEqual({
+    cursor: "translate(7 2)",
+    trail: [],
+    frames: 1,
+  });
+  expect(await frame(page, 133)).toEqual({
+    cursor: "translate(9 2)",
+    trail: [],
+    frames: 0,
+  });
+});
+
+test("an unfinished line never runs ahead of its cursor", async () => {
+  const page = await openPeers();
+  await controlled(page);
+  await page.evaluate(() => {
+    window.deliver([
+      { tab: "a", writer: "Ann", at: { x: 1, y: 2 }, color: "red", trail: [{ x: 1, y: 2 }] },
+    ]);
+    window.deliver([
+      {
+        tab: "a",
+        writer: "Ann",
+        at: { x: 9, y: 2 },
+        color: "red",
+        trail: [
+          { x: 1, y: 2 },
+          { x: 5, y: 2 },
+          { x: 9, y: 2 },
+        ],
+      },
+    ]);
+  });
+
+  expect(await frame(page, 100 + 33 / 4)).toEqual({
+    cursor: "translate(3 2)",
+    trail: ["1,2", "3,2"],
+    frames: 1,
+  });
+  expect(await frame(page, 100 + 33 / 2)).toEqual({
+    cursor: "translate(5 2)",
+    trail: ["1,2", "5,2"],
+    frames: 1,
+  });
+  expect(await frame(page, 100 + (33 * 3) / 4)).toEqual({
+    cursor: "translate(7 2)",
+    trail: ["1,2", "5,2", "7,2"],
+    frames: 1,
+  });
+  expect(await frame(page, 133)).toEqual({
+    cursor: "translate(9 2)",
+    trail: ["1,2", "5,2", "9,2"],
+    frames: 0,
+  });
+});
+
+test("a long stroke that loses its oldest points still moves between two samples", async () => {
+  const page = await openPeers();
+  await controlled(page);
+  await page.evaluate(() => {
+    for (const first of [0, 8]) {
+      const trail = Array.from({ length: 11 }, (_, at) => ({ x: first + at * 4, y: 2 }));
+
+      window.deliver([
+        { tab: "a", writer: "Ann", at: { x: first + 40, y: 2 }, color: "red", trail },
+      ]);
+    }
+  });
+
+  const shown = [];
+
+  for (const part of [1 / 4, 1 / 2, 3 / 4, 1.01]) {
+    const { cursor, trail } = await frame(page, 100 + 33 * part);
+
+    shown.push([cursor, trail[0], trail.at(-1)]);
+  }
+
+  expect(shown).toEqual([42, 44, 46, 48].map((x) => [`translate(${x} 2)`, "8,2", `${x},2`]));
+});
+
+test("reduced motion jumps to the newest cursor at once", async () => {
+  const page = await openPeers();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await deliver(page, [ann]);
+
+  const moved = await page.evaluate(
+    (next) => {
+      window.deliver([next]);
+
+      return document.querySelector('#peers g[data-peer="a"]')?.getAttribute("transform");
+    },
+    { ...ann, at: { x: 7, y: 8 } },
+  );
+
+  expect(moved).toBe("translate(7 8)");
 });
 
 test("the same peers come back after everybody left", async () => {

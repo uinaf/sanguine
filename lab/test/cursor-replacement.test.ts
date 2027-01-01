@@ -3,6 +3,7 @@ import { parse } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { openDoor } from "../../apps/www/worker/door.ts";
+import { presence as limits } from "../../apps/www/worker/limits.ts";
 import { openPresence } from "../../apps/www/worker/presence.ts";
 
 function room() {
@@ -117,7 +118,7 @@ test("everybody else is replaced while a viewer is blocked: 15 clears and 15 new
 
   expect(vi.getTimerCount(), "one timer for each of 16 places").toBe(16);
   viewer.block(false);
-  vi.advanceTimersByTime(26);
+  vi.advanceTimersByTime(limits.everyMs + 1);
   expect(told(viewer)).toHaveLength(45);
 
   for (const [at, one] of old.entries()) {
@@ -130,11 +131,11 @@ test("everybody else is replaced while a viewer is blocked: 15 clears and 15 new
     expect(toldOf(viewer, one, 15)).toEqual([
       { tab: one.connection, writer: `new${at}`, sequence: 1, x: 100 + at },
     ]);
-    one.send(26, 200 + at);
+    one.send(limits.everyMs + 1, 200 + at);
   }
 
-  expect(told(viewer), "25 ms between two deliveries of one tab").toHaveLength(45);
-  vi.advanceTimersByTime(25);
+  expect(told(viewer), `${limits.everyMs} ms between two deliveries of one tab`).toHaveLength(45);
+  vi.advanceTimersByTime(limits.everyMs);
   expect(told(viewer)).toHaveLength(60);
   expect(fresh.map((one) => samplesOf(viewer, one))).toEqual(
     fresh.map((_, at) => [100 + at, 200 + at]),

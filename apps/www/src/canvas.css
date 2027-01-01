@@ -68,6 +68,99 @@
   font-weight: 600;
   border-radius: 12px;
 }
+.canvas #add-agent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  background: #161616;
+  border: 1px solid #343434;
+  color: #fafafa;
+  padding-inline: 12px 16px;
+  font-weight: 600;
+  border-radius: 12px;
+}
+.canvas #add-agent[aria-busy="true"] svg {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+.canvas #drawers {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 12px;
+  border: 1px solid #343434;
+  background: #161616;
+  color: #fafafa;
+  font-weight: 600;
+}
+.canvas #drawers[hidden] {
+  display: none;
+}
+.canvas #drawers.busy svg {
+  fill: #ff5265;
+  stroke: #ff5265;
+}
+.canvas #agents {
+  pointer-events: auto;
+  position: fixed;
+  inset: calc(var(--top) + 54px) var(--edge) auto auto;
+  overflow-y: auto;
+  max-height: 50dvh;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid #343434;
+  border-radius: 13px;
+  background: #161616;
+  font-size: 14px;
+  list-style: none;
+}
+.canvas #agents:empty {
+  visibility: hidden;
+}
+.canvas #agents li {
+  display: flex;
+  align-items: center;
+}
+.canvas #agents li span {
+  flex: 1;
+  margin: 0 20px 0 10px;
+  color: #eee;
+  font-weight: 500;
+}
+.canvas #agents button {
+  position: static;
+  padding-inline: 10px;
+  border-radius: 8px;
+  color: #bbb;
+  font-size: 14px;
+}
+.canvas #agents button:hover {
+  color: #fff;
+  background: #262626;
+}
+.canvas #agent-problem {
+  position: fixed;
+  z-index: 1;
+  bottom: 84px;
+  left: 50%;
+  width: max-content;
+  max-width: 80vw;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #161616;
+  color: #ff9aa5;
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+.canvas #agent-problem:empty {
+  display: none;
+}
 .canvas .invitation {
   position: absolute;
   left: 50%;
@@ -201,6 +294,17 @@
   .canvas .storage {
     font-size: 12px;
   }
+  .canvas #agent-problem {
+    bottom: calc(max(9.48dvh, calc(58px + var(--base))) + 72px);
+  }
+  .canvas #drawers {
+    padding-inline: 8px;
+  }
+  .canvas #add-agent,
+  .canvas #share {
+    flex: none;
+    padding-inline: 12px;
+  }
   .canvas .sheet::before {
     display: none;
   }
@@ -241,5 +345,12 @@
   }
   .canvas #colors {
     inset: auto 12px calc(var(--base) + 62px) auto;
+  }
+}
+@media (max-width: 480px) {
+  .canvas:has(#share) .brand {
+    width: 40px;
+    overflow: hidden;
+    white-space: nowrap;
   }
 }

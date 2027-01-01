@@ -26,7 +26,7 @@ class FakeSocket extends EventTarget {
   }
 }
 
-function open(drawn = new Set<string>()) {
+function open(drawn = new Set<string>(), isJoined = true) {
   vi.useFakeTimers();
 
   const sockets: Array<FakeSocket> = [];
@@ -57,7 +57,9 @@ function open(drawn = new Set<string>()) {
 
   const socket = () => sockets.at(-1) ?? expect.fail("no socket");
 
-  socket().tell({ joined: connection });
+  if (isJoined) {
+    socket().tell({ joined: connection });
+  }
 
   const start = performance.now();
 
@@ -180,8 +182,8 @@ test("a cancelled stroke and a lost connection take the peer away", () => {
   expect(sockets).toHaveLength(3);
 });
 
-function draw() {
-  const opened = open();
+function draw(isJoined = true) {
+  const opened = open(new Set<string>(), isJoined);
   const { live, socket } = opened;
 
   const move = (x: number, isDrawing: boolean, tool: "pen" | "box" = "pen") => {
@@ -197,18 +199,70 @@ function draw() {
   return { ...opened, move, sent };
 }
 
-test("a page sends the newest pointer once per 50 ms while moving and stops when still", () => {
+test("a page sends its first move at once, then the newest once per sample, and its last move when it stops", () => {
   const { move, socket } = draw();
 
-  for (let x = 1; x <= 20; x += 1) {
-    move(x, false);
-    vi.advanceTimersByTime(10);
-  }
+  const sent = () =>
+    socket().sent.map((text) => parse(PresencePacket, JSON.parse(text)).sample?.at[0]);
 
-  vi.advanceTimersByTime(200);
-  expect(
-    socket().sent.map((text) => parse(PresencePacket, JSON.parse(text)).sample?.at[0]),
-  ).toEqual([5, 10, 15, 20]);
+  move(1, false);
+  expect(sent()).toEqual([1]);
+
+  vi.advanceTimersByTime(limits.sampleMs / 2);
+  move(2, false);
+  expect(sent()).toEqual([1]);
+
+  vi.advanceTimersByTime(limits.sampleMs / 2);
+  expect(sent()).toEqual([1, 2]);
+
+  move(3, false);
+  vi.advanceTimersByTime(limits.sampleMs + 100);
+  expect(sent()).toEqual([1, 2, 3]);
+
+  vi.advanceTimersByTime(limits.sampleMs * 10);
+  expect(sent()).toEqual([1, 2, 3]);
+});
+
+test("a fast movement sends its last position within one sample", () => {
+  const { move, socket } = draw();
+
+  const sent = () =>
+    socket().sent.map((text) => parse(PresencePacket, JSON.parse(text)).sample?.at[0]);
+
+  move(1, false);
+  move(5, false);
+  move(9, false);
+  expect(sent()).toEqual([1]);
+
+  vi.advanceTimersByTime(limits.sampleMs);
+  expect(sent()).toEqual([1, 9]);
+});
+
+test("a closed cursor connection comes back with the newest position", () => {
+  const { move, socket, sockets } = draw();
+
+  move(4, false);
+  socket().close();
+  vi.advanceTimersByTime(limits.firstRetryMs);
+  expect(sockets).toHaveLength(2);
+  expect(socket().sent).toEqual([]);
+
+  socket().tell({ joined: connection });
+  expect(socket().sent.map((text) => parse(PresencePacket, JSON.parse(text)).sample?.at)).toEqual([
+    [4, 4],
+  ]);
+});
+
+test("the newest pointer is sent once the cursor connection is welcome", () => {
+  const { live, socket } = draw(false);
+
+  live.show({ at: { x: 4, y: 4 }, tool: "pen", color: "red", drawing: false });
+  expect(socket().sent).toEqual([]);
+
+  socket().tell({ joined: connection });
+  expect(socket().sent.map((text) => parse(PresencePacket, JSON.parse(text)).sample?.at)).toEqual([
+    [4, 4],
+  ]);
 });
 
 test("the saved ink names the stroke of its preview, and no other ink does", () => {
@@ -217,9 +271,9 @@ test("the saved ink names the stroke of its preview, and no other ink does", () 
   move(1, true);
   move(2, true);
 
-  const [first] = sent();
+  const last = sent().at(-1);
 
-  expect(first).toMatchObject({
+  expect(last).toMatchObject({
     at: [2, 2],
     color: "red",
     trail: [
@@ -231,7 +285,7 @@ test("the saved ink names the stroke of its preview, and no other ink does", () 
   const saved = live.tag(ink);
 
   move(2, false);
-  expect(strokeOf(saved)).toBe(first?.stroke);
+  expect(strokeOf(saved)).toBe(last?.stroke);
   expect(JSON.parse(saved)).toMatchObject(JSON.parse(ink));
   expect(sent().at(-1)).toMatchObject({ at: [2, 2], stroke: null, trail: [] });
   move(3, true, "box");
@@ -243,9 +297,8 @@ test("a cancelled stroke clears its preview before the pointer goes on", () => {
   const { move, sent } = draw();
 
   move(1, true);
-  sent();
+  expect(sent()).toMatchObject([{ at: [1, 1], stroke: expect.any(String) }]);
   move(2, false);
-  sent();
   expect(sent().slice(1)).toMatchObject([null, { at: [2, 2], stroke: null }]);
 });
 
