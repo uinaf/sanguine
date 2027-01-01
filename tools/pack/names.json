@@ -159,8 +159,10 @@
     "historyOf": "value",
     "openCopies": "value",
     "openOn": "value",
+    "openPasses": "value",
     "reviewState": "value",
-    "startRun": "value"
+    "startRun": "value",
+    "writerOf": "value"
   },
   "@sanguine.build/client/page": {
     "ClosedTab": "type",
