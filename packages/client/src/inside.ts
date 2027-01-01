@@ -16,6 +16,8 @@ export type { Unsaved, UnsavedWork, WriteResult } from "./edits.ts";
 
 export type { Hold } from "./holds.ts";
 
+export { openPasses } from "./passes.ts";
+
 export { type Copies, openCopies } from "./shared.ts";
 
 export type { Kept, Run } from "./run-list.ts";
@@ -167,6 +169,7 @@ type Inside = {
   readonly shownHistory: () => string;
   readonly shows: () => number;
   readonly isReadOnly: () => boolean;
+  readonly objects: () => PagePicture["objects"];
 };
 
 const insides = new WeakMap<object, Inside>();
@@ -180,6 +183,13 @@ export function reviewState(canvas: object) {
   }
 
   return { position: inside.shows(), target: inside.target };
+}
+
+/** Who wrote this field last. */
+export function writerOf(canvas: object, id: string, field: string): string | undefined {
+  const object = insides.get(canvas)?.objects().get(id);
+
+  return object?.fields.find(({ name }) => name === field)?.writer.id;
 }
 
 /**
@@ -594,6 +604,7 @@ export async function openOn<C extends AnyCanvas>(
     ...{ edits, history: client.announced, shows: () => shows },
     shownHistory: () => client.confirmed().historyId,
     isReadOnly: () => client.picture().unreadUpTo > 0,
+    objects: () => client.picture().objects,
   });
 
   return live;

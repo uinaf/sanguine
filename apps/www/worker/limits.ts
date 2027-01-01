@@ -25,6 +25,9 @@ export const sockets = { helloMs: 5000, answerMs: 10_000, queuedBytes: 6 * 1024 
 /** How long the owner waits for the drawing to store a removal. After a start it can take 6 seconds. */
 export const removalAnswerMs = 10_000;
 
+/** How long the owner waits for a page or a change of marks. The Worker loads the whole drawing for it. */
+export const ownerAnswerMs = 10_000;
+
 /** A message with a pass is never larger. */
 export const passMessageBytes = 8 * 1024;
 
@@ -34,7 +37,7 @@ export const passMessageBytes = 8 * 1024;
  */
 export const presence = {
   bytes: presenceLimits.maxBytes,
-  everyMs: 25,
+  everyMs: Math.ceil(presenceLimits.sampleMs / 2),
   burst: Math.ceil((2 * presenceLimits.staleMs) / presenceLimits.sampleMs),
   staleMs: presenceLimits.staleMs,
 };
@@ -43,3 +46,23 @@ export const presence = {
 export const accessKeys = { keptMs: 300_000, againMs: 30_000, answerMs: 5000 };
 
 export const assertion = { length: 8192, aheadSeconds: 60, longestSeconds: 24 * 60 * 60 };
+
+/**
+ * `most`: agents at one time. Each has its own copy of the drawing in the memory of the entrance.
+ * `pictures`: what one draws before it leaves. `strokes` and `tokens` are for one picture. `penSpeed`:
+ * sides of its square in a second. `answerMs`: for one whole picture. `flyMs`: its way to the first place. `aloneMs`: how long it goes on without anybody, which a reload needs.
+ * `startMs`: how long it waits for the drawing to open. `stayMs`: when it leaves in any case. `lastSaveMs`: how long it waits for its last strokes.
+ */
+export const artists = {
+  ...{ most: 4, pictures: 3, strokes: 24, tokens: 2000, answerMs: 12_000, unsaved: 8 },
+  ...{ startMs: 15_000, aloneMs: 5000, stayMs: 180_000, lastSaveMs: 5000 },
+  ...{
+    penSpeed: 2.2,
+    leastStrokeMs: 120,
+    mostStrokeMs: 1600,
+    flyMs: 250,
+    leastMoveMs: 60,
+    mostMoveMs: 280,
+  },
+  ...{ url: "https://ollama.com/v1/chat/completions", model: "glm-5.4" },
+};

@@ -1,25 +1,8 @@
+import { button as formButton, escaped, ownerHtml } from "./owner-page.ts";
 import type { Person } from "./profiles.ts";
 
-const escaped = (text: string): string =>
-  text.replaceAll(/[&<>"']/gu, (one) => `&#${one.codePointAt(0)};`);
-
-const headers = {
-  "Content-Type": "text/html; charset=utf-8",
-  "Content-Security-Policy":
-    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-};
-
-const style =
-  "body{font:16px/1.5 system-ui;max-width:36rem;margin:2rem auto;padding:0 1rem}li{margin:1rem 0}button{font:inherit;padding:.5rem 1rem}";
-
-const page = (body: string): Response =>
-  new Response(
-    `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>People</title><style>${style}</style><h1>People</h1>${body}</html>`,
-    { headers },
-  );
-
 const button = (action: "remove" | "restore", writer: string, text: string): string =>
-  `<form method="post" action="/owner/${action}"><input type="hidden" name="writer" value="${escaped(writer)}"><button>${text}</button></form>`;
+  formButton(action, "writer", writer, text);
 
 const namesOf = ({ writers }: Person): string => `<b>${writers.map(escaped).join(", ")}</b>`;
 
@@ -50,12 +33,14 @@ export function ownerPage(people: ReadonlyArray<Person>, asked: string | null): 
     const [writer] = person.writers;
     const all = person.writers.length > 1 ? " These are the browsers of one person." : "";
 
-    return page(
+    return ownerHtml(
+      "People",
       `<p>Remove ${namesOf(person)}?${all} They can no longer see the drawing or draw on it. Their strokes stay.</p>${button("remove", writer, "Remove this person")}<p><a href="/owner">Cancel</a></p>`,
     );
   }
 
-  return page(
-    `<p>A name is also beside the cursor of somebody who draws.</p><ul>${people.map(row).join("")}</ul><p><a href="/">Back to the drawing</a></p>`,
+  return ownerHtml(
+    "People",
+    `<p>A name is also beside the cursor of somebody who draws.</p><ul>${people.map(row).join("")}</ul><p><a href="/owner/marks">Marks</a> · <a href="/">Back to the drawing</a></p>`,
   );
 }

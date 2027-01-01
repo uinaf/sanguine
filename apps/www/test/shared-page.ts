@@ -18,6 +18,11 @@ const html = `<link rel="stylesheet" href="/site.css" />
   <body class="home canvas">
   <div id="studio"><svg id="paper"></svg><p class="invitation"></p></div><p id="save"></p>
   <div id="controls"></div><button id="share"></button>
+  <button id="add-agent"></button>
+  <header>
+    <button id="drawers" popovertarget="agents"><span id="drawers-count"></span></button>
+    <ul id="agents" popover="auto"></ul>
+  </header><p id="agent-problem"></p>
   <aside class="notice" id="recovery" hidden>
     <strong id="pending"></strong><p id="reason" role="status"></p>
     <button id="send">Send again</button><button id="drop">Discard this change</button>

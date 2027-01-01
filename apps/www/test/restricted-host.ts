@@ -21,9 +21,14 @@ import { expect, onTestFinished } from "vite-plus/test";
 import { secret } from "../../../packages/access/test/by-hand.ts";
 import { readBuilt } from "../../../tools/built.ts";
 import { startWorkerd } from "../../../tools/workerd.ts";
+import { artists } from "../worker/limits.ts";
 
 const issuer = "https://example.cloudflareaccess.com";
 const audience = "restricted-drawing";
+const artistKey = "a-key-for-the-model";
+
+/** The model takes it for one picture. */
+export const limitedKey = "a-key-with-a-limit";
 
 const home =
   "<!doctype html><title>Private drawing</title><script type=module src=/page.js></script>";
@@ -98,6 +103,7 @@ export const settings = (origin: string) => ({
   PASS_SECRET: secret,
   TESTERS: "ann@example.org, Ben@example.org",
   OWNER: "Ann@example.org",
+  ARTIST_KEY: artistKey,
 });
 
 const configFor = (vars: Readonly<Record<string, string>>, modules: string): string =>
@@ -165,10 +171,44 @@ export default { fetch(request) {
 } };
 `;
 
+const house = [
+  "white closed 100,200 300,200 300,360 100,360",
+  "red open 80,210 200,80 320,210",
+  "Here is the door:",
+  "white 180,360 180,280 220,280 220,360",
+  "white circle 260,250 20",
+  "white open 140,360 140,300 160,300",
+  "red circle 330,60 25,20",
+  "white open 40,362 360,362",
+];
+
 function outbound(): string {
-  return `export default { fetch: ({ url }) => url === "${issuer}/cdn-cgi/access/certs"
+  return `const lines = ${JSON.stringify(house)};
+const say = (content) => new TextEncoder().encode(
+  "data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\\n\\n");
+let asked = 0;
+const model = (request) => {
+  asked += 1;
+  if (request.headers.get("Authorization") === "Bearer ${limitedKey}" && asked <= 1) {
+    return answer();
+  }
+  if (request.headers.get("Authorization") !== "Bearer ${artistKey}") {
+    return new Response(null, { status: 401 });
+  }
+  return answer();
+};
+const answer = () =>
+  new Response(new ReadableStream({ async start(out) {
+    for (const line of lines) {
+      out.enqueue(say(line.slice(0, 7)));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      out.enqueue(say(line.slice(7) + "\\n"));
+    }
+    out.close();
+  } }));
+export default { fetch: (request) => request.url === "${issuer}/cdn-cgi/access/certs"
     ? Response.json(${JSON.stringify({ keys: accessKeys })})
-    : new Response(null, { status: 403 }) };`;
+    : request.url === "${artists.url}" ? model(request) : new Response(null, { status: 403 }) };`;
 }
 
 async function certificate() {
@@ -271,6 +311,7 @@ type Asking = {
   readonly method?: string;
   readonly signed?: string;
   readonly cookie?: string;
+  readonly body?: string;
   readonly headers?: Readonly<Record<string, string>>;
 };
 
@@ -367,7 +408,7 @@ export async function openRestricted(
       await server.start();
       port = server.port();
     },
-    ask: async (path: string, { method = "GET", signed, cookie, headers }: Asking = {}) => {
+    ask: async (path: string, { method = "GET", signed, cookie, body, headers }: Asking = {}) => {
       const cookies = [signed && `${accessCookie}=${signed}`, cookie].filter(Boolean).join("; ");
 
       const answered = Promise.withResolvers<{
@@ -403,7 +444,7 @@ export async function openRestricted(
         socket.destroy();
         answered.resolve({ status: answer.statusCode, headers: answer.headers, text: "" });
       });
-      asked.end();
+      asked.end(body);
 
       return answered.promise;
     },
