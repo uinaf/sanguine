@@ -34,7 +34,9 @@ function freeWindow(): Box {
   const isBeside = tools.height > tools.width;
   const left = isBeside ? tools.right : 0;
   const top = element("header").getBoundingClientRect().bottom;
-  const bottom = isBeside ? element(".sdk").getBoundingClientRect().top : tools.top;
+  const code = element(".sdk").getBoundingClientRect();
+  const beside = code.height > 0 ? code.top : paper.clientHeight;
+  const bottom = isBeside ? beside : tools.top;
 
   return {
     ...{ x: left, y: top },
