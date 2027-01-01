@@ -96,6 +96,42 @@ test("the owner removes a person from every browser, for good, and can let them 
   await sees(first, ["after", "before", "secret"]);
 }, 60_000);
 
+test("a drawing that does not answer keeps nobody connected, and the owner hears it", async () => {
+  const { origin } = await openRestricted(undefined, undefined, "stuck-worker.ts");
+  const browser = await launch();
+  const owner = await visit(browser, origin, assertionFor(ann));
+  const other = await visit(browser, origin, assertionFor(ben));
+  const name = await draw(other);
+
+  const opened = await other.evaluateHandle(async () => {
+    const socket = new WebSocket("/presence");
+
+    const closed = new Promise<number>((resolve) => {
+      socket.addEventListener("close", () => {
+        resolve(Date.now());
+      });
+    });
+
+    await new Promise((resolve) => {
+      socket.addEventListener("open", resolve);
+    });
+
+    return { closed };
+  });
+
+  await owner.goto(`${origin}/owner?remove=${name}`);
+
+  const began = Date.now();
+
+  await owner.getByRole("button", { name: "Remove this person" }).click();
+  await owner.getByText("Try again").waitFor();
+
+  const closed = await opened.evaluate((cursor) => cursor.closed);
+
+  expect(closed - began, "the cursor does not wait for the drawing").toBeLessThan(5000);
+  await expect.poll(() => state(other)).toMatchObject({ why: "offline" });
+}, 30_000);
+
 test("only the owner has the page, and only the own origin can use it", async () => {
   const { origin, ask } = await openRestricted();
   const [owner, other] = [assertionFor(ann), assertionFor(ben)];

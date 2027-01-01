@@ -274,11 +274,11 @@ type Asking = {
   readonly headers?: Readonly<Record<string, string>>;
 };
 
-let files: Promise<Record<string, string | Uint8Array>> | undefined;
+const files = new Map<string, Promise<Record<string, string | Uint8Array>>>();
 
-async function buildAll() {
+async function buildAll(worker: string) {
   return {
-    "worker.js": await bundle("../worker/worker.ts", true),
+    "worker.js": await bundle(worker, true),
     "page.js": await bundle("restricted-page.ts", false),
     "core.wasm": await readBuilt("core"),
     ...{ "assets.js": assets, "outbound.js": outbound() },
@@ -329,8 +329,14 @@ async function siteAssets(folder: string) {
 }
 
 /** The Worker of this folder in the server that Cloudflare publishes, behind HTTPS and Access. */
-export async function openRestricted(without?: string, folder?: string) {
-  files ??= buildAll();
+export async function openRestricted(
+  without?: string,
+  folder?: string,
+  worker = "../worker/worker.ts",
+) {
+  const built = files.get(worker) ?? buildAll(worker);
+
+  files.set(worker, built);
 
   let port = 0;
   const edge = await openEdge(() => port);
@@ -342,7 +348,7 @@ export async function openRestricted(without?: string, folder?: string) {
   const site = folder ? await siteAssets(folder) : undefined;
 
   const server = await startWorkerd({
-    ...(await files),
+    ...(await built),
     ...site?.content,
     "config.capnp": configFor(vars, site?.modules ?? ""),
   });

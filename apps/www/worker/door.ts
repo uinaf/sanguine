@@ -177,14 +177,14 @@ export function openDoor() {
         },
       });
     },
-    shutOut(writer: string, { places: withPlaces }: { readonly places: boolean }): void {
-      const ending = [
-        ...(withPlaces ? [...places.values()].filter((each) => each.writer === writer) : []),
-        ...[...cursors.values()].flatMap((each) => (each.writer === writer ? [each.stream] : [])),
-      ];
-
-      for (const each of ending) {
-        each.close?.();
+    endCursors(writer: string): void {
+      for (const { stream } of [...cursors.values()].filter((each) => each.writer === writer)) {
+        stream.close?.();
+      }
+    },
+    endPlaces(writer: string): void {
+      for (const place of [...places.values()].filter((each) => each.writer === writer)) {
+        place.close?.();
       }
     },
     show(writer: string, stream: Stream): (() => void) | undefined {

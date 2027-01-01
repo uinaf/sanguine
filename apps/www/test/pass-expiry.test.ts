@@ -1,11 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-
 import type { signPass } from "@sanguine.build/access";
-import { instance, null_, number, parse, pipe, record, string, transform, union } from "valibot";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { Env } from "../worker/config.ts";
 
+import { openStorage } from "./memory-storage.ts";
 import { accessKeys, assertionFor, settings } from "./restricted-host.ts";
 
 const moments = vi.hoisted(() => ({
@@ -67,13 +65,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const Blob = pipe(
-  instance(Uint8Array),
-  transform((bytes) => new Uint8Array(bytes).buffer),
-);
-
-const Row = record(string(), union([string(), number(), null_(), Blob]));
-
 async function getAsset() {
   moments.asset();
 
@@ -93,7 +84,7 @@ async function openWorker() {
   vi.resetModules();
 
   const { default: worker, Entrance } = await import("../worker/worker.ts");
-  const db = new DatabaseSync(":memory:");
+  const { db, storage } = openStorage();
   const opened: Array<InstanceType<typeof Entrance>> = [];
 
   const objects = { getByName: () => ({ fetch: async () => new Response() }) };
@@ -111,18 +102,6 @@ async function openWorker() {
         },
       }),
     },
-  };
-
-  const storage = {
-    sql: {
-      databaseSize: 0,
-      exec: (query: string, ...values: Array<string | number | Uint8Array>) =>
-        db
-          .prepare(query)
-          .all(...values)
-          .map((row) => parse(Row, row)),
-    },
-    sync: async () => {},
   };
 
   opened.push(new Entrance({ storage }, env));

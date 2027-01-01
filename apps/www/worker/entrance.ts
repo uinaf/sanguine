@@ -6,7 +6,7 @@ import type { Tester } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
 import { Drawing } from "./drawing.ts";
 import { openDoor } from "./door.ts";
-import { passSeconds, presence as presenceLimits } from "./limits.ts";
+import { passSeconds, presence as presenceLimits, removalAnswerMs } from "./limits.ts";
 import { ownerPage } from "./owner.ts";
 import { type ObjectState, openSocket, type ServerSocket, takeSocket } from "./platform.ts";
 import { openPresence } from "./presence.ts";
@@ -226,27 +226,49 @@ export class Entrance {
     return answer;
   }
 
+  async #storeRemoval(personId: string, requestId: Uint8Array): Promise<boolean> {
+    const late = Promise.withResolvers<"late">();
+
+    const timer = setTimeout(() => {
+      late.resolve("late");
+    }, removalAnswerMs);
+
+    try {
+      const end = { personId, endsRuns: true, by: "owner", requestId };
+      const answer = await Promise.race([app.endAccess(this.#env, canvas, end), late.promise]);
+
+      return answer !== "late" && answer.tag === "stored";
+    } catch (cause) {
+      report(new Error("the drawing did not store a removal", { cause }));
+
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async #remove(writer: string, owner: string): Promise<Response> {
     const endings = await this.#profiles.remove(writer, owner);
 
-    for (const { writer: personId, requestId } of endings ?? []) {
-      const end = { personId, endsRuns: true, by: "owner", requestId };
-      let isStored = false;
-
-      try {
-        isStored = (await app.endAccess(this.#env, canvas, end)).tag === "stored";
-      } catch (cause) {
-        report(new Error("the drawing did not store a removal", { cause }));
-      }
-
-      this.#door.shutOut(personId, { places: !isStored });
-
-      if (isStored) {
-        await this.#profiles.stored(personId);
-      }
+    if (endings === undefined) {
+      return say(404);
     }
 
-    return say(endings === undefined ? 404 : 204);
+    for (const ending of endings) {
+      this.#door.endCursors(ending.writer);
+    }
+
+    await Promise.all(
+      endings.map(async ({ writer: personId, requestId }) => {
+        if (await this.#storeRemoval(personId, requestId)) {
+          await this.#profiles.stored(personId);
+        } else {
+          this.#door.endPlaces(personId);
+        }
+      }),
+    );
+
+    return say(204);
   }
 
   async #answerOwner(action: string, asked: URLSearchParams): Promise<Response> {

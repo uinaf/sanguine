@@ -1,16 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-
-import { instance, null_, number, parse, pipe, record, string, transform, union } from "valibot";
+import { parse, string } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { openProfiles } from "../worker/profiles.ts";
-
-const Blob = pipe(
-  instance(Uint8Array),
-  transform((bytes) => new Uint8Array(bytes).buffer),
-);
-
-const Row = record(string(), union([string(), number(), null_(), Blob]));
+import { openStorage } from "./memory-storage.ts";
 
 const until = Date.now() + 3_600_000;
 
@@ -19,21 +11,7 @@ const [ann, ben] = [
   { id: "ben", until },
 ] as const;
 
-function open() {
-  const db = new DatabaseSync(":memory:");
-
-  return openProfiles({
-    sql: {
-      databaseSize: 0,
-      exec: (query, ...values) =>
-        db
-          .prepare(query)
-          .all(...values)
-          .map((row) => parse(Row, row)),
-    },
-    sync: async () => {},
-  });
-}
+const open = () => openProfiles(openStorage().storage);
 
 async function comeIn(profiles: ReturnType<typeof open>, tester: typeof ann | typeof ben) {
   const cookie = parse(string(), await profiles.visit(null, tester)).split(";")[0] ?? "";
