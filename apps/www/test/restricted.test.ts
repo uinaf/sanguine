@@ -3,6 +3,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { otherSecret } from "../../../packages/access/test/by-hand.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
+import { profiles } from "../worker/limits.ts";
 import {
   assertionFor,
   cookieIn,
@@ -160,7 +161,7 @@ test("a profile is a secure cookie of one tester, and only the own origin uses i
   expect((await ask("/sanguine/agents", { signed, cookie })).status).toBe(404);
   expect((await ask("/test/reports", { ...pass })).status).toBe(405);
 
-  for (let count = 1; count < 16; count += 1) {
+  for (let count = 1; count < profiles.each; count += 1) {
     expect((await ask("/", { signed })).status).toBe(200);
   }
 
