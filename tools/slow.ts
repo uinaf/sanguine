@@ -1,9 +1,13 @@
 /** Slow tests of what could lose an edit. They run on every pull request, on a machine of their own. */
 export const lostEdits = [
-  "packages/client/test/{client,drawing,edits,ledger,memory,page,server,shared,waiters}.test.ts",
-  "packages/room/test/{backlog,from-snapshot,group-memory,memory,snapshots,window}.test.ts",
-  "packages/server/test/{access,agents,agents-interrupted,late,outside,outside-ends}.test.ts",
-];
+  "client/test/{client,drawing,edits,ledger,memory,page,server,shared,waiters}",
+  "room/test/{backlog,from-snapshot,group-memory,memory,snapshots,window}",
+  "server/test/{access,agents,agents-interrupted,late,outside,outside-ends}",
+].flatMap((files) => {
+  const [folder = "", names = ""] = files.split(/[{}]/u);
+
+  return names.split(",").map((name) => `packages/${folder}${name}.test.ts`);
+});
 
 const full = [
   "**/*.disk.test.ts",
@@ -36,4 +40,5 @@ const full = [
   "tools/test/{blood,browser,built,doctor,jobs,lab,run-folder,setup,source}.test.ts",
 ];
 
+/** What the quick checks leave out. A test that is not named here runs in them. */
 export const slow = [...lostEdits, ...full];

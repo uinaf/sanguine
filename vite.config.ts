@@ -168,7 +168,7 @@ export default defineConfig({
         without([...slow, ...needCore, ...withoutCore.map((folder) => `${folder}/**`)]),
         quick,
       ),
-      "lost-edits": ci(lostEdits.map((files) => `'${files}'`).join(" "), quick),
+      "lost-edits": ci(lostEdits.join(" "), quick),
       "quick-website": {
         command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
         cache: false,
