@@ -90,14 +90,9 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
   const undone = new Set<string>();
   const erasing = new Set<string>();
   let adding = 0;
+  let saving = 0;
   let marks: ReadonlyArray<Mark> | undefined;
   let drew: ReadonlyArray<string> = [];
-
-  function closeEmpty(): void {
-    if (rows.size === 0) {
-      list.hidePopover();
-    }
-  }
 
   function erase(writer: string): void {
     const gone = inkedBy(room.marks(), writer).filter(({ id }) => !erasing.has(id));
@@ -110,17 +105,21 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
       erasing.add(id);
     }
 
-    const saving = room.saveAll(gone.map(({ id }) => ({ id, ink: "" })));
+    saving += 1;
+    room
+      .saveAll(gone.map(({ id }) => ({ id, ink: "" })))
+      .catch(() => {
+        for (const { id } of gone) {
+          erasing.delete(id);
+        }
 
-    saving.then(closeEmpty, () => {
-      for (const { id } of gone) {
-        erasing.delete(id);
-      }
-
-      undone.delete(writer);
-      say("Couldn’t undo everything. Try again.");
-      render();
-    });
+        undone.delete(writer);
+        say("Couldn’t undo everything. Try again.");
+      })
+      .finally(() => {
+        saving -= 1;
+        render();
+      });
   }
 
   function makeRow(writer: string, name: string) {
@@ -198,6 +197,10 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
       "busy",
       [...rows.keys()].some((writer) => here.has(writer)),
     );
+
+    if (rows.size === 0 && saving === 0) {
+      list.hidePopover();
+    }
   }
 
   async function accompany(body: ReadableStream<Uint8Array>): Promise<void> {

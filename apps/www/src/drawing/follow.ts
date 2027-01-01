@@ -96,6 +96,11 @@ export function follower(look: Look, free: () => Box) {
     const view = paper.viewBox.baseVal;
     const scale = paper.clientWidth / view.width;
     const room = free();
+
+    if (Math.min(room.width, room.height) < 4 * margin) {
+      return;
+    }
+
     const all = around([...places.values()]);
 
     const fits = (box: Box) =>

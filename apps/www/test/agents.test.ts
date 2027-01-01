@@ -110,7 +110,9 @@ test("only a tester with a profile adds agents, and hears it when the model does
   expect(await status({ body: '{"x":0}' })).toBe(400);
   expect(await add(), "nobody is on the page").toMatchObject({
     status: 200,
-    text: expect.stringMatching(/^place .+\nname [A-Z][a-z]+-[0-9a-f]{6}\n(?:place .+\n)*over alone\n$/u),
+    text: expect.stringMatching(
+      /^place .+\nname [A-Z][a-z]+-[0-9a-f]{6}\n(?:place .+\n)*over alone\n$/u,
+    ),
   });
 
   await host.kill();
@@ -306,3 +308,36 @@ test("the view stays where the person moves it, also while their agent draws els
   await expect.poll(async () => (await inWindow(ann)).all, { timeout: 20_000 }).toBe(21);
   expect(await viewOf(ann)).toBe(own);
 }, 60_000);
+
+test("in a window with no room between the tools, the view stays where it is", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1233);
+
+  await ann.setViewportSize({ width: 1233, height: 150 });
+  await ready(ann);
+
+  const before = await viewOf(ann);
+
+  await ann.getByRole("button", { name: "Add agent" }).click();
+  await expect.poll(async () => (await inWindow(ann)).all, { timeout: 20_000 }).toBe(21);
+  expect(await viewOf(ann)).toBe(before);
+}, 60_000);
+
+test("the list closes when its last agent leaves without a stroke", async () => {
+  const page = await openSharedPage(`
+    const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
+    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    export async function openDrawing({ onChange }) {
+      window.leave = () => { peers = []; onChange(); };
+      return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers,
+        showPresence() {}, close() {} };
+    }`);
+
+  const open = page.locator("#agents:popover-open");
+
+  await page.getByRole("button", { name: "1 agent" }).click();
+  await expect.poll(() => open.count()).toBe(1);
+  await page.evaluate("window.leave()");
+  await expect.poll(() => open.count()).toBe(0);
+});
