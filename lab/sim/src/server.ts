@@ -923,6 +923,16 @@ export function newServer(number: number, setting: Setting): Server {
           waits.pageGivenUp({ canvas, error });
         } else if (rooms === undefined && sayError(error).includes("the server is closed")) {
           stage.saw("server closed before end of access");
+        } else if (
+          sayError(error).includes("could not end access, because This operation was aborted") &&
+          ["closed", "down"].includes(stateOf(canvas))
+        ) {
+          stage.saw("room stopped during end of access");
+        } else if (
+          stage.story.servers > 1 &&
+          sayError(error).includes("the access lookup lost its claim: other_fence")
+        ) {
+          stage.saw("canvas taken during end of access");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
