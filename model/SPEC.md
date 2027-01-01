@@ -538,15 +538,15 @@ An object that was there and still waits at the end stays where it is. The place
 
 ### The marks
 
-| Mark          | On                 | When                                                                          | Writer                               |
-| ------------- | ------------------ | ----------------------------------------------------------------------------- | ------------------------------------ |
-| `deleted`     | The object         | Somebody else has deleted it                                                  | 0                                    |
-| `held`        | The object         | The run made it, and something covers it                                      | The run                              |
-| `in_use`      | The object         | The run made it, and it is still there at the end                             | The newest writer who is not the run |
-| `held`        | A property         | The object is covered, or the home lies in a held object                      | The run                              |
-| `changed`     | A property         | Somebody else has written it                                                  | That writer                          |
-| `blocked`     | A place or a point | The object did not get home, or the other half of the move has another writer | The run                              |
-| `object_full` | A field            | The earlier value has no room                                                 | The run                              |
+| Mark          | On                 | When                                                                                           | Writer                               |
+| ------------- | ------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `deleted`     | The object         | Somebody else has deleted it                                                                   | 0                                    |
+| `held`        | The object         | The run made it, and something covers it                                                       | The run                              |
+| `in_use`      | The object         | The run made it, and it is still there at the end                                              | The newest writer who is not the run |
+| `held`        | A property         | The object is covered, and step 2 gives the property `held`. Or the home lies in a held object | The run                              |
+| `changed`     | A property         | Somebody else has written it                                                                   | That writer                          |
+| `blocked`     | A place or a point | The object did not get home, or the other half of the move has another writer                  | The run                              |
+| `object_full` | A field            | The earlier value has no room                                                                  | The run                              |
 
 - **Every property that the run wrote goes back or has a mark,** or its object has one, goes away, or came back elsewhere.
 - An object that the run made has one mark for the whole object, and no property of it has one.

@@ -386,7 +386,7 @@ export function takeBack(
     if (home !== undefined || order !== undefined) {
       if (!isOwn(card.place)) {
         placeStays(id, "changed", card.place.writer);
-      } else if (gone === undefined && isCovered(id)) {
+      } else if (gone === undefined && order !== "only written" && isCovered(id)) {
         placeStays(id, "held");
       } else if (hasValue(order)) {
         next = { ...next, place: { ...order, parent: card.place.parent, position } };
@@ -402,7 +402,7 @@ export function takeBack(
     if (home !== undefined || point !== undefined) {
       if (!isOwn(card.point)) {
         pointStays(id, "changed", card.point.writer);
-      } else if (gone === undefined && isCovered(id)) {
+      } else if (gone === undefined && point !== "only written" && isCovered(id)) {
         pointStays(id, "held");
       } else if (hasValue(point)) {
         next = { ...next, point: { ...point, position } };
