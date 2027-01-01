@@ -733,7 +733,7 @@ test("a page that never got in, or whose pass has ended, keeps no place", async 
   expect(inRoom()).toHaveLength(most);
   await pass(1000);
   expect(inRoom()).toHaveLength(0);
-  expect(short[0]?.socket.heard).toEqual(["welcome", "passWanted", ...passNeeded]);
+  expect(short[0]?.socket.heard).toEqual(["welcome", ...passNeeded]);
   expect(await dial(newPage("visitor"))).toBe(true);
 });
 
