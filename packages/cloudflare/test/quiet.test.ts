@@ -1,3 +1,5 @@
+import { once } from "node:events";
+
 import type { Value } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
@@ -57,12 +59,12 @@ async function openQuiet() {
 
 test("an object that waits for its proof shows nothing, and then everything", async () => {
   const { port, disk, bob, since } = await openQuiet();
-  const latePage = await comeToCanvas(port);
-  const late = sees(() => latePage.heard.length > 0, true).then(() => latePage);
+  const late = await comeToCanvas(port);
 
-  expect(await Promise.race([late.then(() => "came in"), disk().then(() => "waits")])).toBe(
-    "waits",
-  );
+  await disk();
+  late.socket.ping();
+  await once(late.socket, "pong");
+  expect(late.cases(), "whatever the object sent is here before the pong").toEqual([]);
   expect(since()).toEqual([]);
 
   bob.say({ case: "ping", value: {} });
@@ -70,7 +72,7 @@ test("an object that waits for its proof shows nothing, and then everything", as
 
   await disk("/works");
   await sees(() => since().at(-1), "quiet");
-  expect((await late).cases()).toContain("welcome");
+  await sees(() => late.cases().includes("welcome"), true);
 });
 
 test("an object that cannot prove itself shows nothing more, and lets nobody in", async () => {
