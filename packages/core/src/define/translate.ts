@@ -348,17 +348,19 @@ function write(
       const hasX = "x" in parts && parts.x !== undefined;
       const hasY = "y" in parts && parts.y !== undefined;
 
+      const given = current.parentId === "" ? seenBy(change) : current.point;
+
       const x = hasX
         ? checkPart(type.name, "x", parts.x) - parent.x
         : parentChanged
           ? current.seen.x - parent.x
-          : current.point.x;
+          : given.x;
 
       const y = hasY
         ? checkPart(type.name, "y", parts.y) - parent.y
         : parentChanged
           ? current.seen.y - parent.y
-          : current.point.y;
+          : given.y;
 
       if (!hasX && !hasY && !parentChanged) {
         return [sizes, current];
