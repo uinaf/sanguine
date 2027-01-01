@@ -2,6 +2,8 @@ import { openDrawing } from "@sanguine.build/client/browser";
 import type { Peer, DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
 import { object, parse, string } from "valibot";
+import { agentBar } from "./agent-bar.ts";
+import { agentIn } from "./agents.ts";
 import { button, element, label, paper } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
 
@@ -150,8 +152,10 @@ function peersLayer() {
       put(item.cursor, "transform", `translate(${peer.at.x} ${peer.at.y})`);
       put(item.cursor, "fill", color);
 
-      if (item.name.textContent !== peer.writer) {
-        item.name.textContent = peer.writer;
+      const name = agentIn(peer.writer) ?? peer.writer;
+
+      if (item.name.textContent !== name) {
+        item.name.textContent = name;
       }
     }
 
@@ -411,6 +415,7 @@ export async function join(board: Board) {
   });
 
   const recover = recovery(room);
+  const agents = agentBar(room);
 
   function render() {
     if (!view) {
@@ -422,6 +427,7 @@ export async function join(board: Board) {
     const enabled = loaded && state.canEdit && !expired;
     label("controls").inert = !enabled;
     label("studio").inert = !enabled;
+    button("add-agent").disabled = !enabled;
 
     const onDevice = room.unsaved().every((change) => change.isOnDevice);
 
@@ -436,6 +442,7 @@ export async function join(board: Board) {
     const marks = room.marks();
 
     if (prior !== marks) {
+      invitation.hidden ||= marks.some(({ ink }) => ink !== "");
       view.render(marks);
       prior = marks;
     }
@@ -448,6 +455,7 @@ export async function join(board: Board) {
     }
 
     show?.render(room.peers());
+    agents.render();
   }
 
   function watch(saving: Promise<void>) {

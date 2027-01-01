@@ -149,6 +149,11 @@ export function openDoor() {
   }
 
   return {
+    hasPeople(): boolean {
+      forgetOld();
+
+      return places.size > 0 || cursors.size > 0;
+    },
     knock(writer: string, { page, ...rest }: Rest): void {
       forgetOld();
 
