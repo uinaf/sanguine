@@ -1,15 +1,26 @@
 import type { Tab } from "@sanguine.build/client";
-import { openOn, startRun } from "@sanguine.build/client/inside";
-import { decodeClientMessage } from "@sanguine.build/proto/v1";
+import { openOn, reviewState, startRun } from "@sanguine.build/client/inside";
+import type { AnyCanvas } from "@sanguine.build/core/define";
+import { decodeClientMessage, type Sender } from "@sanguine.build/proto/v1";
 import { safeParse } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { call, outside, stopMs } from "../src/budget.ts";
 import { newCopies } from "../src/copies.ts";
+import { openPasses } from "../src/passes.ts";
+import { openReviews } from "../src/outside/reviews.ts";
 import { endsWithin } from "../src/host.ts";
 import { newShortIds } from "../src/outside/short-ids.ts";
 import { nameRun, nameStop } from "../src/outside/stops.ts";
-import { answered as toAnswer, edit, finish, inputs, read, start } from "../src/outside/tools.ts";
+import {
+  answered as toAnswer,
+  edit,
+  finish,
+  inputs,
+  read,
+  start,
+  suggest,
+} from "../src/outside/tools.ts";
 import { openOutsideRuns } from "../src/outside/work.ts";
 import { newAgentTabs, sees } from "./harness.ts";
 import { Task, Weeks } from "./planner.ts";
@@ -142,6 +153,57 @@ const make = (run: string, week = 3) => ({
 });
 
 const claimsNothing = /not saved|nothing of this call was saved/iu;
+
+test("finish still counts open suggestions after somebody else loses access", async () => {
+  const { rooms, openTab } = await newAgentTabs();
+  const copies = newCopies();
+
+  const openCanvas = (canvas: AnyCanvas, sender: Sender) =>
+    openOn(canvas, canvas.name, { ...openTab(canvas.name, sender), copies: copies(canvas) });
+
+  const { visit } = openReviews(
+    rooms,
+    openPasses(Date.now),
+    false,
+    [Weeks],
+    [{ name: person }],
+    openCanvas,
+  );
+
+  await using runs = openOutsideRuns({
+    openCanvas,
+    note: () => {},
+    report: (problem) => {
+      throw problem;
+    },
+  });
+
+  const at = { runs, canvas: Weeks, person, visit };
+  const started = await runs.start(Weeks, { ...claude, person, afterStop: undefined });
+
+  if (started.tag !== "started") {
+    return expect.fail(started.tag);
+  }
+
+  const { work } = started;
+  const run = work.name;
+  const reply = await suggest(at, { ...make(run), why: "Add lamps" });
+  expect(reply.text).toContain("waiting for review");
+
+  const end = await rooms.endAccess("weeks", {
+    personId: "ben",
+    by: "operator",
+    endsRuns: true,
+    requestId: new Uint8Array(16),
+  });
+
+  if (end.tag !== "stored") {
+    return expect.fail(end.tag);
+  }
+
+  await sees(() => reviewState(work.live).position, end.position);
+  expect((await finish(at, { run })).text).toContain("Suggestions waiting for review: 1.");
+});
 
 test.each(["quiet", "closing"] as const)(
   "an edit that is stored and has no answer when its run ends (%s) is not called unsaved",
