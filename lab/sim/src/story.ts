@@ -162,6 +162,15 @@ const Step = variant("do", [
     of: place,
     id: whole,
   }),
+  object({
+    do: literal("remove"),
+    at: whole,
+    person: place,
+    canvas: optional(place),
+    endsRuns: boolean(),
+    server: place,
+    id: whole,
+  }),
   object({ do: literal("cut"), at: whole, tab: place, how: picklist(cuts) }),
   object({
     do: literal("message"),
@@ -359,6 +368,8 @@ export function inWords(step: Step): string {
       return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : `, card ${step.card}`}`;
     case "run":
       return `${nameOf(step.tab)} ${{ start: "starts a run", finish: "finishes the run", stop: `stops the run of ${nameOf(step.of)}`, undo: `undoes the run of ${nameOf(step.of)}` }[step.how]}, as edit ${step.id}`;
+    case "remove":
+      return `the operator removes ${nameOf(step.person)} from "${nameOfCanvas(step.canvas)}"${step.endsRuns ? " and ends their runs" : ""}`;
     case "cut":
       return {
         clean: `${nameOf(step.tab)}'s connection is cut, and both sides notice`,

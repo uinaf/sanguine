@@ -167,6 +167,26 @@ const findings = {
     "a-guess-stays-a-guess",
     "a page shows only stored work and its own open edits",
   ],
+  "wrote after removal": [
+    "removed-means-out",
+    "no entry after removal belongs to a removed person or their agents (S4, S9, S16)",
+  ],
+  "removal entry is wrong": [
+    "removed-means-out",
+    "a stored removal has no writer and names the person, runs and request id",
+  ],
+  "content after removal": [
+    "removed-means-out",
+    "no canvas content is sent to a removed person or their agents after removal is stored (S4, W7)",
+  ],
+  "removed person lost an edit": [
+    "removed-means-out",
+    "an edit that is not saved stays on the device of a removed person (S5, E5)",
+  ],
+  "removed page stayed connected": [
+    "removed-means-out",
+    "a removed person's connection closes after the truth about their open edits (S5)",
+  ],
 } as const;
 
 export type What = keyof typeof findings;

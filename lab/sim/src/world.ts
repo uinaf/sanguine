@@ -12,7 +12,15 @@ import { newServer, Planted, type Server } from "./server.ts";
 import { newRun } from "./stage.ts";
 import { openMemory, openSqlite } from "./storage.ts";
 import { newProfile, type Profile } from "./profile.ts";
-import { canvasesOf, canvasOf, nameOfCanvas, senderOf, type Step, type Story } from "./story.ts";
+import {
+  canvasesOf,
+  canvasOf,
+  nameOfCanvas,
+  nameOf,
+  senderOf,
+  type Step,
+  type Story,
+} from "./story.ts";
 import { newTab, type Tab } from "./tab.ts";
 import type { Trouble } from "./verdict.ts";
 import { memoryWires, socketWires } from "./wire.ts";
@@ -90,6 +98,24 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const routes = new Map<number, number>();
   const damaged = new Set<string>();
   const unreadable = new Set<string>();
+
+  const removals = new Map<
+    number,
+    {
+      readonly step: Extract<Step, { do: "remove" }>;
+      readonly canvas: string;
+      readonly request: {
+        readonly personId: string;
+        readonly endsRuns: boolean;
+        readonly by: string;
+        readonly requestId: Uint8Array;
+      };
+      isDone: boolean;
+      attempts: number;
+    }
+  >();
+
+  const owners = new Map<string, number>();
   let ids = 0;
   let marks = 0;
 
@@ -177,6 +203,104 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     stage.after(0, `${tab.name} opens the page`, tab.open);
   }
 
+  function serverFor(
+    canvas: string,
+    wanted: number,
+  ): { server: Server; takeover?: "owner_unreachable" } | undefined {
+    const owner = [...servers].find(([, server]) => server.isOpen(canvas));
+
+    if (owner !== undefined) {
+      owners.set(canvas, owner[0]);
+
+      return { server: owner[1] };
+    }
+
+    const previous = owners.get(canvas);
+    const alive = [...servers].filter(([, server]) => server.isAlive());
+    const preferred = alive.find(([number]) => number === previous);
+    const fallback = preferred ?? alive.find(([number]) => number === wanted) ?? alive[0];
+
+    if (fallback === undefined) {
+      return undefined;
+    }
+
+    const isTakeover = previous !== undefined && !servers.get(previous)?.isAlive();
+
+    return {
+      server: fallback[1],
+      ...(isTakeover ? { takeover: "owner_unreachable" as const } : null),
+    };
+  }
+
+  function retryRemoval(removal: NonNullable<ReturnType<typeof removals.get>>): void {
+    removal.attempts += 1;
+
+    const ms = Math.round(
+      400 + 1600 * stage.luck(`remove retry ${removal.step.id} ${removal.attempts}`),
+    );
+
+    stage.after(ms, `the operator tries again to remove ${nameOf(removal.step.person)}`, () => {
+      attemptRemoval(removal);
+    });
+  }
+
+  function attemptRemoval(removal: NonNullable<ReturnType<typeof removals.get>>): void {
+    if (removal.isDone) {
+      return;
+    }
+
+    const target = serverFor(removal.canvas, removal.step.server);
+
+    if (target === undefined) {
+      retryRemoval(removal);
+
+      return;
+    }
+
+    target.server.endAccess(removal.canvas, removal.request, target.takeover).then(
+      (answer) => {
+        if (removal.isDone) {
+          return;
+        }
+
+        if (answer.tag === "stored") {
+          removal.isDone = true;
+          removals.delete(removal.step.id);
+          const judge = judgeOf(removal.canvas);
+          judge.look();
+          judge.removalStored(removal.request, answer.position, stage.now());
+        } else {
+          stage.saw(answer.tag === "not_yet" ? "removal not yet" : "removal out here only");
+          retryRemoval(removal);
+        }
+      },
+      (error: unknown) => {
+        stage.stop("crashed", `the operator could not remove a person: ${String(error)}`);
+      },
+    );
+  }
+
+  function startRemoval(step: Extract<Step, { do: "remove" }>): void {
+    const requestId = new Uint8Array(16);
+
+    new DataView(requestId.buffer).setUint32(0, step.id);
+
+    const removal = {
+      ...{ step, canvas: nameOfCanvas(step.canvas) },
+      request: {
+        personId: nameOf(step.person),
+        endsRuns: step.endsRuns,
+        by: "operator",
+        requestId,
+      },
+      isDone: false,
+      attempts: 0,
+    };
+
+    removals.set(step.id, removal);
+    attemptRemoval(removal);
+  }
+
   function act(step: Step): void {
     switch (step.do) {
       case "edit":
@@ -184,6 +308,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         break;
       case "run":
         tabs.get(step.tab)?.changeRun(step.how, tabs.get(step.of)?.run() ?? 0, step.id);
+        break;
+      case "remove":
+        startRemoval(step);
         break;
       case "cut":
         network.cut(step.tab, step.how);
@@ -372,11 +499,19 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         network.notice();
 
         for (const number of waiting) {
+          const judge = judgeFor(number);
+          const sender = senderOf(story, number);
+
+          if (judge.isRemoved(sender.agent?.personId ?? sender.id)) {
+            waiting.delete(number);
+            continue;
+          }
+
           const isLive = isLiveOn(number);
           const isLate = stage.now() > story.lasts + liveMs;
 
           if (isLate && !isLive) {
-            judgeFor(number).mustBeLive(number);
+            judge.mustBeLive(number);
           }
 
           if (isLive && hasHolds) {
@@ -394,6 +529,14 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         }
 
         for (const [number, { hand, askedAt }] of grabbing) {
+          const sender = senderOf(story, number);
+
+          if (judgeFor(number).isRemoved(sender.agent?.personId ?? sender.id)) {
+            hand.letGo();
+            grabbing.delete(number);
+            continue;
+          }
+
           const isGranted = hand.isGranted();
 
           if (isGranted || stage.now() - askedAt > liveMs) {
@@ -403,9 +546,10 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
           }
         }
 
-        quietSince = [...judges.values()].every((judge) => judge.isQuiet())
-          ? (quietSince ?? stage.now())
-          : undefined;
+        quietSince =
+          removals.size === 0 && [...judges.values()].every((judge) => judge.isQuiet())
+            ? (quietSince ?? stage.now())
+            : undefined;
 
         const isDone =
           grabbing.size === 0 && quietSince !== undefined && stage.now() - quietSince >= restMs;

@@ -125,6 +125,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     new Random(seed ^ 0x17_17_17_17),
     new Random(seed ^ 0x2b_2b_2b_2b),
     new Random(seed ^ 0x47_47_47_47),
+    new Random(seed ^ 0x6e_6e_6e_6e),
     kind,
   );
 
@@ -183,17 +184,21 @@ class World {
   readonly #parts: Random;
   readonly #trees: Random;
   readonly #passes: Random;
+  readonly #ends: Random;
   readonly #screens = new Map<string, Document>();
   readonly #kind: Kind;
   readonly #run = new Run<Model>(openModel());
   readonly #clients: ReadonlyArray<Client>;
+  readonly #removalClient: Client = { id: "removal", sent: [], next: 1, oldest: 1 };
   readonly #people: readonly [Sender, ...Array<Sender>];
   readonly #agents: readonly [Sender, ...Array<Sender>];
   readonly #ids: Array<string>;
   readonly #names: readonly [string, ...Array<string>];
   readonly #asksAlways: boolean;
   #made = 0;
+  #removalMade = 0;
   #time = usualTime;
+  readonly #pending: Array<Op> = [];
 
   constructor(
     random: Random,
@@ -203,11 +208,13 @@ class World {
     holds: Random,
     trees: Random,
     passes: Random,
+    ends: Random,
     kind: Kind,
   ) {
     this.#random = random;
     this.#trees = trees;
     this.#passes = passes;
+    this.#ends = ends;
     this.#frames = frames;
     this.#seen = seen;
     this.#parts = parts;
@@ -246,7 +253,20 @@ class World {
   }
 
   nextOp(): Op {
-    const op = this.#kind === "pages" ? this.#opOverPages() : this.#chooseOp();
+    const pending = this.#pending.shift();
+
+    if (pending !== undefined) {
+      return this.#send(pending);
+    }
+
+    if (this.#ends.chance(16)) {
+      return this.#send(this.#endAccess());
+    }
+
+    return this.#send(this.#kind === "pages" ? this.#opOverPages() : this.#chooseOp());
+  }
+
+  #send(op: Op): Op {
     const work = this.#run.plan(op, openModel());
 
     if (op.tag === "read" && (op.copy === "changes" || op.turn === "changes_started")) {
@@ -262,6 +282,151 @@ class World {
     }
 
     return op;
+  }
+
+  #endAccess(): Op {
+    const state = this.#run.core.state();
+    const personId = this.#pickPerson();
+    const endsRuns = this.#ends.chance(50);
+    const op: Op = { tag: "endAccess", personId, endsRuns };
+
+    if (state.open !== null || state.confirmed.head === lastNumber) {
+      return op;
+    }
+
+    const ended = state.confirmed.head + 1;
+
+    this.#pending.push({ tag: "stored", headOff: 0 }, ...this.#afterEnd(personId, ended));
+
+    return op;
+  }
+
+  #pickPerson(): string {
+    const state = this.#run.core.state();
+    const open = state.open?.proposals ?? [];
+
+    const openRuns = [...state.decided.runs.values()].flatMap(({ author, state: run }) =>
+      run.tag === "open" && author.agent !== undefined ? [author.agent.personId] : [],
+    );
+
+    const openEdits = [
+      ...open.map(({ sender }) => sender.agent?.personId ?? sender.id),
+      ...this.#clients.flatMap(({ sent }) =>
+        sent.slice(-4).map(({ sender }) => sender.agent?.personId ?? sender.id),
+      ),
+    ];
+
+    const agentPeople = [
+      ...this.#agents.flatMap(({ agent }) => (agent === undefined ? [] : [agent.personId])),
+      ...openRuns,
+    ];
+
+    const removed = [...state.decided.ends.keys()];
+    const people = [...this.#people.map(({ id }) => id), ...agentPeople, ...openEdits];
+
+    const candidates = [
+      ...openRuns,
+      ...openRuns,
+      ...agentPeople,
+      ...openEdits,
+      ...openEdits,
+      ...removed,
+      ...removed,
+      ...people,
+    ];
+
+    return this.#ends.pickFrom(candidates) ?? "ann";
+  }
+
+  #afterEnd(personId: string, ended: number): ReadonlyArray<Op> {
+    const old = ended > 0 ? this.#ends.between(0, ended - 1) : 0;
+    const isAtEnd = this.#ends.chance(50);
+    const fresh = isAtEnd ? ended : ended + this.#ends.between(1, 3);
+    const agents = this.#agents.filter(({ agent }) => agent?.personId === personId);
+    const agent = this.#ends.pickFrom(agents);
+
+    const stale = this.#removalProposal({ id: personId }, old, {
+      changes: [this.#removalCreate()],
+      run: 0,
+    });
+
+    const other = this.#removalProposal({ id: "stranger" }, undefined, {
+      changes: [this.#removalCreate()],
+      run: 0,
+    });
+
+    const staleAgent = agent
+      ? this.#removalProposal(agent, old, { changes: [this.#removalCreate()], run: 0 })
+      : undefined;
+
+    const freshPerson = this.#removalProposal({ id: personId }, fresh, {
+      changes: [this.#removalCreate()],
+      run: 0,
+    });
+
+    const freshAgent = agent
+      ? this.#removalProposal(agent, fresh, { changes: [this.#removalCreate()], run: 0 })
+      : undefined;
+
+    const staleGroup = [stale, ...(staleAgent ? [staleAgent] : []), other];
+    const freshGroup = [freshPerson, ...(freshAgent ? [freshAgent] : [])];
+
+    return [
+      { tag: "decide", proposals: staleGroup },
+      { tag: "decide", proposals: freshGroup },
+    ];
+  }
+
+  #removalCreate(): Change {
+    this.#removalMade += 1;
+
+    return make(`rem${this.#removalMade}`, "", {
+      hex: "80",
+      point: { x: this.#removalMade, y: 0 },
+      fields: [],
+    });
+  }
+
+  #removalProposal(
+    sender: Sender,
+    passPosition: number | undefined,
+    { changes, run }: { readonly changes: ReadonlyArray<Change>; readonly run: number },
+  ): Proposal {
+    const client = this.#removalClient;
+    const number = client.next;
+    const digest = new Uint8Array(32);
+
+    client.next += 1;
+    this.#removalMade += 1;
+    digest.set([this.#removalMade >>> 8, this.#removalMade & 255], 0);
+    digest.set([this.#ends.between(0, 255)], 31);
+
+    const edit: Edit = {
+      clientId: client.id,
+      number,
+      digest,
+      changes,
+      run,
+      countsIn: "",
+      ...largestName,
+    };
+
+    const can = {
+      canView: true,
+      canEdit: true,
+      canSuggest: false,
+      canComment: false,
+      canAdmin: false,
+      canApprove: false,
+      canExport: false,
+    };
+
+    return {
+      sender,
+      oldestOpenEdit: 1,
+      edit,
+      ...(passPosition === undefined ? null : { can, passPosition }),
+    };
   }
 
   questions(): ReadonlyArray<Op> {

@@ -1,3 +1,5 @@
+import { decodeServerMessage } from "@sanguine.build/proto/v1";
+
 import { digestOf, type Edit, openBooks } from "./books.ts";
 import { type Task, taskOf } from "./canvas.ts";
 import { type Devices, lineOf, watchDevices } from "./devices.ts";
@@ -7,6 +9,7 @@ import type { Caller, Mail } from "./network.ts";
 import { type Owners, watchOwners } from "./owners.ts";
 import { type People, watchPeople, type Watched } from "./people.ts";
 import type { Stage } from "./stage.ts";
+import { nameOf, senderOf } from "./story.ts";
 import { type Talks, watchTalks } from "./talks.ts";
 
 /** One for each canvas. Knows what was asked for, stored, sent and shown, from its own copies. */
@@ -15,6 +18,7 @@ export type Judge = Omit<
   ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs") | ("recordsOf" | "isWelcome")
 > &
   Pick<Devices, "keeps" | "tries" | "goesBack"> &
+  Pick<People, "editAt"> &
   Pick<Talks, "hears"> &
   Omit<Owners, "arrived" | "losesHolds"> &
   Pick<Hands, "holds" | "letsGo" | "losesHolds" | "mustHold" | "openedGroup" | "settledRefusal"> & {
@@ -33,6 +37,19 @@ export type Judge = Omit<
     readonly isQuiet: () => boolean;
     /** Everything must have ended by now. */
     readonly finish: () => void;
+    /** The stored log has ended access for this person. */
+    readonly isRemoved: (personId: string) => boolean;
+    /** The operator heard that a removal was stored, at this position and time. */
+    readonly removalStored: (
+      request: {
+        readonly personId: string;
+        readonly endsRuns: boolean;
+        readonly by: string;
+        readonly requestId: Uint8Array;
+      },
+      position: number,
+      at: number,
+    ) => void;
   };
 
 type From = Pick<Caller, "tab" | "client">;
@@ -49,6 +66,9 @@ export type Court = {
 
 const leftIn = (edit: Edit | undefined) => lineOf(edit).find((each) => each.said?.state === "left");
 
+const isCanvasContent = (kind: string): boolean =>
+  !["answer", "found", "refusedHeld", "later", "pong", "reconnect"].includes(kind);
+
 export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge {
   const { object, saw } = stage;
   const held: { hands?: Hands } = {};
@@ -57,10 +77,30 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
   const people = watchPeople(stage, books, devices);
   const hands = watchHands(stage, books, people);
   held.hands = hands;
-  const owners = watchOwners(stage, books, people, hands, canvas);
+  const early = new Set<number>();
+
+  const confirmedRemovals: Array<{
+    readonly personId: string;
+    readonly position: number;
+    readonly at: number;
+    readonly requestId: Uint8Array;
+  }> = [];
+
+  const isFinalSavedAnswer = (mail: Mail, position: number): boolean => {
+    const sender = senderOf(stage.story, mail.tab);
+    const personId = sender.agent?.personId ?? sender.id;
+
+    return books.removals().some((one) => one.personId === personId && position < one.position);
+  };
+
+  const owners = watchOwners(stage, books, people, hands, canvas, isFinalSavedAnswer);
   const talks = watchTalks(stage, books, devices, people);
 
-  const early = new Set<number>();
+  const isRemovedTab = (tab: number): boolean => {
+    const sender = senderOf(stage.story, tab);
+
+    return books.isRemoved(sender.agent?.personId ?? sender.id);
+  };
 
   function lostLookup({ tab, replaces, content }: Edit, error: Error): boolean {
     const original = leftIn(replaces);
@@ -126,6 +166,25 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       hands.claims(server, claim.fence);
     },
     left: (mail) => {
+      const decoded = decodeServerMessage(mail.bytes);
+
+      if (decoded.ok && isCanvasContent(decoded.value.kind.case)) {
+        const sender = senderOf(stage.story, mail.tab);
+        const personId = sender.agent?.personId ?? sender.id;
+
+        const removed = confirmedRemovals.find(
+          (one) => one.personId === personId && one.at <= stage.now(),
+        );
+
+        if (removed !== undefined) {
+          stage.fail(
+            "content after removal",
+            `${mail.server} says ${decoded.value.kind.case} to ${nameOf(mail.tab)} after ${personId} was removed at entry ${removed.position}`,
+            { tab: mail.tab },
+          );
+        }
+      }
+
       hands.left(mail);
       owners.left(mail);
     },
@@ -206,6 +265,10 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       hands.look();
     },
     mustBeLive: (tab) => {
+      if (isRemovedTab(tab)) {
+        return;
+      }
+
       const watched = tabs.get(tab);
 
       if (watched !== undefined) {
@@ -213,8 +276,14 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       }
     },
     isQuiet: () =>
-      [...books.edits.values()].every(({ state }) => state !== "asking" && state !== "waiting") &&
-      [...tabs.values()].every(({ page }) => {
+      [...books.edits.values()].every(
+        ({ state, tab }) => isRemovedTab(tab) || (state !== "asking" && state !== "waiting"),
+      ) &&
+      [...tabs].every(([tab, { page }]) => {
+        if (isRemovedTab(tab)) {
+          return true;
+        }
+
         const picture = page()?.picture();
 
         return (
@@ -230,8 +299,36 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       books.checkAll();
 
       for (const [tab, watched] of tabs) {
-        people.finish(tab, watched);
+        people.finish(tab, watched, isRemovedTab(tab));
       }
+    },
+    isRemoved: books.isRemoved,
+    removalStored: (request, position, at) => {
+      books.readNew();
+
+      const removal = books.removalAt(position);
+
+      if (
+        removal === undefined ||
+        removal.personId !== request.personId ||
+        removal.endsRuns !== request.endsRuns ||
+        removal.by !== request.by ||
+        removal.requestId.join() !== request.requestId.join()
+      ) {
+        stage.fail(
+          "removal entry is wrong",
+          `entry ${position} does not hold the removal of ${request.personId} that the operator asked for`,
+        );
+
+        return;
+      }
+
+      confirmedRemovals.push({
+        personId: request.personId,
+        position,
+        at,
+        requestId: new Uint8Array(request.requestId),
+      });
     },
   };
 }

@@ -5,9 +5,12 @@ import { version } from "@sanguine.build/core/inside";
 import { type AwayCore, checkSnapshot } from "@sanguine.build/checker";
 import type { Answer, Batch, Claim, ClaimingJournal } from "@sanguine.build/journal";
 import {
+  type EndAccess,
+  type EndResult,
   keepWithTimer,
   openRooms,
   type Packer,
+  type Peer,
   type Rooms,
   type SnapshotHost,
 } from "@sanguine.build/room";
@@ -48,6 +51,13 @@ export type Server = {
   /** A planned stop, and it never comes back. */
   readonly retire: () => void;
   readonly address: (canvas: string) => Address | undefined;
+  readonly endAccess: (
+    canvas: string,
+    request: EndAccess,
+    takeover?: "owner_unreachable",
+  ) => Promise<EndResult>;
+  readonly isOpen: (canvas: string) => boolean;
+  readonly isAlive: () => boolean;
   /** After each event. Counts what its rooms do. */
   readonly look: () => void;
 };
@@ -142,8 +152,30 @@ export function newServer(number: number, setting: Setting): Server {
   let isRetired = false;
   let wasOpen: ReadonlyArray<string> = [];
   const saving = new Map<string, Process>();
+  const endCalls = new Set<() => void>();
 
   const stateOf = (canvas: string) => rooms?.state(canvas) ?? "down";
+
+  function vouched(canvas: string, peer: Peer): Peer {
+    if (stage.story.servers === 1) {
+      return peer;
+    }
+
+    let isWelcome = false;
+
+    return {
+      ...peer,
+      send: (bytes) => {
+        isWelcome ||= !judgeOf(canvas).isRemoved(peer.sender.agent?.personId ?? peer.sender.id);
+
+        if (isWelcome) {
+          peer.send(bytes);
+        } else {
+          peer.close();
+        }
+      },
+    };
+  }
 
   const openRoomsNow = (): ReadonlyArray<string> =>
     [...judges.keys()].filter((canvas) => !["closed", "down"].includes(stateOf(canvas)));
@@ -177,6 +209,12 @@ export function newServer(number: number, setting: Setting): Server {
       stage.saw("server closed with two rooms");
     }
 
+    for (const cancel of [...endCalls]) {
+      cancel();
+    }
+
+    endCalls.clear();
+
     const stopped = rooms.stop();
 
     rooms = undefined;
@@ -203,6 +241,12 @@ export function newServer(number: number, setting: Setting): Server {
 
     process.isAlive = false;
     rooms = undefined;
+
+    for (const cancel of [...endCalls]) {
+      cancel();
+    }
+
+    endCalls.clear();
     planned = undefined;
     trap = undefined;
     stage.note(`${process.name} is dead`);
@@ -877,6 +921,18 @@ export function newServer(number: number, setting: Setting): Server {
           sayError(error).includes("the list of client ids gave no answer")
         ) {
           waits.pageGivenUp({ canvas, error });
+        } else if (rooms === undefined && sayError(error).includes("the server is closed")) {
+          stage.saw("server closed before end of access");
+        } else if (
+          sayError(error).includes("could not end access, because This operation was aborted") &&
+          ["closed", "down"].includes(stateOf(canvas))
+        ) {
+          stage.saw("room stopped during end of access");
+        } else if (
+          stage.story.servers > 1 &&
+          sayError(error).includes("the access lookup lost its claim: other_fence")
+        ) {
+          stage.saw("canvas taken during end of access");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
@@ -959,10 +1015,78 @@ export function newServer(number: number, setting: Setting): Server {
         now &&
         waits && {
           process,
-          join: (peer) => waits.enter(canvas, peer, (inner) => now.join(canvas, inner)),
+          accepts: (sender) => !judgeOf(canvas).isRemoved(sender.agent?.personId ?? sender.id),
+          join: (peer) =>
+            waits.enter(canvas, peer, (inner) => now.join(canvas, vouched(canvas, inner))),
         }
       );
     },
+    endAccess: (canvas, request, takeover) =>
+      new Promise<EndResult>((resolve) => {
+        let isSettled = false;
+        const dead = Promise.withResolvers<EndResult>();
+
+        const settle = (answer: EndResult) => {
+          if (isSettled) {
+            return;
+          }
+
+          isSettled = true;
+          endCalls.delete(cancel);
+          resolve(answer);
+        };
+
+        const cancel = () => {
+          dead.resolve({ tag: "not_yet" });
+          settle({ tag: "not_yet" });
+        };
+
+        endCalls.add(cancel);
+
+        if (!process.isAlive) {
+          settle({ tag: "not_yet" });
+
+          return;
+        }
+
+        whenAwake(stage, process, "news", () => {
+          const now = rooms;
+
+          if (now === undefined || !process.isAlive) {
+            settle({ tag: "not_yet" });
+
+            return;
+          }
+
+          void Promise.race([now.endAccess(canvas, request, takeover), dead.promise]).then(
+            (answer) => {
+              if (isSettled) {
+                return;
+              }
+
+              if (answer.tag === "stored") {
+                judgeOf(canvas).look();
+              }
+
+              settle(answer);
+            },
+            (error: unknown) => {
+              if (isSettled) {
+                return;
+              }
+
+              stage.stop(
+                "crashed",
+                `${process.name} could not end access: ${error instanceof Error ? sayError(error) : String(error)}`,
+              );
+              settle({ tag: "not_yet" });
+            },
+          );
+        });
+      }),
+    isOpen: (canvas) =>
+      process.isAlive && rooms !== undefined && !["closed", "down"].includes(stateOf(canvas)),
+    isAlive: () => process.isAlive,
     look: () => {
       if (process.isAlive) {
         waiting?.look();

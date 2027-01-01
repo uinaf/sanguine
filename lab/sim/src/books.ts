@@ -16,6 +16,7 @@ import {
   type Canvas,
   decide,
   empty,
+  endAccess as endCanvasAccess,
   isDoneBy,
   marksOf,
   readStored,
@@ -98,6 +99,14 @@ export type ExpectedUndo = {
   readonly kept: ReadonlyArray<KeptView>;
 };
 
+export type Removal = {
+  readonly personId: string;
+  readonly endsRuns: boolean;
+  readonly position: number;
+  readonly requestId: Uint8Array;
+  readonly by: string;
+};
+
 export type Books = {
   readonly edits: ReadonlyMap<number, Edit>;
   readonly entries: ReadonlyArray<{ readonly entry: Stored; readonly bytes: Uint8Array }>;
@@ -105,6 +114,9 @@ export type Books = {
   readonly canvases: ReadonlyArray<Canvas>;
   /** What the log left of each undone run, newest first. */
   readonly undos: () => ReadonlyArray<ExpectedUndo>;
+  readonly removals: () => ReadonlyArray<Removal>;
+  readonly isRemoved: (personId: string) => boolean;
+  readonly removalAt: (position: number) => Removal | undefined;
   readonly add: (tab: number, id: number, task: Task, replaces: Edit | undefined) => void;
   /** The person sends the same edit again. */
   readonly addAgain: (edit: Edit) => void;
@@ -237,6 +249,7 @@ export function openBooks(
   const places = new Map<number, number>();
   const devices = new Map<string, Set<number>>();
   const numbers = new Map<string, { position: number; digest: string }>();
+  const removals: Array<Removal> = [];
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
   const order = ({ id }: Edit): number => [...edits.keys()].indexOf(id);
 
@@ -279,6 +292,17 @@ export function openBooks(
       task.request?.kind.case === "startRun"
         ? authorIn(sender, position)
         : authorIn(sender, task.run);
+
+    const personId = sender.agent?.personId ?? sender.id;
+    const removed = removals.find((one) => one.personId === personId && one.position < position);
+
+    if (removed !== undefined) {
+      fail(
+        "wrote after removal",
+        `${who(edit)} is entry ${position}, and ${personId} was removed at entry ${removed.position}`,
+        about,
+      );
+    }
 
     const asked = task.request === undefined ? say(task.changes) : sayTask({ ...task, run: 0 });
     const said = entry.about ?? say(entry.changes);
@@ -358,6 +382,9 @@ export function openBooks(
 
   return {
     ...{ edits, entries, canvases, who },
+    removals: () => removals.map((one) => ({ ...one, requestId: new Uint8Array(one.requestId) })),
+    isRemoved: (personId) => removals.some((one) => one.personId === personId),
+    removalAt: (position) => removals.find((one) => one.position === position),
     undos: () =>
       entries
         .flatMap(({ entry }, index) =>
@@ -429,6 +456,37 @@ export function openBooks(
           return;
         }
 
+        if (entry.savedAt < (entries.at(-1)?.entry.savedAt ?? 1)) {
+          fail(
+            "the time went back",
+            `entry ${position} has an older time than the entry before it`,
+          );
+        }
+
+        if (entry.entryKind.case === "accessEnded") {
+          const access = entry.accessEnded;
+
+          if (access === undefined || entry.writers.length !== 0) {
+            fail("removal entry is wrong", `entry ${position} has an end of access with writers`);
+
+            return;
+          }
+
+          removals.push({
+            personId: access.personId,
+            endsRuns: access.endsRuns,
+            position,
+            requestId: new Uint8Array(access.requestId),
+            by: access.by,
+          });
+          entries.push({ entry, bytes: bytes.slice() });
+          canvases.push(
+            endCanvasAccess(canvases.at(-1) ?? empty, access.personId, access.endsRuns, position),
+          );
+          saw("removal stored");
+          continue;
+        }
+
         const marks = marksOf(entry);
         const [id = Number.NaN] = marks;
         const edit = edits.get(id) ?? (entry.about === undefined ? undefined : findEnd(entry));
@@ -441,13 +499,6 @@ export function openBooks(
             "one number for two edits",
             `entry ${other.position} and entry ${position} are both number ${entry.number} of "${entry.clientId}"`,
             { about: `number ${entry.number}` },
-          );
-        }
-
-        if (entry.savedAt < (entries.at(-1)?.entry.savedAt ?? 1)) {
-          fail(
-            "the time went back",
-            `entry ${position} has an older time than the entry before it`,
           );
         }
 

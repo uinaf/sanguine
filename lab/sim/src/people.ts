@@ -90,7 +90,7 @@ export type People = {
   readonly look: (tab: number, watched: Watched) => void;
   /** The server and the network are well, and this page had time enough. */
   readonly mustBeLive: (tab: number, watched: Watched) => void;
-  readonly finish: (tab: number, watched: Watched) => void;
+  readonly finish: (tab: number, watched: Watched, removed?: boolean) => void;
 };
 
 const steps: ReadonlyArray<Said["state"]> = ["keeping", "kept", "sent", "saved"];
@@ -1056,11 +1056,46 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         tab,
       });
     },
-    finish: (tab, { page: pageNow }) => {
+    finish: (tab, { page: pageNow }, removed = false) => {
       const picture = pageNow()?.picture();
       const { listed, own: name } = pageOf(tab);
       const { held } = devices.of(tab);
       const last = canvases.at(-1);
+
+      if (removed) {
+        for (const edit of editsOf(tab)) {
+          if (
+            edit.state === "saved" &&
+            placeOf(edit) === undefined &&
+            donePlacesOf(edit).length === 0
+          ) {
+            fail(
+              "saved but not stored",
+              `the page says that ${who(edit)} is saved, and no entry has it`,
+              about(edit),
+            );
+          } else if (
+            placeOf(edit) === undefined &&
+            (edit.state === "waiting" || edit.state === "unknown") &&
+            edit.choice !== "done" &&
+            !held.has(edit)
+          ) {
+            fail(
+              "removed person lost an edit",
+              `${who(edit)} is ${edit.state}, and the device does not hold it`,
+              about(edit),
+            );
+          }
+        }
+
+        if (picture?.connection === "live") {
+          fail("removed page stayed connected", `${nameOf(tab)} is still live after removal`, {
+            tab,
+          });
+        }
+
+        return;
+      }
 
       for (const [edit, now] of held) {
         if (now.tab !== name && now.state !== "ended" && placeOf(edit) !== undefined) {
