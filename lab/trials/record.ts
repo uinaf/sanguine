@@ -10,29 +10,36 @@ export type RecordEvent = (event: object) => void;
 
 export const skipped = ["MCP and tool descriptions", "live model"];
 
-export function begin(folder: string, revision: string, scenario: Scenario) {
+export function begin(
+  folder: string,
+  revision: string,
+  scenario: Scenario,
+  driver = "script/http",
+) {
   mkdirSync(folder, { recursive: true });
   const file = join(folder, `${scenario}-${randomUUID()}.jsonl`);
   const start = performance.now();
+  const events: Array<object> = [];
 
   const header = {
-    driver: "script/http",
-    fixture: 3,
+    driver,
+    fixture: scenario === "organize" ? 1 : 3,
     revision,
     scenario,
     ...tasks[scenario],
-    skipped,
+    skipped: driver === "script/http" ? skipped : ["MCP and tool descriptions", "token counts"],
     tokens: null,
   };
 
   writeFileSync(file, `${JSON.stringify(header)}\n`, { flag: "wx", mode: 0o600 });
 
   const record: RecordEvent = (event) => {
+    events.push(event);
     const entry = { ...event, elapsedMs: Math.round(performance.now() - start) };
     appendFileSync(file, `${JSON.stringify(entry)}\n`);
   };
 
-  return { file, record };
+  return { file, record, events };
 }
 
 const Header = object({
