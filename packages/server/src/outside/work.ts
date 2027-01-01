@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { printed } from "@sanguine.build/access/inside";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
 import { historyOf, type LiveCanvas, startRun } from "@sanguine.build/client/inside";
@@ -75,12 +73,6 @@ type Parts = {
   readonly startMs?: number;
   readonly clock?: Clock;
 };
-
-const waitQuiet = (clock: Clock, ms: number, signal: AbortSignal): Promise<boolean> =>
-  (clock === systemClock
-    ? sleep(ms, undefined, { signal, ref: false }).catch(() => {})
-    : clock.sleep(ms, signal)
-  ).then(() => !signal.aborted);
 
 export interface OutsideRuns extends AsyncDisposable {
   readonly start: (
@@ -162,7 +154,7 @@ export function openOutsideRuns({
     async function store(reason: "finished" | "failed"): Promise<boolean> {
       for (let attempt = 0; attempt < outside.endAttempts; attempt += 1) {
         if (attempt > 0) {
-          await clock.sleep(outside.endRetryMs, cancel.signal).catch(() => {});
+          await clock.sleep(outside.endRetryMs, cancel.signal);
         }
 
         const { live } = work;
@@ -279,7 +271,10 @@ export function openOutsideRuns({
     const wake = () => {
       quiet.abort();
       quiet = new AbortController();
-      void waitQuiet(clock, quietMs, quiet.signal).then((over) => over && close("quiet"));
+
+      const { signal } = quiet;
+
+      void clock.sleep(quietMs, signal).then(() => !signal.aborted && close("quiet"));
     };
 
     const look = () => {
