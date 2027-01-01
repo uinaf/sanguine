@@ -416,7 +416,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }
     }
 
-    page.listed = listed;
+    page.listed = new Map([...page.listed, ...listed]);
 
     for (const [edit, item] of items) {
       if (item.state !== "refused" || item.reason !== "not kept" || !edit.replaces) {

@@ -402,6 +402,20 @@ test("a refusal under an old number counts when the page goes back to that numbe
   expect((await runStory(story, { module })).troubles).toEqual([]);
 });
 
+test("an original row still matches after a failed retry hides it", async () => {
+  const story: Story = {
+    ...{ seed: 1_205_637, calm: true, tabs: 1, servers: 1, last: 1, lasts: 15_000 },
+    steps: [
+      { do: "edit", at: 4000, tab: 1, act: "move", card: 5, id: 22 },
+      { do: "full", at: 6000, tab: 1, times: 1, stays: true },
+      { do: "decide", at: 6000, tab: 1, how: "send", item: 0, id: 34 },
+      { do: "decide", at: 11_000, tab: 1, how: "send", item: 0, id: 35 },
+    ],
+  };
+
+  expect((await runStory(story, { module })).troubles).toEqual([]);
+});
+
 test("a token holds the whole story", () => {
   const story = newStory(7, 2);
 
