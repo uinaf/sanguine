@@ -7,8 +7,6 @@ import { button, element, label, paper } from "./controls.ts";
 const post = (path: string, body: string): Promise<Response> =>
   fetch(path, { method: "POST", body, redirect: "error", cache: "no-store" });
 
-const most = 4;
-
 const inkedBy = (marks: ReadonlyArray<Mark>, writer: string): ReadonlyArray<Mark> =>
   marks.filter((mark) => mark.writer === writer && mark.ink !== "");
 
@@ -58,14 +56,20 @@ function tellEnd(answer: string): void {
   }
 }
 
-/** "Add agent", and a row for each agent that this page has seen: stop it, or take away all it drew. */
+/**
+ * "Add agent", and a list of the agents that are here or whose strokes are still on the drawing: stop one,
+ * or take away all it drew.
+ */
 export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">) {
   const add = button("add-agent");
+  const open = button("drawers");
   const list = label("agents");
   const rows = new Map<string, ReturnType<typeof makeRow>>();
   const undone = new Set<string>();
   const erasing = new Set<string>();
   let adding = 0;
+  let marks: ReadonlyArray<Mark> | undefined;
+  let drew: ReadonlyArray<string> = [];
 
   function erase(writer: string): void {
     const gone = inkedBy(room.marks(), writer).filter(({ id }) => !erasing.has(id));
@@ -84,13 +88,6 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
       }
 
       undone.delete(writer);
-
-      const name = agentIn(writer);
-
-      if (name !== undefined && !rows.has(writer)) {
-        rows.set(writer, makeRow(writer, name));
-      }
-
       say("Couldn’t undo everything. Try again.");
       render();
     });
@@ -117,37 +114,60 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
 
     row.dataset["agent"] = writer;
     row.append(title, halt, undo);
-    list.append(row);
+    list.prepend(row);
 
     return { row, halt };
   }
 
   function render(): void {
-    const here = new Set(room.peers().map(({ writer }) => writer));
-
     for (const writer of undone) {
       erase(writer);
     }
 
-    for (const writer of here) {
+    const here = new Set(room.peers().map(({ writer }) => writer));
+
+    if (marks !== room.marks()) {
+      marks = room.marks();
+      drew = marks.flatMap(({ writer, ink }) => (ink === "" ? [] : [writer]));
+    }
+
+    const shown = new Map<string, string>();
+
+    for (const writer of new Set([...drew, ...here])) {
       const name = agentIn(writer);
 
-      if (name !== undefined && !rows.has(writer) && !undone.has(writer)) {
+      if (name !== undefined && !undone.has(writer)) {
+        shown.set(writer, name);
+      }
+    }
+
+    for (const [writer, name] of shown) {
+      if (!rows.has(writer)) {
         rows.set(writer, makeRow(writer, name));
       }
     }
 
     for (const [writer, { row, halt }] of rows) {
-      const isHere = here.has(writer);
-      const isOld = rows.size > most && !isHere;
+      halt.hidden = !here.has(writer);
 
-      halt.hidden = !isHere;
-
-      if (undone.has(writer) || isOld) {
+      if (!shown.has(writer)) {
         row.remove();
         rows.delete(writer);
       }
     }
+
+    const agents = rows.size === 1 ? "1 agent" : `${rows.size} agents`;
+
+    if (open.ariaLabel !== agents) {
+      open.ariaLabel = agents;
+      label("drawers-count").textContent = String(rows.size);
+      open.hidden = rows.size === 0;
+    }
+
+    open.classList.toggle(
+      "busy",
+      [...rows.keys()].some((writer) => here.has(writer)),
+    );
   }
 
   async function addOne(): Promise<void> {

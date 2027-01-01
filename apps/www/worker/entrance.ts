@@ -292,6 +292,8 @@ export class Entrance {
       return say(503);
     }
 
+    this.#prepareAgent();
+
     const { answer, socket } = openSocket();
     let isOver = false;
     const expires = Math.min(until, Date.now() + passSeconds.most * 1000);
@@ -350,6 +352,12 @@ export class Entrance {
     });
   }
 
+  #prepareAgent(): void {
+    if (settingsOf(this.#env).ARTIST_KEY !== undefined) {
+      this.#artists.prepare();
+    }
+  }
+
   #openDrawing(writer: string): Promise<OpenedDrawing> {
     return openDrawing({
       ...{ report, openRoom: () => this.#openRoom(), getPass: () => this.#signFor(writer) },
@@ -371,7 +379,11 @@ export class Entrance {
       return say(403);
     }
 
-    const agent = await this.#artists.add(view.output, starter);
+    const adding = this.#artists.add(view.output, starter);
+
+    this.#prepareAgent();
+
+    const agent = await adding;
 
     if (!("writer" in agent)) {
       return say(agent.why === "full" ? 409 : 502);
