@@ -3,18 +3,7 @@ import type { Answer } from "@sanguine.build/journal";
 import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
-import {
-  asks,
-  bytesOf,
-  create,
-  created,
-  edit,
-  entry,
-  remove,
-  set,
-  startRun,
-  undoRun,
-} from "../../core/test/words.ts";
+import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
 import { helloBytes, usualMemory, patience, silenceMs, unusedMs } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import { takes } from "../../testing/src/takes.ts";
@@ -635,27 +624,6 @@ test.each([
     expect(next.connection(), "the next one").toBe("open");
   },
 );
-
-test("an undo waits for an earlier open edit of its client that has not arrived", async () => {
-  const here = world();
-  const ann = await joined(here, "A");
-  const agent = await joined(here, "B", { author: "planner for ann" });
-
-  agent.edit(asks("B1/x", "planner 0/ann", startRun()));
-  await hears(agent, "B1 saved");
-
-  ann.edit({ ...asks("A2/x", "ann", undoRun(1)), oldestOpenEdit: 1 });
-  await settle();
-  expect(
-    ann.heard.filter((line) => line.startsWith("A2")),
-    "before the earlier edit",
-  ).toEqual([]);
-
-  ann.edit({ ...edit("A1/x", "ann", [create("card", { x: 0 })]), oldestOpenEdit: 1 });
-  await hears(ann, "A1 saved");
-  await hears(ann, "A2 saved");
-  expect(ann.savedAt).toEqual(["A1 at 2", "A2 at 3"]);
-});
 
 test("a stored edit that comes again in the minute does not hold back a new one after it", async () => {
   const here = worldWithTraps(

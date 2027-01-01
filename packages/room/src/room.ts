@@ -249,8 +249,6 @@ type Connection = {
   page: string;
   readonly away: Set<Submission>;
   readonly unanswered: Map<number, Question & { readonly asked: boolean }>;
-  readonly seenEdits: Set<number>;
-  oldestOpenEdit: number;
   hasDropped: boolean;
   isFull: boolean;
   isHeld: boolean;
@@ -307,12 +305,6 @@ const stops = (peer: Peer, edit: Edit): boolean =>
   asksByHand(peer, edit, "endRun") &&
   edit.request?.kind.case === "endRun" &&
   edit.request.kind.value.reason === RunEnd.stopped;
-
-const keepsOwnOrder = ({ request }: Edit): boolean =>
-  request?.kind.case === "undoRun" || request?.kind.case === "startRun";
-
-const undoInAnotherHistory = ({ request, countsIn }: Edit, history: string): boolean =>
-  request?.kind.case === "undoRun" && countsIn !== history;
 
 function findWrong(
   answers: ReadonlyArray<Answer>,
@@ -749,28 +741,8 @@ function runRoom(start: Start): Room {
     }
   }
 
-  function waitsForEarlierOpen({ from, proposal: { edit, oldestOpenEdit } }: Submission): boolean {
-    if (!keepsOwnOrder(edit) || undoInAnotherHistory(edit, claim.history)) {
-      return false;
-    }
-
-    const first = Math.max(oldestOpenEdit, from.oldestOpenEdit);
-
-    if (first >= edit.number) {
-      return false;
-    }
-
-    for (let number = first; number < edit.number; number += 1) {
-      if (!from.seenEdits.has(number) && !log.hasNumber(edit.clientId, number)) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
   function isReady(submission: Submission): boolean {
-    if (submission.isAway || blocked(submission) || waitsForEarlierOpen(submission)) {
+    if (submission.isAway || blocked(submission)) {
       return false;
     }
 
@@ -2539,16 +2511,7 @@ function runRoom(start: Start): Room {
       named: { madeIn, madeAt, random, digest },
     };
 
-    const at = waiting.findIndex(
-      ({ proposal: { edit: other } }) => other.clientId === clientId && other.number > edit.number,
-    );
-
-    if (at === -1) {
-      waiting.push(next);
-    } else {
-      waiting.splice(at, 0, next);
-    }
-
+    waiting.push(next);
     waitingByName.set(name, next);
     pending.willAnswer(edit);
 
@@ -2610,24 +2573,10 @@ function runRoom(start: Start): Room {
       return;
     }
 
-    const oldestChanged = oldestOpenEdit > connection.oldestOpenEdit;
-
-    connection.oldestOpenEdit = Math.max(connection.oldestOpenEdit, oldestOpenEdit);
-
     for (const number of connection.unanswered.keys()) {
       if (number < oldestOpenEdit) {
         connection.unanswered.delete(number);
       }
-    }
-
-    for (const number of connection.seenEdits) {
-      if (number < oldestOpenEdit) {
-        connection.seenEdits.delete(number);
-      }
-    }
-
-    if (oldestChanged && waiting.length > 0) {
-      answerAll();
     }
 
     forgetAway(connection, oldestOpenEdit);
@@ -2719,7 +2668,6 @@ function runRoom(start: Start): Room {
 
       const { number, digest, madeAt, madeIn, random } = kind.value;
       rememberOpen(connection, { editNumber: number, digest, madeAt, madeIn, random }, false);
-      connection.seenEdits.add(number);
       drags.passedBy(kind.value);
 
       payAndTake(connection, { proposal, bytes, cost: () => {} });
@@ -2813,7 +2761,6 @@ function runRoom(start: Start): Room {
       const connection: Connection = {
         ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
         ...{ page: "", questions: [], away: new Set(), unanswered: new Map() },
-        ...{ seenEdits: new Set(), oldestOpenEdit: 1 },
         ...{ hasDropped: false, isFull: false, isHeld: false, newest: 0, debtor: undefined },
         ...{ isPassWanted: false, countsUntil: Infinity, canDragGroups: false },
         stopWaiting: () => {},
