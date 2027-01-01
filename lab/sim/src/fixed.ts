@@ -241,7 +241,7 @@ export const fixed: ReadonlyArray<Fixed> = [
     rule: "E9",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "create", 1),
-      { do: "message", at: 1999, tab: 1, way: "down", how: "drop" },
+      { do: "message", at: 1999, tab: 1, way: "down", how: "double" },
       edit(2000, "Bo", 2, "create", 2),
       edit(2100, "Bo", 3, "create", 3),
       {
