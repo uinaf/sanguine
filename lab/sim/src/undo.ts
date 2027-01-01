@@ -596,8 +596,9 @@ export function takeBack(
         .toSorted((one, other) => other.position - one.position)[0];
 
       const other = newest ?? inOrder(card).find((each) => !isOwn(each));
+      const isHeld = held.has(id);
 
-      say(id, sayStays(id, held.has(id) ? "held" : "in use", other?.writer ?? run));
+      say(id, sayStays(id, isHeld ? "held" : "in use", isHeld ? run : (other?.writer ?? run)));
     }
   }
 
