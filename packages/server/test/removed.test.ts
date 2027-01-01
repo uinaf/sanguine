@@ -7,7 +7,7 @@ import { openAccess } from "../src/access.ts";
 import { openDoor } from "../src/door.ts";
 import { openHost } from "../src/host.ts";
 import { listen } from "../src/listen.ts";
-import { newFolder } from "./harness.ts";
+import { newFolder, readLog } from "./harness.ts";
 import { type PassHost, testRemoval } from "./removal-suite.ts";
 
 const canvas = "weeks";
@@ -55,6 +55,11 @@ async function openNode(port: number): Promise<PassHost> {
     restart: async () => {
       await server.stop();
       server = await openServer(port, file);
+    },
+    countEntries: async () => {
+      await server.stop();
+
+      return readLog(file).length;
     },
   };
 }

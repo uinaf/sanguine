@@ -1,0 +1,24 @@
+Break: A page that starts a run on a network loses its connection instead of hearing a refusal
+Promise: no-agents-on-a-network
+Rule: #47
+Test: packages/cloudflare/test/network.test.ts > on a network, a person with a pass edits, and neither an agent, a wrong pass nor a run comes in
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 98a5d44d9..1ffdd9f66 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -2634,8 +2634,14 @@ function runRoom(start: Start): Room {
+         ((kind.case === "drag" && pass.may("drag") !== "yes") ||
+           (kind.case === "hold" && !kind.value.over && pass.may("hold") !== "yes")))
+     ) {
+       return;
++    } else if (
++      kind.case === "edit" &&
++      kind.value.request?.kind.case === "startRun" &&
++      pass?.startsRuns === false
++    ) {
++      drop(connection);
+     } else if (kind.case === "drag" && connection.state === "live") {
+       const [sender, clientId] = [connection.peer.sender, connection.client];
+ 
+       drags.take({ sender, clientId, drag: kind.value }, bytes);

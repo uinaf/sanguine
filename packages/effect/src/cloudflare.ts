@@ -13,7 +13,10 @@ export type { Bindings, ObjectNamespace, Person } from "@sanguine.build/cloudfla
 
 export type { AnyAgent } from "./agent.ts";
 
-type Given<Env extends Bindings> = Omit<CloudflareServerOptions<Env>, "agents" | "person"> & {
+type Given<Env extends Bindings> = Omit<
+  CloudflareServerOptions<Env>,
+  "agents" | "person" | "secrets"
+> & {
   readonly person: (request: Request, env: Env) => Effect.Effect<Person | null>;
 };
 

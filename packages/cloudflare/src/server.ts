@@ -1,8 +1,11 @@
+import type { Secrets } from "@sanguine.build/access";
 import type { AnyCanvas } from "@sanguine.build/core/define";
+import type { EndAccess, EndResult, Reached } from "@sanguine.build/room";
 import { type AnyAgent, checkAgents, checkNames, Refusal } from "@sanguine.build/server/agents";
 import { parse } from "valibot";
 
 import { addressOf, AgentStates, type Asked } from "./asked.ts";
+import { openBackend } from "./backend.ts";
 import { type CanvasClass, canvasClass } from "./canvas.ts";
 import type { ObjectNamespace } from "./platform.ts";
 
@@ -19,22 +22,24 @@ export type Bindings = {
   readonly CHECKER: ObjectNamespace;
 };
 
-export type CloudflareServerOptions<Env extends Bindings> = {
-  /** The id of each canvas is the name of its definition. */
+type ServerOptions = {
   readonly canvases: readonly [AnyCanvas, ...ReadonlyArray<AnyCanvas>];
-  /** Each begins only when a person asks for it on the page, and works in the object of its canvas. */
   readonly agents?: ReadonlyArray<AnyAgent>;
-  /**
-   * What Cloudflare gives one object: 1 GB on the Free plan, which is the default. On a paid plan, set
-   * `10_000_000_000`. An object cannot ask for it. Saving stops a little before, and the canvas can still be read.
-   */
   readonly objectBytes?: number;
-  /**
-   * Says who sent this request, and is asked for each one. `null` refuses it. Whoever gets an id here
-   * can read and change every canvas of this server.
-   */
+};
+
+type WithPeople<Env> = {
+  readonly secrets?: undefined;
   readonly person: (request: Request, env: Env) => Person | null | Promise<Person | null>;
 };
+
+type WithPasses<Env> = {
+  readonly person?: undefined;
+  readonly secrets: (env: Env) => Secrets;
+};
+
+export type CloudflareServerOptions<Env extends Bindings> = ServerOptions &
+  (WithPeople<Env> | WithPasses<Env>);
 
 const ourPath = "/sanguine/";
 const agentsPath = `${ourPath}agents`;
@@ -63,8 +68,15 @@ export function cloudflareServer<Env extends Bindings>({
   agents = [],
   objectBytes,
   person: findPerson,
+  secrets,
 }: CloudflareServerOptions<Env>) {
   const paths = pathsOf(canvases);
+
+  if (secrets !== undefined && agents.length > 0) {
+    throw new Refusal(
+      "A server that checks passes cannot have agents yet, because a stopped agent could start again with an old pass (S13, https://github.com/uinaf/sanguine/issues/47).",
+    );
+  }
 
   checkAgents({ agents, canvases });
 
@@ -96,10 +108,27 @@ export function cloudflareServer<Env extends Bindings>({
     );
   }
 
-  const Canvas: CanvasClass = canvasClass({ canvases, agents, objectBytes });
+  const Canvas: CanvasClass<Env> = canvasClass<Env>({
+    ...{ canvases, agents, objectBytes },
+    passes:
+      secrets &&
+      ((env) => ({ secrets: secrets(env), watches: true, reach: "network_without_agents" })),
+  });
+
+  const backendOf = (env: Env, canvas: string): ReturnType<typeof openBackend> => {
+    if (!canvases.some(({ name }) => name === canvas)) {
+      throw new Error("There is no such canvas.");
+    }
+
+    return openBackend(env.CANVAS);
+  };
 
   return {
     Canvas,
+    reached: async (env: Env, canvas: string): Promise<Reached> =>
+      backendOf(env, canvas).reached(canvas),
+    endAccess: async (env: Env, canvas: string, request: EndAccess): Promise<EndResult> =>
+      backendOf(env, canvas).endAccess(canvas, request),
     fetch: async (request: Request, env: Env): Promise<Response> => {
       const { origin, pathname } = new URL(request.url);
       const isUpgrade = request.headers.get("upgrade")?.toLowerCase() === "websocket";
@@ -115,6 +144,12 @@ export function cloudflareServer<Env extends Bindings>({
 
       if (!isListing && request.headers.get("origin") !== origin) {
         return say(403, "Only a page of this server can do this.");
+      }
+
+      if (findPerson === undefined) {
+        return canvas === undefined
+          ? Response.json([])
+          : ask(env, { canvas }, { headers: { upgrade: "websocket" } });
       }
 
       const person = await findPerson(request, env);
