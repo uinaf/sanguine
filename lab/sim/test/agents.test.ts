@@ -19,6 +19,16 @@ const work = (
 
 const changesIn = (act: "create" | "move") => ({ changes: work(act).changes });
 
+const createCard = (card: number, id: number): Task => ({
+  ...work("create"),
+  changes: changesOf("create", card, id).map((change) => ({ ...change, seenUpTo: 0 })),
+});
+
+const moveCard = (card: number, id: number): Task => ({
+  ...work("move"),
+  changes: changesOf("move", card, id).map((change) => ({ ...change, seenUpTo: 0 })),
+});
+
 const start: Task = {
   ...{ changes: [], run: 0, countsIn: "" },
   request: { kind: { case: "startRun", value: { name: "edit 2", plannedObjects: 0 } } },
@@ -260,4 +270,20 @@ test("the judge refuses an undo of a run that is not there", () => {
 
   expect(says(made, ann, undo(1))).toBe("saved by Ann");
   expect(says(made, ann, undo(7))).toBe("runMissing");
+});
+
+test("the judge names the run for a made card that stays held, also when somebody else wrote it", () => {
+  const made = after(
+    [bot, start],
+    [bot, { ...createCard(2, 1), run: 1, countsIn: "history" }],
+    [ann, moveCard(2, 2)],
+  );
+
+  const decision = decide(made, { sender: ann, task: undo(1) }, new Set(["card 2"]));
+
+  if (!decision.ok) {
+    expect.fail([...decision.reasons].join());
+  }
+
+  expect(decision.stored).toEqual(["card 2 stays, held, by Bot in run 1 for Ann"]);
 });

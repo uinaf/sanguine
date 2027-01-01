@@ -1198,6 +1198,50 @@ export const fixed: ReadonlyArray<Fixed> = [
       ],
     },
   },
+  {
+    name: "a server that starts again waits for its dead claim while a late batch extends it",
+    rule: "O9",
+    story: {
+      ...{ seed: 901_809, calm: true, tabs: 1, servers: 1, last: 1, lasts: 10_000 },
+      steps: [
+        {
+          do: "kill",
+          at: 3000,
+          server: 1,
+          when: "during the commit",
+          down: 162,
+          vanishes: false,
+          gently: false,
+        },
+        edit(5000, "Ann", 4, "make a group", 1),
+        { do: "outage", at: 6000, server: 1, lasts: 1000 },
+      ],
+    },
+  },
+  {
+    name: "a closed tab finishes while a start or an undo goes on",
+    rule: "E14",
+    story: {
+      ...{
+        seed: 951_044,
+        calm: false,
+        tabs: 4,
+        agents: [2, 0, 0, 0],
+        servers: 2,
+        last: 1,
+        lasts: 34_000,
+      },
+      steps: [
+        { do: "close", at: 14_000, tab: 1, lasts: 621, crashes: true, forGood: false },
+        { do: "edit", at: 16_700, tab: 3, act: "move", card: 3, id: 4 },
+        { do: "edit", at: 16_700, tab: 3, act: "create", card: 2, id: 2 },
+        { do: "close", at: 17_000, tab: 3, lasts: 1253, crashes: true, forGood: true },
+        { do: "edit", at: 19_000, tab: 3, act: "create", card: 1, id: 1 },
+        { do: "edit", at: 19_000, tab: 2, act: "move", card: 4, id: 5 },
+        { do: "close", at: 19_200, tab: 3, lasts: 28, crashes: true, forGood: true },
+      ],
+    },
+  },
 ];
 
 export type Known = Fixed & {
