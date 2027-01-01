@@ -126,8 +126,14 @@ async function ask(method: "GET" | "POST", tool?: string, args?: Args): Promise<
   return { status: response.status, text: await response.text() };
 }
 
-const cannotReach = (risky: boolean): string =>
-  `Could not reach the board at ${origin}; start it with: pnpm board${risky ? ", and do not send this call again because it may already be saved" : ""}.`;
+const lost: Readonly<Record<string, string>> = {
+  start: " A run may be open already. Ask the person to stop it before you start another.",
+  edit: " Do not send this call again, because it may already be saved.",
+  suggest: " Do not send this call again, because it may already be saved.",
+};
+
+const cannotReach = (tool = ""): string =>
+  `Could not reach the board at ${origin}; start it with: pnpm board.${lost[tool] ?? ""}`;
 
 async function list(id: Id): Promise<void> {
   try {
@@ -150,7 +156,7 @@ async function list(id: Id): Promise<void> {
 
     result(id, { tools: body.output.tools });
   } catch {
-    error(id, -32_603, cannotReach(false));
+    error(id, -32_603, cannotReach());
   }
 }
 
@@ -168,7 +174,7 @@ async function call(id: Id, params: CallParams): Promise<void> {
       content: [
         {
           type: "text",
-          text: cannotReach(name === "edit" || name === "suggest"),
+          text: cannotReach(name),
         },
       ],
       isError: true,
@@ -241,16 +247,24 @@ async function handle(line: string): Promise<void> {
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
+const open = new Set<Promise<void>>();
+
 input.on("line", (line) => {
-  if (line.trim() !== "") {
-    void handle(line).catch(() => {
-      error(null, -32_603, "The adapter could not answer this call.");
-    });
+  if (line.trim() === "") {
+    return;
   }
+
+  const answer = handle(line)
+    .catch(() => {
+      error(null, -32_603, "The adapter could not answer this call.");
+    })
+    .finally(() => open.delete(answer));
+
+  open.add(answer);
 });
 
 input.on("close", () => {
-  process.exit(0);
+  void Promise.all(open).then(() => process.exit(0));
 });
 
 process.stdout.on("error", () => {

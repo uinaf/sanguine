@@ -39,7 +39,7 @@ For Codex:
 codex mcp add sanguine -- node "$PWD/examples/board/mcp.ts" http://localhost:4000 board
 ```
 
-For OpenCode, in `opencode.json`, with the full path of this repository:
+For OpenCode 2, in `opencode.json`, with the full path of this repository:
 
 ```json
 {

@@ -219,18 +219,46 @@ test(
 
       expect(called.isError).toBe(true);
       expect(textOf(called)).toMatch(
-        /^Could not reach the board at http:\/\/127\.0\.0\.1:\d+; start it with: pnpm board, and do not send this call again because it may already be saved\.$/u,
+        /^Could not reach the board at http:\/\/127\.0\.0\.1:\d+; start it with: pnpm board\. Do not send this call again, because it may already be saved\.$/u,
       );
 
       await new Promise<void>((resolve) => {
         setTimeout(() => resolve(), 200);
       });
       expect(calls, "the adapter sent the edit once").toBe(1);
+
+      const started = await client.callTool({
+        name: "start",
+        arguments: { agent: "A", task: "B" },
+      });
+
+      expect(textOf(started)).toContain("A run may be open already.");
     } finally {
       await client.close();
     }
   },
 );
+
+test("the MCP adapter answers a call that was open when its input ended", async () => {
+  const port = await freePort();
+
+  const child = spawn(process.execPath, [mcp, `http://127.0.0.1:${port}`, "board"], {
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+
+  child.stdin.end('{"jsonrpc":"2.0","id":7,"method":"tools/list"}\n');
+  let said = "";
+
+  child.stdout.on("data", (chunk) => {
+    said += String(chunk);
+  });
+
+  await new Promise((resolve) => {
+    child.once("close", resolve);
+  });
+
+  expect(said).toContain('"id":7');
+});
 
 test("the MCP adapter refuses an address that is not loopback", { timeout: 30_000 }, async () => {
   const child = spawn(process.execPath, [mcp, "http://example.com:4000", "board"], {
