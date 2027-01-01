@@ -97,6 +97,7 @@ export const settings = (origin: string) => ({
   ACCESS_AUDIENCE: audience,
   PASS_SECRET: secret,
   TESTERS: "ann@example.org, Ben@example.org",
+  OWNER: "Ann@example.org",
 });
 
 const configFor = (vars: Readonly<Record<string, string>>, modules: string): string =>
@@ -210,7 +211,9 @@ async function openEdge(port: () => number) {
     open.add(socket);
     socket.on("close", () => open.delete(socket));
   });
-  edge.on("request", ({ method, url, headers }, response) => {
+  edge.on("request", (given, response) => {
+    const { method, url, headers } = given;
+
     const asked = askWorker(
       { host: "127.0.0.1", port: port(), method, path: url, headers: forward(headers) },
       (answer) => {
@@ -220,7 +223,7 @@ async function openEdge(port: () => number) {
     );
 
     asked.on("error", () => response.destroy());
-    asked.end();
+    given.pipe(asked);
   });
   edge.on("upgrade", ({ url, headers }, page) => {
     const asked = askWorker({
