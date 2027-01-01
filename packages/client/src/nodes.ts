@@ -10,9 +10,11 @@ import {
 import type { OpenCanvas } from "./canvas.ts";
 import type { WrittenObject } from "./client.ts";
 
+type Lookup = { readonly get: (id: string) => WrittenObject | undefined };
+
 export type Nodes<C extends AnyCanvas> = Pick<OpenCanvas<C>, "get" | "list" | "leftOut"> & {
   readonly find: (id: string) => AnyNodeOf<C> | undefined;
-  readonly read: (object: WrittenObject) => AnyNodeOf<C> | undefined;
+  readonly read: (object: WrittenObject, objects?: Lookup) => AnyNodeOf<C> | undefined;
   /** Reads these objects again. All answers change together, and only here. */
   readonly follow: (objects: ReadonlyMap<string, WrittenObject>, ids: Iterable<string>) => void;
 };
@@ -43,30 +45,30 @@ const areSame = (one: object, other: object): boolean => {
 };
 
 /** The nodes that several agents get. They are frozen, so nobody can write into one. */
-export type SharedNodes<C extends AnyCanvas> = WeakMap<
-  WrittenObject,
-  { readonly node: AnyNodeOf<C> | undefined }
->;
+export type SharedNodes<C extends AnyCanvas> = WeakMap<WrittenObject, AnyNodeOf<C> | undefined>;
 
 export function newNodes<C extends AnyCanvas>(canvas: C, nodeOf?: SharedNodes<C>): Nodes<C> {
   const seen = new Map<string, { object: WrittenObject; node: AnyNodeOf<C> | undefined }>();
   const lists = new Map<string, Listed>();
+  const children = new Map<string, Set<string>>();
+  let objects: ReadonlyMap<string, WrittenObject> = new Map();
+  const lookup: Lookup = { get: (id) => objects.get(id) };
 
-  function read(object: WrittenObject): AnyNodeOf<C> | undefined {
+  function read(object: WrittenObject, find: Lookup = lookup): AnyNodeOf<C> | undefined {
     if (nodeOf === undefined) {
-      return readNode(canvas, object);
+      return readNode(canvas, object, find);
     }
 
-    const known = nodeOf.get(object);
+    const shared = object.place.parentId === "" ? nodeOf : undefined;
 
-    if (known !== undefined) {
-      return known.node;
+    if (shared?.has(object)) {
+      return shared.get(object);
     }
 
-    const node = readNode(canvas, object);
+    const node = readNode(canvas, object, find);
 
     Object.freeze(node);
-    nodeOf.set(object, { node });
+    shared?.set(object, node);
 
     return node;
   }
@@ -104,13 +106,43 @@ export function newNodes<C extends AnyCanvas>(canvas: C, nodeOf?: SharedNodes<C>
       ).length,
     find: (id) => seen.get(id)?.node,
     read,
-    follow: (objects, ids) => {
-      for (const id of ids) {
-        const before = seen.get(id);
-        const object = objects.get(id);
+    follow: (nextObjects, ids) => {
+      objects = nextObjects;
+      const targets = new Set(ids);
 
-        if (object === before?.object) {
-          continue;
+      const hasParents =
+        children.size > 0 || [...targets].some((id) => nextObjects.get(id)?.place.parentId);
+
+      for (const id of targets) {
+        const before = seen.get(id);
+        const object = nextObjects.get(id);
+
+        if (hasParents) {
+          const oldParent = before?.object.place.parentId ?? "";
+          const newParent = object?.place.parentId ?? "";
+
+          if (oldParent !== newParent) {
+            if (oldParent !== "") {
+              const kids = children.get(oldParent);
+
+              kids?.delete(id);
+
+              if (kids?.size === 0) {
+                children.delete(oldParent);
+              }
+            }
+
+            if (newParent !== "") {
+              const kids = children.get(newParent) ?? new Set<string>();
+
+              kids.add(id);
+              children.set(newParent, kids);
+            }
+          }
+
+          for (const child of children.get(id) ?? []) {
+            targets.add(child);
+          }
         }
 
         const fresh = object === undefined ? undefined : read(object);
@@ -121,8 +153,6 @@ export function newNodes<C extends AnyCanvas>(canvas: C, nodeOf?: SharedNodes<C>
           seen.delete(id);
         } else {
           seen.set(id, { object, node });
-
-          nodeOf?.set(object, { node });
         }
 
         for (const changed of [old, node]) {

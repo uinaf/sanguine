@@ -22,6 +22,7 @@ document.body.append(main);
 
 const root = createRoot(main);
 const saved: Array<number> = [];
+const appDrags: Array<unknown> = [];
 
 function showSession(session: number) {
   const save = () => {
@@ -42,6 +43,7 @@ function showSession(session: number) {
 
 Object.assign(window, {
   heard,
+  appDrags,
   saved,
   defaultMarks,
   showSession,
@@ -54,6 +56,9 @@ root.render(
     {
       ...(location.pathname === "/room" ? { room: { id: "one" }, report: () => {} } : null),
       defaultMarks,
+      drag: (...now) => {
+        appDrags.push(now);
+      },
       onMarksChange: (marks) => {
         heard.push(marks);
       },

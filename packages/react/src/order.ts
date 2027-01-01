@@ -17,9 +17,29 @@ export function newOrder(open: Opened): () => ReadonlyArray<Placed> {
 
     if (now.some((list, at) => list !== lists[at])) {
       lists = now;
-      placed = open.canvas.nodes
+
+      const all = open.canvas.nodes
         .flatMap((type, at) => (now[at] ?? []).map((node) => ({ type, node })))
         .toSorted(({ node: one }, { node: other }) => one.y - other.y || one.x - other.x);
+
+      const ids = new Set<string>(all.map(({ node }) => node.id));
+      const inside = new Map<string | null, Array<Placed>>();
+
+      for (const entry of all) {
+        const { parent } = entry.node;
+        const key = parent !== null && ids.has(parent) ? parent : null;
+        const list = inside.get(key) ?? [];
+
+        list.push(entry);
+        inside.set(key, list);
+      }
+
+      const withInside = (entry: Placed): ReadonlyArray<Placed> => [
+        entry,
+        ...(inside.get(entry.node.id) ?? []).flatMap(withInside),
+      ];
+
+      placed = inside.size > 1 ? (inside.get(null) ?? []).flatMap(withInside) : all;
     }
 
     return placed;

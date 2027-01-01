@@ -112,6 +112,7 @@ export function judge(
           ...lamp,
           id: created.id,
           type: "task",
+          parent: null,
           x: 0,
           y: 0,
           width: 180,

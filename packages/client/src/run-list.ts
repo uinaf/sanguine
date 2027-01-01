@@ -10,7 +10,11 @@ import type { PagePicture } from "./page.ts";
 export type Kept<C extends AnyCanvas> = {
   /** Fits `get` with each type of the canvas, because a run can change nodes of any type. */
   readonly node: NodeId<never>;
-  /** What a removed node was at the end. Missing also when it does not fit the definition. */
+  /**
+   * What a removed node was at the end. Missing also when it does not fit the definition. For a node
+   * in a parent, `x` and `y` count from where the parent is now, or from the parent itself when that
+   * is removed too, because nobody keeps where it was.
+   */
   readonly gone: AnyNodeOf<C> | undefined;
 } & (
   | { readonly what: "node"; readonly why: "removed" }
@@ -112,9 +116,10 @@ function readKept<C extends AnyCanvas>(
   canvas: C,
   part: KeptPart,
   type: string | undefined,
+  objects: Picture["objects"],
 ): Kept<C> {
   const node = nodeOf(part.object);
-  const gone = part.gone && readNode(canvas, part.gone);
+  const gone = part.gone && readNode(canvas, part.gone, objects);
 
   if (part.what === "object") {
     return part.why === "deleted"
@@ -160,7 +165,7 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
     }
 
     const kept = state.kept.map((part) =>
-      readKept(canvas, part, (part.gone ?? objects.get(part.object))?.type),
+      readKept(canvas, part, (part.gone ?? objects.get(part.object))?.type, objects),
     );
 
     return { ...rest, state: { ...state, kept, elsewhere: state.elsewhere.map(nodeOf) } };
