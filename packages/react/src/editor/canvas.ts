@@ -6,6 +6,7 @@ import type {
   AnyNode,
   AnyNodeOf,
   Change as CoreChange,
+  MoveTo,
   NodeId,
   NodeOf,
   NodesIn,
@@ -54,10 +55,7 @@ const isStrokeEntry = (
   entry.type === Stroke;
 
 type NodeKind = {
-  readonly move: (
-    node: AnyNodeOf<AnyCanvas>,
-    to: { readonly x: number; readonly y: number },
-  ) => CoreChange;
+  readonly move: (node: AnyNodeOf<AnyCanvas>, to: MoveTo) => CoreChange;
   readonly remove: (node: AnyNodeOf<AnyCanvas>) => CoreChange;
 };
 
@@ -118,6 +116,7 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
     items.push({
       id: node.id,
       box: { x: node.x, y: node.y, width: node.width, height: node.height },
+      parent: node.parent,
     });
 
     const label = labelOf(type, node);
@@ -164,7 +163,15 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
   const change = (changes: ReadonlyArray<SurfaceChange>) => {
     const core: Array<CoreChange> = [];
 
+    const removed = new Set<string>(
+      changes.flatMap((each) => (each.kind === "remove" ? [each.id] : [])),
+    );
+
     for (const change of changes) {
+      if (change.kind === "remove") {
+        continue;
+      }
+
       if (change.kind === "ink") {
         if (change.id === null) {
           core.push(Stroke.create({ ink: change.ink }));
@@ -186,9 +193,23 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
         continue;
       }
 
-      if (change.kind === "move") {
-        core.push(entry.type.move(entry.node, { x: change.to.x, y: change.to.y }));
-      } else {
+      core.push(entry.type.move(entry.node, { x: change.to.x, y: change.to.y }));
+    }
+
+    for (const { type, node } of placed) {
+      let { parent } = node;
+
+      while (parent !== null && removed.has(parent)) {
+        parent = byId.get(parent)?.node.parent ?? null;
+      }
+
+      if (parent !== node.parent && !removed.has(node.id) && isNodeKind(type)) {
+        core.push(type.move(node, { parent }));
+      }
+    }
+
+    for (const entry of placed.toReversed()) {
+      if (removed.has(entry.node.id) && !isStrokeEntry(entry) && isNodeKind(entry.type)) {
         core.push(entry.type.remove(entry.node));
       }
     }

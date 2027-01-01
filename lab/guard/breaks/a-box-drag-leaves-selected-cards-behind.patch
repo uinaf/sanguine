@@ -9,7 +9,7 @@ Test: packages/react/test/editor-canvas.test.ts > a drag by a selected box moves
        kind: "drag",
        start,
        marks: selection(),
--      items: selectedItemPoints(),
+-      items: movingItemPoints(),
 +      items: new Map(),
        ...still,
        pressed,

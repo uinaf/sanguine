@@ -36,6 +36,8 @@ export type Look = {
   readonly label?: string;
   readonly className?: string;
   readonly style?: CSSProperties;
+  /** Hears what moves while the pointer drags selected marks, items, and items inside them. */
+  readonly drag?: Callbacks["drag"];
 };
 
 export type FrameProps = Look & {
@@ -50,7 +52,6 @@ export type FrameProps = Look & {
   readonly history?: History;
   /** Hears where this person is, to show it to others. */
   readonly presence?: (now: Presence | null) => void;
-  readonly drag?: Callbacks["drag"];
   readonly change?: Callbacks["change"];
   readonly grab?: Callbacks["grab"];
   readonly letGo?: Callbacks["letGo"];
