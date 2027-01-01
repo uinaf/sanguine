@@ -1,5 +1,5 @@
 import { globSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -16,6 +16,7 @@ import {
 
 import { readBuilt, root } from "../../built.ts";
 import { CouldNotRun } from "../../exit.ts";
+import { writeRelease } from "./release.ts";
 import { run } from "./run.ts";
 
 const supportedNode = "^24.15.0 || >=25.8.0";
@@ -96,11 +97,30 @@ function entryOf(path: string): Entry {
   return isSource(path) ? { types: `${name}.d.ts`, default: `${name}.js` } : path;
 }
 
-function describe(folder: string, manifest: Manifest): Described {
+const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+const assetPattern = /\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|webp|svg|ico|avif|bmp|tiff?)$/iu;
+
+export const refuseAssets = (name: string, files: Array<string>): void => {
+  const asset = files.find((path) => assetPattern.test(path));
+
+  if (asset !== undefined) {
+    throw new CouldNotRun(`${name} has a font or picture: ${asset}`);
+  }
+};
+
+const versioned = (dependencies: Record<string, string>, release?: string) =>
+  Object.fromEntries(
+    Object.entries(dependencies).map(([name, range]) => [
+      name,
+      release && name.startsWith("@sanguine.build/") ? release : range,
+    ]),
+  );
+
+function describe(folder: string, manifest: Manifest, release?: string): Described {
   const { name, version, dependencies, peerDependencies, peerDependenciesMeta, exports } = manifest;
 
   return {
-    ...{ name, version, license: "MIT", type: "module" },
+    ...{ name, version: release ?? version, license: "MIT", type: "module" },
     repository: {
       type: "git",
       url: "git+https://github.com/uinaf/sanguine.git",
@@ -110,13 +130,13 @@ function describe(folder: string, manifest: Manifest): Described {
     exports: Object.fromEntries(
       Object.entries(exports).map(([entry, path]) => [entry, entryOf(path)]),
     ),
-    dependencies,
-    peerDependencies,
+    dependencies: versioned(dependencies, release),
+    peerDependencies: versioned(peerDependencies, release),
     peerDependenciesMeta,
   };
 }
 
-async function packOne(folder: string, to: string): Promise<Packed> {
+async function packOne(folder: string, to: string, release?: string): Promise<Packed> {
   const stage = await mkdtemp(join(tmpdir(), "sanguine-pack-"));
   const shipped = join(stage, "package");
 
@@ -124,7 +144,8 @@ async function packOne(folder: string, to: string): Promise<Packed> {
     await must("pnpm", ["pack", "--out", join(stage, "sources.tgz")], join(root, folder));
     await must("tar", ["-xzf", "sources.tgz"], stage);
 
-    const all = globSync("**/*.ts", { cwd: shipped });
+    const files = globSync("**/*", { cwd: shipped });
+    const all = files.filter((path) => path.endsWith(".ts"));
     const sources = all.filter(isSource);
 
     const manifest = parse(
@@ -132,15 +153,27 @@ async function packOne(folder: string, to: string): Promise<Packed> {
       JSON.parse(await readFile(join(shipped, "package.json"), "utf8")),
     );
 
+    if (release !== undefined) {
+      refuseAssets(manifest.name, files);
+    }
+
     await compile(folder, all, stage);
+
+    if (release !== undefined && manifest.name === "@sanguine.build/core") {
+      for (const path of ["src/version.js", "src/version.d.ts"]) {
+        const code = await readFile(join(shipped, path), "utf8");
+        await writeFile(join(shipped, path), code.replace(`"${manifest.version}"`, `"${release}"`));
+      }
+    }
+
     await Promise.all(sources.map((path) => rm(join(shipped, path))));
 
     for (const path of Object.values(manifest.exports).filter((each) => each.endsWith(".wasm"))) {
       await writeFile(join(shipped, path), await readBuilt("core", basename(path)));
     }
 
-    const described = describe(folder, manifest);
-    const tarball = join(to, `${basename(manifest.name)}-${manifest.version}.tgz`);
+    const described = describe(folder, manifest, release);
+    const tarball = join(to, `${basename(manifest.name)}-${described.version}.tgz`);
 
     await writeFile(join(shipped, "package.json"), `${JSON.stringify(described, null, 2)}\n`);
     await must("pnpm", ["pack", "--out", tarball], shipped);
@@ -152,8 +185,22 @@ async function packOne(folder: string, to: string): Promise<Packed> {
 }
 
 /** Makes one file for each package, as npm would give it to a user. It publishes nothing. */
-export async function packAll(to: string): Promise<Array<Packed>> {
+export async function packAll(to: string, release?: string): Promise<Array<Packed>> {
+  if (release !== undefined && !versionPattern.test(release)) {
+    throw new CouldNotRun(`the version "${release}" is not a version like 1.2.3`);
+  }
+
   await mkdir(to, { recursive: true });
 
-  return Promise.all(findPackages().map((folder) => packOne(folder, to)));
+  if (release !== undefined && (await readdir(to)).length > 0) {
+    throw new CouldNotRun(`${to} is not empty, and a release needs a folder of its own`);
+  }
+
+  const packed = await Promise.all(findPackages().map((folder) => packOne(folder, to, release)));
+
+  if (release !== undefined) {
+    await writeRelease(to, packed);
+  }
+
+  return packed;
 }
