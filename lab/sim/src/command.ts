@@ -19,6 +19,7 @@ export type Values = {
   readonly least: string;
   readonly "counts-to"?: string | undefined;
   readonly "no-fixed"?: boolean | undefined;
+  readonly undo?: boolean | undefined;
   readonly real: boolean;
   readonly all: boolean;
   readonly quick: boolean;
@@ -228,6 +229,7 @@ async function playStories(options: Options, values: Values): Promise<number> {
     stories: wholeNumber("stories", values.stories, { least: 1 }),
     servers: wholeNumber("servers", values.servers, { least: 1, most: 2 }),
     ...(values["no-fixed"] === true ? { fixed: false } : null),
+    ...(values.undo === true ? { undo: true } : null),
   };
 
   const { stories, counts, found, events, digest, noted } = await play(options, {
@@ -264,7 +266,9 @@ async function playStories(options: Options, values: Values): Promise<number> {
   }
 
   const gaps =
-    found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, stories);
+    found.length > 0 || values.partial || plan.servers > 1 || plan.undo === true
+      ? []
+      : findGaps(counts, stories);
 
   if (until < Infinity && stories < Math.min(least, plan.stories) && (all || found.length === 0)) {
     gaps.push(

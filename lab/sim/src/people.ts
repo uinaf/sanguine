@@ -4,7 +4,7 @@ import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
 import {
   type Books,
   type Edit,
-  type ExpectedRun,
+  type ExpectedUndo,
   keyOf,
   keptViewOf,
   type KeptView,
@@ -19,7 +19,6 @@ import {
   objectIn,
   sayCanvas,
   sayTask,
-  sayWriter,
   shown,
   taskOf,
 } from "./canvas.ts";
@@ -130,100 +129,55 @@ const sayKept = (part: KeptView): string =>
     part.writer,
   ]);
 
-const asExpectedRun = (run: PageRun): ExpectedRun => ({
-  ...{
-    number: run.number,
-    name: run.name,
-    agent: run.agent,
-    person: run.person,
-    startedAt: run.startedAt,
-    plannedObjects: run.plannedObjects,
-    changedObjects: run.changedObjects,
-    stoppedAt: run.stoppedAt,
-  },
-  state:
-    run.state.case === "open"
-      ? { case: "open" }
-      : run.state.case === "ended"
-        ? {
-            ...{
-              case: "ended",
-              position: run.state.position,
-              by: sayWriter(run.state.by),
-              at: run.state.at,
-            },
-            reason: run.state.reason,
-          }
-        : {
-            ...{
-              case: "undone",
-              position: run.state.position,
-              by: sayWriter(run.state.by),
-              at: run.state.at,
-              back: run.state.back,
-              elsewhere: run.state.elsewhere,
-            },
-            kept: run.state.kept.map(keptViewOf),
-          },
-});
+const sayUndo = (undo: ExpectedUndo): string =>
+  JSON.stringify([undo.number, undo.back, undo.elsewhere, undo.kept.map(sayKept).toSorted()]);
 
-const sayRun = (run: ExpectedRun): string =>
-  JSON.stringify([
-    run.number,
-    run.name,
-    run.agent,
-    run.person,
-    run.startedAt,
-    run.plannedObjects,
-    run.changedObjects,
-    run.stoppedAt ?? null,
-    run.state.case === "open"
-      ? ["open"]
-      : run.state.case === "ended"
-        ? ["ended", run.state.position, run.state.by, run.state.at, run.state.reason]
-        : [
-            "undone",
-            run.state.position,
-            run.state.by,
-            run.state.at,
-            run.state.back,
-            run.state.elsewhere,
-            run.state.kept.map(sayKept),
-          ],
-  ]);
+const undoneOf = (run: PageRun): ExpectedUndo | undefined =>
+  run.state.case === "undone"
+    ? {
+        number: run.number,
+        back: run.state.back,
+        elsewhere: run.state.elsewhere,
+        kept: run.state.kept.map(keptViewOf),
+      }
+    : undefined;
 
-let nextRunToken = 1;
+let nextUndoToken = 1;
 
-const pageRuns = new WeakMap<
+const pageUndos = new WeakMap<
   ReadonlyArray<PageRun>,
   { readonly text: string; readonly token: number }
 >();
 
-const expectedRunTexts = new WeakMap<ReadonlyArray<ExpectedRun>, string>();
+const expectedUndoTexts = new WeakMap<ReadonlyArray<ExpectedUndo>, string>();
 
-const pageRunsOf = (
-  runs: ReadonlyArray<PageRun>,
-): { readonly text: string; readonly token: number } => {
-  let found = pageRuns.get(runs);
+const pageUndosOf = (runs: ReadonlyArray<PageRun>) => {
+  let found = pageUndos.get(runs);
 
   if (found === undefined) {
     found = {
-      text: runs.map((run) => sayRun(asExpectedRun(run))).join("\n"),
-      token: nextRunToken,
+      text: runs
+        .flatMap((run) => {
+          const undo = undoneOf(run);
+
+          return undo === undefined ? [] : [sayUndo(undo)];
+        })
+        .join("\n"),
+      token: nextUndoToken,
     };
-    nextRunToken += 1;
-    pageRuns.set(runs, found);
+    nextUndoToken += 1;
+    pageUndos.set(runs, found);
   }
 
   return found;
 };
 
-const sayExpectedRuns = (runs: ReadonlyArray<ExpectedRun>): string => {
-  let text = expectedRunTexts.get(runs);
+const sayExpectedUndos = (undos: ReadonlyArray<ExpectedUndo>): string => {
+  let text = expectedUndoTexts.get(undos);
 
   if (text === undefined) {
-    text = runs.map(sayRun).join("\n");
-    expectedRunTexts.set(runs, text);
+    text = undos.map(sayUndo).join("\n");
+    expectedUndoTexts.set(undos, text);
   }
 
   return text;
@@ -650,8 +604,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   }
 
   function compareRuns(tab: number, seen: ReadonlyArray<PageRun>): void {
-    const page = pageRunsOf(seen).text;
-    const log = sayExpectedRuns(books.runs());
+    const page = pageUndosOf(seen).text;
+    const log = sayExpectedUndos(books.undos());
 
     if (page !== log) {
       fail(
@@ -1101,7 +1055,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       }
 
       const isLatest = visiblePosition !== undefined && visiblePosition === entries.length;
-      const runsToken = isLatest ? pageRunsOf(picture.runs).token : 0;
+      const runsToken = isLatest ? pageUndosOf(picture.runs).token : 0;
 
       const known = [
         ...[text, runsToken, entries.length, page.position, page.goal, page.drawn === text],

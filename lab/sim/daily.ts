@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 
-import { boolean, number, object, parse, record, string } from "valibot";
+import { boolean, type InferOutput, number, object, parse, record, string } from "valibot";
 
 import { runMain } from "../../tools/exit.ts";
 import { findGaps, requiredCases } from "./src/cases.ts";
@@ -37,24 +37,24 @@ const verifyRun: Run = { servers: 1, stories: 1500, from: 1, verify: true };
 
 const today = Math.floor(Date.now() / 86_400_000);
 
-async function playPart(
-  { servers, stories, minutes, from, verify, job }: Run,
-  part: number,
-  file: string,
-) {
-  const each = stories / parts;
+const undoCost = 2.4;
 
-  const child = spawn(
-    process.execPath,
-    [
-      ...[join(import.meta.dirname, "main.ts"), "--all", "--partial", "--counts-to", file],
-      ...["--servers", `${servers}`, "--from", `${(from ?? today * stories) + part * each}`],
-      ...["--stories", `${each}`],
-      ...(minutes === undefined ? [] : ["--minutes", `${minutes}`, "--least", `${each / 4}`]),
-      ...(verify === true && (part > 0 || (job ?? 1) > 1) ? ["--no-fixed"] : []),
-    ],
-    { stdio: ["ignore", "pipe", "inherit"] },
-  );
+function splitOf(each: number): { readonly normal: number; readonly undo: number } {
+  return {
+    normal: Math.max(1, Math.floor(each * 0.76)),
+    undo: Math.max(1, Math.floor(each * 0.08)),
+  };
+}
+
+type PlayedChild = {
+  readonly code: number;
+  readonly played: InferOutput<typeof Played> | undefined;
+};
+
+async function playChild(args: ReadonlyArray<string>, file: string): Promise<PlayedChild> {
+  const child = spawn(process.execPath, [join(import.meta.dirname, "main.ts"), ...args], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
 
   const ended = new Promise<number>((resolve) => {
     child.on("error", () => {
@@ -76,6 +76,88 @@ async function playPart(
   );
 
   return { code, played };
+}
+
+async function playPart(
+  { servers, stories, minutes, from, verify, job }: Run,
+  part: number,
+  file: string,
+) {
+  const each = stories / parts;
+  const { normal, undo } = splitOf(each);
+  const totalParts = verify === true && job !== undefined ? parts * 3 : parts;
+  const partIndex = ((job ?? 1) - 1) * parts + part;
+  const base = from ?? today * stories;
+  const normalStart = base + partIndex * normal;
+  const undoStart = base + totalParts * normal + partIndex * undo;
+  const normalFile = `${file}.normal`;
+  const undoFile = `${file}.undo`;
+  const baseArgs = ["--all", "--partial"];
+
+  const normalArgs = [
+    ...baseArgs,
+    "--counts-to",
+    normalFile,
+    "--servers",
+    `${servers}`,
+    "--from",
+    `${normalStart}`,
+    "--stories",
+    `${normal}`,
+  ];
+
+  const undoArgs = [
+    ...baseArgs,
+    "--counts-to",
+    undoFile,
+    "--servers",
+    `${servers}`,
+    "--from",
+    `${undoStart}`,
+    "--stories",
+    `${undo}`,
+    "--undo",
+    "--no-fixed",
+  ];
+
+  if (minutes !== undefined) {
+    const total = normal + undo * undoCost;
+    const normalMinutes = (minutes * normal) / total;
+    const undoMinutes = (minutes * undo * undoCost) / total;
+
+    normalArgs.push("--minutes", `${normalMinutes}`, "--least", `${Math.ceil(each / 4)}`);
+    undoArgs.push("--minutes", `${undoMinutes}`, "--least", `${Math.max(1, Math.ceil(undo / 4))}`);
+  }
+
+  if (verify === true && (part > 0 || (job ?? 1) > 1)) {
+    normalArgs.push("--no-fixed");
+  }
+
+  const first = await playChild(normalArgs, normalFile);
+  const second = await playChild(undoArgs, undoFile);
+  const code = Math.max(first.code, second.code);
+  const [one, other] = [first.played, second.played];
+
+  if (one === undefined || other === undefined) {
+    return { code, played: undefined };
+  }
+
+  const counts = new Map<string, number>(Object.entries(one.counts));
+
+  for (const [name, count] of Object.entries(other.counts)) {
+    counts.set(name, (counts.get(name) ?? 0) + count);
+  }
+
+  return {
+    code,
+    played: {
+      stories: one.stories + other.stories,
+      from: one.from,
+      found: one.found + other.found,
+      counts: Object.fromEntries(counts),
+      fixed: one.fixed,
+    },
+  };
 }
 
 async function playAll(run: Run, folder: string): Promise<number> {
@@ -100,10 +182,12 @@ async function playAll(run: Run, folder: string): Promise<number> {
 
   if (run.verify === true) {
     const each = run.stories / parts;
+    const { normal, undo } = splitOf(each);
+    const base = run.from ?? today * run.stories;
 
     const expected = Array.from({ length: parts }, (_, part) => ({
-      from: (run.from ?? today * run.stories) + part * each,
-      stories: each,
+      from: base + (((run.job ?? 1) - 1) * parts + part) * normal,
+      stories: normal + undo,
     }));
 
     const problems = verifyReports(expected, all);
@@ -163,7 +247,7 @@ function verification(): Run {
 
   const stories = verifyRun.stories / 3;
 
-  return { ...verifyRun, job, stories, from: 1 + (job - 1) * stories };
+  return { ...verifyRun, job, stories };
 }
 
 await runMain(async () => {

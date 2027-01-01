@@ -154,8 +154,8 @@ jobs:
           jq -es '
             ([.[].played[]] | sort_by(.from)) as $runs |
             if length != 3 or any(.[]; (.played | length) != 4 or .codes != [0,0,0,0] or .gaps != []) or
-              ($runs | map(.from)) != [range(1;1501;125)] or
-              any($runs[]; .stories != 125 or .found != 0 or .fixed != (.from == 1) or
+              ($runs | map(.from)) != [range(1;1141;95)] or
+              any($runs[]; .stories != 105 or .found != 0 or .fixed != (.from == 1) or
                 (.counts | type) != "object" or (.counts | length) == 0 or
                 any(.counts[]; type != "number" or . < 0))
             then error("missing or invalid simulator report") else . end |
@@ -163,7 +163,7 @@ jobs:
             then error("inconsistent simulator cases") else . end |
             ([$runs[].counts | to_entries[] | select(.value > 0) | .key] | unique) as $seen |
             (.[0].required - $seen) as $missing |
-            if $missing == [] then "1500 stories, no gaps"
+            if $missing == [] then "1260 stories, no gaps"
             else error("never occurred: " + ($missing | join(", "))) end
           ' reports/sim-stories-*/*.json
       - name: Require every model input and reachable case

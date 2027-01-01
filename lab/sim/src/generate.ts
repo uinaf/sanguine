@@ -554,8 +554,129 @@ function newHolds(
   });
 }
 
+function newUndoStory(seed: number, servers: number): Story {
+  const { between, chance, pick } = newRandom(seed);
+  const tabs = pick(3, 3, 4);
+  const people = Array.from({ length: tabs - 1 }, (_, index) => index + 1);
+  const agent = tabs;
+  const steps: Array<Step> = [];
+  let id = 1;
+  const person = (index: number): number => people[index % people.length] ?? 1;
+
+  const edit = (at: number, tab: number, act: Act, card: number): Step => ({
+    do: "edit",
+    at,
+    tab,
+    act,
+    card,
+    id: id++,
+  });
+
+  const run = (
+    at: number,
+    tab: number,
+    how: "start" | "finish" | "stop" | "undo",
+    of: number,
+  ): Step => ({
+    do: "run",
+    at,
+    tab,
+    how,
+    of,
+    id: id++,
+  });
+
+  const undoAt = 7000 + Math.floor(luckOf(seed, "undo at") * 1200);
+  const hold = luckOf(seed, "undo hold") < 0.5;
+  const holdAt = undoAt - 400;
+  const holdLasts = 2200 + Math.floor(luckOf(seed, "undo hold lasts") * 1000);
+  const killAt = undoAt - 50 - Math.floor(luckOf(seed, "undo kill at") * 250);
+  const killWhen = pick("before the commit", "during the commit", "after the commit");
+  const undoBy = (): number => between(1, tabs - 1);
+
+  steps.push(
+    edit(100, person(0), "create", 1),
+    edit(300, person(1), "create", 2),
+    edit(500, person(0), "create", 3),
+    edit(700, person(1), "create", 4),
+    edit(900, person(0), "create", 5),
+    run(1500, agent, "start", agent),
+    edit(1700, agent, "create", 6),
+    edit(1900, agent, "create", 7),
+    edit(2100, agent, "create", 8),
+    edit(2300, agent, "move", 2),
+    edit(2350, agent, "move", 5),
+    edit(2500, agent, "drag", 5),
+    edit(2700, agent, "make a group", 1),
+    edit(2900, agent, "make a group", 2),
+    edit(3100, agent, "delete", 3),
+    edit(3300, agent, "delete", 4),
+    edit(4600, person(1), "move", 2),
+    edit(4700, person(0), "move", 6),
+    edit(4800, person(0), "drag", 2),
+    edit(5000, person(1), "delete", 7),
+    edit(5200, person(1), "take out of a group", 1),
+  );
+
+  if (chance(50)) {
+    steps.push(run(3500, agent, "finish", agent));
+  }
+
+  if (hold) {
+    steps.push({
+      do: "hold",
+      at: holdAt,
+      tab: person(2),
+      cards: [5],
+      lasts: holdLasts,
+      id: id++,
+    });
+  }
+
+  steps.push(run(undoAt, undoBy(), "undo", agent));
+
+  if (luckOf(seed, "undo twice") < 0.35) {
+    steps.push(
+      run(undoAt + Math.floor(luckOf(seed, "undo again at") * 300), undoBy(), "undo", agent),
+    );
+  }
+
+  if (luckOf(seed, "undo late") < 0.15) {
+    steps.push(
+      run(undoAt + 700 + Math.floor(luckOf(seed, "undo late at") * 1000), undoBy(), "undo", agent),
+    );
+  }
+
+  steps.push({
+    do: "kill",
+    at: killAt,
+    server: 1,
+    when: killWhen,
+    down: 100 + Math.floor(luckOf(seed, "undo kill down") * 700),
+    vanishes: luckOf(seed, "undo kill vanishes") < 0.3,
+    gently: false,
+  });
+
+  const lastAt = Math.max(...steps.map((step) => step.at + (step.do === "hold" ? step.lasts : 0)));
+
+  return {
+    seed,
+    calm: true,
+    tabs,
+    servers,
+    last: between(1, servers),
+    agents: Array.from({ length: tabs }, (_, index) => (index + 1 === agent ? 1 : 0)),
+    lasts: lastAt + 2500,
+    steps: steps.toSorted((one, other) => one.at - other.at),
+  };
+}
+
 /** The same seed always gives the same story. */
-export function newStory(seed: number, servers: number): Story {
+export function newStory(seed: number, servers: number, undo = false): Story {
+  if (undo) {
+    return newUndoStory(seed, servers);
+  }
+
   const random = newRandom(seed);
   const { between, chance, pick } = random;
   const lengthMs = pick(3000, 10_000, 30_000);
