@@ -1,5 +1,5 @@
-import type { AnyCanvas, Change, MoveTo, StoredValue } from "@sanguine.build/core/define";
-import { finite, is, number, pipe } from "valibot";
+import type { AnyCanvas, Change, MoveTo, NodeId, StoredValue } from "@sanguine.build/core/define";
+import { finite, is, number, pipe, string } from "valibot";
 
 import type { Known } from "./short-ids.ts";
 import type { Work } from "./work.ts";
@@ -40,9 +40,12 @@ export class StaleObservation extends Error {
 function split(set: Values) {
   const place: Partial<Record<Part, number>> = {};
   const fields: Record<string, StoredValue> = {};
+  let parent: StoredValue | undefined;
 
   for (const [name, value] of Object.entries(set)) {
-    if (!isPart(name)) {
+    if (name === "parent") {
+      parent = value;
+    } else if (!isPart(name)) {
       fields[name] = value;
     } else if (is(Pixels, value)) {
       place[name] = value;
@@ -51,7 +54,7 @@ function split(set: Values) {
     }
   }
 
-  return { place, fields };
+  return { place, fields, parent };
 }
 
 export function typeOf({ nodes, name: canvas }: AnyCanvas, name: string) {
@@ -78,30 +81,70 @@ export function nodeOf({ nodes }: Work, short: string): Known {
   return known;
 }
 
-function readMove(place: Partial<Record<Part, number>>): MoveTo | undefined {
+function readParent(work: Work, value: StoredValue): NodeId | null {
+  if (value === null) {
+    return null;
+  }
+
+  if (!is(string(), value)) {
+    throw new WrongCall('"parent" must be a node ref or null.');
+  }
+
+  const [short = ""] = value.split(".", 1);
+  const known = nodeOf(work, short);
+
+  if (known.observation?.ref !== value) {
+    throw new StaleObservation(known.short);
+  }
+
+  return known.id;
+}
+
+function readMove(
+  place: Partial<Record<Part, number>>,
+  parent?: NodeId | null,
+): MoveTo | undefined {
   const { x, y, width, height } = place;
+  const withParent = parent === undefined ? {} : { parent };
 
   if (x !== undefined) {
-    return { ...place, x };
+    return { ...place, ...withParent, x };
   }
 
   if (y !== undefined) {
-    return { ...place, y };
+    return { ...place, ...withParent, y };
   }
 
   if (width !== undefined) {
-    return { ...place, width };
+    return { ...place, ...withParent, width };
   }
 
-  return height === undefined ? undefined : { ...place, height };
+  if (height !== undefined) {
+    return { ...place, ...withParent, height };
+  }
+
+  return parent === undefined ? undefined : { parent };
 }
 
 function write(work: Work, asked: Asked): ReadonlyArray<Change> {
   if ("create" in asked) {
     const { name: type } = typeOf(work.definition, asked.create);
-    const { place, fields } = split(asked.set);
+    const { place, fields, parent: givenParent } = split(asked.set);
+    const parent = givenParent === undefined ? undefined : readParent(work, givenParent);
 
-    return [{ kind: "create", type, fields, at: { x: 0, y: 0, ...place } }];
+    return [
+      {
+        kind: "create",
+        type,
+        fields,
+        at: {
+          x: 0,
+          y: 0,
+          ...place,
+          ...(parent === null || parent === undefined ? null : { parent }),
+        },
+      },
+    ];
   }
 
   const ref = "update" in asked ? asked.update : asked.remove;
@@ -128,11 +171,14 @@ function write(work: Work, asked: Asked): ReadonlyArray<Change> {
     return [{ kind: "remove", type: type.name, node: id }];
   }
 
-  const { place, fields } = split(asked.set);
-  const to = readMove(place);
+  const { place, fields, parent: givenParent } = split(asked.set);
+  const parent = givenParent === undefined ? undefined : readParent(work, givenParent);
+  const to = readMove(place, parent === node.parent ? undefined : parent);
 
   if (to !== undefined && !observation.place) {
-    throw new WrongCall(`Read ${short} with "place": true before you move it or change its size.`);
+    throw new WrongCall(
+      `Read ${short} with "place": true before you move it, or change its size or its parent.`,
+    );
   }
 
   const seen = { x: node.x, y: node.y };
