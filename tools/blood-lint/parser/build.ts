@@ -64,9 +64,18 @@ async function signaturesOf(parser: Parser, std: string): Promise<Uint8Array> {
 /** The parser is a package beside the source of Blood, which comes from its repository. */
 export const compilerPackages: Extra = {
   addPackages: async (sources) => {
-    const { folders } = bloodSource;
+    const { folders, version } = bloodSource;
 
     await installSource(root, archivesFolder(root));
+
+    const stamp = await readFile(join(sourceFolder(root), "pkg/otel/attribute.blood"), "utf8");
+
+    if (!stamp.includes(`SDK_VERSION: str = "${version}"`)) {
+      throw new CouldNotRun(
+        `the source for the parser of the lint is not Blood ${version}. Update the commit and the tree ids in tools/blood-source.ts`,
+      );
+    }
+
     await Promise.all(
       Object.keys(folders).map((folder) =>
         cp(join(sourceFolder(root), folder), join(sources, folder), { recursive: true }),

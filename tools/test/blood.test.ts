@@ -253,6 +253,11 @@ async function gatherWith(chmod: string): Promise<ChildProcessByStdio<null, null
     await mkdir(join(sourceFolder(root), folder), { recursive: true });
   }
 
+  const stamp = join(sourceFolder(root), "pkg/otel/attribute.blood");
+
+  await mkdir(join(stamp, ".."));
+  await writeFile(stamp, `priv const SDK_VERSION: str = "${bloodSource.version}"\n`);
+
   await symlink(join(import.meta.dirname, "../../node_modules"), join(root, "node_modules"));
 
   return spawn(process.execPath, [join(root, "tools/build.ts"), "parser"], {
