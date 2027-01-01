@@ -162,9 +162,7 @@ function describe(run: BoardRun, nameOf: Name): string {
   const undone = `${base}${back === 0 ? "" : `. Its changes to ${cards(back)} are undone`}`;
 
   return stay === 0
-    ? back === 0
-      ? `${base}.`
-      : undone
+    ? undone
     : `${undone}. ${stay === 1 ? "1 card stays as it is" : `${stay} cards stay as they are`}:`;
 }
 

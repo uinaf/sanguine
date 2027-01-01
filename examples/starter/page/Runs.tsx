@@ -78,9 +78,7 @@ function describe(
   const undone = `${base}${changes(back === 0 ? "" : cards(back))}`;
 
   return stay === 0
-    ? back === 0
-      ? `${base}.`
-      : undone
+    ? undone
     : `${undone}. ${stay === 1 ? "1 card stays as it is" : `${stay} cards stay as they are`}:`;
 }
 
