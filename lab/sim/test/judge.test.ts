@@ -1830,6 +1830,32 @@ test.each(["drop", "send", "queued"])(
   },
 );
 
+test("a changed retry that the device did not take leaves the original row as not kept", () => {
+  const failure = new Error("not kept");
+  const now = court(undefined, failure);
+  const { judge } = now;
+
+  refusesOne(now);
+  judge.asksAgain(1, keyFor(1));
+  judge.doesNotTake(1, failure);
+  const notKept = { state: "refused", reason: "not kept", isFromBefore: false } as const;
+  now.draws({ list: now.listed(1, notKept) });
+
+  const changes = changesOf("create", 1, 2);
+  judge.asks(1, 2, byHand(changes), keyFor(1));
+  judge.doesNotTake(2, failure);
+
+  const retry = {
+    key: "new/3",
+    work: { kind: "changes", changes },
+    ...notKept,
+  } as const;
+
+  now.draws({ list: [...now.listed(1, notKept), retry] });
+
+  expect(whats(now)).toEqual([]);
+});
+
 test("a drop that worked counts, also when sending the same edit again failed", () => {
   const now = court();
   const { judge } = now;
