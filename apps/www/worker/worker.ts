@@ -1,6 +1,6 @@
 import { type Tester, verify } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
-import { type Action, askAsOwner, askEntrance, canvasPath } from "./entrance.ts";
+import { type Action, askAsOwner, askEntrance, canvasPath, type OwnerAction } from "./entrance.ts";
 
 export { Checker } from "@sanguine.build/cloudflare/checker";
 
@@ -32,6 +32,17 @@ function guarded(answer: Response, cache = "private, no-cache", cookie?: string 
   return new Response(answer.body, { status, statusText, headers });
 }
 
+const ownerActions: ReadonlyMap<string, OwnerAction> = new Map([
+  ["/owner", "people"],
+  ["/owner/marks", "marks"],
+  ["/owner/remove", "remove"],
+  ["/owner/restore", "restore"],
+  ["/owner/hide", "hide"],
+  ["/owner/show", "show"],
+]);
+
+const asks = { people: "remove", marks: "mark" } as const;
+
 async function ownerAnswer(
   request: Request,
   env: Env,
@@ -39,17 +50,17 @@ async function ownerAnswer(
   isOwn: boolean,
 ): Promise<Response> {
   const { origin, pathname, searchParams } = new URL(request.url);
-  const action = pathname === "/owner" ? "people" : pathname.slice("/owner/".length);
+  const action = ownerActions.get(pathname);
 
-  if (action === "people" && request.method === "GET") {
-    return askAsOwner(env, tester, action, searchParams.get("remove") ?? "");
-  }
-
-  if (action !== "remove" && action !== "restore") {
+  if (action === undefined) {
     return deny(404);
   }
 
-  if (request.method !== "POST") {
+  if ((action === "people" || action === "marks") && request.method === "GET") {
+    return askAsOwner(env, tester, action, searchParams.get(asks[action]) ?? "");
+  }
+
+  if (request.method !== "POST" || action === "people" || action === "marks") {
     return deny(405);
   }
 
@@ -57,10 +68,17 @@ async function ownerAnswer(
     return deny(403);
   }
 
-  const writer = new URLSearchParams(await request.text()).get("writer") ?? "";
-  const { ok, status } = await askAsOwner(env, tester, action, writer);
+  const isMark = action === "hide" || action === "show";
+  const target = new URLSearchParams(await request.text()).get(isMark ? "mark" : "writer") ?? "";
+  const answer = await askAsOwner(env, tester, action, target);
 
-  return ok ? Response.redirect(`${origin}/owner`, 303) : deny(status);
+  if (answer.status === 503) {
+    return answer;
+  }
+
+  return answer.ok
+    ? Response.redirect(`${origin}/owner${isMark ? "/marks" : ""}`, 303)
+    : deny(answer.status);
 }
 
 async function page(request: Request, env: Env, tester: Tester): Promise<Response> {

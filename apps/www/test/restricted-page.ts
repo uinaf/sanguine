@@ -69,6 +69,11 @@ async function open() {
     you: () => canvas.you()?.id,
     marks: () => canvas.list(Stroke).map(({ ink }) => ink),
     state: () => canvas.saveState(),
+    rewrite: async (from: string, to: string) => {
+      const node = canvas.list(Stroke).find(({ ink }) => ink === from);
+
+      return node && (await canvas.edit(Stroke.update(node, { ink: to }))).status;
+    },
     save: async (ink: string) => (await canvas.edit(Stroke.create({ ink }))).status,
   };
 }

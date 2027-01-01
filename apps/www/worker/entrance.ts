@@ -1,12 +1,22 @@
 import { readPass, signPass } from "@sanguine.build/access";
+import { writerOf } from "@sanguine.build/client/inside";
 import { cloudflareServer } from "@sanguine.build/cloudflare";
 import { is, pipe, string, uuid } from "valibot";
 
 import type { Tester } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
-import { Drawing } from "./drawing.ts";
+import { openDrawing, type OpenedDrawing } from "./drawing-client.ts";
+import { Drawing, Stroke } from "./drawing.ts";
 import { openDoor } from "./door.ts";
-import { passSeconds, presence as presenceLimits, removalAnswerMs } from "./limits.ts";
+import {
+  passSeconds,
+  ownerAnswerMs,
+  presence as presenceLimits,
+  removalAnswerMs,
+} from "./limits.ts";
+import { marksPage, type ShownMark } from "./marks-page.ts";
+import { openMarks } from "./marks.ts";
+import { owner, ownerHtml } from "./owner-page.ts";
 import { ownerPage } from "./owner.ts";
 import { type ObjectState, openSocket, type ServerSocket, takeSocket } from "./platform.ts";
 import { openPresence } from "./presence.ts";
@@ -75,16 +85,18 @@ export function askEntrance(
   return env.ENTRANCE.getByName(canvas).fetch(new Request(asked, { headers }));
 }
 
+export type OwnerAction = "people" | "remove" | "restore" | "marks" | "hide" | "show";
+
 /** What the owner wants. The Worker has already checked that it is the owner. */
 export async function askAsOwner(
   env: Env,
   { id }: Tester,
-  action: "people" | "remove" | "restore",
-  writer = "",
+  action: OwnerAction,
+  target = "",
 ): Promise<Response> {
   const asked = new URL(`https://entrance.invalid/owner/${action}`);
 
-  asked.search = String(new URLSearchParams({ id, writer }));
+  asked.search = String(new URLSearchParams({ id, target }));
 
   return env.ENTRANCE.getByName(canvas).fetch(new Request(asked));
 }
@@ -99,6 +111,56 @@ const refusalOf = (profile: Profile | undefined, { until }: Tester): 401 | 403 |
 
   return until > Date.now() ? undefined : 401;
 };
+
+const notNow = () =>
+  ownerHtml(
+    "Try again",
+    '<p>The drawing did not answer. What you asked for last may not have reached everybody yet.</p><p><a href="/owner/marks">Try again</a></p>',
+    503,
+  );
+
+async function within<Answer>(ms: number, asked: Promise<Answer>): Promise<Answer | "late"> {
+  const late = Promise.withResolvers<"late">();
+
+  const timer = setTimeout(() => {
+    late.resolve("late");
+  }, ms);
+
+  try {
+    return await Promise.race([asked, late.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function openTurns() {
+  let last: Promise<unknown> = Promise.resolve();
+
+  return <Done>(work: () => Promise<Done>): Promise<Done> => {
+    const done = last.then(work);
+
+    last = done.catch(() => {});
+
+    return done;
+  };
+}
+
+type Work = (drawing: OpenedDrawing, over: AbortSignal) => Promise<Response>;
+
+const shownIn = (drawing: OpenedDrawing): ReadonlyArray<ShownMark> =>
+  drawing
+    .list(Stroke)
+    .filter(({ ink }) => ink !== "")
+    .map(({ id, ink }) => ({ id, ink, writer: writerOf(drawing, id, "ink") ?? "" }));
+
+const nodeIn = (drawing: OpenedDrawing, id: string) =>
+  drawing.list(Stroke).find((each) => each.id === id);
+
+async function hasWritten(drawing: OpenedDrawing, node: ReturnType<typeof nodeIn>, ink: string) {
+  return (
+    node === undefined || (await drawing.edit(Stroke.update(node, { ink }))).status === "saved"
+  );
+}
 
 function report(error: Error): void {
   // oxlint-disable-next-line no-console -- The logs of the Worker are where its operator looks.
@@ -117,15 +179,19 @@ function report(error: Error): void {
 export class Entrance {
   readonly #env: Env;
   readonly #profiles: ReturnType<typeof openProfiles>;
+  readonly #marks: ReturnType<typeof openMarks>;
   readonly #join = openPresence();
   readonly #door = openDoor();
+  readonly #changes = openTurns();
+  readonly #listings = openTurns();
 
   constructor({ storage }: ObjectState, env: Env) {
     this.#env = inNewRoom(env);
-    this.#profiles = openProfiles({
-      sql: storage.sql,
-      sync: () => storage.sync(),
-    });
+
+    const bound = { sql: storage.sql, sync: () => storage.sync() };
+
+    this.#profiles = openProfiles(bound);
+    this.#marks = openMarks(bound);
   }
 
   async #openRoom(): Promise<ServerSocket> {
@@ -236,24 +302,120 @@ export class Entrance {
     return answer;
   }
 
-  async #storeRemoval(personId: string, requestId: Uint8Array): Promise<boolean> {
-    const late = Promise.withResolvers<"late">();
+  async #signForOwner(): Promise<string> {
+    return signPass({
+      ...{ secrets: [settingsOf(this.#env).PASS_SECRET], canvas, now: Date.now() },
+      ...(await app.reached(this.#env, canvas)),
+      person: { id: owner, name: owner },
+      can: ["view", "edit"],
+    });
+  }
 
-    const timer = setTimeout(() => {
-      late.resolve("late");
-    }, removalAnswerMs);
+  async #withDrawing(work: Work, until = Date.now() + ownerAnswerMs): Promise<Response> {
+    if (until <= Date.now()) {
+      return notNow();
+    }
+
+    const drawing = await openDrawing({
+      ...{ report, openRoom: () => this.#openRoom(), getPass: () => this.#signForOwner() },
+    });
+
+    const over = new AbortController();
 
     try {
-      const end = { personId, endsRuns: true, by: "owner", requestId };
-      const answer = await Promise.race([app.endAccess(this.#env, canvas, end), late.promise]);
+      const answer = await within(
+        until - Date.now(),
+        drawing.loaded.then(() => work(drawing, over.signal)),
+      );
+
+      return answer === "late" ? notNow() : answer;
+    } catch (cause) {
+      report(new Error("the owner's page could not finish", { cause }));
+
+      return notNow();
+    } finally {
+      over.abort();
+      await drawing[Symbol.asyncDispose]();
+    }
+  }
+
+  #hideListed(): Promise<void> {
+    return this.#listings(async () => {
+      const hidden = this.#marks
+        .all()
+        .filter(({ state }) => state === "hiding" || state === "hidden");
+
+      await app.hide(this.#env, canvas, new Set(hidden.map(({ id }) => id)));
+    });
+  }
+
+  #changeMark(work: Work): Promise<Response> {
+    const until = Date.now() + ownerAnswerMs;
+
+    return this.#changes(() => this.#withDrawing(work, until));
+  }
+
+  async #hide(drawing: OpenedDrawing, id: string, over: AbortSignal): Promise<Response> {
+    over.throwIfAborted();
+
+    const shown = shownIn(drawing).find((each) => each.id === id);
+    const node = nodeIn(drawing, id);
+    const kept = this.#marks.all().find((each) => each.id === id);
+    const mark = shown ?? (kept?.state === "shown" ? undefined : kept);
+
+    if (mark === undefined || (shown === undefined && kept?.state === "hidden")) {
+      return say(204);
+    }
+
+    await this.#marks.hide(mark);
+    await this.#hideListed();
+
+    const isWritten = await hasWritten(drawing, node, "");
+
+    over.throwIfAborted();
+
+    if (isWritten) {
+      await this.#marks.turn(id, "hidden");
+    }
+
+    return say(204);
+  }
+
+  async #showAgain(drawing: OpenedDrawing, id: string, over: AbortSignal): Promise<Response> {
+    over.throwIfAborted();
+
+    const shown = shownIn(drawing).find((each) => each.id === id);
+    const node = nodeIn(drawing, id);
+    const mark = this.#marks.all().find((each) => each.id === id);
+
+    if (mark === undefined || mark.state === "shown") {
+      return say(204);
+    }
+
+    await this.#marks.turn(id, "showing");
+    await this.#hideListed();
+
+    const isWritten = shown !== undefined || (await hasWritten(drawing, node, mark.ink));
+
+    over.throwIfAborted();
+
+    if (isWritten) {
+      await this.#marks.shown(id);
+    }
+
+    return say(204);
+  }
+
+  async #storeRemoval(personId: string, requestId: Uint8Array): Promise<boolean> {
+    try {
+      const end = { personId, endsRuns: true, by: owner, requestId };
+      const answer = await within(removalAnswerMs, app.endAccess(this.#env, canvas, end));
 
       return answer !== "late" && answer.tag === "stored";
     } catch (cause) {
       report(new Error("the drawing did not store a removal", { cause }));
 
       return false;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -282,15 +444,23 @@ export class Entrance {
   }
 
   async #answerOwner(action: string, asked: URLSearchParams): Promise<Response> {
-    const [owner, writer] = [asked.get("id") ?? "", asked.get("writer") ?? ""];
+    const [owner, target] = [asked.get("id") ?? "", asked.get("target") ?? ""];
 
     switch (action) {
       case "/owner/people":
-        return ownerPage(this.#profiles.people(owner), writer);
+        return ownerPage(this.#profiles.people(owner), target);
       case "/owner/remove":
-        return this.#remove(writer, owner);
+        return this.#remove(target, owner);
       case "/owner/restore":
-        return say((await this.#profiles.restore(writer)) ? 204 : 409);
+        return say((await this.#profiles.restore(target)) ? 204 : 409);
+      case "/owner/marks":
+        return this.#withDrawing(async (drawing) =>
+          marksPage(shownIn(drawing), this.#marks.all(), target),
+        );
+      case "/owner/hide":
+        return this.#changeMark((drawing, over) => this.#hide(drawing, target, over));
+      case "/owner/show":
+        return this.#changeMark((drawing, over) => this.#showAgain(drawing, target, over));
       default:
         return say(404);
     }
