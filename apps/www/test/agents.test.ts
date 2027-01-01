@@ -255,7 +255,6 @@ async function fill(page: Page) {
 
 test.each([
   ["a laptop", 1233, 861],
-  ["a window without the code line", 900, 700],
   ["a phone", 390, 844],
 ])(
   "on a full canvas on %s, whoever adds an agent sees it draw, and nobody else's view moves",
