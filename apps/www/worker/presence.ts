@@ -163,7 +163,8 @@ function simplify(points: ReadonlyArray<TrailPoint>, tolerance: number): Readonl
 
       const px = point[0] - start[0];
       const py = point[1] - start[1];
-      const away = squared === 0 ? px * px + py * py : (px * dy - py * dx) ** 2 / squared;
+      const along = squared === 0 ? 0 : Math.min(1, Math.max(0, (px * dx + py * dy) / squared));
+      const away = (px - along * dx) ** 2 + (py - along * dy) ** 2;
 
       if (away > best) {
         best = away;

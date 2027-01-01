@@ -103,6 +103,30 @@ test("a long unfinished line reaches viewers with the points that keep its shape
   expect(curveTrail.at(-1)).toEqual(curve.at(-1));
 });
 
+test("a line drawn there and back keeps its farthest point for viewers", () => {
+  const { a, b } = room();
+  const there = Array.from({ length: 11 }, (_, index) => [index * 10, 0]);
+  const back = Array.from({ length: 4 }, (_, index) => [90 - index * 10, 0]);
+
+  a.receive(
+    JSON.stringify({
+      connection: a.connection,
+      elapsed: 100,
+      sample: { at: [60, 0], stroke: null, color: "red", trail: [...there, ...back] },
+    }),
+  );
+
+  expect(b.heard().at(-1)).toMatchObject({
+    sample: {
+      trail: [
+        [0, 0],
+        [100, 0],
+        [60, 0],
+      ],
+    },
+  });
+});
+
 test("compressed moves end at the newest position even when the pointer stops", () => {
   const { a, b } = room();
 
