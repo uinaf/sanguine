@@ -226,7 +226,7 @@ export class Entrance {
     this.#profiles = openProfiles(bound);
     this.#marks = openMarks(bound);
     this.#artists = openArtists({
-      ...{ report, join: this.#join },
+      ...{ report, join: this.#join, hasPeople: () => this.#door.hasPeople() },
       openDrawing: (writer) => this.#openDrawing(writer),
       ask: (letter, stopped) =>
         askForPicture(settingsOf(this.#env).ARTIST_KEY ?? "", letter, stopped),
@@ -356,7 +356,7 @@ export class Entrance {
     });
   }
 
-  async #addAgent(asked: string): Promise<Response> {
+  async #addAgent(asked: string, starter: string): Promise<Response> {
     const view = safeParse(View, asked);
 
     if (!view.success) {
@@ -367,9 +367,32 @@ export class Entrance {
       return say(503);
     }
 
-    const writer = await this.#artists.add(view.output);
+    if (!this.#profiles.mayEnter(starter)) {
+      return say(403);
+    }
 
-    return writer === "full" ? say(409) : writer === "failed" ? say(502) : say(200, writer);
+    const agent = await this.#artists.add(view.output, starter);
+
+    if (!("writer" in agent)) {
+      return say(agent.why === "full" ? 409 : 502);
+    }
+
+    const encoder = new TextEncoder();
+
+    const body = new ReadableStream<Uint8Array>({
+      start: async (told) => {
+        told.enqueue(encoder.encode(`${agent.writer}\n`));
+
+        const why = await agent.over;
+
+        try {
+          told.enqueue(encoder.encode(why));
+          told.close();
+        } catch {}
+      },
+    });
+
+    return new Response(body);
   }
 
   async #stopAgent(writer: string): Promise<Response> {
@@ -493,6 +516,7 @@ export class Entrance {
 
     for (const ending of endings) {
       this.#door.endCursors(ending.writer);
+      this.#artists.stopAllOf(ending.writer);
     }
 
     await Promise.all(
@@ -579,7 +603,7 @@ export class Entrance {
         }
 
       case "/add-agent":
-        return this.#addAgent(await request.text());
+        return this.#addAgent(await request.text(), profile.writer);
       case "/stop-agent":
         return this.#stopAgent(await request.text());
       case "/canvas":

@@ -14,10 +14,21 @@ type Options = {
   readonly openDrawing: (writer: string) => Promise<OpenedDrawing>;
   readonly join: ReturnType<typeof openPresence>;
   readonly ask: (letter: string, stopped: AbortSignal) => AsyncIterable<PenStroke>;
+  readonly hasPeople: () => boolean;
   readonly report: (error: Error) => void;
 };
 
-type Artist = { readonly space: () => Box | undefined; readonly leave: () => Promise<void> };
+type Why = "done" | "stopped" | "alone" | "unsaved" | "failed";
+
+type Added =
+  | { readonly writer: string; readonly over: Promise<Why> }
+  | { readonly why: "full" | "failed" };
+
+type Artist = {
+  readonly space: () => Box | undefined;
+  readonly leave: () => Promise<Why>;
+  readonly starter: string;
+};
 
 type Sample = {
   readonly at: Point;
@@ -29,7 +40,8 @@ type Sample = {
 const Joined = pipe(string(), parseJson(), object({ joined: string() }));
 
 const letters = "ABCDEFGHJKLMNOPRSTUVWZ";
-const waitingMs = 500;
+const waitingMs = 50;
+const never = new AbortController().signal;
 
 const art = [...heart, ...wings].map(boxOfInk);
 
@@ -53,6 +65,15 @@ const sleep = (ms: number, stopped: AbortSignal): Promise<void> =>
     const timer = setTimeout(done, ms);
 
     stopped.addEventListener("abort", done);
+  });
+
+const aborted = (stopped: AbortSignal): Promise<undefined> =>
+  new Promise((resolve) => {
+    if (stopped.aborted) {
+      resolve(undefined);
+    }
+
+    stopped.addEventListener("abort", () => resolve(undefined), { once: true });
   });
 
 function readAhead<Each>(source: AsyncIterable<Each>) {
@@ -101,7 +122,7 @@ function openPen(join: Options["join"], writer: string) {
  * room treats it as one more writer. A model decides what it draws, and the answer of the model can only
  * become pen strokes. They end with this object: what they saved stays.
  */
-export function openArtists({ openDrawing, join, ask, report }: Options) {
+export function openArtists({ openDrawing, join, ask, hasPeople, report }: Options) {
   const working = new Map<string, Artist>();
   const unused = new Set<string>();
 
@@ -121,14 +142,8 @@ export function openArtists({ openDrawing, join, ask, report }: Options) {
 
   async function* strokesOf(stopped: AbortSignal) {
     for (let picture = 0; picture < limits.pictures && !stopped.aborted; picture += 1) {
-      try {
-        for await (const stroke of ask(nextLetter(), stopped)) {
-          yield { picture, stroke };
-        }
-      } catch (cause) {
-        if (!stopped.aborted) {
-          report(new Error("an agent got no picture", { cause }));
-        }
+      for await (const stroke of ask(nextLetter(), stopped)) {
+        yield { picture, stroke };
       }
     }
   }
@@ -138,8 +153,10 @@ export function openArtists({ openDrawing, join, ask, report }: Options) {
     view: Box,
     stopped: AbortSignal,
     begun: (space: Box) => void,
-  ): Promise<void> {
+  ): Promise<Why> {
     const pen = openPen(join, writer);
+    let drawing: OpenedDrawing | undefined;
+    let lastSeen = Date.now();
     const unsaved = new Set<Promise<void>>();
     let at: Point = [view.x + view.width / 2, view.y + view.height / 2];
     let hasFailed = false;
@@ -169,8 +186,8 @@ export function openArtists({ openDrawing, join, ask, report }: Options) {
       }
     }
 
-    function save(drawing: OpenedDrawing, ink: string): void {
-      const saving = drawing.edit(Stroke.create({ ink })).then(({ status }) => {
+    function save(to: OpenedDrawing, ink: string): void {
+      const saving = to.edit(Stroke.create({ ink })).then(({ status }) => {
         hasFailed ||= status !== "saved";
       });
 
@@ -183,7 +200,7 @@ export function openArtists({ openDrawing, join, ask, report }: Options) {
       void one.finally(() => unsaved.delete(one));
     }
 
-    async function draw(drawing: OpenedDrawing, stroke: PenStroke, space: Box): Promise<void> {
+    async function draw(to: OpenedDrawing, stroke: PenStroke, space: Box): Promise<void> {
       const { path, way } = placeStroke(stroke, space);
       const [first = at] = way;
       const { color } = stroke;
@@ -207,32 +224,37 @@ export function openArtists({ openDrawing, join, ask, report }: Options) {
       );
 
       if (!stopped.aborted) {
-        save(drawing, JSON.stringify({ d: path, x: 0, y: 0, color, width: 4, stroke: id }));
+        save(to, JSON.stringify({ d: path, x: 0, y: 0, color, width: 4, stroke: id }));
       }
     }
 
-    rest();
+    function isAlone(): boolean {
+      if (hasPeople()) {
+        lastSeen = Date.now();
+      }
 
-    const strokes = readAhead(strokesOf(stopped));
-    const drawing = await openDrawing(writer);
+      return Date.now() - lastSeen > limits.aloneMs;
+    }
 
-    try {
-      await drawing.loaded;
-
+    async function drawAll(to: OpenedDrawing): Promise<Why> {
       let space: Box | undefined;
       let current = -1;
 
       while (!stopped.aborted && !hasFailed && !strokes.isOver()) {
+        if (isAlone()) {
+          return "alone";
+        }
+
         const next = strokes.next();
 
         if (next === undefined) {
           rest();
-          await Promise.race([sleep(waitingMs / 10, stopped), strokes.reading.catch(() => {})]);
+          await sleep(waitingMs, stopped);
           continue;
         }
 
         if (space === undefined || next.picture !== current) {
-          const drawn = drawing.list(Stroke).flatMap(({ ink }) => {
+          const drawn = to.list(Stroke).flatMap(({ ink }) => {
             const read = inkOf({ ink });
 
             return read === undefined ? [] : [boxOfInk(read)];
@@ -245,59 +267,114 @@ export function openArtists({ openDrawing, join, ask, report }: Options) {
           begun(space);
         }
 
-        await draw(drawing, next.stroke, space);
+        await draw(to, next.stroke, space);
 
         if (unsaved.size >= limits.unsaved) {
-          await Promise.race(unsaved);
+          await Promise.race([...unsaved, aborted(stopped)]);
         }
       }
 
-      await Promise.all(unsaved);
+      if (stopped.aborted) {
+        return "stopped";
+      }
+
+      if (hasFailed) {
+        return "unsaved";
+      }
+
+      await strokes.reading;
+
+      return space === undefined ? "failed" : "done";
+    }
+
+    const strokes = readAhead(strokesOf(stopped));
+    const opening = openDrawing(writer);
+    const late = sleep(limits.startMs, stopped);
+
+    rest();
+
+    try {
+      const opened = await Promise.race([opening, late]);
+
+      if (opened === undefined) {
+        void opening.then((late) => late[Symbol.asyncDispose]()).catch(() => {});
+
+        return stopped.aborted ? "stopped" : "failed";
+      }
+
+      drawing = opened;
+
+      const isLoaded = await Promise.race([drawing.loaded.then(() => true), late]);
+
+      if (isLoaded !== true) {
+        return stopped.aborted ? "stopped" : "failed";
+      }
+
+      return await drawAll(drawing);
     } finally {
       pen.leave();
-      await drawing[Symbol.asyncDispose]();
+      await Promise.race([Promise.all(unsaved), sleep(limits.lastSaveMs, never)]);
+      await drawing?.[Symbol.asyncDispose]();
     }
   }
 
   return {
-    add: async (view: Box): Promise<string> => {
+    add: async (view: Box, starter: string): Promise<Added> => {
       if (working.size >= limits.most) {
-        return "full";
+        return { why: "full" };
       }
 
       const names = new Set([...working.keys()].map((writer) => writer.split("-")[0]));
       const name = oneOf(agentNames.filter((each) => !names.has(each))) ?? agentNames[0];
       const writer = `${name}-${crypto.randomUUID().slice(0, 6)}`;
       const stop = new AbortController();
-      const started = Promise.withResolvers<string>();
+      const started = Promise.withResolvers<"started">();
       let space: Box | undefined;
 
-      const done = work(writer, view, stop.signal, (found) => {
+      const over = work(writer, view, stop.signal, (found) => {
         space = found;
-        started.resolve(writer);
+        started.resolve("started");
       })
-        .catch((cause: unknown) => {
+        .catch((cause: unknown): Why => {
+          if (stop.signal.aborted) {
+            return "stopped";
+          }
+
           report(new Error("an agent had to leave", { cause }));
+
+          return "failed";
         })
         .finally(() => {
+          clearTimeout(latest);
           stop.abort();
           working.delete(writer);
-          started.resolve("failed");
         });
 
+      const latest = setTimeout(() => stop.abort(), limits.stayMs);
+
       working.set(writer, {
+        starter,
         space: () => space,
         leave: () => {
           stop.abort();
 
-          return done;
+          return over;
         },
       });
 
-      return started.promise;
+      const first = await Promise.race([started.promise, over]);
+
+      return first === "started" ? { writer, over } : { why: "failed" };
     },
     stop: async (writer: string): Promise<void> => {
       await working.get(writer)?.leave();
+    },
+    stopAllOf(starter: string): void {
+      for (const agent of working.values()) {
+        if (agent.starter === starter) {
+          void agent.leave();
+        }
+      }
     },
   };
 }

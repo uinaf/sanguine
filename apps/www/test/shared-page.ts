@@ -18,7 +18,8 @@ const html = `<link rel="stylesheet" href="/site.css" />
   <body class="home canvas">
   <div id="studio"><svg id="paper"></svg><p class="invitation"></p></div><p id="save"></p>
   <div id="controls"></div><button id="share"></button>
-  <button id="add-agent"></button><ul id="agents"></ul><p id="agent-problem"></p>
+  <button id="add-agent"></button>
+  <aside class="agents"><ul id="agents"></ul><p id="agent-problem"></p></aside>
   <aside class="notice" id="recovery" hidden>
     <strong id="pending"></strong><p id="reason" role="status"></p>
     <button id="send">Send again</button><button id="drop">Discard this change</button>

@@ -27,6 +27,9 @@ const issuer = "https://example.cloudflareaccess.com";
 const audience = "restricted-drawing";
 const artistKey = "a-key-for-the-model";
 
+/** The model takes it for one picture. */
+export const limitedKey = "a-key-with-a-limit";
+
 const home =
   "<!doctype html><title>Private drawing</title><script type=module src=/page.js></script>";
 
@@ -183,11 +186,19 @@ function outbound(): string {
   return `const lines = ${JSON.stringify(house)};
 const say = (content) => new TextEncoder().encode(
   "data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\\n\\n");
+let asked = 0;
 const model = (request) => {
+  asked += 1;
+  if (request.headers.get("Authorization") === "Bearer ${limitedKey}" && asked <= 1) {
+    return answer();
+  }
   if (request.headers.get("Authorization") !== "Bearer ${artistKey}") {
     return new Response(null, { status: 401 });
   }
-  return new Response(new ReadableStream({ async start(out) {
+  return answer();
+};
+const answer = () =>
+  new Response(new ReadableStream({ async start(out) {
     for (const line of lines) {
       out.enqueue(say(line.slice(0, 7)));
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -195,7 +206,6 @@ const model = (request) => {
     }
     out.close();
   } }));
-};
 export default { fetch: (request) => request.url === "${issuer}/cdn-cgi/access/certs"
     ? Response.json(${JSON.stringify({ keys: accessKeys })})
     : request.url === "${artists.url}" ? model(request) : new Response(null, { status: 403 }) };`;

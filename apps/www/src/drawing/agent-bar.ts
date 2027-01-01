@@ -42,6 +42,18 @@ function freeView() {
   };
 }
 
+function tellEnd(answer: string): void {
+  const [writer = "", why] = answer.split("\n");
+
+  const name = agentIn(writer) ?? "The agent";
+
+  if (why === "failed") {
+    say(`${name} had to leave: the model did not answer.`);
+  } else if (why === "unsaved") {
+    say(`${name} had to leave: its stroke was not saved.`);
+  }
+}
+
 /** "Add agent", and a row for each agent that this page has seen: stop it, or take away all it drew. */
 export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">) {
   const add = button("add-agent");
@@ -63,7 +75,20 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
     }
 
     room.saveAll(gone.map(({ id }) => ({ id, ink: "" }))).catch(() => {
-      say("Couldn’t undo everything. Use the eraser.");
+      for (const { id } of gone) {
+        erasing.delete(id);
+      }
+
+      undone.delete(writer);
+
+      const name = agentIn(writer);
+
+      if (name !== undefined && !rows.has(writer)) {
+        rows.set(writer, makeRow(writer, name));
+      }
+
+      say("Couldn’t undo everything. Try again.");
+      render();
     });
   }
 
@@ -127,11 +152,13 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
     say("");
 
     try {
-      const { ok, status } = await post("/agents/add", JSON.stringify(freeView()));
+      const answer = await post("/agents/add", JSON.stringify(freeView()));
 
-      if (!ok) {
+      if (answer.ok) {
+        void answer.text().then(tellEnd, () => {});
+      } else {
         say(
-          status === 409
+          answer.status === 409
             ? "Four agents are drawing. Wait until one leaves."
             : "No agent could come. Try again.",
         );
