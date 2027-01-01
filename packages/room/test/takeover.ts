@@ -21,6 +21,7 @@ if (!file || !Number.isSafeInteger(initial)) {
 }
 
 using database = new DatabaseSync(file);
+database.exec("PRAGMA fullfsync = ON");
 const start = performance.now();
 
 const clock: Clock = {
