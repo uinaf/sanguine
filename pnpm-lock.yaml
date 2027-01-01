@@ -343,6 +343,9 @@ importers:
       '@types/sql.js':
         specifier: 1.4.9
         version: 1.4.9
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       astro:
         specifier: 7.5.3
         version: 7.5.3(@types/node@26.6.12)(aws4fetch@1.0.20)(esbuild@0.28.2)(typescript@7.1.2)(yaml@2.9.1)
@@ -358,6 +361,9 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(typescript@7.1.2)(yaml@2.9.1))(happy-dom@21.0.4)
+      ws:
+        specifier: 8.23.4
+        version: 8.23.4
 
   blood:
     devDependencies:

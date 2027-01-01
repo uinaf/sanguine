@@ -346,6 +346,7 @@ export async function openRestricted(without?: string, folder?: string) {
 
   return {
     origin: edge.origin,
+    ca: edge.ca,
     kill: server.kill,
     start: async () => {
       await server.start();
