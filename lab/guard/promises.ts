@@ -289,6 +289,11 @@ export const promises: Array<Promised> = [
     promise: "After a removal, the person receives and saves nothing",
   },
   {
+    id: "hidden-goes-to-nobody",
+    group: "access",
+    promise: "When an app hides an object, its content goes to nobody, and it can be shown again",
+  },
+  {
     id: "a-stranger-opens-nothing",
     group: "access",
     promise:
