@@ -1,13 +1,9 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import type { Value } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { ask, freePort, sees } from "../../server/test/harness.ts";
 import { provenMs } from "../src/budget.ts";
 import { comeToCanvas, openPage, startCloudflare } from "./harness.ts";
-
-const longerThanARoundMs = 500;
 
 const textOf = ({ kind }: Value): string => (kind.case === "text" ? kind.value : "");
 
@@ -18,6 +14,10 @@ async function openQuiet() {
 
   const disk = async (path = "") => (await ask({ port, path: `/disk${path}` })).text;
   const [ann, bob] = [await openPage(port), await openPage(port)];
+
+  const advance = async (by: number) => {
+    expect((await ask({ port, path: `/test/clock?by=${by}` })).status).toBe(200);
+  };
 
   const drag = (place: string) => {
     const value = { kind: { case: "text", value: place } } as const;
@@ -36,6 +36,7 @@ async function openQuiet() {
   drag("before");
   await sees(() => seen().includes("before"), true);
   await disk("/waits");
+  await advance(provenMs);
   await expect
     .poll(
       () => {
@@ -56,9 +57,10 @@ async function openQuiet() {
 
 test("an object that waits for its proof shows nothing, and then everything", async () => {
   const { port, disk, bob, since } = await openQuiet();
-  const late = openPage(port);
+  const latePage = await comeToCanvas(port);
+  const late = sees(() => latePage.heard.length > 0, true).then(() => latePage);
 
-  expect(await Promise.race([late.then(() => "came in"), sleep(longerThanARoundMs, "waits")])).toBe(
+  expect(await Promise.race([late.then(() => "came in"), disk().then(() => "waits")])).toBe(
     "waits",
   );
   expect(since()).toEqual([]);
@@ -74,7 +76,10 @@ test("an object that waits for its proof shows nothing, and then everything", as
 test("an object that cannot prove itself shows nothing more, and lets nobody in", async () => {
   const { port, disk, ann, bob, since } = await openQuiet();
 
-  await sleep(longerThanARoundMs);
+  ann.say({ case: "ping", value: {} });
+  await sees(() => ann.cases().includes("pong"), true);
+  bob.say({ case: "ping", value: {} });
+  await sees(() => bob.cases().includes("pong"), true);
   await disk("/refuses");
   await sees(
     () => [ann, bob].map(({ socket }) => socket.readyState),

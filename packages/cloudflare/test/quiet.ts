@@ -1,14 +1,18 @@
+import { clock, time } from "./time.ts";
 import { hosted } from "../../server/test/host-canvases.ts";
+import { canvasClass } from "../src/canvas.ts";
 import type { ObjectState } from "../src/platform.ts";
 import { type Bindings, cloudflareServer } from "../src/server.ts";
 
 const app = cloudflareServer<Bindings>({ ...hosted, person: () => ({ id: "you" }) });
 
+const Shipped = canvasClass<Bindings>({ ...hosted, objectBytes: undefined, clock });
+
 const notCurrent = () => new Error("this object is not current any more");
 
 /** The shipped object on a disk that can keep it waiting for its proof, or refuse every write. */
 export class Canvas {
-  readonly #canvas: InstanceType<typeof app.Canvas>;
+  readonly #canvas: InstanceType<typeof Shipped>;
   #gate = Promise.resolve();
   #open = (_isRefused: boolean): void => {};
   #isAsked = false;
@@ -40,11 +44,18 @@ export class Canvas {
       },
     };
 
-    this.#canvas = new app.Canvas(ours, env);
+    this.#canvas = new Shipped(ours, env);
   }
 
   async fetch(request: Request): Promise<Response> {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    if (pathname === "/test/clock") {
+      time.advance(Number(url.searchParams.get("by")));
+
+      return new Response("done");
+    }
 
     if (pathname === "/disk/waits") {
       this.#isAsked = false;
@@ -71,8 +82,11 @@ export class Canvas {
 export { Checker } from "../src/checker.ts";
 
 export default {
-  fetch: (request: Request, env: Bindings) =>
-    new URL(request.url).pathname.startsWith("/disk")
+  fetch: (request: Request, env: Bindings) => {
+    const { pathname } = new URL(request.url);
+
+    return pathname.startsWith("/disk") || pathname === "/test/clock"
       ? env.CANVAS.getByName("plan").fetch(request)
-      : app.fetch(request, env),
+      : app.fetch(request, env);
+  },
 };
