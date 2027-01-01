@@ -1,0 +1,34 @@
+Break: A page that loses its access drops the edits that nobody answered yet
+Promise: every-edit-ends
+Rule: E5
+Test: packages/server/test/removed.test.ts > with lost edits, a removed person keeps the open edit, and it is saved once after the return
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 0333b3ea0..32b3c6b04 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -2075,20 +2075,24 @@ export async function openClient(
+ 
+   function followAccess(): void {
+     if (passes?.state() === "no_access" && connection !== undefined) {
+       const last = connection;
+ 
+       connection = undefined;
+       leave(last);
+       last.socket?.close();
+     }
+ 
++    if (passes?.state() === "no_access") {
++      void device.startAnew?.();
++    }
++
+     announce();
+   }
+ 
+   function learnWhy({ grant }: Connection, reason: ReconnectReason): void {
+     if (reason === ReconnectReason.passNeeded && grant !== undefined) {
+       passes?.refused(grant);
+     }
+ 
+     isFull = reason === ReconnectReason.full;
+ 
