@@ -1,8 +1,11 @@
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { defineAgent } from "@sanguine.build/client/agent";
 import { Stroke } from "@sanguine.build/client/drawing";
 import { writeChanges } from "@sanguine.build/core/define";
+import { decodeEntry, type StoredChange } from "@sanguine.build/proto/v1";
+import { instance, object, parse } from "valibot";
 import { build } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
@@ -114,6 +117,125 @@ async function seed(page: Awaited<ReturnType<typeof visit>>["page"]) {
   await expect.poll(() => page.locator("[data-mark]").count()).toBe(2);
   await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
 }
+
+type EditorPage = Awaited<ReturnType<typeof visit>>["page"];
+
+const itemOf = (page: EditorPage, title: string) =>
+  page.locator(`[data-item]:has(input[aria-label="Title of ${title}"])`);
+
+const itemState = (page: EditorPage, title: string) =>
+  itemOf(page, title).evaluate((node) => ({
+    id: node.getAttribute("data-item") ?? "",
+    x: Number.parseFloat(node.style.left),
+    y: Number.parseFloat(node.style.top),
+    translate: node.style.translate,
+  }));
+
+const boxOf = async (page: EditorPage, title: string) => {
+  const box = await itemOf(page, title).boundingBox();
+
+  if (box === null) {
+    throw new Error(`The item ${title} has no box`);
+  }
+
+  return box;
+};
+
+const seedFamily = async (page: EditorPage) => {
+  await page.getByRole("button", { name: "Seed family", exact: true }).click();
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(3);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+};
+
+const seedPair = async (page: EditorPage) => {
+  await page.getByRole("button", { name: "Seed pair", exact: true }).click();
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(2);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+};
+
+const allTitles = ["Table", "Guest", "Deep"] as const;
+
+const allStates = (page: EditorPage) =>
+  Promise.all(allTitles.map((title) => itemState(page, title)));
+
+const allBoxes = (page: EditorPage) => Promise.all(allTitles.map((title) => boxOf(page, title)));
+
+const dragTable = async (page: EditorPage) => {
+  const table = await boxOf(page, "Table");
+
+  await page.mouse.move(table.x + 5, table.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(table.x + 45, table.y + 25, { steps: 5 });
+};
+
+const marquee = async (page: EditorPage, titles: ReadonlyArray<string>) => {
+  const boxes = await Promise.all(titles.map((title) => boxOf(page, title)));
+  const left = Math.min(...boxes.map((box) => box.x)) - 12;
+  const top = Math.min(...boxes.map((box) => box.y)) - 12;
+  const right = Math.max(...boxes.map((box) => box.x + box.width)) + 12;
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height)) + 12;
+
+  await page.mouse.move(left, top);
+  await page.mouse.down();
+  await page.mouse.move(right, bottom, { steps: 5 });
+  await page.mouse.up();
+};
+
+const EntryRow = object({ entry: instance(Uint8Array) });
+
+const editsIn = (file: string): Array<ReadonlyArray<StoredChange>> => {
+  using database = new DatabaseSync(file, { readOnly: true });
+
+  return database
+    .prepare("SELECT entry FROM entry ORDER BY position")
+    .all()
+    .flatMap((row) => {
+      const { entry } = parse(EntryRow, row);
+      const decoded = decodeEntry(entry);
+
+      if (!decoded.ok) {
+        throw new Error("the log has an entry that nobody can read");
+      }
+
+      const { kind } = decoded.value;
+
+      return kind.case === "edit" ? [kind.value.changes] : [];
+    });
+};
+
+const changeId = ({ kind }: StoredChange): string => {
+  if (kind.case === "unknown") {
+    return "";
+  }
+
+  return kind.case === "deleted" ? kind.value.object.id : kind.value.objectId;
+};
+
+type LoggedChange = { readonly kind: string; readonly id: string; readonly parent?: string };
+
+const lastEdit = (file: string): Array<LoggedChange> => {
+  const edit = editsIn(file).at(-1);
+
+  if (edit === undefined) {
+    throw new Error("the log has no edit");
+  }
+
+  return edit.flatMap(({ kind }): Array<LoggedChange> => {
+    if (kind.case === "unknown") {
+      return [];
+    }
+
+    if (kind.case === "created" || kind.case === "moved") {
+      return [{ kind: kind.case, id: kind.value.objectId, parent: kind.value.place.parentId }];
+    }
+
+    if (kind.case === "deleted") {
+      return [{ kind: kind.case, id: kind.value.object.id }];
+    }
+
+    return [{ kind: kind.case, id: kind.value.objectId }];
+  });
+};
 
 test("an app canvas renders its nodes through views, moves by the native point, and survives a reload", async () => {
   const { page } = await visit();
@@ -1217,4 +1339,195 @@ test("an agent edit is refused while a person types in the card through useHold"
   after.resolve();
   await expect.poll(() => afterAnswer).toBe("saved");
   await expect.poll(() => at(page)).toMatchObject({ x: 60, y: -100 });
+});
+
+test("dragging a table moves every node inside it live and after the save, and the edit names only the table", async () => {
+  const { page, server, file } = await visit();
+
+  await seedFamily(page);
+  const before = await allBoxes(page);
+  const ids = await allStates(page);
+
+  await dragTable(page);
+  await expect
+    .poll(async () => (await allStates(page)).map(({ translate }) => translate))
+    .toEqual(["40px 20px", "40px 20px", "40px 20px"]);
+  const live = await allBoxes(page);
+  await page.mouse.up();
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  await expect
+    .poll(async () => (await allStates(page)).map(({ x, y }) => [x, y]))
+    .toEqual([
+      [90, -80],
+      [100, -90],
+      [110, -100],
+    ]);
+  await expect
+    .poll(async () => (await allStates(page)).map(({ translate }) => translate))
+    .toEqual(["", "", ""]);
+  const saved = await allBoxes(page);
+
+  for (const [at, box] of before.entries()) {
+    expect(live[at]?.x).toBeCloseTo(box.x + 40, 0);
+    expect(live[at]?.y).toBeCloseTo(box.y + 20, 0);
+    expect(saved[at]?.x).toBeCloseTo(live[at]?.x ?? 0, 0);
+    expect(saved[at]?.y).toBeCloseTo(live[at]?.y ?? 0, 0);
+  }
+
+  await server[Symbol.asyncDispose]();
+
+  expect(lastEdit(file)).toEqual([{ kind: "pointSet", id: ids[0]?.id }]);
+});
+
+test("arrow keys move a table with every node inside it and save only the table", async () => {
+  const { page, server, file } = await visit();
+
+  await seedFamily(page);
+  const table = await boxOf(page, "Table");
+
+  await page.mouse.click(table.x + 5, table.y + 5);
+  expect(await itemOf(page, "Table").getAttribute("data-selected")).toBe("true");
+  await page.keyboard.down("ArrowRight");
+  await expect
+    .poll(async () => (await allStates(page)).map(({ translate }) => translate))
+    .toEqual(["1px", "1px", "1px"]);
+  await page.keyboard.up("ArrowRight");
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  await expect.poll(async () => (await allStates(page)).map(({ x }) => x)).toEqual([51, 61, 71]);
+  const ids = await allStates(page);
+
+  await server[Symbol.asyncDispose]();
+
+  expect(lastEdit(file)).toEqual([{ kind: "pointSet", id: ids[0]?.id }]);
+});
+
+test("a selected table and its guests move once together, by pointer and arrow keys, and the edit names only the table", async () => {
+  const { page, server, file } = await visit();
+
+  await seedFamily(page);
+  await marquee(page, allTitles);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(3);
+  const ids = await allStates(page);
+
+  await dragTable(page);
+  await expect
+    .poll(async () => (await allStates(page)).map(({ translate }) => translate))
+    .toEqual(["40px 20px", "40px 20px", "40px 20px"]);
+  await page.mouse.up();
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  await expect
+    .poll(async () => (await allStates(page)).map(({ x, y }) => [x, y]))
+    .toEqual([
+      [90, -80],
+      [100, -90],
+      [110, -100],
+    ]);
+
+  await page.keyboard.down("ArrowRight");
+  await expect
+    .poll(async () => (await allStates(page)).map(({ translate }) => translate))
+    .toEqual(["1px", "1px", "1px"]);
+  await page.keyboard.up("ArrowRight");
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+  await expect.poll(async () => (await allStates(page)).map(({ x }) => x)).toEqual([91, 101, 111]);
+
+  await server[Symbol.asyncDispose]();
+
+  expect(
+    editsIn(file)
+      .slice(-2)
+      .map((changes) => changes.map(changeId)),
+  ).toEqual([[ids[0]?.id], [ids[0]?.id]]);
+});
+
+test("nodes inside paint above their parent, and clicking or the marquee selects what is painted", async () => {
+  const { page } = await visit();
+
+  await seedFamily(page);
+  expect(
+    await page
+      .locator("[data-item]")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.querySelector("input")?.getAttribute("aria-label")),
+      ),
+  ).toEqual(["Title of Table", "Title of Guest", "Title of Deep"]);
+
+  const deep = await boxOf(page, "Deep");
+
+  await page.mouse.click(deep.x + deep.width / 2, deep.y + deep.height / 2);
+  expect(await itemOf(page, "Deep").getAttribute("data-selected")).toBe("true");
+  expect(await itemOf(page, "Table").getAttribute("data-selected")).toBeNull();
+  expect(await itemOf(page, "Guest").getAttribute("data-selected")).toBeNull();
+
+  await page.mouse.click(900, 500);
+  await marquee(page, allTitles);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(3);
+});
+
+test("deleting a table takes its direct guests out to its parent in place, then removes the table", async () => {
+  const { page, server, file } = await visit();
+
+  await seedFamily(page);
+  const ids = await allStates(page);
+  const table = await boxOf(page, "Table");
+
+  await page.mouse.click(table.x + 5, table.y + 5);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(1);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(2);
+  await expect.poll(async () => (await itemState(page, "Guest")).x).toBe(60);
+  expect(await itemState(page, "Guest")).toMatchObject({ x: 60, y: -110 });
+  expect(await itemState(page, "Deep")).toMatchObject({ x: 70, y: -120 });
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+
+  await server[Symbol.asyncDispose]();
+
+  expect(lastEdit(file)).toEqual([
+    { kind: "moved", id: ids[1]?.id, parent: "" },
+    { kind: "deleted", id: ids[0]?.id },
+  ]);
+});
+
+test("deleting a selected table and guest removes the guest before the table", async () => {
+  const { page, server, file } = await visit();
+
+  await seedPair(page);
+  const ids = await Promise.all(["Table", "Guest"].map((title) => itemState(page, title)));
+
+  await marquee(page, ["Table", "Guest"]);
+  expect(await page.locator("[data-item][data-selected='true']").count()).toBe(2);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => page.locator("[data-item]").count()).toBe(0);
+  await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
+
+  await server[Symbol.asyncDispose]();
+
+  expect(lastEdit(file)).toEqual([
+    { kind: "deleted", id: ids[1]?.id },
+    { kind: "deleted", id: ids[0]?.id },
+  ]);
+});
+
+test("a drag tells an app every node inside the moved table so its lines can follow", async () => {
+  const { page } = await visit();
+
+  await seedFamily(page);
+  const ids = await allStates(page);
+
+  await dragTable(page);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const event = window.dragEvents.filter(([, by]) => by !== null).at(-1);
+        const [list, by] = event ?? [[], null];
+
+        return { ids: [...list].sort(), by };
+      }),
+    )
+    .toEqual({
+      ids: ids.map(({ id }) => id).sort(),
+      by: { x: 40, y: 20 },
+    });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.dragEvents.at(-1)?.[1] === null)).toBe(true);
 });

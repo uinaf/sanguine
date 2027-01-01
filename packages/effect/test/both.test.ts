@@ -77,7 +77,10 @@ describe.each(sdks)("$name", ({ Task, open, runAgent }) => {
     const { page } = await openPlan(task("one"), task("late", { week: 54 }));
 
     expect(await page.list()).toEqual([
-      { id: "one", type: "task", title: "one", week: 1, x: 1, y: -0.5, width: 180, height: 80 },
+      {
+        ...{ id: "one", type: "task", parent: null, title: "one", week: 1 },
+        ...{ x: 1, y: -0.5, width: 180, height: 80 },
+      },
     ]);
     expect(await page.leftOut()).toBe(1);
   });

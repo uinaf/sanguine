@@ -240,7 +240,11 @@ export function RoomEditor({ room, report, ...look }: Props): ReactNode {
   return createElement(Frame, {
     ...look,
     ...{ session: session.number, marks, presence: drawing.showPresence },
-    ...{ drag: drawing.showDrag, drags: state.drags },
+    drag: (ids, by) => {
+      drawing.showDrag(ids, by);
+      look.drag?.(ids, by);
+    },
+    drags: state.drags,
     save: (id, ink) => {
       act(drawing.save(id, ink), null);
     },

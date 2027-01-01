@@ -591,12 +591,13 @@ const none: ReadonlyArray<never> = Object.freeze([]);
 
 function newLayers<C extends AnyCanvas>({ find, ids, over, nodes }: Looks<C>): Nodes<C> {
   const lists = new Map<string, Listed>();
+  const lookup = { get: find };
   let isOld = new Set<string>();
 
   function read(id: string): AnyNodeOf<C> | undefined {
     const object = find(id);
 
-    return object === undefined ? undefined : nodes()?.read(object);
+    return object === undefined ? undefined : nodes()?.read(object, lookup);
   }
 
   function listAll<N extends NodesIn<C>>(type: N): ReadonlyArray<NodeOf<N>> {
@@ -661,11 +662,11 @@ function newLayers<C extends AnyCanvas>({ find, ids, over, nodes }: Looks<C>): N
         return (
           object !== undefined &&
           (type === undefined || object.type === type.name) &&
-          nodes()?.read(object) === undefined
+          nodes()?.read(object, lookup) === undefined
         );
       }).length,
     find: read,
-    read: (object) => nodes()?.read(object),
+    read: (object) => nodes()?.read(object, lookup),
     follow: () => {
       isOld = new Set(lists.keys());
     },

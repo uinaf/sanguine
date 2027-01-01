@@ -5,10 +5,10 @@ Test: packages/core/test/define.test.ts > a node that is written and read again 
 
 --- a/packages/core/src/define/translate.ts
 +++ b/packages/core/src/define/translate.ts
-@@ -165,7 +165,7 @@ const withoutUndefined = (given: object): object =>
+@@ -221,7 +221,7 @@
    Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
  
- const inParts = (pixels: number | undefined): number =>
+ const inParts = (pixels: StoredValue | undefined): number =>
 -  is(number(), pixels) ? Math.round(pixels * partsOfAPixel) : Number.NaN;
 +  is(number(), pixels) ? Math.round(pixels) * partsOfAPixel : Number.NaN;
  
