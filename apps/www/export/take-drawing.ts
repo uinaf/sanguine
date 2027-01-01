@@ -18,8 +18,9 @@ export type Source = {
 const quietMs = 20_000;
 
 async function enter({ from, accessToken }: Source): Promise<Record<string, string>> {
-  const signedIn = `CF_Authorization=${accessToken}`;
-  const page = await fetch(from, { headers: { cookie: signedIn }, redirect: "manual" });
+  const signedIn = { "cf-access-token": accessToken };
+  const cookie = `CF_Authorization=${accessToken}`;
+  const page = await fetch(from, { headers: { ...signedIn, cookie }, redirect: "manual" });
   const profile = page.headers.getSetCookie()[0]?.split(";")[0];
 
   await page.body?.cancel();
@@ -32,7 +33,7 @@ async function enter({ from, accessToken }: Source): Promise<Record<string, stri
     throw new Error(`the site did not let us in: ${page.status}. Sign in again`);
   }
 
-  return { cookie: `${signedIn}; ${profile}`, origin: new URL(from).origin };
+  return { ...signedIn, cookie: `${cookie}; ${profile}`, origin: new URL(from).origin };
 }
 
 async function askForPass(from: string, headers: Record<string, string>): Promise<string> {
