@@ -1,3 +1,4 @@
+import { array, number, object, safeParse, tuple, unknown } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { openArtists } from "../worker/artists.ts";
@@ -151,4 +152,57 @@ test("Stop takes the cursor away at once while the last stroke is not answered",
   void artists.stop("writer" in agent ? agent.writer : "");
   await vi.advanceTimersByTimeAsync(100);
   expect(seen.at(-1)).toEqual(gone);
+});
+
+test("a prepared picture is the next agent's first one, its pen glides, and Stop ends its question", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const questions: Array<AbortSignal> = [];
+
+  const { artists, seen } = open(
+    roomThat(() => new Promise(() => {})),
+    async function* ask(_letter, stopped) {
+      questions.push(stopped);
+      yield readStroke("white open 0,0 400,0") ?? expect.fail("no stroke");
+      await new Promise((resolve) => {
+        stopped.addEventListener("abort", resolve);
+      });
+    },
+  );
+
+  artists.prepare();
+  artists.prepare();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(questions, "one picture waits").toHaveLength(1);
+
+  const added = artists.add(view, "Visitor-1");
+
+  await vi.advanceTimersByTimeAsync(limits.flyMs + 100);
+  expect("writer" in (await added), "the pen is down").toBe(true);
+  expect(questions).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1000);
+
+  const Drawn = object({
+    sample: object({ at: tuple([number(), number()]), trail: array(unknown()) }),
+  });
+
+  const pen = seen.flatMap((text) => {
+    const read = safeParse(Drawn, JSON.parse(text));
+
+    return read.success && read.output.sample.trail.length > 1 ? [read.output.sample.at[0]] : [];
+  });
+
+  const steps = pen.slice(1).map((x, index) => x - (pen[index] ?? x));
+  const full = steps.slice(1, -1);
+
+  expect(full.length).toBeGreaterThan(3);
+  expect(Math.max(...full) - Math.min(...full), "the same way in each step").toBeLessThan(1);
+
+  const agent = await added;
+
+  void artists.stop("writer" in agent ? agent.writer : "");
+  expect(questions.map(({ aborted }) => aborted)).toEqual([true]);
 });

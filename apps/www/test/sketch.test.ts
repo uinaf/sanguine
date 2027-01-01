@@ -54,8 +54,8 @@ test.each([
   ["a laptop", { x: -720, y: -400, width: 1440, height: 800 }],
   ["a phone", { x: -400, y: -560, width: 800, height: 1120 }],
 ])(
-  "twelve pictures on %s never lie on each other or on the heart, and most are in view",
-  (_, view, most) => {
+  "twelve pictures on %s never lie on each other or on the heart, and eight are in view",
+  (_, view) => {
     const taken: Array<ReturnType<typeof findSpace>> = [];
     const art = [...heart, ...wings].map(boxOfInk);
 

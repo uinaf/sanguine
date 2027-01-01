@@ -90,6 +90,7 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
       undone.delete(writer);
       say("Couldn’t undo everything. Try again.");
       render();
+      list.showPopover();
     });
   }
 

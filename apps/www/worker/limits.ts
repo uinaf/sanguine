@@ -56,6 +56,13 @@ export const assertion = { length: 8192, aheadSeconds: 60, longestSeconds: 24 * 
 export const artists = {
   ...{ most: 4, pictures: 3, strokes: 24, tokens: 2000, answerMs: 30_000, unsaved: 8 },
   ...{ startMs: 15_000, aloneMs: 5000, stayMs: 180_000, lastSaveMs: 5000 },
-  ...{ penSpeed: 2.2, leastStrokeMs: 120, mostStrokeMs: 1600, leastMoveMs: 60, mostMoveMs: 280 },
+  ...{
+    penSpeed: 2.2,
+    leastStrokeMs: 120,
+    mostStrokeMs: 1600,
+    flyMs: 250,
+    leastMoveMs: 60,
+    mostMoveMs: 280,
+  },
   ...{ url: "https://ollama.com/v1/chat/completions", model: "glm-5.4" },
 };
