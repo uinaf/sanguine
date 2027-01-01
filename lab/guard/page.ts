@@ -4,7 +4,7 @@ import { groups, promises } from "./promises.ts";
 import { type Seen, seen } from "./seen.ts";
 
 const repository = "https://github.com/uinaf/sanguine";
-const runs = `${repository}/actions/workflows/after-merge.yml?query=branch%3Amain`;
+const runs = `${repository}/actions/workflows/full.yml?query=branch%3Amain`;
 
 type Section = { readonly title: string; readonly rules: ReadonlyArray<string> };
 
@@ -233,9 +233,9 @@ export function writePage(
     "<!-- `pnpm guard --page` writes this file. Do not edit it. -->",
     "When people and agents edit a canvas together, nobody should lose work. This page lists what we promise about that, and shows for each promise how you can check that we keep it.",
     '**A green test alone does not tell you much,** because a test can also pass when it checks nothing. So we test our tests. We make a mistake in a copy of our code on purpose, for example "say saved before anything is stored". Then the test for that promise has to fail. If it still passes, the test is no good, and we hear of it.',
-    `Each merge gets its own run with every mistake on this page. [Here are the latest runs](${runs}). To do it yourself, run \`pnpm guard\` in a checkout. It takes about 15 minutes.`,
+    `After merges to main and before each release, we make every mistake on this page again. [Here are the latest runs](${runs}). To do it yourself, run \`pnpm guard\` in a checkout. It takes about 15 minutes.`,
     "Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.",
-    "[CI](../.github/workflows/ci.yml) splits `pnpm verify` across jobs on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs the deliberate breaks, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).",
+    "[CI](../.github/workflows/ci.yml) runs the quick checks on each change. [The full checks](../.github/workflows/full.yml) run all of `pnpm verify` and the deliberate breaks after merges to main and before each release, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).",
     describeCoverage(coverage),
     "## The promises",
     ...groups.map((group) => describeGroup(group, breaks)),

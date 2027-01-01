@@ -35,6 +35,11 @@ export default defineConfig({
         cache: { input, output: [wasm.output, "dist/core.stamp"] },
         dependsOn: setup,
       },
+      quick: {
+        command: [`${blood} check`, `${blood} lint`, `${blood} test --engine vm`],
+        cache: { input, output: [] },
+        dependsOn: ["ci-core"],
+      },
       ...Object.fromEntries(
         Object.entries(programs).map(([name, { command }]) => [
           `build-${name}`,
