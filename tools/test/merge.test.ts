@@ -259,35 +259,12 @@ test("a PR against another branch names the wrong target", async () => {
   expect(call).toHaveBeenCalledTimes(1);
 });
 
-test("only the website deployment may skip a PR run", async () => {
-  const preview = {
-    ...verify,
-    name: "preview",
-    conclusion: "SKIPPED",
-    checkSuite: {
-      ...verify.checkSuite,
-      workflowRun: { event: "pull_request", workflow: { databaseId: 470_753_119 } },
-    },
-  };
+test("no PR run may be skipped", async () => {
+  const skipped = { ...verify, name: "preview", conclusion: "SKIPPED" };
+  const call = vi.fn().mockResolvedValue(answer(withChecks(verify, skipped)));
 
-  const call = vi
-    .fn()
-    .mockResolvedValueOnce(answer(withChecks(verify, preview)))
-    .mockResolvedValueOnce(answer({}))
-    .mockResolvedValueOnce(JSON.stringify(merged));
-
-  expect(await merge(args, call, vi.fn())).toBe("c".repeat(40));
-  await expect(
-    merge(
-      args,
-      vi
-        .fn()
-        .mockResolvedValue(
-          answer(withChecks(verify, { ...preview, checkSuite: verify.checkSuite })),
-        ),
-      vi.fn(),
-    ),
-  ).rejects.toThrow("SKIPPED");
+  await expect(merge(args, call, vi.fn())).rejects.toThrow("SKIPPED");
+  expect(call).toHaveBeenCalledTimes(1);
 });
 
 test.each([[], ["123", head], ["123", "abc", base], ["123", head, base, "extra"]])(

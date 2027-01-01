@@ -2,68 +2,57 @@ name: Website preview
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "apps/www/**"
-      - "assets/icon.png"
-      - "packages/**"
-      - "proto/**"
-      - "blood/**"
-      - "docs/**"
-      - "examples/starter/**"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - ".github/workflows/website.yml"
 
 permissions: {}
 
 concurrency:
   group: website-preview-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
-  build:
+  plan:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 5
+    permissions:
+      deployments: read
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - name: Refuse every ref except main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The website is released only from main."
+          exit 1
+      - name: Compare this commit with the one that is live
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          live=$(gh api graphql -F owner="$GITHUB_REPOSITORY_OWNER" -F name="${GITHUB_REPOSITORY#*/}" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                deployments(environments: ["production"], last: 50) {
+                  nodes { commitOid latestStatus { state } }
+                }
+              }
+            }' --jq '[.data.repository.deployments.nodes[] | select(.latestStatus.state == "SUCCESS")] | last | .commitOid // "none"')
+          if [ "$live" = "$GITHUB_SHA" ]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing to release: $GITHUB_SHA is already live." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "Releasing $GITHUB_SHA. Live now: $live." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  checks:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          standalone: true
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run setup
-      - name: Build the site while Playwright installs browsers
-        run: |
-          pnpm --dir apps/www exec playwright install --with-deps chromium firefox webkit &
-          browsers=$!
-          pnpm exec vp run @sanguine.build/blood#build
-          pnpm --dir apps/www verify
-          wait "$browsers"
-      - run: node apps/www/test/website.ts
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: website-evidence
-          path: .sanguine/evidence/website/
-          include-hidden-files: true
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: website
-          path: apps/www/dist/
-          if-no-files-found: error
+    uses: $/.github/workflows/full.yml
 
   preview:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: checks
     environment: production
     runs-on: ubuntu-26.04
     timeout-minutes: 10

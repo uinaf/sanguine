@@ -15,8 +15,7 @@ const vp = join(root, "node_modules/.bin/vp");
 const readWorkflow = (name: string): Promise<string> =>
   readFile(join(root, `.github/workflows/${name}.yml`), "utf8");
 
-const workflow = await readWorkflow("ci");
-const afterMerge = await readWorkflow("after-merge");
+const workflow = await readWorkflow("full");
 
 type Step = {
   program?: string | undefined;
@@ -70,7 +69,7 @@ function find(pattern: RegExp, text = workflow): string {
   return found;
 }
 
-const list = /^ {2}checks:\n {4}strategy:\n.*\n.*\n {8}part: \[(.+)\]$/mu;
+const list = /^ {2}breaks:\n {4}strategy:\n.*\n.*\n {8}part: \[(.+)\]$/mu;
 
 const jobs = find(/^ {8}part:\n((?: {10}- [\w-]+\n)+)/mu)
   .trim()
@@ -102,11 +101,10 @@ test("the jobs together do all that `pnpm verify` does", () => {
   expect(jobs).toContain("judge");
   expect(jobs).toContain("sim-commands");
   expect(new Set(jobs).size).toBe(jobs.length);
-  expect(find(list, afterMerge)).toBe("breaks-1, breaks-2, breaks-3");
+  expect(find(list)).toBe("breaks-1, breaks-2, breaks-3");
 
-  for (const each of [workflow, afterMerge]) {
-    expect(find(/^ {8}run: pnpm run "verify:(.+)"$/mu, each)).toBe("$PART");
-  }
+  const runs = [...workflow.matchAll(/^ {8}run: pnpm run "verify:(.+)"$/gmu)];
+  expect(runs.map(([, part]) => part)).toEqual(["$PART", "$PART"]);
 
   const comparison = whole.others.find((step) => step.includes(" model/src/main.ts --core "));
   expect(comparison).toBeDefined();
@@ -116,9 +114,9 @@ test("the jobs together do all that `pnpm verify` does", () => {
   expect(shards).toEqual([1, 2, 3, 4, 5].map((part) => `${comparison} --part ${part}/5`));
   const stories = whole.others.find((step) => step.endsWith(" daily.ts --verify"));
   expect(stories).toBeDefined();
-  const runs = commands.filter((step) => step.startsWith(`${stories} --part `));
-  expect(runs).toEqual([1, 2, 3].map((part) => `${stories} --part ${part}/3`));
-  const split = new Set([...shards, ...runs]);
+  const plays = commands.filter((step) => step.startsWith(`${stories} --part `));
+  expect(plays).toEqual([1, 2, 3].map((part) => `${stories} --part ${part}/3`));
+  const split = new Set([...shards, ...plays]);
   expect([...new Set(commands.filter((step) => !split.has(step)))].toSorted()).toEqual(
     [
       ...whole.others.filter((step) => step !== comparison && step !== stories),
@@ -212,12 +210,12 @@ test("a test in a new folder runs in exactly one job", async () => {
   }
 });
 
-test("`verify` needs every other job, and each of them must succeed", async () => {
+test("`full` needs every other job, and each of them must succeed", async () => {
   const [, all = ""] = workflow.split("\njobs:\n");
   const names = [...all.matchAll(/^ {2}(\S+):$/gmu)].map(([, name = ""]) => name);
-  const needs = find(/^ {2}verify:\n {4}needs: \[(.+)\]\n {4}if: always\(\)$/mu).split(", ");
+  const needs = find(/^ {2}full:\n {4}needs: \[(.+)\]\n {4}if: always\(\)$/mu).split(", ");
 
-  expect([...needs, "verify"].toSorted()).toEqual(names.toSorted());
+  expect([...needs, "full"].toSorted()).toEqual(names.toSorted());
   expect(find(/^ {10}RESULTS: (.+)$/mu)).toBe("${{ join(needs.*.result, ' ') }}");
 
   const command = find(/^ {10}(test "\$RESULTS" = .+)$/mu);
