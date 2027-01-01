@@ -1,14 +1,13 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { printed } from "@sanguine.build/access/inside";
 import type { OpenCanvas } from "@sanguine.build/client/canvas";
 import { historyOf, type LiveCanvas, startRun } from "@sanguine.build/client/inside";
+import type { Clock } from "@sanguine.build/room";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import type { Sender } from "@sanguine.build/proto/v1";
 import { parse, picklist } from "valibot";
 
 import { outside, stopMs } from "../budget.ts";
-import { endsWithin } from "../host.ts";
+import { endsWithin, idleClock, systemClock } from "../host.ts";
 import { newShortIds, type ShortIds } from "./short-ids.ts";
 import { lastStop, nameRun, nameStop, runsOf, type Stop, type Who } from "./stops.ts";
 
@@ -72,6 +71,7 @@ type Parts = {
   readonly report: (problem: Error) => void;
   readonly quietMs?: number;
   readonly startMs?: number;
+  readonly clock?: Clock;
 };
 
 export interface OutsideRuns extends AsyncDisposable {
@@ -116,7 +116,11 @@ export function openOutsideRuns({
   report,
   quietMs = outside.quietMs,
   startMs = outside.startMs,
+  clock: given,
 }: Parts): OutsideRuns {
+  const clock = given ?? systemClock;
+  const quietClock = given ?? idleClock;
+  const within = (ms: number, work: Promise<unknown>) => endsWithin(ms, work, clock);
   const open = new Map<string, Kept>();
   const closed = new Map<string, Over & { readonly person: string }>();
   const answered = new Set<string>();
@@ -152,7 +156,7 @@ export function openOutsideRuns({
     async function store(reason: "finished" | "failed"): Promise<boolean> {
       for (let attempt = 0; attempt < outside.endAttempts; attempt += 1) {
         if (attempt > 0) {
-          await sleep(outside.endRetryMs, undefined, { signal: cancel.signal }).catch(() => {});
+          await clock.sleep(outside.endRetryMs, cancel.signal);
         }
 
         const { live } = work;
@@ -195,7 +199,7 @@ export function openOutsideRuns({
       }
 
       const ms = why === "closing" || why === "read_only" ? stopMs : outside.endMs;
-      const deadline = sleep(ms, false, { signal: cancel.signal }).catch(() => false);
+      const deadline = clock.sleep(ms, cancel.signal).then(() => false);
 
       try {
         return await Promise.race([store(endOf[why]), deadline]);
@@ -213,7 +217,7 @@ export function openOutsideRuns({
 
           if ("count" in pending) {
             work.tally.waiting = pending.count;
-          } else if (await endsWithin(outside.reviewMs, pending.renewed)) {
+          } else if (await within(outside.reviewMs, pending.renewed)) {
             work.tally.waiting = await pending.renewed;
           }
         } catch (error) {
@@ -227,7 +231,7 @@ export function openOutsideRuns({
       }
 
       if (why !== "finished" && work.saving !== undefined) {
-        await endsWithin(stopMs, work.saving);
+        await within(stopMs, work.saving);
       }
 
       const isSaid = await confirm(why);
@@ -251,7 +255,7 @@ export function openOutsideRuns({
     }
 
     const close = async (why: Why) => {
-      if (closing !== undefined && why === "closing" && !(await endsWithin(stopMs, closing))) {
+      if (closing !== undefined && why === "closing" && !(await within(stopMs, closing))) {
         cancel.abort();
       }
 
@@ -269,10 +273,10 @@ export function openOutsideRuns({
     const wake = () => {
       quiet.abort();
       quiet = new AbortController();
-      sleep(quietMs, undefined, { signal: quiet.signal, ref: false }).then(
-        () => close("quiet"),
-        () => {},
-      );
+
+      const { signal } = quiet;
+
+      void quietClock.sleep(quietMs, signal).then(() => !signal.aborted && close("quiet"));
     };
 
     const look = () => {
@@ -350,7 +354,7 @@ export function openOutsideRuns({
       const pending = startRun(live, { name: task });
       const early = await Promise.race([pending, gaveUp.promise]);
 
-      if (early === false && !(await endsWithin(stopMs, pending))) {
+      if (early === false && !(await within(stopMs, pending))) {
         return { tag: "late" };
       }
 
@@ -363,7 +367,7 @@ export function openOutsideRuns({
       const endLate = () => {
         const wasOver = run.wasRestored();
 
-        return endsWithin(stopMs, run.end("failed")).catch((error: unknown) => {
+        return within(stopMs, run.end("failed")).catch((error: unknown) => {
           if (wasOver || !run.wasRestored()) {
             report(
               Error.isError(error)
@@ -458,7 +462,7 @@ export function openOutsideRuns({
       starting.set(began, late);
       void began.then(() => starting.delete(began));
 
-      if (await endsWithin(startMs, began)) {
+      if (await within(startMs, began)) {
         return began;
       }
 
@@ -493,7 +497,7 @@ export function openOutsideRuns({
     finish: async ({ definition, name }) => {
       const closing = open.get(keyOf(definition, name))?.close("finished");
 
-      return closing !== undefined && (await endsWithin(stopMs, closing)) && closing;
+      return closing !== undefined && (await within(stopMs, closing)) && closing;
     },
     [Symbol.asyncDispose]: async () => {
       isClosing = true;
@@ -502,7 +506,7 @@ export function openOutsideRuns({
         late.abort();
       }
 
-      await endsWithin(stopMs, Promise.all(starting.keys()));
+      await within(stopMs, Promise.all(starting.keys()));
       await Promise.all([...open.values()].map(({ close }) => close("closing")));
     },
   };

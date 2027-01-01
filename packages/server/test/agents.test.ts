@@ -1,5 +1,5 @@
 import { getEventListeners, once } from "node:events";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { defineAgent } from "@sanguine.build/client/agent";
 import { openOn } from "@sanguine.build/client/inside";
@@ -9,6 +9,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { editOrSuggest } from "../src/agents.ts";
 import { openRuns } from "../src/runs.ts";
+import { newClock } from "../../room/test/harness.ts";
 import {
   agentTab,
   fieldsOf,
@@ -18,7 +19,7 @@ import {
   type Tab,
   weeks,
 } from "./agent-fixtures.ts";
-import { ask, deadlineMs, newAgentTabs, open, readLog, sees } from "./harness.ts";
+import { ask, deadlineMs, drive, newAgentTabs, open, readLog, sees, seesWith } from "./harness.ts";
 import { Plan } from "./plan.ts";
 import { newMaker, newPlanner, Task, Weeks } from "./planner.ts";
 
@@ -460,7 +461,8 @@ test("when the server ends, an agent cannot edit any more", async () => {
 });
 
 test("an edit without an answer at the end is not called saved, and not left out", async () => {
-  const { openTab: openAgentTab, silence } = await newAgentTabs();
+  const clock = newClock();
+  const { openTab: openAgentTab, silence } = await newAgentTabs(undefined, { clock });
   const agent = newLate([]);
   const notes: Array<string> = [];
   const begun = Promise.withResolvers<void>();
@@ -484,7 +486,7 @@ test("an edit without an answer at the end is not called saved, and not left out
 
   runs.start(silent, "you");
   await begun.promise;
-  await runs[Symbol.asyncDispose]();
+  await drive(clock, runs[Symbol.asyncDispose]());
   expect(notes[1]).toMatch(
     /^Late was stopped\. 0 edits saved, 1 not:\nThe server has not answered.*\nThe canvas does not say that this run has ended\.$/u,
   );
@@ -494,12 +496,16 @@ test.each(["waits for its signal", "has returned", "waits while its server ends"
   "an agent that %s stops when its canvas can only be read, and its run ends as failed after the repair",
   async (how) => {
     let isPlanted = false;
+    const clock = newClock();
 
     const {
       openTab: openAgentTab,
       reopen,
       readLog: readAgentLog,
-    } = await newAgentTabs(stopsAtSecond(() => isPlanted));
+    } = await newAgentTabs(
+      stopsAtSecond(() => isPlanted),
+      { clock },
+    );
 
     const notes: Array<string> = [];
 
@@ -526,7 +532,8 @@ test.each(["waits for its signal", "has returned", "waits while its server ends"
     });
 
     runs.start(agent, "you");
-    await sees(
+    await seesWith(
+      clock,
       () => notes.at(-1),
       'Reader stops: "weeks" can only be read now. What it has sent waits for the repair.',
     );
@@ -535,13 +542,14 @@ test.each(["waits for its signal", "has returned", "waits while its server ends"
     const over = how === "waits while its server ends" ? runs[Symbol.asyncDispose]() : undefined;
 
     isPlanted = false;
-    await reopen();
-    await over;
-    await sees(() => runs.isWorking(agent), false);
+    await drive(clock, reopen());
+    await (over === undefined ? undefined : drive(clock, over));
+    await seesWith(clock, () => runs.isWorking(agent), false);
     expect(notes.at(-1)).toBe(
       "Reader was stopped, because the canvas could only be read. 2 edits saved.",
     );
-    expect(await readAgentLog()).toEqual([
+    await drive(clock, runs[Symbol.asyncDispose]());
+    expect(await drive(clock, readAgentLog())).toEqual([
       '1: Reader 1 for you starts "Decide from what it sees"',
       ...["2", "3"].map((position) => `${position}: Reader 1 for you, edit`),
       "4: Reader 1 for you ends 1, failed",
@@ -666,9 +674,18 @@ function atOpenRuns<T>(onStopped: (signal: AbortSignal) => void, open: () => T):
 }
 
 async function openOnFullServer(noSpaceMs: number, onStopped?: (signal: AbortSignal) => void) {
-  const { openTab: openAgentTab, fill, readLog: read, ...rest } = await newAgentTabs();
+  const clock = newClock();
+
+  const {
+    openTab: openAgentTab,
+    fill,
+    readLog: read,
+    ...rest
+  } = await newAgentTabs(undefined, { clock });
+
   const notes: Array<string> = [];
   const heard: Array<string> = [];
+  const secondSaved = Promise.withResolvers<void>();
 
   const agent = defineAgent(Weeks, {
     name: "Writer",
@@ -676,7 +693,10 @@ async function openOnFullServer(noSpaceMs: number, onStopped?: (signal: AbortSig
     run: async (canvas, stopped) => {
       await canvas.edit(Task.create({ title: "first", week: 1 }));
       fill();
-      void canvas.edit(Task.create({ title: "second", week: 1 }));
+      void canvas.edit(Task.create({ title: "second", week: 1 })).then(
+        () => secondSaved.resolve(),
+        () => {},
+      );
       await once(stopped, "abort");
       await canvas.edit(Task.create({ title: "third", week: 1 })).catch((error: unknown) => {
         heard.push(String(error));
@@ -696,14 +716,24 @@ async function openOnFullServer(noSpaceMs: number, onStopped?: (signal: AbortSig
 
   runs.start(agent, "you");
   await sees(() => notes.length, 1);
+  onTestFinished(() => drive(clock, runs[Symbol.asyncDispose]()));
 
-  return { runs, agent, notes, heard, read, ...rest };
+  return {
+    runs,
+    agent,
+    notes,
+    heard,
+    secondSaved: secondSaved.promise,
+    read: () => drive(clock, read()),
+    clock,
+    ...rest,
+  };
 }
 
 test("the run of an agent ends when the server has no space for too long, and says why", async () => {
-  const { runs, agent, notes, heard, read } = await openOnFullServer(200);
+  const { runs, agent, notes, heard, read, clock } = await openOnFullServer(200);
 
-  await sees(() => notes.length, 2);
+  await seesWith(clock, () => notes.length, 2);
   expect(notes[1]).toBe(
     [
       "Writer stopped, because the server has no space left. 1 edit saved, 1 not:",
@@ -715,17 +745,19 @@ test("the run of an agent ends when the server has no space for too long, and sa
     "Error: The server has no space left. Nothing is saved until there is. Do not send it again.",
   ]);
   expect([runs.isWorking(agent), runs.runOf(agent)], "its end waits too").toEqual([true, 1]);
-  await runs[Symbol.asyncDispose]();
+  await drive(clock, runs[Symbol.asyncDispose]());
   expect(await read()).toHaveLength(2);
 });
 
 test("the run of an agent ends when its canvas waits for a snapshot for too long, and says why", async () => {
   let switched = false;
+  const clock = newClock();
 
   const { openTab: openAgentTab, readLog: read } = await newAgentTabs(
     undefined,
     {
       longestLog: { entries: 2 },
+      clock,
     },
     (message, send) => {
       const decoded = decodeServerMessage(message);
@@ -772,7 +804,7 @@ test("the run of an agent ends when its canvas waits for a snapshot for too long
   });
 
   runs.start(agent, "you");
-  await sees(() => notes.length, 2);
+  await seesWith(clock, () => notes.length, 2);
   expect(switched).toBe(true);
   expect(notes[1]).toBe(
     [
@@ -784,17 +816,17 @@ test("the run of an agent ends when its canvas waits for a snapshot for too long
   expect(heard).toEqual([
     "Error: The server must first save a copy of this canvas. Nothing is saved until it has one. Do not send it again.",
   ]);
-  await runs[Symbol.asyncDispose]();
-  expect(await read()).toHaveLength(2);
+  await drive(clock, runs[Symbol.asyncDispose]());
+  expect(await drive(clock, read())).toHaveLength(2);
 });
 
 test("once there is space, the last edit of such a run is saved and then its end, and nothing after it", async () => {
-  const { runs, notes, empty, read } = await openOnFullServer(200);
+  const { runs, agent, notes, empty, read, clock } = await openOnFullServer(200);
 
-  await sees(() => notes.length, 2);
+  await seesWith(clock, () => notes.length, 2);
   empty();
-  await sleep(2000);
-  await runs[Symbol.asyncDispose]();
+  await seesWith(clock, () => runs.isWorking(agent), false);
+  await drive(clock, runs[Symbol.asyncDispose]());
   expect(await read()).toEqual([
     '1: Writer 1 for you starts "Write until the end"',
     "2: Writer 1 for you, edit",
@@ -807,7 +839,7 @@ test("once there is space, the last edit of such a run is saved and then its end
 test("once the end of a run is saved, the server keeps no listener for it", async () => {
   let stopped: AbortSignal | undefined;
 
-  const { runs, agent, notes, empty, read } = await openOnFullServer(200, (signal) => {
+  const { runs, agent, notes, empty, read, clock } = await openOnFullServer(200, (signal) => {
     stopped = signal;
   });
 
@@ -815,12 +847,12 @@ test("once the end of a run is saved, the server keeps no listener for it", asyn
     throw new Error("the runs did not make their signal");
   }
 
-  await sees(() => notes.length, 2);
+  await seesWith(clock, () => notes.length, 2);
 
   empty();
-  await sees(() => runs.isWorking(agent), false);
+  await seesWith(clock, () => runs.isWorking(agent), false);
   expect(getEventListeners(stopped, "abort")).toHaveLength(0);
-  await runs[Symbol.asyncDispose]();
+  await drive(clock, runs[Symbol.asyncDispose]());
   expect(await read()).toEqual([
     '1: Writer 1 for you starts "Write until the end"',
     "2: Writer 1 for you, edit",
@@ -831,7 +863,15 @@ test("once the end of a run is saved, the server keeps no listener for it", asyn
 });
 
 test("a run whose start waited for space too long ends as soon as it starts", async () => {
-  const { openTab: openAgentTab, fill, empty, readLog: read } = await newAgentTabs();
+  const clock = newClock();
+
+  const {
+    openTab: openAgentTab,
+    fill,
+    empty,
+    readLog: read,
+  } = await newAgentTabs(undefined, { clock });
+
   const notes: Array<string> = [];
   let calls = 0;
 
@@ -852,15 +892,15 @@ test("a run whose start waited for space too long ends as soon as it starts", as
 
   fill();
   runs.start(agent, "you");
-  await sees(() => notes.length, 1);
+  await seesWith(clock, () => notes.length, 1);
   expect(notes[0]).toBe(
     "Writer stopped, because the server has no space left. 0 edits saved.\nThe canvas says that this run has ended once there is space.",
   );
   expect(runs.start(agent, "you"), "a second click leaves no second start behind").toBe(false);
   empty();
-  await sees(() => runs.isWorking(agent), false);
-  await runs[Symbol.asyncDispose]();
-  expect(await read()).toEqual([
+  await seesWith(clock, () => runs.isWorking(agent), false);
+  await drive(clock, runs[Symbol.asyncDispose]());
+  expect(await drive(clock, read())).toEqual([
     '1: Writer 1 for you starts "Write until the end"',
     "2: Writer 1 for you ends 1, stopped",
   ]);
@@ -868,15 +908,15 @@ test("a run whose start waited for space too long ends as soon as it starts", as
 });
 
 test("the end of a run that waits for space is saved once, also when the room opens again meanwhile", async () => {
-  const { runs, agent, notes, empty, reopen, read } = await openOnFullServer(200);
+  const { runs, agent, notes, empty, reopen, read, clock } = await openOnFullServer(200);
 
-  await sees(() => notes.length, 2);
-  await reopen();
-  await sleep(500);
+  await seesWith(clock, () => notes.length, 2);
+  await drive(clock, reopen());
+  clock.pass(500);
   expect([runs.isWorking(agent), runs.start(agent, "you")]).toEqual([true, false]);
   empty();
-  await sees(() => runs.isWorking(agent), false);
-  await runs[Symbol.asyncDispose]();
+  await seesWith(clock, () => runs.isWorking(agent), false);
+  await drive(clock, runs[Symbol.asyncDispose]());
   expect(await read()).toEqual([
     '1: Writer 1 for you starts "Write until the end"',
     ...["2", "3"].map((position) => `${position}: Writer 1 for you, edit`),
@@ -885,22 +925,32 @@ test("the end of a run that waits for space is saved once, also when the room op
 });
 
 test("the wait of an agent goes on when a full server also closes the canvas", async () => {
-  const { notes, cut } = await openOnFullServer(1500);
+  const { notes, cut, clock } = await openOnFullServer(1500);
 
-  await sleep(500);
+  await sees(() => clock.sleeping().includes(1500), true);
+  clock.pass(500);
   cut();
+  await nextTurn();
+  clock.pass(1000);
+  await nextTurn();
+  clock.pass(2000);
+  await nextTurn();
   await sees(() => notes.length, 2);
   expect(notes[1]).toContain("Writer stopped, because the server has no space left.");
 });
 
 test("an agent goes on when the server has space again in time", async () => {
-  const { runs, agent, notes, heard, empty } = await openOnFullServer(1500);
+  const { runs, agent, notes, heard, empty, secondSaved, clock } = await openOnFullServer(1500);
 
-  await sleep(500);
+  await sees(() => clock.sleeping().includes(1500), true);
+  clock.pass(500);
+  await nextTurn();
   empty();
-  await sleep(2000);
+  await drive(clock, secondSaved);
+  clock.pass(2000);
+  await nextTurn();
   expect([runs.isWorking(agent), notes.length, heard]).toEqual([true, 1, []]);
-  await runs[Symbol.asyncDispose]();
+  await drive(clock, runs[Symbol.asyncDispose]());
   expect(notes[1]).toBe("Writer was stopped. 2 edits saved.");
 });
 
@@ -908,7 +958,8 @@ test.each([
   ["takes its start away", 1],
   ["keeps its start", 2],
 ])("after a restore that %s, an agent hears that its run is over", async (_, backTo) => {
-  const { openTab: openAgentTab, restore } = await newAgentTabs();
+  const clock = newClock();
+  const { openTab: openAgentTab, restore } = await newAgentTabs(undefined, { clock });
   const ann = await openOn(Weeks, "weeks", openAgentTab("weeks", { id: "ann" }));
 
   onTestFinished(() => ann[Symbol.asyncDispose]());
@@ -930,7 +981,7 @@ test.each([
           sent.add(title);
         }
 
-        await sleep(10, undefined, { signal: stopped }).catch(() => {});
+        await clock.sleep(10, stopped);
       }
     },
   });
@@ -940,23 +991,23 @@ test.each([
     note: (line) => notes.push(line),
   });
 
-  onTestFinished(() => runs[Symbol.asyncDispose]());
+  onTestFinished(() => drive(clock, runs[Symbol.asyncDispose]()));
   expect(await add("before")).toBe("saved");
   runs.start(agent, "ann");
   await sees(() => sent.has("before"), true);
   expect(runs.runOf(agent)).toBe(2);
   expect(await add("lost")).toBe("saved");
 
-  await restore(backTo);
-  await sees(titles, ["before"]);
+  await drive(clock, restore(backTo));
+  await seesWith(clock, titles, ["before"]);
   expect(await add("after")).toBe("saved");
 
   const signal = await listening.promise;
 
-  await sees(() => signal.aborted || sent.has("after") || !runs.isWorking(agent), true);
+  await seesWith(clock, () => signal.aborted || sent.has("after") || !runs.isWorking(agent), true);
   expect([...sent], "what went to the service").not.toContain("after");
   expect(signal.reason).toBe("restored");
-  await sees(() => runs.isWorking(agent), false);
+  await seesWith(clock, () => runs.isWorking(agent), false);
   expect(notes.at(-1)).toBe("Reporter ended, because the canvas was restored. 0 edits saved.");
 });
 
