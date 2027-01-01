@@ -150,8 +150,18 @@ test("the owner hears that the drawing does not answer, and nothing is hidden", 
   const answered = owner.waitForResponse((answer) => answer.url().endsWith("/owner/hide"));
   const clicked = owner.getByRole("button", { name: "Hide it from everybody" }).click();
 
+  const asked = Date.now();
+
+  const second = owner.context().request.post(`${origin}/owner/hide`, {
+    form: { mark: new URL(owner.url()).searchParams.get("mark") ?? "" },
+    headers: { Origin: origin },
+    ...{ maxRedirects: 0 },
+  });
+
   expect((await opened)?.status()).toBe(503);
   expect((await answered).status()).toBe(303);
+  expect((await second).status()).toBe(303);
+  expect(Date.now() - asked, "nobody waits for two").toBeLessThan(15_000);
   await late.getByText("The drawing did not answer").waitFor();
   await hears("always");
   await clicked;

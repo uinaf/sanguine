@@ -311,14 +311,21 @@ export class Entrance {
     });
   }
 
-  async #withDrawing(work: (drawing: OpenedDrawing) => Promise<Response>): Promise<Response> {
+  async #withDrawing(
+    work: (drawing: OpenedDrawing) => Promise<Response>,
+    until = Date.now() + ownerAnswerMs,
+  ): Promise<Response> {
+    if (until <= Date.now()) {
+      return notNow();
+    }
+
     const drawing = await openDrawing({
       ...{ report, openRoom: () => this.#openRoom(), getPass: () => this.#signForOwner() },
     });
 
     try {
       const answer = await within(
-        ownerAnswerMs,
+        until - Date.now(),
         drawing.loaded.then(() => work(drawing)),
       );
 
@@ -341,7 +348,9 @@ export class Entrance {
   }
 
   #changeMark(work: (drawing: OpenedDrawing) => Promise<Response>): Promise<Response> {
-    return this.#changes(() => this.#withDrawing(work));
+    const until = Date.now() + ownerAnswerMs;
+
+    return this.#changes(() => this.#withDrawing(work, until));
   }
 
   async #hide(drawing: OpenedDrawing, id: string): Promise<Response> {
