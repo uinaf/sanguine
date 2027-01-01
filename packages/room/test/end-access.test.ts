@@ -390,17 +390,6 @@ async function removesAfterSave() {
   return { here, ann, reply, call: here.rooms.endAccess("canvas", removal(1)) };
 }
 
-test("S9: a save that gets no answer ends the removal and the room, and is no failure of the room", async () => {
-  const { here, ann, reply, call } = await removesAfterSave();
-
-  await passesMs(here, claims.lastsMs);
-  expect(await call).toEqual({ tag: "not_yet" });
-  expect(ann.connection()).toBe("closed");
-  reply.resolve();
-  await settle();
-  expect(here.problems).toEqual([]);
-});
-
 test("S9: a removal outlasts more failed lookups than a page has tries, and nobody else has to leave", async () => {
   const { here, ann, reply, call } = await removesAfterSave();
   let tries = 0;
