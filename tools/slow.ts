@@ -6,7 +6,7 @@ export const slow = [
   "examples/board/test/{agent,journey,mcp}.test.ts",
   "examples/main-demo/test/{commits,demo,demo-cloudflare,demo-effect-postgres,demo-effect-sqlite,demo-other,demo-promise-postgres,device,failure,holds,initialize,kill,recovery,rejected,undo}.test.ts",
   "lab/bench/test/{accept,clocks,lost,play,timed}.test.ts",
-  "lab/guard/test/guard.test.ts",
+  "lab/guard/test/{guard,sample}.test.ts",
   "lab/panel/test/{commands,panel}.test.ts",
   "lab/sim/test/{exits,exits.guard,exits.holds,holds,stories,waits}.test.ts",
   "lab/states/test/{states,turns}.test.ts",
@@ -27,6 +27,6 @@ export const slow = [
   "packages/testing/test/app.test.ts",
   "tools/blood-lint/test/{lint,main}.test.ts",
   "tools/pack/test/{packed,starter,starter-app,starter-festival,testing}.test.ts",
-  "tools/schema/test/{blood,codec,items,limits,memory,open,protocol,schemas,unknown}.test.ts",
+  "tools/schema/test/{blood,codec,items,limits,memory,open,protocol,refused,schemas,trap,unknown}.test.ts",
   "tools/test/{blood,browser,built,doctor,jobs,lab,run-folder,setup,source}.test.ts",
 ];

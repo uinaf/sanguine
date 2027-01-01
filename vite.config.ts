@@ -40,14 +40,9 @@ const withoutCore = [
   "tools/test",
 ];
 
-const needBuilds = [
-  "lab/guard/test/sample",
-  "model/test/grants",
-  "tools/schema/test/confined",
-  "tools/schema/test/pack",
-  "tools/schema/test/refused",
-  "tools/schema/test/trap",
-].map((name) => `${name}.test.ts`);
+const needCore = ["model/test/grants", "tools/schema/test/confined", "tools/schema/test/pack"].map(
+  (name) => `${name}.test.ts`,
+);
 
 const without = (files: Array<string>) => files.map((each) => `--exclude '${each}'`).join(" ");
 
@@ -158,18 +153,14 @@ export default defineConfig({
       },
       "ci-disk": ci(".disk.test.ts"),
       "test-disk": ci(".disk.test.ts", all),
-      "quick-early": reusable(
-        `${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slow, ...needBuilds])}`,
+      "quick-early": ci(
+        `${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slow, ...needCore])}`,
         [],
       ),
-      "quick-tests": reusable(
-        without([...slow, ...needBuilds, ...withoutCore.map((folder) => `${folder}/**`)]),
+      "quick-core": ci(needCore.join(" ")),
+      "quick-tests": ci(
+        without([...slow, ...needCore, ...withoutCore.map((folder) => `${folder}/**`)]),
       ),
-      "quick-builds": {
-        command: ["node tools/build.ts sample", `vp test run ${needBuilds.join(" ")}`],
-        cache: false,
-        dependsOn: ["setup-runtime", "@sanguine.build/blood#quick"],
-      },
       "quick-website": {
         command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
         cache: false,
@@ -182,7 +173,8 @@ export default defineConfig({
           ...still,
           "quick-early",
           "quick-tests",
-          "quick-builds",
+          "quick-core",
+          "@sanguine.build/blood#quick",
           "quick-website",
           "@sanguine.build/proto-effect#verify",
           "@sanguine.build/schema-tool#verify",

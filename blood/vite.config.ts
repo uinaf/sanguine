@@ -10,12 +10,11 @@ const input = [
 ];
 
 const wasm = { output: "dist/core.wasm", command: "node ../tools/build.ts core" };
-const schemacheck = { output: "dist/schemacheck.wasm", command: "node ../tools/build.ts codec" };
 
 /** The guard builds only the programs that hold a changed package, by the name of their package. */
 export const programs: Record<string, { output: string; command: string }> = {
   wasm,
-  schemacheck,
+  schemacheck: { output: "dist/schemacheck.wasm", command: "node ../tools/build.ts codec" },
 };
 
 export default defineConfig({
@@ -37,13 +36,8 @@ export default defineConfig({
         dependsOn: setup,
       },
       quick: {
-        command: [
-          `${blood} check`,
-          `${blood} lint`,
-          schemacheck.command,
-          `${blood} test --engine vm`,
-        ],
-        cache: { input, output: [schemacheck.output, "dist/codec.stamp"] },
+        command: [`${blood} check`, `${blood} lint`, `${blood} test --engine vm`],
+        cache: { input, output: [] },
         dependsOn: ["ci-core"],
       },
       ...Object.fromEntries(
