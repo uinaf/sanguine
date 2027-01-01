@@ -199,6 +199,7 @@ class World {
   #removalMade = 0;
   #time = usualTime;
   readonly #pending: Array<Op> = [];
+  readonly #hasEnds: boolean;
 
   constructor(
     random: Random,
@@ -215,6 +216,7 @@ class World {
     this.#trees = trees;
     this.#passes = passes;
     this.#ends = ends;
+    this.#hasEnds = ends.chance(30);
     this.#frames = frames;
     this.#seen = seen;
     this.#parts = parts;
@@ -259,7 +261,7 @@ class World {
       return this.#send(pending);
     }
 
-    if (this.#ends.chance(16)) {
+    if (this.#hasEnds && this.#ends.chance(16)) {
       return this.#send(this.#endAccess());
     }
 
