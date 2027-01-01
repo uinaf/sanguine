@@ -431,7 +431,6 @@ test("the button comes with the drawing, not before it", async () => {
 
   const add = page.locator("#add-agent");
 
-  await page.waitForFunction("window.openNow !== undefined");
   expect(await add.isVisible()).toBe(false);
   await page.evaluate("window.openNow()");
   await add.waitFor();

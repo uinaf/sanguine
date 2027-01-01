@@ -30,6 +30,7 @@ const html = `<link rel="stylesheet" href="/site.css" />
   <script type="importmap">{"imports":{
     "valibot": "/valibot",
     "@sanguine.build/client/browser": "/room.js",
+    "@sanguine.build/client/drawing": "/drawing.js",
     "@sanguine.build/client/editor": "/client/editor.ts"
   }}</script>`;
 
@@ -65,6 +66,14 @@ export async function openSharedPage(room: string, hasTouch = false) {
       return;
     }
 
+    if (path === "/drawing.js") {
+      const body = 'export { presence as presenceLimits } from "/client/drawing/limits.ts";';
+
+      await route.fulfill({ contentType, body });
+
+      return;
+    }
+
     if (path === "/valibot") {
       await route.fulfill({
         contentType,
@@ -96,7 +105,7 @@ export async function openSharedPage(room: string, hasTouch = false) {
       await join((callbacks) => (window.board = surface(paper, { ...callbacks, select() {}, zoom() {} })));
     `,
   });
-  await page.waitForFunction(() => "board" in window);
+  await page.waitForFunction(() => "board" in window || "openNow" in window);
 
   return page;
 }

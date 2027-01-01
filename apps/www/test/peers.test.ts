@@ -199,116 +199,140 @@ async function controlled(page: Page) {
   });
 }
 
-const frame = async (page: Page, now: number) =>
-  page.evaluate((at) => {
-    window.speedNow = at;
-    window.speedFrames.shift()?.(at);
-    const cursor = document.querySelector('#peers g[data-peer="a"]');
-    const trail = cursor?.previousElementSibling;
+const follow = (page: Page, places: ReadonlyArray<Peer["at"]>, draws = false) =>
+  page.evaluate(
+    ({ places, draws }) => {
+      const shown: Array<{ now: number; x: number; y: number; line: Array<string> }> = [];
+      const first = window.speedNow;
+      let next = 0;
 
-    return {
-      cursor: cursor?.getAttribute("transform") ?? "",
-      trail: (trail?.getAttribute("points") ?? "").split(" ").filter(Boolean),
-      frames: window.speedFrames.length,
-    };
-  }, now);
+      for (let now = first; now <= first + places.length * 25 + 300; now += 25 / 3) {
+        window.speedNow = now;
 
-test("a cursor moves between two samples", async () => {
+        for (; next < places.length && first + next * 25 <= now + 0.01; next += 1) {
+          const at = places[next] ?? { x: 0, y: 0 };
+          const trail = draws ? places.slice(Math.max(0, next - 9), next + 1) : [];
+
+          window.deliver([{ tab: "a", writer: "Ann", at, color: "red", trail }]);
+        }
+
+        window.speedFrames.splice(0).forEach((act) => act(now));
+
+        const cursor = document.querySelector('#peers g[data-peer="a"]');
+
+        const place =
+          cursor
+            ?.getAttribute("transform")
+            ?.match(/-?[\d.]+/gu)
+            ?.map(Number) ?? [];
+
+        const line = cursor?.previousElementSibling?.getAttribute("points") ?? "";
+
+        shown.push({
+          ...{ now: now - first, x: place[0] ?? Number.NaN, y: place[1] ?? Number.NaN },
+          line: line.split(" ").filter(Boolean),
+        });
+      }
+
+      return { shown, waiting: window.speedFrames.length };
+    },
+    { places, draws },
+  );
+
+const even = Array.from({ length: 20 }, (_, index) => ({ x: index * 10, y: 0 }));
+
+test("a cursor in even motion is where the person is now, in every frame, and rests where they stop", async () => {
   const page = await openPeers();
+
   await controlled(page);
-  await page.evaluate(() => {
-    window.deliver([{ tab: "a", writer: "Ann", at: { x: 1, y: 2 }, color: "red", trail: [] }]);
-    window.deliver([{ tab: "a", writer: "Ann", at: { x: 9, y: 2 }, color: "red", trail: [] }]);
-  });
 
-  expect(await frame(page, 100 + 33 / 4)).toEqual({
-    cursor: "translate(3 2)",
-    trail: [],
-    frames: 1,
-  });
-  expect(await frame(page, 100 + 33 / 2)).toEqual({
-    cursor: "translate(5 2)",
-    trail: [],
-    frames: 1,
-  });
-  expect(await frame(page, 100 + (33 * 3) / 4)).toEqual({
-    cursor: "translate(7 2)",
-    trail: [],
-    frames: 1,
-  });
-  expect(await frame(page, 133)).toEqual({
-    cursor: "translate(9 2)",
-    trail: [],
-    frames: 0,
-  });
-});
+  const { shown, waiting } = await follow(page, even);
+  const moving = shown.filter(({ now }) => now > 150 && now < 475);
 
-test("an unfinished line never runs ahead of its cursor", async () => {
-  const page = await openPeers();
-  await controlled(page);
-  await page.evaluate(() => {
-    window.deliver([
-      { tab: "a", writer: "Ann", at: { x: 1, y: 2 }, color: "red", trail: [{ x: 1, y: 2 }] },
-    ]);
-    window.deliver([
-      {
-        tab: "a",
-        writer: "Ann",
-        at: { x: 9, y: 2 },
-        color: "red",
-        trail: [
-          { x: 1, y: 2 },
-          { x: 5, y: 2 },
-          { x: 9, y: 2 },
-        ],
-      },
-    ]);
-  });
+  expect(moving.length).toBeGreaterThan(30);
 
-  expect(await frame(page, 100 + 33 / 4)).toEqual({
-    cursor: "translate(3 2)",
-    trail: ["1,2", "3,2"],
-    frames: 1,
-  });
-  expect(await frame(page, 100 + 33 / 2)).toEqual({
-    cursor: "translate(5 2)",
-    trail: ["1,2", "5,2"],
-    frames: 1,
-  });
-  expect(await frame(page, 100 + (33 * 3) / 4)).toEqual({
-    cursor: "translate(7 2)",
-    trail: ["1,2", "5,2", "7,2"],
-    frames: 1,
-  });
-  expect(await frame(page, 133)).toEqual({
-    cursor: "translate(9 2)",
-    trail: ["1,2", "5,2", "9,2"],
-    frames: 0,
-  });
-});
-
-test("a long stroke that loses its oldest points still moves between two samples", async () => {
-  const page = await openPeers();
-  await controlled(page);
-  await page.evaluate(() => {
-    for (const first of [0, 8]) {
-      const trail = Array.from({ length: 11 }, (_, at) => ({ x: first + at * 4, y: 2 }));
-
-      window.deliver([
-        { tab: "a", writer: "Ann", at: { x: first + 40, y: 2 }, color: "red", trail },
-      ]);
-    }
-  });
-
-  const shown = [];
-
-  for (const part of [1 / 4, 1 / 2, 3 / 4, 1.01]) {
-    const { cursor, trail } = await frame(page, 100 + 33 * part);
-
-    shown.push([cursor, trail[0], trail.at(-1)]);
+  for (const { now, x } of moving) {
+    expect(Math.abs(x - (now / 25) * 10), `at ${now} ms`).toBeLessThan(1);
   }
 
-  expect(shown).toEqual([42, 44, 46, 48].map((x) => [`translate(${x} 2)`, "8,2", `${x},2`]));
+  expect(Math.max(...shown.map(({ x }) => x)), "a stop shows no far place").toBeLessThan(190 + 14);
+
+  for (const [index, { now, x }] of shown.entries()) {
+    const before = shown[index - 1]?.x ?? x;
+
+    expect(before - x, `it goes back softly at ${now} ms`).toBeLessThan(1.5);
+  }
+
+  expect(shown.at(-1)).toMatchObject({ x: 190, y: 0 });
+  expect(waiting, "a still cursor asks for no frame").toBe(0);
+});
+
+test("a late sample does not send a cursor back", async () => {
+  const page = await openPeers();
+
+  await controlled(page);
+
+  const late = await page.evaluate(async () => {
+    const seen: Array<number> = [];
+
+    for (const [now, x] of [
+      [100, 0],
+      [125, 10],
+      [150, 20],
+      [175, 30],
+      [225, 50],
+      [250, 60],
+    ] as const) {
+      while (window.speedNow < now) {
+        window.speedNow += 5;
+        window.speedFrames.splice(0).forEach((act) => act(window.speedNow));
+        const cursor = document.querySelector('#peers g[data-peer="a"]');
+        seen.push(Number(/-?[\d.]+/u.exec(cursor?.getAttribute("transform") ?? "")?.[0]));
+      }
+
+      window.deliver([{ tab: "a", writer: "Ann", at: { x, y: 0 }, color: "red", trail: [] }]);
+    }
+
+    return seen;
+  });
+
+  expect(late).toEqual(late.toSorted((one, other) => one - other));
+});
+
+test("a cursor turns a corner without a jump and never shows further off than it may", async () => {
+  const page = await openPeers();
+
+  await controlled(page);
+
+  const corner = [
+    ...Array.from({ length: 10 }, (_, index) => ({ x: index * 40, y: 0 })),
+    ...Array.from({ length: 10 }, (_, index) => ({ x: 360, y: (index + 1) * 40 })),
+  ];
+
+  const { shown } = await follow(page, corner);
+
+  for (const [index, { x, y }] of shown.entries()) {
+    const before = shown[index - 1] ?? { x, y };
+
+    expect(Math.hypot(x - before.x, y - before.y)).toBeLessThan(40);
+    expect(x).toBeLessThanOrEqual(360 + 16);
+  }
+
+  expect(shown.at(-1)).toMatchObject({ x: 360, y: 400 });
+});
+
+test("an unfinished line ends at its cursor in every frame, also when it loses its oldest points", async () => {
+  const page = await openPeers();
+
+  await controlled(page);
+
+  const { shown } = await follow(page, even, true);
+
+  for (const { x, y, line } of shown.slice(1)) {
+    expect(line.at(-1)).toBe(`${x},${y}`);
+  }
+
+  expect(shown.at(-1)?.line).toEqual(even.slice(-10).map(({ x, y }) => `${x},${y}`));
 });
 
 test("reduced motion jumps to the newest cursor at once", async () => {
@@ -499,4 +523,55 @@ test("the peers lie over the drawing once, let every press through and leave wit
 
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
   expect(await order()).toEqual(["paper"]);
+});
+
+const peer = (tab: string, writer: string, x: number, y: number): Peer => ({
+  ...{ tab, writer, at: { x, y }, color: "red", trail: [] },
+});
+
+test("every name stays on the screen at each edge, also after the view moved", async () => {
+  const page = await openPeers();
+
+  const { right, bottom } = await page.evaluate(() => {
+    const view = document.querySelector<SVGSVGElement>("#paper")?.viewBox.baseVal;
+
+    return {
+      right: (view?.x ?? 0) + (view?.width ?? 0),
+      bottom: (view?.y ?? 0) + (view?.height ?? 0),
+    };
+  });
+
+  const outside = () =>
+    page.locator("[data-peer] rect").evaluateAll(
+      (tags) =>
+        tags.filter((tag) => {
+          const box = tag.getBoundingClientRect();
+
+          return box.right > window.innerWidth || box.bottom > window.innerHeight || box.left < 0;
+        }).length,
+    );
+
+  await deliver(page, [
+    peer("a", "Pip-012345", right - 10, 40),
+    peer("b", "Visitor-a263dd9c", right - 30, bottom - 10),
+    peer("c", "Visitor-00000000", right / 2, bottom - 10),
+  ]);
+  expect(await outside()).toBe(0);
+  expect(await page.locator("[data-peer] text").allTextContents()).toEqual([
+    "Pip · agent",
+    "Merry Panda",
+    "Calm Otter",
+  ]);
+
+  await page.evaluate(() => {
+    const paper = document.querySelector<SVGSVGElement>("#paper");
+    const { x, y, width, height } = paper?.viewBox.baseVal ?? new DOMRect();
+
+    paper?.setAttribute("viewBox", `${x - 60} ${y - 60} ${width} ${height}`);
+  });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await outside(), "the names turn back where there is room").toBe(0);
+  expect(await page.locator('[data-peer="c"] > g > g').getAttribute("transform")).toBe(
+    "translate(0 0)",
+  );
 });
