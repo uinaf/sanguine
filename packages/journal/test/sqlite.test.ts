@@ -557,7 +557,7 @@ test("an old Node hears which one it needs, and the file stays as it was", () =>
   const old = new Proxy(database, { get: () => undefined });
 
   expect(() => openSqliteJournal(old, () => "history")).toThrow(
-    `needs Node 24.15 or newer, but not 25.0 to 25.7. This is Node ${process.versions.node}`,
+    `needs database.limits of node:sqlite, which Node ${process.versions.node} does not have. See the engines field in the package.json of @sanguine.build/journal`,
   );
   expect(database.prepare("SELECT name FROM sqlite_schema").all()).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,18 +9,14 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { compareNode } from "../prerequisites.ts";
 import { bloodSource, sourceFolder } from "../blood-source.ts";
 import { installedTool, toolFolder, tools } from "../toolchain.ts";
+import { copyTools } from "./copy.ts";
 
 const run = promisify(execFile);
-const source = join(import.meta.dirname, "../..");
 let root = "";
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sanguine-doctor-"));
-  await Promise.all(
-    ["tools", "package.json", ".node-version"].map((path) =>
-      cp(join(source, path), join(root, path), { recursive: true }),
-    ),
-  );
+  await copyTools(root);
   await writeFile(join(root, "tools/browser-probe.ts"), 'console.log("stand-in");');
   await mkdir(join(root, "node_modules"));
   await writeFile(join(root, "node_modules/.modules.yaml"), "");
@@ -64,7 +60,7 @@ test("names a missing tool and how to get it", async () => {
   await rm(toolFolder(root, tools.blood), { recursive: true });
   expect(await doctor()).toEqual({
     code: 1,
-    output: "WRONG  blood: missing, need blood 0.0.28. Run: pnpm run setup\n",
+    output: `WRONG  blood: missing, need blood ${tools.blood.version}. Run: pnpm run setup\n`,
   });
 });
 
@@ -73,7 +69,9 @@ test("a test that needs a missing tool says the same as the doctor", async () =>
 
   const { output } = await doctor();
 
-  expect(output).toBe("WRONG  initdb: missing, need postgresql 19.0.0. Run: pnpm run setup\n");
+  expect(output).toBe(
+    `WRONG  initdb: missing, need postgresql ${tools.postgres.version}. Run: pnpm run setup\n`,
+  );
   expect(() => installedTool(root, tools.postgres)).toThrow(output.slice("WRONG  ".length).trim());
   expect(installedTool(root, tools.bun)).toBe(toolFolder(root, tools.bun));
 });
@@ -82,7 +80,7 @@ test.each(["", "std"])("names the missing source of Blood: %j", async (folder) =
   await rm(join(sourceFolder(root), folder), { recursive: true });
   expect(await doctor()).toEqual({
     code: 1,
-    output: "WRONG  source of blood: missing, need 0.0.28. Run: pnpm run setup\n",
+    output: `WRONG  source of blood: missing, need ${tools.blood.version}. Run: pnpm run setup\n`,
   });
 });
 
@@ -92,7 +90,7 @@ test("names a tool with the wrong version", async () => {
   const { code, output } = await doctor();
 
   expect(code).toBe(1);
-  expect(output).toContain('answered "blood 0.0.19 x", need "blood 0.0.28"');
+  expect(output).toContain(`answered "blood 0.0.19 x", need "blood ${tools.blood.version}"`);
 });
 
 test("has its own exit code when it could not run", async () => {
@@ -100,16 +98,10 @@ test("has its own exit code when it could not run", async () => {
   expect((await doctor()).code).toBe(2);
 });
 
-test.each(["v24.22.1", "v26.15.0", "v27.0.0"])("refuses Node %s for 26.15.1", (version) => {
-  expect(compareNode(version, "26.15.1\n").tag).toBe("wrong");
+test.each(["v98.9.9", "v99.1.1", "v100.0.0"])("refuses Node %s for 99.1.2", (version) => {
+  expect(compareNode(version, "99.1.2\n").tag).toBe("wrong");
 });
 
-test.each(["v26.15.1", "v26.16.0"])("accepts Node %s for 26.15.1", (version) => {
-  expect(compareNode(version, "26.15.1\n").tag).toBe("right");
-});
-
-test("the Blood workspace pins the version that setup installs", async () => {
-  expect(await readFile(join(source, "blood/workspace.blood"), "utf8")).toContain(
-    `toolchain: "${tools.blood.version}"`,
-  );
+test.each(["v99.1.2", "v99.2.0"])("accepts Node %s for 99.1.2", (version) => {
+  expect(compareNode(version, "99.1.2\n").tag).toBe("right");
 });

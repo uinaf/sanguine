@@ -59,8 +59,8 @@ The comparison of the core with the model is the second net. It runs the built c
 
 ## Change the Blood version
 
-The lint reads Blood with the compiler's own parser, built from the same version as the pinned compiler. The build stops when the two versions differ.
+The lint reads Blood with the compiler's own parser, built from the same source as the pinned compiler.
 
-1. Set the version, the commit of its tag and the three tree ids in [`blood-source.ts`](../blood-source.ts). In a clone of Blood, `git rev-parse COMMIT:std` gives the id of `std`.
+1. Set the version in [`blood/workspace.blood`](../../blood/workspace.blood), and the commit of its tag and the three tree ids in [`blood-source.ts`](../blood-source.ts). In a clone of Blood, `git rev-parse COMMIT:std` gives the id of `std`.
 2. Build. If a `match` in [`parser/parser.blood`](parser/parser.blood) misses a new kind of syntax, add it there and decide which rules must see it.
 3. Run the tests of the lint.

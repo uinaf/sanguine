@@ -16,10 +16,9 @@ import {
 
 import { readBuilt, root } from "../../built.ts";
 import { CouldNotRun } from "../../exit.ts";
+import journal from "../../../packages/journal/package.json" with { type: "json" };
 import { writeRelease } from "./release.ts";
 import { run } from "./run.ts";
-
-const supportedNode = "^24.15.0 || >=25.8.0";
 
 const Manifest = looseObject({
   name: string(),
@@ -126,7 +125,7 @@ function describe(folder: string, manifest: Manifest, release?: string): Describ
       url: "git+https://github.com/uinaf/sanguine.git",
       directory: folder,
     },
-    engines: { node: supportedNode },
+    engines: { node: journal.engines.node },
     exports: Object.fromEntries(
       Object.entries(exports).map(([entry, path]) => [entry, entryOf(path)]),
     ),

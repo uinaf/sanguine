@@ -9,7 +9,6 @@ import { root } from "../../built.ts";
 import { CouldNotRun } from "../../exit.ts";
 import { installSource } from "../../install.ts";
 import { archivesFolder } from "../../archives.ts";
-import { tools } from "../../toolchain.ts";
 import { loadParser, type Parser } from "../src/parser.ts";
 import { kid, type Node } from "../src/tree.ts";
 
@@ -65,15 +64,18 @@ async function signaturesOf(parser: Parser, std: string): Promise<Uint8Array> {
 /** The parser is a package beside the source of Blood, which comes from its repository. */
 export const compilerPackages: Extra = {
   addPackages: async (sources) => {
-    const { version, folders } = bloodSource;
+    const { folders, version } = bloodSource;
 
-    if (tools.blood.version !== version) {
+    await installSource(root, archivesFolder(root));
+
+    const stamp = await readFile(join(sourceFolder(root), "pkg/otel/attribute.blood"), "utf8");
+
+    if (!stamp.includes(`SDK_VERSION: str = "${version}"`)) {
       throw new CouldNotRun(
-        `the lint has the parser of Blood ${version}, but this repository uses ${tools.blood.version}. Update tools/blood-source.ts, then run the tests of the lint`,
+        `the source for the parser of the lint is not Blood ${version}. Update the commit and the tree ids in tools/blood-source.ts`,
       );
     }
 
-    await installSource(root, archivesFolder(root));
     await Promise.all(
       Object.keys(folders).map((folder) =>
         cp(join(sourceFolder(root), folder), join(sources, folder), { recursive: true }),

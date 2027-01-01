@@ -912,7 +912,11 @@ test("a drag holds a selected stroke, refuses an agent there, and lets go after 
         return;
       }
 
-      const first = await canvas.edit(Stroke.update(stroke, { ink: shifted(stroke.ink, 100) }));
+      let first = await canvas.edit(Stroke.update(stroke, { ink: stroke.ink }));
+
+      for (let tries = 0; first.status === "saved" && tries < 500; tries += 1) {
+        first = await canvas.edit(Stroke.update(stroke, { ink: stroke.ink }));
+      }
 
       heldAnswer = first.status === "refused" ? first.code : first.status;
 
@@ -953,7 +957,6 @@ test("a drag holds a selected stroke, refuses an agent there, and lets go after 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + 40, from.y + 20, { steps: 5 });
-  await page.waitForTimeout(300);
   before.resolve();
   await expect.poll(() => heldAnswer).toBe("held");
   await page.mouse.up();
