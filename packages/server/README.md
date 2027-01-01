@@ -103,7 +103,7 @@ Replace the words in `<...>` before sending.
 | `finish`  | `run`                                                   | Saved changes, proposals and unknown outcomes                    |
 
 - **A refusal has the status 409, and says what to do now.** A call with a wrong form has 400.
-- **Each change has one form:** `{"create":"<type>","as":"<name>","set":{...}}`, `{"update":"<ref>","set":{...}}` or `{"remove":"<ref>"}`. Fields and `x`, `y`, `width`, `height` go in `set`.
+- **Each change has one form:** `{"create":"<type>","as":"<name>","set":{...}}`, `{"update":"<ref>","set":{...}}` or `{"remove":"<ref>"}`. Fields, `x`, `y`, `width`, `height` and `parent` go in `set`.
 - **People see the run and can stop it.** An undo of the whole run works also when it made, moved or removed nodes; it keeps what people changed later.
 - **After a person stops a run, `start` names that Stop.** Undoing an open run also stops it. Undoing a stopped run keeps the original Stop. Undoing a finished or failed run adds no Stop.
 - **Ask the person before sending `after_stop` with that name.** The server remembers the last 1,000 acknowledgments. It can ask again after a restart or when it forgets an acknowledgment. The log still determines which Stop counts. Any local program can acknowledge it. Acknowledgment never replaces a pass check.
@@ -113,9 +113,9 @@ Replace the words in `<...>` before sending.
 - **If `start` times out, ask the person to check the runs.** A run can appear even if the agent never got its name.
 - **If an edit says "Not known", report that its outcome is uncertain.** Do not send it again. A `read` can say `busy` while the edit waits for an answer. Even if a later read shows the requested values, another writer could have saved them.
 - **Each new node has a name (`as`).** The same name in one run makes no second node.
-- **Each HTTP row looks like this:** `["n1","task",{"title":"Paint","week":1},"n1.…"]`. The first value is for `read.nodes` and `read.after`. The second names the type. The third gives the fields, including position and size when you ask for `place: true`.
+- **Each HTTP row looks like this:** `["n1","task",{"title":"Paint","week":1},"n1.…"]`. The first value is for `read.nodes` and `read.after`. The second names the type. The third gives the fields, including position and size when you ask for `place: true`, and the parent of a node inside another.
 - **Read with `place: true` before moving, resizing or removing a node.** Removing it deletes its position and size too. If you read only the fields afterward, the new reference lets you edit only those fields.
-- **Use the last value (`ref`) for `update` or `remove`.** Copy it in full. Each row replaces that node's previous reference, even when the values are identical. A stale reference refuses the whole call. Read again and decide again. After a save or an uncertain outcome, read each affected node before editing it again.
+- **Use the last value (`ref`) for `update`, `remove` or `parent`.** Copy it in full. Each row replaces that node's previous reference, even when the values are identical. A stale reference refuses the whole call. Read again and decide again. After a save or an uncertain outcome, read each affected node before editing it again.
 - **If a hold blocks an edit,** the tool waits up to 10 seconds without repeating it. Other runs can keep working. The refusal can name up to eight submitted nodes that were held. Others may have been held too. Read each target again with its type before deciding what to edit.
 - **A `changed` refusal can show new rows.** Each row shows current values in the same columns as the last read and gives a fresh reference. A row that includes position and size also lets you move, resize or remove the node. Read the other nodes listed in the refusal separately, even if their values look unchanged. Then reconsider the edit.
 - **The text of the canvas stands between marks,** and the answer says that it is data. This does not make a model safe from what a card says.

@@ -38,7 +38,7 @@ import {
   WrongCall,
 } from "./changes.ts";
 import type { openReviews } from "./reviews.ts";
-import type { Known } from "./short-ids.ts";
+import type { Known, ShortIds } from "./short-ids.ts";
 import {
   type Answer,
   asData,
@@ -106,7 +106,7 @@ export const descriptions = {
   start:
     "Start a run with your agent name and task. After a Stop, ask the person before sending after_stop.",
   read: `Read rows as [node,type,values,ref]. Use node only for nodes and after. Each row replaces its previous ref. Read with place:true to move, resize or remove a node. ${isData}`,
-  edit: "Use the latest ref for update or remove. Moving, resizing or removing requires a row with position and size. Ask for place:true when reading. Read each saved node again before editing it. A stale reference refuses the entire call. A changed reply can include new [node,type,values,ref] rows with the same columns. Reconsider before using the new references.",
+  edit: 'Use the latest ref for update or remove. Moving, resizing or removing requires a row with position and size. Ask for place:true when reading. A node inside another shows its parent in values; "parent" in set takes a node ref or null. Read each saved node again before editing it. A stale reference refuses the entire call. A changed reply can include new [node,type,values,ref] rows with the same columns. Reconsider before using the new references.',
   suggest:
     "Propose changes for another person to review. Use the same changes and fresh refs as edit. Give a reason in why. Approval records a decision. It never applies the changes.",
   finish: "End the run and report saved changes, suggestions and unknown outcomes.",
@@ -200,10 +200,16 @@ export async function start({ runs, canvas, person }: At, input: Input<"start">)
   }
 }
 
-function rowOf({ type, short }: Known, node: object, place: boolean) {
+function rowOf({ type, short }: Known, node: object, place: boolean, nodes: ShortIds) {
   const values = valuesOf(node);
   const names = [...describeFields(type).map((field) => field.name), ...(place ? placeNames : [])];
   const fields = Object.fromEntries(names.map((each) => [each, values.get(each) ?? null]));
+  const parent = values.get("parent");
+
+  if (is(string(), parent) && isId(parent)) {
+    fields["parent"] = nodes.shortOf(parent) ?? parent;
+  }
+
   const ref = `${short}.${randomBytes(16).toString("base64url")}`;
 
   const digest = createHash("sha256").update(JSON.stringify(fields)).digest("base64");
@@ -282,7 +288,7 @@ function readNodes(work: Work, input: Input<"read">): Answer {
       continue;
     }
 
-    const row = rowOf(known, node, place);
+    const row = rowOf(known, node, place, work.nodes);
 
     bytes += Buffer.byteLength(row.text);
 
@@ -345,7 +351,7 @@ function changed(work: Work, asked: Input<"edit">["changes"]): Answer {
       continue;
     }
 
-    const row = rowOf(known, node, observation.place);
+    const row = rowOf(known, node, observation.place, work.nodes);
 
     if (row.digest === observation.digest) {
       more.push(short);
