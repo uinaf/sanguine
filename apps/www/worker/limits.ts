@@ -25,6 +25,9 @@ export const sockets = { helloMs: 5000, answerMs: 10_000, queuedBytes: 6 * 1024 
 /** How long the owner waits for the drawing to store a removal. After a start it can take 6 seconds. */
 export const removalAnswerMs = 10_000;
 
+/** How long the owner waits for a page or a change of marks. The Worker loads the whole drawing for it. */
+export const ownerAnswerMs = 30_000;
+
 /** A message with a pass is never larger. */
 export const passMessageBytes = 8 * 1024;
 
