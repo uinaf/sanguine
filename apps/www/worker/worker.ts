@@ -6,8 +6,8 @@ export { Checker } from "@sanguine.build/cloudflare/checker";
 
 export { Canvas, Entrance } from "./entrance.ts";
 
-const deny = (status: number): Response =>
-  new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+const deny = (status: number, why: string | null = null): Response =>
+  new Response(why, { status, headers: { "Cache-Control": "no-store" } });
 
 const actions: ReadonlyMap<string, { readonly action: Action; readonly method: string }> = new Map([
   ["/profile/pass", { action: "pass", method: "POST" }],
@@ -122,6 +122,8 @@ export default {
   fetch: async (request: Request, env: Env): Promise<Response> => {
     const config = readConfig(env);
 
-    return config === undefined ? deny(503) : answer(request, env, config);
+    return config === undefined
+      ? deny(503, "This canvas is closed for now. Your strokes are safe. Try again later.")
+      : answer(request, env, config);
   },
 };

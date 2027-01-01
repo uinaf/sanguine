@@ -1,6 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { encodeServerMessage } from "@sanguine.build/proto/v1";
 import type { signPass } from "@sanguine.build/access";
 import { instance, null_, number, parse, record, string, union } from "valibot";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -13,45 +12,21 @@ const moments = vi.hoisted(() => ({
   keys: () => {},
   asset: () => {},
   arrives: () => {},
-  welcome: () => {},
+  reached: () => {},
   signed: () => {},
   returns: () => {},
 }));
-
-class Room extends EventTarget {
-  binaryType = "arraybuffer";
-  accept() {}
-  close() {}
-  send() {
-    const message = encodeServerMessage({
-      kind: {
-        case: "welcome",
-        value: {
-          ...{ you: { id: "Entrance" }, clientId: "A", historyId: "history" },
-          ...{ position: 1, unreadUpTo: 0 },
-        },
-      },
-    });
-
-    if (!message.ok) {
-      throw new Error("no welcome");
-    }
-
-    const data = new Uint8Array(message.bytes).buffer;
-
-    queueMicrotask(() => {
-      moments.welcome();
-      this.dispatchEvent(new MessageEvent("message", { data }));
-    });
-  }
-}
 
 vi.mock("@sanguine.build/cloudflare/checker", () => ({ Checker: class {} }));
 
 vi.mock("@sanguine.build/cloudflare", () => ({
   cloudflareServer: () => ({
     Canvas: class {},
-    fetch: async () => ({ status: 101, webSocket: new Room() }),
+    reached: async () => {
+      moments.reached();
+
+      return { history: "history", position: 1 };
+    },
   }),
 }));
 
@@ -81,7 +56,6 @@ const setClock = (at: number) => () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: start });
-  vi.stubGlobal("WebSocket", Room);
 });
 
 afterEach(() => {
@@ -183,7 +157,7 @@ test("a live sign-in with its own profile gets a pass", async () => {
   expect(await askForPass()).toMatchObject({ status: 200, cookie: null });
 });
 
-test.each(["arrives", "welcome", "signed", "returns"] as const)(
+test.each(["arrives", "reached", "signed", "returns"] as const)(
   "a sign-in that ends when the request %s gives 401 and no pass",
   async (moment) => {
     const { askForPass, profiles } = await openWorker();

@@ -1,3 +1,4 @@
+import { checkSecrets } from "@sanguine.build/access/inside";
 import type { Bindings as RoomBindings, ObjectNamespace } from "@sanguine.build/cloudflare";
 import {
   check,
@@ -6,6 +7,7 @@ import {
   nonEmpty,
   object,
   pipe,
+  rawCheck,
   regex,
   safeParse,
   string,
@@ -25,6 +27,16 @@ const Config = object({
   ),
   ACCESS_ISSUER: pipe(string(), regex(/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/u)),
   ACCESS_AUDIENCE: pipe(string(), nonEmpty()),
+  PASS_SECRET: pipe(
+    string(),
+    rawCheck(({ dataset, addIssue }) => {
+      try {
+        checkSecrets([dataset.typed ? dataset.value : ""]);
+      } catch {
+        addIssue();
+      }
+    }),
+  ),
   TESTERS: pipe(
     string(),
     transform((list) =>
