@@ -21,12 +21,14 @@ const jobs = (workflow: string): Map<string, string> =>
       .map((job) => [/^ {2}(\S+):/u.exec(job)?.[1] ?? "", job]),
   );
 
-test("a pull request runs the quick checks in one job", async () => {
+test("a pull request runs the quick checks as verify, and the tests of lost edits beside them", async () => {
   const workflow = await readWorkflow("ci");
 
   expect(triggers(workflow)).toEqual(["pull_request"]);
   expect([...jobs(workflow).keys()]).toEqual(["verify"]);
-  expect(workflow).toMatch(/^ {8}run: pnpm run verify:quick$/mu);
+  expect(workflow).toMatch(/^ {4}name: \$\{\{ matrix\.check \}\}$/mu);
+  expect(workflow).toMatch(/^ {10}- check: verify\n {12}script: verify:quick$/mu);
+  expect(workflow).toMatch(/^ {10}- check: lost-edits\n {12}script: verify:lost-edits$/mu);
 });
 
 test("a merge runs the full checks one run at a time", async () => {
