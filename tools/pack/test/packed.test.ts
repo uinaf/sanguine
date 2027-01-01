@@ -7,6 +7,7 @@ import { build, createServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
+import journal from "../../../packages/journal/package.json" with { type: "json" };
 import { installedTool, tools } from "../../toolchain.ts";
 import { packAll, type Packed, refuseAssets } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
@@ -863,11 +864,11 @@ test("an older Node hears which version the packages need", async () => {
 
   const refused = await runPnpm(
     project,
-    ...["add", "--engine-strict", "--config.node-version=24.14.1", "@sanguine.build/journal"],
+    ...["add", "--engine-strict", "--config.node-version=1.0.0", "@sanguine.build/journal"],
   );
 
   expect(refused.code).not.toBe(0);
-  expect(refused.output + refused.problems).toContain("^24.15.0 || >=25.8.0");
+  expect(refused.output + refused.problems).toContain(journal.engines.node);
 });
 
 test("no package is far from its known size", async () => {

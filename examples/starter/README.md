@@ -12,7 +12,7 @@ pnpm starter
 
 The first start takes longer, because it installs and builds everything.
 
-**From a copy of the starter.** Use this path if your npm registry already has the Sanguine packages. In the folder with `server.ts` and `package.json`, use Node 24.15 or later on the 24.x line, or Node 25.8 or later:
+**From a copy of the starter.** Use this path if your npm registry already has the Sanguine packages. In the folder with `server.ts` and `package.json`, use a Node version from the `engines` field of [the journal package](https://github.com/uinaf/sanguine/blob/main/packages/journal/package.json):
 
 ```sh
 npm install

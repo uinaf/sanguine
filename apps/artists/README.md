@@ -52,7 +52,7 @@ whether a save with a lost answer arrived. Old sessions stay in the storage of t
 
 ## Dependencies
 
-The overrides in `pnpm-workspace.yaml` belong to OpenCode 2.6.7. They leave out OpenTUI with its
+The overrides in `pnpm-workspace.yaml` belong to the OpenCode version in [`package.json`](package.json). They leave out OpenTUI with its
 LGPL libraries, and the package installer with its CC-BY-3.0 data. A bundler must send the imports
 of `@npmcli/arborist`, `@npmcli/config` and `pacote` to a module that throws, as
 [the test server](test/server.ts) does. Check these imports and licenses again with each new version.
