@@ -469,7 +469,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           about(edit),
         );
       } else if (isKnown && sayEnd(before) === sayEnd(said)) {
-        if (isLive && !isBusy && isProblem(said) && edit.isKnownSaved) {
+        if (isLive && !isBusy && isProblem(said) && edit.isKnownSaved && item.isChecking !== true) {
           fail(
             "refused but stored",
             `the page has heard of entry ${placeOf(edit)}, and still says that ${who(edit)} is ${sayEnd(said)}`,

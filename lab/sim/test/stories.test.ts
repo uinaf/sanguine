@@ -416,6 +416,27 @@ test("an original row still matches after a failed retry hides it", async () => 
   expect((await runStory(story, { module })).troubles).toEqual([]);
 });
 
+test("a stored edit waits for its lookup before the page says it is saved", async () => {
+  const story: Story = {
+    ...{ seed: 1_206_179, calm: false, tabs: 4, servers: 1, last: 1, lasts: 19_000 },
+    steps: [
+      { do: "edit", at: 2000, tab: 1, act: "move", card: 3, id: 9 },
+      { do: "edit", at: 3000, tab: 3, act: "move", card: 3, id: 4 },
+      { do: "edit", at: 4000, tab: 3, act: "move", card: 1, id: 3 },
+      { do: "edit", at: 4000, tab: 4, act: "move", card: 1, id: 7 },
+      { do: "edit", at: 4458, tab: 2, act: "move", card: 2, id: 13 },
+      { do: "edit", at: 4500, tab: 2, act: "create", card: 1, id: 1 },
+      { do: "edit", at: 4500, tab: 3, act: "move", card: 5, id: 14 },
+      { do: "edit", at: 5000, tab: 2, act: "move", card: 5, id: 15 },
+      { do: "old copy", at: 5000, tab: 2, lasts: 6678 },
+      { do: "close", at: 10_000, tab: 2, lasts: 500, crashes: true, forGood: true },
+      { do: "slow", at: 10_000, tab: 2, ms: 2384, lasts: 1000 },
+    ],
+  };
+
+  expect((await runStory(story, { module })).troubles).toEqual([]);
+});
+
 test("a token holds the whole story", () => {
   const story = newStory(7, 2);
 
