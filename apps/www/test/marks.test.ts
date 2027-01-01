@@ -86,7 +86,7 @@ async function openDeaf() {
   expect(await other.evaluate((text) => restricted.canvas?.save(text), rude)).toBe("saved");
 
   return {
-    ...{ origin, owner, other },
+    ...{ ask, origin, owner, other },
     hears: async (when: "always" | "until it hides" | "never") => {
       expect((await ask(`/test/hears?${new URLSearchParams({ when })}`)).status).toBe(200);
     },
@@ -127,16 +127,19 @@ test("a mark that open pages can still show is not called hidden, and trying aga
 
   await again.goto(`${origin}/owner/marks`);
 
+  await Promise.all(
+    [owner, again].map((page) => page.getByRole("button", { name: "Try again" }).click()),
+  );
+
   for (const page of [owner, again]) {
-    await page.getByRole("button", { name: "Try again" }).click();
     await page.getByRole("button", { name: "Show again" }).waitFor();
     await sees(other, []);
-    expect(await position(), "one edit, also from a page that is out of date").toBe(before + 1);
+    expect(await position(), "one edit, although two pages asked").toBe(before + 1);
   }
 }, 60_000);
 
 test("the owner hears that the drawing does not answer, and nothing is hidden", async () => {
-  const { origin, owner, other, hears } = await openDeaf();
+  const { ask, origin, owner, other, hears } = await openDeaf();
 
   await owner.goto(`${origin}/owner/marks`);
   await owner.getByRole("link", { name: "A mark by" }).click();
@@ -153,6 +156,13 @@ test("the owner hears that the drawing does not answer, and nothing is hidden", 
   await hears("always");
   await clicked;
   await owner.getByText("Tap a mark to hide it").waitFor();
+
+  const gone = { method: "POST", signed: assertionFor(ann), headers: { Origin: origin } };
+
+  expect(await ask("/owner/hide", gone), "a mark that is gone").toMatchObject({
+    status: 303,
+    headers: { location: `${origin}/owner/marks` },
+  });
   expect(await owner.getByRole("heading", { name: "Hidden" }).count()).toBe(0);
   await sees(other, [rude]);
 }, 60_000);

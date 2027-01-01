@@ -135,6 +135,18 @@ async function within<Answer>(ms: number, asked: Promise<Answer>): Promise<Answe
   }
 }
 
+function openTurns() {
+  let last: Promise<unknown> = Promise.resolve();
+
+  return <Done>(work: () => Promise<Done>): Promise<Done> => {
+    const done = last.then(work);
+
+    last = done.catch(() => {});
+
+    return done;
+  };
+}
+
 const shownIn = (drawing: OpenedDrawing): ReadonlyArray<ShownMark> =>
   drawing
     .list(Stroke)
@@ -170,7 +182,8 @@ export class Entrance {
   readonly #marks: ReturnType<typeof openMarks>;
   readonly #join = openPresence();
   readonly #door = openDoor();
-  #listing: Promise<void> = Promise.resolve();
+  readonly #changes = openTurns();
+  readonly #listings = openTurns();
 
   constructor({ storage }: ObjectState, env: Env) {
     this.#env = inNewRoom(env);
@@ -319,20 +332,16 @@ export class Entrance {
     }
   }
 
-  async #hideListed(): Promise<void> {
-    const before = this.#listing;
-    const ended = Promise.withResolvers<void>();
-
-    this.#listing = ended.promise;
-    await before;
-
-    try {
+  #hideListed(): Promise<void> {
+    return this.#listings(async () => {
       const hidden = this.#marks.all().filter(({ state }) => state !== "showing");
 
       await app.hide(this.#env, canvas, new Set(hidden.map(({ id }) => id)));
-    } finally {
-      ended.resolve();
-    }
+    });
+  }
+
+  #changeMark(work: (drawing: OpenedDrawing) => Promise<Response>): Promise<Response> {
+    return this.#changes(() => this.#withDrawing(work));
   }
 
   async #hide(drawing: OpenedDrawing, id: string): Promise<Response> {
@@ -347,7 +356,7 @@ export class Entrance {
     if (mark !== undefined) {
       await this.#marks.keep(mark);
     } else if (kept === undefined) {
-      return say(404);
+      return say(204);
     }
 
     await this.#hideListed();
@@ -429,9 +438,9 @@ export class Entrance {
           marksPage(shownIn(drawing), this.#marks.all(), target),
         );
       case "/owner/hide":
-        return this.#withDrawing((drawing) => this.#hide(drawing, target));
+        return this.#changeMark((drawing) => this.#hide(drawing, target));
       case "/owner/show":
-        return this.#withDrawing((drawing) => this.#showAgain(drawing, target));
+        return this.#changeMark((drawing) => this.#showAgain(drawing, target));
       default:
         return say(404);
     }
