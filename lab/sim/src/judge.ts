@@ -51,10 +51,12 @@ const leftIn = (edit: Edit | undefined) => lineOf(edit).find((each) => each.said
 
 export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge {
   const { object, saw } = stage;
-  const books = openBooks(stage, read);
+  const held: { hands?: Hands } = {};
+  const books = openBooks(stage, read, (bytes) => held.hands?.heldFor(bytes));
   const devices = watchDevices(stage, books);
   const people = watchPeople(stage, books, devices);
   const hands = watchHands(stage, books, people);
+  held.hands = hands;
   const owners = watchOwners(stage, books, people, hands, canvas);
   const talks = watchTalks(stage, books, devices, people);
 

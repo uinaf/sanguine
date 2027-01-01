@@ -6,6 +6,7 @@ import {
   type Place,
   decodeEntry,
   type EditContent,
+  type EntryKind,
   KeptReason,
   type RefusalReason,
   RunEnd,
@@ -38,6 +39,7 @@ export type Stored = SavedEdit & {
   readonly savedAt: number;
   readonly isByAgent: boolean;
   readonly met: Met;
+  readonly entryKind: EntryKind;
   /** The cards that an undo left alone because somebody held them. Only an undo has this. */
   readonly heldBack?: ReadonlySet<string>;
 };
@@ -52,7 +54,7 @@ export function readStored(bytes: Uint8Array): Stored | undefined {
   const { writers, savedAt, kind } = entry.value;
 
   const rest = {
-    ...{ author: sayWriter(writers[0]), writers, savedAt },
+    ...{ author: sayWriter(writers[0]), writers, savedAt, entryKind: kind },
     ...{ isByAgent: writers[0]?.agent !== undefined, met: { ids: [], parents: [] } },
   };
 

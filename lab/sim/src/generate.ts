@@ -554,8 +554,217 @@ function newHolds(
   });
 }
 
+function newEditAct(random: Random, id: number): Act {
+  const { pick, chance } = random;
+
+  return id <= 2
+    ? "create"
+    : pick(
+        ...(["create", "create", "move", "move", "move", "move", "move", "move"] as const),
+        ...([
+          "delete",
+          "create and delete",
+          "nothing",
+          "set a field twice",
+          chance(20) ? "trap" : "move",
+        ] as const),
+      );
+}
+
+function newUndoStory(seed: number, servers: number): Story {
+  const random = newRandom(seed);
+  const { between, chance, pick } = random;
+  const tabs = pick(3, 3, 4);
+  const agent = tabs;
+  const steps: Array<Step> = [];
+  let id = 1;
+
+  const edit = (at: number, tab: number, act: Act, card: number): Step => ({
+    do: "edit",
+    at,
+    tab,
+    act,
+    card,
+    id: id++,
+  });
+
+  const run = (at: number, tab: number, how: (typeof runActs)[number], of: number): Step => ({
+    do: "run",
+    at,
+    tab,
+    how,
+    of,
+    id: id++,
+  });
+
+  const who = (): number => between(1, tabs - 1);
+  const cardOf = (cards: ReadonlyArray<number>): number => cards[between(0, cards.length - 1)] ?? 1;
+
+  const before = between(4, 8);
+  let at = between(100, 200);
+
+  for (let card = 1; card <= before; card += 1) {
+    steps.push(edit(at, who(), "create", card));
+    at += between(80, 160);
+  }
+
+  const agentAt = at + between(100, 200);
+  steps.push(run(agentAt, agent, "start", agent));
+
+  const agentCount = between(4, 14);
+  const extra = between(1, Math.min(4, 9 - before));
+  const allCards = before + extra;
+  const touched = new Set<number>();
+  const grouped = new Set<number>();
+  const moved = new Set<number>();
+  let lastAgentAt = agentAt;
+
+  for (let count = 0; count < agentCount; count += 1) {
+    const editId = id;
+    const act = withGroups(seed, newEditAct(random, editId), editId);
+
+    const creates =
+      act === "create" ||
+      act === "create in a group" ||
+      act === "create and delete" ||
+      act === "set a field twice";
+
+    const card = creates ? before + between(1, extra) : between(1, allCards);
+    const editAt = lastAgentAt + between(80, 160);
+
+    steps.push(edit(editAt, agent, act, card));
+    lastAgentAt = editAt;
+    touched.add(card);
+
+    if (act === "put into a group" || act === "create in a group" || act === "make a group") {
+      grouped.add(card);
+    }
+
+    if (card <= before && inTrees.includes(act)) {
+      moved.add(card);
+    }
+  }
+
+  if (chance(50)) {
+    steps.push(run(lastAgentAt + between(40, 100), agent, "finish", agent));
+  }
+
+  const touchedCards = [...touched];
+  const movedCards = [...moved];
+  const peopleCount = between(3, 12);
+  const during = between(1, peopleCount - 1);
+  const putBack = chance(50) ? during + between(0, peopleCount - during - 1) : -1;
+  let lastPeopleAt = lastAgentAt;
+  let afterAt = lastAgentAt + between(100, 250);
+  const span = Math.max(1, lastAgentAt - agentAt);
+
+  for (let count = 0; count < peopleCount; count += 1) {
+    const isBack = count === putBack;
+
+    if (isBack && id % 2 === 0) {
+      id += 1;
+    }
+
+    const editId = id;
+
+    const act = isBack
+      ? "take out of a group"
+      : withGroups(seed, newEditAct(random, editId), editId);
+
+    const cards =
+      isBack && grouped.size > 0
+        ? [...grouped]
+        : movedCards.length > 0 && chance(60)
+          ? movedCards
+          : touchedCards;
+
+    const card = cardOf(cards);
+    const editAt = count < during ? agentAt + between(50, Math.max(50, span - 20)) : afterAt;
+
+    if (count >= during) {
+      afterAt += between(70, 150);
+    }
+
+    steps.push(edit(editAt, who(), act, card));
+    lastPeopleAt = Math.max(lastPeopleAt, editAt);
+  }
+
+  const undoAt = lastPeopleAt + between(600, 1200);
+  const holdCount = pick(0, 1, 1, 2);
+
+  for (let nth = 0; nth < holdCount; nth += 1) {
+    const card = cardOf(touchedCards);
+    const others = touchedCards.filter((each) => each !== card);
+    const cards = chance(30) && others.length > 0 ? [card, cardOf(others)] : [card];
+
+    steps.push({
+      do: "hold",
+      at: undoAt - between(100, 900),
+      tab: who(),
+      cards,
+      lasts: between(600, 4000),
+      id: id++,
+    });
+  }
+
+  const undoCount = between(1, 3);
+
+  for (let nth = 0; nth < undoCount; nth += 1) {
+    steps.push(run(nth === 0 ? undoAt : undoAt + between(0, 1200), who(), "undo", agent));
+  }
+
+  const around = pick("none", "none", "cut", "close");
+
+  if (around === "cut") {
+    steps.push({
+      do: "cut",
+      at: undoAt - between(0, 300),
+      tab: who(),
+      how: pick(...cuts),
+    });
+  } else if (around === "close") {
+    steps.push({
+      do: "close",
+      at: undoAt + between(-200, 200),
+      tab: who(),
+      lasts: between(0, 2500),
+      crashes: chance(70),
+      forGood: chance(40),
+    });
+  }
+
+  for (let nth = between(0, 2); nth > 0; nth -= 1) {
+    steps.push({
+      do: "kill",
+      at: undoAt - between(40, 350),
+      server: between(1, servers),
+      when: pick("before the commit", "during the commit", "after the commit"),
+      down: between(100, 900),
+      vanishes: chance(30),
+      gently: false,
+    });
+  }
+
+  const lastAt = Math.max(...steps.map((step) => step.at + (step.do === "hold" ? step.lasts : 0)));
+
+  return {
+    seed,
+    calm: true,
+    tabs,
+    servers,
+    last: between(1, servers),
+    agents: Array.from({ length: tabs }, (_, index) => (index + 1 === agent ? 1 : 0)),
+    lasts: lastAt + 3000,
+    steps: steps.toSorted((one, other) => one.at - other.at),
+  };
+}
+
 /** The same seed always gives the same story. */
-export function newStory(seed: number, servers: number): Story {
+export function newStory(seed: number, servers: number, undo = false): Story {
+  if (undo) {
+    return newUndoStory(seed, servers);
+  }
+
   const random = newRandom(seed);
   const { between, chance, pick } = random;
   const lengthMs = pick(3000, 10_000, 30_000);
@@ -569,19 +778,7 @@ export function newStory(seed: number, servers: number): Story {
   for (let id = 1; id <= editCount; id += 1) {
     edits.push({
       ...{ do: "edit", at: between(200, lengthMs), tab: between(1, tabs), id },
-      act:
-        id <= 2
-          ? "create"
-          : pick(
-              ...(["create", "create", "move", "move", "move", "move", "move", "move"] as const),
-              ...([
-                "delete",
-                "create and delete",
-                "nothing",
-                "set a field twice",
-                chance(20) ? "trap" : "move",
-              ] as const),
-            ),
+      act: newEditAct(random, id),
       card: id <= 2 ? id : between(1, 5),
     });
   }
