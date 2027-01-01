@@ -13,6 +13,7 @@ declare global {
   interface Window {
     reported: Array<string>;
     refuseMove: boolean;
+    dragEvents: Array<[ReadonlyArray<string>, { x: number; y: number } | null]>;
   }
 }
 
@@ -62,6 +63,30 @@ function Controls() {
   const state = useSaveState();
   const disabled = state.state !== "saved";
 
+  const add = async (title: string, at: Parameters<typeof Card.create>[1]) => {
+    const answer = await plan.edit(Card.create({ title }, at));
+
+    return answer.status === "saved" ? answer.nodes[0] : undefined;
+  };
+
+  const family = (deep: boolean) => {
+    void (async () => {
+      const table = await add("Table", { x: 50, y: -100 });
+
+      if (table === undefined) {
+        return;
+      }
+
+      const guest = await add("Guest", { parent: table.id, x: 60, y: -110 });
+
+      if (guest === undefined || !deep) {
+        return;
+      }
+
+      await add("Deep", { parent: guest.id, x: 70, y: -120 });
+    })();
+  };
+
   return createElement(
     "div",
     null,
@@ -75,6 +100,28 @@ function Controls() {
         },
       },
       "Add card",
+    ),
+    createElement(
+      "button",
+      {
+        type: "button",
+        disabled,
+        onClick: () => {
+          family(true);
+        },
+      },
+      "Seed family",
+    ),
+    createElement(
+      "button",
+      {
+        type: "button",
+        disabled,
+        onClick: () => {
+          family(false);
+        },
+      },
+      "Seed pair",
     ),
     createElement(
       "button",
@@ -146,6 +193,8 @@ window.reported = [];
 
 window.refuseMove = false;
 
+window.dragEvents = [];
+
 const main = document.createElement("main");
 
 main.style.height = "100vh";
@@ -158,6 +207,9 @@ createRoot(main).render(
     views,
     room: { id: "plan" },
     controls: createElement(Controls),
+    drag: (ids, by) => {
+      window.dragEvents.push([ids, by]);
+    },
     report: (problem) => {
       window.reported.push(problem.message);
     },

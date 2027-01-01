@@ -20,6 +20,8 @@ export type Item = {
   id: string;
   /** In the coordinates of the drawing. */
   box: Box;
+  /** The item that contains this one, or `null` at the top. */
+  parent?: string | null;
   /** Moves the item to this point of the drawing. Without `change`, the surface calls this. */
   move?: ((at: Point) => void) | undefined;
   /** Removes the item. Without `change`, Delete calls this. */
@@ -72,9 +74,10 @@ export type Callbacks = {
   /** Called on each move, without a limit on how often. `null` when the person has left. */
   presence?: ((presence: Presence | null) => void) | undefined;
   /**
-   * The selected marks while the pointer drags them, and how far they are from where the drag began, in
-   * the coordinates of the drawing. Called on each move, without a limit on how often. `null` ends the
-   * drag: after its `save` or `saveAll` has returned, or at once when the person gives it up.
+   * The selected marks and items, and every item inside a moved item, while the pointer drags them,
+   * and how far they are from where the drag began, in the coordinates of the drawing. Called on each
+   * move, without a limit on how often. `null` ends the drag: after its `save` or `saveAll` has
+   * returned, or at once when the person gives it up.
    */
   drag?: ((ids: ReadonlyArray<string>, by: Point | null) => void) | undefined;
 };
@@ -365,6 +368,32 @@ export function surface(
     return items;
   }
 
+  function movingItemPoints(): Map<string, Point> {
+    const points = selectedItemPoints();
+    const children = new Map<string, Array<string>>();
+
+    for (const { id, parent } of itemMap.values()) {
+      if (parent) {
+        const inside = children.get(parent) ?? [];
+
+        inside.push(id);
+        children.set(parent, inside);
+      }
+    }
+
+    for (const id of points.keys()) {
+      for (const child of children.get(id) ?? []) {
+        const at = itemPoint(child);
+
+        if (at !== undefined) {
+          points.set(child, at);
+        }
+      }
+    }
+
+    return points;
+  }
+
   function applyNode(id: string, chosen: boolean) {
     const node = nodeOf(id);
 
@@ -420,7 +449,9 @@ export function surface(
     const changes: Array<Change> = [];
 
     for (const [id, start] of starts) {
-      if (itemMap.has(id)) {
+      const item = itemMap.get(id);
+
+      if (item && !(item.parent && starts.has(item.parent))) {
         changes.push({ kind: "move", id, to: { x: start.x + by.x, y: start.y + by.y } });
       }
     }
@@ -1074,7 +1105,7 @@ export function surface(
       kind: "drag",
       start,
       marks: selection(),
-      items: selectedItemPoints(),
+      items: movingItemPoints(),
       ...still,
       pressed,
       ids: null,
@@ -1096,7 +1127,7 @@ export function surface(
     }
 
     nodeOf(id)?.focus({ preventScroll: true });
-    const items = selectedItemPoints();
+    const items = movingItemPoints();
     const pressed = isAdding ? null : id;
     const heldIds = chosenIds();
 
@@ -1304,8 +1335,8 @@ export function surface(
 
         gesture.by = next;
 
-        if (gesture.ids?.length !== marks.size) {
-          gesture.ids = [...marks].map(({ id }) => id);
+        if (gesture.ids?.length !== marks.size + gesture.items.size) {
+          gesture.ids = [...marks].map(({ id }) => id).concat([...gesture.items.keys()]);
         }
 
         marks.forEach(settle);
@@ -1513,7 +1544,7 @@ export function surface(
 
     if (gesture?.kind !== "nudge") {
       const corner: Corner | null = single ? { x: "right", y: "bottom" } : null;
-      const items = selectedItemPoints();
+      const items = movingItemPoints();
       const heldIds = chosenIds();
 
       callbacks.grab?.(heldIds);
