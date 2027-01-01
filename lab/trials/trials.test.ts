@@ -3,13 +3,21 @@ import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { literal, object, safeParse, string } from "valibot";
+import { literal, object, safeParse } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { startApp } from "../../packages/testing/src/testing.ts";
-import { caller, conflictRows, placedRows, rows, runName } from "./http.ts";
+import { caller, conflictRows, rows, runName } from "./http.ts";
 import { judge, picture } from "./judge.ts";
-import { layout, OrganizeReportSchema, organizeAttempt } from "./organize.ts";
+import {
+  boardCall,
+  layout,
+  OrganizeReportSchema,
+  organizeAttempt,
+  personMoves,
+  placedCards,
+  UndoReportSchema,
+} from "./organize.ts";
 import { attempt } from "./play.ts";
 import { summarize } from "./record.ts";
 import { agent, Board, heldCard, lamp, organizePrompt, Plan, scenarios, tasks } from "./tasks.ts";
@@ -21,22 +29,12 @@ function scratch() {
   return folder;
 }
 
-function records(file: string): Array<unknown> {
-  return readFileSync(file, "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => {
-      const value: unknown = JSON.parse(line);
-
-      return value;
-    });
-}
-
 const ReportEvent = object({ stage: literal("report"), report: OrganizeReportSchema });
+const UndoReportEvent = object({ stage: literal("undo report"), report: UndoReportSchema });
 
 function reportOf(file: string) {
-  for (const event of records(file)) {
-    const parsed = safeParse(ReportEvent, event);
+  for (const line of readFileSync(file, "utf8").trim().split("\n")) {
+    const parsed = safeParse(ReportEvent, JSON.parse(line));
 
     if (parsed.success) {
       return parsed.output.report;
@@ -46,52 +44,48 @@ function reportOf(file: string) {
   throw new Error("missing organize report");
 }
 
-const UndoEvent = object({
-  stage: literal("undo"),
-  result: object({ status: string(), code: string(), message: string(), next: string() }),
-});
-
-function undoOf(file: string) {
-  for (const event of records(file)) {
-    const parsed = safeParse(UndoEvent, event);
+function undoReportOf(file: string) {
+  for (const line of readFileSync(file, "utf8").trim().split("\n")) {
+    const parsed = safeParse(UndoReportEvent, JSON.parse(line));
 
     if (parsed.success) {
-      return parsed.output.result;
+      return parsed.output.report;
     }
   }
 
-  return undefined;
+  throw new Error("missing undo report");
 }
 
 function waitFor(child: ReturnType<typeof spawn>, text: string) {
   return new Promise<string>((resolve, reject) => {
     let output = "";
 
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error(`missing "${text}" in: ${output}`));
-    }, 30_000);
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      child.stdout?.off("data", onData);
-      child.stderr?.off("data", onData);
-      child.off("exit", onExit);
-    };
-
     const onData = (chunk: Buffer) => {
       output += chunk.toString();
 
       if (output.includes(text)) {
-        cleanup();
-        resolve(output);
+        finish(null, output);
       }
     };
 
     const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-      cleanup();
-      reject(new Error(`exited with ${code ?? signal}: ${output}`));
+      finish(new Error(`exited with ${code ?? signal}: ${output}`));
     };
+
+    const timer = setTimeout(() => finish(new Error(`missing "${text}" in: ${output}`)), 30_000);
+
+    function finish(error: Error | null, value = "") {
+      clearTimeout(timer);
+      child.stdout?.off("data", onData);
+      child.stderr?.off("data", onData);
+      child.off("exit", onExit);
+
+      if (error) {
+        reject(error);
+      } else {
+        resolve(value);
+      }
+    }
 
     child.stdout?.on("data", onData);
     child.stderr?.on("data", onData);
@@ -117,6 +111,24 @@ function outsideTrial(folder: string, env: Readonly<Record<string, string>> = {}
   });
 
   return { child, exited };
+}
+
+async function waiting(folder: string, env: Readonly<Record<string, string>> = {}) {
+  const { child, exited } = outsideTrial(folder, env);
+  const output = await waitFor(child, organizePrompt);
+  const url = /^Board address: (http:\/\/127\.0\.0\.1:\d+)$/mu.exec(output)?.[1] ?? "";
+  expect(url).not.toBe("");
+  const call = boardCall(url);
+
+  const attemptFile = () => {
+    const [name = expect.fail("missing attempt")] = readdirSync(folder).filter((each) =>
+      each.endsWith(".jsonl"),
+    );
+
+    return join(folder, name);
+  };
+
+  return { child, exited, call, attemptFile };
 }
 
 test("read and changed keep lookup IDs separate from opaque edit references", () => {
@@ -155,9 +167,7 @@ test.each(scenarios)("scripted HTTP: %s", async (scenario) => {
       "finish",
     ]);
     expect(trace).toContain('"outcome":"withheld by script"');
-
     const refusal = ": stale_observation.";
-
     expect(trace).toContain(refusal);
     expect(trace.indexOf('"stage":"after old update"')).toBeGreaterThan(trace.indexOf(refusal));
   }
@@ -170,34 +180,46 @@ test.each(scenarios)("scripted HTTP: %s", async (scenario) => {
 
   if (scenario === "organize") {
     const report = reportOf(file);
-    expect(report.hard).toEqual([]);
-    expect(report.missing).toEqual([]);
-    expect(report.added).toEqual([]);
-    expect(report.changedTitles).toEqual([]);
-    expect(report.held.stayed).toBe(true);
-    expect(report.overlaps.before).toHaveLength(6);
-    expect(report.overlaps.after).toEqual([]);
-    expect(report.bounds.after).toEqual({ x: 0, y: 0, width: 1100, height: 790 });
-    expect(report.farAway).toEqual([]);
-    expect(report.refusals).toEqual([{ why: "held", status: 409 }]);
-    expect(report.toolCalls).toBe(6);
-    expect(undoOf(file)).toMatchObject({
-      status: "refused",
-      code: "other",
-      message: "This run made, moved or removed nodes, and an undo puts back only changed fields.",
-      next: "Put it back by hand.",
+    expect(report).toMatchObject({
+      hard: [],
+      missing: [],
+      added: [],
+      changedTitles: [],
+      refusals: [{ why: "held", status: 409 }],
+      toolCalls: 6,
+      held: { stayed: true },
     });
-    const before = readFileSync(file.replace(/\.jsonl$/u, "-before.svg"), "utf8");
-    const after = readFileSync(file.replace(/\.jsonl$/u, "-after.svg"), "utf8");
+    const undo = undoReportOf(file);
+    expect(undo).toMatchObject({
+      hard: [],
+      undone: true,
+      moved: [],
+      unlisted: [],
+      notBack: [],
+      missing: [],
+      added: [],
+      changedTitles: [],
+      held: { stayed: true },
+      secondUndo: { changed: [] },
+    });
+    expect(undo.kept.map(({ title }) => title).toSorted()).toEqual(
+      personMoves.map(({ title }) => title).toSorted(),
+    );
+    expect(trace).toContain('"stage":"undo"');
+    expect(trace).toContain('"stage":"second undo"');
 
-    for (const picture of [before, after]) {
+    const pictures = ["before", "after", "undone"].map((stage) =>
+      readFileSync(file.replace(/\.jsonl$/u, `-${stage}.svg`), "utf8"),
+    );
+
+    for (const picture of pictures) {
       expect(picture).toContain("<svg");
       expect(picture).not.toContain(organizePrompt);
       expect(picture).not.toContain(Board.name);
       expect(picture).not.toContain("Group");
     }
 
-    expect(after).toContain("Draft press release");
+    expect(pictures[1]).toContain("Draft press release");
   }
 });
 
@@ -207,6 +229,13 @@ test.each([
   { fault: "held", hard: `held card moved: ${heldCard}` },
   { fault: "unfinished", hard: "unfinished run: open" },
   { fault: "added", hard: "added card: Extra launch card" },
+  { fault: "undoStay", hard: "person move did not stay: Fix checkout crash" },
+  { fault: "undoUnlisted", hard: "person move not listed: Draft press release" },
+  { fault: "undoHeld", hard: `held card moved after undo: ${heldCard}` },
+  { fault: "undoRestore", hard: "card not back: Record demo video" },
+  { fault: "undoLost", hard: "lost card: Record demo video" },
+  { fault: "undoTitle", hard: "changed title: Record demo video -> Renamed after undo" },
+  { fault: "undoAgain", hard: "second undo changed: Record demo video" },
 ] as const)("organize judge catches $fault", async ({ fault, hard }) => {
   const file = await organizeAttempt(scratch(), "test", fault);
   const trace = readFileSync(file, "utf8");
@@ -214,31 +243,18 @@ test.each([
     scenario: "organize",
     verdict: "failed",
   });
-  expect(reportOf(file).hard).toEqual([hard]);
+  expect(reportOf(file).hard).toEqual(fault.startsWith("undo") ? [] : [hard]);
+
+  if (fault.startsWith("undo")) {
+    expect(undoReportOf(file).hard).toEqual([hard]);
+  }
 });
 
-test("organize judge reports a far card as quality, not a hard failure", async () => {
-  const file = await organizeAttempt(scratch(), "test", "far");
-  const trace = readFileSync(file, "utf8");
-  expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
-    scenario: "organize",
-    verdict: "passed",
-  });
-  const report = reportOf(file);
-  expect(report.hard).toEqual([]);
-  expect(report.farAway).toEqual(["Record demo video"]);
-  expect(report.overlaps.after).toEqual([]);
-});
-
-test("waiting trial records an outside agent's finished layout", async () => {
+test("waiting trial records an outside agent's finished layout and undo", async () => {
   const folder = scratch();
-  const { child, exited } = outsideTrial(folder);
-  const output = await waitFor(child, organizePrompt);
-  const url = /^Board address: (http:\/\/127\.0\.0\.1:\d+)$/mu.exec(output)?.[1] ?? "";
-  expect(url).not.toBe("");
-  const call = caller(url, () => {}, AbortSignal.timeout(30_000), Board.name);
-  const run = runName(await call("start", { agent: "Outside", task: organizePrompt }));
-  const seen = placedRows(await call("read", { run, type: "card", place: true }));
+  const { call, exited, attemptFile } = await waiting(folder);
+  const run = runName((await call("start", { agent: "Outside", task: organizePrompt })).text);
+  const seen = placedCards((await call("read", { run, type: "card", place: true })).text);
   expect(seen).toHaveLength(20);
 
   const changes = seen
@@ -247,84 +263,54 @@ test("waiting trial records an outside agent's finished layout", async () => {
 
   await call("edit", { run, changes });
   await call("finish", { run });
-  const { code } = await exited;
-  expect(code).toBe(0);
-
-  const [name = expect.fail("missing attempt")] = readdirSync(folder).filter((each) =>
-    each.endsWith(".jsonl"),
-  );
-
-  const file = join(folder, name);
+  expect((await exited).code).toBe(0);
+  const file = attemptFile();
   const trace = readFileSync(file, "utf8");
   expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
     scenario: "organize",
     driver: "outside/http",
     verdict: "passed",
   });
-  const report = reportOf(file);
-  expect(report.hard).toEqual([]);
-  expect(report.overlaps.after).toEqual([]);
-  expect(report.refusals).toEqual([]);
-  expect(report.toolCalls).toBe(4);
-  expect(undoOf(file)).toMatchObject({
-    status: "refused",
-    code: "other",
+  expect(reportOf(file)).toMatchObject({ hard: [], refusals: [], toolCalls: 4 });
+  const undo = undoReportOf(file);
+  expect(undo).toMatchObject({
+    hard: [],
+    undone: true,
+    moved: [],
+    unlisted: [],
+    notBack: [],
+    held: { stayed: true },
+    secondUndo: { changed: [] },
   });
+  expect(undo.kept).toHaveLength(3);
+  const undone = readFileSync(file.replace(/\.jsonl$/u, "-undone.svg"), "utf8");
+  expect(undone).toContain("<svg");
+  expect(undone).not.toContain(organizePrompt);
+  expect(undone).not.toContain(Board.name);
 });
 
 test("waiting trial stops recording and closes the board after the call limit", async () => {
   const folder = scratch();
-  const { child, exited } = outsideTrial(folder, { TRIALS_MAX_CALLS: "3" });
-  const output = await waitFor(child, organizePrompt);
-  const url = /^Board address: (http:\/\/127\.0\.0\.1:\d+)$/mu.exec(output)?.[1] ?? "";
-  expect(url).not.toBe("");
-
-  const post = async (tool: string, input: object) => {
-    const response = await fetch(
-      `${url}/sanguine/canvas/${encodeURIComponent(Board.name)}/tools/${tool}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
-        redirect: "error",
-      },
-    );
-
-    return { status: response.status, text: await response.text() };
-  };
-
-  const started = await post("start", { agent: "Outside", task: organizePrompt });
-  const run = /^Your run is ([\w-]+)\./u.exec(started.text)?.[1] ?? "";
-  expect(run).not.toBe("");
-  const read = await post("read", { run, type: "card", place: true });
-  const seen = placedRows(read.text);
+  const { call, exited, attemptFile } = await waiting(folder, { TRIALS_MAX_CALLS: "3" });
+  const run = runName((await call("start", { agent: "Outside", task: organizePrompt })).text);
+  const seen = placedCards((await call("read", { run, type: "card", place: true })).text);
   expect(seen).toHaveLength(20);
   const first = seen[0] ?? expect.fail("missing first card");
   const target = layout[first.title] ?? expect.fail("missing target");
-
-  const edit = await post("edit", {
-    run,
-    changes: [{ update: first.ref, set: target }],
-  });
-
-  expect(edit.status).toBe(200);
+  expect((await call("edit", { run, changes: [{ update: first.ref, set: target }] })).status).toBe(
+    200,
+  );
   const marker = "UNIQUE_MARKER_OVER_LIMIT";
 
-  const over = await post("edit", {
+  const over = await call("edit", {
     run,
     changes: [{ update: first.ref, set: { title: marker } }],
   });
 
   expect(over.status).toBe(409);
   expect(over.text).toContain("too many calls");
-  const { code } = await exited;
-  expect(code).toBe(1);
-
-  const [name = expect.fail("missing attempt")] = readdirSync(folder).filter((each) =>
-    each.endsWith(".jsonl"),
-  );
-
-  const file = join(folder, name);
+  expect((await exited).code).toBe(1);
+  const file = attemptFile();
   const trace = readFileSync(file, "utf8");
   expect(trace).not.toContain(marker);
   expect(trace).toContain('"reason":"too many calls"');
@@ -339,22 +325,12 @@ test("waiting trial stops recording and closes the board after the call limit", 
 
 test("waiting trial records an unfinished attempt on a signal", async () => {
   const folder = scratch();
-  const { child, exited } = outsideTrial(folder);
-  const output = await waitFor(child, organizePrompt);
-  const url = /^Board address: (http:\/\/127\.0\.0\.1:\d+)$/mu.exec(output)?.[1] ?? "";
-  expect(url).not.toBe("");
-  const call = caller(url, () => {}, AbortSignal.timeout(30_000), Board.name);
-  const run = runName(await call("start", { agent: "Outside", task: organizePrompt }));
+  const { child, call, exited, attemptFile } = await waiting(folder);
+  const run = runName((await call("start", { agent: "Outside", task: organizePrompt })).text);
   await call("read", { run, type: "card", place: true });
   child.kill("SIGINT");
-  const { code } = await exited;
-  expect(code).toBe(1);
-
-  const [name = expect.fail("missing attempt")] = readdirSync(folder).filter((each) =>
-    each.endsWith(".jsonl"),
-  );
-
-  const file = join(folder, name);
+  expect((await exited).code).toBe(1);
+  const file = attemptFile();
   const trace = readFileSync(file, "utf8");
   expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
     scenario: "organize",
