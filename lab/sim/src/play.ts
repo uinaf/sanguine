@@ -30,8 +30,8 @@ export type Plan = {
   readonly servers: number;
   /** Play the fixed stories before the seeds. */
   readonly fixed?: boolean;
-  /** Play the stories that undo a run that did much. */
-  readonly undo?: boolean;
+  /** Play the stories whose seed divides by this as an undo story. */
+  readonly undoEvery?: number;
   /** Go on after a trouble. */
   readonly all?: boolean;
   /** Asked before each story but the first. */
@@ -45,7 +45,7 @@ function* storiesOf({
   stories,
   servers,
   fixed: withFixed = true,
-  undo = false,
+  undoEvery,
 }: Plan): Generator<{ name: string; story: Story; isNew: boolean }> {
   if (servers === 1 && withFixed) {
     for (const { name, rule, story } of fixed) {
@@ -54,6 +54,8 @@ function* storiesOf({
   }
 
   for (let seed = from; seed < from + stories; seed += 1) {
+    const undo = undoEvery !== undefined && seed % undoEvery === 0;
+
     yield { name: `seed ${seed}`, story: newStory(seed, servers, undo), isNew: true };
   }
 }

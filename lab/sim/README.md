@@ -5,19 +5,19 @@ It runs the shipped room loop, client loop and Blood core in one process, and co
 ```sh
 node lab/sim/main.ts                       # 1,000 stories
 node lab/sim/main.ts --from 5000 --stories 100000 --all --counts
-node lab/sim/main.ts --undo --stories 1000 # every story undoes a run that did much
+node lab/sim/main.ts --undo-every 1 --stories 1000 # every story undoes a run that did much
 node lab/sim/main.ts --replay <token>      # one story again. --trace prints every event
 node lab/sim/main.ts --real --stories 1000 # real SQLite, a real socket, the device of a browser
 node lab/sim/main.ts --help                # every option and exit code
 ```
 
-With `--undo`, every generated story has an agent run that creates, edits, moves and deletes several cards. People change some of those cards afterwards, move one back and now and then hold one. Then somebody undoes the run from any person's tab, sometimes twice, and the server is killed before, during or after that undo.
+With `--undo-every <n>`, each generated story whose seed divides by n has an agent run that acts on several cards. People edit cards during and after the run, sometimes move one back, and hold random cards for random times. Then one to three undos come from random tabs, a tab can go offline or close, and zero to two kills happen around the undo.
 
 On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
 
-`pnpm run verify:stories` plays seeds 1 through 1,140 without `--undo` and seeds 1,141 through 1,260 with it, and the fixed stories, so that it takes no longer than all of seeds 1 through 1,500 did. CI splits those seeds across three jobs. Only the first worker of the first job plays the fixed stories. Each job rejects impossible cases and reports its counts. The required `verify` job checks every seed range and looks for missing cases across all three reports.
+`pnpm run verify:stories` plays seeds 1 through 1,500 and the fixed stories. CI splits those seeds across three jobs. Only the first worker of the first job plays the fixed stories. Each job rejects impossible cases and reports its counts. The required `verify` job checks every seed range and looks for missing cases across all three reports.
 
-It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays up to 24,000 new stories with one server and 12,000 with two each day, in four parts beside each other. Each part plays 76% of its stories without an undo and 8% with one, leaving the rest out so that it takes no longer, and stops after a fixed time and says how many it played and from which seed. The run is red when a story breaks a promise, when a part played less than a quarter of its stories, which counts as no answer, or when a case occurred in none of the parts. Then its output is kept with the token.
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays up to 24,000 new stories with one server and 12,000 with two each day, in four parts beside each other. Each part stops after a fixed time and says how many it played and from which seed. The run is red when a story breaks a promise, when a part played less than a quarter of its stories, which counts as no answer, or when a case occurred in none of the parts. Then its output is kept with the token. CI and the daily run pass `--undo-every 12` to their workers, so every twelfth seed is an undo story and the gap check counts those stories too.
 
 ## When it finds something
 

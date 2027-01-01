@@ -128,6 +128,8 @@ export type Hands = {
     edit: Numbered & { readonly digest: Uint8Array },
     bytes: Uint8Array,
   ) => void;
+  /** The ids that the room held when the core decided this stored entry. */
+  readonly heldFor: (bytes: Uint8Array) => ReadonlySet<string> | undefined;
   /** Why nobody can have held one of these cards since the edit came, or undefined. */
   readonly lieAboutHold: (refused: Refused) => string | undefined;
   /** Whether somebody held a card in its way for all the time since the edit came. */
@@ -157,6 +159,8 @@ export function watchHands(
     string,
     Array<{ server: string; bytes: Uint8Array; opening: Opening | undefined }>
   >();
+
+  const heldByBytes = new Map<string, ReadonlyArray<string>>();
 
   const groups = new Map<string, { number: number; at: number; isOpen: boolean }>();
   const marks = new Map<string, ReadonlyArray<string>>();
@@ -607,6 +611,15 @@ export function watchHands(
     tries: (server, { clientId, number, digest }, bytes) => {
       const opening = opened.get(`${fences.get(server)} ${server} ${clientId} ${number}`);
       triedBy.set(hex(digest), [...(triedBy.get(hex(digest)) ?? []), { server, bytes, opening }]);
+
+      if (opening !== undefined) {
+        heldByBytes.set(Buffer.from(bytes).toString("hex"), opening.ids);
+      }
+    },
+    heldFor: (bytes) => {
+      const ids = heldByBytes.get(Buffer.from(bytes).toString("hex"));
+
+      return ids === undefined ? undefined : new Set(ids);
     },
     isSurelyHeld: ({ server, since, entries: before, edit }) => {
       const opening = opened.get(`${fences.get(server)} ${server} ${edit.client} ${edit.number}`);
@@ -706,9 +719,15 @@ export function watchHands(
           saw("undo left a held card");
 
           for (const card of entry.heldBack) {
+            const home =
+              entry.entryKind.case === "undo"
+                ? canvas.pasts.get(entry.entryKind.value.run)?.traces.get(card)?.home?.place.parent
+                : undefined;
+
+            const met = { ids: [card], parents: home === undefined || home === "" ? [] : [home] };
+
             const isRight = attempts.some(({ server, opening }) => {
               const at = `${server} ${hex(entry.digest)}`;
-              const met = { ids: [card], parents: [] };
 
               if (opening && meets(canvas, met, opening.ids) === undefined) {
                 return false;
@@ -725,7 +744,7 @@ export function watchHands(
               );
             } else if (
               ![...hands].some((hand) => {
-                return counts(hand) && meets(canvas, { ids: [card], parents: [] }, hand.cards);
+                return counts(hand) && meets(canvas, met, hand.cards);
               })
             ) {
               saw("undo left a card held only by the allowance");

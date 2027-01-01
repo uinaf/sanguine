@@ -14,7 +14,7 @@ const usage = `node lab/sim/main.ts [options]
   --stories <n>     stories to play, one seed each. 1000 when not given
   --from <n>        first seed. 1 when not given
   --servers <n>     servers in each story, 1 or 2. 1 when not given
-  --undo            make every generated story undo a run that did much
+  --undo-every <n>  make each story whose seed divides by n undo a run that did much
   --real            real SQLite, a real socket and the device of a browser in place of the fakes
   --minutes <n>     stop after this time, at the end of a story. --stories is the most then
   --least <n>       with --minutes: fewer stories than this are no verdict
@@ -51,7 +51,7 @@ const options = {
   servers: { type: "string", default: "1" },
   minutes: { type: "string" },
   least: { type: "string", default: "1" },
-  undo: { type: "boolean", default: false },
+  "undo-every": { type: "string" },
   real: { type: "boolean", default: false },
   all: { type: "boolean", default: false },
   quick: { type: "boolean", default: false },

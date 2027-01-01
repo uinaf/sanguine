@@ -1,15 +1,14 @@
-import type { Difference, Item, Kept, Run as PageRun, WrittenObject } from "@sanguine.build/client";
+import type {
+  Difference,
+  Item,
+  Kept,
+  KeptPart,
+  Run as PageRun,
+  WrittenObject,
+} from "@sanguine.build/client";
 import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
 
-import {
-  type Books,
-  type Edit,
-  type ExpectedUndo,
-  keyOf,
-  keptViewOf,
-  type KeptView,
-  type Said,
-} from "./books.ts";
+import { type Books, type Edit, keyOf, type KeptView, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
 import {
   authorIn,
@@ -17,8 +16,10 @@ import {
   decide,
   empty,
   objectIn,
+  plain,
   sayCanvas,
   sayTask,
+  sayWriter,
   shown,
   taskOf,
 } from "./canvas.ts";
@@ -118,70 +119,23 @@ const saidIn = (item: Item): Said => {
 const sizeOf = (differences: ReturnType<typeof compare>): number =>
   differences.reduce((sum, { place }) => sum + (place.includes(" of ") ? 1 : 3), 0);
 
-const sayKept = (part: KeptView): string =>
-  JSON.stringify([
-    part.object,
-    part.gone,
-    part.what,
-    part.why,
-    part.field,
-    part.value,
-    part.writer,
-  ]);
+const keptOf = (part: KeptPart): KeptView => [
+  part.object,
+  part.what,
+  part.why,
+  part.what === "field" ? part.field : "",
+  part.what === "field" ? plain(part.value) : "",
+  "writer" in part ? sayWriter(part.writer) : "",
+];
 
-const sayUndo = (undo: ExpectedUndo): string =>
-  JSON.stringify([undo.number, undo.back, undo.elsewhere, undo.kept.map(sayKept).toSorted()]);
-
-const undoneOf = (run: PageRun): ExpectedUndo | undefined =>
-  run.state.case === "undone"
-    ? {
-        number: run.number,
-        back: run.state.back,
-        elsewhere: run.state.elsewhere,
-        kept: run.state.kept.map(keptViewOf),
-      }
-    : undefined;
-
-let nextUndoToken = 1;
-
-const pageUndos = new WeakMap<
-  ReadonlyArray<PageRun>,
-  { readonly text: string; readonly token: number }
->();
-
-const expectedUndoTexts = new WeakMap<ReadonlyArray<ExpectedUndo>, string>();
-
-const pageUndosOf = (runs: ReadonlyArray<PageRun>) => {
-  let found = pageUndos.get(runs);
-
-  if (found === undefined) {
-    found = {
-      text: runs
-        .flatMap((run) => {
-          const undo = undoneOf(run);
-
-          return undo === undefined ? [] : [sayUndo(undo)];
-        })
-        .join("\n"),
-      token: nextUndoToken,
-    };
-    nextUndoToken += 1;
-    pageUndos.set(runs, found);
-  }
-
-  return found;
-};
-
-const sayExpectedUndos = (undos: ReadonlyArray<ExpectedUndo>): string => {
-  let text = expectedUndoTexts.get(undos);
-
-  if (text === undefined) {
-    text = undos.map(sayUndo).join("\n");
-    expectedUndoTexts.set(undos, text);
-  }
-
-  return text;
-};
+const pageUndosOf = (runs: ReadonlyArray<PageRun>): string =>
+  JSON.stringify(
+    runs.flatMap(({ number, state }) =>
+      state.case === "undone"
+        ? [{ number, back: state.back, elsewhere: state.elsewhere, kept: state.kept.map(keptOf) }]
+        : [],
+    ),
+  );
 
 const inOrder = (one: Edit, other: Edit): number =>
   (one.number ?? Infinity) - (other.number ?? Infinity) || one.id - other.id;
@@ -604,8 +558,8 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   }
 
   function compareRuns(tab: number, seen: ReadonlyArray<PageRun>): void {
-    const page = pageUndosOf(seen).text;
-    const log = sayExpectedUndos(books.undos());
+    const page = pageUndosOf(seen);
+    const log = JSON.stringify(books.undos());
 
     if (page !== log) {
       fail(
@@ -659,9 +613,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     const least = Math.max(page.position, connection === "live" ? page.goal : 0);
     const found = find(least, entries.length);
 
-    const isLatest = visiblePosition !== undefined && visiblePosition === entries.length;
-
-    if (isLatest) {
+    if (visiblePosition !== undefined && visiblePosition === entries.length) {
       compareRuns(tab, runs);
     }
 
@@ -1054,11 +1006,13 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         page.drawn = text;
       }
 
-      const isLatest = visiblePosition !== undefined && visiblePosition === entries.length;
-      const runsToken = isLatest ? pageUndosOf(picture.runs).token : 0;
+      const runsSeen =
+        visiblePosition !== undefined && visiblePosition === entries.length
+          ? picture.runs.map((run) => `${run.number} ${run.state.case}`).join(",")
+          : "";
 
       const known = [
-        ...[text, runsToken, entries.length, page.position, page.goal, page.drawn === text],
+        ...[text, runsSeen, entries.length, page.position, page.goal, page.drawn === text],
         ...[isBusy(), isWithoutCore(), failedCores()],
         ...editsOf(tab).map(
           ({ state, number, choice }) => `${number} ${state} ${choice === "done"}`,

@@ -1,27 +1,25 @@
 import { createHash } from "node:crypto";
 
-import type { Kept, KeptPart } from "@sanguine.build/client";
-import { withWriters, type WrittenObject } from "@sanguine.build/core";
+import type { Kept } from "@sanguine.build/client";
 import { largestName } from "@sanguine.build/core/inside";
 import {
   type Change,
   type EditContent,
   encodeEditContent,
+  KeptReason,
   type Sender,
+  type Undo,
 } from "@sanguine.build/proto/v1";
 
 import {
   authorIn,
-  cardOf,
   type Canvas,
   decide,
   empty,
   isDoneBy,
   marksOf,
-  plain,
   readStored,
   say,
-  sayCard,
   sayEntry,
   sayTask,
   sayWriter,
@@ -91,25 +89,7 @@ type Before = Pick<
   readonly choice?: "done";
 };
 
-export type KeptView = {
-  readonly object: string;
-  readonly gone: string;
-  readonly what: string;
-  readonly why: string;
-  readonly field: string;
-  readonly value: string;
-  readonly writer: string;
-};
-
-export const keptViewOf = (part: KeptPart): KeptView => ({
-  object: part.object,
-  gone: part.gone === undefined ? "" : sayCard(part.gone.id, cardOf(part.gone)),
-  what: part.what,
-  why: part.why,
-  field: part.what === "field" ? part.field : "",
-  value: part.what === "field" ? plain(part.value) : "",
-  writer: "writer" in part ? sayWriter(part.writer) : "",
-});
+export type KeptView = readonly [string, string, string, string, string, string];
 
 export type ExpectedUndo = {
   readonly number: number;
@@ -173,118 +153,83 @@ const isPoison = ({ kind }: Change): boolean =>
 
 const sayDigest = (digest: string): string => digest.slice(0, 8);
 
-type UndoRecord = { readonly position: number; readonly did: string };
+const placedWhy: ReadonlyArray<string | undefined> = [
+  undefined,
+  "changed",
+  undefined,
+  "held",
+  undefined,
+  "blocked",
+];
 
-const goneText = (gone: ReadonlyMap<string, WrittenObject>, object: string): string => {
-  const old = gone.get(object);
-
-  return old === undefined ? "" : sayCard(old.id, cardOf(old));
-};
+const fieldWhy = ["", "changed", "", "held", "", "", "objectFull"];
+const objectWhy = ["", "", "deleted", "held", "inUse"];
 
 const keptOf = (
-  line: string,
+  line: Undo["objects"][number],
   after: Canvas,
-  gone: ReadonlyMap<string, WrittenObject>,
-): KeptView => {
-  if (line.endsWith(" stays deleted")) {
-    const object = line.slice(0, -" stays deleted".length);
+  by: (place: number) => string,
+): Array<KeptView> => {
+  const { objectId: id, keptFields, objectStays } = line;
+  const place = placedWhy[line.placeStays];
+  const point = placedWhy[line.pointStays];
 
-    return {
-      object,
-      gone: goneText(gone, object),
-      what: "object",
-      why: "deleted",
-      field: "",
-      value: "",
-      writer: "",
-    };
-  }
+  return [
+    ...(place === undefined ? [] : [[id, "place", place, "", "", by(line.placeWriter)] as const]),
+    ...(point === undefined ? [] : [[id, "point", point, "", "", by(line.pointWriter)] as const]),
+    ...keptFields.map(({ field, reason }) => {
+      const now = after.cards.get(id)?.fields.get(field);
 
-  const at = line.indexOf(" stays, ");
-  const whatPart = line.slice(0, at);
-  const rest = line.slice(at + " stays, ".length);
-  const byAt = rest.lastIndexOf(", by ");
-  const whyText = rest.slice(0, byAt);
-  const why = whyText === "full" ? "objectFull" : whyText === "in use" ? "inUse" : whyText;
-  const writer = rest.slice(byAt + ", by ".length);
-
-  const what =
-    whatPart.startsWith("the place of ") || whatPart.startsWith("the point of ")
-      ? whatPart.startsWith("the place of ")
-        ? "place"
-        : "point"
-      : whatPart.startsWith("card ") || whatPart.startsWith("group of ")
-        ? "object"
-        : "field";
-
-  const ofAt = whatPart.indexOf(" of ");
-  const field = what === "field" ? whatPart.slice(0, ofAt) : "";
-
-  const object =
-    what === "place" || what === "point"
-      ? whatPart.slice("the place of ".length)
-      : what === "field"
-        ? whatPart.slice(ofAt + " of ".length)
-        : whatPart;
-
-  if (what === "field") {
-    const now = after.cards.get(object)?.fields.get(field);
-
-    return {
-      object,
-      gone: goneText(gone, object),
-      what,
-      why,
-      field,
-      value: now?.value ?? "a missing field",
-      writer: now?.writer ?? "nobody",
-    };
-  }
-
-  return { object, gone: goneText(gone, object), what, why, field: "", value: "", writer };
+      return [
+        id,
+        "field",
+        fieldWhy[reason] ?? "objectFull",
+        field,
+        now?.value ?? "a missing field",
+        now?.writer ?? "nobody",
+      ] as const;
+    }),
+    ...(objectStays === KeptReason.unspecified
+      ? []
+      : [
+          [
+            id,
+            "object",
+            objectWhy[objectStays] ?? "inUse",
+            "",
+            "",
+            objectStays === KeptReason.deleted ? "" : by(line.objectWriter),
+          ] as const,
+        ]),
+  ];
 };
 
-const undoOf = (
-  number: number,
-  { did }: UndoRecord,
-  after: Canvas,
-  gone: ReadonlyMap<string, WrittenObject>,
-): ExpectedUndo => {
-  let back = 0;
-  const elsewhere: Array<string> = [];
-  const kept: Array<KeptView> = [];
+const undoOf = (undo: Undo, writers: Stored["writers"], after: Canvas): ExpectedUndo => {
+  const by = (place: number): string => sayWriter(writers[place - 1]);
 
-  for (const line of did.split("; ")) {
-    if (line === "") {
-      continue;
-    }
-
-    if (
-      line.includes(" goes back ") ||
-      line.endsWith(" goes") ||
-      / comes back(?: elsewhere)?(?:, at the bound)?$/u.test(line)
-    ) {
-      back += 1;
-
-      if (/ comes back elsewhere(?:, at the bound)?$/u.test(line)) {
-        const id = /^(?:card|group) (.+?) in "/u.exec(line)?.[1];
-
-        if (id !== undefined) {
-          elsewhere.push(id);
-        }
-      }
-    } else {
-      kept.push(keptOf(line, after, gone));
-    }
-  }
-
-  return { number, back, elsewhere, kept };
+  return {
+    number: undo.run,
+    back: undo.objects.reduce(
+      (sum, line) =>
+        sum +
+        line.back.length +
+        Number(line.place !== undefined) +
+        Number(line.point !== undefined) +
+        Number(line.removed),
+      undo.returned.length,
+    ),
+    elsewhere: undo.returned.flatMap(({ object, elsewhere }) =>
+      object !== undefined && elsewhere ? [object.id] : [],
+    ),
+    kept: undo.objects.flatMap((line) => keptOf(line, after, by)),
+  };
 };
 
 /** `read` gives what is stored after a position. */
 export function openBooks(
   { story, fail, saw }: Stage,
   read: (after: number) => ReadonlyArray<Uint8Array>,
+  heldFor?: (bytes: Uint8Array) => ReadonlySet<string> | undefined,
 ): Books {
   const edits = new Map<number, Edit>();
   const entries: Array<{ entry: Stored; bytes: Uint8Array }> = [];
@@ -292,55 +237,21 @@ export function openBooks(
   const places = new Map<number, number>();
   const devices = new Map<string, Set<number>>();
   const numbers = new Map<string, { position: number; digest: string }>();
-  const undos = new Map<number, UndoRecord>();
-  const gone = new Map<string, WrittenObject>();
-  let undoList: ReadonlyArray<ExpectedUndo> | undefined;
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
   const order = ({ id }: Edit): number => [...edits.keys()].indexOf(id);
 
-  function noteEntry(entry: Stored, position: number): void {
-    const kind = entry.entryKind;
-
-    if (kind.case === "edit") {
-      let changed = false;
-
-      for (const change of kind.value.changes) {
-        if (change.kind.case === "deleted") {
-          const [object] = withWriters({
-            objects: [change.kind.value.object],
-            writers: entry.writers,
-          });
-
-          if (object !== undefined) {
-            gone.set(object.id, object);
-            changed = true;
-          }
-        }
-      }
-
-      if (changed) {
-        undoList = undefined;
-      }
-
-      return;
-    }
-
-    if (kind.case === "undo") {
-      for (const { object } of kind.value.returned) {
-        gone.delete(object.id);
-      }
-
-      undos.set(kind.value.run, { position, did: entry.did ?? "" });
-      undoList = undefined;
-    }
-  }
-
-  function check(edit: Edit, entry: Stored, position: number, fence: number): void {
+  function check(
+    edit: Edit,
+    entry: Stored,
+    position: number,
+    fence: number,
+    bytes: Uint8Array,
+  ): void {
     const { tab, id, sender, task } = edit;
     const about = { tab, about: `edit ${id}` };
     const before = canvases[position - 1] ?? empty;
     const first = places.get(id);
-    const decision = decide(before, edit, entry.heldBack);
+    const decision = decide(before, edit, heldFor?.(bytes) ?? entry.heldBack);
 
     if (first !== undefined) {
       fail("stored twice", `${who(edit)} is entry ${first} and entry ${position}`, about);
@@ -448,9 +359,13 @@ export function openBooks(
   return {
     ...{ edits, entries, canvases, who },
     undos: () =>
-      (undoList ??= [...undos.entries()]
-        .map(([number, record]) => undoOf(number, record, canvases[record.position] ?? empty, gone))
-        .toSorted((one, other) => other.number - one.number)),
+      entries
+        .flatMap(({ entry }, index) =>
+          entry.entryKind.case === "undo"
+            ? [undoOf(entry.entryKind.value, entry.writers, canvases[index + 1] ?? empty)]
+            : [],
+        )
+        .toSorted((one, other) => other.number - one.number),
     add: (tab, id, task, replaces) => {
       const own = structuredClone(task);
 
@@ -546,10 +461,8 @@ export function openBooks(
           );
           canvases.push({ ...(canvases.at(-1) ?? empty), head: position });
         } else {
-          check(edit, entry, position, fence);
+          check(edit, entry, position, fence, bytes);
         }
-
-        noteEntry(entry, position);
       }
     },
     checkAll: () => {

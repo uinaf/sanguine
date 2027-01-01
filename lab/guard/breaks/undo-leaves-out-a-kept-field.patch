@@ -1,7 +1,7 @@
 Break: The client leaves a held field out of what an undo kept
 Promise: undo-keeps-later-work
 Rule: H10
-Script: lab/sim/main.ts --promise undo-keeps-later-work --undo --from 1 --stories 10 --no-fixed --quick
+Script: lab/sim/main.ts --promise undo-keeps-later-work --undo-every 1 --from 1 --stories 10 --no-fixed --quick
 
 diff --git a/packages/client/src/ledger.ts b/packages/client/src/ledger.ts
 index a9ab29733..deffa94b3 100644
