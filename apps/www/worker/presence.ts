@@ -203,7 +203,35 @@ const encoder = new TextEncoder();
 
 /** Cursors and unfinished strokes. Nothing here is stored, and each time is relative to its stream. */
 export function openPresence() {
-  const streams = new Set<ReturnType<typeof viewer>>();
+  const streams = new Map<
+    ReturnType<typeof viewer>,
+    { writer: string; send: Send; told: string }
+  >();
+
+  let again: ReturnType<typeof setTimeout> | undefined;
+
+  function tellHere(): void {
+    const here = [...new Set([...streams.values()].map(({ writer }) => writer))].sort();
+    const text = JSON.stringify({ here });
+
+    for (const one of streams.values()) {
+      if (one.told !== text && one.send(text)) {
+        one.told = text;
+      }
+    }
+
+    if ([...streams.values()].some(({ told }) => told !== text)) {
+      tellHereSoon();
+    }
+  }
+
+  function tellHereSoon(): void {
+    clearTimeout(again);
+
+    if (streams.size > 0) {
+      again = setTimeout(tellHere, limits.goneMs);
+    }
+  }
 
   return (writer: string, send: Send, expires = Infinity) => {
     const opened = Date.now();
@@ -226,13 +254,15 @@ export function openPresence() {
         expires: ended ? Infinity : expires,
       };
 
-      for (const stream of streams) {
+      for (const stream of streams.keys()) {
         stream.offer(item);
       }
     }
 
-    streams.add(own);
     send(JSON.stringify({ joined: tab }));
+
+    streams.set(own, { writer, send, told: "" });
+    tellHere();
 
     return {
       receive: (text: string): boolean => {
@@ -276,6 +306,7 @@ export function openPresence() {
         if (streams.delete(own)) {
           own.close();
           tell(null, Math.max(Date.now(), opened + last), true);
+          tellHereSoon();
         }
       },
     };

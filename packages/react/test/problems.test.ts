@@ -76,7 +76,14 @@ async function newEditor(opening = Promise.resolve()) {
     options = given;
 
     return {
-      ...{ loaded: Promise.resolve(), marks: () => [], peers: () => [], save: ask, saveAll: ask },
+      ...{
+        loaded: Promise.resolve(),
+        marks: () => [],
+        peers: () => [],
+        here: () => [],
+        save: ask,
+        saveAll: ask,
+      },
       addAll: () => ({ ids: ["copy"], saved: ask() }),
       ...{ unsaved: () => unsaved, drop: ask, sendAgain: ask },
       state: () => ({

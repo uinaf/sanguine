@@ -132,6 +132,7 @@ strokes then wait on the device, and the server decides about them later.
 For live cursors, pass a `presence` WebSocket address and draw `room.peers()` over the marks.
 The relay must identify each writer with the same ID as the room. Call `room.save` inside the
 surface callback so the saved mark can take the place of the unfinished line.
+When the relay sends `{ here }`, `room.here()` has each writer with an open page, moving or not.
 
 **The relay must check access itself.** The page sends nothing while it may not edit. It closes the
 presence connection for `no_access`, `no_pass` and whenever it loses the room connection. It waits

@@ -51,8 +51,13 @@ export type OpenDrawing = {
    * list. After the code `unknown`, it can save a stroke twice.
    */
   readonly sendAgain: (id: string) => Promise<void>;
-  /** Others with an open page. Always empty without `presence`. */
+  /** Others whose pointer is on the drawing. Always empty without `presence`. */
   readonly peers: () => ReadonlyArray<Peer>;
+  /**
+   * The writers with an open page, each once and this one too, also when they don't move. Empty until the
+   * relay of `presence` tells it.
+   */
+  readonly here: () => ReadonlyArray<string>;
   /**
    * Shows this person to others. Give it to `surface` as `presence`, and call `save` inside its `save`.
    * Without `presence` it does nothing, and also while the server does not let this person edit.
@@ -66,7 +71,7 @@ export type OpenDrawing = {
 };
 
 export type On = {
-  /** `marks`, `state`, `unsaved`, `drags` and `peers` keep their value until it changes. */
+  /** `marks`, `state`, `unsaved`, `drags`, `peers` and `here` keep their value until it changes. */
   readonly onChange: () => void;
   readonly presence?: URL | undefined;
 };
@@ -114,7 +119,7 @@ export async function drawingOn(
   let queuedChanges = 0;
   let queuedMarks = 0;
   let queuedBytes = 0;
-  const nobody: ReadonlyArray<Peer> = [];
+  const nobody: ReadonlyArray<never> = [];
   const updates = new Map<string, Mark>();
   let isOpen = false;
   let mayOnlyLook = false;
@@ -682,6 +687,7 @@ export async function drawingOn(
       requireSaved(await edits.sendAgain(id));
     },
     peers: () => live?.peers() ?? nobody,
+    here: () => live?.here() ?? nobody,
     showPresence: (now) => {
       live?.show(now);
     },

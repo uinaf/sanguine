@@ -49,7 +49,7 @@ test("four agents draw at once, a fifth hears why not, and Stop keeps what is dr
   const { visit } = await openHome();
   const ann = await visit("ann@example.org", 1280);
   const add = ann.getByRole("button", { name: "Add agent" });
-  const rows = ann.locator("#agents li");
+  const rows = ann.locator("#agents [data-agent]");
 
   await ready(ann);
 
@@ -156,7 +156,7 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
           marks = marks.filter(({ id }) => !erased.has(id));
           onChange();
         },
-        drags: () => new Map(), showDrag() {}, peers: () => peers, showPresence() {}, close() {} };
+        drags: () => new Map(), showDrag() {}, peers: () => peers, here: () => [], showPresence() {}, close() {} };
     }`);
 
   const refused = Promise.withResolvers<void>();
@@ -330,7 +330,7 @@ test("the list closes when its last agent leaves without a stroke", async () => 
     export async function openDrawing({ onChange }) {
       window.leave = () => { peers = []; onChange(); };
       return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
-        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers,
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers, here: () => [],
         showPresence() {}, close() {} };
     }`);
 
@@ -355,7 +355,7 @@ test("above the button the page says who draws, and the list says who is finishe
         onChange();
       };
       return { loaded: Promise.resolve(), state: () => state, marks: () => marks, unsaved: () => [],
-        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers,
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers, here: () => [],
         showPresence() {}, close() {} };
     }`);
 
@@ -425,7 +425,7 @@ test("the button comes with the drawing, not before it", async () => {
     export async function openDrawing() {
       await opened.promise;
       return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
-        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => [],
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => [], here: () => [],
         showPresence() {}, close() {} };
     }`);
 
@@ -470,4 +470,26 @@ test("where there is room, zoom and links are always there, and elsewhere in the
   expect(await zoomIn.isVisible()).toBe(false);
   await menu.click();
   expect(await zoomIn.isVisible()).toBe(true);
+});
+
+test("the page says who is here, also when nobody moves", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1280);
+  const who = ann.locator("#drawers");
+
+  await ready(ann);
+  expect(await who.isVisible(), "alone").toBe(false);
+
+  const ben = await visit("ben@example.org", 1280);
+
+  await ready(ben);
+  await expect.poll(() => who.textContent()).toBe("2 people");
+  await who.click();
+
+  const names = await ann.locator("#agents li").allTextContents();
+
+  expect(names).toEqual(["You", expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/u)]);
+  await ben.context().close();
+  await expect.poll(() => who.isVisible()).toBe(false);
+  expect(await ann.locator("#agents:popover-open").count()).toBe(0);
 });

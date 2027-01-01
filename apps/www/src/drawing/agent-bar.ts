@@ -1,7 +1,7 @@
 import type { Mark } from "@sanguine.build/client/editor";
 import type { OpenDrawing } from "@sanguine.build/client/drawing";
 
-import { agentIn } from "./agents.ts";
+import { agentIn, guestIn } from "./agents.ts";
 import { button, element, label, paper } from "./controls.ts";
 import { type Box, follower, type Look } from "./follow.ts";
 
@@ -66,6 +66,9 @@ async function* linesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string
   }
 }
 
+const count = (size: number, one: string, more: string): string =>
+  size === 0 ? "" : `${size} ${size === 1 ? one : more}`;
+
 function tellWho(drawing: ReadonlyArray<string>): string {
   const [first, second] = drawing.map(agentIn);
 
@@ -91,10 +94,13 @@ function tellEnd(writer: string, why: string): void {
 }
 
 /**
- * "Add agent", and a list of the agents that are here or whose strokes are still on the drawing: stop one,
- * or take away all it drew.
+ * "Add agent", and a list of who is here: each person with an open page, and the agents that draw or whose
+ * strokes are still on the drawing. Stop an agent, or take away all it drew.
  */
-export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">, look: Look) {
+export function agentBar(
+  room: Pick<OpenDrawing, "marks" | "peers" | "here" | "state" | "saveAll">,
+  look: Look,
+) {
   const view = follower(look, freeWindow);
   const add = button("add-agent");
   const open = button("drawers");
@@ -107,6 +113,8 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
   let saving = 0;
   let marks: ReadonlyArray<Mark> | undefined;
   let drew: ReadonlyArray<string> = [];
+  let known: ReadonlyArray<string> | undefined;
+  let people: ReadonlyArray<HTMLElement> = [];
 
   function erase(writer: string): void {
     const gone = inkedBy(room.marks(), writer).filter(({ id }) => !erasing.has(id));
@@ -161,7 +169,38 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
     return { row, halt, title };
   }
 
+  function renderPeople(): void {
+    if (known === room.here()) {
+      return;
+    }
+
+    known = room.here();
+
+    const { you } = room.state();
+
+    for (const row of people) {
+      row.remove();
+    }
+
+    people = known
+      .filter((writer) => agentIn(writer) === undefined)
+      .sort((one, other) => Number(other === you) - Number(one === you))
+      .map((writer) => {
+        const row = document.createElement("li");
+        const title = document.createElement("span");
+
+        title.textContent = writer === you ? "You" : guestIn(writer);
+        row.dataset["person"] = writer;
+        row.append(title);
+
+        return row;
+      });
+    list.append(...people);
+  }
+
   function render(): void {
+    renderPeople();
+
     for (const writer of undone) {
       erase(writer);
     }
@@ -204,11 +243,17 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
       }
     }
 
-    const agents = rows.size === 1 ? "1 agent" : `${rows.size} agents`;
+    const who = [
+      count(people.length, "person", "people"),
+      count(rows.size, "agent", "agents"),
+    ].filter((part) => part !== "");
 
-    if (open.textContent !== agents) {
-      open.textContent = agents;
-      open.hidden = rows.size === 0;
+    const isAlone = rows.size === 0 && people.length < 2;
+
+    open.hidden = isAlone;
+
+    if (open.textContent !== who.join(" · ")) {
+      open.textContent = who.join(" · ");
     }
 
     const happens = tellWho([...rows.keys()].filter((writer) => here.has(writer)));
@@ -217,7 +262,7 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
       happening.textContent = happens;
     }
 
-    if (rows.size === 0 && saving === 0) {
+    if (isAlone && saving === 0) {
       list.hidePopover();
     }
   }

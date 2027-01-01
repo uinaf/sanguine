@@ -363,3 +363,15 @@ test("without access there is no connection and nobody to see, until it is back"
   live.allow("look");
   expect(sockets).toHaveLength(2);
 });
+
+test("who is here stays during a short loss of the connection, and goes with the access", () => {
+  const { live, socket } = open();
+
+  expect(live.here()).toEqual([]);
+  socket().tell({ here: ["ann", "bob"] });
+  expect(live.here()).toEqual(["ann", "bob"]);
+  socket().close();
+  expect(live.here()).toEqual(["ann", "bob"]);
+  live.allow("none");
+  expect(live.here()).toEqual([]);
+});

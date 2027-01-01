@@ -156,6 +156,7 @@
   visibility: hidden;
 }
 .canvas #agents li {
+  min-height: 44px;
   display: flex;
   align-items: center;
 }
