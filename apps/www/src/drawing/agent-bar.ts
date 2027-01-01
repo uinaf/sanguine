@@ -3,6 +3,7 @@ import type { OpenDrawing } from "@sanguine.build/client/drawing";
 
 import { agentIn } from "./agents.ts";
 import { button, element, label, paper } from "./controls.ts";
+import { type Box, follower, type Look } from "./follow.ts";
 
 const post = (path: string, body: string): Promise<Response> =>
   fetch(path, { method: "POST", body, redirect: "error", cache: "no-store" });
@@ -28,9 +29,7 @@ async function stop(writer: string): Promise<void> {
   }
 }
 
-function freeView() {
-  const { x, y, width } = paper.viewBox.baseVal;
-  const scale = width / paper.clientWidth;
+function freeWindow(): Box {
   const tools = label("tools").getBoundingClientRect();
   const isBeside = tools.height > tools.width;
   const left = isBeside ? tools.right : 0;
@@ -38,15 +37,37 @@ function freeView() {
   const bottom = isBeside ? element(".sdk").getBoundingClientRect().top : tools.top;
 
   return {
-    ...{ x: x + left * scale, y: y + top * scale },
-    width: Math.max(1, (paper.clientWidth - left) * scale),
-    height: Math.max(1, (bottom - top) * scale),
+    ...{ x: left, y: top },
+    width: Math.max(1, paper.clientWidth - left),
+    height: Math.max(1, bottom - top),
   };
 }
 
-function tellEnd(answer: string): void {
-  const [writer = "", why] = answer.split("\n");
+function freeView(): Box {
+  const { x, y, width } = paper.viewBox.baseVal;
+  const scale = width / paper.clientWidth;
+  const free = freeWindow();
 
+  return {
+    ...{ x: x + free.x * scale, y: y + free.y * scale },
+    ...{ width: free.width * scale, height: free.height * scale },
+  };
+}
+
+async function* linesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    const lines = (rest + decoder.decode(read.value, { stream: true })).split("\n");
+
+    rest = lines.pop() ?? "";
+    yield* lines;
+  }
+}
+
+function tellEnd(writer: string, why: string): void {
   const name = agentIn(writer) ?? "The agent";
 
   if (why === "failed") {
@@ -60,7 +81,8 @@ function tellEnd(answer: string): void {
  * "Add agent", and a list of the agents that are here or whose strokes are still on the drawing: stop one,
  * or take away all it drew.
  */
-export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">) {
+export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">, look: Look) {
+  const view = follower(look, freeWindow);
   const add = button("add-agent");
   const open = button("drawers");
   const list = label("agents");
@@ -70,6 +92,12 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
   let adding = 0;
   let marks: ReadonlyArray<Mark> | undefined;
   let drew: ReadonlyArray<string> = [];
+
+  function closeEmpty(): void {
+    if (rows.size === 0) {
+      list.hidePopover();
+    }
+  }
 
   function erase(writer: string): void {
     const gone = inkedBy(room.marks(), writer).filter(({ id }) => !erasing.has(id));
@@ -82,7 +110,9 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
       erasing.add(id);
     }
 
-    room.saveAll(gone.map(({ id }) => ({ id, ink: "" }))).catch(() => {
+    const saving = room.saveAll(gone.map(({ id }) => ({ id, ink: "" })));
+
+    saving.then(closeEmpty, () => {
       for (const { id } of gone) {
         erasing.delete(id);
       }
@@ -170,16 +200,40 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
     );
   }
 
+  async function accompany(body: ReadableStream<Uint8Array>): Promise<void> {
+    const agent = crypto.randomUUID();
+    let writer = "";
+
+    try {
+      for await (const line of linesOf(body)) {
+        const [kind, ...words] = line.split(" ");
+
+        if (kind === "place") {
+          const [x = 0, y = 0, width = 0, height = 0] = words.map(Number);
+
+          view.place(agent, { x, y, width, height });
+        } else if (kind === "name") {
+          writer = words[0] ?? "";
+        } else if (kind === "over") {
+          tellEnd(writer, words[0] ?? "");
+        }
+      }
+    } finally {
+      view.forget(agent);
+    }
+  }
+
   async function addOne(): Promise<void> {
     adding += 1;
+    view.start();
     add.ariaBusy = "true";
     say("");
 
     try {
       const answer = await post("/agents/add", JSON.stringify(freeView()));
 
-      if (answer.ok) {
-        void answer.text().then(tellEnd, () => {});
+      if (answer.ok && answer.body !== null) {
+        accompany(answer.body).catch(() => {});
       } else {
         say(
           answer.status === 409
