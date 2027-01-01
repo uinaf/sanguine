@@ -21,7 +21,7 @@ export type Item = {
   /** In the coordinates of the drawing. */
   box: Box;
   /** The item that contains this one, or `null` at the top. */
-  parent?: string | null | undefined;
+  parent?: string | null;
   /** Moves the item to this point of the drawing. Without `change`, the surface calls this. */
   move?: ((at: Point) => void) | undefined;
   /** Removes the item. Without `change`, Delete calls this. */
@@ -311,7 +311,6 @@ export function surface(
   const selected = new Map<string, SVGRectElement>();
   const selectedItems = new Set<string>();
   const itemMap = new Map<string, Item>();
-  let hasParents = false;
   let itemNodes = new Map<string, HTMLElement>();
   let focusedItemId: string | null = null;
 
@@ -370,41 +369,29 @@ export function surface(
   }
 
   function movingItemPoints(): Map<string, Point> {
-    const items = selectedItemPoints();
-
-    if (!hasParents) {
-      return items;
-    }
-
+    const points = selectedItemPoints();
     const children = new Map<string, Array<string>>();
 
-    for (const item of itemMap.values()) {
-      if (item.parent === undefined || item.parent === null || item.parent === "") {
-        continue;
-      }
+    for (const { id, parent } of itemMap.values()) {
+      if (parent) {
+        const inside = children.get(parent) ?? [];
 
-      const list = children.get(item.parent);
-
-      if (list === undefined) {
-        children.set(item.parent, [item.id]);
-      } else {
-        list.push(item.id);
+        inside.push(id);
+        children.set(parent, inside);
       }
     }
 
-    for (const id of items.keys()) {
+    for (const id of points.keys()) {
       for (const child of children.get(id) ?? []) {
-        if (!items.has(child)) {
-          const at = itemPoint(child);
+        const at = itemPoint(child);
 
-          if (at !== undefined) {
-            items.set(child, at);
-          }
+        if (at !== undefined) {
+          points.set(child, at);
         }
       }
     }
 
-    return items;
+    return points;
   }
 
   function applyNode(id: string, chosen: boolean) {
@@ -458,33 +445,15 @@ export function surface(
     }));
   }
 
-  function hasMovedAncestor(id: string, moving: ReadonlyMap<string, Point>): boolean {
-    const seen = new Set<string>();
-
-    for (
-      let parent = itemMap.get(id)?.parent;
-      parent !== undefined && parent !== null && parent !== "" && !seen.has(parent);
-      parent = itemMap.get(parent)?.parent
-    ) {
-      seen.add(parent);
-
-      if (moving.has(parent)) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
   function itemMoveChanges(starts: ReadonlyMap<string, Point>, by: Point): Array<Change> {
     const changes: Array<Change> = [];
 
     for (const [id, start] of starts) {
-      if (!itemMap.has(id) || (hasParents && hasMovedAncestor(id, starts))) {
-        continue;
-      }
+      const item = itemMap.get(id);
 
-      changes.push({ kind: "move", id, to: { x: start.x + by.x, y: start.y + by.y } });
+      if (item && !(item.parent && starts.has(item.parent))) {
+        changes.push({ kind: "move", id, to: { x: start.x + by.x, y: start.y + by.y } });
+      }
     }
 
     return changes;
@@ -1809,14 +1778,9 @@ export function surface(
       const present = new Set(next.map(({ id }) => id));
 
       itemMap.clear();
-      hasParents = false;
 
       for (const item of next) {
         itemMap.set(item.id, item);
-
-        if (item.parent !== undefined && item.parent !== null && item.parent !== "") {
-          hasParents = true;
-        }
       }
 
       refreshNodes();

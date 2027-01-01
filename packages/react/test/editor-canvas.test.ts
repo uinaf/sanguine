@@ -168,21 +168,8 @@ const dragTable = async (page: EditorPage) => {
   await page.mouse.move(table.x + 45, table.y + 25, { steps: 5 });
 };
 
-const marqueeAll = async (page: EditorPage) => {
-  const boxes = await Promise.all(["Table", "Guest", "Deep"].map((title) => boxOf(page, title)));
-  const left = Math.min(...boxes.map((box) => box.x)) - 12;
-  const top = Math.min(...boxes.map((box) => box.y)) - 12;
-  const right = Math.max(...boxes.map((box) => box.x + box.width)) + 12;
-  const bottom = Math.max(...boxes.map((box) => box.y + box.height)) + 12;
-
-  await page.mouse.move(left, top);
-  await page.mouse.down();
-  await page.mouse.move(right, bottom, { steps: 5 });
-  await page.mouse.up();
-};
-
-const marqueePair = async (page: EditorPage) => {
-  const boxes = await Promise.all(["Table", "Guest"].map((title) => boxOf(page, title)));
+const marquee = async (page: EditorPage, titles: ReadonlyArray<string>) => {
+  const boxes = await Promise.all(titles.map((title) => boxOf(page, title)));
   const left = Math.min(...boxes.map((box) => box.x)) - 12;
   const top = Math.min(...boxes.map((box) => box.y)) - 12;
   const right = Math.max(...boxes.map((box) => box.x + box.width)) + 12;
@@ -1418,7 +1405,7 @@ test("a selected table and its guests move once together, by pointer and arrow k
   const { page, server, file } = await visit();
 
   await seedFamily(page);
-  await marqueeAll(page);
+  await marquee(page, allTitles);
   expect(await page.locator("[data-item][data-selected='true']").count()).toBe(3);
   const ids = await allStates(page);
 
@@ -1473,7 +1460,7 @@ test("nodes inside paint above their parent, and clicking or the marquee selects
   expect(await itemOf(page, "Guest").getAttribute("data-selected")).toBeNull();
 
   await page.mouse.click(900, 500);
-  await marqueeAll(page);
+  await marquee(page, allTitles);
   expect(await page.locator("[data-item][data-selected='true']").count()).toBe(3);
 });
 
@@ -1507,7 +1494,7 @@ test("deleting a selected table and guest removes the guest before the table", a
   await seedPair(page);
   const ids = await Promise.all(["Table", "Guest"].map((title) => itemState(page, title)));
 
-  await marqueePair(page);
+  await marquee(page, ["Table", "Guest"]);
   expect(await page.locator("[data-item][data-selected='true']").count()).toBe(2);
   await page.keyboard.press("Delete");
   await expect.poll(() => page.locator("[data-item]").count()).toBe(0);
