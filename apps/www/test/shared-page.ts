@@ -16,7 +16,7 @@ const site = "https://sanguine.build";
 const html = `<link rel="stylesheet" href="/site.css" />
   <link rel="stylesheet" href="/canvas.css" />
   <body class="home canvas">
-  <div id="studio"><svg id="paper"></svg></div><p id="save"></p>
+  <div id="studio" hidden><svg id="paper"></svg></div><p id="save"></p>
   <div id="controls"></div><button id="share"></button>
   <div id="begin"><p id="agent-problem"></p><p id="happening"></p><button id="add-agent"></button></div>
   <header>

@@ -416,3 +416,23 @@ test.each([
 
   expect(covered).toEqual([]);
 });
+
+test("the button comes with the drawing, not before it", async () => {
+  const page = await openSharedPage(`
+    const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
+    const opened = Promise.withResolvers();
+    window.openNow = opened.resolve;
+    export async function openDrawing() {
+      await opened.promise;
+      return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => [],
+        showPresence() {}, close() {} };
+    }`);
+
+  const add = page.locator("#add-agent");
+
+  await page.waitForFunction("window.openNow !== undefined");
+  expect(await add.isVisible()).toBe(false);
+  await page.evaluate("window.openNow()");
+  await add.waitFor();
+});
