@@ -12,9 +12,10 @@ export const seats = { most: 16, eachProfile: 8, heldMs: placeKeptMs };
 export const lobby = { most: 16, eachProfile: 8 };
 
 /**
- * `each`: the live profiles of one tester. `seconds`: how long one lasts after its last visit.
+ * `each`: the live profiles of one tester. Every new browser and every cleared one takes another.
+ * `seconds`: how long one lasts after its last visit.
  */
-export const profiles = { each: 16, seconds: 30 * 24 * 60 * 60 };
+export const profiles = { each: 64, seconds: 30 * 24 * 60 * 60 };
 
 /** `most` seconds also bounds how long a tester who lost access stays connected. */
 export const passSeconds = { most: 600 };
