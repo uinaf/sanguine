@@ -14,6 +14,7 @@ import {
   encodeServerMessage,
   type Hello,
   KeptReason,
+  ReconnectReason,
   RefusalReason,
   type RefusedHeld,
   type SavedEdit,
@@ -542,6 +543,127 @@ const refused = (reason: RefusalReason): State => ({
 });
 
 const savedAt = (position: number): AnswerOutcome => ({ case: "saved", value: { position } });
+
+const removalRequest = (personId = "Ann", id = 1) => ({
+  personId,
+  endsRuns: true,
+  by: "owner",
+  requestId: new Uint8Array(16).fill(id),
+});
+
+const removalEntry = (request: ReturnType<typeof removalRequest>, savedAtTime = 2): Uint8Array =>
+  must(
+    encodeEntry({
+      format: 6,
+      writers: [],
+      savedAt: savedAtTime,
+      kind: { case: "accessEnded", value: { ...request } },
+    }),
+  );
+
+test("a removed person may hear that an edit is saved before its entry, and then the connection ends", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(entryOf(1, "create"));
+  now.stores(removalEntry(removalRequest()));
+  now.answers(1, savedAt(1));
+  now.hears({ case: "reconnect", value: { reason: ReconnectReason.passNeeded } });
+  expect(whats(now)).toEqual([]);
+});
+
+test("after such an answer, a removed person hears no entry", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(entryOf(1, "create"));
+  now.stores(removalEntry(removalRequest()));
+  now.answers(1, savedAt(1));
+  now.gives(0);
+  expect(whats(now)).toContain("saved before its entry");
+});
+
+test("a stored removal does not excuse a saved answer for an entry above the removal", () => {
+  const now = court();
+  const request = removalRequest();
+
+  now.stores(removalEntry(request));
+  now.judge.removalStored(request, 1, now.run.stage.now());
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(entryOf(1, "create", { savedAt: 3 }));
+  now.answers(1, savedAt(2));
+  expect(whats(now)).toContain("saved before its entry");
+});
+
+test("a removed person's undo done by another entry is not saved but not stored", () => {
+  const now = court();
+  const request = removalRequest();
+  const { undo, kept, asked } = startsRun(now);
+
+  now.judge.asks(1, 2, asked);
+  now.keeps([{ edit: { ...asked, ...nameOf(2), ...requestOf(2, undo) }, state: "open" }]);
+  now.draws({
+    list: [
+      ...now.listed(2, undefined),
+      { key: keyFor(2), work: undo, state: "waiting", step: "kept" },
+    ],
+  });
+  now.sends(2);
+  now.stores(
+    must(
+      encodeEntry({
+        ...{ ...kept, writers: [Ann] },
+        kind: {
+          case: "undo",
+          value: { ...requestOf(2, undo), run: 1, objects: [], returned: [] },
+        },
+      }),
+    ),
+  );
+  now.gives(0);
+  now.answers(2, savedAt(2));
+  now.ends(2, saved(2));
+  now.judge.asks(1, 4, asked);
+  now.draws({
+    list: [...now.listed(2, saved(2)), { key: keyFor(4), work: undo, state: "saved", position: 2 }],
+  });
+  now.stores(removalEntry(request));
+  now.judge.removalStored(request, 3, now.run.stage.now());
+  now.slips({ connection: "offline" });
+  now.judge.finish();
+  expect(whats(now)).toEqual([]);
+});
+
+test.for([
+  ["another person", removalRequest("Bo")],
+  ["no removal", undefined],
+] as const)("a removal does not excuse a saved answer for %s", ([, request]) => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(entryOf(1, "create"));
+
+  if (request !== undefined) {
+    now.stores(removalEntry(request));
+  }
+
+  now.answers(1, savedAt(1));
+  expect(whats(now)).toEqual(["saved before its entry"]);
+});
+
+test("a removal does not excuse an answer for an entry that is not in the log", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(removalEntry(removalRequest()));
+  now.answers(1, savedAt(2));
+  expect(whats(now)).toContain("left before it was stored");
+});
 
 const refusedFor = (reason: RefusalReason): AnswerOutcome => ({
   case: "refused",
@@ -1132,6 +1254,54 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.draws({});
     now.slips({ connection: "offline" });
     now.judge.look();
+  },
+  "wrote after removal": (now) => {
+    const request = removalRequest();
+
+    now.stores(removalEntry(request));
+    now.judge.removalStored(request, 1, now.run.stage.now());
+    now.asks(1, "create");
+    now.sends(1);
+    now.stores(entryOf(1, "create"));
+  },
+  "removal entry is wrong": (now) => {
+    const request = removalRequest();
+    const other = removalRequest("Bo", 2);
+
+    now.stores(removalEntry(other));
+    now.judge.removalStored(request, 1, now.run.stage.now());
+  },
+  "content after removal": (now) => {
+    const request = removalRequest();
+
+    now.stores(removalEntry(request));
+    now.judge.removalStored(request, 1, now.run.stage.now());
+    now.gives(0);
+  },
+  "removed person lost an edit": (now) => {
+    const request = removalRequest();
+
+    now.stores(removalEntry(request));
+    now.judge.removalStored(request, 1, now.run.stage.now());
+    now.slips({ connection: "offline" });
+    now.asks(1, "create");
+    const edit = now.judge.editAt(1, "id", 1);
+
+    if (edit === undefined) {
+      throw new Error("the case has no edit");
+    }
+
+    edit.choice = "done";
+    now.keeps([]);
+    edit.choice = undefined;
+    now.judge.finish();
+  },
+  "removed page stayed connected": (now) => {
+    const request = removalRequest();
+
+    now.stores(removalEntry(request));
+    now.judge.removalStored(request, 1, now.run.stage.now());
+    now.judge.finish();
   },
 };
 

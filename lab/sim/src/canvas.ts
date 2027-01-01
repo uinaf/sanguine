@@ -40,6 +40,8 @@ export type Stored = SavedEdit & {
   readonly isByAgent: boolean;
   readonly met: Met;
   readonly entryKind: EntryKind;
+  /** What an end of access says. Only an end of access has this. */
+  readonly accessEnded?: Extract<EntryKind, { readonly case: "accessEnded" }>["value"];
   /** The cards that an undo left alone because somebody held them. Only an undo has this. */
   readonly heldBack?: ReadonlySet<string>;
 };
@@ -89,6 +91,20 @@ export function readStored(bytes: Uint8Array): Stored | undefined {
                 : [],
           ),
         ),
+      };
+    case "accessEnded":
+      return {
+        ...{
+          clientId: "",
+          number: 0,
+          digest: new Uint8Array(32),
+          oldestOpenEdit: 1,
+          changes: [],
+        },
+        ...rest,
+        about: undefined,
+        name: undefined,
+        accessEnded: kind.value,
       };
     default:
       return undefined;
@@ -167,6 +183,30 @@ export const empty: Canvas = {
   ...{ cards: new Map(), deleted: new Set(), runs: new Map(), pasts: new Map() },
   head: 0,
 };
+
+const personOfRunAuthor = (author: string): string | undefined =>
+  / in run \d+ for ([\s\S]*)$/u.exec(author)?.[1];
+
+export function endAccess(
+  canvas: Canvas,
+  personId: string,
+  endsRuns: boolean,
+  position: number,
+): Canvas {
+  if (!endsRuns) {
+    return { ...canvas, head: position };
+  }
+
+  const runs = new Map(canvas.runs);
+
+  for (const [number, author] of canvas.runs) {
+    if (personOfRunAuthor(author) === personId) {
+      runs.delete(number);
+    }
+  }
+
+  return { ...canvas, runs, head: position };
+}
 
 export const plain = (value: Value | undefined): string =>
   value?.kind.case === "text"

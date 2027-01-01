@@ -174,6 +174,7 @@ async function connect(client: number, seed = 1): Promise<Seen> {
     { tab: 1, client, sender: { id: "Ann" }, process: { name: "Ann.1", isAlive: true } },
     {
       process: { name: "server 1.1", isAlive: true },
+      accepts: () => true,
       join: () => ({
         receive: (bytes) => {
           seen.got.push({ at: run.stage.now(), byte: bytes[0] });

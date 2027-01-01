@@ -1,0 +1,19 @@
+Break: An edit that waited during a removal is saved after it
+Promise: removed-means-out
+Rule: S9
+Script: lab/sim/main.ts --promise removed-means-out --replay sim1_hZAxbsMwDEWvUvyZg1w4RaNjdC0yMBbRurClVKScIfDdA1lO260bIeo98vMGFQnwfU8YeJrhLRchGJ8V_pmgkhfJCt8RJlbbCv6QaAr_7qg7tff6wznXEdTkUns3hASPr1Ry5AkENvhX5xzBxlmasum38jNd4fFdRG1M8alEjnqVLAEr7S4Jo-2iYxPxedtyrBEIPBg85rQIapwc4A__wF2DXx7wkIXtF-9_8Cy7twpqVEe4SNYUN8nAceGWSWLQtxL1ccs_Geuo46HeaT2tdw
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+index 4cc300a72..014493bbf 100644
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1822,8 +1822,9 @@ function runRoom(start: Start): Room {
+ 
+     noteEnd(opened.ends, opened.requests, position, request);
+     forgetWaiting(
+       ({ proposal, from }) =>
++        false &&
+         affected(proposal.sender, request) &&
+         (request.endsRuns ||
+           from.peer.pass !== undefined ||
+           from.lastGrant?.source === GrantSource.signed),
