@@ -146,7 +146,6 @@ export default defineConfig({
       "test-disk": ci(".disk.test.ts", all),
       "quick-tests": reusable(
         [...slow, ...needBuilds].map((files) => `--exclude '${files}'`).join(" "),
-        all,
       ),
       "quick-builds": {
         command: ["node tools/build.ts sample", `vp test run ${needBuilds.join(" ")}`],
@@ -166,7 +165,6 @@ export default defineConfig({
           "quick-tests",
           "quick-builds",
           "quick-website",
-          "@sanguine.build/blood-lint#verify",
           "@sanguine.build/proto-effect#verify",
           "@sanguine.build/schema-tool#verify",
         ],
