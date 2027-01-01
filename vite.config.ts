@@ -23,6 +23,7 @@ const generated = [
 const still = ["check", "licenses", "workflows"];
 
 const core = ["setup-runtime", "@sanguine.build/blood#ci-core"];
+const quick = ["setup-quick", "@sanguine.build/blood#ci-core"];
 const all = ["setup-all", "@sanguine.build/blood#ci-core"];
 const codec = ["setup-all", "@sanguine.build/blood#build"];
 const builds = [...codec, "@sanguine.build/blood-lint#build", "@sanguine.build/guard#build"];
@@ -162,17 +163,18 @@ export default defineConfig({
         `--maxWorkers=2 ${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slow, ...needCore])}`,
         [],
       ),
-      "quick-core": ci(needCore.join(" ")),
+      "quick-core": ci(needCore.join(" "), quick),
       "quick-tests": ci(
         without([...slow, ...needCore, ...withoutCore.map((folder) => `${folder}/**`)]),
+        quick,
       ),
       "quick-website": {
         command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
         cache: false,
-        dependsOn: core,
+        dependsOn: quick,
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
-      "setup-workflows": { command: "node tools/setup.ts --workflows", cache: false },
+      "setup-quick": { command: "node tools/setup.ts --quick", cache: false },
       workflows: { command: workflows, cache: false, dependsOn: ["setup-all"] },
       quick: {
         command: workflows,
@@ -180,7 +182,7 @@ export default defineConfig({
         dependsOn: [
           "check",
           "licenses",
-          "setup-workflows",
+          "setup-quick",
           "quick-early",
           "quick-core",
           "quick-tests",
