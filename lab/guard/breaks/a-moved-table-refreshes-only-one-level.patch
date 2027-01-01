@@ -1,0 +1,54 @@
+Break: A moved table refreshes only its direct children and forgets the levels below
+Promise: a-node-reads-as-written
+Rule: #17
+Test: packages/client/test/moving.test.ts > a moved table gives new values to every guest inside it, and only those
+
+--- a/packages/client/src/nodes.ts
++++ b/packages/client/src/nodes.ts
+@@ -102,20 +102,21 @@
+     leftOut: (type) =>
+       [...seen.values()].filter(
+         ({ object, node }) =>
+           node === undefined && (type === undefined || object.type === type.name),
+       ).length,
+     find: (id) => seen.get(id)?.node,
+     read,
+     follow: (nextObjects, ids) => {
+       objects = nextObjects;
+       const targets = new Set(ids);
++      const direct = new Set(targets);
+ 
+       const hasParents =
+         children.size > 0 || [...targets].some((id) => nextObjects.get(id)?.place.parentId);
+ 
+       for (const id of targets) {
+         const before = seen.get(id);
+         const object = nextObjects.get(id);
+ 
+         if (hasParents) {
+           const oldParent = before?.object.place.parentId ?? "";
+@@ -134,21 +135,23 @@
+ 
+             if (newParent !== "") {
+               const kids = children.get(newParent) ?? new Set<string>();
+ 
+               kids.add(id);
+               children.set(newParent, kids);
+             }
+           }
+ 
+           for (const child of children.get(id) ?? []) {
+-            targets.add(child);
++            if (direct.has(id)) {
++              targets.add(child);
++            }
+           }
+         }
+ 
+         const fresh = object === undefined ? undefined : read(object);
+         const old = before?.node;
+         const node = old !== undefined && fresh !== undefined && areSame(old, fresh) ? old : fresh;
+ 
+         if (object === undefined) {
+           seen.delete(id);
+         } else {

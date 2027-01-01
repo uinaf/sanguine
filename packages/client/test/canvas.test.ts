@@ -55,7 +55,17 @@ test("nodes come in pixels and with their defaults, each type for itself", async
   const { canvas } = await livePlan(task("one"), note("hint"));
 
   expect(canvas.list(Task)).toEqual([
-    { id: "one", type: "task", title: "one", week: 1, x: 1, y: -0.5, width: 180, height: 80 },
+    {
+      id: "one",
+      type: "task",
+      parent: null,
+      title: "one",
+      week: 1,
+      x: 1,
+      y: -0.5,
+      width: 180,
+      height: 80,
+    },
   ]);
   expect(idsOf(canvas.list(Note))).toEqual(["hint"]);
   expect(canvas.get(Task, idOf(canvas.list(Task), "one"))).toBe(canvas.list(Task)[0]);

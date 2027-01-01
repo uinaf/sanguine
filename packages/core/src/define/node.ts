@@ -39,6 +39,7 @@ export type ReservedName =
 export type NodeValue<Name extends string, Fields extends object> = {
   readonly id: NodeId<Name>;
   readonly type: Name;
+  readonly parent: NodeId | null;
   readonly x: number;
   readonly y: number;
   readonly width: number;
