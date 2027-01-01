@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
-import { glob, mkdtemp, readFile, rm } from "node:fs/promises";
+import { glob, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import {
   type IncomingHttpHeaders,
   type OutgoingHttpHeaders,
@@ -18,6 +18,7 @@ import { array, number, object, parse, string } from "valibot";
 import { build } from "vite";
 import { expect, onTestFinished } from "vite-plus/test";
 
+import { secret } from "../../../packages/access/test/by-hand.ts";
 import { readBuilt } from "../../../tools/built.ts";
 import { startWorkerd } from "../../../tools/workerd.ts";
 
@@ -94,6 +95,7 @@ export const settings = (origin: string) => ({
   ORIGIN: origin,
   ACCESS_ISSUER: issuer,
   ACCESS_AUDIENCE: audience,
+  PASS_SECRET: secret,
   TESTERS: "ann@example.org, Ben@example.org",
 });
 
@@ -332,13 +334,14 @@ export async function openRestricted(without?: string, folder?: string) {
 
   onTestFinished(edge.close);
 
-  const vars = Object.entries(settings(edge.origin)).filter(([name]) => name !== without);
+  const given = Object.entries(settings(edge.origin)).filter(([name]) => name !== without);
+  const vars = Object.fromEntries(given);
   const site = folder ? await siteAssets(folder) : undefined;
 
   const server = await startWorkerd({
     ...(await files),
     ...site?.content,
-    "config.capnp": configFor(Object.fromEntries(vars), site?.modules ?? ""),
+    "config.capnp": configFor(vars, site?.modules ?? ""),
   });
 
   onTestFinished(server.stop);
@@ -347,7 +350,10 @@ export async function openRestricted(without?: string, folder?: string) {
   return {
     origin: edge.origin,
     kill: server.kill,
-    start: async () => {
+    start: async (changes: Readonly<Record<string, string>> = {}) => {
+      const config = configFor({ ...vars, ...changes }, site?.modules ?? "");
+
+      await writeFile(join(server.folder, "config.capnp"), config);
       await server.start();
       port = server.port();
     },

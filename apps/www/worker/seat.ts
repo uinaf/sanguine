@@ -10,7 +10,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { instance, is, string } from "valibot";
 
-import { passMessageBytes, passSeconds, sockets } from "./limits.ts";
+import { passMessageBytes, sockets } from "./limits.ts";
 import type { ServerSocket } from "./platform.ts";
 
 /**
@@ -80,8 +80,7 @@ function isWelcome(data: ArrayBuffer | string): boolean {
 const goodbyes: ReadonlySet<number> = new Set([1000, 1001, 1005]);
 
 /**
- * One page between its socket and the room. The room trusts whoever this host names, so nothing reaches
- * it, and nothing comes back, without a pass that is good at that moment.
+ * One page between its socket and the room. Both check its pass, and the room asks for the next one.
  */
 export function openSeat({ page, read, take, openRoom, over, report }: SeatOptions): void {
   let room: ServerSocket | undefined;
@@ -131,15 +130,9 @@ export function openSeat({ page, read, take, openRoom, over, report }: SeatOptio
   }
 
   function hold(next: Pass): void {
-    const left = next.endsAt - Date.now();
-    const askIn = left - Math.min(passSeconds.askBefore * 1000, left / 2);
-
     pass = next;
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = setTimeout(refuse, next.endsAt - Date.now());
-      send(page, bytesOf({ case: "passWanted", value: {} }).buffer);
-    }, askIn);
+    timer = setTimeout(refuse, next.endsAt - Date.now());
   }
 
   async function enter(hello: ArrayBuffer, signed: string, id: string): Promise<void> {
@@ -193,7 +186,7 @@ export function openSeat({ page, read, take, openRoom, over, report }: SeatOptio
     opened.send(hello);
   }
 
-  async function renew(signed: string): Promise<void> {
+  async function renew(to: ServerSocket, message: ArrayBuffer, signed: string): Promise<void> {
     if (isRenewing) {
       refuse();
 
@@ -211,6 +204,7 @@ export function openSeat({ page, read, take, openRoom, over, report }: SeatOptio
 
       if (isGood(next)) {
         hold(next);
+        send(to, message);
       } else {
         refuse();
       }
@@ -234,8 +228,8 @@ export function openSeat({ page, read, take, openRoom, over, report }: SeatOptio
       leave("ended");
     } else if (!isGood()) {
       refuse();
-    } else if (given?.from === "newPass") {
-      renew(given.pass).catch((cause: unknown) => {
+    } else if (isBinary && given?.from === "newPass") {
+      renew(room, data, given.pass).catch((cause: unknown) => {
         fail(new Error("a new pass could not be read", { cause }));
       });
     } else if (isBinary || is(string(), data)) {

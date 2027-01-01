@@ -25,6 +25,10 @@ const Config = object({
   ),
   ACCESS_ISSUER: pipe(string(), regex(/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/u)),
   ACCESS_AUDIENCE: pipe(string(), nonEmpty()),
+  PASS_SECRET: pipe(
+    string(),
+    check((value) => new TextEncoder().encode(value).length >= 32),
+  ),
   TESTERS: pipe(
     string(),
     transform((list) =>
