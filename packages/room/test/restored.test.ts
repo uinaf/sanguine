@@ -93,7 +93,9 @@ test("a person can undo a run from before a restore, up to the lowest restore po
   const ann = await joined(here, "A");
 
   const undo = (name: string, run: number, history: string) => {
-    ann.edit(from(history, asks(name, "ann", undoRun(run))));
+    const number = Number(/\d+/u.exec(name)?.[0]);
+
+    ann.edit(from(history, asks(name, "ann", undoRun(run), number)));
   };
 
   undo("A2/x", 3, "history");

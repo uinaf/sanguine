@@ -32,6 +32,8 @@ export type Log = {
   readonly has: (position: number, edit: Named) => boolean;
   /** The edit that the log has under this number. A snapshot leaves out what its client has settled. */
   readonly find: (edit: Named) => Place | undefined;
+  /** Whether the log or its snapshot has an entry of this client with this number. */
+  readonly hasNumber: (clientId: string, number: number) => boolean;
 };
 
 const placeOf = (entry: Uint8Array | undefined, position: number, edit: Named) => {
@@ -147,6 +149,17 @@ export function newLog(
       }
 
       return undefined;
+    },
+    hasNumber: (clientId, number) => {
+      if (saved.get(clientId)?.has(number) === true) {
+        return true;
+      }
+
+      return entries.some((entry) => {
+        const saved = settledIn(entry);
+
+        return saved?.clientId === clientId && saved.number === number;
+      });
     },
   };
 }
