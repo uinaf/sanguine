@@ -65,6 +65,8 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
   let mustClear = false;
   let stroke: string | null = null;
   let saving: string | null = null;
+  let sentAt: number | undefined;
+  let flush: ReturnType<typeof setTimeout> | undefined;
 
   function tell(): void {
     peers = [...seen.values()].flatMap(({ peer }) => (peer === null ? [] : [peer]));
@@ -89,8 +91,16 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
     }
 
     if ("joined" in message.output) {
-      joined ??= { connection: message.output.joined, at: performance.now() };
+      const fresh = joined === undefined;
+      const now = performance.now();
+
+      joined ??= { connection: message.output.joined, at: now };
       retryMs = limits.firstRetryMs;
+
+      if (fresh && latest !== null) {
+        captured = now;
+        flushSample();
+      }
 
       return;
     }
@@ -167,10 +177,8 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
     }
   }
 
-  function tick(): void {
+  function flushSample(): void {
     const now = performance.now();
-
-    forgetOld(now);
 
     if (
       joined === undefined ||
@@ -178,8 +186,24 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
       socket?.readyState !== WebSocket.OPEN ||
       socket.bufferedAmount >= limits.maxBytes
     ) {
+      if (flush !== undefined) {
+        clearTimeout(flush);
+        flush = undefined;
+      }
+
       return;
     }
+
+    if (sentAt !== undefined && now - sentAt < limits.sampleMs) {
+      if (flush === undefined) {
+        flush = setTimeout(flushSample, limits.sampleMs - (now - sentAt));
+      }
+
+      return;
+    }
+
+    clearTimeout(flush);
+    flush = undefined;
 
     if (captured >= joined.at && now - captured < limits.staleMs) {
       const { connection, at } = joined;
@@ -187,10 +211,25 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
       socket.send(
         JSON.stringify({ connection, elapsed: captured - at, sample: mustClear ? null : latest }),
       );
+      sentAt = now;
     }
 
-    captured = mustClear && latest !== null ? now : undefined;
+    const keep = mustClear && latest !== null;
+
+    captured = keep ? now : undefined;
     mustClear = false;
+
+    if (keep) {
+      flush = setTimeout(flushSample, limits.sampleMs);
+    }
+  }
+
+  function tick(): void {
+    forgetOld(performance.now());
+
+    if (captured !== undefined) {
+      flushSample();
+    }
   }
 
   function connect(): void {
@@ -200,6 +239,9 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
     joined = undefined;
     captured = undefined;
     mustClear = false;
+    sentAt = undefined;
+    clearTimeout(flush);
+    flush = undefined;
 
     own.addEventListener("message", ({ data }) => {
       if (own === socket && !closed.signal.aborted) {
@@ -227,6 +269,7 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
   function clear(): void {
     mustClear = true;
     captured = performance.now();
+    flushSample();
   }
 
   function show(pointer: Pointer | null): void {
@@ -268,6 +311,7 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
       trail: isDrawing ? [...trail, at].slice(-limits.maxPoints) : [],
     };
     captured = performance.now();
+    flushSample();
   }
 
   function disconnect(): void {
@@ -275,6 +319,11 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
 
     socket = undefined;
     joined = undefined;
+    captured = undefined;
+    mustClear = false;
+    sentAt = undefined;
+    clearTimeout(flush);
+    flush = undefined;
     clearTimeout(retry);
     last?.close();
 
@@ -295,7 +344,15 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
 
     if (before === "draw") {
       [latest, stroke, saving] = [null, null, null];
-      clear();
+
+      if (next === "none") {
+        mustClear = false;
+        captured = undefined;
+        clearTimeout(flush);
+        flush = undefined;
+      } else {
+        clear();
+      }
     }
 
     if (next === "none") {
@@ -354,6 +411,7 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
     close(): void {
       closed.abort();
       clearInterval(timer);
+      clearTimeout(flush);
       clearTimeout(retry);
       socket?.close();
       seen.clear();
