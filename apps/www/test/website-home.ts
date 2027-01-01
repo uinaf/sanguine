@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import type { Browser, Page } from "playwright";
 import { picture } from "./website-drawing.ts";
 import { stationary } from "./website-frames.ts";
+import { waitUntil } from "./wait-until.ts";
 
 const portrait = { width: 390, height: 844 };
 const landscape = { width: 844, height: 390 };
@@ -346,7 +347,7 @@ export async function homepage(browser: Browser, url: string, revision: string, 
     if (browser.browserType().name() === "chromium") {
       const committed = await ids(reopened);
       assert.equal(committed.length, 2);
-      await reopened.waitForFunction(async () => {
+      await waitUntil(reopened, async () => {
         const registration = await navigator.serviceWorker.getRegistration();
 
         return registration?.active?.state === "activated";

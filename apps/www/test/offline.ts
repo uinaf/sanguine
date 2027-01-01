@@ -10,6 +10,7 @@ import { chromium, type Page } from "playwright";
 import { number, object, parse } from "valibot";
 import { checkBrowser } from "../../../tools/browser.ts";
 import { CouldNotRun, exit } from "../../../tools/exit.ts";
+import { waitUntil } from "./wait-until.ts";
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const dist = new URL("../dist/", import.meta.url);
@@ -173,7 +174,8 @@ try {
     false,
     async (page) => {
       ids = await draw(page, 1);
-      await page.waitForFunction(
+      await waitUntil(
+        page,
         async () =>
           (await navigator.serviceWorker.getRegistration())?.active?.state === "activated",
       );
@@ -275,7 +277,7 @@ try {
   await visit(false, async (page) => {
     assert.equal(await page.locator("[data-mark]").count(), 2);
     ids = await draw(page, 3);
-    await page.waitForFunction(async () => !!(await caches.match("/")));
+    await waitUntil(page, async () => (await caches.match("/")) !== undefined);
     const context = page.context();
     const second = await context.newPage();
     await second.goto(home);
@@ -295,7 +297,7 @@ try {
     const fresh = await context.newPage();
     await fresh.goto(home);
     await fresh.locator("#controls:not([inert]) #tools").waitFor();
-    await fresh.waitForFunction(async (key) => !(await caches.has(key)), previousCache);
+    await waitUntil(fresh, async (key) => !(await caches.has(key)), previousCache);
     assert.deepEqual(await strokes(fresh), ids);
   });
   await visit(true, async (page) => {
