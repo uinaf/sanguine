@@ -16,6 +16,8 @@ type Cut = Extract<Step, { do: "cut" }>["how"];
 export type Address = {
   readonly process: Process;
   readonly join: (peer: Peer) => Seat;
+  /** The host signs a pass only for people who may still enter (S4, S16). */
+  readonly accepts: (sender: Sender) => boolean;
 };
 
 export type Caller = {
@@ -457,7 +459,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
 
     lines.add(line);
 
-    if (address === undefined) {
+    if (address === undefined || !address.accepts(sender)) {
       stage.saw("connection refused");
       stage.wait(wires.knock());
       stage.after(stage.delay("refuse"), `${name}: nobody answers`, () => {
