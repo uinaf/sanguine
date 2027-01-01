@@ -28,23 +28,23 @@ import { atTop, drag, make, remove } from "./placing.ts";
 const id = "o";
 const field: Field = { name: "x", value: valueOf({ case: "text", value: "v".repeat(2000) }) };
 
+const proposed = (number: number, changes: ReadonlyArray<Change>): Proposal => ({
+  sender: { id: "ann" },
+  oldestOpenEdit: 1,
+  edit: {
+    clientId: "A",
+    number,
+    digest: new Uint8Array(32).with(31, number),
+    changes,
+    run: 0,
+    countsIn: "",
+    ...largestName,
+  },
+});
+
 export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp => ({
   tag: "decide",
-  proposals: [
-    {
-      sender: { id: "ann" },
-      oldestOpenEdit: 1,
-      edit: {
-        clientId: "A",
-        number,
-        digest: new Uint8Array(32).with(31, number),
-        changes,
-        run: 0,
-        countsIn: "",
-        ...largestName,
-      },
-    },
-  ],
+  proposals: [proposed(number, changes)],
 });
 
 const create: Change = {
@@ -614,6 +614,10 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     decide(2, [create]),
     stored,
     decide(1, [missing]),
+  ],
+  "an entry from elsewhere with a number that was refused here": [
+    decide(1, [missing]),
+    { tag: "load", proposals: [proposed(1, [create])], damage: "none", afterOff: 0 },
   ],
   "an object that was created and deleted in a group that got lost": [
     decide(1, [make("lost"), remove("lost")]),
