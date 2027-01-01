@@ -33,7 +33,8 @@ const cards = (count: number): string => (count === 1 ? "1 card" : `${count} car
 
 const fields = (count: number): string => (count === 1 ? "1 field" : `${count} fields`);
 
-const fieldsBack = (count: number): string => `${fields(count)} ${count === 1 ? "is" : "are"} back`;
+const changes = (what: string): string =>
+  what === "" ? "" : `. Its changes to ${what} are undone`;
 
 const keptChanges = (count: number): string =>
   count === 1 ? "1 change stays as it is" : `${count} changes stay as they are`;
@@ -68,12 +69,13 @@ function describe(
   const stay = new Set(state.kept.map(({ node }) => node)).size;
   const back = changed - stay;
   const byCard = stay === 0 || state.back + state.kept.length === changed;
+  const base = `Undone by ${nameOf(state.by.id)} ${at}`;
 
   if (!byCard) {
-    return `Undone by ${nameOf(state.by.id)} ${at}. ${fieldsBack(state.back)}. ${keptChanges(state.kept.length)}:`;
+    return `${base}${changes(state.back === 0 ? "" : fields(state.back))}. ${keptChanges(state.kept.length)}:`;
   }
 
-  const undone = `Undone by ${nameOf(state.by.id)} ${at}. ${cards(back)} ${back === 1 ? "is" : "are"} back`;
+  const undone = `${base}${changes(back === 0 ? "" : cards(back))}`;
 
   return stay === 0
     ? undone

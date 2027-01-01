@@ -68,7 +68,7 @@ test.each(["Promise", "Effect"])("a copy of the %s starter runs with npm start",
   expect(await cardsOf(ann)).toEqual(after);
 
   await ann.getByRole("button", { name: "Undo" }).click();
-  await bob.getByText("12 cards are back").waitFor();
+  await bob.getByText("Its changes to 12 cards are undone").waitFor();
   expect(sumWeeks(await cardsOf(bob))).toBe(sumWeeks(before));
   await expect.poll(() => cardsOf(ann)).toEqual(await cardsOf(bob));
 
@@ -275,7 +275,7 @@ test("two tabs of the copied starter see a week change, the planner and undo", a
     "the undo shows in the other tab",
   );
 
-  expect(undone).toContain("11 cards are back");
+  expect(undone).toContain("Its changes to 11 cards are undone");
   expect(undone).toContain(`${later}: week 4, by you`);
   await until(
     () => weekOf(first, earlier),

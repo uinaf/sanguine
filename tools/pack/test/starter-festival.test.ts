@@ -77,7 +77,9 @@ test("a kill in the middle of the agent's work loses no card and no title, and i
   );
 
   await ann.getByRole("button", { name: `Undo: ${ask} (run 2)` }).click();
-  await expect.poll(() => runOf(bob)).toBe(lineOf(`Undone by you. ${moved} cards are back`));
+  await expect
+    .poll(() => runOf(bob))
+    .toBe(lineOf(`Undone by you. Its changes to ${moved} cards are undone`));
 
   const back = await cardsOf(bob);
 
@@ -230,7 +232,9 @@ test("a person with only a keyboard can do all of it", async ({ skip }) => {
   await expect.poll(() => runOf(page)).toBe(lineOf(`${moved} cards. Stopped by you Undo`));
   expect(await focusOf(page)).toContain(ask);
   await presses(page, button(`Undo: ${ask} (run 2)`), "Enter");
-  await expect.poll(() => runOf(page)).toBe(lineOf(`Undone by you. ${moved} cards are back`));
+  await expect
+    .poll(() => runOf(page))
+    .toBe(lineOf(`Undone by you. Its changes to ${moved} cards are undone`));
   expect(await focusOf(page)).toContain(ask);
 
   const card = page.locator("article").nth(5);

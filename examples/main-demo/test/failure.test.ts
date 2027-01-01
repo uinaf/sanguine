@@ -26,5 +26,5 @@ test.each(failingPlanners)("$name: a planner fault leaves a failed run with undo
   const reopened = await open();
   expect(await lookFor(reopened.run, failed)).toBe(failed);
   await reopened.clicks("Undo");
-  await expect.poll(reopened.run).toContain("1 card is back");
+  await expect.poll(reopened.run).toContain("Its changes to 1 card are undone");
 });
