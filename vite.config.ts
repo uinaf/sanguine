@@ -6,6 +6,7 @@ import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-p
 import { defineConfig } from "vite-plus";
 
 import { replay } from "./tools/replay.ts";
+import { slow } from "./tools/slow.ts";
 
 const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8")
   .split("\n")
@@ -22,6 +23,7 @@ const generated = [
 const still = ["check", "licenses", "workflows"];
 
 const core = ["setup-runtime", "@sanguine.build/blood#ci-core"];
+const quick = ["setup-quick", "@sanguine.build/blood#ci-core"];
 const all = ["setup-all", "@sanguine.build/blood#ci-core"];
 const codec = ["setup-all", "@sanguine.build/blood#build"];
 const builds = [...codec, "@sanguine.build/blood-lint#build", "@sanguine.build/guard#build"];
@@ -29,6 +31,26 @@ const builds = [...codec, "@sanguine.build/blood-lint#build", "@sanguine.build/g
 const disk = "--exclude '**/*.disk.test.ts'";
 const recovery = ["commits", "device"];
 const crashes = ["holds", "kill"];
+
+const withoutCore = [
+  "lab/crowd-proof",
+  "model/test",
+  "packages/access",
+  "packages/artifacts",
+  "tools/schema",
+  "tools/test",
+];
+
+const needCore = ["tools/schema/test/confined", "tools/schema/test/pack"].map(
+  (name) => `${name}.test.ts`,
+);
+
+const workflows = [
+  "node tools/pinned.ts arbitre --profile correctness --shellcheck= --pyflakes=",
+  "node tools/pinned.ts zizmor --offline --no-progress .github",
+];
+
+const without = (files: Array<string>) => files.map((each) => `--exclude '${each}'`).join(" ");
 
 const ci = (args: string, dependsOn = core) => ({
   command: `vp test run ${args}`,
@@ -137,14 +159,38 @@ export default defineConfig({
       },
       "ci-disk": ci(".disk.test.ts"),
       "test-disk": ci(".disk.test.ts", all),
-      licenses: { command: "node tools/licenses.ts", cache: false },
-      workflows: {
-        command: [
-          "node tools/pinned.ts arbitre --profile correctness --shellcheck= --pyflakes=",
-          "node tools/pinned.ts zizmor --offline --no-progress .github",
-        ],
+      "quick-early": ci(
+        `--maxWorkers=2 ${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slow, ...needCore])}`,
+        [],
+      ),
+      "quick-core": ci(needCore.join(" "), quick),
+      "quick-tests": ci(
+        without([...slow, ...needCore, ...withoutCore.map((folder) => `${folder}/**`)]),
+        quick,
+      ),
+      "quick-website": {
+        command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
         cache: false,
-        dependsOn: ["setup-all"],
+        dependsOn: quick,
+      },
+      licenses: { command: "node tools/licenses.ts", cache: false },
+      "setup-quick": { command: "node tools/setup.ts --quick", cache: false },
+      workflows: { command: workflows, cache: false, dependsOn: ["setup-all"] },
+      quick: {
+        command: workflows,
+        cache: false,
+        dependsOn: [
+          "check",
+          "licenses",
+          "setup-quick",
+          "quick-early",
+          "quick-core",
+          "quick-tests",
+          "quick-website",
+          "@sanguine.build/blood#quick",
+          "@sanguine.build/proto-effect#verify",
+          "@sanguine.build/schema-tool#verify",
+        ],
       },
       "ready-without-tests": {
         command: "node tools/doctor.ts",
