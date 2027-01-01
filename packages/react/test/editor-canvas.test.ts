@@ -118,6 +118,22 @@ async function seed(page: Awaited<ReturnType<typeof visit>>["page"]) {
   await expect.poll(() => page.locator(".sanguine-status").textContent()).toBe("Saved");
 }
 
+async function answerAfter(
+  passing: "held" | "saved",
+  edit: () => Promise<{ status: "saved" | "undecided" } | { status: "refused"; code: string }>,
+): Promise<string> {
+  const end = Date.now() + 10_000;
+  let answer: string;
+
+  do {
+    const result = await edit();
+
+    answer = result.status === "refused" ? result.code : result.status;
+  } while (answer === passing && Date.now() < end);
+
+  return answer;
+}
+
 type EditorPage = Awaited<ReturnType<typeof visit>>["page"];
 
 const itemOf = (page: EditorPage, title: string) =>
@@ -960,13 +976,9 @@ test("a drag holds every selected node, refuses an agent there, and lets go afte
         return;
       }
 
-      let first = await canvas.edit(Card.update(card, { title: card.title }));
-
-      for (let tries = 0; first.status === "saved" && tries < 500; tries += 1) {
-        first = await canvas.edit(Card.update(card, { title: card.title }));
-      }
-
-      heldAnswer = first.status === "refused" ? first.code : first.status;
+      heldAnswer = await answerAfter("saved", () =>
+        canvas.edit(Card.update(card, { title: card.title })),
+      );
 
       await after.promise;
 
@@ -978,17 +990,9 @@ test("a drag holds every selected node, refuses an agent there, and lets go afte
         return;
       }
 
-      let second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
-
-      for (
-        let tries = 0;
-        second.status === "refused" && second.code === "held" && tries < 500;
-        tries += 1
-      ) {
-        second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
-      }
-
-      afterAnswer = second.status === "refused" ? second.code : second.status;
+      afterAnswer = await answerAfter("held", () =>
+        canvas.edit(Card.move(now, { x: now.x + 10, y: now.y })),
+      );
     },
   });
 
@@ -1045,13 +1049,9 @@ test("a drag holds a selected stroke, refuses an agent there, and lets go after 
         return;
       }
 
-      let first = await canvas.edit(Stroke.update(stroke, { ink: stroke.ink }));
-
-      for (let tries = 0; first.status === "saved" && tries < 500; tries += 1) {
-        first = await canvas.edit(Stroke.update(stroke, { ink: stroke.ink }));
-      }
-
-      heldAnswer = first.status === "refused" ? first.code : first.status;
+      heldAnswer = await answerAfter("saved", () =>
+        canvas.edit(Stroke.update(stroke, { ink: stroke.ink })),
+      );
 
       await after.promise;
 
@@ -1064,17 +1064,7 @@ test("a drag holds a selected stroke, refuses an agent there, and lets go after 
       }
 
       const ink = shifted(now.ink, 10);
-      let second = await canvas.edit(Stroke.update(now, { ink }));
-
-      for (
-        let tries = 0;
-        second.status === "refused" && second.code === "held" && tries < 500;
-        tries += 1
-      ) {
-        second = await canvas.edit(Stroke.update(now, { ink }));
-      }
-
-      afterAnswer = second.status === "refused" ? second.code : second.status;
+      afterAnswer = await answerAfter("held", () => canvas.edit(Stroke.update(now, { ink })));
     },
   });
 
@@ -1127,13 +1117,9 @@ test("a drag holds the card first when more than 100 nodes are selected", async 
         return;
       }
 
-      let answer = await canvas.edit(Card.update(card, { title: card.title }));
-
-      for (let tries = 0; answer.status === "saved" && tries < 500; tries += 1) {
-        answer = await canvas.edit(Card.update(card, { title: card.title }));
-      }
-
-      heldAnswer = answer.status === "refused" ? answer.code : answer.status;
+      heldAnswer = await answerAfter("saved", () =>
+        canvas.edit(Card.update(card, { title: card.title })),
+      );
     },
   });
 
@@ -1195,13 +1181,9 @@ test("a nudge with the arrow keys takes a hold and lets it go after the save is 
         return;
       }
 
-      let first = await canvas.edit(Card.update(card, { title: card.title }));
-
-      for (let tries = 0; first.status === "saved" && tries < 500; tries += 1) {
-        first = await canvas.edit(Card.update(card, { title: card.title }));
-      }
-
-      heldAnswer = first.status === "refused" ? first.code : first.status;
+      heldAnswer = await answerAfter("saved", () =>
+        canvas.edit(Card.update(card, { title: card.title })),
+      );
 
       await after.promise;
 
@@ -1213,17 +1195,9 @@ test("a nudge with the arrow keys takes a hold and lets it go after the save is 
         return;
       }
 
-      let second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
-
-      for (
-        let tries = 0;
-        second.status === "refused" && second.code === "held" && tries < 500;
-        tries += 1
-      ) {
-        second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
-      }
-
-      afterAnswer = second.status === "refused" ? second.code : second.status;
+      afterAnswer = await answerAfter("held", () =>
+        canvas.edit(Card.move(now, { x: now.x + 10, y: now.y })),
+      );
     },
   });
 
@@ -1326,13 +1300,9 @@ test("an agent edit is refused while a person types in the card through useHold"
         return;
       }
 
-      let first = await canvas.edit(Card.update(card, { title: card.title }));
-
-      for (let tries = 0; first.status === "saved" && tries < 500; tries += 1) {
-        first = await canvas.edit(Card.update(card, { title: card.title }));
-      }
-
-      heldAnswer = first.status === "refused" ? first.code : first.status;
+      heldAnswer = await answerAfter("saved", () =>
+        canvas.edit(Card.update(card, { title: card.title })),
+      );
 
       await after.promise;
 
@@ -1344,17 +1314,9 @@ test("an agent edit is refused while a person types in the card through useHold"
         return;
       }
 
-      let second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
-
-      for (
-        let tries = 0;
-        second.status === "refused" && second.code === "held" && tries < 500;
-        tries += 1
-      ) {
-        second = await canvas.edit(Card.move(now, { x: now.x + 10, y: now.y }));
-      }
-
-      afterAnswer = second.status === "refused" ? second.code : second.status;
+      afterAnswer = await answerAfter("held", () =>
+        canvas.edit(Card.move(now, { x: now.x + 10, y: now.y })),
+      );
     },
   });
 
