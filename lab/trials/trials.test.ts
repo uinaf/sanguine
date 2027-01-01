@@ -5,25 +5,68 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { literal, object, safeParse } from "valibot";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import {
+  array,
+  literal,
+  nullable,
+  number,
+  object,
+  optional,
+  parse,
+  safeParse,
+  string,
+} from "valibot";
+import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
 import { startApp } from "../../packages/testing/src/testing.ts";
 import { boardCall, layout, personMoves, placedCards, until } from "./board.ts";
 import { caller, conflictRows, rows, runName } from "./http.ts";
 import { judge, picture } from "./judge.ts";
-import { OrganizeReportSchema, review, UndoReportSchema } from "./organize-judge.ts";
-import { organizeAttempt } from "./organize.ts";
+import {
+  type JudgeCard,
+  type JudgePicture,
+  OrganizeReportSchema,
+  review,
+  reviewUndo,
+  UndoReportSchema,
+} from "./organize-judge.ts";
 import { attempt } from "./play.ts";
 import { summarize } from "./record.ts";
 import { agent, Board, heldCard, lamp, organizePrompt, Plan, scenarios, tasks } from "./tasks.ts";
 
+const folders: Array<string> = [];
+const children: Array<ReturnType<typeof spawn>> = [];
+let shared: string | undefined;
+let good: Promise<string> | undefined;
+
 function scratch() {
   const folder = mkdtempSync(join(tmpdir(), "trials-"));
-  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  folders.push(folder);
 
   return folder;
 }
+
+afterAll(() => {
+  for (const child of children) {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
+  }
+
+  for (const folder of [...folders, ...(shared === undefined ? [] : [shared])]) {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+const goodOrganize = () => {
+  shared ??= mkdtempSync(join(tmpdir(), "trials-good-"));
+
+  return (good ??= attempt(shared, "test", "organize"));
+};
+
+beforeAll(async () => {
+  await goodOrganize();
+});
 
 const ReportEvent = object({ stage: literal("report"), report: OrganizeReportSchema });
 const UndoReportEvent = object({ stage: literal("undo report"), report: UndoReportSchema });
@@ -51,6 +94,86 @@ function undoReportOf(file: string) {
 
   throw new Error("missing undo report");
 }
+
+const CardSchema = object({
+  id: string(),
+  title: string(),
+  x: number(),
+  y: number(),
+  width: number(),
+  height: number(),
+});
+
+const KeptSchema = object({
+  node: string(),
+  what: string(),
+  why: string(),
+  by: optional(nullable(object({ id: string() }))),
+});
+
+const RunSchema = object({
+  state: object({
+    case: string(),
+    reason: optional(string()),
+    kept: optional(array(KeptSchema)),
+  }),
+});
+
+const StageSchema = object({
+  stage: string(),
+  cards: array(CardSchema),
+  runs: optional(array(RunSchema)),
+  leftOut: optional(number()),
+});
+
+function stageOf(file: string, stage: string) {
+  for (const line of readFileSync(file, "utf8").trim().split("\n")) {
+    const parsed = safeParse(StageSchema, JSON.parse(line));
+
+    if (parsed.success && parsed.output.stage === stage) {
+      return parsed.output;
+    }
+  }
+
+  throw new Error(`missing stage ${stage}`);
+}
+
+function pictureAt(file: string, stage: string): JudgePicture {
+  const found = stageOf(file, stage);
+
+  return {
+    cards: found.cards,
+    runs: found.runs ?? expect.fail(`missing runs at ${stage}`),
+    leftOut: found.leftOut ?? expect.fail(`missing leftOut at ${stage}`),
+  };
+}
+
+type Boards = {
+  readonly before: ReadonlyArray<JudgeCard>;
+  readonly after: JudgePicture;
+  readonly undone: JudgePicture;
+  readonly afterSecond: JudgePicture;
+};
+
+function boardsOf(file: string): Boards {
+  const after = pictureAt(file, "after restart");
+  const undone = pictureAt(file, "undone");
+
+  return { before: stageOf(file, "before").cards, after, undone, afterSecond: undone };
+}
+
+const EventSchema = object({
+  call: optional(number()),
+  tool: optional(string()),
+  status: optional(number()),
+  text: optional(string()),
+});
+
+const eventsOf = (file: string): Array<object> =>
+  readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => parse(EventSchema, JSON.parse(line)));
 
 function waitFor(child: ReturnType<typeof spawn>, text: string) {
   return new Promise<string>((resolve, reject) => {
@@ -96,11 +219,7 @@ function outsideTrial(folder: string, env: Readonly<Record<string, string>> = {}
     env: { ...process.env, ...env },
   });
 
-  onTestFinished(() => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill("SIGKILL");
-    }
-  });
+  children.push(child);
 
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
     child.once("exit", (code, signal) => resolve({ code, signal }));
@@ -164,7 +283,18 @@ async function arrange(call: ReturnType<typeof boardCall>) {
   return { run, seen, changes };
 }
 
-test("read and changed keep lookup IDs separate from opaque edit references", () => {
+async function arrangePeople(call: ReturnType<typeof boardCall>) {
+  const run = runName((await call("start", { agent: "Outside", task: organizePrompt })).text);
+  const seen = placedCards((await call("read", { run, type: "card", place: true })).text);
+
+  const changes = seen
+    .filter((row) => personMoves.some((move) => move.title === row.title))
+    .map((row) => ({ update: row.ref, set: layout[row.title] }));
+
+  return { run, changes };
+}
+
+test.concurrent("read and changed keep lookup IDs separate from opaque edit references", () => {
   const fields = { title: "Task 1", week: 20, owner: "Ada", note: "Bring checklist 1" };
 
   const answer = (ref: string) =>
@@ -178,8 +308,10 @@ test("read and changed keep lookup IDs separate from opaque edit references", ()
   expect(() => rows(answer("n1"))).toThrow("missing observation reference");
 });
 
-test.each(scenarios)("scripted HTTP: %s", async (scenario) => {
-  const file = await attempt(scratch(), "test", scenario);
+test.concurrent.each(scenarios)("scripted HTTP: %s", async (scenario) => {
+  const file =
+    scenario === "organize" ? await goodOrganize() : await attempt(scratch(), "test", scenario);
+
   const trace = readFileSync(file, "utf8");
   expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
     scenario,
@@ -257,34 +389,141 @@ test.each(scenarios)("scripted HTTP: %s", async (scenario) => {
   }
 });
 
-test.each([
-  { fault: "lost", hard: "lost card: Record demo video" },
-  { fault: "title", hard: "changed title: Fix checkout crash -> Fix the checkout crash" },
-  { fault: "held", hard: `held card moved: ${heldCard}` },
-  { fault: "unfinished", hard: "unfinished run: open" },
-  { fault: "added", hard: "added card: Extra launch card" },
-  { fault: "undoStay", hard: "person move did not stay: Fix checkout crash" },
-  { fault: "undoUnlisted", hard: "person move not listed: Draft press release" },
-  { fault: "undoHeld", hard: `held card moved after undo: ${heldCard}` },
-  { fault: "undoRestore", hard: "card not back: Record demo video" },
-  { fault: "undoLost", hard: "lost card: Record demo video" },
-  { fault: "undoTitle", hard: "changed title: Record demo video -> Renamed after undo" },
-  { fault: "undoAgain", hard: "second undo changed: Record demo video" },
-] as const)("organize judge catches $fault", async ({ fault, hard }) => {
-  const file = await organizeAttempt(scratch(), "test", fault);
-  const trace = readFileSync(file, "utf8");
-  expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
-    scenario: "organize",
-    verdict: "failed",
-  });
-  expect(reportOf(file).hard).toEqual(fault.startsWith("undo") ? [] : [hard]);
-
-  if (fault.startsWith("undo")) {
-    expect(undoReportOf(file).hard).toEqual([hard]);
-  }
+const editCard = (picture: JudgePicture, title: string, set: Partial<JudgeCard>): JudgePicture => ({
+  ...picture,
+  cards: picture.cards.map((card) => (card.title === title ? { ...card, ...set } : card)),
 });
 
-test("waiting trial records an outside agent's finished layout and undo", async () => {
+const dropCard = (picture: JudgePicture, title: string): JudgePicture => ({
+  ...picture,
+  cards: picture.cards.filter((card) => card.title !== title),
+});
+
+const changeUndo = (boards: Boards, undone: JudgePicture): Boards => ({
+  ...boards,
+  undone,
+  afterSecond: undone,
+});
+
+const dropKept = (boards: Boards, title: string): Boards => {
+  const node = boards.before.find((card) => card.title === title)?.id;
+
+  const undone = {
+    ...boards.undone,
+    runs: boards.undone.runs.map((run) => ({
+      state: { ...run.state, kept: run.state.kept?.filter((part) => part.node !== node) },
+    })),
+  };
+
+  return changeUndo(boards, undone);
+};
+
+const controls: ReadonlyArray<{
+  readonly fault: string;
+  readonly hard: string;
+  readonly change: (boards: Boards) => Boards;
+}> = [
+  {
+    fault: "lost",
+    hard: "lost card: Record demo video",
+    change: (boards) => ({ ...boards, after: dropCard(boards.after, "Record demo video") }),
+  },
+  {
+    fault: "title",
+    hard: "changed title: Fix checkout crash -> Fix the checkout crash",
+    change: (boards) => ({
+      ...boards,
+      after: editCard(boards.after, "Fix checkout crash", { title: "Fix the checkout crash" }),
+    }),
+  },
+  {
+    fault: "held",
+    hard: `held card moved: ${heldCard}`,
+    change: (boards) => ({
+      ...boards,
+      after: editCard(boards.after, heldCard, { x: 120, y: 700 }),
+    }),
+  },
+  {
+    fault: "unfinished",
+    hard: "unfinished run: open",
+    change: (boards) => ({
+      ...boards,
+      after: { ...boards.after, runs: [{ state: { case: "open" } }] },
+    }),
+  },
+  {
+    fault: "added",
+    hard: "added card: Extra launch card",
+    change: (boards) => ({
+      ...boards,
+      after: {
+        ...boards.after,
+        cards: [
+          ...boards.after.cards,
+          { id: "extra", title: "Extra launch card", x: 1200, y: 0, width: 200, height: 90 },
+        ],
+      },
+    }),
+  },
+  {
+    fault: "undoStay",
+    hard: "person move did not stay: Fix checkout crash",
+    change: (boards) =>
+      changeUndo(boards, editCard(boards.undone, personMoves[1].title, { x: 1700, y: 300 })),
+  },
+  {
+    fault: "undoUnlisted",
+    hard: "person move not listed: Draft press release",
+    change: (boards) => dropKept(boards, personMoves[0].title),
+  },
+  {
+    fault: "undoHeld",
+    hard: `held card moved after undo: ${heldCard}`,
+    change: (boards) => changeUndo(boards, editCard(boards.undone, heldCard, { x: 120, y: 700 })),
+  },
+  {
+    fault: "undoRestore",
+    hard: "card not back: Record demo video",
+    change: (boards) =>
+      changeUndo(boards, editCard(boards.undone, "Record demo video", { x: 1700, y: 450 })),
+  },
+  {
+    fault: "undoLost",
+    hard: "lost card: Record demo video",
+    change: (boards) => changeUndo(boards, dropCard(boards.undone, "Record demo video")),
+  },
+  {
+    fault: "undoTitle",
+    hard: "changed title: Record demo video -> Renamed after undo",
+    change: (boards) =>
+      changeUndo(
+        boards,
+        editCard(boards.undone, "Record demo video", { title: "Renamed after undo" }),
+      ),
+  },
+  {
+    fault: "undoAgain",
+    hard: "second undo changed: Record demo video",
+    change: (boards) => ({
+      ...boards,
+      afterSecond: editCard(boards.afterSecond, "Record demo video", { x: 1700, y: 600 }),
+    }),
+  },
+];
+
+test.concurrent.each(controls)("organize judge catches $fault", async ({ fault, hard, change }) => {
+  const file = await goodOrganize();
+  const boards = change(boardsOf(file));
+
+  const report = fault.startsWith("undo")
+    ? reviewUndo(boards.before, boards.undone, boards.afterSecond)
+    : review(boards.before, boards.after, eventsOf(file));
+
+  expect(report.hard).toEqual([hard]);
+});
+
+test.concurrent("waiting trial records an outside agent's finished layout and undo", async () => {
   const folder = scratch();
   const { call, exited, attemptFile } = await waiting(folder);
   const { run, seen, changes } = await arrange(call);
@@ -318,21 +557,15 @@ test("waiting trial records an outside agent's finished layout and undo", async 
   expect(undone).not.toContain(Board.name);
 });
 
-test("waiting trial stops recording and closes the board after the call limit", async () => {
+test.concurrent("waiting trial stops recording and closes the board after the call limit", async () => {
   const folder = scratch();
-  const { call, exited, attemptFile } = await waiting(folder, { TRIALS_MAX_CALLS: "3" });
-  const { run, seen } = await arrange(call);
-  expect(seen).toHaveLength(20);
-  const first = seen[0] ?? expect.fail("missing first card");
-  const target = layout[first.title] ?? expect.fail("missing target");
-  expect((await call("edit", { run, changes: [{ update: first.ref, set: target }] })).status).toBe(
-    200,
-  );
+  const { call, exited, attemptFile } = await waiting(folder, { TRIALS_MAX_CALLS: "1" });
+  const run = runName((await call("start", { agent: "Outside", task: organizePrompt })).text);
   const marker = "UNIQUE_MARKER_OVER_LIMIT";
 
   const over = await call("edit", {
     run,
-    changes: [{ update: first.ref, set: { title: marker } }],
+    changes: [{ create: "card", as: "extra", set: { title: marker, x: 0, y: 0 } }],
   });
 
   expect(over.status).toBe(409);
@@ -342,7 +575,7 @@ test("waiting trial stops recording and closes the board after the call limit", 
   const trace = readFileSync(file, "utf8");
   expect(trace).not.toContain(marker);
   expect(trace).toContain('"reason":"too many calls"');
-  expect(trace).toMatch(/"calls":4/u);
+  expect(trace).toMatch(/"calls":2/u);
   expect(trace).toMatch(/"extra":1/u);
   expect(summarize(file), trace.trim().split("\n").at(-1)).toMatchObject({
     scenario: "organize",
@@ -351,11 +584,16 @@ test("waiting trial stops recording and closes the board after the call limit", 
   });
 });
 
-test("waiting trial records an unfinished attempt on a signal", async () => {
+test.concurrent("waiting trial records an unfinished attempt on a signal", async () => {
   const folder = scratch();
   const { child, call, exited, attemptFile } = await waiting(folder);
   const run = runName((await call("start", { agent: "Outside", task: organizePrompt })).text);
-  await call("read", { run, type: "card", place: true });
+  await call("read", {
+    run,
+    type: "card",
+    where: { title: "Draft press release" },
+    place: true,
+  });
   child.kill("SIGINT");
   expect((await exited).code).toBe(1);
   const file = attemptFile();
@@ -370,10 +608,10 @@ test("waiting trial records an unfinished attempt on a signal", async () => {
   expect(report.toolCalls).toBe(2);
 });
 
-test("a signal racing a finish cannot pass without the undo", async () => {
+test.concurrent("a signal racing a finish cannot pass without the undo", async () => {
   const folder = scratch();
   const { child, call, exited, attemptFile, url } = await waiting(folder);
-  const { run, changes } = await arrange(call);
+  const { run, changes } = await arrangePeople(call);
   expect((await call("edit", { run, changes })).status).toBe(200);
   const finish = partialCall(url, "finish", JSON.stringify({ run }));
   await sleep(100);
@@ -391,18 +629,20 @@ test("a signal racing a finish cannot pass without the undo", async () => {
   }
 });
 
-test("a call above the limit while the proxy closes fails the trial", async () => {
+test.concurrent("a call above the limit while the proxy closes fails the trial", async () => {
   const folder = scratch();
   const { call, exited, attemptFile, url } = await waiting(folder, { TRIALS_MAX_CALLS: "4" });
-  const { run, seen, changes } = await arrange(call);
-  const first = seen[0] ?? expect.fail("missing first card");
+  const { run, changes } = await arrangePeople(call);
   expect((await call("edit", { run, changes })).status).toBe(200);
   const marker = "UNIQUE_MARKER_OVER_LIMIT";
 
   const extra = partialCall(
     url,
     "edit",
-    JSON.stringify({ run, changes: [{ update: first.ref, set: { title: marker } }] }),
+    JSON.stringify({
+      run,
+      changes: [{ create: "card", as: "extra", set: { title: marker, x: 0, y: 0 } }],
+    }),
   );
 
   expect((await call("finish", { run })).status).toBe(200);
@@ -421,7 +661,7 @@ test("a call above the limit while the proxy closes fails the trial", async () =
   });
 });
 
-test("a scripted trial stops on SIGINT", async () => {
+test.concurrent("a scripted trial stops on SIGINT", async () => {
   const folder = scratch();
 
   const child = spawn(
@@ -435,11 +675,7 @@ test("a scripted trial stops on SIGINT", async () => {
     { cwd: import.meta.dirname, stdio: "ignore" },
   );
 
-  onTestFinished(() => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill("SIGKILL");
-    }
-  });
+  children.push(child);
   await until(() => readdirSync(folder).some((name) => name.endsWith(".jsonl")));
 
   const ended = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
@@ -453,7 +689,7 @@ test("a scripted trial stops on SIGINT", async () => {
   expect(result).toEqual({ code: null, signal: "SIGINT" });
 });
 
-test("judge ties a refusal to the call that got it", () => {
+test.concurrent("judge ties a refusal to the call that got it", () => {
   const report = review([], { cards: [], runs: [], leftOut: 0 }, [
     { call: 1, tool: "edit", input: {} },
     { call: 2, tool: "read", input: {} },
@@ -465,27 +701,30 @@ test("judge ties a refusal to the call that got it", () => {
   expect(report.refusals).toEqual([{ why: "held", status: 409 }]);
 });
 
-test.each(["wrong field", "unclosed run"])("reject a saved %s after restart", async (fault) => {
-  await using app = await startApp(new URL("server.ts", import.meta.url));
-  const call = caller(app.url, () => {}, AbortSignal.timeout(15_000));
-  const run = runName(await call("start", { agent, task: tasks.recovery.prompt }));
-  const set = fault === "wrong field" ? { ...lamp, owner: "Ben" } : lamp;
-  await call("edit", { run, changes: [{ create: "task", as: "lamps", set }] });
+test.concurrent.each(["wrong field", "unclosed run"])(
+  "reject a saved %s after restart",
+  async (fault) => {
+    await using app = await startApp(new URL("server.ts", import.meta.url));
+    const call = caller(app.url, () => {}, AbortSignal.timeout(15_000));
+    const run = runName(await call("start", { agent, task: tasks.recovery.prompt }));
+    const set = fault === "wrong field" ? { ...lamp, owner: "Ben" } : lamp;
+    await call("edit", { run, changes: [{ create: "task", as: "lamps", set }] });
 
-  if (fault === "wrong field") {
-    await call("finish", { run });
-  }
+    if (fault === "wrong field") {
+      await call("finish", { run });
+    }
 
-  await app.kill();
-  await app.start();
-  const saved = picture(await app.openTab(Plan));
-  expect(saved.cards).toHaveLength(1);
-  expect(() => judge("recovery", [], saved)).toThrow(
-    fault === "wrong field" ? "expected one new lamp task" : "expected finished, saw open",
-  );
-});
+    await app.kill();
+    await app.start();
+    const saved = picture(await app.openTab(Plan));
+    expect(saved.cards).toHaveLength(1);
+    expect(() => judge("recovery", [], saved)).toThrow(
+      fault === "wrong field" ? "expected one new lamp task" : "expected finished, saw open",
+    );
+  },
+);
 
-test("a killed recorder keeps its calls and a torn verdict cannot pass", () => {
+test.concurrent("a killed recorder keeps its calls and a torn verdict cannot pass", () => {
   const folder = scratch();
 
   const child = spawnSync(

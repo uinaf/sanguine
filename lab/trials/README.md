@@ -57,8 +57,8 @@ refused edits with their reason, and the number of tool calls:
 After a finished organize run Ann moves three cards, one exactly back to its old place, and the
 trial undoes the run. Each attempt writes `<attempt>-before.svg`, `<attempt>-after.svg` and
 `<attempt>-undone.svg` from the stored canvas. The pictures show only the card rectangles and
-titles; they do not name the task, the canvas or the groups. The scripted tests also run one control
-for each hard failure, so the judge must catch every one.
+titles; they do not name the task, the canvas or the groups. The tests give the record of one good
+scripted trial to the judge with one small change for each hard failure, so it must catch every one.
 
 Each attempt starts a new JSON Lines file. It keeps the task name, description, prompt,
 tool calls, exact answers seen, human actions, pictures, runs and verdict.

@@ -1,6 +1,34 @@
 import { array, boolean, type InferOutput, is, nullable, number, object, string } from "valibot";
-import { personMoves, samePlace, type BoardPicture } from "./board.ts";
-import { type BoardCardNode, heldCard, person } from "./tasks.ts";
+import { personMoves, samePlace } from "./board.ts";
+import { heldCard, person } from "./tasks.ts";
+
+export type JudgeCard = {
+  readonly id: string;
+  readonly title: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+type JudgeKept = {
+  readonly node: string;
+  readonly what: string;
+  readonly why: string;
+  readonly by?: { readonly id: string } | null | undefined;
+};
+
+export type JudgePicture = {
+  readonly cards: ReadonlyArray<JudgeCard>;
+  readonly runs: ReadonlyArray<{
+    readonly state: {
+      readonly case: string;
+      readonly reason?: string | undefined;
+      readonly kept?: ReadonlyArray<JudgeKept> | undefined;
+    };
+  }>;
+  readonly leftOut: number;
+};
 
 const NamedSchema = object({ id: string(), title: string() });
 const TitleChangeSchema = object({ id: string(), before: string(), after: string() });
@@ -65,7 +93,7 @@ function callsFrom(events: ReadonlyArray<object>) {
   return { toolCalls: tools.size, refusals };
 }
 
-const overlapCount = (cards: ReadonlyArray<BoardCardNode>): number =>
+const overlapCount = (cards: ReadonlyArray<JudgeCard>): number =>
   cards.reduce(
     (count, one, at) =>
       count +
@@ -81,7 +109,7 @@ const overlapCount = (cards: ReadonlyArray<BoardCardNode>): number =>
     0,
   );
 
-function compare(from: ReadonlyArray<BoardCardNode>, to: ReadonlyArray<BoardCardNode>) {
+function compare(from: ReadonlyArray<JudgeCard>, to: ReadonlyArray<JudgeCard>) {
   const fromById = new Map(from.map((card) => [card.id, card]));
   const toById = new Map(to.map((card) => [card.id, card]));
 
@@ -123,8 +151,8 @@ function compare(from: ReadonlyArray<BoardCardNode>, to: ReadonlyArray<BoardCard
 }
 
 function checkHeld(
-  before: ReadonlyArray<BoardCardNode>,
-  toById: Map<string, BoardCardNode>,
+  before: ReadonlyArray<JudgeCard>,
+  toById: Map<string, JudgeCard>,
   hard: Array<string>,
   moved: string,
 ) {
@@ -140,8 +168,8 @@ function checkHeld(
 }
 
 export function review(
-  before: ReadonlyArray<BoardCardNode>,
-  after: BoardPicture,
+  before: ReadonlyArray<JudgeCard>,
+  after: JudgePicture,
   events: ReadonlyArray<object>,
 ): OrganizeReport {
   const diff = compare(before, after.cards);
@@ -177,9 +205,9 @@ export function review(
 }
 
 export function reviewUndo(
-  before: ReadonlyArray<BoardCardNode>,
-  undone: BoardPicture,
-  afterSecond: BoardPicture,
+  before: ReadonlyArray<JudgeCard>,
+  undone: JudgePicture,
+  afterSecond: JudgePicture,
 ): UndoReport {
   const diff = compare(before, undone.cards);
   const hard = [...diff.hard];
@@ -191,12 +219,12 @@ export function reviewUndo(
   }
 
   const kept =
-    isUndone && run
+    isUndone && run?.state.kept
       ? run.state.kept.map((part) => ({
           title: diff.fromById.get(part.node)?.title ?? part.node,
           what: part.what,
           why: part.why,
-          by: "by" in part ? (part.by?.id ?? null) : null,
+          by: part.by?.id ?? null,
         }))
       : [];
 
@@ -224,14 +252,13 @@ export function reviewUndo(
         original !== undefined &&
         !(
           isUndone &&
-          run &&
-          run.state.kept.some(
+          run?.state.kept?.some(
             (part) =>
               part.node === original.id &&
               part.what === "point" &&
               part.why === "changed" &&
               part.by?.id === person,
-          )
+          ) === true
         )
       );
     })
