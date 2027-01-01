@@ -151,6 +151,12 @@ test("in a quarter of the stories, the question about the claim fails one to thr
   ]);
 });
 
+test("the host refuses a person whom it removed before the removal is stored", async () => {
+  const { troubles } = await runStory(newStory(499_675_268, 1), { module });
+
+  expect(troubles).toEqual([]);
+}, 60_000);
+
 test("in three of ten stories, the operator removes a person with the runs", () => {
   const stories = Array.from({ length: 2000 }, (_, seed) => newStory(seed, 2));
   const removing = stories.filter(({ steps }) => steps.some((step) => step.do === "remove"));

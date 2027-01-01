@@ -98,6 +98,10 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const routes = new Map<number, number>();
   const damaged = new Set<string>();
   const unreadable = new Set<string>();
+  const removedByApp = new Map<string, Set<string>>();
+
+  const isRemovedByApp = (canvas: string, personId: string): boolean =>
+    removedByApp.get(canvas)?.has(personId) === true;
 
   const removals = new Map<
     number,
@@ -170,6 +174,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
           disk,
           judges,
           judgeOf,
+          removedByApp: isRemovedByApp,
           module,
           digest: sha256,
           lost: network.loseServer,
@@ -282,21 +287,22 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
   function startRemoval(step: Extract<Step, { do: "remove" }>): void {
     const requestId = new Uint8Array(16);
+    const canvas = nameOfCanvas(step.canvas);
+    const personId = nameOf(step.person);
 
     new DataView(requestId.buffer).setUint32(0, step.id);
 
     const removal = {
-      ...{ step, canvas: nameOfCanvas(step.canvas) },
-      request: {
-        personId: nameOf(step.person),
-        endsRuns: step.endsRuns,
-        by: "operator",
-        requestId,
-      },
+      ...{ step, canvas },
+      request: { personId, endsRuns: step.endsRuns, by: "operator", requestId },
       isDone: false,
       attempts: 0,
     };
 
+    const removed = removedByApp.get(canvas) ?? new Set<string>();
+
+    removed.add(personId);
+    removedByApp.set(canvas, removed);
     removals.set(step.id, removal);
     attemptRemoval(removal);
   }
