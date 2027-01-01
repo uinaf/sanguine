@@ -6,22 +6,23 @@ import type { AnyCanvas } from "@sanguine.build/core/define";
 import { isFull, openSpace } from "@sanguine.build/journal/full";
 import { objectSpace } from "@sanguine.build/journal/inside";
 import { openObjectClients, openObjectJournal } from "@sanguine.build/journal/object";
-import { type Clock, openRooms, type Rooms, smallHost } from "@sanguine.build/room";
+import { type Clock, openRooms, type Passes, type Rooms, smallHost } from "@sanguine.build/room";
 import { type AnyAgent, openInnerTab, openRuns, type Runs } from "@sanguine.build/server/agents";
-import { instance, is } from "valibot";
+import { instance, is, parse } from "valibot";
 
 import { checkElsewhere } from "./checks.ts";
 import { keepWithObject } from "./claims.ts";
 import { type Intents, openIntents } from "./intents.ts";
 import { type ObjectNamespace, type ObjectState, openSocket } from "./platform.ts";
 import { openQuestions } from "./questions.ts";
-import { type AgentState, type Asked, readAsked } from "./asked.ts";
+import { type AgentState, type Asked, AskedEnd, backendPaths, readAsked } from "./asked.ts";
 
 type Parts = {
   readonly canvases: ReadonlyArray<AnyCanvas>;
   readonly agents: ReadonlyArray<AnyAgent>;
   readonly objectBytes: number | undefined;
   readonly mostIntents?: number;
+  readonly passes?: Passes;
 };
 
 const clock: Clock = {
@@ -99,7 +100,7 @@ export function seat(
   socket.accept();
 
   const { receive, leave } = rooms.join(canvas, {
-    sender: { id: person },
+    ...(person === undefined ? null : { sender: { id: person } }),
     send: (message) => {
       if (socket.readyState === WebSocket.OPEN) {
         socket.send(new Uint8Array(message));
@@ -155,7 +156,7 @@ export type IntentCanvasClass = new (
 
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
 export function canvasClass(parts: Parts): IntentCanvasClass {
-  const { canvases, objectBytes, mostIntents } = parts;
+  const { canvases, objectBytes, mostIntents, passes } = parts;
 
   if (mostIntents !== undefined && (!Number.isSafeInteger(mostIntents) || mostIntents < 1)) {
     throw new RangeError(`"mostIntents" must be a whole number from 1 on, and not ${mostIntents}`);
@@ -219,7 +220,7 @@ export function canvasClass(parts: Parts): IntentCanvasClass {
       const rooms = openRooms({
         claims: watching?.watchClaims(claims) ?? claims,
         journal: watching?.watchJournal(journal) ?? journal,
-        ...{ windows, memory, longestLog, note },
+        ...{ windows, memory, longestLog, note, passes },
         grantsHolds: true,
         keepsUnused: true,
         clients: openObjectClients(storage, objectBytes),
@@ -268,8 +269,37 @@ export function canvasClass(parts: Parts): IntentCanvasClass {
       });
     }
 
+    async #endAccess(canvas: string, request: Request): Promise<Response> {
+      const { requestId, ...asked } = parse(AskedEnd, await request.json());
+
+      try {
+        return Response.json(
+          await this.#rooms.endAccess(canvas, { ...asked, requestId: new Uint8Array(requestId) }),
+        );
+      } catch (error) {
+        if (Error.isError(error) && error.name === "RequestConflict") {
+          return new Response(error.message, { status: 409 });
+        }
+
+        throw error;
+      }
+    }
+
     async fetch(request: Request): Promise<Response> {
+      const { pathname } = new URL(request.url);
       const asked = readAsked(request.url);
+
+      if (pathname === backendPaths.reached) {
+        return Response.json(await this.#rooms.reached(asked.canvas));
+      }
+
+      if (pathname === backendPaths.endAccess) {
+        return this.#endAccess(asked.canvas, request);
+      }
+
+      if (asked.person === undefined && passes === undefined) {
+        throw new Error("this object checks no passes, so the Worker must say who asks");
+      }
 
       if (asked.agent === undefined && request.headers.get("upgrade") === "websocket") {
         return seat(this.#rooms, this.#end, asked);
@@ -288,7 +318,9 @@ export function canvasClass(parts: Parts): IntentCanvasClass {
 
       const agent = ours.find(({ name }) => name === asked.agent);
 
-      return agent !== undefined && this.#runs.start(agent, asked.person)
+      return agent !== undefined &&
+        asked.person !== undefined &&
+        this.#runs.start(agent, asked.person)
         ? new Response(`${asked.agent} starts.\n`, { status: 202 })
         : new Response(`${asked.agent} still works.\n`, { status: 409 });
     }

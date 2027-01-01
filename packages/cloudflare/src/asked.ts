@@ -1,4 +1,4 @@
-import { array, boolean, type InferOutput, nullable, number, object } from "valibot";
+import { array, boolean, type InferOutput, nullable, number, object, string } from "valibot";
 
 /**
  * What the Worker asks an object. It stands in an address that only the Worker makes, so nothing that a
@@ -6,7 +6,8 @@ import { array, boolean, type InferOutput, nullable, number, object } from "vali
  */
 export type Asked = {
   readonly canvas: string;
-  readonly person: string;
+  /** Missing only when the object checks the pass of the page itself. */
+  readonly person?: string | undefined;
   readonly agent?: string | undefined;
 };
 
@@ -15,23 +16,39 @@ export const AgentStates = array(object({ isWorking: boolean(), run: nullable(nu
 
 export type AgentState = InferOutput<typeof AgentStates>[number];
 
-export function addressOf({ canvas, person, agent }: Asked): string {
-  const asked = new URLSearchParams({ canvas, person });
+/** What the backend of the app sends to end the access of a person. */
+export const AskedEnd = object({
+  ...{ personId: string(), by: string(), endsRuns: boolean() },
+  requestId: array(number()),
+});
+
+export const backendPaths = { reached: "/reached", endAccess: "/end-access" } as const;
+
+export function addressOf({ canvas, person, agent }: Asked, path = "/"): string {
+  const asked = new URLSearchParams({ canvas });
+
+  if (person !== undefined) {
+    asked.set("person", person);
+  }
 
   if (agent !== undefined) {
     asked.set("agent", agent);
   }
 
-  return `https://canvas.invalid/?${asked}`;
+  return `https://canvas.invalid${path}?${asked}`;
 }
 
 export function readAsked(address: string): Asked {
   const asked = new URL(address).searchParams;
-  const [canvas, person] = [asked.get("canvas"), asked.get("person")];
+  const canvas = asked.get("canvas");
 
-  if (canvas === null || person === null) {
+  if (canvas === null) {
     throw new Error("only the Worker of the canvas may ask this object");
   }
 
-  return { canvas, person, agent: asked.get("agent") ?? undefined };
+  return {
+    canvas,
+    person: asked.get("person") ?? undefined,
+    agent: asked.get("agent") ?? undefined,
+  };
 }

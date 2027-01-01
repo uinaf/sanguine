@@ -1,0 +1,18 @@
+Break: An object lets a page in without looking at its pass
+Promise: a-stranger-opens-nothing
+Rule: S14
+Test: packages/cloudflare/test/removed.test.ts > on Cloudflare, whoever is removed receives and saves nothing in any tab, also after a restart
+
+diff --git a/packages/cloudflare/src/canvas.ts b/packages/cloudflare/src/canvas.ts
+index 65926b99c..e21e661b7 100644
+--- a/packages/cloudflare/src/canvas.ts
++++ b/packages/cloudflare/src/canvas.ts
+@@ -100,7 +100,7 @@ export function seat(
+   socket.accept();
+ 
+   const { receive, leave } = rooms.join(canvas, {
+-    ...(person === undefined ? null : { sender: { id: person } }),
++    ...{ sender: { id: person ?? "somebody" } },
+     send: (message) => {
+       if (socket.readyState === WebSocket.OPEN) {
+         socket.send(new Uint8Array(message));
