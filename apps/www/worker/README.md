@@ -12,14 +12,14 @@ The build setting selects the client; only the Worker decides who gets in.
 independent browser profiles against the Worker. A local HTTPS proxy stands in for Cloudflare
 Access. The room, pass service and cursor relay run in `workerd`.
 
-| Setting           | What it is                                                               |
-| ----------------- | ------------------------------------------------------------------------ |
-| `ORIGIN`          | The only address, such as `https://canvas.example.com`                   |
-| `ACCESS_ISSUER`   | `https://TEAM.cloudflareaccess.com`                                      |
-| `ACCESS_AUDIENCE` | The audience tag of the Access application                               |
-| `PASS_SECRET`     | At least 32 random bytes that sign the passes                            |
-| `TESTERS`         | Email addresses with commas between them. Keep it out of this repository |
-| `OWNER`           | Optional. The one of `TESTERS` who can remove the others, on `/owner`    |
+| Setting           | What it is                                                                       |
+| ----------------- | -------------------------------------------------------------------------------- |
+| `ORIGIN`          | The only address, such as `https://canvas.example.com`                           |
+| `ACCESS_ISSUER`   | `https://TEAM.cloudflareaccess.com`                                              |
+| `ACCESS_AUDIENCE` | The audience tag of the Access application                                       |
+| `PASS_SECRET`     | At least 32 random bytes that sign the passes                                    |
+| `TESTERS`         | Email addresses with commas between them. Keep it out of this repository         |
+| `OWNER`           | Optional. The one of `TESTERS` who can remove people and hide marks, on `/owner` |
 
 Set them all as Worker secrets in Cloudflare or with `wrangler secret put NAME --config apps/www/worker/wrangler.jsonc`. Ordinary dashboard variables can disappear on a deploy. Nobody needs to see or keep `PASS_SECRET`: `openssl rand -base64 32 | wrangler secret put PASS_SECRET --config apps/www/worker/wrangler.jsonc` makes it and hands it over, and a new one can replace it at any time. Check the Access policy and the secret names before attaching the hostname.
 
@@ -34,6 +34,7 @@ An account can have 16 active browser profiles. Use an existing browser if a new
 | `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time         |
 | `GET /presence`                | The WebSocket for cursors and unfinished strokes                                |
 | `GET /owner`                   | Only for the owner: everybody who came, and who is removed. Others get 404      |
+| `GET /owner/marks`             | Only for the owner: every mark, and which ones are hidden. Others get 404       |
 
 - **A lost connection keeps its place for 10 seconds.** The entrance holds up to 16 places, 8 per profile. A page that says goodbye frees its place immediately. Another page of the same profile can use a waiting place if the drawing is full. The entrance forgets all places on restart. A returning page still needs a good pass.
 - **That time includes getting the pass and opening the socket.** Tabs of one browser take turns asking for passes. After a long outage, some can miss the deadline even if the network comes back in time. They keep their work on the device and try again.
@@ -42,6 +43,9 @@ An account can have 16 active browser profiles. Use an existing browser if a new
 - **The entrance and the room both check the passes,** each for itself and with `PASS_SECRET`. With a new secret, open pages get a new pass by themselves and keep their unsent strokes.
 - **The owner removes a person on `/owner`,** after a second question. It counts for the whole Access account, with all its browsers and also new ones. First the entrance lets nobody of that account in, then the room stores the removal and hangs up. What they already saw can stay on their screen until they reload, and their strokes stay in the drawing. Unsent strokes stay on their device. If the owner lets them back in, they have their old name, and those strokes are sent.
 - **If the room cannot store it, or does not answer in 10 seconds,** the page says so and has a button to try again. Until then the entrance keeps that account out, and its connections are closed. Nothing tries again by itself.
+- **The owner hides a mark on `/owner/marks`,** after a second question. The room stores it first and hangs up on everybody, so that nobody gets the ink any more, also not from older entries. Then the entrance saves an edit that empties the mark, and it goes from open pages too. Each of them loads the whole drawing again for it.
+- **If that edit is not saved in 10 seconds,** the page says that open pages can still show the mark, and has a button to try again. Trying again is safe. If the drawing does not answer at all, the page says only that, because then it cannot show the list.
+- **Hiding deletes nothing.** The entrance keeps the ink to show the mark again. The journal of the room and the backups of Cloudflare have it too. Nobody can delete it for good yet ([#48](https://github.com/uinaf/sanguine/issues/48)). Who made the mark, its place in the log and the time still go to every page.
 - **Only a call for a pass answers 401,** and only when nothing but the end of the assertion is wrong: the page is on `ORIGIN`, Access signed the assertion for a tester, and the profile is theirs and has not ended. The answer has no pass and renews nothing. The page keeps its unsent strokes and asks again, so a new sign-in in another tab saves them. This also covers a sign-in that ends while the Worker checks it or signs the pass.
 - **Every other refusal is 403, and the page asks no more.** An assertion that has ended still gets 403 for the page, its files and both sockets. The page also stops if a new pass belongs to a different writer. It says “Reload to sign in” and leaves any stored strokes with their original writer.
 - **To end the access of a tester without that page,** take them out of `TESTERS` and out of the Access policy. No new request of theirs gets in, and an open connection ends within 10 minutes.
