@@ -1,7 +1,7 @@
 Break: A page that loses its access drops the edits that nobody answered yet
 Promise: every-edit-ends
 Rule: E5
-Test: packages/server/test/removed.test.ts > with lost edits, a removed person keeps the open edit, and it is saved once after the return
+Test: packages/server/test/removed.test.ts > on Node, with lost edits, a removed person keeps the open edit, and it is saved once after the return
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 0333b3ea0..32b3c6b04 100644

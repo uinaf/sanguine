@@ -1,0 +1,17 @@
+Break: An object confirms a removal while an older one can still show the canvas
+Promise: removed-means-out
+Rule: S3
+Test: packages/cloudflare/test/removed.test.ts > S3: after every start, a removal waits until an older object must be quiet, also one that is stored already
+
+diff --git a/packages/cloudflare/src/claims.ts b/packages/cloudflare/src/claims.ts
+index 809683908..ffadbb18d 100644
+--- a/packages/cloudflare/src/claims.ts
++++ b/packages/cloudflare/src/claims.ts
+@@ -118,6 +118,7 @@ export function keepWithObject({ journal, storage, now, newId }: Parts): Claims
+         return storing;
+       },
+       marginMs,
++      removalWaitMs: () => 0,
+       steady: now,
+       extending: () => {
+         const asked = now();
