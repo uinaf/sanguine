@@ -58,7 +58,7 @@ export async function sharedHome(desktop: Page, phone: Page, reopen: () => Promi
     await page.locator("#controls:not([inert])").waitFor({ state: "attached" });
     assert.equal(await page.locator("#origin path").count(), 60);
     assert.equal(await page.locator(marks).count(), 0);
-    assert.ok(await page.locator(".invitation").isVisible());
+    assert.ok(await page.getByText("Draw with friends and agents in real time.").isVisible());
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,

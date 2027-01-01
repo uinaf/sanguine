@@ -251,7 +251,7 @@ export async function waitTrailClear(page: Page, tab: string, stroke: number): P
 
 /** The name that this run draws under, as the other page shows it. */
 export async function writerOf(page: Page, tab: string): Promise<string> {
-  const name = await page.locator(`[data-peer="${tab}"] text`).textContent();
+  const name = await page.locator(`[data-peer="${tab}"]`).getAttribute("data-writer");
 
   if (name === null || name === "") {
     throw new Error("The other page shows no name at the cursor");

@@ -46,23 +46,8 @@ import { shared } from "../mode.ts";
         </svg>
       </button>
     </div>
-    {shared && (
-      <button id="drawers" popovertarget="agents" hidden>
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M5 4l5.5 15 2.5-6.500L19.5 10z"></path>
-        </svg>
-        <span id="drawers-count"></span>
-      </button>
-    )}
+    {shared && <button id="drawers" popovertarget="agents" hidden></button>}
     {shared && <ul id="agents" popover="auto" aria-label="Agents"></ul>}
-    {shared && (
-      <button id="add-agent" disabled>
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M12 5v14M5 12h14"></path>
-        </svg>
-        Add agent
-      </button>
-    )}
     {shared && <button id="share">Share</button>}
     <div id="options" popover="auto">
       <div id="zoom">
@@ -105,17 +90,22 @@ import { shared } from "../mode.ts";
   </article>
   <div id="studio" hidden>
     <svg id="paper" aria-label="Canvas" aria-describedby="keys selection-keys"></svg>
-    {shared && (
-      <div class="invitation">
-        <p>Draw with friends in real time.</p>
-        <span>Everyone in this preview can see your marks.</span>
-      </div>
-    )}
   </div>
   <div id="controls" inert>
     <Tools />
   </div>
-  {shared && <p id="agent-problem" role="status"></p>}
+  {shared && (
+    <div id="begin">
+      <p id="agent-problem" role="status"></p>
+      <p id="happening">Draw with friends and agents in real time.</p>
+      <button id="add-agent" disabled>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+        Add agent
+      </button>
+    </div>
+  )}
   {shared && (
     <aside class="notice" id="recovery" hidden>
       <strong id="pending"></strong>

@@ -3,7 +3,7 @@ import type { DrawingState, OpenDrawing } from "@sanguine.build/client/drawing";
 import type { Callbacks, Mark, surface } from "@sanguine.build/client/editor";
 import { object, parse, string } from "valibot";
 import { agentBar } from "./agent-bar.ts";
-import { button, element, label } from "./controls.ts";
+import { button, label } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
 import { peersLayer } from "./peers.ts";
 
@@ -293,7 +293,6 @@ function newSignIn(you: () => string | null, onChange: () => void) {
 
 export async function join(board: Board) {
   const status = label("save");
-  const invitation = element<HTMLElement>(".invitation");
   let view: ReturnType<Board> | undefined;
   let show: ReturnType<typeof peersLayer> | undefined;
   let prior: ReadonlyArray<Mark> | undefined;
@@ -338,7 +337,6 @@ export async function join(board: Board) {
     const marks = room.marks();
 
     if (prior !== marks) {
-      invitation.hidden ||= marks.some(({ ink }) => ink !== "");
       view.render(marks);
       prior = marks;
     }
@@ -355,7 +353,6 @@ export async function join(board: Board) {
   }
 
   function watch(saving: Promise<void>) {
-    invitation.hidden = true;
     void saving.catch(() => {
       status.textContent = "Not saved";
     });
