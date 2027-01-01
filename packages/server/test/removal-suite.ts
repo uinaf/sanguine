@@ -1,4 +1,5 @@
 import { signAgentPass, signPass } from "@sanguine.build/access";
+import type { Clock } from "@sanguine.build/client";
 import { openOn } from "@sanguine.build/client/inside";
 import { decodeServerMessage } from "@sanguine.build/proto/v1";
 import type { EndAccess, EndResult, Reached } from "@sanguine.build/room";
@@ -27,6 +28,11 @@ export const removal: EndAccess = {
   endsRuns: true,
   requestId: new Uint8Array(16).fill(7),
 };
+
+const impatient = (clock: Clock): Clock => ({
+  ...clock,
+  sleep: (ms, stopped) => clock.sleep(Math.min(ms, 1000), stopped),
+});
 
 async function openTeam(open: (port: number) => Promise<PassHost>) {
   const port = await freePort();
@@ -57,6 +63,7 @@ async function openTeam(open: (port: number) => Promise<PassHost>) {
 
     const passes = openPasses({
       ...tab,
+      clock: keepsPass ? impatient(tab.clock) : tab.clock,
       report: () => {},
       getPass: async () => {
         if (keepsPass) {
