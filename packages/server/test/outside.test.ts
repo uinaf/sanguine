@@ -1338,7 +1338,7 @@ test("a wrong parent is refused with what to do next", async () => {
   expect(rowsIn(await call("read", { run, type: "guest", place: true }))).toEqual([]);
 });
 
-test("a guest names its table before the agent has read one, and the table keeps that name", async () => {
+test("a guest read without its place names its table, can be renamed there, and cannot leave it", async () => {
   const { call } = await openSeating();
   const run = runIn(await call("start", claude));
   const read = async (type: string) => rowsIn(await call("read", { run, type }))[0];
@@ -1347,7 +1347,12 @@ test("a guest names its table before the agent has read one, and the table keeps
 
   expect(guest?.[2]).toEqual({ name: "Ada", parent: table?.[0] });
 
-  const leave = { run, changes: [{ update: guest?.[3], set: { parent: null } }] };
+  const rename = { update: guest?.[3], set: { name: "Ada L.", parent: table?.[3] } };
+
+  expect(await call("edit", { run, changes: [rename] })).toMatchObject({ status: 200 });
+
+  const again = await read("guest");
+  const leave = { run, changes: [{ update: again?.[3], set: { parent: null } }] };
 
   expect(await call("edit", leave)).toMatchObject({
     status: 400,

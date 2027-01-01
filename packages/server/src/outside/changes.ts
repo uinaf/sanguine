@@ -173,7 +173,7 @@ function write(work: Work, asked: Asked): ReadonlyArray<Change> {
 
   const { place, fields, parent: givenParent } = split(asked.set);
   const parent = givenParent === undefined ? undefined : readParent(work, givenParent);
-  const to = readMove(place, parent);
+  const to = readMove(place, parent === node.parent ? undefined : parent);
 
   if (to !== undefined && !observation.place) {
     throw new WrongCall(
