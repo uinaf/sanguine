@@ -249,7 +249,7 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A page sends a change that names another type than its node has](../lab/guard/breaks/a-change-under-another-type-is-sent.patch)
 - Checked by: [an edit with a field twice is refused and changes nothing](../packages/core/test/refusals.test.ts)
   - Caught this mistake: [A new object can have a field twice](../lab/guard/breaks/a-field-twice-is-allowed.patch)
-- Checked by: the script [model/src/guard.ts](../model/src/guard.ts)
+- Checked by: [an edit with a later field twice is refused and changes nothing](../packages/core/test/refusals.test.ts)
   - Caught this mistake: [Only the first two fields of a new object are compared with each other](../lab/guard/breaks/a-later-field-twice-is-allowed.patch)
 - Checked by: [an early group that no longer fits one edit stays on the page](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [A group made before the first welcome disappears when its new order keys make it too large to send](../lab/guard/breaks/a-page-loses-an-oversized-group.patch)
