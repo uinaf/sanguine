@@ -93,7 +93,7 @@ const App = () => (
 - **`canvas` is a canvas from `defineCanvas` with nodes that have `move` and `remove`,** such as cards. Add `Stroke` from `@sanguine.build/client/drawing` to let people draw; strokes are nodes on the same canvas. `views` gives one component for each node type except `Stroke`, which the editor draws as ink; `EditorViews<typeof Board>` names a missing view. A canvas editor needs a `room`.
 - **The editor opens the canvas itself;** `room.id` only separates device records (default `canvas.name`), while `room.url` changes the address. The hooks above work in its `children`, `controls` and card views.
 - **One drag or delete is one edit,** also when it moves or removes cards and strokes together.
-- **A drag moves only the selected nodes;** to move nodes that belong together, send all moves in one edit: `await board.edit([Card.move(a, { x: 1, y: 0 }), Card.move(b, { x: 1, y: 0 })]);`.
+- **A drag moves only the selected nodes;** to move nodes that belong together, send all moves in one edit: `await board.edit([Card.move(a, { x: a.x + 80 }), Card.move(b, { x: b.x + 80 })]);`.
 - **A press on a field, link, button, select or label inside a card does not start a drag;** leave part of the card free or add a handle that is not one of those.
 - **The editor hears a press before React does,** so `stopPropagation()` in a React `onPointerDown` handler does not keep it from dragging; later pointer events of that drag do not reach the card.
 - **Dragging takes a hold on up to 100 selected nodes, cards first,** until the drop is decided, so agents wait. A larger selection holds its cards and then as many strokes as fit.
