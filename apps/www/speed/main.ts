@@ -1,13 +1,23 @@
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { setTimeout as patience } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
-import type { Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
+import { array, parse, parseJson, pipe, string } from "valibot";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { eraseOwn } from "./cleanup.ts";
 import { collect, printTable } from "./collect.ts";
-import { instrument, waitNewMark, writerOf, waitPeerAt, waitTrailClear } from "./probe.ts";
+import {
+  instrument,
+  requireFrames,
+  waitNewMark,
+  writerOf,
+  waitPeerAt,
+  waitTrailClear,
+} from "./probe.ts";
 import { sleep, strokeCount } from "./shared.ts";
 import type { Cleanup, Row } from "./shared.ts";
 
@@ -24,6 +34,24 @@ const endX = 960;
 const firstY = 220;
 const rowGap = 95;
 const cookieName = "CF_Authorization";
+const profileName = "__Host-sanguine-profile";
+
+const profilesOf = ({ host }: URL) =>
+  join(import.meta.dirname, "../../../.sanguine/speed", `${host.replace(":", "-")}.json`);
+
+const readProfiles = async (url: URL): Promise<ReadonlyArray<string>> =>
+  parse(
+    pipe(string(), parseJson(), array(string())),
+    await readFile(profilesOf(url), "utf8").catch(() => "[]"),
+  );
+
+async function keepProfiles(url: URL, contexts: ReadonlyArray<BrowserContext>): Promise<void> {
+  const cookies = (await Promise.all(contexts.map((context) => context.cookies(url.href)))).flat();
+  const values = cookies.filter(({ name }) => name === profileName).map(({ value }) => value);
+
+  await mkdir(dirname(profilesOf(url)), { recursive: true });
+  await writeFile(profilesOf(url), JSON.stringify(values), { mode: 0o600 });
+}
 
 async function markIds(page: Page): Promise<Array<string>> {
   return page.evaluate(() =>
@@ -96,12 +124,21 @@ async function measure(from: string): Promise<number> {
   let cleanup: Cleanup = { ok: true, failed: [] };
 
   try {
+    if (!isLocal) {
+      await requireFrames(await browser.newPage());
+    }
+
+    const known = await readProfiles(url);
     const contextOne = await browser.newContext({ ignoreHTTPSErrors: isLocal, viewport });
     const contextTwo = await browser.newContext({ ignoreHTTPSErrors: isLocal, viewport });
 
-    for (const context of [contextOne, contextTwo]) {
+    for (const [index, context] of [contextOne, contextTwo].entries()) {
+      const profile = known[index];
+      const own = { url: origin, httpOnly: true, secure: true };
+
       await context.addCookies([
-        { name: cookieName, value: accessToken, url: origin, httpOnly: true, secure: true },
+        { ...own, name: cookieName, value: accessToken },
+        ...(profile === undefined ? [] : [{ ...own, name: profileName, value: profile }]),
       ]);
     }
 
@@ -114,11 +151,17 @@ async function measure(from: string): Promise<number> {
       page.setDefaultTimeout(30_000);
       const answer = await page.goto(url.href);
 
+      if (answer?.status() === 403 && known.length > 0) {
+        await rm(profilesOf(url), { force: true });
+        throw new CouldNotRun("The site does not know the profiles of the last run. Run it again.");
+      }
+
       if (answer?.status() !== 200) {
         throw new Error(`The page answered ${answer?.status()}`);
       }
     }
 
+    await keepProfiles(url, [contextOne, contextTwo]);
     await Promise.all([waitReady(first), waitReady(second)]);
     const tab = await firstWelcome;
     await secondWelcome;

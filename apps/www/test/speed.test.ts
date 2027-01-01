@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { expect, onTestFinished, test } from "vite-plus/test";
 
+import { root } from "../../../tools/built.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
-import { waitNewMark } from "../speed/probe.ts";
+import { requireFrames, waitNewMark } from "../speed/probe.ts";
 import { draw, marks, openHome, ready } from "./home-host.ts";
 import { assertionFor } from "./restricted-host.ts";
 
@@ -32,9 +34,12 @@ test("speed measures the shared drawing and leaves the strokes of others alone",
   await expect.poll(() => marks(ben).count()).toBe(1);
   await ready(ben);
 
-  const { stdout } = await promisify(execFile)(process.execPath, [main, "--from", host.origin], {
-    env: { ...process.env, ACCESS_TOKEN: token },
-  });
+  const run = () =>
+    promisify(execFile)(process.execPath, [main, "--from", host.origin], {
+      env: { ...process.env, ACCESS_TOKEN: token },
+    });
+
+  const { stdout } = await run();
 
   expect(stdout).not.toContain(token);
 
@@ -63,6 +68,14 @@ test("speed measures the shared drawing and leaves the strokes of others alone",
   await ready(page);
   await expect.poll(() => marks(page).count()).toBe(1);
   await expect.poll(() => marks(ben).count()).toBe(1);
+
+  const kept = join(root, ".sanguine/speed", `${new URL(host.origin).host.replace(":", "-")}.json`);
+
+  onTestFinished(() => rm(kept, { force: true }));
+  expect(JSON.parse(await readFile(kept, "utf8"))).toHaveLength(2);
+  await writeFile(kept, JSON.stringify(["0", "0"]));
+  await expect(run()).rejects.toThrow(/does not know the profiles of the last run/u);
+  await expect(readFile(kept)).rejects.toThrow(/ENOENT/u);
 }, 120_000);
 
 test("a stroke that somebody else draws first is not taken for the own one", async () => {
@@ -78,4 +91,20 @@ test("a stroke that somebody else draws first is not taken for the own one", asy
     <g data-mark="own" data-writer="Visitor-1"></g>
   </svg>`);
   expect(await waitNewMark(page, "Visitor-1", ["old"])).toBe("own");
+});
+
+test("a browser that draws an empty page slowly measures nothing", async () => {
+  const browser = await launchBrowser();
+
+  onTestFinished(() => browser.close());
+
+  const slow = await browser.newPage();
+
+  await slow.evaluate(() => {
+    window.requestAnimationFrame = (act) =>
+      window.setTimeout(() => {
+        act(performance.now());
+      }, 90);
+  });
+  await expect(requireFrames(slow)).rejects.toThrow(/only 1[01] times per second/u);
 });
