@@ -652,7 +652,6 @@ pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str, from:
     core.tree.remove(base, mut top, id, parent)
     let object = d.take(base, mut top, id)?
     d.size += object.size + ANCESTOR_BASE * ancestors.len()
-    let _ = top.deleted.insert(id.clone())
     d.notes.push(.Deleted(move object))
     ancestors
 }
