@@ -252,7 +252,13 @@ export async function openCountedTab(port: number) {
   return { tab: client, connections: () => connections, states: () => states };
 }
 
-/** Moves time to each waiting timer until the promise settles. */
+const sha256 = (content: Uint8Array) =>
+  new Uint8Array(createHash("sha256").update(content).digest());
+
+/**
+ * Moves time to each waiting timer until the promise settles. Time does not wait for work on another
+ * thread, so what runs under a test clock has to stay on this one.
+ */
 export async function drive<T>(clock: TestClock, work: T | PromiseLike<T>): Promise<T> {
   let settled = false;
 
@@ -436,7 +442,7 @@ export async function newAgentTabs(
     }),
     ...{ journal, clients, clock, newId: randomUUID, nextTurn },
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
-    digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
+    digest: sha256,
     openCore: async () => plant(await openCore(module)),
     report: ({ error }) => {
       if (!error.message.includes("(R4)") && !error.message.includes("newest checked snapshot")) {
@@ -486,8 +492,8 @@ export async function newAgentTabs(
 
       return readLog(file);
     },
-    openTab: (canvas: string, sender: Sender) =>
-      openInnerTab({
+    openTab: (canvas: string, sender: Sender) => ({
+      ...openInnerTab({
         ...{ clock, openCore: () => openCore(module) },
         report: (error) => {
           throw error;
@@ -517,6 +523,8 @@ export async function newAgentTabs(
           return seat;
         },
       }),
+      ...(stepping && { digest: async (content: Uint8Array) => sha256(content) }),
+    }),
   };
 }
 
