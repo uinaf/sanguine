@@ -30,6 +30,7 @@ const builds = [...codec, "@sanguine.build/blood-lint#build", "@sanguine.build/g
 const disk = "--exclude '**/*.disk.test.ts'";
 const recovery = ["commits", "device"];
 const crashes = ["holds", "kill"];
+const needCodec = ["refused", "trap"].map((name) => `tools/schema/test/${name}.test.ts`);
 
 const ci = (args: string, dependsOn = core) => ({
   command: `vp test run ${args}`,
@@ -138,11 +139,15 @@ export default defineConfig({
       },
       "ci-disk": ci(".disk.test.ts"),
       "test-disk": ci(".disk.test.ts", all),
-      "quick-tests": reusable(slow.map((files) => `--exclude '${files}'`).join(" "), builds),
+      "quick-tests": reusable(
+        [...slow, ...needCodec].map((files) => `--exclude '${files}'`).join(" "),
+        all,
+      ),
+      "quick-codec": reusable(needCodec.join(" "), ["@sanguine.build/blood#quick"]),
       "quick-website": {
         command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
         cache: false,
-        dependsOn: codec,
+        dependsOn: all,
       },
       quick: {
         command: "node tools/doctor.ts",
@@ -150,8 +155,8 @@ export default defineConfig({
         dependsOn: [
           ...still,
           "quick-tests",
+          "quick-codec",
           "quick-website",
-          "@sanguine.build/blood#verify",
           "@sanguine.build/blood-lint#verify",
           "@sanguine.build/proto-effect#verify",
           "@sanguine.build/schema-tool#verify",
