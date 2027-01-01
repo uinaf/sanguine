@@ -1,6 +1,21 @@
-import type { Browser, Page } from "playwright";
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { Buffer } from "node:buffer";
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 
+import {
+  type Change,
+  decodeServerMessage,
+  type Edit,
+  encodeClientMessage,
+  encodeEditContent,
+  type ServerMessageKind,
+} from "@sanguine.build/proto/v1";
+import type { Browser, Page } from "playwright";
+import { instance, is, number, object, parse, string } from "valibot";
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { WebSocket as NodeWebSocket } from "ws";
+
+import { readByHand } from "../../../packages/access/test/by-hand.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { assertionFor, cookieIn, openRestricted, upgrade, visit } from "./restricted-host.ts";
 import type { Restricted } from "./restricted-page.ts";
@@ -33,6 +48,170 @@ const state = (page: Page) => page.evaluate(() => restricted.canvas?.state());
 
 const sees = (page: Page, wanted: ReadonlyArray<string>) =>
   expect.poll(() => marks(page), { timeout: 20_000 }).toEqual(wanted);
+
+const cookieOf = async (page: Page): Promise<string> => {
+  const all = await page.context().cookies();
+
+  return all.map(({ name, value }) => `${name}=${value}`).join("; ");
+};
+
+async function checkStaysOut(
+  host: Awaited<ReturnType<typeof openRestricted>>,
+  signed: string,
+  cookie: string,
+) {
+  expect(await host.ask("/", { signed, cookie })).toMatchObject({
+    status: 403,
+    text: expect.stringContaining("owner has removed"),
+  });
+  expect(
+    await host.ask("/profile/pass", {
+      method: "POST",
+      signed,
+      cookie,
+      headers: { Origin: host.origin },
+    }),
+  ).toMatchObject({ status: 403 });
+  expect(
+    (
+      await host.ask("/agents/add", {
+        method: "POST",
+        signed,
+        cookie,
+        body: JSON.stringify({ x: 0, y: 0, width: 100, height: 100 }),
+        headers: { Origin: host.origin, "Content-Type": "application/json" },
+      })
+    ).status,
+  ).toBe(403);
+
+  for (const path of ["/presence", "/sanguine/canvas/drawing"]) {
+    expect(
+      (
+        await host.ask(path, {
+          signed,
+          cookie,
+          headers: upgrade(host.origin),
+        })
+      ).status,
+    ).toBe(403);
+  }
+}
+
+async function knockDirect(
+  host: Awaited<ReturnType<typeof openRestricted>>,
+  pass: string,
+): Promise<ReadonlyArray<ServerMessageKind["case"]>> {
+  const { claims } = readByHand(pass);
+  const { history, position } = parse(object({ history: string(), position: number() }), claims);
+
+  const socket = new NodeWebSocket(`${host.origin.replace(/^https/u, "wss")}/test/direct`, {
+    ca: host.ca,
+    headers: { Origin: host.origin },
+  });
+
+  const heard: Array<ServerMessageKind> = [];
+  const closed = Promise.withResolvers<void>();
+
+  const hello = encodeClientMessage({
+    oldestOpenEdit: 1,
+    kind: {
+      case: "hello",
+      value: {
+        protocol: 7,
+        clientId: "",
+        historyId: "",
+        position: 0,
+        pass,
+        page: randomBytes(16),
+      },
+    },
+  });
+
+  socket.on("message", (data) => {
+    const bytes = Array.isArray(data)
+      ? new Uint8Array(Buffer.concat(data))
+      : is(instance(ArrayBuffer), data)
+        ? new Uint8Array(data)
+        : new Uint8Array(data);
+
+    const read = decodeServerMessage(bytes);
+
+    if (!read.ok) {
+      return;
+    }
+
+    const kind = read.value.kind;
+
+    heard.push(kind);
+
+    if (kind.case === "welcome") {
+      const clientId = kind.value.clientId;
+
+      const changes: ReadonlyArray<Change> = [
+        {
+          seenUpTo: 0,
+          kind: {
+            case: "create",
+            value: {
+              objectId: "after-direct",
+              type: "stroke",
+              fields: [
+                {
+                  name: "ink",
+                  value: { kind: { case: "text", value: "after direct" } },
+                },
+              ],
+              place: { parentId: "", order: Uint8Array.of(128) },
+              point: { x: 0, y: 0 },
+            },
+          },
+        },
+      ];
+
+      const base: Edit = {
+        clientId,
+        number: 1,
+        digest: new Uint8Array(32),
+        changes,
+        run: 0,
+        countsIn: "",
+        madeIn: history,
+        madeAt: position,
+        random: new Uint8Array(randomBytes(16)),
+      };
+
+      const content = encodeEditContent(base);
+
+      if (!content.ok) {
+        throw new Error(`the test made a wrong edit: ${content.refusal.field}`);
+      }
+
+      const digest = new Uint8Array(createHash("sha256").update(content.bytes).digest());
+
+      const edit = encodeClientMessage({
+        oldestOpenEdit: 1,
+        kind: { case: "edit", value: { ...base, digest } },
+      });
+
+      if (edit.ok) {
+        socket.send(edit.bytes);
+      }
+    }
+  });
+  socket.on("close", () => closed.resolve());
+  socket.on("error", () => {});
+  await once(socket, "open");
+  socket.send(hello.ok ? hello.bytes : expect.fail("the schema refuses the hello"));
+  await Promise.race([
+    closed.promise,
+    new Promise((resolve) => {
+      setTimeout(resolve, 1500);
+    }),
+  ]);
+  socket.close();
+
+  return heard.map(({ case: name }) => name);
+}
 
 test("the owner removes a person from every browser, for good, and can let them back in", async () => {
   const host = await openRestricted();
@@ -94,6 +273,76 @@ test("the owner removes a person from every browser, for good, and can let them 
   expect(await draw(first)).toBe(name);
   await sees(owner, ["after", "before", "secret"]);
   await sees(first, ["after", "before", "secret"]);
+}, 60_000);
+
+test("a removed person stays out on every path", async () => {
+  const host = await openRestricted();
+  const browser = await launch();
+  const owner = await visit(browser, host.origin, assertionFor(ann));
+  const other = await visit(browser, host.origin, assertionFor(ben));
+  const name = await draw(other);
+  const cookie = await cookieOf(other);
+  const signed = assertionFor(ben);
+  const people = await owner.context().newPage();
+
+  await people.goto(`${host.origin}/owner?remove=${name}`);
+  await people.getByRole("button", { name: "Remove this person" }).click();
+  await people.getByText("Removed.").waitFor();
+
+  await checkStaysOut(host, signed, cookie);
+  expect((await other.reload())?.status()).toBe(403);
+}, 60_000);
+
+test("a removed person stays out before the drawing stores it", async () => {
+  const host = await openRestricted(undefined, undefined, "unsettled-worker.ts");
+  const browser = await launch();
+  const owner = await visit(browser, host.origin, assertionFor(ann));
+  const other = await visit(browser, host.origin, assertionFor(ben));
+  const name = await draw(other);
+  const cookie = await cookieOf(other);
+  const signed = assertionFor(ben);
+  const people = await owner.context().newPage();
+
+  await people.goto(`${host.origin}/owner?remove=${name}`);
+  await people.getByRole("button", { name: "Remove this person" }).click();
+  await people.getByText("Try again").waitFor();
+
+  await checkStaysOut(host, signed, cookie);
+  expect((await other.reload())?.status()).toBe(403);
+}, 60_000);
+
+test("a pass from before removal reaches no canvas and stores no edit", async () => {
+  const host = await openRestricted(undefined, undefined, "direct-worker.ts");
+  const browser = await launch();
+  const owner = await visit(browser, host.origin, assertionFor(ann));
+  const other = await visit(browser, host.origin, assertionFor(ben));
+
+  await draw(owner);
+  const name = await draw(other);
+
+  expect(await save(other, "before")).toBe("saved");
+  await sees(owner, ["before"]);
+
+  const oldPass = await other.evaluate(() => restricted.getPass());
+
+  if (oldPass === null || oldPass === undefined) {
+    return expect.fail("no pass");
+  }
+
+  const people = await owner.context().newPage();
+
+  await people.goto(`${host.origin}/owner?remove=${name}`);
+  await people.getByRole("button", { name: "Remove this person" }).click();
+  await people.getByText("Removed.").waitFor();
+
+  expect(await knockDirect(host, oldPass)).toEqual(["reconnect"]);
+
+  await owner.reload();
+  await draw(owner);
+  expect(await save(owner, "secret")).toBe("saved");
+  await owner.reload();
+  await draw(owner);
+  await sees(owner, ["before", "secret"]);
 }, 60_000);
 
 test("a drawing that does not answer keeps nobody connected, and the owner hears it", async () => {
