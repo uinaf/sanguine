@@ -4,10 +4,10 @@ Rule: S18
 Test: packages/cloudflare/test/network.test.ts > a hidden object goes to nobody with its content, also after a restart, until it is shown again
 
 diff --git a/packages/cloudflare/src/canvas.ts b/packages/cloudflare/src/canvas.ts
-index 8f5aec36f..1b61750c4 100644
+index 182332d47..0f9412e50 100644
 --- a/packages/cloudflare/src/canvas.ts
 +++ b/packages/cloudflare/src/canvas.ts
-@@ -316,7 +316,6 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
+@@ -308,7 +308,6 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
  
        if (pathname === backendPaths.hide) {
          await this.#hidden.become(parse(AskedHidden, await request.json()));

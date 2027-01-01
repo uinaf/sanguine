@@ -306,19 +306,19 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
       const { pathname } = new URL(request.url);
       const asked = readAsked(request.url);
 
+      if (pathname === backendPaths.hide) {
+        await this.#hidden.become(parse(AskedHidden, await request.json()));
+        await this.#rooms.reopen(asked.canvas);
+
+        return new Response(null, { status: 204 });
+      }
+
       if (pathname === backendPaths.reached) {
         return Response.json(await this.#rooms.reached(asked.canvas));
       }
 
       if (pathname === backendPaths.endAccess) {
         return this.#endAccess(asked.canvas, request);
-      }
-
-      if (pathname === backendPaths.hide) {
-        await this.#hidden.become(parse(AskedHidden, await request.json()));
-        await this.#rooms.reopen(asked.canvas);
-
-        return new Response(null, { status: 204 });
       }
 
       if ((asked.person === undefined) !== (passes !== undefined)) {
