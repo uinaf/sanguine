@@ -1198,6 +1198,26 @@ export const fixed: ReadonlyArray<Fixed> = [
       ],
     },
   },
+  {
+    name: "a server that starts again waits for its dead claim while a late batch extends it",
+    rule: "O9",
+    story: {
+      ...{ seed: 901_809, calm: true, tabs: 1, servers: 1, last: 1, lasts: 10_000 },
+      steps: [
+        {
+          do: "kill",
+          at: 3000,
+          server: 1,
+          when: "during the commit",
+          down: 162,
+          vanishes: false,
+          gently: false,
+        },
+        edit(5000, "Ann", 4, "make a group", 1),
+        { do: "outage", at: 6000, server: 1, lasts: 1000 },
+      ],
+    },
+  },
 ];
 
 export type Known = Fixed & {

@@ -516,7 +516,7 @@ export function newServer(number: number, setting: Setting): Server {
           stage.saw(`claim: ${answer.tag}`);
           isElsewhere.delete(wanted);
 
-          if (answer.tag === "held" && !["", address].includes(answer.address)) {
+          if (answer.tag === "held" && answer.address !== "") {
             isElsewhere.add(wanted);
           }
 
