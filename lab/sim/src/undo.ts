@@ -206,6 +206,7 @@ export function sayUndone({ objects, returned }: Undo, writers: ReadonlyArray<Au
 }
 
 type Waiting = Home & {
+  readonly hasHome: boolean;
   readonly gone?: Trace["gone"];
 };
 
@@ -346,7 +347,7 @@ export function takeBack(
     return { ...card, fields, ...(isTaken && { goneAt: position }) };
   }
 
-  function goHome(id: string, { place, point, gone }: Waiting): void {
+  function goHome(id: string, { place, point, gone, hasHome }: Waiting): void {
     const card = gone?.card ?? cards.get(id);
 
     waiting.delete(id);
@@ -368,7 +369,7 @@ export function takeBack(
       returned.set(id, { isElsewhere: false, isClamped: false });
     }
 
-    if (traces.get(id)?.home !== undefined) {
+    if (hasHome) {
       if (isOwn(place)) {
         placeStays(id, "blocked");
       }
@@ -438,10 +439,10 @@ export function takeBack(
           placeStays(id, "held");
           pointStays(id, "held");
         } else {
-          waiting.set(id, home);
+          waiting.set(id, { ...home, hasHome: true });
         }
       } else {
-        waiting.set(id, { ...home, at: gone.at, gone: { ...gone, card } });
+        waiting.set(id, { ...home, at: gone.at, hasHome: true, gone: { ...gone, card } });
       }
 
       continue;
@@ -455,7 +456,14 @@ export function takeBack(
     }
 
     const { place, point } = next;
-    const wait: Waiting = { place, point, at: gone.at, gone: { ...gone, card: next } };
+
+    const wait: Waiting = {
+      place,
+      point,
+      at: gone.at,
+      hasHome: false,
+      gone: { ...gone, card: next },
+    };
 
     const isAllOwn = [place, point, ...next.fields.values()].every(isOwn);
 

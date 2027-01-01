@@ -49,3 +49,22 @@ test.each(["before the commit", "during the commit", "after the commit"] as cons
     expect(positions, replay).toEqual([5, 5, 5]);
   },
 );
+
+test("an undo says a blocked point once after another person changes the order", async () => {
+  const story: Story = {
+    ...{ seed: 50_464, calm: true, tabs: 4, servers: 1, last: 1, lasts: 3001 },
+    agents: [0, 0, 0, 1],
+    steps: [
+      { do: "edit", at: 1000, tab: 3, act: "create", card: 4, id: 4 },
+      { do: "run", at: 1000, tab: 4, how: "start", of: 4, id: 8 },
+      { do: "edit", at: 1400, tab: 4, act: "take out of a group", card: 4, id: 10 },
+      { do: "edit", at: 1500, tab: 1, act: "change the order", card: 4, id: 17 },
+      { do: "edit", at: 2000, tab: 4, act: "delete a group", card: 4, id: 12 },
+      { do: "run", at: 3000, tab: 2, how: "undo", of: 4, id: 25 },
+    ],
+  };
+
+  const { troubles } = await runStory(story, { module });
+
+  expect(troubles, `node lab/sim/main.ts --replay ${toToken(story)}`).toEqual([]);
+});
