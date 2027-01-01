@@ -31,10 +31,9 @@ async function stop(writer: string): Promise<void> {
 
 function freeWindow(): Box {
   const tools = label("tools").getBoundingClientRect();
-  const isBeside = tools.height > tools.width;
-  const left = isBeside ? tools.right : 0;
+  const left = tools.height > tools.width ? tools.right : 0;
   const top = element("header").getBoundingClientRect().bottom;
-  const bottom = isBeside ? element(".sdk").getBoundingClientRect().top : tools.top;
+  const bottom = label("begin").getBoundingClientRect().top;
 
   return {
     ...{ x: left, y: top },
@@ -67,6 +66,20 @@ async function* linesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string
   }
 }
 
+function tellWho(drawing: ReadonlyArray<string>): string {
+  const [first, second] = drawing.map(agentIn);
+
+  if (first === undefined) {
+    return "Draw with friends and agents in real time.";
+  }
+
+  if (drawing.length > 2) {
+    return `${drawing.length} agents are drawing.`;
+  }
+
+  return second === undefined ? `${first} is drawing.` : `${first} and ${second} are drawing.`;
+}
+
 function tellEnd(writer: string, why: string): void {
   const name = agentIn(writer) ?? "The agent";
 
@@ -86,6 +99,7 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
   const add = button("add-agent");
   const open = button("drawers");
   const list = label("agents");
+  const happening = label("happening");
   const rows = new Map<string, ReturnType<typeof makeRow>>();
   const undone = new Set<string>();
   const erasing = new Set<string>();
@@ -128,7 +142,6 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
     const halt = document.createElement("button");
     const undo = document.createElement("button");
 
-    title.textContent = name;
     halt.textContent = "Stop";
     halt.ariaLabel = `Stop ${name}`;
     undo.textContent = "Undo";
@@ -145,7 +158,7 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
     row.append(title, halt, undo);
     list.prepend(row);
 
-    return { row, halt };
+    return { row, halt, title };
   }
 
   function render(): void {
@@ -176,8 +189,14 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
       }
     }
 
-    for (const [writer, { row, halt }] of rows) {
+    for (const [writer, { row, halt, title }] of rows) {
+      const state = `${agentIn(writer)} · ${here.has(writer) ? "Drawing" : "Finished"}`;
+
       halt.hidden = !here.has(writer);
+
+      if (title.textContent !== state) {
+        title.textContent = state;
+      }
 
       if (!shown.has(writer)) {
         row.remove();
@@ -187,16 +206,16 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">,
 
     const agents = rows.size === 1 ? "1 agent" : `${rows.size} agents`;
 
-    if (open.ariaLabel !== agents) {
-      open.ariaLabel = agents;
-      label("drawers-count").textContent = String(rows.size);
+    if (open.textContent !== agents) {
+      open.textContent = agents;
       open.hidden = rows.size === 0;
     }
 
-    open.classList.toggle(
-      "busy",
-      [...rows.keys()].some((writer) => here.has(writer)),
-    );
+    const happens = tellWho([...rows.keys()].filter((writer) => here.has(writer)));
+
+    if (happening.textContent !== happens) {
+      happening.textContent = happens;
+    }
 
     if (rows.size === 0 && saving === 0) {
       list.hidePopover();

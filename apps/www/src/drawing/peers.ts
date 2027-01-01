@@ -8,8 +8,9 @@ type Point = Peer["at"];
 const ns = "http://www.w3.org/2000/svg";
 const smoothingMs = 33;
 const epsilon = 0.01;
+const personColor = "#92c8ff";
 const distance = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y);
-const peerMarkup = `<polyline fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></polyline><g><g><path d="M0 0L6 18L9 10L17 8Z"></path><text x="15" y="23" font-size="13" paint-order="stroke" stroke="#090909" stroke-width="4"></text></g></g>`;
+const peerMarkup = `<polyline fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></polyline><g><g><path d="M0 0L6 18L9 10L17 8Z" stroke="#090909"></path><rect x="14" y="20" height="24" rx="5"></rect><text x="23" y="36.5" font-size="13" font-weight="600" fill="#090909"></text></g></g>`;
 
 function put(node: Element, name: string, value: string) {
   if (node.getAttribute(name) !== value) {
@@ -75,11 +76,12 @@ export function peersLayer() {
     overlay.insertAdjacentHTML("beforeend", peerMarkup);
     const cursor = overlay.lastElementChild ?? overlay;
     const trail = cursor.previousElementSibling ?? cursor;
-    const name = cursor.querySelector("text") ?? cursor;
+    const tag = cursor.querySelector("rect") ?? cursor;
+    const name = cursor.querySelector("text");
     cursor.setAttribute("data-peer", tab);
     const line: ReadonlyArray<Point> = [];
     const points: ReadonlyArray<Point> = [];
-    const item = { trail, cursor, name, line, points, length: 0, shown: 0, base: 0, start: 0 };
+    const item = { trail, cursor, tag, name, line, points, length: 0, shown: 0, base: 0, start: 0 };
     items.set(tab, item);
     resize();
 
@@ -130,17 +132,19 @@ export function peersLayer() {
     for (const peer of peers.filter((one) => !drawn.includes(one))) {
       const jump = !items.has(peer.tab) || reduced.matches;
       const item = items.get(peer.tab) ?? make(peer.tab);
+      const agent = agentIn(peer.writer);
       const color = peer.color === "red" ? "#ff5265" : "#f8f8f8";
       const points = peer.trail;
       const end = points.at(-1);
       const follows = end !== undefined && distance(end, peer.at) <= epsilon;
       put(item.trail, "stroke", color);
-      put(item.cursor, "fill", color);
+      put(item.cursor, "fill", agent === undefined ? personColor : "#f8f8f8");
 
-      const name = agentIn(peer.writer) ?? peer.writer;
+      const name = agent === undefined ? peer.writer : `${agent} · agent`;
 
-      if (item.name.textContent !== name) {
+      if (item.name !== null && item.name.textContent !== name) {
         item.name.textContent = name;
+        put(item.tag, "width", String(Math.ceil(item.name.getComputedTextLength()) + 18));
       }
 
       const was = jump ? peer.at : pointAt(item.line, item.shown).at;

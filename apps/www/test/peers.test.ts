@@ -97,12 +97,12 @@ const ann: Peer = {
 const ben: Peer = { tab: "b", writer: "Ben", at: { x: 5, y: 6 }, color: "white", trail: [] };
 
 const annDrawn = {
-  ...{ tab: "a", at: "translate(3 4)", fill: "#ff5265", name: "Ann" },
+  ...{ tab: "a", at: "translate(3 4)", fill: "#92c8ff", name: "Ann" },
   ...{ trail: "1,2 3,4", stroke: "#ff5265" },
 };
 
 const benDrawn = {
-  ...{ tab: "b", at: "translate(5 6)", fill: "#f8f8f8", name: "Ben" },
+  ...{ tab: "b", at: "translate(5 6)", fill: "#92c8ff", name: "Ben" },
   ...{ trail: "", stroke: "#f8f8f8" },
 };
 
@@ -154,16 +154,16 @@ test("each change of a peer is drawn, and nothing beside it is written", async (
   expect(await drawn(page)).toEqual([{ ...annDrawn, at: "translate(7 8)" }, benDrawn]);
 
   const white: Peer = { ...moved, color: "white" };
-  expect(await deliver(page, [white, ben])).toEqual(["polyline stroke", "g fill"]);
+  expect(await deliver(page, [white, ben])).toEqual(["polyline stroke"]);
 
   const renamed = { ...white, writer: "Anna" };
-  expect(await deliver(page, [renamed, ben])).toEqual(["text childList"]);
+  expect(await deliver(page, [renamed, ben])).toEqual(["text childList", "rect width"]);
 
   expect(await deliver(page, [{ ...renamed, trail: [] }, ben])).toEqual(["polyline points"]);
 
   const last = {
     at: "translate(7 8)",
-    fill: "#f8f8f8",
+    fill: "#92c8ff",
     stroke: "#f8f8f8",
     name: "Anna",
     trail: "",
@@ -487,7 +487,7 @@ test("the peers lie over the drawing once, let every press through and leave wit
       .locator("#studio")
       .evaluate((studio) => Array.from(studio.children, (node) => node.id || node.className));
 
-  expect(await order()).toEqual(["paper", "peers", "invitation"]);
+  expect(await order()).toEqual(["paper", "peers"]);
 
   expect(await page.evaluate(() => document.elementFromPoint(503, 308)?.id)).toBe("paper");
   await page.evaluate(() => window.board.tool("pen"));
@@ -498,5 +498,5 @@ test("the peers lie over the drawing once, let every press through and leave wit
   expect(await page.evaluate(() => window.saved.length)).toBe(1);
 
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
-  expect(await order()).toEqual(["paper", "invitation"]);
+  expect(await order()).toEqual(["paper"]);
 });

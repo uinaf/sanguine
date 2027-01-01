@@ -21,7 +21,7 @@ test("an agent draws beside two people, line by line, and one click takes back a
   await Promise.all([ann, ben].map(ready));
   await ann.getByRole("button", { name: "Add agent" }).click();
 
-  const cursor = ben.locator("#peers [data-peer] text").filter({ hasText: /^[A-Z][a-z]+$/u });
+  const cursor = ben.locator("#peers [data-peer] text").filter({ hasText: / · agent$/u });
 
   await cursor.first().waitFor();
   await ben.locator("#peers polyline:not([points=''])").first().waitFor({ state: "attached" });
@@ -340,4 +340,79 @@ test("the list closes when its last agent leaves without a stroke", async () => 
   await expect.poll(() => open.count()).toBe(1);
   await page.evaluate("window.leave()");
   await expect.poll(() => open.count()).toBe(0);
+});
+
+test("above the button the page says who draws, and the list says who is finished", async () => {
+  const page = await openSharedPage(`
+    const ink = JSON.stringify({ d: "M1 2L30 40", x: 0, y: 0, color: "red", width: 4, stroke: "s" });
+    const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
+    const marks = [{ id: "1", writer: "Moss-012345", ink }];
+    const cursor = { at: { x: 3, y: 4 }, color: "red", trail: [] };
+    let peers = [];
+    export async function openDrawing({ onChange }) {
+      window.come = (...writers) => {
+        peers = writers.map((writer) => ({ ...cursor, tab: writer, writer }));
+        onChange();
+      };
+      return { loaded: Promise.resolve(), state: () => state, marks: () => marks, unsaved: () => [],
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers,
+        showPresence() {}, close() {} };
+    }`);
+
+  const says = page.locator("#happening");
+
+  const come = (...writers: ReadonlyArray<string>) =>
+    page.evaluate(`window.come(...${JSON.stringify(writers)})`);
+
+  await expect.poll(() => says.textContent()).toBe("Draw with friends and agents in real time.");
+  await come("Visitor-012345", "Pip-012345");
+  expect(await says.textContent()).toBe("Pip is drawing.");
+  await come("Pip-012345", "Fern-012345");
+  expect(await says.textContent()).toBe("Pip and Fern are drawing.");
+
+  await page.getByRole("button", { name: "3 agents" }).click();
+  expect(await page.locator("#agents li > span").allTextContents()).toEqual([
+    "Fern · Drawing",
+    "Pip · Drawing",
+    "Moss · Finished",
+  ]);
+
+  await come("Pip-012345", "Fern-012345", "Juno-012345");
+  expect(await says.textContent()).toBe("3 agents are drawing.");
+  await come();
+  expect(await says.textContent()).toBe("Draw with friends and agents in real time.");
+});
+
+test.each([
+  [1280, 844],
+  [900, 560],
+  [844, 390],
+  [600, 390],
+  [390, 844],
+  [360, 560],
+])("at %i × %i the button covers neither the heart nor a tool", async (width, height) => {
+  const { visit } = await openHome();
+  const page = await visit("ann@example.org", 1280);
+
+  await page.setViewportSize({ width, height });
+  await ready(page);
+
+  const covered = await page.evaluate(() => {
+    const add = document.querySelector("#add-agent")?.getBoundingClientRect();
+
+    return ["#origin", "#tools", "header .brand", "#share"].filter((selector) => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+
+      return (
+        add === undefined ||
+        box === undefined ||
+        (add.left < box.right &&
+          box.left < add.right &&
+          add.top < box.bottom &&
+          box.top < add.bottom)
+      );
+    });
+  });
+
+  expect(covered).toEqual([]);
 });
