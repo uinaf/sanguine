@@ -34,6 +34,8 @@ import { attempt } from "./play.ts";
 import { summarize } from "./record.ts";
 import { agent, Board, heldCard, lamp, organizePrompt, Plan, scenarios, tasks } from "./tasks.ts";
 
+process.env["TRIALS_FAST"] = "1";
+
 const folders: Array<string> = [];
 const children: Array<ReturnType<typeof spawn>> = [];
 let shared: string | undefined;
