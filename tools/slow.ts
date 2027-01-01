@@ -17,7 +17,7 @@ export const slow = [
   "packages/artifacts/test/{folder,real}.test.ts",
   "packages/checker/test/{check,thread}.test.ts",
   "packages/client/test/{client,drag-preview,drags,drawing,editor,edits,ledger,memory,page,resize,server,shared,viewport,waiters}.test.ts",
-  "packages/cloudflare/test/{checks,full,holds,intents,inventory,quiet,removed,server}.test.ts",
+  "packages/cloudflare/test/{checks,full,holds,intents,inventory,network,quiet,removed,server}.test.ts",
   "packages/core/test/{changes,copies,leftovers,limits,packed}.test.ts",
   "packages/effect/test/{agent-refusals,browser,cloudflare,restored,runs,server,types}.test.ts",
   "packages/journal/test/{object,postgres,postgres-failover,postgres-oldest,sqlite}.test.ts",
