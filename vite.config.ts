@@ -36,7 +36,6 @@ const withoutCore = [
   "model/test",
   "packages/access",
   "packages/artifacts",
-  "packages/journal",
   "tools/schema",
   "tools/test",
 ];
