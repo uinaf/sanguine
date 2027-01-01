@@ -59,7 +59,7 @@ test("a server that checks passes does not start with agents", () => {
 
 test("on a network, a person with a pass edits, and neither an agent, a wrong pass nor a run comes in", async () => {
   const { port, address, sign, come } = await openNetwork();
-  const { live: ben } = await come(() => sign("ben"));
+  const { live: ben, asked: connected } = await come(() => sign("ben"));
 
   await ben.loaded;
 
@@ -76,13 +76,24 @@ test("on a network, a person with a pass edits, and neither an agent, a wrong pa
   await sees(() => [agent, forged].every(({ asked }) => asked() > 1), true);
   expect([agent, forged].map(({ live }) => live.list(Task))).toEqual([[], []]);
 
-  void startRun(ben, { name: "Tidy" }).catch(() => {});
-  await sees(() => ben.saveState().why, "offline");
-  expect(parse(Place, await (await fetch(`${address}/backend`)).json()).position).toBe(1);
+  let start = "no answer";
+
+  void startRun(ben, { name: "Tidy" }).then(
+    () => {
+      start = "started";
+    },
+    () => {
+      start = "refused";
+    },
+  );
+  await sees(() => start, "refused");
+  expect((await ben.edit(Task.create({ title: "after it", week: 2 }))).status).toBe("saved");
+  expect(connected(), "connections that asked for a pass").toBe(1);
+  expect(parse(Place, await (await fetch(`${address}/backend`)).json()).position).toBe(2);
   expect((await ask({ port, path: "/sanguine/agents" })).text).toBe("[]");
 
   const body = JSON.stringify({ ...removal, requestId: [...removal.requestId] });
   const answer = await fetch(`${address}/backend`, { method: "POST", body });
 
-  expect(parse(Ended, await answer.json())).toMatchObject({ tag: "stored", position: 2 });
+  expect(parse(Ended, await answer.json())).toMatchObject({ tag: "stored", position: 3 });
 });

@@ -929,6 +929,8 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
   - Caught this mistake: [A Cloudflare server that checks passes on a network starts with agents](../lab/guard/breaks/a-network-server-starts-with-agents.patch)
 - Checked by: [on a network, nobody starts a run, and the host cannot vouch for anybody](../packages/room/test/gate.test.ts)
   - Caught this mistake: [The room hands a start of a run from a network to the core](../lab/guard/breaks/a-person-starts-a-run-on-a-network.patch)
+- Checked by: [on a network, a person with a pass edits, and neither an agent, a wrong pass nor a run comes in](../packages/cloudflare/test/network.test.ts)
+  - Caught this mistake: [A page that starts a run on a network loses its connection instead of hearing a refusal](../lab/guard/breaks/a-start-of-a-run-costs-the-connection.patch)
 - Checked by: [on a network, a good pass of an agent opens nothing, and the same person comes in](../packages/room/test/gate.test.ts)
   - Caught this mistake: [A good pass of an agent opens a canvas on a network](../lab/guard/breaks/an-agent-pass-counts-on-a-network.patch)
 

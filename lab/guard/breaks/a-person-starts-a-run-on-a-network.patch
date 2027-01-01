@@ -4,17 +4,17 @@ Rule: #47
 Test: packages/room/test/gate.test.ts > on a network, nobody starts a run, and the host cannot vouch for anybody
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
-index 2573e36b2..4c49a18ae 100644
+index 98a5d44d9..2ed51845d 100644
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -2622,9 +2622,9 @@ function runRoom(start: Start): Room {
-       return;
-     } else if (
-       kind.case === "edit" &&
-       kind.value.request?.kind.case === "startRun" &&
--      pass?.startsRuns === false
-+      pass?.startsRuns === null
-     ) {
-       drop(connection);
-     } else if (kind.case === "drag" && connection.state === "live") {
-       const [sender, clientId] = [connection.peer.sender, connection.client];
+@@ -1459,9 +1459,9 @@ function runRoom(start: Start): Room {
+   }
+ 
+   function refuseStart({ proposal: { edit }, from }: Submission): AnswerOutcome | undefined {
+     const isRefused =
+-      edit.request?.kind.case === "startRun" && from.peer.pass?.startsRuns === false;
++      edit.request?.kind.case === "startRun" && from.peer.pass?.startsRuns === null;
+ 
+     return isRefused
+       ? (findInLog(edit, log) ?? {
+           case: "refused",

@@ -1420,13 +1420,37 @@ test("on a network, a good pass of an agent opens nothing, and the same person c
 });
 
 test("on a network, nobody starts a run, and the host cannot vouch for anybody", async () => {
-  const { here } = world({ reach: "network_without_agents" });
+  let starts = 0;
+
+  const here = openWorld({
+    passes: { ...usual, reach: "network_without_agents" },
+    clients: { knows: async () => true, remember: async () => {} },
+    openCore: async () => {
+      const core = await newCore();
+
+      return {
+        ...core,
+        step: (bytes) => {
+          const input = decodeCoreInput(bytes);
+
+          if (input.ok && input.value.kind.case === "decide") {
+            starts += input.value.kind.value.proposals.filter(({ edit }) => edit.request).length;
+          }
+
+          return core.step(bytes);
+        },
+      };
+    },
+  });
+
   const ann = await enters(here);
 
   ann.edit(asks("A1/x", "ann", startRun()));
-  await becomes(ann.connection, "closed");
-  expect(ann.heard.filter((line) => /saved|refused/u.test(line))).toEqual([]);
-  expect((await here.rooms.reached("canvas")).position).toBe(0);
+  await hears(ann, "A1 refused unknownKind");
+  ann.edit(edit("A2/x", "ann", [create("lamp")]));
+  await hears(ann, "A2 saved");
+  expect(starts, "starts that reached the core").toBe(0);
+  expect((await here.rooms.reached("canvas")).position).toBe(1);
 
   const silent = { send: () => {}, close: () => {} };
 
