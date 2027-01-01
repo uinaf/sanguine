@@ -13,7 +13,7 @@ export const slow = [
   "lab/test/{after-stroke,artist,board,browser,device,door,goodbye,keyboard-resize,leave,older-undo,recovery,seats,server,silence,slow,slow-disk,strokes,versions,watch}.test.ts",
   "lab/trials/trials.test.ts",
   "model/protocol/test/{files,lease,logs,main,owner,recovery,removal,resend,room,sleep,snapshots}.test.ts",
-  "model/test/{check-parallel,check-parallel-start,invariants,judge,main,two-undos}.test.ts",
+  "model/test/{check-parallel,check-parallel-start,grants,invariants,judge,main,two-undos}.test.ts",
   "packages/artifacts/test/{folder,real}.test.ts",
   "packages/checker/test/{check,thread}.test.ts",
   "packages/client/test/{client,drag-preview,drags,drawing,editor,edits,ledger,memory,page,resize,server,shared,viewport,waiters}.test.ts",

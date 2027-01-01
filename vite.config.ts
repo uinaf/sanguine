@@ -41,7 +41,7 @@ const withoutCore = [
   "tools/test",
 ];
 
-const needCore = ["model/test/grants", "tools/schema/test/confined", "tools/schema/test/pack"].map(
+const needCore = ["tools/schema/test/confined", "tools/schema/test/pack"].map(
   (name) => `${name}.test.ts`,
 );
 
