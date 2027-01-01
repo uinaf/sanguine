@@ -2,6 +2,7 @@ import { PresenceDelivery } from "@sanguine.build/client/drawing";
 import { parse } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
+import { presence as limits } from "../worker/limits.ts";
 import { openPresence } from "../worker/presence.ts";
 
 function room() {
@@ -51,13 +52,64 @@ function room() {
   return { a, b, visit };
 }
 
+test("a long unfinished line reaches viewers with the points that keep its shape", () => {
+  const { a, b } = room();
+  const line = Array.from({ length: 128 }, (_, index) => [index, 2]);
+
+  const curve = Array.from({ length: 128 }, (_, index): [number, number] => [
+    index,
+    Math.round(Math.sin(index / 10) * 200) / 10,
+  ]);
+
+  expect(
+    a.receive(
+      JSON.stringify({
+        connection: a.connection,
+        elapsed: 100,
+        sample: { at: line.at(-1), stroke: null, color: "red", trail: line },
+      }),
+    ),
+  ).toBe(true);
+  vi.advanceTimersByTime(limits.everyMs);
+
+  const sampleOf = (messages: ReturnType<typeof b.heard>) => {
+    const last = messages.at(-1);
+
+    return last !== undefined && "sample" in last ? last.sample : undefined;
+  };
+
+  const lineTrail = sampleOf(b.heard())?.trail;
+
+  expect(lineTrail).toEqual([
+    [0, 2],
+    [127, 2],
+  ]);
+
+  expect(
+    a.receive(
+      JSON.stringify({
+        connection: a.connection,
+        elapsed: 200,
+        sample: { at: curve.at(-1), stroke: null, color: "red", trail: curve },
+      }),
+    ),
+  ).toBe(true);
+  vi.advanceTimersByTime(limits.everyMs);
+  const curveTrail = sampleOf(b.heard())?.trail ?? [];
+
+  expect(curveTrail.length, "keeps at most the relay cap").toBeGreaterThan(2);
+  expect(curveTrail.length).toBeLessThanOrEqual(48);
+  expect(curveTrail[0]).toEqual([0, 0]);
+  expect(curveTrail.at(-1)).toEqual(curve.at(-1));
+});
+
 test("compressed moves end at the newest position even when the pointer stops", () => {
   const { a, b } = room();
 
   a.send(100, 1);
   a.send(150, 2);
   a.send(200, 3);
-  vi.advanceTimersByTime(24);
+  vi.advanceTimersByTime(limits.everyMs - 1);
   expect(b.heard()).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(b.heard()).toMatchObject([
@@ -76,9 +128,9 @@ test("a clear reaches the viewer before later movement, even in one burst", () =
   a.send(200, null);
   a.send(250, 3);
   a.send(300, 4);
-  vi.advanceTimersByTime(25);
+  vi.advanceTimersByTime(limits.everyMs);
   expect(b.heard()).toMatchObject([{ sample: { at: [1, 1] } }, { sample: null }]);
-  vi.advanceTimersByTime(25);
+  vi.advanceTimersByTime(limits.everyMs);
   expect(b.heard().at(-1)).toMatchObject({ elapsed: 300, sample: { at: [4, 1] } });
 });
 
@@ -94,7 +146,7 @@ test("invalid, replayed, future and foreign packets cannot replace a waiting pos
   a.send(300, 6, b.connection);
   const late = visit("lee");
 
-  vi.advanceTimersByTime(50);
+  vi.advanceTimersByTime(limits.everyMs);
   expect(b.heard().at(-1)).toMatchObject({ elapsed: 200, sample: { at: [2, 1] } });
   expect(late.heard()).toEqual([]);
 });
@@ -106,16 +158,16 @@ test("one slow viewer gets the clear and last move without slowing the others", 
   vi.advanceTimersByTime(500);
   b.block(true);
   a.send(600, 1);
-  vi.advanceTimersByTime(50);
+  vi.advanceTimersByTime(limits.everyMs);
   a.send(650, null);
-  vi.advanceTimersByTime(50);
+  vi.advanceTimersByTime(limits.everyMs);
   a.send(700, 2);
-  vi.advanceTimersByTime(50);
+  vi.advanceTimersByTime(limits.everyMs);
   a.send(750, 3);
   expect(c.heard()).toHaveLength(4);
   expect(b.heard()).toHaveLength(0);
   b.block(false);
-  vi.advanceTimersByTime(50);
+  vi.advanceTimersByTime(limits.everyMs * 2);
   expect(b.heard()).toMatchObject([{ sample: null }, { sample: { at: [3, 1] } }]);
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -126,7 +178,7 @@ test("a blocked viewer gets no stale sample and leaves no timer", () => {
   b.block(true);
   a.send(100, 1);
   expect(vi.getTimerCount()).toBe(1);
-  vi.advanceTimersByTime(2600);
+  vi.advanceTimersByTime(2600 + limits.everyMs);
   expect(vi.getTimerCount()).toBe(0);
   b.block(false);
   a.send(100, 2);
@@ -178,7 +230,7 @@ test("a four-second stall keeps the connection, cancellation and final move", ()
 test("malformed input spends the same burst allowance as valid moves", () => {
   const { a } = room();
 
-  for (let i = 0; i < 120; i += 1) {
+  for (let i = 0; i < limits.burst; i += 1) {
     expect(a.receive("{")).toBe(true);
   }
 
@@ -187,12 +239,12 @@ test("malformed input spends the same burst allowance as valid moves", () => {
 
 test("a waiting position cannot outlive the sender's access", () => {
   const { b, visit } = room();
-  const c = visit("cam", Date.now() + 20);
+  const c = visit("cam", Date.now() + limits.everyMs * 2);
 
-  vi.advanceTimersByTime(10);
+  vi.advanceTimersByTime(limits.everyMs);
   c.send(1, 1);
   c.send(2, 2);
-  vi.advanceTimersByTime(25);
+  vi.advanceTimersByTime(limits.everyMs);
   expect(b.heard()).toMatchObject([{ sample: { at: [1, 1] } }]);
   expect(c.send(3, 3)).toBe(false);
 });
