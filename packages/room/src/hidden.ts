@@ -30,6 +30,10 @@ const blankIn = <Field extends { readonly value: Value }>(field: Field): Field =
   value: blank(field.value),
 });
 
+const blankObject = <Found extends { readonly fields: ReadonlyArray<{ readonly value: Value }> }>(
+  object: Found,
+): Found => ({ ...object, fields: object.fields.map(blankIn) });
+
 function changeFor({ kind }: StoredChange, hidden: ReadonlySet<string>): StoredChange {
   switch (kind.case) {
     case "created": {
@@ -60,7 +64,7 @@ function changeFor({ kind }: StoredChange, hidden: ReadonlySet<string>): StoredC
         ? {
             kind: {
               case: "deleted",
-              value: { ...kind.value, object: { ...object, fields: object.fields.map(blankIn) } },
+              value: { ...kind.value, object: blankObject(object) },
             },
           }
         : { kind };
@@ -94,7 +98,11 @@ function kindFor(kind: EntryKind, hidden: ReadonlySet<string>): EntryKind {
           : object,
       );
 
-      return { case: "undo", value: { ...kind.value, objects } };
+      const returned = kind.value.returned.map((line) =>
+        hidden.has(line.object.id) ? { ...line, object: blankObject(line.object) } : line,
+      );
+
+      return { case: "undo", value: { ...kind.value, objects, returned } };
     }
 
     case "unknown":

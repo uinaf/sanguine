@@ -26,7 +26,7 @@ export const sockets = { helloMs: 5000, answerMs: 10_000, queuedBytes: 6 * 1024 
 export const removalAnswerMs = 10_000;
 
 /** How long the owner waits for a page or a change of marks. The Worker loads the whole drawing for it. */
-export const ownerAnswerMs = 30_000;
+export const ownerAnswerMs = 10_000;
 
 /** A message with a pass is never larger. */
 export const passMessageBytes = 8 * 1024;

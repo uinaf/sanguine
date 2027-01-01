@@ -1,0 +1,18 @@
+Break: An undo of a delete sends what is in the hidden object
+Promise: hidden-goes-to-nobody
+Rule: S18
+Test: packages/room/test/hidden.test.ts > an undo that brings a deleted hidden object back sends it blank
+
+diff --git a/packages/room/src/hidden.ts b/packages/room/src/hidden.ts
+index 0220b618c..3044940d6 100644
+--- a/packages/room/src/hidden.ts
++++ b/packages/room/src/hidden.ts
+@@ -99,7 +99,7 @@ function kindFor(kind: EntryKind, hidden: ReadonlySet<string>): EntryKind {
+       );
+ 
+       const returned = kind.value.returned.map((line) =>
+-        hidden.has(line.object.id) ? { ...line, object: blankObject(line.object) } : line,
++        hidden.has(line.object.id) ? { ...line } : line,
+       );
+ 
+       return { case: "undo", value: { ...kind.value, objects, returned } };

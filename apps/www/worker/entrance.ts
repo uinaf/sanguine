@@ -117,7 +117,7 @@ const owner = "owner";
 const notNow = () =>
   ownerHtml(
     "Try again",
-    '<p>The drawing did not answer. <a href="/owner/marks">Try again</a></p>',
+    '<p>The drawing did not answer. What you asked for last may not have reached everybody yet.</p><p><a href="/owner/marks">Try again</a></p>',
     503,
   );
 
@@ -141,11 +141,12 @@ const shownIn = (drawing: OpenedDrawing): ReadonlyArray<ShownMark> =>
     .filter(({ ink }) => ink !== "")
     .map(({ id, ink }) => ({ id, ink, writer: writerOf(drawing, id, "ink") ?? "" }));
 
-async function writeInk(drawing: OpenedDrawing, id: string, ink: string): Promise<boolean> {
-  const node = drawing.list(Stroke).find((each) => each.id === id);
+const nodeIn = (drawing: OpenedDrawing, id: string) =>
+  drawing.list(Stroke).find((each) => each.id === id);
 
+async function hasWritten(drawing: OpenedDrawing, node: ReturnType<typeof nodeIn>, ink: string) {
   return (
-    node !== undefined && (await drawing.edit(Stroke.update(node, { ink }))).status === "saved"
+    node === undefined || (await drawing.edit(Stroke.update(node, { ink }))).status === "saved"
   );
 }
 
@@ -169,6 +170,7 @@ export class Entrance {
   readonly #marks: ReturnType<typeof openMarks>;
   readonly #join = openPresence();
   readonly #door = openDoor();
+  #listing: Promise<void> = Promise.resolve();
 
   constructor({ storage }: ObjectState, env: Env) {
     this.#env = inNewRoom(env);
@@ -318,23 +320,39 @@ export class Entrance {
   }
 
   async #hideListed(): Promise<void> {
-    const hidden = this.#marks.all().filter(({ state }) => state !== "showing");
+    const before = this.#listing;
+    const ended = Promise.withResolvers<void>();
 
-    await app.hide(this.#env, canvas, new Set(hidden.map(({ id }) => id)));
+    this.#listing = ended.promise;
+    await before;
+
+    try {
+      const hidden = this.#marks.all().filter(({ state }) => state !== "showing");
+
+      await app.hide(this.#env, canvas, new Set(hidden.map(({ id }) => id)));
+    } finally {
+      ended.resolve();
+    }
   }
 
   async #hide(drawing: OpenedDrawing, id: string): Promise<Response> {
     const mark = shownIn(drawing).find((each) => each.id === id);
+    const node = nodeIn(drawing, id);
+    const kept = this.#marks.all().find((each) => each.id === id);
+
+    if (kept?.state === "hidden") {
+      return say(204);
+    }
 
     if (mark !== undefined) {
       await this.#marks.keep(mark);
-    } else if (!this.#marks.all().some((each) => each.id === id)) {
+    } else if (kept === undefined) {
       return say(404);
     }
 
     await this.#hideListed();
 
-    if (await writeInk(drawing, id, "")) {
+    if (await hasWritten(drawing, node, "")) {
       await this.#marks.turn(id, "hidden");
     }
 
@@ -343,15 +361,16 @@ export class Entrance {
 
   async #showAgain(drawing: OpenedDrawing, id: string): Promise<Response> {
     const mark = this.#marks.all().find((each) => each.id === id);
+    const node = nodeIn(drawing, id);
 
     if (mark === undefined) {
-      return say(404);
+      return say(204);
     }
 
     await this.#marks.turn(id, "showing");
     await this.#hideListed();
 
-    if (await writeInk(drawing, id, mark.ink)) {
+    if (await hasWritten(drawing, node, mark.ink)) {
       await this.#marks.forget(id);
     }
 
