@@ -83,6 +83,26 @@ test.each<[string, Story]>([
       ],
     },
   ],
+  [
+    "gives the first end key to a card that comes back into an empty parent",
+    {
+      ...{ seed: 1_150_248, calm: true, tabs: 3, servers: 2, last: 1, lasts: 5001 },
+      agents: [0, 0, 1],
+      steps: [
+        { do: "edit", at: 100, tab: 2, act: "create", card: 1, id: 1 },
+        { do: "edit", at: 200, tab: 2, act: "create", card: 2, id: 2 },
+        { do: "edit", at: 1000, tab: 2, act: "create", card: 7, id: 7 },
+        { do: "edit", at: 1000, tab: 2, act: "create", card: 6, id: 6 },
+        { do: "run", at: 1000, tab: 3, how: "start", of: 3, id: 8 },
+        { do: "edit", at: 1000, tab: 2, act: "swap with its group", card: 1, id: 24 },
+        { do: "edit", at: 1400, tab: 3, act: "put into a group", card: 6, id: 11 },
+        { do: "edit", at: 2000, tab: 2, act: "put into a group", card: 2, id: 22 },
+        { do: "edit", at: 2300, tab: 3, act: "delete a group", card: 1, id: 18 },
+        { do: "edit", at: 3000, tab: 1, act: "delete a group", card: 6, id: 27 },
+        { do: "run", at: 5000, tab: 1, how: "undo", of: 3, id: 33 },
+      ],
+    },
+  ],
 ])("an undo %s", async (_, story) => {
   const { troubles } = await runStory(story, { module });
 
