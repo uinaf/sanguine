@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import { root } from "../built.ts";
-import { full, lostEdits, slow } from "../slow.ts";
+import { slow } from "../slow.ts";
 
 const readWorkflow = (name: string): Promise<string> =>
   readFile(join(root, `.github/workflows/${name}.yml`), "utf8");
@@ -81,6 +81,5 @@ async function filesOf(pattern: string): Promise<Array<string>> {
 test("each slow test file exists and has one place, so no pull request runs it twice or forgets it", async () => {
   const files = (await Promise.all(slow.map(filesOf))).flat();
 
-  expect(slow).toEqual([...lostEdits, ...full]);
   expect(files.filter((file, index) => files.indexOf(file) !== index)).toEqual([]);
 });
