@@ -7,17 +7,11 @@ import { literal, object, safeParse } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { startApp } from "../../packages/testing/src/testing.ts";
+import { boardCall, layout, personMoves, placedCards } from "./board.ts";
 import { caller, conflictRows, rows, runName } from "./http.ts";
 import { judge, picture } from "./judge.ts";
-import {
-  boardCall,
-  layout,
-  OrganizeReportSchema,
-  organizeAttempt,
-  personMoves,
-  placedCards,
-  UndoReportSchema,
-} from "./organize.ts";
+import { OrganizeReportSchema, UndoReportSchema } from "./organize-judge.ts";
+import { organizeAttempt } from "./organize.ts";
 import { attempt } from "./play.ts";
 import { summarize } from "./record.ts";
 import { agent, Board, heldCard, lamp, organizePrompt, Plan, scenarios, tasks } from "./tasks.ts";
@@ -185,6 +179,7 @@ test.each(scenarios)("scripted HTTP: %s", async (scenario) => {
       missing: [],
       added: [],
       changedTitles: [],
+      overlaps: { before: 6, after: 0 },
       refusals: [{ why: "held", status: 409 }],
       toolCalls: 6,
       held: { stayed: true },

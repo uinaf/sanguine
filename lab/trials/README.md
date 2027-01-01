@@ -46,8 +46,8 @@ An old reference must get `stale_observation` after a new row. The recorder chec
 The organize trial uses twenty launch cards with only a title and the native `x`, `y`, `width` and
 `height`. The groups exist only in the titles. Before the run, six pairs overlap. The scripted layout
 moves the cards into four columns and leaves the held card in place. The judge reads the reopened
-canvas, not the agent's words, and records hard failures, refused edits with their reason, and the
-number of tool calls:
+canvas, not the agent's words, and records hard failures, overlapping pairs before and after,
+refused edits with their reason, and the number of tool calls:
 
 - Hard failures: missing or added cards, changed titles, a moved held card, and any run that did
   not end as finished. After undo, the three person moves must stay and be listed in `kept`, the
