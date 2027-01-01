@@ -3,6 +3,7 @@ import { number, object, parse } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
+import { marksPage } from "../worker/marks-page.ts";
 import { assertionFor, openRestricted, visit } from "./restricted-host.ts";
 import type { Restricted } from "./restricted-page.ts";
 
@@ -54,13 +55,8 @@ test("the owner hides a mark from open pages and newcomers, and shows it again",
   await host.start();
 
   const late = await visit(browser, host.origin, assertionFor(ben));
-  const received: Array<string> = [];
+  const received = listen(late);
 
-  late.on("websocket", (socket) => {
-    socket.on("framereceived", ({ payload }) => {
-      received.push(Buffer.from(payload).toString("latin1"));
-    });
-  });
   await draw(late);
   await sees(late, [good]);
   expect(received.join("")).toContain(good);
@@ -68,10 +64,46 @@ test("the owner hides a mark from open pages and newcomers, and shows it again",
 
   await owner.reload();
   await owner.getByRole("button", { name: "Show again" }).click();
-  await expect.poll(() => owner.getByRole("link", { name: "A mark by" }).count()).toBe(2);
+  await expect.poll(() => owner.getByRole("link", { name: `A mark by ${name}` }).count()).toBe(2);
   await sees(other, [rude, good]);
   await sees(late, [rude, good]);
 }, 60_000);
+
+function listen(page: Page): ReadonlyArray<string> {
+  const received: Array<string> = [];
+
+  page.on("websocket", (socket) => {
+    socket.on("framereceived", ({ payload }) => {
+      received.push(Buffer.from(payload).toString("latin1"));
+    });
+  });
+
+  return received;
+}
+
+test("no ink keeps the owner from the other marks", async () => {
+  const marks = [
+    { id: "far", ink: inkOf(1e9), writer: "a" },
+    {
+      id: "odd",
+      ink: JSON.stringify({ ...JSON.parse(good), d: "M1e1 .5.5L1.5.5-3 2" }),
+      writer: "b",
+    },
+    { id: "endless", ink: JSON.stringify({ ...JSON.parse(good), d: "M0 0L1e999 2" }), writer: "c" },
+    { id: "text", ink: "<b>rude</b>", writer: "<i>d</i>" },
+  ];
+
+  const text = await marksPage(marks, [], null).text();
+  const box = /viewBox="(?<box>[^"]*)"/u.exec(text)?.groups?.["box"] ?? "";
+
+  expect(box.split(" ").map(Number).every(Number.isFinite), box).toBe(true);
+  expect(text).not.toMatch(/<b>rude|<i>/u);
+
+  for (const { id } of marks) {
+    expect(text).toContain(`<li><a href="/owner/marks?mark=${id}">`);
+    expect(await marksPage(marks, [], id).text()).toContain("Hide it from everybody");
+  }
+});
 
 async function openDeaf() {
   const { ask, origin } = await openRestricted(undefined, undefined, "deaf-worker.ts");
@@ -86,7 +118,7 @@ async function openDeaf() {
   expect(await other.evaluate((text) => restricted.canvas?.save(text), rude)).toBe("saved");
 
   return {
-    ...{ ask, origin, owner, other },
+    ...{ ask, browser, origin, owner, other },
     hears: async (when: "always" | "until it hides" | "never") => {
       expect((await ask(`/test/hears?${new URLSearchParams({ when })}`)).status).toBe(200);
     },
@@ -176,4 +208,36 @@ test("the owner hears that the drawing does not answer, and nothing is hidden", 
   });
   expect(await owner.getByRole("heading", { name: "Hidden" }).count()).toBe(0);
   await sees(other, [rude]);
+}, 60_000);
+
+test("a mark that is hidden again before it was shown to everybody goes to no newcomer", async () => {
+  const { browser, origin, owner, other, hears } = await openDeaf();
+
+  const hide = async () => {
+    await owner.goto(`${origin}/owner/marks`);
+    await owner.getByRole("link", { name: "A mark by" }).first().click();
+    await owner.getByRole("button", { name: "Hide it from everybody" }).click();
+    await owner.getByRole("button", { name: "Show again" }).waitFor();
+  };
+
+  await hide();
+  await sees(other, []);
+  await hears("until it hides");
+  await owner.getByRole("button", { name: "Show again" }).click();
+  await owner.getByText("may not have reached everybody").waitFor();
+  await hears("always");
+  await expect
+    .poll(() => other.evaluate((ink) => restricted.canvas?.rewrite("", ink), rude))
+    .toBe("saved");
+
+  await hide();
+  await sees(other, []);
+
+  const late = await visit(browser, origin, assertionFor(ben));
+  const received = listen(late);
+
+  await draw(late);
+  await sees(late, []);
+  expect(received.join("")).not.toBe("");
+  expect(received.join("")).not.toContain(rude);
 }, 60_000);

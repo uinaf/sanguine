@@ -4,12 +4,14 @@ import type { ObjectState } from "./platform.ts";
 
 const KeptMark = object({
   ...{ id: string(), ink: string(), writer: string() },
-  state: picklist(["hiding", "hidden", "showing"]),
+  state: picklist(["hiding", "hidden", "showing", "shown"]),
 });
 
 /**
  * A mark that the owner has hidden, with its ink, because the drawing gives it to nobody any more.
  * `hiding` and `showing`: the drawing has not done all of it yet, and trying again goes on with it.
+ * `shown`: everybody sees it again. It stays here without its ink, because the drawing names the owner as
+ * its writer now.
  */
 export type HiddenMark = ReturnType<ReturnType<typeof openMarks>["all"]>[number];
 
@@ -25,9 +27,10 @@ export function openMarks({ sql, sync }: Pick<ObjectState["storage"], "sql" | "s
 
   return {
     all,
-    keep: async (mark: { readonly id: string; readonly ink: string; readonly writer: string }) => {
+    hide: async (mark: { readonly id: string; readonly ink: string; readonly writer: string }) => {
       sql.exec(
-        "INSERT OR IGNORE INTO hidden_mark (id, ink, writer, state) VALUES (?, ?, ?, 'hiding')",
+        `INSERT INTO hidden_mark (id, ink, writer, state) VALUES (?, ?, ?, 'hiding')
+         ON CONFLICT (id) DO UPDATE SET ink = excluded.ink, state = 'hiding'`,
         ...[mark.id, mark.ink, mark.writer],
       );
       await sync();
@@ -36,8 +39,8 @@ export function openMarks({ sql, sync }: Pick<ObjectState["storage"], "sql" | "s
       sql.exec("UPDATE hidden_mark SET state = ? WHERE id = ?", state, id);
       await sync();
     },
-    forget: async (id: string): Promise<void> => {
-      sql.exec("DELETE FROM hidden_mark WHERE id = ?", id);
+    shown: async (id: string): Promise<void> => {
+      sql.exec("UPDATE hidden_mark SET state = 'shown', ink = '' WHERE id = ?", id);
       await sync();
     },
   };

@@ -16,7 +16,7 @@ import {
 } from "./limits.ts";
 import { marksPage, type ShownMark } from "./marks-page.ts";
 import { openMarks } from "./marks.ts";
-import { ownerHtml } from "./owner-page.ts";
+import { owner, ownerHtml } from "./owner-page.ts";
 import { ownerPage } from "./owner.ts";
 import { type ObjectState, openSocket, type ServerSocket, takeSocket } from "./platform.ts";
 import { openPresence } from "./presence.ts";
@@ -112,8 +112,6 @@ const refusalOf = (profile: Profile | undefined, { until }: Tester): 401 | 403 |
   return until > Date.now() ? undefined : 401;
 };
 
-const owner = "owner";
-
 const notNow = () =>
   ownerHtml(
     "Try again",
@@ -146,6 +144,8 @@ function openTurns() {
     return done;
   };
 }
+
+type Work = (drawing: OpenedDrawing, over: AbortSignal) => Promise<Response>;
 
 const shownIn = (drawing: OpenedDrawing): ReadonlyArray<ShownMark> =>
   drawing
@@ -311,10 +311,7 @@ export class Entrance {
     });
   }
 
-  async #withDrawing(
-    work: (drawing: OpenedDrawing) => Promise<Response>,
-    until = Date.now() + ownerAnswerMs,
-  ): Promise<Response> {
+  async #withDrawing(work: Work, until = Date.now() + ownerAnswerMs): Promise<Response> {
     if (until <= Date.now()) {
       return notNow();
     }
@@ -323,10 +320,12 @@ export class Entrance {
       ...{ report, openRoom: () => this.#openRoom(), getPass: () => this.#signForOwner() },
     });
 
+    const over = new AbortController();
+
     try {
       const answer = await within(
         until - Date.now(),
-        drawing.loaded.then(() => work(drawing)),
+        drawing.loaded.then(() => work(drawing, over.signal)),
       );
 
       return answer === "late" ? notNow() : answer;
@@ -335,61 +334,73 @@ export class Entrance {
 
       return notNow();
     } finally {
+      over.abort();
       await drawing[Symbol.asyncDispose]();
     }
   }
 
   #hideListed(): Promise<void> {
     return this.#listings(async () => {
-      const hidden = this.#marks.all().filter(({ state }) => state !== "showing");
+      const hidden = this.#marks
+        .all()
+        .filter(({ state }) => state === "hiding" || state === "hidden");
 
       await app.hide(this.#env, canvas, new Set(hidden.map(({ id }) => id)));
     });
   }
 
-  #changeMark(work: (drawing: OpenedDrawing) => Promise<Response>): Promise<Response> {
+  #changeMark(work: Work): Promise<Response> {
     const until = Date.now() + ownerAnswerMs;
 
     return this.#changes(() => this.#withDrawing(work, until));
   }
 
-  async #hide(drawing: OpenedDrawing, id: string): Promise<Response> {
-    const mark = shownIn(drawing).find((each) => each.id === id);
+  async #hide(drawing: OpenedDrawing, id: string, over: AbortSignal): Promise<Response> {
+    over.throwIfAborted();
+
+    const shown = shownIn(drawing).find((each) => each.id === id);
     const node = nodeIn(drawing, id);
     const kept = this.#marks.all().find((each) => each.id === id);
+    const mark = shown ?? (kept?.state === "shown" ? undefined : kept);
 
-    if (kept?.state === "hidden") {
+    if (mark === undefined || (shown === undefined && kept?.state === "hidden")) {
       return say(204);
     }
 
-    if (mark !== undefined) {
-      await this.#marks.keep(mark);
-    } else if (kept === undefined) {
-      return say(204);
-    }
-
+    await this.#marks.hide(mark);
     await this.#hideListed();
 
-    if (await hasWritten(drawing, node, "")) {
+    const isWritten = await hasWritten(drawing, node, "");
+
+    over.throwIfAborted();
+
+    if (isWritten) {
       await this.#marks.turn(id, "hidden");
     }
 
     return say(204);
   }
 
-  async #showAgain(drawing: OpenedDrawing, id: string): Promise<Response> {
-    const mark = this.#marks.all().find((each) => each.id === id);
-    const node = nodeIn(drawing, id);
+  async #showAgain(drawing: OpenedDrawing, id: string, over: AbortSignal): Promise<Response> {
+    over.throwIfAborted();
 
-    if (mark === undefined) {
+    const shown = shownIn(drawing).find((each) => each.id === id);
+    const node = nodeIn(drawing, id);
+    const mark = this.#marks.all().find((each) => each.id === id);
+
+    if (mark === undefined || mark.state === "shown") {
       return say(204);
     }
 
     await this.#marks.turn(id, "showing");
     await this.#hideListed();
 
-    if (await hasWritten(drawing, node, mark.ink)) {
-      await this.#marks.forget(id);
+    const isWritten = shown !== undefined || (await hasWritten(drawing, node, mark.ink));
+
+    over.throwIfAborted();
+
+    if (isWritten) {
+      await this.#marks.shown(id);
     }
 
     return say(204);
@@ -447,9 +458,9 @@ export class Entrance {
           marksPage(shownIn(drawing), this.#marks.all(), target),
         );
       case "/owner/hide":
-        return this.#changeMark((drawing) => this.#hide(drawing, target));
+        return this.#changeMark((drawing, over) => this.#hide(drawing, target, over));
       case "/owner/show":
-        return this.#changeMark((drawing) => this.#showAgain(drawing, target));
+        return this.#changeMark((drawing, over) => this.#showAgain(drawing, target, over));
       default:
         return say(404);
     }

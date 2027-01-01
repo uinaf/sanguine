@@ -1,3 +1,6 @@
+/** The name under which the owner changes the drawing. No visitor has it. */
+export const owner = "owner";
+
 export const escaped = (text: string): string =>
   text.replaceAll(/[&<>"']/gu, (one) => `&#${one.codePointAt(0)};`);
 
