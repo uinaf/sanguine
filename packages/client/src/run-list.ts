@@ -112,9 +112,10 @@ function readKept<C extends AnyCanvas>(
   canvas: C,
   part: KeptPart,
   type: string | undefined,
+  objects: Picture["objects"],
 ): Kept<C> {
   const node = nodeOf(part.object);
-  const gone = part.gone && readNode(canvas, part.gone);
+  const gone = part.gone && readNode(canvas, part.gone, objects);
 
   if (part.what === "object") {
     return part.why === "deleted"
@@ -160,7 +161,7 @@ export function newRunList<C extends AnyCanvas>(canvas: C) {
     }
 
     const kept = state.kept.map((part) =>
-      readKept(canvas, part, (part.gone ?? objects.get(part.object))?.type),
+      readKept(canvas, part, (part.gone ?? objects.get(part.object))?.type, objects),
     );
 
     return { ...rest, state: { ...state, kept, elsewhere: state.elsewhere.map(nodeOf) } };

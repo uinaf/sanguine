@@ -105,10 +105,10 @@ function givenIn(change: Change): object {
       return change.fields;
     case "move": {
       const { seen, to } = change;
+      const x = "x" in to ? to.x : undefined;
+      const y = "y" in to ? to.y : undefined;
 
-      return to.x === undefined && to.y === undefined
-        ? to
-        : { ...to, x: to.x ?? seen.x, y: to.y ?? seen.y };
+      return x === undefined && y === undefined ? to : { ...to, x: x ?? seen.x, y: y ?? seen.y };
     }
 
     case "remove":
@@ -364,7 +364,7 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder, id
 
     const work: UnsavedChanges = {
       kind: "changes",
-      changes: changes.map((change, at) => readChange(canvas, change, types[at])),
+      changes: changes.map((change, at) => readChange(canvas, change, types[at], objects)),
     };
 
     works.set(changes, { types: types.join("\0"), work });
@@ -485,6 +485,7 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder, id
       list,
       nextId,
       canvas === Drawing && !initial ? strokeOrders(client.picture, lastOrder) : undefined,
+      client.picture().objects,
     );
 
     const refuse = (end: Refusal) =>
@@ -556,7 +557,14 @@ export function newEdits({ canvas, client, find, report, announce, lastOrder, id
       : prepareWork(work, async () => {
           const name = await client.initialName(history);
           let at = 0;
-          const ready = writeChanges(canvas, list, () => initialId(name.random, at++));
+
+          const ready = writeChanges(
+            canvas,
+            list,
+            () => initialId(name.random, at++),
+            undefined,
+            client.picture().objects,
+          );
 
           if (ready.tag === "invalid") {
             throw new Error(ready.message);

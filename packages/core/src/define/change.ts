@@ -1,20 +1,28 @@
+import type { NodeId } from "./node.ts";
+
 /** Pixels on the canvas. The size of the type counts when none is given. */
 export type At = {
   readonly x: number;
   readonly y: number;
   readonly width?: number;
   readonly height?: number;
+  readonly parent?: NodeId | null;
 };
 
-type Parts = Required<At>;
+type Parts = Required<Omit<At, "parent">>;
+
+type MoveParts = {
+  readonly [Part in keyof Parts]: Pick<Parts, Part> & Partial<Omit<Parts, Part>>;
+}[keyof Parts];
 
 /**
  * Pixels on the canvas. At least one part, and the others stay as they are. `x` and `y` are saved
- * together: with only one of them, the other one is what the given node has.
+ * together: with only one of them, the other one is what the given node has. With only `parent`,
+ * the node stays where it is on the screen.
  */
-export type MoveTo = {
-  readonly [Part in keyof Parts]: Pick<Parts, Part> & Partial<Omit<Parts, Part>>;
-}[keyof Parts];
+export type MoveTo =
+  | (MoveParts & { readonly parent?: NodeId | null })
+  | { readonly parent: NodeId | null };
 
 type What =
   | { readonly kind: "create"; readonly fields: object; readonly at: At | undefined }
