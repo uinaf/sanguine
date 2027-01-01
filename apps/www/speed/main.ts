@@ -753,7 +753,13 @@ async function measure(from: string): Promise<number> {
     throw new CouldNotRun("--from must be an address such as https://canvas.example.com");
   }
 
-  const origin = url.origin;
+  const { origin } = url;
+  const isLocal = url.hostname === "localhost";
+
+  if (url.protocol !== "https:") {
+    throw new CouldNotRun("--from must begin with https, because the token goes there");
+  }
+
   const browser = await launchBrowser("chromium");
   const created: Array<string> = [];
   let first: Page | undefined;
@@ -773,8 +779,8 @@ async function measure(from: string): Promise<number> {
   };
 
   try {
-    const contextOne = await browser.newContext({ ignoreHTTPSErrors: true, viewport });
-    const contextTwo = await browser.newContext({ ignoreHTTPSErrors: true, viewport });
+    const contextOne = await browser.newContext({ ignoreHTTPSErrors: isLocal, viewport });
+    const contextTwo = await browser.newContext({ ignoreHTTPSErrors: isLocal, viewport });
 
     await contextOne.addInitScript(() => {
       const Native = window.WebSocket;
