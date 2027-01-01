@@ -39,6 +39,26 @@ For Codex:
 codex mcp add sanguine -- node "$PWD/examples/board/mcp.ts" http://localhost:4000 board
 ```
 
+For OpenCode, in `opencode.json`, with the full path of this repository:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "sanguine": {
+        "type": "local",
+        "command": [
+          "node",
+          "/path/to/sanguine/examples/board/mcp.ts",
+          "http://localhost:4000",
+          "board"
+        ]
+      }
+    }
+  }
+}
+```
+
 The adapter speaks MCP over stdio and calls the board's HTTP tools at the address you give it. It
 keeps no state and owns none of the tools' words or schemas: `start`, `read`, `edit`, `suggest` and
 `finish` come from the server. It only accepts loopback addresses and never sends an edit again by
