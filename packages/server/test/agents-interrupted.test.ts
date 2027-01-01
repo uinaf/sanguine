@@ -9,15 +9,18 @@ import { expect, test } from "vite-plus/test";
 
 import { editOrSuggest } from "../src/agents.ts";
 import { openRuns } from "../src/runs.ts";
+import { newClock } from "../../room/test/harness.ts";
 import { agentTab, moved, press, stopsAtSecond, type Tab, weeks } from "./agent-fixtures.ts";
 import {
   deadlineMs,
+  drive,
   freePort,
   newAgentTabs,
   newFolder,
   open,
   readLog,
   sees,
+  seesWith,
   start,
 } from "./harness.ts";
 import { newMaker, Task, Weeks } from "./planner.ts";
@@ -193,7 +196,13 @@ test.each([
   async (_, noSpaceMs, why, end) => {
     const full = Promise.withResolvers<void>();
     let isPlanted = false;
-    const tabs = await newAgentTabs(stopsAtSecond(() => isPlanted));
+    const clock = newClock();
+
+    const tabs = await newAgentTabs(
+      stopsAtSecond(() => isPlanted),
+      { clock },
+    );
+
     const notes: Array<string> = [];
 
     const agent = defineAgent(Weeks, {
@@ -227,21 +236,21 @@ test.each([
     await sees(() => notes.length, 1);
     await full.promise;
     void page.edit(Task.create({ title: "of the person", week: 1 }));
-    await sees(() => page.saveState().why, "storage_full");
+    await seesWith(clock, () => page.saveState().why, "storage_full");
 
     if (end === "stopped") {
-      await sees(() => notes.length, 2);
+      await seesWith(clock, () => notes.length, 2);
     }
 
     isPlanted = true;
-    await tabs.reopen();
-    await sees(() => page.saveState().why, "read_only");
-    await sees(() => notes.length, 2);
+    await drive(clock, tabs.reopen());
+    await seesWith(clock, () => page.saveState().why, "read_only");
+    await seesWith(clock, () => notes.length, 2);
     isPlanted = false;
-    await tabs.reopen();
-    await sees(() => page.saveState().why, "storage_full");
+    await drive(clock, tabs.reopen());
+    await seesWith(clock, () => page.saveState().why, "storage_full");
     tabs.empty();
-    await sees(() => [page.saveState().why, runs.isWorking(agent)], [null, false]);
+    await seesWith(clock, () => [page.saveState().why, runs.isWorking(agent)], [null, false]);
     expect(notes.filter((line) => line.includes(why))).toHaveLength(1);
     expect(notes).toHaveLength(end === "stopped" ? 2 : 3);
 
