@@ -6,7 +6,7 @@ import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-p
 import { defineConfig } from "vite-plus";
 
 import { replay } from "./tools/replay.ts";
-import { slow } from "./tools/slow.ts";
+import { lostEdits, slowFiles } from "./tools/slow.ts";
 
 const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8")
   .split("\n")
@@ -160,12 +160,13 @@ export default defineConfig({
       "ci-disk": ci(".disk.test.ts"),
       "test-disk": ci(".disk.test.ts", all),
       "quick-early": ci(
-        `--maxWorkers=2 ${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slow, ...needCore])}`,
+        `--maxWorkers=2 ${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slowFiles, ...needCore])}`,
         [],
       ),
       "quick-core": ci(needCore.join(" "), quick),
+      "lost-edits": ci(lostEdits.join(" "), quick),
       "quick-tests": ci(
-        without([...slow, ...needCore, ...withoutCore.map((folder) => `${folder}/**`)]),
+        without([...slowFiles, ...needCore, ...withoutCore.map((folder) => `${folder}/**`)]),
         quick,
       ),
       "quick-website": {

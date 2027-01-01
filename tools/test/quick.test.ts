@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import { root } from "../built.ts";
-import { slow } from "../slow.ts";
+import { lostEdits, slow } from "../slow.ts";
 
 const readWorkflow = (name: string): Promise<string> =>
   readFile(join(root, `.github/workflows/${name}.yml`), "utf8");
@@ -21,12 +21,21 @@ const jobs = (workflow: string): Map<string, string> =>
       .map((job) => [/^ {2}(\S+):/u.exec(job)?.[1] ?? "", job]),
   );
 
-test("a pull request runs the quick checks in one job", async () => {
+test("a pull request runs the quick and lost-edits checks, gated by verify", async () => {
   const workflow = await readWorkflow("ci");
+  const all = jobs(workflow);
+  const checks = all.get("checks") ?? "";
 
   expect(triggers(workflow)).toEqual(["pull_request"]);
-  expect([...jobs(workflow).keys()]).toEqual(["verify"]);
-  expect(workflow).toMatch(/^ {8}run: pnpm run verify:quick$/mu);
+  expect([...all.keys()]).toEqual(["checks", "verify"]);
+  expect(checks).toMatch(/^ {6}fail-fast: false$/mu);
+  expect(checks).toMatch(/^ {8}suite: \[quick, lost-edits\]$/mu);
+  expect(checks).toMatch(/^ {8}run: pnpm run "verify:\$\{\{ matrix\.suite \}\}"$/mu);
+  expect(checks).toMatch(/^ {10}name: evidence-\$\{\{ matrix\.suite \}\}$/mu);
+  expect(all.get("verify")).toMatch(/^ {4}needs: checks$/mu);
+  expect(all.get("verify")).toMatch(/^ {4}if: always\(\)$/mu);
+  expect(all.get("verify")).toMatch(/^ {10}RESULT: \$\{\{ needs\.checks\.result \}\}$/mu);
+  expect(all.get("verify")).toMatch(/^ {8}run: test "\$RESULT" = "success"$/mu);
 });
 
 test("a merge runs the full checks one run at a time", async () => {
@@ -56,20 +65,44 @@ test("the website is deployed by hand, after the full checks", async () => {
   expect(all.get("preview")).not.toMatch(/^ {4}if:/mu);
 });
 
-test("each slow pattern names test files that exist", async () => {
-  for (const pattern of slow) {
-    const [, before = pattern, choices = "", after = ""] =
-      /^([^{]*)\{([^}]+)\}(.*)$/u.exec(pattern) ?? [];
+async function filesOf(pattern: string): Promise<Array<string>> {
+  const [, before = pattern, choices = "", after = ""] =
+    /^([^{]*)\{([^}]+)\}(.*)$/u.exec(pattern) ?? [];
 
-    const each = choices.split(",").map((choice) => before + choice + after);
+  const each =
+    choices === "" ? [pattern] : choices.split(",").map((choice) => before + choice + after);
 
-    for (const one of each) {
-      const files = glob(one.endsWith("/**") ? `${one}/*.test.ts` : one, {
-        cwd: root,
-        exclude: ["**/node_modules/**"],
-      });
+  const found: Array<string> = [];
 
-      expect((await files.next()).done, one).toBe(false);
+  for (const one of each) {
+    for await (const file of glob(one.endsWith("/**") ? `${one}/*.test.ts` : one, {
+      cwd: root,
+      exclude: ["**/node_modules/**"],
+    })) {
+      found.push(file);
     }
   }
+
+  return found;
+}
+
+test("each slow pattern names test files that exist", async () => {
+  for (const { files } of slow) {
+    expect(await filesOf(files), files).not.toHaveLength(0);
+  }
+});
+
+test("every slow file has one place in a pull request", async () => {
+  const places = new Map<string, string>();
+
+  for (const { files, place } of slow) {
+    expect(["full", "lost-edits"]).toContain(place);
+
+    for (const file of await filesOf(files)) {
+      expect(places.get(file), file).toBeUndefined();
+      places.set(file, place);
+    }
+  }
+
+  expect(lostEdits.length).toBeGreaterThan(0);
 });
