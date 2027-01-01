@@ -390,19 +390,20 @@ async function removesAfterSave() {
   return { here, ann, reply, call: here.rooms.endAccess("canvas", removal(1)) };
 }
 
-test("S9: a removal outlasts more failed lookups than a page has tries, and nobody else has to leave", async () => {
+test("S9: a removal outlasts an outage of four seconds, and nobody else has to leave", async () => {
   const { here, ann, reply, call } = await removesAfterSave();
-  let tries = 0;
+  const backAt = here.clock.now() + 4000;
 
-  here.finds((find) => {
-    tries += 1;
-
-    return tries > accessLookup.tries ? find() : Promise.reject(new Error("unavailable"));
-  });
+  here.finds((find) =>
+    here.clock.now() < backAt ? Promise.reject(new Error("unavailable")) : find(),
+  );
   reply.resolve();
-  await passesMs(here, claims.lastsMs - 1);
+
+  for (let ms = 0; ms < claims.lastsMs - 50; ms += 50) {
+    await passesMs(here, 50);
+  }
+
   expect(await call).toEqual(stored(2));
-  expect(tries).toBe(accessLookup.tries + 1);
   expect(ann.connection()).toBe("open");
   expect(here.problems).toEqual([]);
 });
@@ -426,4 +427,15 @@ test("S2: a removal that finds its claim taken hears not yet, and is no failure 
   expect(await call).toEqual({ tag: "not_yet" });
   await settle();
   expect(here.problems).toEqual([]);
+});
+
+test("J12: whoever repeats a removal hears that another server has the canvas", async () => {
+  const here = openWorld();
+
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual(stored(1));
+  here.finds(() => Promise.resolve({ tag: "other_fence", fence: 2 }));
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual({ tag: "not_yet" });
+  expect(here.problems.map(({ error }) => String(error.cause))).toEqual([
+    expect.stringContaining("other_fence"),
+  ]);
 });

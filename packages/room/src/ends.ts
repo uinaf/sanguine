@@ -89,7 +89,7 @@ export async function retryLookup<T>(
     failed(cause);
 
     if (attempt < tries) {
-      await pauseAfter(attempt, clock, stopped);
+      await pauseAfter(Math.min(attempt, accessLookup.longestPause), clock, stopped);
     }
   }
 
@@ -141,7 +141,6 @@ export function accessReader(
 
       if (found.tag !== "found") {
         lost(found.tag);
-        stopped.throwIfAborted();
         throw new Broken(`the access lookup lost its claim: ${found.tag}`);
       }
 

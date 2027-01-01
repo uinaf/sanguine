@@ -1751,10 +1751,12 @@ function runRoom(start: Start): Room {
         stopped.signal.throwIfAborted();
         const group = edits.slice(index, index + looks.asked);
 
-        const answer = await accessLog.find(storedUpTo(), group, {
-          ms: accessLookup.answerMs,
-          tries: Infinity,
-        });
+        const answer = await accessLog
+          .find(storedUpTo(), group, { ms: accessLookup.answerMs, tries: Infinity })
+          .catch((error: unknown) => {
+            stopped.signal.throwIfAborted();
+            throw error;
+          });
 
         if (answer.head !== storedUpTo()) {
           throw new Broken("the log changed before a removal");
