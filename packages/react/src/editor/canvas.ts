@@ -6,6 +6,7 @@ import type {
   AnyNode,
   AnyNodeOf,
   Change as CoreChange,
+  MoveTo,
   NodeId,
   NodeOf,
   NodesIn,
@@ -54,10 +55,7 @@ const isStrokeEntry = (
   entry.type === Stroke;
 
 type NodeKind = {
-  readonly move: (
-    node: AnyNodeOf<AnyCanvas>,
-    to: { readonly x: number; readonly y: number },
-  ) => CoreChange;
+  readonly move: (node: AnyNodeOf<AnyCanvas>, to: MoveTo) => CoreChange;
   readonly remove: (node: AnyNodeOf<AnyCanvas>) => CoreChange;
 };
 
@@ -118,6 +116,7 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
     items.push({
       id: node.id,
       box: { x: node.x, y: node.y, width: node.width, height: node.height },
+      parent: node.parent,
     });
 
     const label = labelOf(type, node);
@@ -163,8 +162,25 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
 
   const change = (changes: ReadonlyArray<SurfaceChange>) => {
     const core: Array<CoreChange> = [];
+    const removed = new Set<string>();
 
     for (const change of changes) {
+      if (change.kind !== "remove") {
+        continue;
+      }
+
+      const entry = byId.get(change.id);
+
+      if (entry !== undefined && !isStrokeEntry(entry) && isNodeKind(entry.type)) {
+        removed.add(change.id);
+      }
+    }
+
+    for (const change of changes) {
+      if (change.kind === "remove") {
+        continue;
+      }
+
       if (change.kind === "ink") {
         if (change.id === null) {
           core.push(Stroke.create({ ink: change.ink }));
@@ -186,10 +202,54 @@ function CanvasRoom({ open, views, look, report }: RoomProps) {
         continue;
       }
 
-      if (change.kind === "move") {
-        core.push(entry.type.move(entry.node, { x: change.to.x, y: change.to.y }));
-      } else {
-        core.push(entry.type.remove(entry.node));
+      core.push(entry.type.move(entry.node, { x: change.to.x, y: change.to.y }));
+    }
+
+    if (removed.size > 0) {
+      const depth = (id: string): number => {
+        let depth = 0;
+        const seen = new Set<string>();
+
+        for (
+          let parent = byId.get(id)?.node.parent ?? null;
+          parent !== null && !seen.has(parent);
+          parent = byId.get(parent)?.node.parent ?? null
+        ) {
+          seen.add(parent);
+          depth += 1;
+        }
+
+        return depth;
+      };
+
+      for (const [id, entry] of byId) {
+        if (removed.has(id) || isStrokeEntry(entry) || !isNodeKind(entry.type)) {
+          continue;
+        }
+
+        const parent = entry.node.parent;
+
+        if (parent === null || !removed.has(parent)) {
+          continue;
+        }
+
+        let target: NodeId | null = parent;
+        const seen = new Set<string>();
+
+        while (target !== null && removed.has(target) && !seen.has(target)) {
+          seen.add(target);
+          target = byId.get(target)?.node.parent ?? null;
+        }
+
+        core.push(entry.type.move(entry.node, { parent: target }));
+      }
+
+      for (const id of [...removed].toSorted((one, other) => depth(other) - depth(one))) {
+        const entry = byId.get(id);
+
+        if (entry !== undefined && !isStrokeEntry(entry) && isNodeKind(entry.type)) {
+          core.push(entry.type.remove(entry.node));
+        }
       }
     }
 
