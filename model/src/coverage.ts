@@ -20,6 +20,7 @@ import {
   DropReason,
   farthest,
   Fault,
+  GrantSource,
   KeptReason,
   lastNumber,
   maxCount,
@@ -117,6 +118,16 @@ const cases = [
   "fault batchOpen on load",
   "fault batchOpen on decide",
   "fault batchOpen on preview",
+  "fault batchOpen on endAccess",
+  "end of access: runs end",
+  "end of access: runs stay",
+  "end of access: with open runs",
+  "end of access: with an open edit",
+  "end of access: again",
+  "end of access: while a group is open",
+  "pass before end of access",
+  "pass at end of access",
+  "pass after end of access",
   "fault noBatch on stored",
   "fault noBatch on dropped",
   "fault wrongHead on stored",
@@ -962,6 +973,18 @@ export class Coverage implements Watcher {
       }
     }
 
+    if (op.tag === "endAccess") {
+      const personId = op.personId;
+
+      this.#saw("end of access: while a group is open", before.open !== null);
+      this.#saw(
+        "end of access: with an open edit",
+        before.open?.proposals.some(
+          ({ sender }) => (sender.agent?.personId ?? sender.id) === personId,
+        ) ?? false,
+      );
+    }
+
     if (output.fault !== null) {
       this.#saw(`fault ${nameIn(Fault, faultNames, output.fault)}`);
       this.#saw("fault while a preview is shown", this.#isPreviewed);
@@ -1010,8 +1033,25 @@ export class Coverage implements Watcher {
     }
 
     if (fault === Fault.batchOpen) {
-      if (kind.case === "load" || kind.case === "decide" || kind.case === "preview") {
+      if (
+        kind.case === "load" ||
+        kind.case === "decide" ||
+        kind.case === "preview" ||
+        kind.case === "endAccess"
+      ) {
         this.#saw(`fault batchOpen on ${kind.case}`);
+      }
+    } else if (fault === Fault.accessEnded && kind.case === "decide") {
+      const { proposals, access } = kind.value;
+
+      for (const [index, { sender }] of proposals.entries()) {
+        const grant = access?.grants[index];
+        const ended = copy.ends.get(sender.agent?.personId ?? sender.id) ?? 0;
+
+        this.#saw(
+          "pass before end of access",
+          grant?.source === GrantSource.signed && grant.passPosition < ended,
+        );
       }
     } else if (kind.case === "stored" || kind.case === "dropped") {
       if (fault === Fault.noBatch) {
@@ -1085,8 +1125,19 @@ export class Coverage implements Watcher {
   #sawInput(op: Op, { kind, isDamaged }: Sent, copy: Copy, { output, decided }: Seen): void {
     switch (kind?.case) {
       case "decide": {
-        const { savedAt, heldIds } = kind.value;
-        const proposals = takenOf(kind.value.proposals, output);
+        const { savedAt, heldIds, proposals: all, access } = kind.value;
+        const proposals = takenOf(all, output);
+
+        for (const [index, { sender }] of all.entries()) {
+          const grant = access?.grants[index];
+          const ended = copy.ends.get(sender.agent?.personId ?? sender.id) ?? 0;
+
+          if (grant?.source === GrantSource.signed && ended > 0) {
+            this.#saw("pass at end of access", grant.passPosition === ended);
+            this.#saw("pass after end of access", grant.passPosition > ended);
+          }
+        }
+
         this.#sawEnd(copy, kind.value, proposals.length, output.toStore !== null);
         this.#saw("as many held ids as the limit", heldIds.length === maxCount.heldIds);
 
@@ -1168,6 +1219,20 @@ export class Coverage implements Watcher {
         this.#saw("preview of more than 1,000 edits", kind.value.proposals.length > 1000);
         this.#sawPreview(copy, kind.value.proposals);
         break;
+      case "endAccess": {
+        const { personId, endsRuns } = kind.value;
+
+        const openRuns = [...copy.runs.values()].filter(
+          ({ author, state }) => state.tag === "open" && author.agent?.personId === personId,
+        ).length;
+
+        this.#saw("end of access: runs end", endsRuns);
+        this.#saw("end of access: runs stay", !endsRuns);
+        this.#saw("end of access: with open runs", openRuns > 0);
+        this.#saw("end of access: again", copy.ends.has(personId));
+        break;
+      }
+
       default:
     }
 

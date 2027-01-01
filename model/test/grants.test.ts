@@ -45,6 +45,51 @@ test("generated decisions include signed passes at zero and later alongside trus
   ).toBe(true);
 });
 
+test("generated sequences remove people, end runs, and carry stale and fresh passes", () => {
+  const seeds = Array.from({ length: 30 }, (_, at) => 3500 + at);
+  const ops = seeds.flatMap((seed) => generate(seed, 60));
+  const ends = ops.flatMap((op) => (op.tag === "endAccess" ? [op] : []));
+
+  expect(ends.some(({ endsRuns }) => endsRuns)).toBe(true);
+  expect(ends.some(({ endsRuns }) => !endsRuns)).toBe(true);
+
+  const removalGroups = ops
+    .flatMap((op) =>
+      op.tag === "decide" ? [op.proposals.filter(({ edit }) => edit.clientId === "removal")] : [],
+    )
+    .filter((group) => group.length > 0);
+
+  const removalDecides = removalGroups.flat();
+
+  const positions = removalDecides.flatMap(({ passPosition }) =>
+    passPosition === undefined ? [] : [passPosition],
+  );
+
+  expect(removalDecides.some(({ sender }) => sender.agent !== undefined)).toBe(true);
+  expect(
+    removalDecides.some(
+      ({ sender, passPosition }) => sender.agent === undefined && passPosition === undefined,
+    ),
+  ).toBe(true);
+  expect(positions).toContain(0);
+  expect(positions.some((position) => position > 0)).toBe(true);
+
+  const signedOf = (group: (typeof removalGroups)[number]) =>
+    group.flatMap(({ passPosition }) => (passPosition === undefined ? [] : [passPosition]));
+
+  const isPair = removalGroups.some((stale, index) => {
+    const fresh = removalGroups[index + 1];
+
+    return (
+      fresh !== undefined &&
+      stale.some(({ passPosition }) => passPosition === undefined) &&
+      Math.min(...signedOf(stale)) < Math.max(...signedOf(fresh))
+    );
+  });
+
+  expect(isPair).toBe(true);
+});
+
 const group = (...grants: ReadonlyArray<Grant>): CoreInputKind => ({
   case: "decide",
   value: { proposals: [first, second], savedAt: 1000, heldIds: [], access: { grants } },
