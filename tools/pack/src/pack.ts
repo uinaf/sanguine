@@ -1,5 +1,5 @@
 import { globSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -97,7 +97,7 @@ function entryOf(path: string): Entry {
   return isSource(path) ? { types: `${name}.d.ts`, default: `${name}.js` } : path;
 }
 
-const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
+const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 const assetPattern = /\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|webp|svg|ico|avif|bmp|tiff?)$/iu;
 
 export const refuseAssets = (name: string, files: Array<string>): void => {
@@ -191,6 +191,10 @@ export async function packAll(to: string, release?: string): Promise<Array<Packe
   }
 
   await mkdir(to, { recursive: true });
+
+  if (release !== undefined && (await readdir(to)).length > 0) {
+    throw new CouldNotRun(`${to} is not empty, and a release needs a folder of its own`);
+  }
 
   const packed = await Promise.all(findPackages().map((folder) => packOne(folder, to, release)));
 

@@ -926,6 +926,11 @@ test("a release has one version, checksums and a license for all that it install
   );
 });
 
+test("a release refuses a wrong version and a folder with an older one", async () => {
+  await expect(packAll(join(folder, "wrong"), "1.2.3-a..b")).rejects.toThrow("not a version");
+  await expect(packAll(join(folder, "tarballs"), "1.2.4")).rejects.toThrow("is not empty");
+});
+
 test("packing with a version refuses a picture", () => {
   expect(() => refuseAssets("example", ["src/picture.png"])).toThrow("src/picture.png");
 });
