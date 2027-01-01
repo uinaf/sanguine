@@ -41,6 +41,10 @@ jobs:
         timeout-minutes: 50
 
   protocol:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     runs-on: ubuntu-26.04
     timeout-minutes: 80
     permissions:
@@ -59,8 +63,8 @@ jobs:
           package-manager-cache: false
 
       - name: Visit every order of the long cases
-        run: node --max-old-space-size=11000 model/protocol/main.ts --wide
-        # it took 37 and 42 minutes and up to 6.6 GB of memory
+        run: node --max-old-space-size=11000 model/protocol/main.ts --wide --part ${{ matrix.part }}/2
+        # all cases in one job took 70 minutes and more
         timeout-minutes: 75
 
   time:
