@@ -25,7 +25,7 @@ function meets(
 ): string | undefined {
   return held.find(
     (card) =>
-      parents.some((parent) => pathOf(canvas, parent).includes(card)) ||
+      parents.some((parent) => canvas.cards.has(parent) && pathOf(canvas, parent).includes(card)) ||
       ids.some(
         (id) =>
           canvas.cards.has(id) &&

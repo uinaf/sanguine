@@ -3388,6 +3388,54 @@ test.each([
   expect(whats(now).filter((what) => what === "refused for no hold")).toEqual(found);
 });
 
+test("a hold on an id that no object has does not cover a move into its id", () => {
+  const now = court();
+  const start = { kind: "start", name: "edit 3", plannedObjects: 0 } as const;
+
+  now.says({ case: "hold", value: { grab: 1, objectIds: ["card 2"], over: false } }, 9);
+  grants(now, 1);
+  now.passes(1);
+  now.agents[0] = 2;
+
+  const agent = { ...Ann, agent: { personId: Bo.id, run: 1 } };
+  const value = { ...requestOf(3, start), name: "edit 3", plannedObjects: 0 };
+
+  now.judge.asks(1, 3, taskOf(start));
+  now.stores(
+    must(
+      encodeEntry({
+        ...{ format: 4, savedAt: 2, writers: [agent] },
+        kind: { case: "runStarted", value },
+      }),
+    ),
+  );
+  now.gives();
+  now.getsFromBo(1, "create");
+  now.getsFromBo(2, "move", card("card 1", "edit 1", Bo));
+
+  const changes = changesOf("put into a group", 1, 4, new Map([["card 1", ""]])).map((change) => ({
+    ...change,
+    seenUpTo: 1,
+  }));
+
+  const task = { changes, run: 1, countsIn: "history" };
+  const content = must(encodeEditContent({ ...task, ...nameOf(4) }));
+  const digest = createHash("sha256").update(content).digest();
+
+  now.judge.asks(1, 4, task);
+  now.keeps([
+    { edit: { ...task, ...nameOf(4), clientId: "id", number: 4, digest }, state: "sent" },
+  ]);
+  now.leaves(4);
+  now.judge.openedGroup("server", [{ clientId: "id", number: 4 }], ["card 2"]);
+  now.hears({
+    case: "answer",
+    value: { clientId: "id", editNumber: 4, outcome: refusedFor(RefusalReason.changed) },
+  });
+
+  expect(refusals(now)).toEqual([]);
+});
+
 test.each([
   ["held", RefusalReason.held, []],
   ["changed", RefusalReason.changed, ["refused a good edit"]],
