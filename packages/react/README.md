@@ -90,9 +90,15 @@ const App = () => (
 );
 ```
 
-- **`canvas` is a canvas from `defineCanvas` with nodes that have `move` and `remove`,** such as cards. `views` gives one component for each node type except `Stroke`, which the editor draws as ink; `EditorViews<typeof Board>` names a missing view. A canvas editor needs a `room`.
+- **`canvas` is a canvas from `defineCanvas` with nodes that have `move` and `remove`,** such as cards. Add `Stroke` from `@sanguine.build/client/drawing` to let people draw; strokes are nodes on the same canvas. `views` gives one component for each node type except `Stroke`, which the editor draws as ink; `EditorViews<typeof Board>` names a missing view. A canvas editor needs a `room`.
+- **The editor opens the canvas itself;** `room.id` only separates device records (default `canvas.name`), while `room.url` changes the address. The hooks above work in its `children`, `controls` and card views.
+- **Both editors open with (0, 0) in the middle;** when at least 700 pixels wide, the first view shows about x -500 to 500 and y -300 to 300, so put new cards near it.
 - **One drag or delete is one edit,** also when it moves or removes cards and strokes together.
+- **A drag moves only the selected nodes;** the editor's drag has no hook for moving nodes that belong together today, so an app needs its own drag handle for that and sends all moves in one edit: `await board.edit([Card.move(a, { x: a.x + 80 }), Card.move(b, { x: b.x + 80 })]);`.
+- **A press on a field, link, button, select or label inside a card does not start a drag;** leave part of the card free or add a handle that is not one of those.
+- **The editor hears a press before React does,** so `stopPropagation()` in a React `onPointerDown` handler does not keep it from dragging; later pointer events of that drag do not reach the card.
 - **Dragging takes a hold on up to 100 selected nodes, cards first,** until the drop is decided, so agents wait. A larger selection holds its cards and then as many strokes as fit.
+- **`size` on `defineNode` is the default width and height of a new node** (unless `create` sets them), saved with the node; the editor uses those values for the card's box and marquee, so give the card CSS the same size.
 - **`label` on `defineNode` names a card for screen readers** with the value of that field. The `label` on `Editor` names the drawing.
 - **Not working yet:** other people see a card move only when the drop is saved, not while it is dragged.
 
@@ -226,8 +232,8 @@ const Agents = () => {
 - **`start` gives null when the agent has begun,** and otherwise a sentence for the person. It never throws.
 - **`canStart` is false while a change of this page is not saved,** because the agent would not see it. It is also false without a connection, on a page that is too old, and while that agent works.
 - **Every open page learns that an agent works or has ended,** also when another page started it. It asks the server each second while an agent works. When none works, it asks when it opens, when a person comes back to it, when the connection comes back, and a second after somebody else changed the canvas. So an agent that has changed nothing yet can look idle in another page. If a person starts it there, `start` says that it works already.
-- **It works only with the agents of `startLocalServer`,** on the server that the page came from.
-- **Discovery assumes one origin.** `useAgents` fetches `/sanguine/agents` relative to the page's origin, with no separate API address or CORS. A page on another origin cannot discover or start these agents.
+- **It works only with the agents of `startLocalServer`,** on the server that the page came from. `useAgents` asks `/sanguine/agents`, which lists the agents of all canvases, and keeps only those of this canvas.
+- **Discovery assumes one origin.** The request is relative to the page's origin, with no separate API address or CORS. A page on another origin cannot discover or start these agents.
 
 ## Stopping and undoing the work of an agent
 

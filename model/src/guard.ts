@@ -6,22 +6,13 @@ import { show } from "./print.ts";
 import { verifyRange } from "./verify-range.ts";
 
 await runMain(async () => {
-  const [promise = "", text = ""] = process.argv.slice(2);
-  const seed = Number(text);
-  const { seed: first, sequences } = verifyRange;
+  const [promise = ""] = process.argv.slice(2);
 
-  if (!Number.isSafeInteger(seed) || seed < first || seed >= first + sequences) {
-    throw new CouldNotRun(
-      `give a promise and a seed that verify runs: ${first} to ${first + sequences - 1}`,
-    );
+  if (promise === "") {
+    throw new CouldNotRun("give a promise");
   }
 
-  const { found, coverage } = await check(openCore, {
-    seed,
-    sequences: 1,
-    steps: 60,
-    fixed: false,
-  });
+  const { found, coverage } = await check(openCore, { ...verifyRange, steps: 60, fixed: false });
 
   if (found === null) {
     if (coverage.inputs === 0) {
