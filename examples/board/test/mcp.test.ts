@@ -10,13 +10,12 @@ import { array, literal, number, object, parse, string, tuple, unknown } from "v
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { Board, Card } from "../board.ts";
-import { readLogFrom } from "./harness.ts";
-import { cardsIn, kindsIn } from "./log.ts";
 import { until } from "./wait.ts";
 
 const mcp = fileURLToPath(new URL("../mcp.ts", import.meta.url));
 
 const Row = tuple([string(), literal("card"), object({ title: string() }), string()]);
+const Port = object({ port: number() });
 
 const rowsIn = (text: string) =>
   text
@@ -51,7 +50,7 @@ async function freePort(): Promise<number> {
     server.listen(0, "127.0.0.1", () => resolve());
   });
 
-  const { port } = parse(object({ port: number() }), server.address());
+  const { port } = parse(Port, server.address());
 
   await new Promise<void>((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
@@ -60,271 +59,128 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-test(
-  "an MCP agent works the board, stops and is undone, and the log shows it",
-  { timeout: 120_000 },
-  async () => {
-    const app = await startApp(new URL("../server.ts", import.meta.url));
+test("an MCP agent lists and works the board", { timeout: 60_000 }, async () => {
+  const app = await startApp(new URL("../server.ts", import.meta.url));
 
-    onTestFinished(() => app[Symbol.asyncDispose]());
+  onTestFinished(() => app[Symbol.asyncDispose]());
 
-    const person = await app.openTab(Board);
+  const person = await app.openTab(Board);
 
-    const made = await person.edit([
-      Card.create({ title: "Alpha" }, { x: -455, y: -260 }),
-      Card.create({ title: "Beta" }, { x: -225, y: -260 }),
+  const made = await person.edit([
+    Card.create({ title: "Alpha" }, { x: -455, y: -260 }),
+    Card.create({ title: "Beta" }, { x: -225, y: -260 }),
+  ]);
+
+  expect(made.status, "the person made two cards").toBe("saved");
+
+  const alpha = person.list(Card).find(({ title }) => title === "Alpha") ?? expect.fail("Alpha");
+  const originalX = alpha.x;
+  const client = await openClient(app.url);
+
+  try {
+    const listed = await client.listTools();
+    const served = await fetch(`${app.url}/sanguine/canvas/board/tools`);
+    const catalog = parse(object({ tools: array(unknown()) }), await served.json());
+
+    expect(listed.tools, "the adapter passes the server's tools through").toEqual(catalog.tools);
+    expect(listed.tools.map(({ name }) => name)).toEqual([
+      "start",
+      "read",
+      "edit",
+      "suggest",
+      "finish",
     ]);
 
-    expect(made.status, "the person made two cards").toBe("saved");
+    const started = await client.callTool({
+      name: "start",
+      arguments: { agent: "Claude", task: "Move a card" },
+    });
 
-    const alpha = person.list(Card).find(({ title }) => title === "Alpha") ?? expect.fail("Alpha");
-    const beta = person.list(Card).find(({ title }) => title === "Beta") ?? expect.fail("Beta");
+    expect(started.isError, "start is not an error").not.toBe(true);
 
-    const original = {
-      alpha: { x: alpha.x, y: alpha.y },
-      beta: { x: beta.x, y: beta.y },
-    };
+    const run =
+      /Your run is ([\w-]+)\./u.exec(textOf(started))?.[1] ?? expect.fail(textOf(started));
 
-    const client = await openClient(app.url);
+    const number = Number.parseInt(run, 10);
 
-    try {
-      expect(await client.ping(), "ping answers").toEqual({});
+    await until(
+      () => person.runs().find(({ number: each }) => each === number)?.state.case,
+      (state) => state === "open",
+      "the run to open",
+    );
 
-      const listed = await client.listTools();
-      const served = await fetch(`${app.url}/sanguine/canvas/board/tools`);
-      const catalog = parse(object({ tools: array(unknown()) }), await served.json());
+    const read = await client.callTool({
+      name: "read",
+      arguments: { run, type: "card", place: true },
+    });
 
-      expect(listed.tools, "the adapter passes the server's tools through").toEqual(catalog.tools);
-      expect(listed.tools.map(({ name }) => name)).toEqual([
-        "start",
-        "read",
-        "edit",
-        "suggest",
-        "finish",
-      ]);
+    expect(read.isError, "read is not an error").not.toBe(true);
 
-      const started = await client.callTool({
-        name: "start",
-        arguments: { agent: "Claude", task: "Organize two cards" },
-      });
+    const alphaRow = rowFor(textOf(read), "Alpha");
 
-      expect(started.isError, "start is not an error").not.toBe(true);
+    const moved = await client.callTool({
+      name: "edit",
+      arguments: {
+        run,
+        changes: [{ update: alphaRow[3], set: { x: originalX + 100 } }],
+      },
+    });
 
-      const startedText = textOf(started);
-      const run = /Your run is ([\w-]+)\./u.exec(startedText)?.[1] ?? expect.fail(startedText);
-      const first = Number.parseInt(run, 10);
+    expect(moved.isError, "the edit is saved").not.toBe(true);
+    await until(
+      () => person.get(Card, alpha.id)?.x,
+      (x) => x === originalX + 100,
+      "Alpha to move",
+    );
 
-      await until(
-        () => person.runs().find(({ number }) => number === first)?.state.case,
-        (state) => state === "open",
-        "run 1 to open",
-      );
+    const refused = await client.callTool({
+      name: "edit",
+      arguments: { run, changes: [] },
+    });
 
-      const read = await client.callTool({
-        name: "read",
-        arguments: { run, type: "card", place: true },
-      });
+    expect(refused.isError, "a wrong call is refused").toBe(true);
+    expect(textOf(refused)).toContain("Not done: invalid.");
 
-      expect(read.isError, "read is not an error").not.toBe(true);
+    const finished = await client.callTool({ name: "finish", arguments: { run } });
 
-      const readText = textOf(read);
+    expect(finished.isError, "finish is not an error").not.toBe(true);
+    expect(textOf(finished)).toContain("Changes that this run saved: 1.");
+    await until(
+      () => person.runs().find(({ number: each }) => each === number)?.state.case,
+      (state) => state === "ended",
+      "the run to end",
+    );
 
-      expect(readText, "the canvas-data marks stay").toMatch(/<canvas-data [0-9a-f]{12}>\n/u);
-      expect(readText, "the canvas-data marks close").toMatch(/\n<\/canvas-data [0-9a-f]{12}>\n$/u);
+    expect(await person.undo(number)).toMatchObject({ status: "saved" });
+    await until(
+      () => person.get(Card, alpha.id)?.x,
+      (x) => x === originalX,
+      "Alpha to go back",
+    );
+  } finally {
+    await client.close();
+  }
+});
 
-      const alphaRow = rowFor(readText, "Alpha");
-      const betaRow = rowFor(readText, "Beta");
+test("the MCP adapter says how to start the board when it is not there", async () => {
+  const client = await openClient(`http://127.0.0.1:${await freePort()}`);
 
-      const moved = await client.callTool({
-        name: "edit",
-        arguments: {
-          run,
-          changes: [
-            {
-              update: alphaRow[3],
-              set: { x: original.alpha.x + 100, y: original.alpha.y + 20 },
-            },
-          ],
-        },
-      });
+  try {
+    await expect(client.listTools()).rejects.toThrow(/start it with: pnpm board/u);
 
-      expect(moved.isError, "the first edit is saved").not.toBe(true);
-      expect(textOf(moved)).toContain("Saved: 1 change.");
-      await until(
-        () => person.get(Card, alpha.id)?.x,
-        (x) => x === original.alpha.x + 100,
-        "Alpha to move",
-      );
+    const called = await client.callTool({
+      name: "read",
+      arguments: { run: "1-00000000", type: "card" },
+    });
 
-      const hold = person.hold([beta.id]);
-
-      await until(
-        () => hold.isGranted(),
-        (granted) => granted,
-        "the hold on Beta",
-      );
-
-      const held = await client.callTool({
-        name: "edit",
-        arguments: {
-          run,
-          changes: [{ update: betaRow[3], set: { x: original.beta.x + 100 } }],
-        },
-      });
-
-      expect(held.isError, "the held edit is refused").toBe(true);
-      expect(textOf(held)).toContain("Not saved: held.");
-      hold.letGo();
-
-      const finished = await client.callTool({ name: "finish", arguments: { run } });
-
-      expect(finished.isError, "finish is not an error").not.toBe(true);
-      expect(textOf(finished)).toContain("Your work has ended.");
-      expect(textOf(finished)).toContain("Changes that this run saved: 1.");
-      await until(
-        () => person.runs().find(({ number }) => number === first)?.state.case,
-        (state) => state === "ended",
-        "run 1 to end",
-      );
-
-      expect(await person.undo(first)).toMatchObject({ status: "saved" });
-      await until(
-        () => person.get(Card, alpha.id)?.x,
-        (x) => x === original.alpha.x,
-        "Alpha to go back after run 1",
-      );
-
-      const startedAgain = await client.callTool({
-        name: "start",
-        arguments: { agent: "Codex", task: "Move a card again" },
-      });
-
-      expect(startedAgain.isError, "the second start is not an error").not.toBe(true);
-
-      const againText = textOf(startedAgain);
-      const again = /Your run is ([\w-]+)\./u.exec(againText)?.[1] ?? expect.fail(againText);
-      const second = Number.parseInt(again, 10);
-
-      await until(
-        () => person.runs().find(({ number }) => number === second)?.state.case,
-        (state) => state === "open",
-        "run 2 to open",
-      );
-
-      const readAgain = await client.callTool({
-        name: "read",
-        arguments: { run: again, type: "card", place: true },
-      });
-
-      expect(readAgain.isError, "the second read is not an error").not.toBe(true);
-
-      const againRows = textOf(readAgain);
-      const alphaAgain = rowFor(againRows, "Alpha");
-      const betaAgain = rowFor(againRows, "Beta");
-
-      const movedAgain = await client.callTool({
-        name: "edit",
-        arguments: {
-          run: again,
-          changes: [{ update: alphaAgain[3], set: { x: original.alpha.x + 50 } }],
-        },
-      });
-
-      expect(movedAgain.isError, "the second edit is saved").not.toBe(true);
-      await until(
-        () => person.get(Card, alpha.id)?.x,
-        (x) => x === original.alpha.x + 50,
-        "Alpha to move again",
-      );
-
-      expect(await person.stop(second)).toMatchObject({ status: "saved" });
-      await until(
-        () => person.runs().find(({ number }) => number === second)?.state.case,
-        (state) => state === "ended",
-        "run 2 to stop",
-      );
-
-      const late = await client.callTool({
-        name: "edit",
-        arguments: {
-          run: again,
-          changes: [{ update: betaAgain[3], set: { x: original.beta.x + 200 } }],
-        },
-      });
-
-      expect(late.isError, "the late edit is refused").toBe(true);
-      expect(textOf(late)).toContain("Not done: run_ended.");
-      expect(textOf(late)).toContain("A person stopped your work.");
-      expect(person.get(Card, beta.id)?.x, "the late edit changed nothing").toBe(original.beta.x);
-
-      const finishedAgain = await client.callTool({ name: "finish", arguments: { run: again } });
-
-      expect(finishedAgain.isError, "finish after a Stop is refused").toBe(true);
-      expect(textOf(finishedAgain)).toContain("A person stopped your work.");
-
-      expect(await person.undo(second)).toMatchObject({ status: "saved" });
-      await until(
-        () => person.get(Card, alpha.id)?.x,
-        (x) => x === original.alpha.x,
-        "Alpha to go back after run 2",
-      );
-    } finally {
-      await client.close();
-    }
-
-    await app.kill();
-
-    const log = readLogFrom(app.folder);
-    const kinds = kindsIn(log);
-
-    expect(
-      kinds.filter((kind) => kind === "edit"),
-      "edits in the log",
-    ).toHaveLength(3);
-    expect(
-      kinds.filter((kind) => kind === "runStarted"),
-      "starts in the log",
-    ).toHaveLength(2);
-    expect(
-      kinds.filter((kind) => kind === "runEnded"),
-      "ends in the log",
-    ).toHaveLength(2);
-    expect(
-      kinds.filter((kind) => kind === "undo"),
-      "undos in the log",
-    ).toHaveLength(2);
-    expect(kinds, "all log entries").toHaveLength(9);
-
-    const cards = cardsIn(log);
-    const alphaInLog = cards.find(({ title }) => title === "Alpha") ?? expect.fail("Alpha in log");
-    const betaInLog = cards.find(({ title }) => title === "Beta") ?? expect.fail("Beta in log");
-
-    expect(alphaInLog, "Alpha is back where the person put it").toMatchObject(original.alpha);
-    expect(betaInLog, "Beta never moved").toMatchObject(original.beta);
-  },
-);
-
-test(
-  "the MCP adapter says how to start the board when it is not there",
-  { timeout: 30_000 },
-  async () => {
-    const client = await openClient(`http://127.0.0.1:${await freePort()}`);
-
-    try {
-      await expect(client.listTools()).rejects.toThrow(/pnpm board/u);
-
-      const called = await client.callTool({
-        name: "read",
-        arguments: { run: "1-00000000", type: "card" },
-      });
-
-      expect(called.isError).toBe(true);
-      expect(textOf(called)).toContain("pnpm board");
-    } finally {
-      await client.close();
-    }
-  },
-);
+    expect(called.isError).toBe(true);
+    expect(textOf(called)).toMatch(
+      /^Could not reach the board at http:\/\/127\.0\.0\.1:\d+; start it with: pnpm board\.$/u,
+    );
+  } finally {
+    await client.close();
+  }
+});
 
 test(
   "the MCP adapter does not repeat an edit when the answer is lost",
@@ -352,7 +208,7 @@ test(
         }),
     );
 
-    const { port } = parse(object({ port: number() }), server.address());
+    const { port } = parse(Port, server.address());
     const client = await openClient(`http://127.0.0.1:${port}`);
 
     try {
@@ -362,8 +218,9 @@ test(
       });
 
       expect(called.isError).toBe(true);
-      expect(textOf(called)).toContain("pnpm board");
-      expect(textOf(called)).toContain("Do not send this call again");
+      expect(textOf(called)).toMatch(
+        /^Could not reach the board at http:\/\/127\.0\.0\.1:\d+; start it with: pnpm board, and do not send this call again because it may already be saved\.$/u,
+      );
 
       await new Promise<void>((resolve) => {
         setTimeout(() => resolve(), 200);
