@@ -3109,6 +3109,24 @@ test.each([
   expect(whats(now)).toEqual(found);
 });
 
+test("a release does not wait for an edit of a client blocked by a trap", () => {
+  const now = court();
+  const { agentMoves } = sharesWithAnAgent(now);
+
+  now.judge.coreStops("server", [digestOf(changesOf("create", 1, 1), 1)]);
+
+  asksToHold(now, 1, false, 9);
+  grants(now, 1);
+  now.judge.holds(1, 50, ["card 1"], () => true);
+  now.asks(5, "nothing", 2);
+  now.sends(5);
+  now.judge.letsGo(1, 50);
+  asksToHold(now, 1, true, 5);
+
+  agentMoves();
+  expect(whats(now)).toEqual([]);
+});
+
 const refusals = (now: Court): ReadonlyArray<string> =>
   whats(now).filter((what) => what === "refused a good edit");
 
