@@ -126,6 +126,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     new Random(seed ^ 0x2b_2b_2b_2b),
     new Random(seed ^ 0x47_47_47_47),
     new Random(seed ^ 0x6e_6e_6e_6e),
+    seed % 4 === 1,
     kind,
   );
 
@@ -210,13 +211,14 @@ class World {
     trees: Random,
     passes: Random,
     ends: Random,
+    hasEnds: boolean,
     kind: Kind,
   ) {
     this.#random = random;
     this.#trees = trees;
     this.#passes = passes;
     this.#ends = ends;
-    this.#hasEnds = ends.chance(30);
+    this.#hasEnds = hasEnds;
     this.#frames = frames;
     this.#seen = seen;
     this.#parts = parts;
