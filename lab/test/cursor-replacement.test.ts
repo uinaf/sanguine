@@ -6,6 +6,8 @@ import { openDoor } from "../../apps/www/worker/door.ts";
 import { presence as limits } from "../../apps/www/worker/limits.ts";
 import { openPresence } from "../../apps/www/worker/presence.ts";
 
+const hereTimer = 1;
+
 function room() {
   vi.useFakeTimers();
   onTestFinished(() => {
@@ -116,7 +118,7 @@ test("everybody else is replaced while a viewer is blocked: 15 clears and 15 new
     return next;
   });
 
-  expect(vi.getTimerCount(), "one timer for each of 16 places").toBe(16);
+  expect(vi.getTimerCount(), "one timer for each of 16 places").toBe(16 + hereTimer);
   viewer.block(false);
   vi.advanceTimersByTime(limits.everyMs + 1);
   expect(told(viewer)).toHaveLength(45);
@@ -140,7 +142,7 @@ test("everybody else is replaced while a viewer is blocked: 15 clears and 15 new
   expect(fresh.map((one) => samplesOf(viewer, one))).toEqual(
     fresh.map((_, at) => [100 + at, 200 + at]),
   );
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(hereTimer);
 });
 
 test("a clock that steps back as people leave keeps no place from the next people", () => {
@@ -164,7 +166,7 @@ test("a clock that steps back as people leave keeps no place from the next peopl
   vi.advanceTimersByTime(50);
   expect(fresh.map((one) => samplesOf(viewer, one))).toEqual(fresh.map((_, at) => [100 + at]));
   expect(old.map((one) => samplesOf(viewer, one))).toEqual(old.map((_, at) => [at, null]));
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(hereTimer);
 });
 
 test("a cursor can take a place as soon as a clock that stepped back is right again", () => {
@@ -188,7 +190,7 @@ test("a cursor can take a place as soon as a clock that stepped back is right ag
   vi.advanceTimersByTime(26);
   expect(old.map((one) => samplesOf(viewer, one))).toEqual(old.map((_, at) => [at, null]));
   expect(fresh.map((one) => samplesOf(viewer, one))).toEqual(fresh.map((_, at) => [100 + at]));
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(hereTimer);
 });
 
 test("a cursor that waits for a clear shows its newest move, and nothing after it clears or leaves", () => {
@@ -230,7 +232,7 @@ test("a cursor that waits for a clear shows its newest move, and nothing after i
   expect(toldOf(viewer, clears)).toEqual([]);
   expect(toldOf(viewer, leaves)).toEqual([]);
   expect(toldOf(viewer, returns)).toMatchObject([{ writer: "returns", sequence: 3, x: 4 }]);
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(hereTimer);
 });
 
 test("a waiting cursor keeps its one place when another place becomes free", () => {
@@ -268,7 +270,7 @@ test("a waiting cursor keeps its one place when another place becomes free", () 
       ["waits", 2, 2],
     ]),
   );
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(hereTimer);
 });
 
 test("access that ends drops a waiting move and keeps the clear before it", () => {
@@ -297,7 +299,7 @@ test("access that ends drops a waiting move and keeps the clear before it", () =
 
   expect(toldOf(viewer, short)).toEqual([]);
   expect(toldOf(viewer, long)).toMatchObject([{ writer: "long", sequence: 1, x: 3 }]);
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(hereTimer);
 });
 
 test("a room that is replaced five times is right for a blocked viewer and for an open one", () => {
@@ -321,7 +323,7 @@ test("a room that is replaced five times is right for a blocked viewer and for a
     });
     rounds.push(people);
     vi.advanceTimersByTime(50);
-    expect(vi.getTimerCount(), "only the blocked viewer waits, in 16 places").toBe(16);
+    expect(vi.getTimerCount(), "only the blocked viewer waits, in 16 places").toBe(16 + hereTimer);
   }
 
   viewer.block(false);
@@ -340,7 +342,7 @@ test("a room that is replaced five times is right for a blocked viewer and for a
     }
   }
 
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(hereTimer);
 });
 
 test.each([1, 2, 3])(
@@ -384,7 +386,7 @@ test.each([1, 2, 3])(
       }
 
       vi.advanceTimersByTime(50);
-      expect(vi.getTimerCount()).toBeLessThanOrEqual(16);
+      expect(vi.getTimerCount()).toBeLessThanOrEqual(16 + hereTimer);
       left -= 1;
 
       if (left <= 0) {
@@ -430,5 +432,5 @@ test("a new connection of a waiting tab replaces only its own move", () => {
   expect(samplesOf(viewer, other)).toEqual([3]);
   expect(samplesOf(viewer, after)).toEqual([5]);
   expect(told(viewer).filter(({ x }) => x === null)).toHaveLength(15);
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(hereTimer);
 });
