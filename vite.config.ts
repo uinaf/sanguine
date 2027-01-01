@@ -44,6 +44,11 @@ const needCore = ["model/test/grants", "tools/schema/test/confined", "tools/sche
   (name) => `${name}.test.ts`,
 );
 
+const workflows = [
+  "node tools/pinned.ts arbitre --profile correctness --shellcheck= --pyflakes=",
+  "node tools/pinned.ts zizmor --offline --no-progress .github",
+];
+
 const without = (files: Array<string>) => files.map((each) => `--exclude '${each}'`).join(" ");
 
 const ci = (args: string, dependsOn = core) => ({
@@ -154,7 +159,7 @@ export default defineConfig({
       "ci-disk": ci(".disk.test.ts"),
       "test-disk": ci(".disk.test.ts", all),
       "quick-early": ci(
-        `${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slow, ...needCore])}`,
+        `--maxWorkers=2 ${withoutCore.map((folder) => `${folder}/`).join(" ")} ${without([...slow, ...needCore])}`,
         [],
       ),
       "quick-core": ci(needCore.join(" ")),
@@ -164,31 +169,12 @@ export default defineConfig({
       "quick-website": {
         command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
         cache: false,
-        dependsOn: all,
-      },
-      quick: {
-        command: "node tools/doctor.ts",
-        cache: false,
-        dependsOn: [
-          ...still,
-          "quick-early",
-          "quick-tests",
-          "quick-core",
-          "@sanguine.build/blood#quick",
-          "quick-website",
-          "@sanguine.build/proto-effect#verify",
-          "@sanguine.build/schema-tool#verify",
-        ],
+        dependsOn: core,
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
-      workflows: {
-        command: [
-          "node tools/pinned.ts arbitre --profile correctness --shellcheck= --pyflakes=",
-          "node tools/pinned.ts zizmor --offline --no-progress .github",
-        ],
-        cache: false,
-        dependsOn: ["setup-all"],
-      },
+      "setup-workflows": { command: "node tools/setup.ts --workflows", cache: false },
+      workflows: { command: workflows, cache: false, dependsOn: ["setup-all"] },
+      "quick-workflows": { command: workflows, cache: false, dependsOn: ["setup-workflows"] },
       "ready-without-tests": {
         command: "node tools/doctor.ts",
         cache: false,
