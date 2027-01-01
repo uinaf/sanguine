@@ -67,10 +67,11 @@ export async function retryLookup<T>(
   work: () => Promise<T>,
   stale: (answer: T) => boolean,
   failed: (cause: unknown) => void = () => {},
+  tries = accessLookup.tries,
 ): Promise<T> {
   let cause: unknown;
 
-  for (let attempt = 1; attempt <= accessLookup.tries; attempt += 1) {
+  for (let attempt = 1; attempt <= tries; attempt += 1) {
     stopped.throwIfAborted();
 
     try {
@@ -87,7 +88,7 @@ export async function retryLookup<T>(
 
     failed(cause);
 
-    if (attempt < accessLookup.tries) {
+    if (attempt < tries) {
       await pauseAfter(attempt, clock, stopped);
     }
   }
@@ -124,16 +125,23 @@ export function accessReader(
   }
 
   return {
-    find: async (head: number, edits: ReadonlyArray<EditId>, ms = openingAnswerMs) => {
+    find: async (
+      head: number,
+      edits: ReadonlyArray<EditId>,
+      { ms = openingAnswerMs, tries = accessLookup.tries } = {},
+    ) => {
       const found = await retryLookup(
         clock,
         stopped,
         () => timed(ms, () => journal.find(place, edits)),
         (answer) => answer.tag === "found" && answer.head < head,
+        undefined,
+        tries,
       );
 
       if (found.tag !== "found") {
         lost(found.tag);
+        stopped.throwIfAborted();
         throw new Broken(`the access lookup lost its claim: ${found.tag}`);
       }
 

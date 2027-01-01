@@ -1750,7 +1750,11 @@ function runRoom(start: Start): Room {
       for (let index = 0; index < edits.length; index += looks.asked) {
         stopped.signal.throwIfAborted();
         const group = edits.slice(index, index + looks.asked);
-        const answer = await accessLog.find(storedUpTo(), group, accessLookup.answerMs);
+
+        const answer = await accessLog.find(storedUpTo(), group, {
+          ms: accessLookup.answerMs,
+          tries: Infinity,
+        });
 
         if (answer.head !== storedUpTo()) {
           throw new Broken("the log changed before a removal");
@@ -2229,7 +2233,10 @@ function runRoom(start: Start): Room {
         gaps.pass();
       }
     } catch (error) {
-      report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
+      if (error !== stopped.signal.reason) {
+        report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
+      }
+
       void stepDown();
     } finally {
       isDeciding = false;

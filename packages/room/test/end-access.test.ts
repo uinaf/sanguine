@@ -371,3 +371,70 @@ test("S17: an id conflict in another history cannot cancel an earlier shut-out",
   await expect(here.rooms.endAccess("canvas", removal(1))).rejects.toThrow("request id");
   expect(here.out.has("canvas", "ben")).toBe(true);
 });
+
+async function removesAfterSave() {
+  const here = openWorld();
+  const ben = await joined(here, "B", { author: "ben" });
+  const ann = await joined(here, "A");
+  const reply = Promise.withResolvers<void>();
+
+  here.answer(async (batch, save) => {
+    const result = await save(batch);
+    await reply.promise;
+
+    return result;
+  });
+  ben.edit(edit("B1/x", "ben", [create("before")]));
+  await becomes(() => here.batches.length, 1);
+
+  return { here, ann, reply, call: here.rooms.endAccess("canvas", removal(1)) };
+}
+
+test("S9: a save that gets no answer ends the removal and the room, and is no failure of the room", async () => {
+  const { here, ann, reply, call } = await removesAfterSave();
+
+  await passesMs(here, claims.lastsMs);
+  expect(await call).toEqual({ tag: "not_yet" });
+  expect(ann.connection()).toBe("closed");
+  reply.resolve();
+  await settle();
+  expect(here.problems).toEqual([]);
+});
+
+test("S9: a removal outlasts more failed lookups than a page has tries, and nobody else has to leave", async () => {
+  const { here, ann, reply, call } = await removesAfterSave();
+  let tries = 0;
+
+  here.finds((find) => {
+    tries += 1;
+
+    return tries > accessLookup.tries ? find() : Promise.reject(new Error("unavailable"));
+  });
+  reply.resolve();
+  await passesMs(here, claims.lastsMs - 1);
+  expect(await call).toEqual(stored(2));
+  expect(tries).toBe(accessLookup.tries + 1);
+  expect(ann.connection()).toBe("open");
+  expect(here.problems).toEqual([]);
+});
+
+test("S2: a removal hears not yet when its lookup gets no answer for a claim lifetime", async () => {
+  const { here, reply, call } = await removesAfterSave();
+
+  here.finds(() => Promise.withResolvers<never>().promise);
+  reply.resolve();
+  await passesMs(here, claims.lastsMs);
+  expect(await call).toEqual({ tag: "not_yet" });
+  await settle();
+  expect(here.problems).toEqual([]);
+});
+
+test("S2: a removal that finds its claim taken hears not yet, and is no failure of the room", async () => {
+  const { here, reply, call } = await removesAfterSave();
+
+  here.finds(() => Promise.resolve({ tag: "other_fence", fence: 2 }));
+  reply.resolve();
+  expect(await call).toEqual({ tag: "not_yet" });
+  await settle();
+  expect(here.problems).toEqual([]);
+});
