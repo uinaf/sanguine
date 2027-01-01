@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -248,7 +249,7 @@ async function waiting(folder: string, env: Readonly<Record<string, string>> = {
   return { child, exited, call, attemptFile, url };
 }
 
-function partialCall(url: string, tool: string, body: string) {
+async function partialCall(url: string, tool: string, body: string) {
   const target = new URL(url);
   const answer = Promise.withResolvers<{ status: number; text: string }>();
 
@@ -258,7 +259,11 @@ function partialCall(url: string, tool: string, body: string) {
       port: target.port,
       path: `/sanguine/canvas/${encodeURIComponent(Board.name)}/tools/${tool}`,
       method: "POST",
-      headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+      headers: {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(body),
+        expect: "100-continue",
+      },
     },
     (res) => {
       let text = "";
@@ -269,6 +274,7 @@ function partialCall(url: string, tool: string, body: string) {
 
   req.on("error", answer.reject);
   req.flushHeaders();
+  await once(req, "continue");
   req.write(body.slice(0, 1));
 
   return { end: () => req.end(body.slice(1)), answer: answer.promise };
@@ -615,8 +621,7 @@ test.concurrent("a signal racing a finish cannot pass without the undo", async (
   const { child, call, exited, attemptFile, url } = await waiting(folder);
   const { run, changes } = await arrangePeople(call);
   expect((await call("edit", { run, changes })).status).toBe(200);
-  const finish = partialCall(url, "finish", JSON.stringify({ run }));
-  await sleep(100);
+  const finish = await partialCall(url, "finish", JSON.stringify({ run }));
   child.kill("SIGINT");
   await until(() => readFileSync(attemptFile(), "utf8").includes("stopped by signal"));
   finish.end();
@@ -638,7 +643,7 @@ test.concurrent("a call above the limit while the proxy closes fails the trial",
   expect((await call("edit", { run, changes })).status).toBe(200);
   const marker = "UNIQUE_MARKER_OVER_LIMIT";
 
-  const extra = partialCall(
+  const extra = await partialCall(
     url,
     "edit",
     JSON.stringify({
