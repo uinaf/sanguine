@@ -174,7 +174,22 @@ export default defineConfig({
       licenses: { command: "node tools/licenses.ts", cache: false },
       "setup-workflows": { command: "node tools/setup.ts --workflows", cache: false },
       workflows: { command: workflows, cache: false, dependsOn: ["setup-all"] },
-      "quick-workflows": { command: workflows, cache: false, dependsOn: ["setup-workflows"] },
+      quick: {
+        command: workflows,
+        cache: false,
+        dependsOn: [
+          "check",
+          "licenses",
+          "setup-workflows",
+          "quick-early",
+          "quick-core",
+          "quick-tests",
+          "quick-website",
+          "@sanguine.build/blood#quick",
+          "@sanguine.build/proto-effect#verify",
+          "@sanguine.build/schema-tool#verify",
+        ],
+      },
       "ready-without-tests": {
         command: "node tools/doctor.ts",
         cache: false,

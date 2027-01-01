@@ -51,7 +51,7 @@
     "verify:packed": "vp run ci-packed",
     "verify:panel": "vp run ci-panel",
     "verify:programs": "vp run ready-without-tests && vp run --filter \"!sanguine-workspace\" --filter \"!@sanguine.build/model\" --filter \"!@sanguine.build/sim\" verify",
-    "verify:quick": "vp run check licenses quick-workflows quick-early quick-core quick-tests quick-website @sanguine.build/blood#quick @sanguine.build/proto-effect#verify @sanguine.build/schema-tool#verify",
+    "verify:quick": "vp run quick",
     "verify:recovery": "vp run ci-recovery",
     "verify:rest": "vp run ci-rest",
     "verify:schema": "vp run ci-schema",
