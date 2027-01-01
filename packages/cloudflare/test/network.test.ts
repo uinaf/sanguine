@@ -1,0 +1,88 @@
+import { signAgentPass, signPass } from "@sanguine.build/access";
+import { openOn, startRun } from "@sanguine.build/client/inside";
+import { parse } from "valibot";
+import { expect, onTestFinished, test } from "vite-plus/test";
+
+import { otherSecret, secret } from "../../access/test/by-hand.ts";
+import { openPasses } from "../../client/src/passes.ts";
+import { ask, freePort, sees } from "../../server/test/harness.ts";
+import { hosted } from "../../server/test/host-canvases.ts";
+import { Task, Weeks } from "../../server/test/planner.ts";
+import { removal } from "../../server/test/removal-suite.ts";
+import { newTab } from "../../testing/src/tab.ts";
+import { Ended, Place } from "../src/backend.ts";
+import { cloudflareServer } from "../src/server.ts";
+import { startCloudflare } from "./harness.ts";
+
+async function openNetwork() {
+  const port = await freePort();
+  const address = `http://localhost:${port}`;
+
+  await startCloudflare(port, "network-worker.ts", {
+    secrets: { SECRET: secret },
+  });
+
+  const sign = async (name: string, key = secret) =>
+    signPass({
+      ...{ secrets: [key], canvas: Weeks.name, can: ["view", "edit"] },
+      person: { id: name, name },
+      ...parse(Place, await (await fetch(`${address}/backend`)).json()),
+    });
+
+  const come = async (getPass: () => Promise<string>) => {
+    const tab = newTab(() => address, Weeks.name);
+    let asked = 0;
+
+    const live = await openOn(Weeks, Weeks.name, {
+      ...tab,
+      passes: openPasses({
+        ...{ ...tab, report: () => {} },
+        getPass: () => {
+          asked += 1;
+
+          return getPass();
+        },
+      }),
+    });
+
+    onTestFinished(() => live[Symbol.asyncDispose]());
+
+    return { live, asked: () => asked };
+  };
+
+  return { port, address, sign, come };
+}
+
+test("a server that checks passes does not start with agents", () => {
+  expect(() => cloudflareServer({ ...hosted, secrets: () => [secret] })).toThrow("S13");
+});
+
+test("on a network, a person with a pass edits, and neither an agent, a wrong pass nor a run comes in", async () => {
+  const { port, address, sign, come } = await openNetwork();
+  const { live: ben } = await come(() => sign("ben"));
+
+  await ben.loaded;
+
+  expect((await ben.edit(Task.create({ title: "mine", week: 1 }))).status).toBe("saved");
+
+  const from = await sign("ben");
+
+  const agent = await come(() =>
+    signAgentPass({ secrets: [secret], from, agent: { id: "Pip", name: "Pip" } }),
+  );
+
+  const forged = await come(() => sign("ann", otherSecret));
+
+  await sees(() => [agent, forged].every(({ asked }) => asked() > 1), true);
+  expect([agent, forged].map(({ live }) => live.list(Task))).toEqual([[], []]);
+
+  void startRun(ben, { name: "Tidy" }).catch(() => {});
+  await sees(() => ben.saveState().why, "offline");
+  expect(parse(Place, await (await fetch(`${address}/backend`)).json()).position).toBe(1);
+  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe("[]");
+
+  const body = JSON.stringify({ ...removal, requestId: [...removal.requestId] });
+  const answer = await fetch(`${address}/backend`, { method: "POST", body });
+
+  expect(parse(Ended, await answer.json())).toMatchObject({ tag: "stored", position: 2 });
+});

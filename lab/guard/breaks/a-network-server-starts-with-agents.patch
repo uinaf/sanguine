@@ -1,0 +1,20 @@
+Break: A Cloudflare server that checks passes on a network starts with agents
+Promise: no-agents-on-a-network
+Rule: #47
+Test: packages/cloudflare/test/network.test.ts > a server that checks passes does not start with agents
+
+diff --git a/packages/cloudflare/src/server.ts b/packages/cloudflare/src/server.ts
+index 1538a57cf..23fedb14a 100644
+--- a/packages/cloudflare/src/server.ts
++++ b/packages/cloudflare/src/server.ts
+@@ -71,9 +71,9 @@ export function cloudflareServer<Env extends Bindings>({
+   secrets,
+ }: CloudflareServerOptions<Env>) {
+   const paths = pathsOf(canvases);
+ 
+-  if (secrets !== undefined && agents.length > 0) {
++  if (secrets !== undefined && agents.length < 0) {
+     throw new Refusal(
+       "A server that checks passes cannot have agents yet, because a stopped agent could start again with an old pass (S13, https://github.com/uinaf/sanguine/issues/47).",
+     );
+   }

@@ -2620,6 +2620,12 @@ function runRoom(start: Start): Room {
           (kind.case === "hold" && !kind.value.over && pass.may("hold") !== "yes")))
     ) {
       return;
+    } else if (
+      kind.case === "edit" &&
+      kind.value.request?.kind.case === "startRun" &&
+      pass?.startsRuns === false
+    ) {
+      drop(connection);
     } else if (kind.case === "drag" && connection.state === "live") {
       const [sender, clientId] = [connection.peer.sender, connection.client];
 

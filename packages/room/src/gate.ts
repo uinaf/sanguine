@@ -17,9 +17,14 @@ export type Passes = {
    * sockets says `false`: every message looks at the pass first, so nothing goes out after its end.
    */
   readonly watches: boolean;
-  /** Who can reach this server. */
-  readonly reach: "this_computer" | "network";
+  /**
+   * Who can reach this server. Without agents, every page brings its own pass, no pass of an agent is
+   * good, and nobody starts a run. The rule that stops an agent from starting again is not built (S13).
+   */
+  readonly reach: "this_computer" | "network" | "network_without_agents";
 };
+
+export const refusesAgents = ({ reach }: Passes): boolean => reach === "network_without_agents";
 
 /** How far a canvas is. A pass is signed for it. */
 export type Reached = { readonly history: string; readonly position: number };
@@ -41,6 +46,8 @@ export type PeerPass = Pick<HeldPass, "isGood" | "may" | "leave"> & {
     | undefined;
   /** Only when the host signs for its people itself. Then the page is never asked. */
   readonly sign?: ((at: Reached) => Promise<string>) | undefined;
+  /** Asked for every edit that starts a run. */
+  readonly startsRuns: boolean;
 };
 
 export type Gate = {
@@ -79,7 +86,7 @@ export function openGate(outside: Outside): Gate {
 
   const held = holdPass({
     at: { secrets: passes.secrets, canvas },
-    ...{ clock, watches: passes.watches, report },
+    ...{ clock, watches: passes.watches, refusesAgents: refusesAgents(passes), report },
     endedAt: ({ person }) => (isOut(person.id) ? Infinity : endedAt(person.id)),
     ask: () => {
       room.wanted();
@@ -111,6 +118,7 @@ export function openGate(outside: Outside): Gate {
     },
     pass: {
       ...{ isGood: held.isGood, may: held.may, leave: held.leave, sign },
+      startsRuns: !refusesAgents(passes),
       enter: (open, next) => {
         room = next;
         ({ endedAt } = open);

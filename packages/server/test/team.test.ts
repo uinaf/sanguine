@@ -9,7 +9,7 @@ import { newFolder, open, start } from "./harness.ts";
 
 const ears = { report: () => {}, note: () => {} };
 const short = "s".repeat(31);
-const isGated = "Until durable removal is qualified for network use (#48)";
+const isGated = "A server with agents may only listen on this computer";
 
 function watchExit() {
   const exit = vi.spyOn(process, "exit").mockImplementation(() => {

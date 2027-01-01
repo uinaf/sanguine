@@ -48,6 +48,34 @@ export default { fetch: app.fetch };
 - **After a restart, an agent can wait up to 6 seconds** before its first edit is saved. That happens only when somebody dragged a card just before, because that person may still count on it (H5).
 - **What goes wrong is in the logs of the Worker.**
 
+## Passes
+
+Instead of `person`, a server can take `secrets`. Then each page brings a [signed pass](../access/README.md), and the object of the canvas checks it for every operation.
+
+```ts
+const app = cloudflareServer<Env>({
+  canvases: [Plan],
+  secrets: (env) => [env.PASS_SECRET],
+});
+
+const pass = await signPass({
+  secrets: [env.PASS_SECRET],
+  canvas: "plan",
+  person: { id: "ada", name: "Ada" },
+  can: ["view", "edit"],
+  ...(await app.reached(env, "plan")),
+});
+
+const answer = await app.endAccess(env, "plan", {
+  ...{ personId: "ada", by: "owner", endsRuns: true },
+  requestId: crypto.getRandomValues(new Uint8Array(16)),
+});
+```
+
+- **To remove somebody,** stop signing passes for them first and store the request id. Then call `endAccess` until it answers `stored`, each time with the same request. Before that, nothing is certain. After every start of the object, it can take 6 seconds.
+- **`reached` and `endAccess` check nobody.** Call them only from your own backend, and never straight from a request of a page.
+- **No agents yet.** A server with `secrets` refuses to start with `agents`, and it turns away a pass that names an agent. A stopped agent could still start again with an old pass ([#47](https://github.com/uinaf/sanguine/issues/47)).
+
 ## Run Checker in a separate Worker
 
 The example above runs both classes in one Worker. They can share memory. If a check exhausts that memory, the canvas can restart too. To give checks a separate memory budget, use a second Worker in the same account. This uses **two isolates** in local `workerd`. It does not show that the workload fits in one, and several checks can still share an isolate.
@@ -106,7 +134,7 @@ The [one-Worker](https://github.com/uinaf/sanguine/issues/580#issuecomment-80901
 
 **This host is not finished.** Use it only in tests. These parts are missing:
 
-- **Nobody can be removed for good** (S2 and S3 of [the rules](../../docs/rules.md)). After a start, the object does not ask its log who was removed.
+- **With `person`, nobody can be removed for good.** That needs [passes](#passes), and those do not work with agents yet.
 - **Nothing stops a canvas from growing too large.** 10 MiB are planned for an object of 128 MB ([#128](https://github.com/uinaf/sanguine/issues/128)).
 
 And these limits hold:

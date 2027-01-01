@@ -1,0 +1,31 @@
+import { parse } from "valibot";
+
+import { Weeks } from "../../server/test/planner.ts";
+import { AskedEnd } from "../src/asked.ts";
+import { type Bindings, cloudflareServer } from "../src/server.ts";
+
+type Env = Bindings & { readonly SECRET: string };
+
+const app = cloudflareServer<Env>({ canvases: [Weeks], secrets: ({ SECRET }) => [SECRET] });
+
+export const { Canvas } = app;
+
+export { Checker } from "../src/checker.ts";
+
+export default {
+  fetch: async (request: Request, env: Env): Promise<Response> => {
+    if (new URL(request.url).pathname !== "/backend") {
+      return app.fetch(request, env);
+    }
+
+    if (request.method === "GET") {
+      return Response.json(await app.reached(env, Weeks.name));
+    }
+
+    const { requestId, ...asked } = parse(AskedEnd, await request.json());
+
+    return Response.json(
+      await app.endAccess(env, Weeks.name, { ...asked, requestId: new Uint8Array(requestId) }),
+    );
+  },
+};

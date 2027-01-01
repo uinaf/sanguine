@@ -1393,10 +1393,46 @@ test("a page whose pass is half over while its canvas still opens is asked for a
   expect(ann.heard).toEqual(["welcome ann as A at 0", "rights canView canEdit", "passWanted"]);
 });
 
-test("until the core checks pass positions, a server with passes opens to no network", () => {
+test("a server with agents opens to no network", () => {
   expect(() => openWorld({ passes: { ...usual, reach: "network" } })).toThrow(
-    "may only listen on this computer",
+    "could start again with an old pass (S13, #47)",
   );
+});
+
+test("on a network, a good pass of an agent opens nothing, and the same person comes in", async () => {
+  const { here, cost } = world({ reach: "network_without_agents" });
+  const act = { sub: "bot", name: "Bot" };
+  const agent = visits(here, passOf(here, { act }));
+
+  await becomes(agent.connection, "closed");
+  expect(agent.heard).toEqual([passNeeded]);
+  expect(cost).toEqual({ claims: 0, reads: 0, questions: 0 });
+  expect(here.problems.map(({ error }) => error.message)).toEqual([
+    "a page needs a new pass: agent",
+  ]);
+
+  const ann = await enters(here);
+
+  ann.edit(edit("A1/x", "ann", [create("lamp")]));
+  await hears(ann, "A1 saved");
+  ann.say({ case: "newPass", value: { pass: passOf(here, { act, position: 1 }) } });
+  await becomes(ann.connection, "closed");
+});
+
+test("on a network, nobody starts a run, and the host cannot vouch for anybody", async () => {
+  const { here } = world({ reach: "network_without_agents" });
+  const ann = await enters(here);
+
+  ann.edit(asks("A1/x", "ann", startRun()));
+  await becomes(ann.connection, "closed");
+  expect(ann.heard.filter((line) => /saved|refused/u.test(line))).toEqual([]);
+  expect((await here.rooms.reached("canvas")).position).toBe(0);
+
+  const silent = { send: () => {}, close: () => {} };
+
+  for (const known of [{ sender: { id: "ann" } }, { getPass: async () => passOf(here) }]) {
+    expect(() => here.rooms.join("canvas", { ...silent, ...known })).toThrow("its own pass");
+  }
 });
 
 const removal = {

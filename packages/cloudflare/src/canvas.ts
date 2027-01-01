@@ -17,12 +17,14 @@ import { type ObjectNamespace, type ObjectState, openSocket } from "./platform.t
 import { openQuestions } from "./questions.ts";
 import { type AgentState, type Asked, AskedEnd, backendPaths, readAsked } from "./asked.ts";
 
-type Parts = {
+type ObjectEnv = { readonly CHECKER: ObjectNamespace };
+
+type Parts<Env> = {
   readonly canvases: ReadonlyArray<AnyCanvas>;
   readonly agents: ReadonlyArray<AnyAgent>;
   readonly objectBytes: number | undefined;
   readonly mostIntents?: number;
-  readonly passes?: Passes;
+  readonly passes?: ((env: Env) => Passes) | undefined;
 };
 
 const clock: Clock = {
@@ -140,22 +142,24 @@ export function seat(
 }
 
 /** A class whose own fields stay out of the types of an app. */
-export type CanvasClass = new (
+export type CanvasClass<Env extends ObjectEnv = ObjectEnv> = new (
   state: ObjectState,
-  env: { readonly CHECKER: ObjectNamespace },
+  env: Env,
 ) => {
   readonly fetch: (request: Request) => Promise<Response>;
 };
 
 /** The same, for a host in this repository that asks what became of the edits of its agents. */
-export type IntentCanvasClass = new (
-  ...given: ConstructorParameters<CanvasClass>
+export type IntentCanvasClass<Env extends ObjectEnv = ObjectEnv> = new (
+  ...given: ConstructorParameters<CanvasClass<Env>>
 ) => InstanceType<CanvasClass> & {
   readonly intents: Intents | undefined;
 };
 
 /** Makes the class of the Durable Object. Each canvas has one, and its agents work in it. */
-export function canvasClass(parts: Parts): IntentCanvasClass {
+export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
+  parts: Parts<Env>,
+): IntentCanvasClass<Env> {
   const { canvases, objectBytes, mostIntents, passes } = parts;
 
   if (mostIntents !== undefined && (!Number.isSafeInteger(mostIntents) || mostIntents < 1)) {
@@ -169,7 +173,7 @@ export function canvasClass(parts: Parts): IntentCanvasClass {
     readonly #runs: Runs;
     readonly #end: ObjectState["abort"];
 
-    constructor(state: ObjectState, env: { readonly CHECKER: ObjectNamespace }) {
+    constructor(state: ObjectState, env: Env) {
       const { storage } = state;
 
       const limitBytes = objectBytes ?? objectSpace.usualBytes;
@@ -220,7 +224,7 @@ export function canvasClass(parts: Parts): IntentCanvasClass {
       const rooms = openRooms({
         claims: watching?.watchClaims(claims) ?? claims,
         journal: watching?.watchJournal(journal) ?? journal,
-        ...{ windows, memory, longestLog, note, passes },
+        ...{ windows, memory, longestLog, note, passes: passes?.(env) },
         grantsHolds: true,
         keepsUnused: true,
         clients: openObjectClients(storage, objectBytes),
@@ -297,8 +301,11 @@ export function canvasClass(parts: Parts): IntentCanvasClass {
         return this.#endAccess(asked.canvas, request);
       }
 
-      if (asked.person === undefined && passes === undefined) {
-        throw new Error("this object checks no passes, so the Worker must say who asks");
+      if ((asked.person === undefined) !== (passes !== undefined)) {
+        return new Response(
+          "Either the Worker says who asks, or the object checks passes. Never both, and never neither.",
+          { status: 403 },
+        );
       }
 
       if (asked.agent === undefined && request.headers.get("upgrade") === "websocket") {

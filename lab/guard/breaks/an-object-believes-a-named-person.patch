@@ -1,0 +1,20 @@
+Break: An object that checks passes still believes a Worker that names a person
+Promise: a-stranger-opens-nothing
+Rule: S14
+Test: packages/cloudflare/test/removed.test.ts > an object that checks passes lets nobody in whom the Worker names
+
+diff --git a/packages/cloudflare/src/canvas.ts b/packages/cloudflare/src/canvas.ts
+index 723b2a399..0c9406a76 100644
+--- a/packages/cloudflare/src/canvas.ts
++++ b/packages/cloudflare/src/canvas.ts
+@@ -300,9 +300,9 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
+       if (pathname === backendPaths.endAccess) {
+         return this.#endAccess(asked.canvas, request);
+       }
+ 
+-      if ((asked.person === undefined) !== (passes !== undefined)) {
++      if (asked.person === undefined && passes === undefined) {
+         return new Response(
+           "Either the Worker says who asks, or the object checks passes. Never both, and never neither.",
+           { status: 403 },
+         );

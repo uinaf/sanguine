@@ -11,7 +11,7 @@ export type Clock = {
 };
 
 /** For the operator. The page only hears that a new pass is needed. */
-export type WhyEnded = NoPass | "outdated" | "ahead" | "somebody_else" | "two_at_once";
+export type WhyEnded = NoPass | "outdated" | "ahead" | "somebody_else" | "two_at_once" | "agent";
 
 /** What only an open canvas knows. */
 export type OpenCanvas = {
@@ -28,6 +28,8 @@ export type HoldOptions = {
    * allowed after the end in either case, but a quiet connection then stays open until something looks.
    */
   readonly watches: boolean;
+  /** With `true`, no pass of an agent is good here. */
+  readonly refusesAgents?: boolean;
   /** The position of the last entry that ended passes like this one, or 0. */
   readonly endedAt: (pass: Pass) => number;
   /** Asks the page for a new pass. Once for each pass. */
@@ -80,7 +82,7 @@ const isSame = (one: Pass, other: Pass): boolean =>
  * when the old one is: whoever signs may have wanted to take a permission away.
  */
 export function holdPass(options: HoldOptions): HeldPass {
-  const { at, clock, watches, endedAt, ask, end, report } = options;
+  const { at, clock, watches, refusesAgents = false, endedAt, ask, end, report } = options;
   let state: State = { tag: "empty" };
   let open: OpenCanvas | undefined;
   let isReading = false;
@@ -137,6 +139,10 @@ export function holdPass(options: HoldOptions): HeldPass {
   }
 
   function whyOver(pass: Pass): WhyEnded | undefined {
+    if (refusesAgents && pass.agent !== undefined) {
+      return "agent";
+    }
+
     if (answer(pass, "join") !== "yes") {
       return clock.now() >= pass.endsAt ? "ended" : "outdated";
     }

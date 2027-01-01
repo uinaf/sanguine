@@ -12,6 +12,7 @@
     "./checker": "./src/checker.ts"
   },
   "dependencies": {
+    "@sanguine.build/access": "workspace:*",
     "@sanguine.build/checker": "workspace:*",
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/journal": "workspace:*",

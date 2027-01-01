@@ -295,6 +295,12 @@ export const promises: Array<Promised> = [
       "Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature",
   },
   {
+    id: "no-agents-on-a-network",
+    group: "access",
+    promise:
+      "No agent works on a canvas that a network reaches, until a stopped agent can no longer start again with an old pass",
+  },
+  {
     id: "only-our-own-page-comes-in",
     group: "access",
     promise: "The local server has no login, so it answers only this computer and its own page",
