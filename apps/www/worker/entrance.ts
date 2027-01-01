@@ -6,7 +6,8 @@ import type { Tester } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
 import { Drawing } from "./drawing.ts";
 import { openDoor } from "./door.ts";
-import { passSeconds, presence as presenceLimits } from "./limits.ts";
+import { passSeconds, presence as presenceLimits, removalAnswerMs } from "./limits.ts";
+import { ownerPage } from "./owner.ts";
 import { type ObjectState, openSocket, type ServerSocket, takeSocket } from "./platform.ts";
 import { openPresence } from "./presence.ts";
 import { openProfiles, type Profile } from "./profiles.ts";
@@ -72,6 +73,20 @@ export function askEntrance(
   }
 
   return env.ENTRANCE.getByName(canvas).fetch(new Request(asked, { headers }));
+}
+
+/** What the owner wants. The Worker has already checked that it is the owner. */
+export async function askAsOwner(
+  env: Env,
+  { id }: Tester,
+  action: "people" | "remove" | "restore",
+  writer = "",
+): Promise<Response> {
+  const asked = new URL(`https://entrance.invalid/owner/${action}`);
+
+  asked.search = String(new URLSearchParams({ id, writer }));
+
+  return env.ENTRANCE.getByName(canvas).fetch(new Request(asked));
 }
 
 const say = (status: number, text: string | null = null, headers?: HeadersInit): Response =>
@@ -154,7 +169,9 @@ export class Entrance {
         const { history } = await app.reached(this.#env, canvas);
         const read = await readPass(signed, { secrets, canvas, history });
 
-        return read.tag === "pass" && read.pass.person.id === writer ? read.pass : undefined;
+        const isTheirs = read.tag === "pass" && read.pass.person.id === writer;
+
+        return isTheirs && this.#profiles.mayEnter(writer) ? read.pass : undefined;
       },
       openRoom: () => this.#openRoom(),
     });
@@ -219,8 +236,73 @@ export class Entrance {
     return answer;
   }
 
+  async #storeRemoval(personId: string, requestId: Uint8Array): Promise<boolean> {
+    const late = Promise.withResolvers<"late">();
+
+    const timer = setTimeout(() => {
+      late.resolve("late");
+    }, removalAnswerMs);
+
+    try {
+      const end = { personId, endsRuns: true, by: "owner", requestId };
+      const answer = await Promise.race([app.endAccess(this.#env, canvas, end), late.promise]);
+
+      return answer !== "late" && answer.tag === "stored";
+    } catch (cause) {
+      report(new Error("the drawing did not store a removal", { cause }));
+
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #remove(writer: string, owner: string): Promise<Response> {
+    const endings = await this.#profiles.remove(writer, owner);
+
+    if (endings === undefined) {
+      return say(404);
+    }
+
+    for (const ending of endings) {
+      this.#door.endCursors(ending.writer);
+    }
+
+    await Promise.all(
+      endings.map(async ({ writer: personId, requestId }) => {
+        if (await this.#storeRemoval(personId, requestId)) {
+          await this.#profiles.stored(personId);
+        } else {
+          this.#door.endPlaces(personId);
+        }
+      }),
+    );
+
+    return say(204);
+  }
+
+  async #answerOwner(action: string, asked: URLSearchParams): Promise<Response> {
+    const [owner, writer] = [asked.get("id") ?? "", asked.get("writer") ?? ""];
+
+    switch (action) {
+      case "/owner/people":
+        return ownerPage(this.#profiles.people(owner), writer);
+      case "/owner/remove":
+        return this.#remove(writer, owner);
+      case "/owner/restore":
+        return say((await this.#profiles.restore(writer)) ? 204 : 409);
+      default:
+        return say(404);
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
+
+    if (pathname.startsWith("/owner/")) {
+      return this.#answerOwner(pathname, searchParams);
+    }
+
     const tester = { id: searchParams.get("id") ?? "", until: Number(searchParams.get("until")) };
     const cookies = request.headers.get("cookie");
 

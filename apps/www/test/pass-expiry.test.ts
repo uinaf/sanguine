@@ -1,11 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-
 import type { signPass } from "@sanguine.build/access";
-import { instance, null_, number, parse, record, string, union } from "valibot";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { Env } from "../worker/config.ts";
 
+import { openStorage } from "./memory-storage.ts";
 import { accessKeys, assertionFor, settings } from "./restricted-host.ts";
 
 const moments = vi.hoisted(() => ({
@@ -17,6 +15,8 @@ const moments = vi.hoisted(() => ({
   returns: () => {},
 }));
 
+const drawing = vi.hoisted((): { answer: "stored" | "not_yet" } => ({ answer: "stored" }));
+
 vi.mock("@sanguine.build/cloudflare/checker", () => ({ Checker: class {} }));
 
 vi.mock("@sanguine.build/cloudflare", () => ({
@@ -27,6 +27,7 @@ vi.mock("@sanguine.build/cloudflare", () => ({
 
       return { history: "history", position: 1 };
     },
+    endAccess: async () => ({ tag: drawing.answer }),
   }),
 }));
 
@@ -64,8 +65,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const Row = record(string(), union([string(), number(), null_(), instance(ArrayBuffer)]));
-
 async function getAsset() {
   moments.asset();
 
@@ -85,7 +84,7 @@ async function openWorker() {
   vi.resetModules();
 
   const { default: worker, Entrance } = await import("../worker/worker.ts");
-  const db = new DatabaseSync(":memory:");
+  const { db, storage } = openStorage();
   const opened: Array<InstanceType<typeof Entrance>> = [];
 
   const objects = { getByName: () => ({ fetch: async () => new Response() }) };
@@ -105,24 +104,15 @@ async function openWorker() {
     },
   };
 
-  const storage = {
-    sql: {
-      databaseSize: 0,
-      exec: (query: string, ...values: Array<string | number | Uint8Array>) =>
-        db
-          .prepare(query)
-          .all(...values)
-          .map((row) => parse(Row, row)),
-    },
-    sync: async () => {},
-  };
-
   opened.push(new Entrance({ storage }, env));
 
-  async function ask(path: string, signed: string, cookie = "", method = "GET") {
+  async function ask(path: string, signed: string, cookie = "", method = "GET", body?: string) {
     const headers = { "Cf-Access-Jwt-Assertion": signed, cookie, origin };
 
-    const answer = await worker.fetch(new Request(origin + path, { method, headers }), env);
+    const answer = await worker.fetch(
+      new Request(origin + path, { method, headers, ...(body !== undefined && { body }) }),
+      env,
+    );
 
     return {
       status: answer.status,
@@ -264,4 +254,24 @@ test("only a call for a pass makes the Worker load keys for an ended sign-in", a
   vi.spyOn(console, "error").mockImplementation(() => {});
   loseKeys();
   expect(await askForPass(signed), "nobody knows who signed it").toMatchObject({ status: 503 });
+});
+
+test("the owner sees that the drawing has not stored a removal, and can try again", async () => {
+  const { ask, signed } = await openWorker();
+  const other = assertionFor("ben@example.org");
+
+  await ask("/", other);
+
+  const before = await ask("/owner", signed);
+  const writer = /remove=(?<name>[\w-]+)/u.exec(before.text)?.groups?.["name"] ?? "";
+  const remove = () => ask("/owner/remove", signed, "", "POST", `writer=${writer}`);
+
+  drawing.answer = "not_yet";
+  expect(await remove()).toMatchObject({ status: 303 });
+  expect((await ask("/owner", signed)).text).toContain("Try again");
+  expect(await ask("/", other)).toMatchObject({ status: 403, cookie: null });
+
+  drawing.answer = "stored";
+  expect(await remove()).toMatchObject({ status: 303 });
+  expect((await ask("/owner", signed)).text).toContain("Let back in");
 });
