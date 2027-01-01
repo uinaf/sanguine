@@ -16,7 +16,9 @@ Install Node from [`.node-version`](.node-version) and [pnpm](https://pnpm.io/in
 
 ## Prove
 
-Start with the test that shows the change. Run the affected checks below before opening the pull request. For a shared input, generated code or a change whose reach is unclear, run `pnpm verify` or dispatch [CI](.github/workflows/ci.yml) on the branch and check its exact commit. CI runs the full set on every pull request.
+Start with the test that shows the change. Run the affected checks below before opening the pull request. For a shared input, generated code or a change whose reach is unclear, run `pnpm verify` or start the [full checks](.github/workflows/full.yml) with `gh workflow run full.yml --ref BRANCH` and check its exact commit.
+
+[CI](.github/workflows/ci.yml) runs `pnpm run verify:quick` on every pull request: every test except those in [`slow.ts`](tools/slow.ts). It must answer in two minutes. Add a test file there only when it takes three seconds or more in CI. The full checks run everything and every deliberate break before a release.
 
 For a simulator failure, replay the seed, then keep the smallest failing story as a regression. Repeat the full incident search only when its range or deadline matters. Daily owns the longer searches and the other platforms.
 
@@ -45,7 +47,7 @@ For changes to restart or undo, run [verify-collaboration](.agents/skills/verify
 ## Deliver
 
 - Only when the user authorized merging this PR, start `pnpm run merge PR HEAD_SHA BASE_SHA` as soon as you open it. Use a trusted checkout, the PR number, the full reviewed commit SHA and the full SHA of `main` you checked against. The command uses `gh` to squash your own same-repository PR once checks pass. It checks the base before requesting the merge and GitHub enforces the expected head. If it stops, inspect the PR before taking further action. Follow any pending advisory review after merge and address findings.
-- The merger follows CI and [After merge](.github/workflows/after-merge.yml) on the merge commit. Investigate failures. Rerun a cancelled job on that commit. If a run is missing or superseded, check the same tree in a clean checkout. Keep the revision unverified until it passes.
-
+- A merge starts no run and releases nothing. `pnpm run merge` proved the same tree in the pull request.
+- Only when the user asked for a release, start `gh workflow run website.yml --ref main`. It runs the full checks on that commit, then deploys [the website preview](.github/workflows/website.yml) that they built. When a check fails, nothing is deployed. Fix it in a pull request and start again. When the commit is already live, it ends green and says so.
 - Sign every commit and use short [Conventional Commits](https://www.conventionalcommits.org). Never force-push.
 - This repository is public. Keep host names, private paths, costs and credentials out of it.

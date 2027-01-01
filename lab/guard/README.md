@@ -12,7 +12,7 @@ pnpm guard --page                         # writes docs/promises.md
 
 A named run checks only the patches you give it. It skips the controls and the check for promises without a break. Use the full guard when you change how it judges results or cannot tell which breaks depend on a shared helper.
 
-After a merge, three jobs divide the breaks in filename order. The first takes breaks 1, 4, 7 and so on. Every job reports unreadable files and missing breaks and runs all controls. Only the job that plants a patch checks whether it fits.
+Before a release, three jobs of the [full checks](../../.github/workflows/full.yml) divide the breaks in filename order. The first takes breaks 1, 4, 7 and so on. Every job reports unreadable files and missing breaks and runs all controls. Only the job that plants a patch checks whether it fits.
 
 ## Add a break
 

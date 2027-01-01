@@ -1,0 +1,245 @@
+name: Full checks
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - rest
+          - client
+          - cloudflare
+          - disk
+          - apps
+          - server
+          - demo
+          - board
+          - recovery
+          - crashes
+          - tabs
+          - journeys
+          - lab
+          - states
+          - packed
+          - starters
+          - journal
+          - schema
+          - tooling
+          - panel
+          - judge
+          - sim-commands
+          - model
+          - protocol
+          - compare-1
+          - compare-2
+          - compare-3
+          - compare-4
+          - compare-5
+          - programs
+          - stories-1
+          - stories-2
+          - stories-3
+          - known
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Install packages
+        run: pnpm install --frozen-lockfile
+
+      - name: Remember what each check read
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vite/task-cache
+          key: checks-${{ matrix.part }}-${{ github.run_id }}
+          restore-keys: checks-${{ matrix.part }}-
+
+      - name: Reuse compiled JavaScript between Node processes in this job
+        if: matrix.part == 'judge' || matrix.part == 'sim-commands'
+        run: echo "NODE_COMPILE_CACHE=$RUNNER_TEMP/node-compile" >> "$GITHUB_ENV"
+
+      - name: Verify
+        id: verify
+        env:
+          PART: ${{ matrix.part }}
+        run: pnpm run "verify:$PART"
+
+      - name: Save model coverage
+        if: startsWith(matrix.part, 'compare-')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-${{ matrix.part }}
+          path: model/dist/*.json
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Save simulator coverage
+        if: ${{ !cancelled() && startsWith(matrix.part, 'stories-') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sim-${{ matrix.part }}
+          path: lab/sim/dist/*.json
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Keep what the browser test saw, sent and stored
+        if: failure() && steps.verify.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.part }}-evidence
+          path: |
+            .sanguine/evidence/*/seen.txt
+            .sanguine/evidence/*/console.txt
+            .sanguine/evidence/*/wire.txt
+            .sanguine/evidence/*/stored.txt
+            .sanguine/evidence/*/stored.json
+            .sanguine/evidence/*/tab-*.png
+            .sanguine/evidence/*/seen-by-*.png
+            .sanguine/evidence/*/storage/lab.db
+            .sanguine/evidence/*/storage/lab.db-wal
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  breaks:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [breaks-1, breaks-2, breaks-3]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Verify
+        env:
+          PART: ${{ matrix.part }}
+        run: pnpm run "verify:$PART"
+
+  website:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run setup
+      - name: Build the site while Playwright installs browsers
+        run: |
+          pnpm --dir apps/www exec playwright install --with-deps chromium firefox webkit &
+          browsers=$!
+          pnpm exec vp run @sanguine.build/blood#build
+          pnpm --dir apps/www verify
+          wait "$browsers"
+      - run: node apps/www/test/website.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: website-evidence
+          path: .sanguine/evidence/website/
+          include-hidden-files: true
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: website
+          path: apps/www/dist/
+          if-no-files-found: error
+
+  full:
+    needs: [checks, breaks, website]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+
+    steps:
+      - name: Require every job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          test "$RESULTS" = "success success success"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{model-compare-*,sim-stories-*}"
+          path: reports
+      - name: Require every seed, the fixed stories once and all simulator cases
+        run: |
+          jq -es '
+            ([.[].played[]] | sort_by(.from)) as $runs |
+            if length != 3 or any(.[]; (.played | length) != 4 or .codes != [0,0,0,0] or .gaps != []) or
+              ($runs | map(.from)) != [range(1;1501;125)] or
+              any($runs[]; .stories != 125 or .found != 0 or .fixed != (.from == 1) or
+                (.counts | type) != "object" or (.counts | length) == 0 or
+                any(.counts[]; type != "number" or . < 0))
+            then error("missing or invalid simulator report") else . end |
+            if (map(.required) | unique | length) != 1 or (.[0].required | length) == 0
+            then error("inconsistent simulator cases") else . end |
+            ([$runs[].counts | to_entries[] | select(.value > 0) | .key] | unique) as $seen |
+            (.[0].required - $seen) as $missing |
+            if $missing == [] then "1500 stories, no gaps"
+            else error("never occurred: " + ($missing | join(", "))) end
+          ' reports/sim-stories-*/*.json
+      - name: Require every model input and reachable case
+        run: |
+          jq -es '
+            sort_by(.index) |
+            (map(.index) == [1,2,3,4,5]) and
+            all(.[]; .total == 5 and (.sources | length > 0)) and
+            (map(.expected) | unique | length == 1) and
+            ([.[].sources[]] | length) == .[0].expected and
+            ([.[].sources[]] | unique | length) == .[0].expected and
+            (map(.required) | unique | length == 1) and
+            (.[0].required | length > 0) and
+            ((.[0].required - [.[].seen[]]) | length == 0)
+          ' reports/model-compare-*/*.json

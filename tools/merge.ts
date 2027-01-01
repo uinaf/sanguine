@@ -243,10 +243,6 @@ function ready(pr: InferOutput<typeof pull>, head: string, base: string): boolea
     const action = app.databaseId === 15_368 && workflowRun?.event === "pull_request";
     const workflow = action ? workflowRun.workflow.databaseId : undefined;
 
-    if (name === "preview" && workflow === 470_753_119 && conclusion === "SKIPPED") {
-      continue;
-    }
-
     if (status !== "COMPLETED" || conclusion !== "SUCCESS") {
       throw Error(`Check ${name}: ${conclusion ?? status}`);
     }
@@ -334,7 +330,7 @@ export async function merge(
 if (import.meta.main) {
   await runMain(async () => {
     const sha = await merge(process.argv.slice(2), github, sleep);
-    console.log(`Merged ${sha}. Follow the review, CI and After merge.`);
+    console.log(`Merged ${sha}. Follow the review.`);
 
     return exit.ok;
   });

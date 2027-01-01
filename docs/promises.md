@@ -6,11 +6,11 @@ When people and agents edit a canvas together, nobody should lose work. This pag
 
 **A green test alone does not tell you much,** because a test can also pass when it checks nothing. So we test our tests. We make a mistake in a copy of our code on purpose, for example "say saved before anything is stored". Then the test for that promise has to fail. If it still passes, the test is no good, and we hear of it.
 
-Each merge gets its own run with every mistake on this page. [Here are the latest runs](https://github.com/uinaf/sanguine/actions/workflows/after-merge.yml?query=branch%3Amain). To do it yourself, run `pnpm guard` in a checkout. It takes about 15 minutes.
+Before each release, we make every mistake on this page again. [Here are the latest runs](https://github.com/uinaf/sanguine/actions/workflows/website.yml?query=branch%3Amain). To do it yourself, run `pnpm guard` in a checkout. It takes about 15 minutes.
 
 Under each promise you find the test that checks it, and the mistakes that this test caught. Each link to a mistake shows the lines that we changed.
 
-[CI](../.github/workflows/ci.yml) splits `pnpm verify` across jobs on each change. [The after-merge workflow](../.github/workflows/after-merge.yml) runs the deliberate breaks, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
+[CI](../.github/workflows/ci.yml) runs the quick checks on each change. [The full checks](../.github/workflows/full.yml) run all of `pnpm verify` and the deliberate breaks before each release, and [the daily workflow](../.github/workflows/daily.yml) runs longer searches and tests other browsers and platforms. [AGENTS.md](../AGENTS.md) names the check for each change. This page is generated from [the rules](rules.md), the breaks in [lab/guard](../lab/guard/README.md), and [seen.ts](../lab/guard/seen.ts).
 
 Of the 111 rules, 52 have a kept break and no listed gap, 25 were tested once by hand with no listed gap, 16 are partly built, 16 are not built, and 2 are definitions without separate tests. A partly built rule also has a kept break or a test. **This page is not a claim that every rule is built or tested yet.**
 

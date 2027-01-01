@@ -6,6 +6,7 @@ import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-p
 import { defineConfig } from "vite-plus";
 
 import { replay } from "./tools/replay.ts";
+import { slow } from "./tools/slow.ts";
 
 const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8")
   .split("\n")
@@ -137,6 +138,25 @@ export default defineConfig({
       },
       "ci-disk": ci(".disk.test.ts"),
       "test-disk": ci(".disk.test.ts", all),
+      "quick-tests": reusable(slow.map((files) => `--exclude '${files}'`).join(" "), builds),
+      "quick-website": {
+        command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
+        cache: false,
+        dependsOn: codec,
+      },
+      quick: {
+        command: "node tools/doctor.ts",
+        cache: false,
+        dependsOn: [
+          ...still,
+          "quick-tests",
+          "quick-website",
+          "@sanguine.build/blood#verify",
+          "@sanguine.build/blood-lint#verify",
+          "@sanguine.build/proto-effect#verify",
+          "@sanguine.build/schema-tool#verify",
+        ],
+      },
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
         command: [
