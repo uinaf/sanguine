@@ -5,7 +5,7 @@
 ```sh
 node model/protocol/main.ts                                    # the short cases, under a minute
 node model/protocol/main.ts --only "room: no fence"            # one case, or all with this text in their name
-node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
+node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case. Add --part 1/2 or 2/2 for half of them
 ```
 
 `pnpm verify` runs the short cases. [A workflow](../../.github/workflows/daily.yml) runs every case each day. Every case has an expected result, and another result is a failure:
