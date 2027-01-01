@@ -177,6 +177,16 @@ export function openDoor() {
         },
       });
     },
+    endCursors(writer: string): void {
+      for (const { stream } of [...cursors.values()].filter((each) => each.writer === writer)) {
+        stream.close?.();
+      }
+    },
+    endPlaces(writer: string): void {
+      for (const place of [...places.values()].filter((each) => each.writer === writer)) {
+        place.close?.();
+      }
+    },
     show(writer: string, stream: Stream): (() => void) | undefined {
       forgetOld();
 

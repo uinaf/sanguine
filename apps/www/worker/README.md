@@ -19,8 +19,9 @@ Access. The room, pass service and cursor relay run in `workerd`.
 | `ACCESS_AUDIENCE` | The audience tag of the Access application                               |
 | `PASS_SECRET`     | At least 32 random bytes that sign the passes                            |
 | `TESTERS`         | Email addresses with commas between them. Keep it out of this repository |
+| `OWNER`           | Optional. The one of `TESTERS` who can remove the others, on `/owner`    |
 
-Set all five as Worker secrets in Cloudflare or with `wrangler secret put NAME --config apps/www/worker/wrangler.jsonc`. Ordinary dashboard variables can disappear on a deploy. Nobody needs to see or keep `PASS_SECRET`: `openssl rand -base64 32 | wrangler secret put PASS_SECRET --config apps/www/worker/wrangler.jsonc` makes it and hands it over, and a new one can replace it at any time. Check the Access policy and the secret names before attaching the hostname.
+Set them all as Worker secrets in Cloudflare or with `wrangler secret put NAME --config apps/www/worker/wrangler.jsonc`. Ordinary dashboard variables can disappear on a deploy. Nobody needs to see or keep `PASS_SECRET`: `openssl rand -base64 32 | wrangler secret put PASS_SECRET --config apps/www/worker/wrangler.jsonc` makes it and hands it over, and a new one can replace it at any time. Check the Access policy and the secret names before attaching the hostname.
 
 [`wrangler.jsonc`](wrangler.jsonc) has the bindings `CANVAS`, `CHECKER`, `ENTRANCE` and `ASSETS`. Keep `run_worker_first`: without it, Cloudflare gives the files to anybody. It has no route, so nothing is reachable before an operator adds one.
 
@@ -32,15 +33,18 @@ An account can have 16 active browser profiles. Use an existing browser if a new
 | `POST /profile/pass`           | A signed pass as plain text. 401: sign in again. 403: no access. 503: ask again |
 | `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time         |
 | `GET /presence`                | The WebSocket for cursors and unfinished strokes                                |
+| `GET /owner`                   | Only for the owner: everybody who came, and who is removed. Others get 404      |
 
 - **A lost connection keeps its place for 10 seconds.** The entrance holds up to 16 places, 8 per profile. A page that says goodbye frees its place immediately. Another page of the same profile can use a waiting place if the drawing is full. The entrance forgets all places on restart. A returning page still needs a good pass.
 - **That time includes getting the pass and opening the socket.** Tabs of one browser take turns asking for passes. After a long outage, some can miss the deadline even if the network comes back in time. They keep their work on the device and try again.
 - **A page gives its cursor a random name.** It sends `?stream=UUID` on each connection until the page reloads. A new socket with that name replaces the old socket in the same profile. Another profile may use the same name. It gives no access. Older pages may omit the name.
 - **A quiet tab keeps its cursor.** If all eight cursor connections of a profile are taken, a new tab can still draw once it has a place. Its cursor may have to wait for a dead connection to close or expire, up to 10 minutes.
-- **The entrance and the room both check the passes,** each for itself and with `PASS_SECRET`. With a new secret, open pages get a new pass by themselves and keep their unsent strokes. The room can remove a person, but nobody has a button for it yet ([#48](https://github.com/uinaf/sanguine/issues/48)).
+- **The entrance and the room both check the passes,** each for itself and with `PASS_SECRET`. With a new secret, open pages get a new pass by themselves and keep their unsent strokes.
+- **The owner removes a person on `/owner`,** after a second question. It counts for the whole Access account, with all its browsers and also new ones. First the entrance lets nobody of that account in, then the room stores the removal and hangs up. What they already saw can stay on their screen until they reload, and their strokes stay in the drawing. Unsent strokes stay on their device. If the owner lets them back in, they have their old name, and those strokes are sent.
+- **If the room cannot store it, or does not answer in 10 seconds,** the page says so and has a button to try again. Until then the entrance keeps that account out, and its connections are closed. Nothing tries again by itself.
 - **Only a call for a pass answers 401,** and only when nothing but the end of the assertion is wrong: the page is on `ORIGIN`, Access signed the assertion for a tester, and the profile is theirs and has not ended. The answer has no pass and renews nothing. The page keeps its unsent strokes and asks again, so a new sign-in in another tab saves them. This also covers a sign-in that ends while the Worker checks it or signs the pass.
 - **Every other refusal is 403, and the page asks no more.** An assertion that has ended still gets 403 for the page, its files and both sockets. The page also stops if a new pass belongs to a different writer. It says “Reload to sign in” and leaves any stored strokes with their original writer.
-- **To end the access of a tester,** take them out of `TESTERS` and out of the Access policy. No new request of theirs gets in, and an open connection ends within 10 minutes.
+- **To end the access of a tester without that page,** take them out of `TESTERS` and out of the Access policy. No new request of theirs gets in, and an open connection ends within 10 minutes.
 - **The entrance and the page share the [10-second wait](../src/drawing/limits.ts).** The [Worker limits](limits.ts) apply to approved testers. None comes from a load test.
 
 ## Keep a copy of the drawing

@@ -1,5 +1,5 @@
 {
-  // Closed until an operator adds a route and ORIGIN, ACCESS_ISSUER, ACCESS_AUDIENCE, PASS_SECRET and TESTERS.
+  // Closed until an operator adds a route and ORIGIN, ACCESS_ISSUER, ACCESS_AUDIENCE, PASS_SECRET and TESTERS. OWNER is optional.
   "name": "sanguine-restricted",
   "main": "worker.ts",
   "compatibility_date": "2026-12-01",
