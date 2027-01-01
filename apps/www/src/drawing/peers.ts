@@ -101,7 +101,7 @@ export function peersLayer() {
     const still = { at: { x: 0, y: 0 }, aside: { x: 0, y: 0 } };
 
     const item = {
-      ...{ trail, cursor, name, line: none, points: none, heard: 0, start: 0 },
+      ...{ trail, cursor, name, line: none, points: none, heard: 0, start: 0, takes: 0 },
       ...{ length: 0, from: 0, to: 0, passed: 0, ...still },
     };
 
@@ -114,15 +114,16 @@ export function peersLayer() {
   type Item = ReturnType<typeof make>;
 
   function move(item: Item, now: number) {
-    if (item.to > item.length && now >= item.start + glideMs + patienceMs) {
+    if (item.to > item.length && now >= item.start + item.takes + patienceMs) {
       item.start = now;
       item.from = item.to;
       item.to = item.length;
+      item.aside = { x: 0, y: 0 };
+      item.takes = settleMs;
     }
 
-    const isSettling = item.to < item.from;
-    const time = Math.min(1, Math.max(0, (now - item.start) / (isSettling ? settleMs : glideMs)));
-    const part = isSettling ? time * time * (3 - 2 * time) : time;
+    const time = Math.min(1, Math.max(0, (now - item.start) / item.takes));
+    const part = item.takes === settleMs ? time * time * (3 - 2 * time) : time;
     const { at, index } = pointAt(item.line, item.from + (item.to - item.from) * part);
     const { x, y } = item.aside;
 
@@ -198,11 +199,12 @@ export function peersLayer() {
       item.points = points;
       item.line = [...(follows ? points : [was, at]), ahead];
       item.length = lengthOf(item.line.slice(0, -1));
-      item.to = item.length + distance(at, ahead);
-
       const passed = (was.x - at.x) * (ahead.x - at.x) + (was.y - at.y) * (ahead.y - at.y) > 0;
       const away = distance(was, at);
+      const isPast = passed && away > distance(at, ahead);
 
+      item.to = item.length + (isPast ? 0 : distance(at, ahead));
+      item.takes = isPast ? settleMs : glideMs;
       item.from = Math.min(item.to, Math.max(0, item.length + (passed ? away : -away)));
 
       const start = pointAt(item.line, item.from).at;

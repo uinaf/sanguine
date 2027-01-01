@@ -267,6 +267,28 @@ test("a cursor in even motion is where the person is now, in every frame, and re
   expect(waiting, "a still cursor asks for no frame").toBe(0);
 });
 
+const right = [0, 20, 40, 60, 80].map((x) => ({ x, y: 0 }));
+
+test.each([
+  ["slows down", [...right, { x: 81, y: 0 }], false],
+  ["turns while it draws", [...right, { x: 80, y: 20 }], true],
+])("a hand that %s and stops moves its cursor without a jump", async (_, places, draws) => {
+  const page = await openPeers();
+
+  await controlled(page);
+
+  const { shown } = await follow(page, places, draws);
+  const stopped = shown.filter(({ now }) => now > places.length * 25 + 20);
+
+  for (const [index, { now, x, y }] of stopped.entries()) {
+    const before = stopped[index - 1] ?? { x, y };
+
+    expect(Math.hypot(x - before.x, y - before.y), `at ${now} ms`).toBeLessThan(1.5);
+  }
+
+  expect(stopped.at(-1)).toMatchObject(places.at(-1) ?? {});
+});
+
 test("a late sample does not send a cursor back", async () => {
   const page = await openPeers();
 
