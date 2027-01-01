@@ -130,7 +130,13 @@ function onCurve([from, leave, arrive, to]: Curve, share: number): Point {
 /** The stroke at its place on the canvas: the path to save, and the way that the pen goes. */
 export function placeStroke(stroke: PenStroke, { x, y, width }: Box) {
   const scale = width / paperSize;
-  const points = stroke.points.map((point): Point => [x + point[0] * scale, y + point[1] * scale]);
+  const onPaper = (at: number) => Math.min(paperSize, Math.max(0, at)) * scale;
+
+  const points = stroke.points.map(([across, down]): Point => [
+    x + onPaper(across),
+    y + onPaper(down),
+  ]);
+
   const curves = curvesOf({ ...stroke, points });
   const start = points[0] ?? [x, y];
 

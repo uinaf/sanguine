@@ -90,7 +90,6 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
       undone.delete(writer);
       say("Couldn’t undo everything. Try again.");
       render();
-      list.showPopover();
     });
   }
 
@@ -163,10 +162,6 @@ export function agentBar(room: Pick<OpenDrawing, "marks" | "peers" | "saveAll">)
       open.ariaLabel = agents;
       label("drawers-count").textContent = String(rows.size);
       open.hidden = rows.size === 0;
-    }
-
-    if (rows.size === 0 && list.matches(":popover-open")) {
-      list.hidePopover();
     }
 
     open.classList.toggle(

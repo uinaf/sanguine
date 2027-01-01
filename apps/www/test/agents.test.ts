@@ -186,6 +186,14 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
   );
   expect(await marks(page).count()).toBe(2);
 
+  const [notice, open] = await Promise.all(
+    [problem, page.locator("#agents")].map((one) => one.boundingBox()),
+  );
+
+  expect(notice?.y, "the open list does not cover it").toBeGreaterThan(
+    (open?.y ?? 0) + (open?.height ?? 0),
+  );
+
   await undo.click();
   await expect.poll(() => marks(page).count()).toBe(1);
   await expect.poll(() => undo.count()).toBe(0);

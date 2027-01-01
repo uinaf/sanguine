@@ -206,3 +206,36 @@ test("a prepared picture is the next agent's first one, its pen glides, and Stop
   void artists.stop("writer" in agent ? agent.writer : "");
   expect(questions.map(({ aborted }) => aborted)).toEqual([true]);
 });
+
+test("when the prepared picture never begins, the agent asks for another one", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  let questions = 0;
+
+  const { artists } = open(
+    roomThat(() => new Promise(() => {})),
+    async function* ask() {
+      questions += 1;
+
+      if (questions === 1) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 1000);
+        });
+
+        throw new Error("no answer in time");
+      }
+
+      yield readStroke("white open 0,0 400,0") ?? expect.fail("no stroke");
+    },
+  );
+
+  artists.prepare();
+
+  const added = artists.add(view, "Visitor-1");
+
+  await vi.advanceTimersByTimeAsync(2000);
+  expect("writer" in (await added)).toBe(true);
+});

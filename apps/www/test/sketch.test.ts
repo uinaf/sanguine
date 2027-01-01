@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import { heart, wings } from "../src/art.ts";
 import { boxOfInk } from "../worker/marks-page.ts";
-import { findSpace, placeStroke, readStroke } from "../worker/sketch.ts";
+import { findSpace, paperSize, placeStroke, readStroke } from "../worker/sketch.ts";
 
 test.each([
   ["white open 10,20 30,40", { color: "white", isClosed: false, count: 2 }],
@@ -38,6 +38,17 @@ test("the saved path and the way of the pen start and end at the same places", (
   expect([way[0], way.at(-1)]).toEqual([
     [1000, -500],
     [1200, -500],
+  ]);
+});
+
+test("a stroke that leaves the paper of the model stays in its square", () => {
+  const stroke = readStroke(`white open -${paperSize / 5},0 ${paperSize * 1.2},${paperSize}`);
+  const space = { x: 100, y: 100, width: 50, height: 50 };
+  const { way } = placeStroke(stroke ?? expect.fail("no stroke"), space);
+
+  expect([way[0], way.at(-1)]).toEqual([
+    [100, 100],
+    [150, 150],
   ]);
 });
 

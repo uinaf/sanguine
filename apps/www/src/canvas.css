@@ -119,6 +119,9 @@
   font-size: 14px;
   list-style: none;
 }
+.canvas #agents:empty {
+  visibility: hidden;
+}
 .canvas #agents li {
   display: flex;
   align-items: center;
@@ -143,11 +146,20 @@
 .canvas #agent-problem {
   position: fixed;
   z-index: 1;
-  top: calc(var(--top) + 58px);
-  right: var(--edge);
+  bottom: 84px;
+  left: 50%;
+  width: max-content;
+  max-width: 80vw;
   margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #161616;
   color: #ff9aa5;
-  font-size: 13px;
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+.canvas #agent-problem:empty {
+  display: none;
 }
 .canvas .invitation {
   position: absolute;
@@ -283,7 +295,7 @@
     font-size: 12px;
   }
   .canvas #agent-problem {
-    top: calc(var(--top) + 88px);
+    bottom: calc(max(9.48dvh, calc(58px + var(--base))) + 72px);
   }
   .canvas #drawers {
     padding-inline: 8px;

@@ -175,17 +175,24 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     ahead = undefined;
     stopped.addEventListener("abort", () => taken.stop.abort(), { once: true });
 
+    let hasBegun = false;
+
     while (!stopped.aborted && !taken.strokes.isOver()) {
       const stroke = taken.strokes.next();
 
       if (stroke === undefined) {
         await sleep(waitingMs, stopped);
       } else {
+        hasBegun = true;
         yield stroke;
       }
     }
 
-    await taken.strokes.reading;
+    if (hasBegun || stopped.aborted) {
+      await taken.strokes.reading;
+    } else {
+      yield* ask(nextLetter(), stopped);
+    }
   }
 
   async function* strokesOf(stopped: AbortSignal) {
