@@ -4,7 +4,7 @@ import { type Story, toToken } from "../src/story.ts";
 import { runStory } from "../src/world.ts";
 import { module } from "./run.ts";
 
-test.each(["before the commit", "after the commit"] as const)(
+test.each(["before the commit", "during the commit", "after the commit"] as const)(
   "one undo survives two clicks and a kill %s",
   async (when) => {
     const story: Story = {
