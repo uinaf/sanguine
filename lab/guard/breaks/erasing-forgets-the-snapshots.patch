@@ -4,12 +4,10 @@ Rule: S19
 Test: packages/cloudflare/test/erase.test.ts > erasing leaves the same canvas, without the content in the log or in a late snapshot
 
 diff --git a/packages/journal/src/object.ts b/packages/journal/src/object.ts
-index ba86f3261..f29c2bac7 100644
+index 679e2c1bd..a481a7cba 100644
 --- a/packages/journal/src/object.ts
 +++ b/packages/journal/src/object.ts
-@@ -245,17 +245,16 @@ export async function rewriteLog(
-         break;
-       }
+@@ -261,13 +261,12 @@ export async function rewriteLog(
      }
  
      check();
@@ -23,5 +21,3 @@ index ba86f3261..f29c2bac7 100644
    });
  
    await storage.sync();
- 
-   return hasFound;

@@ -4,25 +4,21 @@ Rule: S19
 Test: packages/cloudflare/test/erase.test.ts > nothing is erased: the log starts at 2
 
 diff --git a/packages/journal/src/object.ts b/packages/journal/src/object.ts
-index ba86f3261..bd70cec01 100644
+index 679e2c1bd..b08266acb 100644
 --- a/packages/journal/src/object.ts
 +++ b/packages/journal/src/object.ts
-@@ -208,17 +208,17 @@ export async function rewriteLog(
-   const hasFound = storage.transactionSync(() => {
-     const [row] = sql.exec(
-       "SELECT min(position) AS first FROM entry WHERE canvas = ? AND log = ''",
+@@ -216,13 +216,13 @@ export async function rewriteLog(
+        FROM entry WHERE canvas = ? AND log = ''`,
        canvas,
      );
  
-     const first = parse(First, row).first ?? 1;
+     const { first, entries, bytes } = parse(Extent, row);
  
--    if (first !== 1) {
-+    if (first < 1) {
+-    if (first !== null && first !== 1) {
++    if (first !== null && first < 1) {
        throw new Error(`the log starts at ${first}, so the canvas cannot open without a snapshot`);
      }
  
-     let changes = 0;
- 
-     for (let after = 0; ;) {
-       const rows = parse(array(Entry), [
-         ...sql.exec(
+     if (entries > longest.entries) {
+       throw new Error("there are too many entries to open the canvas without a snapshot");
+     }

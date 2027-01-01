@@ -939,6 +939,10 @@ Nobody takes over the connection of another person. A canvas that asks for a pas
   - Caught this mistake: [Erasing stops after the first hundred entries](../lab/guard/breaks/erasing-forgets-the-later-entries.patch)
   - Caught this mistake: [Erasing leaves the old snapshots with the content](../lab/guard/breaks/erasing-forgets-the-snapshots.patch)
   - Caught this mistake: [Erasing looks once, so what the room saves in between stays](../lab/guard/breaks/erasing-misses-a-late-write.patch)
+- Checked by: [nothing is erased: too many bytes](../packages/cloudflare/test/erase.test.ts)
+  - Caught this mistake: [Erasing leaves a log with too many bytes to open without the snapshot](../lab/guard/breaks/erasing-leaves-too-many-bytes-to-open.patch)
+- Checked by: [nothing is erased: too many entries](../packages/cloudflare/test/erase.test.ts)
+  - Caught this mistake: [Erasing leaves a log with too many entries to open without the snapshot](../lab/guard/breaks/erasing-leaves-too-many-entries-to-open.patch)
 
 #### Nobody makes the server open or load a canvas without a good pass. A stranger costs it one check of a signature
 
@@ -1311,7 +1315,7 @@ What an app can expect of our packages, and what an operator can.
 | S16 | [nobody says that a run has ended when its person only got other permissions](../packages/cloudflare/test/ended.test.ts) (kept)<br>[S16: a snapshot keeps the latest end for each person and protects their agents](../packages/core/test/snapshots.test.ts) (kept)<br>[a bystander follows a change of rights and removal live and from the first entry](../packages/client/test/runs.test.ts) (kept)<br>Partly built: [#47](https://github.com/uinaf/sanguine/issues/47) and [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S17 | [S17: an interrupted call is cleared by its exact removal after repair](../packages/room/test/read-only.test.ts) (kept)<br>Partly built: [#48](https://github.com/uinaf/sanguine/issues/48) |
 | S18 | [what is in a hidden object goes to no reader, and every other entry goes as it is](../packages/room/test/hidden.test.ts) (kept)<br>[a hidden object goes to nobody with its content, also after a restart, until it is shown again](../packages/cloudflare/test/network.test.ts) (kept)<br>[an undo that brings a deleted hidden object back sends it blank](../packages/room/test/hidden.test.ts) (kept) |
-| S19 | [nothing is erased: still on the canvas](../packages/cloudflare/test/erase.test.ts) (kept)<br>[nothing is erased: the log starts at 2](../packages/cloudflare/test/erase.test.ts) (kept)<br>[erasing leaves the same canvas, without the content in the log or in a late snapshot](../packages/cloudflare/test/erase.test.ts) (kept) |
+| S19 | [nothing is erased: still on the canvas](../packages/cloudflare/test/erase.test.ts) (kept)<br>[nothing is erased: the log starts at 2](../packages/cloudflare/test/erase.test.ts) (kept)<br>[erasing leaves the same canvas, without the content in the log or in a late snapshot](../packages/cloudflare/test/erase.test.ts) (kept)<br>[nothing is erased: too many bytes](../packages/cloudflare/test/erase.test.ts) (kept)<br>[nothing is erased: too many entries](../packages/cloudflare/test/erase.test.ts) (kept) |
 
 ### [6. Holds](rules.md#6-holds)
 

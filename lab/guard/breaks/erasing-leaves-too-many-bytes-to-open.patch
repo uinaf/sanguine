@@ -1,0 +1,24 @@
+Break: Erasing leaves a log with too many bytes to open without the snapshot
+Promise: erased-means-gone
+Rule: S19
+Test: packages/cloudflare/test/erase.test.ts > nothing is erased: too many bytes
+
+diff --git a/packages/journal/src/object.ts b/packages/journal/src/object.ts
+index 679e2c1bd..1d9b4d969 100644
+--- a/packages/journal/src/object.ts
++++ b/packages/journal/src/object.ts
+@@ -224,13 +224,13 @@ export async function rewriteLog(
+     }
+ 
+     if (entries > longest.entries) {
+       throw new Error("there are too many entries to open the canvas without a snapshot");
+     }
+ 
+-    if (bytes !== null && bytes > longest.bytes) {
++    if (bytes !== null && bytes < 0) {
+       throw new Error("there are too many bytes to open the canvas without a snapshot");
+     }
+ 
+     let changes = 0;
+ 
+     for (let after = 0; ;) {

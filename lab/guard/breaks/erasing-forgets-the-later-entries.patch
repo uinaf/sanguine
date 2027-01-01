@@ -4,12 +4,10 @@ Rule: S19
 Test: packages/cloudflare/test/erase.test.ts > erasing leaves the same canvas, without the content in the log or in a late snapshot
 
 diff --git a/packages/journal/src/object.ts b/packages/journal/src/object.ts
-index ba86f3261..e425a8510 100644
+index 679e2c1bd..e1379166f 100644
 --- a/packages/journal/src/object.ts
 +++ b/packages/journal/src/object.ts
-@@ -236,17 +236,17 @@ export async function rewriteLog(
-             "UPDATE entry SET entry = ? WHERE canvas = ? AND log = '' AND position = ?",
-             ...[changed, canvas, position],
+@@ -252,13 +252,13 @@ export async function rewriteLog(
            );
          }
  
@@ -23,6 +21,4 @@ index ba86f3261..e425a8510 100644
      }
  
      check();
- 
-     const snapshots = [...sql.exec("SELECT name FROM snapshot WHERE canvas = ?", canvas)];
  

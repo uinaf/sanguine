@@ -1,0 +1,24 @@
+Break: Erasing leaves a log with too many entries to open without the snapshot
+Promise: erased-means-gone
+Rule: S19
+Test: packages/cloudflare/test/erase.test.ts > nothing is erased: too many entries
+
+diff --git a/packages/journal/src/object.ts b/packages/journal/src/object.ts
+index 679e2c1bd..338c8277b 100644
+--- a/packages/journal/src/object.ts
++++ b/packages/journal/src/object.ts
+@@ -220,13 +220,13 @@ export async function rewriteLog(
+     const { first, entries, bytes } = parse(Extent, row);
+ 
+     if (first !== null && first !== 1) {
+       throw new Error(`the log starts at ${first}, so the canvas cannot open without a snapshot`);
+     }
+ 
+-    if (entries > longest.entries) {
++    if (entries < 0) {
+       throw new Error("there are too many entries to open the canvas without a snapshot");
+     }
+ 
+     if (bytes !== null && bytes > longest.bytes) {
+       throw new Error("there are too many bytes to open the canvas without a snapshot");
+     }
