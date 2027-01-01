@@ -28,7 +28,7 @@ catalog:
   spdx-expression-parse: 4.0.0
   typescript: 7.1.2
   valibot: 1.6.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
   vite-plus: 1.12.0
   vitest: 5.1.2
 overrides:
