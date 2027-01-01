@@ -7,7 +7,7 @@ import type { Sender } from "@sanguine.build/proto/v1";
 import { parse, picklist } from "valibot";
 
 import { outside, stopMs } from "../budget.ts";
-import { endsWithin, systemClock } from "../host.ts";
+import { endsWithin, idleClock, systemClock } from "../host.ts";
 import { newShortIds, type ShortIds } from "./short-ids.ts";
 import { lastStop, nameRun, nameStop, runsOf, type Stop, type Who } from "./stops.ts";
 
@@ -116,8 +116,10 @@ export function openOutsideRuns({
   report,
   quietMs = outside.quietMs,
   startMs = outside.startMs,
-  clock = systemClock,
+  clock: given,
 }: Parts): OutsideRuns {
+  const clock = given ?? systemClock;
+  const quietClock = given ?? idleClock;
   const within = (ms: number, work: Promise<unknown>) => endsWithin(ms, work, clock);
   const open = new Map<string, Kept>();
   const closed = new Map<string, Over & { readonly person: string }>();
@@ -274,7 +276,7 @@ export function openOutsideRuns({
 
       const { signal } = quiet;
 
-      void clock.sleep(quietMs, signal).then(() => !signal.aborted && close("quiet"));
+      void quietClock.sleep(quietMs, signal).then(() => !signal.aborted && close("quiet"));
     };
 
     const look = () => {

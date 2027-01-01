@@ -1,3 +1,5 @@
+import { createHook } from "node:async_hooks";
+
 import type { Tab } from "@sanguine.build/client";
 import { openOn, reviewState, startRun } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
@@ -161,6 +163,34 @@ async function openHost(clock?: TestClock) {
 const make = (run: string, week = 3) => ({
   run,
   changes: [{ create: "task", as: "lamps", set: { title: "Lamps", week } }],
+});
+
+const isTimer = (resource: object): resource is NodeJS.Timeout => "hasRef" in resource;
+
+test("a run that waits for its agent keeps no process alive", async () => {
+  const quietMs = 54_321;
+  const timers: Array<NodeJS.Timeout> = [];
+
+  const hook = createHook({
+    init: (_id, type, _trigger, resource) => {
+      if (type === "Timeout" && isTimer(resource)) {
+        timers.push(resource);
+      }
+    },
+  }).enable();
+
+  onTestFinished(() => void hook.disable());
+
+  const { openProcess } = await openHost();
+
+  await openProcess(quietMs).begin();
+
+  const waiting = timers.filter(
+    (timer) => "_idleTimeout" in timer && timer._idleTimeout === quietMs,
+  );
+
+  expect(waiting.length).toBeGreaterThan(0);
+  expect(waiting.filter((timer) => timer.hasRef())).toEqual([]);
 });
 
 const claimsNothing = /not saved|nothing of this call was saved/iu;

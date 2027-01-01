@@ -95,6 +95,12 @@ export const systemClock: Clock = {
   sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
 };
 
+/** Its sleep alone keeps no process alive. */
+export const idleClock: Clock = {
+  now: Date.now,
+  sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped, ref: false }).catch(() => {}),
+};
+
 export async function endsWithin(ms: number, work: Promise<unknown>, clock = systemClock) {
   const waited = new AbortController();
 
