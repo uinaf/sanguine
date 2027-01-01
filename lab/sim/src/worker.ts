@@ -11,6 +11,7 @@ const Values = object({
   ...{ stories: string(), from: string(), servers: string() },
   ...{ minutes: optional(string()), least: string(), "counts-to": optional(string()) },
   "no-fixed": optional(boolean(), false),
+  "undo-every": optional(string()),
   ...{ real: boolean(), all: boolean(), quick: boolean(), partial: boolean(), lenient: boolean() },
   ...{ counts: boolean(), json: boolean(), trace: boolean() },
   patience: string(),

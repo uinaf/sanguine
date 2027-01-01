@@ -137,6 +137,10 @@ const findings = {
     "same-canvas",
     "the page is told exactly which objects changed, appeared and went",
   ],
+  "wrong run list": [
+    "undo-keeps-later-work",
+    "the page lists each run and what its undo kept, as the log gives it",
+  ],
   "changed in place": ["same-canvas", "an object that changes is a new value"],
   "reads everything again": ["same-canvas", "only the first answer of a core has the whole canvas"],
   "changed a card in a hand": [

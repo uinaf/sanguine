@@ -49,6 +49,7 @@ async function playPart(
     [
       ...[join(import.meta.dirname, "main.ts"), "--all", "--partial", "--counts-to", file],
       ...["--servers", `${servers}`, "--from", `${(from ?? today * stories) + part * each}`],
+      ...["--undo-every", "12"],
       ...["--stories", `${each}`],
       ...(minutes === undefined ? [] : ["--minutes", `${minutes}`, "--least", `${each / 4}`]),
       ...(verify === true && (part > 0 || (job ?? 1) > 1) ? ["--no-fixed"] : []),

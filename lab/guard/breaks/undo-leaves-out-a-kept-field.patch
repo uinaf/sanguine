@@ -1,0 +1,32 @@
+Break: The client leaves a held field out of what an undo kept
+Promise: undo-keeps-later-work
+Rule: H10
+Script: lab/sim/main.ts --promise undo-keeps-later-work --undo-every 1 --from 1 --stories 10 --no-fixed --quick
+
+diff --git a/packages/client/src/ledger.ts b/packages/client/src/ledger.ts
+index a9ab29733..deffa94b3 100644
+--- a/packages/client/src/ledger.ts
++++ b/packages/client/src/ledger.ts
+@@ -245,22 +245,20 @@ export function newLedger(revisions?: Map<string, number>): Ledger {
+           fields?.set(name, { value, writer });
+         }
+       }
+ 
+       for (const { field, reason } of keptFields) {
+         const now = fields?.get(field);
+ 
+         if (now === undefined) {
+           throw new RangeError(`an undo kept ${field} of ${objectId}, and no run wrote it`);
+         }
+-
+-        kept.push({ ...part, what: "field", why: whyField(reason), field, ...now });
+       }
+ 
+       if (line.objectStays === KeptReason.deleted) {
+         kept.push({ ...part, what: "object", why: "deleted" });
+       } else if (line.objectStays !== KeptReason.unspecified) {
+         const why = line.objectStays === KeptReason.held ? "held" : "inUse";
+ 
+         kept.push({ ...part, what: "object", why, writer: writers[line.objectWriter - 1] });
+       }
+     }

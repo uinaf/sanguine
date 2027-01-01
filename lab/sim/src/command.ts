@@ -19,6 +19,7 @@ export type Values = {
   readonly least: string;
   readonly "counts-to"?: string | undefined;
   readonly "no-fixed"?: boolean | undefined;
+  readonly "undo-every"?: string | undefined;
   readonly real: boolean;
   readonly all: boolean;
   readonly quick: boolean;
@@ -223,11 +224,17 @@ async function playStories(options: Options, values: Values): Promise<number> {
   const until =
     values.minutes === undefined ? Infinity : start + minutesIn(values.minutes) * 60_000;
 
+  const undoEvery =
+    values["undo-every"] === undefined
+      ? undefined
+      : wholeNumber("undo-every", values["undo-every"], { least: 1 });
+
   const plan = {
     ...{ all, from },
     stories: wholeNumber("stories", values.stories, { least: 1 }),
     servers: wholeNumber("servers", values.servers, { least: 1, most: 2 }),
     ...(values["no-fixed"] === true ? { fixed: false } : null),
+    ...(undoEvery === undefined ? null : { undoEvery }),
   };
 
   const { stories, counts, found, events, digest, noted } = await play(options, {
@@ -264,7 +271,9 @@ async function playStories(options: Options, values: Values): Promise<number> {
   }
 
   const gaps =
-    found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, stories);
+    found.length > 0 || values.partial || plan.servers > 1 || plan.undoEvery === 1
+      ? []
+      : findGaps(counts, stories);
 
   if (until < Infinity && stories < Math.min(least, plan.stories) && (all || found.length === 0)) {
     gaps.push(
