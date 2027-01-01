@@ -9,7 +9,8 @@ export const lostEdits = [
   return names.split(",").map((name) => `packages/${folder}${name}.test.ts`);
 });
 
-const full = [
+/** Only the full checks run these. */
+export const full = [
   "**/*.disk.test.ts",
   "apps/artists/test/fixture.test.ts",
   "apps/www/test/{agents,device,marks,owner,peers,private-home,restricted,room,room-journal,shared-home,shared-home-renewal,speed,surface}.test.ts",

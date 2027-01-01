@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import { root } from "../built.ts";
-import { slow } from "../slow.ts";
+import { full, lostEdits, slow } from "../slow.ts";
 
 const readWorkflow = (name: string): Promise<string> =>
   readFile(join(root, `.github/workflows/${name}.yml`), "utf8");
@@ -58,20 +58,29 @@ test("the website is deployed by hand, after the full checks", async () => {
   expect(all.get("preview")).not.toMatch(/^ {4}if:/mu);
 });
 
-test("each slow pattern names test files that exist", async () => {
-  for (const pattern of slow) {
-    const [, before = pattern, choices = "", after = ""] =
-      /^([^{]*)\{([^}]+)\}(.*)$/u.exec(pattern) ?? [];
+async function filesOf(pattern: string): Promise<Array<string>> {
+  const [, before = pattern, choices = "", after = ""] =
+    /^([^{]*)\{([^}]+)\}(.*)$/u.exec(pattern) ?? [];
 
-    const each = choices.split(",").map((choice) => before + choice + after);
+  const files: Array<string> = [];
 
-    for (const one of each) {
-      const files = glob(one.endsWith("/**") ? `${one}/*.test.ts` : one, {
-        cwd: root,
-        exclude: ["**/node_modules/**"],
-      });
+  for (const choice of choices.split(",")) {
+    const one = before + choice + after;
+    const known = files.length;
 
-      expect((await files.next()).done, one).toBe(false);
+    for await (const file of glob(one, { cwd: root, exclude: ["**/node_modules/**"] })) {
+      files.push(file);
     }
+
+    expect(files.length, one).toBeGreaterThan(known);
   }
+
+  return files;
+}
+
+test("each slow test file exists and has one place, so no pull request runs it twice or forgets it", async () => {
+  const files = (await Promise.all(slow.map(filesOf))).flat();
+
+  expect(slow).toEqual([...lostEdits, ...full]);
+  expect(files.filter((file, index) => files.indexOf(file) !== index)).toEqual([]);
 });
