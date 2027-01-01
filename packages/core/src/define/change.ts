@@ -11,17 +11,17 @@ export type At = {
 
 type Parts = Required<Omit<At, "parent">>;
 
-type MoveParts = {
-  readonly [Part in keyof Parts]: Pick<Parts, Part> & Partial<Omit<Parts, Part>>;
-}[keyof Parts];
-
 /**
  * Pixels on the canvas. At least one part, and the others stay as they are. `x` and `y` are saved
  * together: with only one of them, the other one is what the given node has. With only `parent`,
  * the node stays where it is on the screen.
  */
 export type MoveTo =
-  | (MoveParts & { readonly parent?: NodeId | null })
+  | ({
+      readonly parent?: NodeId | null;
+    } & {
+      readonly [Part in keyof Parts]: Pick<Parts, Part> & Partial<Omit<Parts, Part>>;
+    }[keyof Parts])
   | { readonly parent: NodeId | null };
 
 type What =

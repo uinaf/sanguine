@@ -45,35 +45,7 @@ const areSame = (one: object, other: object): boolean => {
 };
 
 /** The nodes that several agents get. They are frozen, so nobody can write into one. */
-export type SharedNodes<C extends AnyCanvas> = WeakMap<
-  WrittenObject,
-  { readonly node: AnyNodeOf<C> | undefined; readonly at?: string }
->;
-
-const parentOf = (object: WrittenObject): string => object.place.parentId;
-
-function atOf(object: WrittenObject, find: Lookup): string {
-  let x = object.point.x;
-  let y = object.point.y;
-  let parentId = parentOf(object);
-  const met = new Set<string>();
-
-  while (parentId !== "" && !met.has(parentId)) {
-    met.add(parentId);
-
-    const parent = find.get(parentId);
-
-    if (parent === undefined) {
-      break;
-    }
-
-    x += parent.point.x;
-    y += parent.point.y;
-    parentId = parent.place.parentId;
-  }
-
-  return `${x}:${y}`;
-}
+export type SharedNodes<C extends AnyCanvas> = WeakMap<WrittenObject, AnyNodeOf<C> | undefined>;
 
 export function newNodes<C extends AnyCanvas>(canvas: C, nodeOf?: SharedNodes<C>): Nodes<C> {
   const seen = new Map<string, { object: WrittenObject; node: AnyNodeOf<C> | undefined }>();
@@ -87,17 +59,16 @@ export function newNodes<C extends AnyCanvas>(canvas: C, nodeOf?: SharedNodes<C>
       return readNode(canvas, object, find);
     }
 
-    const at = parentOf(object) === "" ? undefined : atOf(object, find);
-    const known = nodeOf.get(object);
+    const shared = object.place.parentId === "" ? nodeOf : undefined;
 
-    if (known !== undefined && known.at === at) {
-      return known.node;
+    if (shared?.has(object)) {
+      return shared.get(object);
     }
 
     const node = readNode(canvas, object, find);
 
     Object.freeze(node);
-    nodeOf.set(object, at === undefined ? { node } : { node, at });
+    shared?.set(object, node);
 
     return node;
   }
@@ -137,66 +108,43 @@ export function newNodes<C extends AnyCanvas>(canvas: C, nodeOf?: SharedNodes<C>
     read,
     follow: (nextObjects, ids) => {
       objects = nextObjects;
-      const changed = [...ids];
-      const roots: Array<string> = [];
+      const targets = new Set(ids);
 
-      for (const id of changed) {
-        const before = seen.get(id);
-        const object = nextObjects.get(id);
-        const oldParent = before === undefined ? "" : parentOf(before.object);
-        const newParent = object === undefined ? "" : parentOf(object);
-
-        if (oldParent !== newParent) {
-          if (oldParent !== "") {
-            const kids = children.get(oldParent);
-
-            kids?.delete(id);
-
-            if (kids?.size === 0) {
-              children.delete(oldParent);
-            }
-          }
-
-          if (newParent !== "") {
-            const kids = children.get(newParent) ?? new Set<string>();
-
-            kids.add(id);
-            children.set(newParent, kids);
-          }
-        }
-
-        if (
-          object !== undefined &&
-          (before === undefined ||
-            oldParent !== newParent ||
-            before.object.point.x !== object.point.x ||
-            before.object.point.y !== object.point.y)
-        ) {
-          roots.push(id);
-        }
-      }
-
-      const targets = new Set(changed);
-      const queue = [...roots];
-
-      while (queue.length > 0) {
-        const id = queue.pop();
-
-        if (id === undefined) {
-          continue;
-        }
-
-        for (const child of children.get(id) ?? []) {
-          if (!targets.has(child)) {
-            targets.add(child);
-            queue.push(child);
-          }
-        }
-      }
+      const hasParents =
+        children.size > 0 || [...targets].some((id) => nextObjects.get(id)?.place.parentId);
 
       for (const id of targets) {
         const before = seen.get(id);
         const object = nextObjects.get(id);
+
+        if (hasParents) {
+          const oldParent = before?.object.place.parentId ?? "";
+          const newParent = object?.place.parentId ?? "";
+
+          if (oldParent !== newParent) {
+            if (oldParent !== "") {
+              const kids = children.get(oldParent);
+
+              kids?.delete(id);
+
+              if (kids?.size === 0) {
+                children.delete(oldParent);
+              }
+            }
+
+            if (newParent !== "") {
+              const kids = children.get(newParent) ?? new Set<string>();
+
+              kids.add(id);
+              children.set(newParent, kids);
+            }
+          }
+
+          for (const child of children.get(id) ?? []) {
+            targets.add(child);
+          }
+        }
+
         const fresh = object === undefined ? undefined : read(object);
         const old = before?.node;
         const node = old !== undefined && fresh !== undefined && areSame(old, fresh) ? old : fresh;
@@ -207,13 +155,9 @@ export function newNodes<C extends AnyCanvas>(canvas: C, nodeOf?: SharedNodes<C>
           seen.set(id, { object, node });
         }
 
-        if (node !== old) {
-          if (old !== undefined) {
-            lists.delete(old.type);
-          }
-
-          if (node !== undefined) {
-            lists.delete(node.type);
+        for (const changed of [old, node]) {
+          if (changed !== undefined && node !== old) {
+            lists.delete(changed.type);
           }
         }
       }

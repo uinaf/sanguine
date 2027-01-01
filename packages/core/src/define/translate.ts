@@ -31,9 +31,6 @@ type SavedObject = {
 
 type SavedObjects = { readonly get: (id: string) => SavedObject | undefined };
 
-const objectOf = (objects: SavedObjects | undefined, id: string): SavedObject | undefined =>
-  objects?.get(id);
-
 const isNodeId = (id: string): id is NodeId => id !== "";
 
 const farthest = 2 ** 47 - 1;
@@ -81,38 +78,20 @@ const pointInPixels = ({ x, y }: Point) => ({ x: x / partsOfAPixel, y: y / parts
 
 type PartsPoint = { readonly x: number; readonly y: number };
 
-const parentIdOf = (object: Pick<SavedObject, "place">): string => object.place.parentId;
-
 function canvasPoint(object: SavedObject, objects?: SavedObjects): PartsPoint {
   let x = object.point.x;
   let y = object.point.y;
-  let parentId = parentIdOf(object);
-  const seen = new Set<string>();
+  let parent = objects?.get(object.place.parentId);
+  const seen = new Set([object.id]);
 
-  while (parentId !== "" && objects !== undefined && !seen.has(parentId)) {
-    seen.add(parentId);
-    const parent = objectOf(objects, parentId);
-
-    if (parent === undefined) {
-      break;
-    }
-
+  while (parent !== undefined && !seen.has(parent.id)) {
+    seen.add(parent.id);
     x += parent.point.x;
     y += parent.point.y;
-    parentId = parentIdOf(parent);
+    parent = objects?.get(parent.place.parentId);
   }
 
   return { x, y };
-}
-
-function parentPoint(objects: SavedObjects | undefined, parentId: string): PartsPoint {
-  if (parentId === "" || objects === undefined) {
-    return { x: 0, y: 0 };
-  }
-
-  const parent = objectOf(objects, parentId);
-
-  return parent === undefined ? { x: 0, y: 0 } : canvasPoint(parent, objects);
 }
 
 function fits(schema: FieldSchema, value: StoredValue | undefined): boolean {
@@ -152,7 +131,7 @@ export function readNode<C extends AnyCanvas>(
     .filter(({ name }) => fields.has(name) || isSizeName(name))
     .map(({ name, value }) => [name, readValue(value)] as const);
 
-  const parentId = parentIdOf(object);
+  const parentId = object.place.parentId;
   const { x, y } = canvasPoint(object, objects);
 
   const node = {
@@ -262,12 +241,11 @@ function readParent(type: string, value: StoredValue | undefined): string {
     return "";
   }
 
-  if (!is(string(), value) || value === "") {
-    throw new Invalid("parent", `parent of ${type} must be a node id or null.`);
-  }
-
-  if (new TextEncoder().encode(value).length > 64) {
-    throw new Invalid("parent", `parent of ${type} is too long.`);
+  if (!is(string(), value) || value === "" || new TextEncoder().encode(value).length > 64) {
+    throw new Invalid(
+      "parent",
+      `parent of ${type} must be a node id of at most 64 bytes, or null.`,
+    );
   }
 
   return value;
@@ -292,69 +270,7 @@ type Current = {
 };
 
 const top: PartsPoint = { x: 0, y: 0 };
-const fallbackCurrent: Current = { parentId: "", point: top, order: onCanvas.order };
-
-type MovePartsInput = {
-  readonly x?: number;
-  readonly y?: number;
-  readonly width?: number;
-  readonly height?: number;
-  readonly parent?: NodeId | null;
-};
-
-function moveParts(
-  type: string,
-  current: Current,
-  parts: MovePartsInput,
-  finalCanvas: (id: string) => PartsPoint,
-): Current {
-  const hasParent = parts.parent !== undefined;
-  const newParent = hasParent ? readParent(type, parts.parent) : current.parentId;
-  const parentChanged = newParent !== current.parentId;
-  const parent = newParent === "" ? top : finalCanvas(newParent);
-  const oldParent = current.parentId === "" ? top : finalCanvas(current.parentId);
-  const hasX = parts.x !== undefined;
-  const hasY = parts.y !== undefined;
-
-  const x = hasX
-    ? checkPart(type, "x", parts.x) - parent.x
-    : parentChanged
-      ? oldParent.x + current.point.x - parent.x
-      : current.point.x;
-
-  const y = hasY
-    ? checkPart(type, "y", parts.y) - parent.y
-    : parentChanged
-      ? oldParent.y + current.point.y - parent.y
-      : current.point.y;
-
-  return { parentId: newParent, point: { x, y }, order: current.order };
-}
-
-function nextOf(
-  type: string,
-  current: Current,
-  change: Change,
-  key: Uint8Array | undefined,
-  finalCanvas: (id: string) => PartsPoint,
-): Current {
-  if (change.kind === "create") {
-    const at = change.at;
-    const parentId = readParent(type, at === undefined ? undefined : at.parent);
-    const parent = parentId === "" ? top : finalCanvas(parentId);
-
-    return {
-      parentId,
-      point: {
-        x: checkPart(type, "x", at?.x === undefined ? 0 : at.x) - parent.x,
-        y: checkPart(type, "y", at?.y === undefined ? 0 : at.y) - parent.y,
-      },
-      order: key ?? onCanvas.order,
-    };
-  }
-
-  return change.kind === "move" ? moveParts(type, current, change.to, finalCanvas) : current;
-}
+const topState: Current = { parentId: "", point: top, order: onCanvas.order };
 
 const setField = (id: string, field: Field): SavedChange => ({
   seenUpTo: 0,
@@ -365,24 +281,33 @@ function write(
   type: AnyNode,
   change: Change,
   id: string,
-  order: Uint8Array | undefined,
-  current: Current | undefined,
-  finalCanvas: (id: string) => PartsPoint,
-): [Array<SavedChange>, Current | undefined] {
+  key: Uint8Array | undefined,
+  current: Current,
+  placeOf: (id: string) => PartsPoint,
+): [Array<SavedChange>, Current] {
   switch (change.kind) {
     case "create": {
-      const next = nextOf(type.name, fallbackCurrent, change, order, finalCanvas);
-      const point = checkedPoint(type.name, next.point.x, next.point.y);
+      const at = change.at;
+      const parentId = readParent(type.name, at === undefined ? undefined : at.parent);
+      const parent = placeOf(parentId);
+
+      const point = checkedPoint(
+        type.name,
+        checkPart(type.name, "x", at?.x === undefined ? 0 : at.x) - parent.x,
+        checkPart(type.name, "y", at?.y === undefined ? 0 : at.y) - parent.y,
+      );
+
+      const next: Current = { parentId, point, order: key ?? onCanvas.order };
 
       const value = {
         objectId: id,
         type: type.name,
-        place: { parentId: next.parentId, order: next.order },
+        place: { parentId, order: next.order },
         point,
         fields: writeCreate(type, change.fields, change.at),
       };
 
-      return [[{ seenUpTo: 0, kind: { case: "create", value } }], { ...next, point }];
+      return [[{ seenUpTo: 0, kind: { case: "create", value } }], next];
     }
 
     case "update":
@@ -390,7 +315,7 @@ function write(
 
     case "move": {
       const named = withoutUndefined(change.to);
-      const parts: MovePartsInput = change.to;
+      const parts = change.to;
       const unknown = Object.keys(named).find((name) => !isPlaceName(name) && name !== "parent");
 
       if (unknown !== undefined) {
@@ -404,20 +329,34 @@ function write(
         .filter(({ name }) => Object.hasOwn(named, name))
         .map((each) => setField(id, each));
 
-      const before = current ?? {
-        parentId: "",
-        point: { x: inParts(change.seen.x), y: inParts(change.seen.y) },
-        order: onCanvas.order,
-      };
+      const newParent =
+        parts.parent === undefined ? current.parentId : readParent(type.name, parts.parent);
 
-      const next = moveParts(type.name, before, parts, finalCanvas);
-      const parentChanged = next.parentId !== before.parentId;
+      const parentChanged = newParent !== current.parentId;
+      const parent = placeOf(newParent);
+      const oldParent = placeOf(current.parentId);
+      const hasX = "x" in parts && parts.x !== undefined;
+      const hasY = "y" in parts && parts.y !== undefined;
 
-      if (parts.x === undefined && parts.y === undefined && !parentChanged) {
+      const x = hasX
+        ? checkPart(type.name, "x", parts.x) - parent.x
+        : parentChanged
+          ? oldParent.x + current.point.x - parent.x
+          : current.point.x;
+
+      const y = hasY
+        ? checkPart(type.name, "y", parts.y) - parent.y
+        : parentChanged
+          ? oldParent.y + current.point.y - parent.y
+          : current.point.y;
+
+      if (!hasX && !hasY && !parentChanged) {
         return [sizes, current];
       }
 
-      const point = checkedPoint(type.name, next.point.x, next.point.y);
+      const point = checkedPoint(type.name, x, y);
+      const next: Current = { parentId: newParent, point, order: current.order };
+      const from = { parentId: current.parentId };
 
       const placeChange: SavedChange = parentChanged
         ? {
@@ -426,21 +365,15 @@ function write(
               case: "move",
               value: {
                 objectId: id,
-                from: { parentId: before.parentId },
-                place: { parentId: next.parentId, order: before.order },
+                from,
+                place: { parentId: newParent, order: current.order },
                 point,
               },
             },
           }
-        : {
-            seenUpTo: 0,
-            kind: {
-              case: "setPoint",
-              value: { objectId: id, from: { parentId: before.parentId }, point },
-            },
-          };
+        : { seenUpTo: 0, kind: { case: "setPoint", value: { objectId: id, from, point } } };
 
-      return [[placeChange, ...sizes], { ...next, point }];
+      return [[placeChange, ...sizes], next];
     }
 
     case "remove":
@@ -448,10 +381,7 @@ function write(
         [
           {
             seenUpTo: 0,
-            kind: {
-              case: "delete",
-              value: { objectId: id, from: { parentId: current?.parentId ?? "" } },
-            },
+            kind: { case: "delete", value: { objectId: id, from: { parentId: current.parentId } } },
           },
         ],
         current,
@@ -514,135 +444,82 @@ export function writeChanges<C extends AnyCanvas>(
         );
       }
 
-      const id = change.kind === "create" ? newId() : change.node;
-      const key = change.kind === "create" && newOrder ? Uint8Array.from(newOrder()) : undefined;
-
-      return { change, type, id, key };
+      return {
+        change,
+        type,
+        id: change.kind === "create" ? newId() : change.node,
+        key: change.kind === "create" && newOrder ? Uint8Array.from(newOrder()) : undefined,
+      };
     });
 
-    const initialOf = (id: string): Current | undefined => {
-      const object = objectOf(objects, id);
+    const byId = new Map<string, Array<number>>();
 
-      if (object === undefined) {
-        return undefined;
-      }
-
-      return {
-        parentId: parentIdOf(object),
-        point: { x: object.point.x, y: object.point.y },
-        order: object.place?.order ?? onCanvas.order,
-      };
-    };
-
-    const grouped = new Map<string, Array<(typeof planned)[number]>>();
-
-    for (const item of planned) {
-      grouped.set(item.id, [...(grouped.get(item.id) ?? []), item]);
+    for (const [index, { id }] of planned.entries()) {
+      const list = byId.get(id) ?? [];
+      byId.set(id, list);
+      list.push(index);
     }
 
-    const finalStates = new Map<string, Current | null>();
-    const canvasCache = new Map<string, PartsPoint>();
-    const visitingState = new Set<string>();
-    const visitingCanvas = new Set<string>();
+    const states = new Map<string, Current | null>();
+    const written: Array<Array<SavedChange>> = planned.map(() => []);
 
-    const oldCanvas = (id: string): PartsPoint => {
-      const object = objectOf(objects, id);
-
-      return object === undefined ? top : canvasPoint(object, objects);
-    };
-
-    const finalState = (id: string): Current | null => {
-      const known = finalStates.get(id);
-
-      if (known !== undefined) {
-        return known;
+    const visit = (id: string): Current => {
+      if (states.has(id)) {
+        return states.get(id) ?? topState;
       }
 
-      if (visitingState.has(id)) {
-        return null;
-      }
+      states.set(id, null);
+      const object = objects?.get(id);
+      const list = byId.get(id) ?? [];
+      const first = planned[list[0] ?? -1]?.change;
 
-      visitingState.add(id);
-      const list = grouped.get(id);
-      let current = initialOf(id);
-
-      if (list === undefined) {
-        finalStates.set(id, current ?? null);
-      } else {
-        const first = list[0]?.change;
-
-        current ??=
-          first?.kind === "move"
+      let state: Current =
+        object !== undefined
+          ? {
+              parentId: object.place.parentId,
+              point: object.point,
+              order: object.place.order ?? onCanvas.order,
+            }
+          : first?.kind === "move"
             ? {
                 parentId: "",
-                point: {
-                  x: inParts(first.seen.x),
-                  y: inParts(first.seen.y),
-                },
+                point: { x: inParts(first.seen.x), y: inParts(first.seen.y) },
                 order: onCanvas.order,
               }
-            : { ...fallbackCurrent };
+            : topState;
 
-        for (const { change, type, key } of list) {
-          current = nextOf(type.name, current, change, key, finalCanvas);
+      for (const index of list) {
+        const item = planned[index];
+
+        if (item === undefined) {
+          continue;
         }
 
-        finalStates.set(id, current);
+        const [nextChanges, next] = write(item.type, item.change, id, item.key, state, placeOf);
+
+        written[index] = nextChanges;
+        state = next;
       }
 
-      visitingState.delete(id);
+      states.set(id, state);
 
-      return current ?? null;
+      return state;
     };
 
-    const finalCanvas = (id: string): PartsPoint => {
+    const placeOf = (id: string): PartsPoint => {
       if (id === "") {
         return top;
       }
 
-      const known = canvasCache.get(id);
+      const state = visit(id);
+      const parent = placeOf(state.parentId);
 
-      if (known !== undefined) {
-        return known;
-      }
-
-      if (visitingCanvas.has(id)) {
-        return oldCanvas(id);
-      }
-
-      visitingCanvas.add(id);
-      const state = finalState(id);
-      const parent = state === null || state.parentId === "" ? top : finalCanvas(state.parentId);
-
-      const point =
-        state === null ? top : { x: parent.x + state.point.x, y: parent.y + state.point.y };
-
-      visitingCanvas.delete(id);
-      canvasCache.set(id, point);
-
-      return point;
+      return { x: parent.x + state.point.x, y: parent.y + state.point.y };
     };
 
-    const currents = new Map<string, Current>();
+    planned.forEach(({ id }) => visit(id));
 
-    const written = planned.map(({ change, type, id, key }) => {
-      const [changes, next] = write(
-        type,
-        change,
-        id,
-        key,
-        currents.get(id) ?? initialOf(id),
-        finalCanvas,
-      );
-
-      if (next !== undefined) {
-        currents.set(id, next);
-      }
-
-      return { id, changes };
-    });
-
-    const all = written.flatMap((each) => each.changes);
+    const all = written.flat();
 
     if (all.length === 0) {
       throw new Invalid("", "There is nothing to save.");
@@ -650,7 +527,7 @@ export function writeChanges<C extends AnyCanvas>(
 
     requireSendable(all);
 
-    return { tag: "changes", changes: all, ids: written.map(({ id }) => id) };
+    return { tag: "changes", changes: all, ids: planned.map(({ id }) => id) };
   } catch (error) {
     if (is(instance(Invalid), error)) {
       return { tag: "invalid", field: error.field, message: error.message };
@@ -691,9 +568,10 @@ export function readChange(
   };
 
   const pointOnCanvas = (point: Point, parentId: string) => {
-    const parent = parentPoint(objects, parentId);
+    const parent = objects?.get(parentId);
+    const at = parent === undefined ? top : canvasPoint(parent, objects);
 
-    return pointInPixels({ x: point.x + parent.x, y: point.y + parent.y });
+    return pointInPixels({ x: point.x + at.x, y: point.y + at.y });
   };
 
   switch (kind.case) {

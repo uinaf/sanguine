@@ -5,26 +5,26 @@ Test: packages/client/test/moving.test.ts > trap 1: one edit moves table and gue
 
 --- a/packages/core/src/define/translate.ts
 +++ b/packages/core/src/define/translate.ts
-@@ -331,21 +331,21 @@
- ): Current {
-   const hasParent = parts.parent !== undefined;
-   const newParent = hasParent ? readParent(type, parts.parent) : current.parentId;
-   const parentChanged = newParent !== current.parentId;
-   const parent = newParent === "" ? top : finalCanvas(newParent);
-   const oldParent = current.parentId === "" ? top : finalCanvas(current.parentId);
-   const hasX = parts.x !== undefined;
-   const hasY = parts.y !== undefined;
+@@ -332,21 +332,21 @@
+       const newParent =
+         parts.parent === undefined ? current.parentId : readParent(type.name, parts.parent);
  
-   const x = hasX
--    ? checkPart(type, "x", parts.x) - parent.x
-+    ? checkPart(type, "x", parts.x)
-     : parentChanged
-       ? oldParent.x + current.point.x - parent.x
-       : current.point.x;
+       const parentChanged = newParent !== current.parentId;
+       const parent = placeOf(newParent);
+       const oldParent = placeOf(current.parentId);
+       const hasX = "x" in parts && parts.x !== undefined;
+       const hasY = "y" in parts && parts.y !== undefined;
  
-   const y = hasY
-     ? checkPart(type, "y", parts.y) - parent.y
-     : parentChanged
-       ? oldParent.y + current.point.y - parent.y
-       : current.point.y;
+       const x = hasX
+-        ? checkPart(type.name, "x", parts.x) - parent.x
++        ? checkPart(type.name, "x", parts.x)
+         : parentChanged
+           ? oldParent.x + current.point.x - parent.x
+           : current.point.x;
+ 
+       const y = hasY
+         ? checkPart(type.name, "y", parts.y) - parent.y
+         : parentChanged
+           ? oldParent.y + current.point.y - parent.y
+           : current.point.y;
  

@@ -5,7 +5,26 @@ Test: packages/core/test/define.test.ts > a group can choose canvas order keys, 
 
 --- a/packages/core/src/define/translate.ts
 +++ b/packages/core/src/define/translate.ts
-@@ -331,2 +331,2 @@ export function writeChanges<C extends AnyCanvas>(
-       const id = change.kind === "create" ? newId() : change.node;
--      const key = change.kind === "create" && newOrder ? Uint8Array.from(newOrder()) : undefined;
-+      const key = change.kind === "create" && newOrder ? newOrder() : undefined;
+@@ -441,21 +441,21 @@
+         throw new Invalid(
+           "type",
+           `${canvas.name} has no ${change.type} nodes. Add that type to nodes in defineCanvas.`,
+         );
+       }
+ 
+       return {
+         change,
+         type,
+         id: change.kind === "create" ? newId() : change.node,
+-        key: change.kind === "create" && newOrder ? Uint8Array.from(newOrder()) : undefined,
++        key: change.kind === "create" && newOrder ? newOrder() : undefined,
+       };
+     });
+ 
+     const byId = new Map<string, Array<number>>();
+ 
+     for (const [index, { id }] of planned.entries()) {
+       const list = byId.get(id) ?? [];
+       byId.set(id, list);
+       list.push(index);
+     }
