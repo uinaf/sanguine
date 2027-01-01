@@ -349,6 +349,7 @@ export async function openRestricted(without?: string, folder?: string) {
 
   return {
     origin: edge.origin,
+    ca: edge.ca,
     kill: server.kill,
     start: async (changes: Readonly<Record<string, string>> = {}) => {
       const config = configFor({ ...vars, ...changes }, site?.modules ?? "");

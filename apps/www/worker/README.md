@@ -42,3 +42,17 @@ An account can have 16 active browser profiles. Use an existing browser if a new
 - **Every other refusal is 403, and the page asks no more.** An assertion that has ended still gets 403 for the page, its files and both sockets. The page also stops if a new pass belongs to a different writer. It says “Reload to sign in” and leaves any stored strokes with their original writer.
 - **To end the access of a tester,** take them out of `TESTERS` and out of the Access policy. No new request of theirs gets in, and an open connection ends within 10 minutes.
 - **The entrance and the page share the [10-second wait](../src/drawing/limits.ts).** The [Worker limits](limits.ts) apply to approved testers. None comes from a load test.
+
+## Keep a copy of the drawing
+
+Do this before a deployment that cannot open the drawing of the version before it.
+
+```sh
+ACCESS_TOKEN=$(cloudflared access token -app=https://canvas.example.com) \
+  node apps/www/export/main.ts take --from https://canvas.example.com --to ~/private/drawing.json --protocol 6
+node apps/www/export/main.ts read ~/private/drawing.json
+```
+
+`take` reads the log as a page does, changes nothing in it, and uses one browser profile. `--protocol` is the number in [`protocol.ts`](../../../proto/ts/protocol.ts) of the version that is deployed. It reads the file back before it says that it is done.
+
+The file has every saved entry: the strokes, also erased ones, who drew them as `Visitor-…`, and when. It has no email address. **It belongs to the testers.** Keep it in private storage. `take` refuses a place inside a Git checkout.
