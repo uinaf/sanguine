@@ -1,7 +1,7 @@
 Break: A moved table refreshes only its direct children and forgets the levels below
 Promise: a-node-reads-as-written
 Rule: #17
-Test: packages/client/test/moving.test.ts > trap 5: a moved table gives new values to every guest inside it, and only those
+Test: packages/client/test/moving.test.ts > a moved table gives new values to every guest inside it, and only those
 
 --- a/packages/client/src/nodes.ts
 +++ b/packages/client/src/nodes.ts

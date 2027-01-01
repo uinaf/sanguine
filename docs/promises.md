@@ -1112,9 +1112,9 @@ What an app can expect of our packages, and what an operator can.
 
 - Checked by: [initial strokes and another canvas of the same name keep their original order keys](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [The name of a canvas changes how its objects stack](../lab/guard/breaks/a-drawing-takes-another-canvas-for-its-own.patch)
-- Checked by: [trap 1: one edit moves table and guest by 80 in canvas pixels (table first)](../packages/client/test/moving.test.ts)
+- Checked by: [one edit moves table and guest by 80 in canvas pixels (table first)](../packages/client/test/moving.test.ts)
   - Caught this mistake: [A move in a parent writes the canvas point instead of the point from its parent](../lab/guard/breaks/a-move-writes-a-canvas-point-as-relative.patch)
-- Checked by: [trap 5: a moved table gives new values to every guest inside it, and only those](../packages/client/test/moving.test.ts)
+- Checked by: [a moved table gives new values to every guest inside it, and only those](../packages/client/test/moving.test.ts)
   - Caught this mistake: [A moved table refreshes only its direct children and forgets the levels below](../lab/guard/breaks/a-moved-table-refreshes-only-one-level.patch)
 - Checked by: [a node that is written and read again \> stands where it was put, in steps of 1/64 pixel](../packages/core/test/define.test.ts)
   - Caught this mistake: [A place on the canvas loses its part of a pixel](../lab/guard/breaks/a-place-loses-its-part-of-a-pixel.patch)

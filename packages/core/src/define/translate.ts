@@ -266,11 +266,22 @@ function writeCreate(type: AnyNode, given: object, at: At | undefined): Array<Fi
 type Current = {
   readonly parentId: string;
   readonly point: PartsPoint;
+  readonly seen: PartsPoint;
   readonly order: Uint8Array;
 };
 
 const top: PartsPoint = { x: 0, y: 0 };
-const topState: Current = { parentId: "", point: top, order: onCanvas.order };
+const topState: Current = { parentId: "", point: top, seen: top, order: onCanvas.order };
+
+const seenBy = ({ seen }: Extract<Change, { kind: "move" }>): PartsPoint => ({
+  x: inParts(seen.x),
+  y: inParts(seen.y),
+});
+
+const add = (one: PartsPoint, other: PartsPoint): PartsPoint => ({
+  x: one.x + other.x,
+  y: one.y + other.y,
+});
 
 const setField = (id: string, field: Field): SavedChange => ({
   seenUpTo: 0,
@@ -297,7 +308,7 @@ function write(
         checkPart(type.name, "y", at?.y === undefined ? 0 : at.y) - parent.y,
       );
 
-      const next: Current = { parentId, point, order: key ?? onCanvas.order };
+      const next = { parentId, point, seen: add(parent, point), order: key ?? onCanvas.order };
 
       const value = {
         objectId: id,
@@ -334,20 +345,19 @@ function write(
 
       const parentChanged = newParent !== current.parentId;
       const parent = placeOf(newParent);
-      const oldParent = placeOf(current.parentId);
       const hasX = "x" in parts && parts.x !== undefined;
       const hasY = "y" in parts && parts.y !== undefined;
 
       const x = hasX
         ? checkPart(type.name, "x", parts.x) - parent.x
         : parentChanged
-          ? oldParent.x + current.point.x - parent.x
+          ? current.seen.x - parent.x
           : current.point.x;
 
       const y = hasY
         ? checkPart(type.name, "y", parts.y) - parent.y
         : parentChanged
-          ? oldParent.y + current.point.y - parent.y
+          ? current.seen.y - parent.y
           : current.point.y;
 
       if (!hasX && !hasY && !parentChanged) {
@@ -355,7 +365,7 @@ function write(
       }
 
       const point = checkedPoint(type.name, x, y);
-      const next: Current = { parentId: newParent, point, order: current.order };
+      const next = { ...current, parentId: newParent, point, seen: add(parent, point) };
       const from = { parentId: current.parentId };
 
       const placeChange: SavedChange = parentChanged
@@ -478,14 +488,11 @@ export function writeChanges<C extends AnyCanvas>(
           ? {
               parentId: object.place.parentId,
               point: object.point,
+              seen: canvasPoint(object, objects),
               order: object.place.order ?? onCanvas.order,
             }
           : first?.kind === "move"
-            ? {
-                parentId: "",
-                point: { x: inParts(first.seen.x), y: inParts(first.seen.y) },
-                order: onCanvas.order,
-              }
+            ? { ...topState, point: seenBy(first), seen: seenBy(first) }
             : topState;
 
       for (const index of list) {
@@ -507,14 +514,15 @@ export function writeChanges<C extends AnyCanvas>(
     };
 
     const placeOf = (id: string): PartsPoint => {
-      if (id === "") {
-        return top;
+      const passed = new Set<string>();
+      let at = top;
+
+      for (let next = id; next !== "" && !passed.has(next); next = visit(next).parentId) {
+        passed.add(next);
+        at = add(at, visit(next).point);
       }
 
-      const state = visit(id);
-      const parent = placeOf(state.parentId);
-
-      return { x: parent.x + state.point.x, y: parent.y + state.point.y };
+      return at;
     };
 
     planned.forEach(({ id }) => visit(id));

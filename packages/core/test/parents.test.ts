@@ -261,3 +261,56 @@ test("a move to another parent writes Move and keeps the screen place", () => {
     },
   ]);
 });
+
+const nodeAt = (id: string, parentId: string, x: number): CanvasObject => {
+  const table = tableAt(x, 0);
+
+  return { ...table, id, place: { ...table.place, parentId } };
+};
+
+const moveOf = (
+  id: string,
+  to: Parameters<typeof Table.move>[1],
+  state: Map<string, CanvasObject>,
+) => {
+  const object = state.get(id);
+  const node = object && readNode(Plan, object, state);
+
+  return node?.type === "table" ? Table.move(node, to) : expect.fail(`no table ${id}`);
+};
+
+test("a guest that leaves a table stays in place while the same edit moves the table", () => {
+  const state = new Map([
+    ["t", nodeAt("t", "", 100)],
+    ["g", nodeAt("g", "t", 10)],
+  ]);
+
+  const leave = moveOf("g", { parent: null }, state);
+  const move = moveOf("t", { x: 200 }, state);
+
+  for (const edit of [
+    [leave, move],
+    [move, leave],
+  ]) {
+    const changes = saved(writeChanges(Plan, edit, () => "new", undefined, state));
+    const left = changes.find(({ kind }) => kind.case === "move");
+
+    expect(left?.kind).toMatchObject({ value: { objectId: "g", point: { x: 110 * 64, y: 0 } } });
+  }
+});
+
+test("a loop of parents is written, for the core to refuse, also with a node inside it", () => {
+  const state = new Map(["a", "b", "c"].map((id, at) => [id, nodeAt(id, "", at * 10)]));
+
+  const edit = [
+    moveOf("a", { parent: idOf("b") }, state),
+    moveOf("b", { parent: idOf("a") }, state),
+    moveOf("c", { parent: idOf("a") }, state),
+  ];
+
+  const parents = saved(writeChanges(Plan, edit, () => "new", undefined, state)).map(({ kind }) =>
+    kind.case === "move" ? kind.value.place?.parentId : undefined,
+  );
+
+  expect(parents).toEqual(["b", "a", "a"]);
+});

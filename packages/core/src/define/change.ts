@@ -12,9 +12,8 @@ export type At = {
 type Parts = Required<Omit<At, "parent">>;
 
 /**
- * Pixels on the canvas. At least one part, and the others stay as they are. `x` and `y` are saved
- * together: with only one of them, the other one is what the given node has. With only `parent`,
- * the node stays where it is on the screen.
+ * Pixels on the canvas. At least one part, and the others stay as they are. With only `parent`, the
+ * node keeps its place on the canvas.
  */
 export type MoveTo =
   | ({

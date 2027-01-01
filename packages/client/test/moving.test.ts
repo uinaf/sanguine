@@ -134,7 +134,7 @@ async function setup(here: World) {
 }
 
 test.each(["table first", "guest first"] as const)(
-  "trap 1: one edit moves table and guest by 80 in canvas pixels (%s)",
+  "one edit moves table and guest by 80 in canvas pixels (%s)",
   async (order) => {
     const here = openWorld();
     const { ann, t1, ada } = await setup(here);
@@ -156,7 +156,7 @@ test.each(["table first", "guest first"] as const)(
   },
 );
 
-test("trap 2: a move with only x keeps the other part relative to the moved table", async () => {
+test("a move with only x keeps the other part relative to the moved table", async () => {
   const here = openWorld();
   const { ann, t1, ada } = await setup(here);
 
@@ -174,7 +174,7 @@ test("trap 2: a move with only x keeps the other part relative to the moved tabl
   });
 });
 
-test("trap 3: changing only the parent keeps the screen place", async () => {
+test("changing only the parent keeps the screen place", async () => {
   const here = openWorld();
   const { ann, t1, ada } = await setup(here);
 
@@ -202,7 +202,7 @@ test("trap 3: changing only the parent keeps the screen place", async () => {
   expect(t1.id).not.toBe(t2.id);
 });
 
-test("trap 4: two people offline move table and guest and meet at the table's new place", async () => {
+test("two people offline move table and guest and meet at the table's new place", async () => {
   const here = openWorld();
   const ann = await seat(here, "ann");
   const ben = await seat(here, "ben");
@@ -248,7 +248,7 @@ test("trap 4: two people offline move table and guest and meet at the table's ne
   expect(view(cam.canvas)).toEqual(view(ann.canvas));
 });
 
-test("trap 5: a moved table gives new values to every guest inside it, and only those", async () => {
+test("a moved table gives new values to every guest inside it, and only those", async () => {
   const here = openWorld();
   const ann = await seat(here, "ann");
 
@@ -294,7 +294,7 @@ test("trap 5: a moved table gives new values to every guest inside it, and only 
   expect(ann.canvas.get(Guest, c.id)).not.toBe(before.c);
 });
 
-test("trap 6: a missing parent, a loop, a deleted parent and children each say one thing", async () => {
+test("a missing parent, a loop, a deleted parent and children each say one thing", async () => {
   const here = openWorld();
   const { ann, t1, ada } = await setup(here);
 
@@ -336,7 +336,7 @@ test("trap 6: a missing parent, a loop, a deleted parent and children each say o
   });
 });
 
-test("trap 7: undo brings a guest back to its moved table, and kept gone values are canvas pixels", async () => {
+test("undo brings a guest back to its moved table, and kept gone values are canvas pixels", async () => {
   const here = openWorld();
   const { ann, t1, ada } = await setup(here);
 
