@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { instance, null_, number, parse, pipe, record, string, transform, union } from "valibot";
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { openProfiles } from "../worker/profiles.ts";
 
@@ -88,4 +88,17 @@ test("the owner cannot remove themselves or somebody who never came", async () =
   expect(await profiles.remove(writer, ann.id)).toBeUndefined();
   expect(await profiles.remove("Visitor-00000000", ann.id)).toBeUndefined();
   expect(profiles.mayEnter(writer)).toBe(true);
+});
+
+test("a person is out although their last profile ended before the owner said yes", async () => {
+  const profiles = open();
+  const { writer } = await comeIn(profiles, ben);
+
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 24 * 3_600_000 });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  expect(await profiles.remove(writer, ann.id)).toHaveLength(1);
+  expect(await profiles.visit(null, ben), "a new browser").toBe(410);
 });

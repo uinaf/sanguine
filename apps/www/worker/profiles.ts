@@ -124,9 +124,10 @@ export function openProfiles({ sql, sync }: Bound) {
 
     sql.exec(
       `INSERT INTO removal (writer, tester, requestId, isStored)
-       SELECT writer, tester, randomblob(16), 0 FROM profile WHERE tester = ? AND expires > ?
+       SELECT writer, tester, randomblob(16), 0 FROM profile
+       WHERE tester = ? AND (expires > ? OR writer = ?)
        ON CONFLICT DO NOTHING`,
-      ...[tester, Date.now()],
+      ...[tester, Date.now(), writer],
     );
     await sync();
 
