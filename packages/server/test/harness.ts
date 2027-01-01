@@ -41,9 +41,9 @@ export function newFolder(): string {
   return folder;
 }
 
-const ports = { first: 7000, last: 8999, each: 2 };
+const ports = { first: 7000, last: 8999, each: 3 };
 
-/** Nobody else gets it or the next one before the test ends. The lab and the bench take ports above 9,000. */
+/** Nobody else gets it or the next two before the test ends. The lab and the bench take ports above 9,000. */
 export async function freePort(): Promise<number> {
   const { port, free } = await reservePort(ports);
 
