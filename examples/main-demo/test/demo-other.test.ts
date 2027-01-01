@@ -73,7 +73,7 @@ test("a person without a mouse can do all of it with the keyboard", async ({ ski
   await ann.presses("Space", `Undo: ${ask}`);
   await expect
     .poll(ann.heard)
-    .toContain("Undone by you. 39 cards are back. 1 card stays as it is:");
+    .toContain("Undone by you. Its changes to 39 cards are undone. 1 card stays as it is:");
   await expect.poll(ann.heard).toContain("Choose the date: week 20, by you");
   expect(await ann.heard(), "no count on the way").not.toContain("Not finished");
 });
