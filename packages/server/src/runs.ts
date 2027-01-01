@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { inspect } from "node:util";
 
 import type { Tab } from "@sanguine.build/client";
@@ -165,9 +164,13 @@ const ignoreResult = (work: Promise<unknown>): Promise<void> =>
     () => {},
   );
 
+const after = (clock: Tab["clock"], ms: number, stopped: AbortSignal, act: () => void): void =>
+  void clock.sleep(ms, stopped).then(() => !stopped.aborted && act());
+
 function watchSpace(
   canvas: LiveCanvas<AnyCanvas>,
   { ms, saved, giveUp }: { ms: number; saved: () => number; giveUp: (wait: Wait) => void },
+  clock: Tab["clock"],
 ): () => void {
   let waiting: AbortController | undefined;
   let latest: Wait | undefined;
@@ -190,12 +193,7 @@ function watchSpace(
     if (wait !== undefined && waiting === undefined) {
       before = saved();
       waiting = new AbortController();
-      sleep(ms, undefined, { signal: waiting.signal }).then(
-        () => {
-          giveUp(latest ?? wait);
-        },
-        () => {},
-      );
+      after(clock, ms, waiting.signal, () => giveUp(latest ?? wait));
     }
   };
 
@@ -252,7 +250,7 @@ export function openRuns(parts: Parts): Runs {
     let ended: Promise<void> | undefined;
 
     const cutLater = () => {
-      sleep(stopMs, undefined, { signal: over.signal }).then(cut.resolve, () => {});
+      after(tab.clock, stopMs, over.signal, () => cut.resolve());
     };
 
     const sender = { id: name, agent: { personId } };
@@ -266,7 +264,7 @@ export function openRuns(parts: Parts): Runs {
 
     const drop = (id: string) => canvas.drop(id).catch(tab.report);
 
-    const unwatch = watchSpace(canvas, {
+    const watching: Parameters<typeof watchSpace>[1] = {
       ms: patienceMs,
       saved: () => tally.saved,
       giveUp: (wait) => {
@@ -275,7 +273,9 @@ export function openRuns(parts: Parts): Runs {
         full.abort(wait.refused);
         cutLater();
       },
-    });
+    };
+
+    const unwatch = watchSpace(canvas, watching, tab.clock);
 
     async function finish(): Promise<string> {
       await canvas.loaded;
@@ -323,7 +323,7 @@ export function openRuns(parts: Parts): Runs {
           note(
             `${name} stops: "${definition.name}" can only be read now. What it has sent waits for the repair.`,
           );
-          sleep(stopMs, undefined, { signal: over.signal }).then(givenUp.resolve, () => {});
+          after(tab.clock, stopMs, over.signal, () => givenUp.resolve(undefined));
 
           return;
         }

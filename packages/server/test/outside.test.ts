@@ -1,7 +1,6 @@
 import { once } from "node:events";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { openOn } from "@sanguine.build/client/inside";
 import { parse, record, string, tuple, unknown } from "valibot";
@@ -9,11 +8,21 @@ import { type AnyCanvas, defineCanvas, defineNode, field } from "@sanguine.build
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { newTab } from "../../testing/src/tab.ts";
-import { call as limits } from "../src/budget.ts";
+import { newClock } from "../../room/test/harness.ts";
+import { call as limits, stopMs } from "../src/budget.ts";
 import { newCopies } from "../src/copies.ts";
 import { answerCall } from "../src/outside/door.ts";
 import { openOutsideRuns } from "../src/outside/work.ts";
-import { freePort, newAgentTabs, newDevice, open, readLog, sees } from "./harness.ts";
+import {
+  drive,
+  freePort,
+  newAgentTabs,
+  newDevice,
+  open,
+  readLog,
+  sees,
+  seesWith,
+} from "./harness.ts";
 import { Task, Weeks } from "./planner.ts";
 
 type Called = { readonly status: number; readonly text: string };
@@ -59,6 +68,48 @@ async function openWeeks(...titles: ReadonlyArray<string>) {
   }
 
   return { ...opened, page, call: callAt(opened.port) };
+}
+
+async function openHeldWeeks(...titles: ReadonlyArray<string>) {
+  const clock = newClock();
+  const { openTab } = await newAgentTabs(undefined, { clock });
+  const page = await openOn(Weeks, "weeks", openTab("weeks", { id: "you" }));
+
+  onTestFinished(() => page[Symbol.asyncDispose]());
+  await page.loaded;
+
+  if (titles.length > 0) {
+    await page.edit(titles.map((title) => Task.create({ title, week: 1 })));
+  }
+
+  const runs = openOutsideRuns({
+    note: () => {},
+    report: (error) => {
+      throw error;
+    },
+    clock,
+    openCanvas: (canvas, sender) => openOn(canvas, canvas.name, openTab(canvas.name, sender)),
+  });
+
+  onTestFinished(() => drive(clock, runs[Symbol.asyncDispose]()));
+
+  const at = {
+    canvas: Weeks,
+    person: "you",
+    runs,
+    waitForHold: async () => {},
+  };
+
+  const server = createServer((req, res) => {
+    void answerCall(at, req.url?.split("/").at(-1) ?? "", req, res);
+  });
+
+  const port = await freePort();
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  onTestFinished(() => server[Symbol.asyncDispose]());
+
+  return { page, call: callAt(port), clock, server };
 }
 
 const Table = defineNode("table", {
@@ -252,10 +303,12 @@ test("E15: an identical partial reread invalidates only that row, even for a rem
 
 test.each(["edit", "finish", "stop"])("P11: HTTP snapshot wait (%s)", async (waiting) => {
   const resume = Promise.withResolvers<void>();
+  const clock = newClock();
 
   const { openTab, readLog: log } = await newAgentTabs(undefined, {
     longestLog: { entries: 2 },
     beforeCheck: resume.promise,
+    clock,
   });
 
   await using page = await openOn(Weeks, "weeks", openTab("weeks", { id: "ann" }));
@@ -268,6 +321,7 @@ test.each(["edit", "finish", "stop"])("P11: HTTP snapshot wait (%s)", async (wai
     report: (error) => {
       throw error;
     },
+    clock,
     openCanvas: (canvas, sender) =>
       openOn(canvas, canvas.name, { ...openTab(canvas.name, sender), copies: copies(canvas) }),
   });
@@ -306,7 +360,10 @@ test.each(["edit", "finish", "stop"])("P11: HTTP snapshot wait (%s)", async (wai
       expect(await page.stop(numberOf(run))).toEqual({ status: "saved" });
       expect((await call("start", claude)).text).toContain("stopped_by_person");
     } else {
-      const ending = waiting === "edit" ? await call("finish", { run }) : await pending;
+      const finishing = waiting === "edit" ? call("finish", { run }) : pending;
+      await sees(() => work.over, "finished");
+      clock.pass(stopMs);
+      const ending = await finishing;
       expect(ending.status).toBe(409);
       expect(ending.text).toContain("not confirmed");
     }
@@ -892,7 +949,7 @@ test("a change has the type of the node that the agent was shown, and no call ca
 const moveToThree = (update: string) => ({ update, set: { week: 3 } });
 
 test("H9: a held batch names the direct blocker and needs fresh reads for both targets", async () => {
-  const { page, call } = await openWeeks("Paint", "Build", "Pack");
+  const { page, call } = await openHeldWeeks("Paint", "Build", "Pack");
   const run = runIn(await call("start", claude));
 
   const [held = expect.fail(), other = expect.fail(), untouched = expect.fail()] = rowsIn(
@@ -936,7 +993,7 @@ test("H9: a held batch names the direct blocker and needs fresh reads for both t
 });
 
 test("a node that a person holds is refused, and can be edited after that", async () => {
-  const { page, call } = await openWeeks("Paint", "Build");
+  const { page, call } = await openHeldWeeks("Paint", "Build");
   const run = runIn(await call("start", claude));
   const [task = expect.fail("there is no task")] = page.list(Task);
 
@@ -1175,12 +1232,13 @@ test("the runs that are open end as failed with the server", async () => {
 });
 
 test("a run without a call ends as failed, and each call gives it more time", async () => {
-  const { openTab, readLog: read } = await newAgentTabs();
+  const clock = newClock();
+  const { openTab, readLog: read } = await newAgentTabs(undefined, { clock });
   const copiesOf = newCopies();
   const quietMs = 400;
 
   await using runs = openOutsideRuns({
-    ...{ quietMs, note: () => {}, report: () => {} },
+    ...{ quietMs, note: () => {}, report: () => {}, clock },
     openCanvas: (canvas, sender) =>
       openOn(canvas, canvas.name, { ...openTab(canvas.name, sender), copies: copiesOf(canvas) }),
   });
@@ -1194,17 +1252,17 @@ test("a run without a call ends as failed, and each call gives it more time", as
   const { name } = started.work;
 
   for (let calls = 0; calls < 4; calls += 1) {
-    await sleep(quietMs / 2);
+    clock.pass(quietMs / 2);
     expect(runs.find(Weeks, "ann", name)).toBe(started.work);
   }
 
-  await expect.poll(() => started.work.over, { timeout: 5000 }).toBe("quiet");
+  await seesWith(clock, () => started.work.over, "quiet");
   expect(runs.find(Weeks, "ann", name)).toMatchObject({
     why: "quiet",
     tally: { saved: 0, unknown: 0 },
   });
-  await runs[Symbol.asyncDispose]();
-  expect((await read()).at(-1)).toBe("2: Claude 1 for ann ends 1, failed");
+  await drive(clock, runs[Symbol.asyncDispose]());
+  expect((await drive(clock, read())).at(-1)).toBe("2: Claude 1 for ann ends 1, failed");
 });
 
 test("too many open calls are refused, and there is room again when they end", async () => {
