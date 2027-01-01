@@ -129,6 +129,8 @@ export function cloudflareServer<Env extends Bindings>({
       backendOf(env, canvas).reached(canvas),
     endAccess: async (env: Env, canvas: string, request: EndAccess): Promise<EndResult> =>
       backendOf(env, canvas).endAccess(canvas, request),
+    hide: async (env: Env, canvas: string, ids: ReadonlySet<string>): Promise<void> =>
+      backendOf(env, canvas).hide(canvas, ids),
     fetch: async (request: Request, env: Env): Promise<Response> => {
       const { origin, pathname } = new URL(request.url);
       const isUpgrade = request.headers.get("upgrade")?.toLowerCase() === "websocket";

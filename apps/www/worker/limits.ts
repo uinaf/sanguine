@@ -17,10 +17,13 @@ export const lobby = { most: 16, eachProfile: 8 };
 export const profiles = { each: 16, seconds: 30 * 24 * 60 * 60 };
 
 /** `most` seconds also bounds how long a tester who lost access stays connected. */
-export const passSeconds = { most: 600, askBefore: 60 };
+export const passSeconds = { most: 600 };
 
 /** `queued`: what may wait for a page that reads too slowly. One entry can have 4 MiB. */
 export const sockets = { helloMs: 5000, answerMs: 10_000, queuedBytes: 6 * 1024 * 1024 };
+
+/** How long the owner waits for the drawing to store a removal. After a start it can take 6 seconds. */
+export const removalAnswerMs = 10_000;
 
 /** A message with a pass is never larger. */
 export const passMessageBytes = 8 * 1024;

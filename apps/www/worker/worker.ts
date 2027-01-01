@@ -1,13 +1,13 @@
 import { type Tester, verify } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
-import { type Action, askEntrance, canvasPath } from "./entrance.ts";
+import { type Action, askAsOwner, askEntrance, canvasPath } from "./entrance.ts";
 
 export { Checker } from "@sanguine.build/cloudflare/checker";
 
 export { Canvas, Entrance } from "./entrance.ts";
 
-const deny = (status: number): Response =>
-  new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+const deny = (status: number, why: string | null = null): Response =>
+  new Response(why, { status, headers: { "Cache-Control": "no-store" } });
 
 const actions: ReadonlyMap<string, { readonly action: Action; readonly method: string }> = new Map([
   ["/profile/pass", { action: "pass", method: "POST" }],
@@ -32,6 +32,37 @@ function guarded(answer: Response, cache = "private, no-cache", cookie?: string 
   return new Response(answer.body, { status, statusText, headers });
 }
 
+async function ownerAnswer(
+  request: Request,
+  env: Env,
+  tester: Tester,
+  isOwn: boolean,
+): Promise<Response> {
+  const { origin, pathname, searchParams } = new URL(request.url);
+  const action = pathname === "/owner" ? "people" : pathname.slice("/owner/".length);
+
+  if (action === "people" && request.method === "GET") {
+    return askAsOwner(env, tester, action, searchParams.get("remove") ?? "");
+  }
+
+  if (action !== "remove" && action !== "restore") {
+    return deny(404);
+  }
+
+  if (request.method !== "POST") {
+    return deny(405);
+  }
+
+  if (!isOwn) {
+    return deny(403);
+  }
+
+  const writer = new URLSearchParams(await request.text()).get("writer") ?? "";
+  const { ok, status } = await askAsOwner(env, tester, action, writer);
+
+  return ok ? Response.redirect(`${origin}/owner`, 303) : deny(status);
+}
+
 async function page(request: Request, env: Env, tester: Tester): Promise<Response> {
   const { pathname } = new URL(request.url);
 
@@ -54,6 +85,13 @@ async function page(request: Request, env: Env, tester: Tester): Promise<Respons
   }
 
   const visit = await askEntrance(env, "visit", tester, request);
+
+  if (visit.status === 410) {
+    return guarded(
+      new Response("The owner has removed you from this drawing.", { status: 403 }),
+      "no-store",
+    );
+  }
 
   if (visit.status === 403 || visit.status === 429) {
     const message =
@@ -96,6 +134,10 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
     return deny(verdict.tag === "refused" ? 403 : 503);
   }
 
+  if (verdict.isOwner && (pathname === "/owner" || pathname.startsWith("/owner/"))) {
+    return guarded(await ownerAnswer(request, env, verdict.tester, isOwn), "no-store");
+  }
+
   if (known === undefined) {
     return page(request, env, verdict.tester);
   }
@@ -122,6 +164,8 @@ export default {
   fetch: async (request: Request, env: Env): Promise<Response> => {
     const config = readConfig(env);
 
-    return config === undefined ? deny(503) : answer(request, env, config);
+    return config === undefined
+      ? deny(503, "This canvas is closed for now. Your strokes are safe. Try again later.")
+      : answer(request, env, config);
   },
 };

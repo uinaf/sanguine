@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
-import { glob, mkdtemp, readFile, rm } from "node:fs/promises";
+import { glob, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import {
   type IncomingHttpHeaders,
   type OutgoingHttpHeaders,
@@ -18,6 +18,7 @@ import { array, number, object, parse, string } from "valibot";
 import { build } from "vite";
 import { expect, onTestFinished } from "vite-plus/test";
 
+import { secret } from "../../../packages/access/test/by-hand.ts";
 import { readBuilt } from "../../../tools/built.ts";
 import { startWorkerd } from "../../../tools/workerd.ts";
 
@@ -94,7 +95,9 @@ export const settings = (origin: string) => ({
   ORIGIN: origin,
   ACCESS_ISSUER: issuer,
   ACCESS_AUDIENCE: audience,
+  PASS_SECRET: secret,
   TESTERS: "ann@example.org, Ben@example.org",
+  OWNER: "Ann@example.org",
 });
 
 const configFor = (vars: Readonly<Record<string, string>>, modules: string): string =>
@@ -208,7 +211,9 @@ async function openEdge(port: () => number) {
     open.add(socket);
     socket.on("close", () => open.delete(socket));
   });
-  edge.on("request", ({ method, url, headers }, response) => {
+  edge.on("request", (given, response) => {
+    const { method, url, headers } = given;
+
     const asked = askWorker(
       { host: "127.0.0.1", port: port(), method, path: url, headers: forward(headers) },
       (answer) => {
@@ -218,7 +223,7 @@ async function openEdge(port: () => number) {
     );
 
     asked.on("error", () => response.destroy());
-    asked.end();
+    given.pipe(asked);
   });
   edge.on("upgrade", ({ url, headers }, page) => {
     const asked = askWorker({
@@ -269,11 +274,11 @@ type Asking = {
   readonly headers?: Readonly<Record<string, string>>;
 };
 
-let files: Promise<Record<string, string | Uint8Array>> | undefined;
+const files = new Map<string, Promise<Record<string, string | Uint8Array>>>();
 
-async function buildAll() {
+async function buildAll(worker: string) {
   return {
-    "worker.js": await bundle("../worker/worker.ts", true),
+    "worker.js": await bundle(worker, true),
     "page.js": await bundle("restricted-page.ts", false),
     "core.wasm": await readBuilt("core"),
     ...{ "assets.js": assets, "outbound.js": outbound() },
@@ -324,21 +329,28 @@ async function siteAssets(folder: string) {
 }
 
 /** The Worker of this folder in the server that Cloudflare publishes, behind HTTPS and Access. */
-export async function openRestricted(without?: string, folder?: string) {
-  files ??= buildAll();
+export async function openRestricted(
+  without?: string,
+  folder?: string,
+  worker = "../worker/worker.ts",
+) {
+  const built = files.get(worker) ?? buildAll(worker);
+
+  files.set(worker, built);
 
   let port = 0;
   const edge = await openEdge(() => port);
 
   onTestFinished(edge.close);
 
-  const vars = Object.entries(settings(edge.origin)).filter(([name]) => name !== without);
+  const given = Object.entries(settings(edge.origin)).filter(([name]) => name !== without);
+  const vars = Object.fromEntries(given);
   const site = folder ? await siteAssets(folder) : undefined;
 
   const server = await startWorkerd({
-    ...(await files),
+    ...(await built),
     ...site?.content,
-    "config.capnp": configFor(Object.fromEntries(vars), site?.modules ?? ""),
+    "config.capnp": configFor(vars, site?.modules ?? ""),
   });
 
   onTestFinished(server.stop);
@@ -346,8 +358,12 @@ export async function openRestricted(without?: string, folder?: string) {
 
   return {
     origin: edge.origin,
+    ca: edge.ca,
     kill: server.kill,
-    start: async () => {
+    start: async (changes: Readonly<Record<string, string>> = {}) => {
+      const config = configFor({ ...vars, ...changes }, site?.modules ?? "");
+
+      await writeFile(join(server.folder, "config.capnp"), config);
       await server.start();
       port = server.port();
     },

@@ -1,16 +1,13 @@
-import { randomBytes } from "node:crypto";
-
-import { readPass, type Secrets, signPass } from "@sanguine.build/access";
+import { readPass, signPass } from "@sanguine.build/access";
 import { cloudflareServer } from "@sanguine.build/cloudflare";
-import { decodeServerMessage, encodeClientMessage, type Welcome } from "@sanguine.build/proto/v1";
-import { pageBytes, protocol } from "@sanguine.build/proto/protocol";
-import { instance, is, pipe, string, uuid } from "valibot";
+import { is, pipe, string, uuid } from "valibot";
 
 import type { Tester } from "./access.ts";
-import { type Env, readConfig } from "./config.ts";
+import { type Config, type Env, readConfig } from "./config.ts";
 import { Drawing } from "./drawing.ts";
 import { openDoor } from "./door.ts";
-import { passSeconds, presence as presenceLimits, sockets } from "./limits.ts";
+import { passSeconds, presence as presenceLimits, removalAnswerMs } from "./limits.ts";
+import { ownerPage } from "./owner.ts";
 import { type ObjectState, openSocket, type ServerSocket, takeSocket } from "./platform.ts";
 import { openPresence } from "./presence.ts";
 import { openProfiles, type Profile } from "./profiles.ts";
@@ -18,19 +15,29 @@ import { openProfiles, type Profile } from "./profiles.ts";
 /** `ended`: the Worker saw the sign-in end, so this only tells whether the profile is still good. */
 export type Action = "visit" | "pass" | "ended" | "canvas" | "presence";
 
-const writerHeader = "X-Sanguine-Writer";
 const canvas = Drawing.name;
 const streamId = pipe(string(), uuid());
 
 export const canvasPath = `/sanguine/canvas/${encodeURIComponent(canvas)}`;
 
+function settingsOf(env: Env): Config {
+  const config = readConfig(env);
+
+  if (config === undefined) {
+    throw new Error("this host is closed");
+  }
+
+  return config;
+}
+
 const app = cloudflareServer<Env>({
   canvases: [Drawing],
-  person: (request) => {
-    const id = request.headers.get(writerHeader);
+  secrets: (env) => [settingsOf(env).PASS_SECRET],
+});
 
-    return id === null ? null : { id };
-  },
+const inNewRoom = (env: Env): Env => ({
+  ...env,
+  CANVAS: { getByName: (name) => env.CANVAS.getByName(`${name}-6`) },
 });
 
 export const { Canvas } = app;
@@ -68,6 +75,20 @@ export function askEntrance(
   return env.ENTRANCE.getByName(canvas).fetch(new Request(asked, { headers }));
 }
 
+/** What the owner wants. The Worker has already checked that it is the owner. */
+export async function askAsOwner(
+  env: Env,
+  { id }: Tester,
+  action: "people" | "remove" | "restore",
+  writer = "",
+): Promise<Response> {
+  const asked = new URL(`https://entrance.invalid/owner/${action}`);
+
+  asked.search = String(new URLSearchParams({ id, writer }));
+
+  return env.ENTRANCE.getByName(canvas).fetch(new Request(asked));
+}
+
 const say = (status: number, text: string | null = null, headers?: HeadersInit): Response =>
   new Response(text, { status, ...(headers && { headers }) });
 
@@ -85,95 +106,38 @@ function report(error: Error): void {
 }
 
 /**
- * Who comes to the canvas: the profiles, their passes and what they show while they draw. It has the
- * secret of the passes only in its memory. After a restart, each page gets a new pass by itself.
+ * Who comes to the canvas: the profiles, their passes and what they show while they draw. The room
+ * checks each pass again by itself.
+ *
+ * It finds the room under a name with "-6", the format of the saved entries. The object under the plain
+ * name has the old drawing in format 5, which no version since undo can open. It stays for the way back
+ * to the version before, and can be deleted later. The name with "-6" has to stay, because the new
+ * drawing is stored under it.
  */
 export class Entrance {
   readonly #env: Env;
   readonly #profiles: ReturnType<typeof openProfiles>;
-  readonly #secrets: Secrets = [randomBytes(32).toString("base64")];
   readonly #join = openPresence();
   readonly #door = openDoor();
-  #room: Promise<Pick<Welcome, "historyId" | "position">> | undefined;
 
   constructor({ storage }: ObjectState, env: Env) {
-    this.#env = env;
+    this.#env = inNewRoom(env);
     this.#profiles = openProfiles({
       sql: storage.sql,
       sync: () => storage.sync(),
     });
   }
 
-  async #openRoom(writer: string): Promise<ServerSocket> {
-    const origin = readConfig(this.#env)?.ORIGIN;
+  async #openRoom(): Promise<ServerSocket> {
+    const headers = { origin: settingsOf(this.#env).ORIGIN, upgrade: "websocket" };
 
-    if (origin === undefined) {
-      throw new Error("this host is closed");
-    }
-
-    const headers = { origin, upgrade: "websocket", [writerHeader]: writer };
-
-    return takeSocket(await app.fetch(new Request(origin + canvasPath, { headers }), this.#env));
-  }
-
-  async #ask(): Promise<Pick<Welcome, "historyId" | "position">> {
-    const hello = encodeClientMessage({
-      oldestOpenEdit: 1,
-      kind: {
-        case: "hello",
-        value: {
-          ...{ protocol, clientId: "", historyId: "", position: 0, pass: "" },
-          page: new Uint8Array(randomBytes(pageBytes)),
-        },
-      },
-    });
-
-    if (!hello.ok) {
-      throw new Error("cannot encode a hello");
-    }
-
-    const room = await this.#openRoom("Entrance");
-    const heard = Promise.withResolvers<Welcome>();
-
-    const timer = setTimeout(() => {
-      heard.reject(new Error("the room said no welcome in time"));
-    }, sockets.answerMs);
-
-    room.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-      const read = is(instance(ArrayBuffer), data)
-        ? decodeServerMessage(new Uint8Array(data))
-        : undefined;
-
-      if (read?.ok === true && read.value.kind.case === "welcome") {
-        heard.resolve(read.value.kind.value);
-      }
-    });
-    room.addEventListener("close", () => {
-      heard.reject(new Error("the room closed before its welcome"));
-    });
-    room.send(new Uint8Array(hello.bytes));
-
-    try {
-      const { historyId, position } = await heard.promise;
-
-      return { historyId, position };
-    } finally {
-      clearTimeout(timer);
-      room.close();
-    }
-  }
-
-  #reached() {
-    this.#room ??= this.#ask().catch((error: unknown) => {
-      this.#room = undefined;
-      throw error;
-    });
-
-    return this.#room;
+    return takeSocket(
+      await app.fetch(new Request(headers.origin + canvasPath, { headers }), this.#env),
+    );
   }
 
   async #sign({ writer }: Profile, until: number): Promise<Response> {
-    const { historyId: history, position } = await this.#reached();
+    const { history, position } = await app.reached(this.#env, canvas);
     const now = Date.now();
 
     const lastsSeconds = Math.min(
@@ -186,7 +150,8 @@ export class Entrance {
     }
 
     const pass = await signPass({
-      ...{ secrets: this.#secrets, canvas, history, position, now, lastsSeconds },
+      ...{ secrets: [settingsOf(this.#env).PASS_SECRET], canvas },
+      ...{ history, position, now, lastsSeconds },
       person: { id: writer, name: writer },
       can: ["view", "edit"],
     });
@@ -200,12 +165,15 @@ export class Entrance {
     this.#door.knock(writer, {
       ...{ page, report },
       read: async (signed) => {
-        const { historyId: history } = await this.#reached();
-        const read = await readPass(signed, { secrets: this.#secrets, canvas, history });
+        const secrets = [settingsOf(this.#env).PASS_SECRET] as const;
+        const { history } = await app.reached(this.#env, canvas);
+        const read = await readPass(signed, { secrets, canvas, history });
 
-        return read.tag === "pass" && read.pass.person.id === writer ? read.pass : undefined;
+        const isTheirs = read.tag === "pass" && read.pass.person.id === writer;
+
+        return isTheirs && this.#profiles.mayEnter(writer) ? read.pass : undefined;
       },
-      openRoom: () => this.#openRoom(writer),
+      openRoom: () => this.#openRoom(),
     });
 
     return answer;
@@ -268,8 +236,73 @@ export class Entrance {
     return answer;
   }
 
+  async #storeRemoval(personId: string, requestId: Uint8Array): Promise<boolean> {
+    const late = Promise.withResolvers<"late">();
+
+    const timer = setTimeout(() => {
+      late.resolve("late");
+    }, removalAnswerMs);
+
+    try {
+      const end = { personId, endsRuns: true, by: "owner", requestId };
+      const answer = await Promise.race([app.endAccess(this.#env, canvas, end), late.promise]);
+
+      return answer !== "late" && answer.tag === "stored";
+    } catch (cause) {
+      report(new Error("the drawing did not store a removal", { cause }));
+
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #remove(writer: string, owner: string): Promise<Response> {
+    const endings = await this.#profiles.remove(writer, owner);
+
+    if (endings === undefined) {
+      return say(404);
+    }
+
+    for (const ending of endings) {
+      this.#door.endCursors(ending.writer);
+    }
+
+    await Promise.all(
+      endings.map(async ({ writer: personId, requestId }) => {
+        if (await this.#storeRemoval(personId, requestId)) {
+          await this.#profiles.stored(personId);
+        } else {
+          this.#door.endPlaces(personId);
+        }
+      }),
+    );
+
+    return say(204);
+  }
+
+  async #answerOwner(action: string, asked: URLSearchParams): Promise<Response> {
+    const [owner, writer] = [asked.get("id") ?? "", asked.get("writer") ?? ""];
+
+    switch (action) {
+      case "/owner/people":
+        return ownerPage(this.#profiles.people(owner), writer);
+      case "/owner/remove":
+        return this.#remove(writer, owner);
+      case "/owner/restore":
+        return say((await this.#profiles.restore(writer)) ? 204 : 409);
+      default:
+        return say(404);
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
+
+    if (pathname.startsWith("/owner/")) {
+      return this.#answerOwner(pathname, searchParams);
+    }
+
     const tester = { id: searchParams.get("id") ?? "", until: Number(searchParams.get("until")) };
     const cookies = request.headers.get("cookie");
 

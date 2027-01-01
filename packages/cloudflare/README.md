@@ -73,7 +73,10 @@ const answer = await app.endAccess(env, "plan", {
 ```
 
 - **To remove somebody,** stop signing passes for them first and store the request id. Then call `endAccess` until it answers `stored`, each time with the same request. Before that, nothing is certain. After every start of the object, it can take 6 seconds.
-- **`reached` and `endAccess` check nobody.** Call them only from your own backend, and never straight from a request of a page.
+- **To hide objects from everybody,** call `hide(env, "plan", ids)` with the ids of all objects that are hidden from now on. From then on, every page and everybody who comes later gets their fields blank: empty texts, 0 and `false`. An object that is not valid that way is not in the lists of a page at all. Their type, place, writer and times still go out. All connections start again.
+- **Who already has an object on the screen keeps it** until an edit changes it. So save an edit that empties its fields too. Call `hide` first, or the old content still goes to people who come in between.
+- **Hiding deletes nothing.** The storage and its backups keep the content, and `hide` without the id shows it again.
+- **`reached`, `endAccess` and `hide` check nobody.** Call them only from your own backend, and never straight from a request of a page.
 - **No agents yet.** A server with `secrets` refuses to start with `agents`, and it turns away a pass that names an agent. A stopped agent could still start again with an old pass ([#47](https://github.com/uinaf/sanguine/issues/47)).
 
 ## Run Checker in a separate Worker
