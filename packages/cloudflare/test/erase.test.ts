@@ -23,6 +23,7 @@ import {
   newCore,
   remove,
   seenUpTo,
+  set,
   startRun,
   undoRun,
   view,
@@ -107,9 +108,14 @@ async function openLog(isDeleted = true) {
   ann.edit(asks("A2/x", "ann", undoRun(2)));
   await hears(ann, "A2 saved");
 
+  for (let number = 3; number <= 120; number += 1) {
+    ann.edit(edit(`A${number}/x`, "ann", [set("other", "text", `b${number}`)]));
+    await hears(ann, `A${number} saved`);
+  }
+
   if (isDeleted) {
-    ann.edit(edit("A3/x", "ann", [remove("card")]));
-    await hears(ann, "A3 saved");
+    ann.edit(edit("A121/x", "ann", [remove("card")]));
+    await hears(ann, "A121 saved");
   }
 
   const { storage, database, entries } = openStorage();

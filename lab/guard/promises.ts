@@ -294,6 +294,12 @@ export const promises: Array<Promised> = [
     promise: "When an app hides an object, its content goes to nobody, and it can be shown again",
   },
   {
+    id: "erased-means-gone",
+    group: "access",
+    promise:
+      "What was in an erased object is in no entry and no snapshot any more, and the rest of the canvas stays as it was",
+  },
+  {
     id: "a-stranger-opens-nothing",
     group: "access",
     promise:

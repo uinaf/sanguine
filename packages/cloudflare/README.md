@@ -76,7 +76,9 @@ const answer = await app.endAccess(env, "plan", {
 - **To hide objects from everybody,** call `hide(env, "plan", ids)` with the ids of all objects that are hidden from now on. From then on, every page and everybody who comes later gets their fields blank: empty texts, 0 and `false`. An object that is not valid that way is not in the lists of a page at all. Their type, place, writer and times still go out. All connections start again.
 - **Who already has an object on the screen keeps it** until an edit changes it. So save an edit that empties its fields too. Call `hide` first, or the old content still goes to people who come in between.
 - **Hiding deletes nothing.** The storage and its backups keep the content, and `hide` without the id shows it again.
-- **`reached`, `endAccess` and `hide` check nobody.** Call them only from your own backend, and never straight from a request of a page.
+- **To delete the content for good,** delete the objects with an edit, then call `erase(env, "plan", ids)`. It takes what was in them out of every saved entry and deletes all snapshots. All connections start again, and the next opening reads the whole log. If it throws, call it again with the same ids. An object that is still on the canvas stops it, and then it changes nothing. There is no way back.
+- **What `erase` does not reach:** a copy of the object under another id, pages that still have it on the screen, and your own storage. Cloudflare can [restore an object to any point in the past 30 days](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api). Traces can also stay in unused space of the database file until something else takes that space.
+- **`reached`, `endAccess`, `hide` and `erase` check nobody.** Call them only from your own backend, and never straight from a request of a page.
 - **No agents yet.** A server with `secrets` refuses to start with `agents`, and it turns away a pass that names an agent. A stopped agent could still start again with an old pass ([#47](https://github.com/uinaf/sanguine/issues/47)).
 
 ## Run Checker in a separate Worker
