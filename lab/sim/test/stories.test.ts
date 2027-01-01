@@ -437,6 +437,25 @@ test("a stored edit waits for its lookup before the page says it is saved", asyn
   expect((await runStory(story, { module })).troubles).toEqual([]);
 });
 
+test("a refusal under a number that came back counts from its first arrival", async () => {
+  const story: Story = {
+    ...{ seed: 2_204_842, calm: false, tabs: 1, servers: 1, last: 1, lasts: 20_504 },
+    steps: [
+      { do: "journal", at: 0, server: 1, how: "stored, answer unknown", times: 1 },
+      { do: "silence", at: 100, tab: 1 },
+      { do: "journal", at: 1000, server: 1, how: "unavailable", times: 5 },
+      { do: "page core", at: 2000, tab: 1 },
+      { do: "edit", at: 5000, tab: 1, act: "create", card: 3, id: 11 },
+      { do: "edit", at: 6000, tab: 1, act: "set a field twice", card: 2, id: 13 },
+      { do: "old copy", at: 9000, tab: 1, lasts: 2827 },
+      { do: "edit", at: 9000, tab: 1, act: "create", card: 2, id: 2 },
+      { do: "old copy", at: 9000, tab: 1, lasts: 6480 },
+    ],
+  };
+
+  expect((await runStory(story, { module })).troubles).toEqual([]);
+});
+
 test("a token holds the whole story", () => {
   const story = newStory(7, 2);
 
