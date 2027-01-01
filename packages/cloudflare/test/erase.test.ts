@@ -33,6 +33,7 @@ import { eraseObjects } from "../src/erase.ts";
 
 const secret = "a secret";
 const canvas = "canvas";
+const longest = { entries: 200, bytes: 1_000_000 };
 
 const Blob = pipe(
   instance(Uint8Array),
@@ -160,7 +161,7 @@ test("erasing leaves the same canvas, without the content in the log or in a lat
 
   const erasing = eraseObjects(
     {
-      storage,
+      ...{ storage, longest },
       rooms: {
         reopen: async () => {
           ends += 1;
@@ -186,9 +187,11 @@ test("erasing leaves the same canvas, without the content in the log or in a lat
 });
 
 test.each([
-  { why: "still on the canvas", isDeleted: false, first: 1 },
-  { why: "the log starts at 2", isDeleted: true, first: 2 },
-])("nothing is erased: $why", async ({ why, isDeleted, first }) => {
+  { why: "still on the canvas", isDeleted: false, first: 1, most: longest },
+  { why: "the log starts at 2", isDeleted: true, first: 2, most: longest },
+  { why: "too many entries", isDeleted: true, first: 1, most: { ...longest, entries: 100 } },
+  { why: "too many bytes", isDeleted: true, first: 1, most: { ...longest, bytes: 1000 } },
+])("nothing is erased: $why", async ({ why, isDeleted, first, most }) => {
   const { storage, database, entries, takeSnapshot } = await openLog(isDeleted);
 
   database.prepare("DELETE FROM entry WHERE position < ?").run(first);
@@ -197,7 +200,11 @@ test.each([
   const before = entries();
 
   await expect(
-    eraseObjects({ storage, rooms: { reopen: async () => {} } }, canvas, new Set(["card"])),
+    eraseObjects(
+      { storage, longest: most, rooms: { reopen: async () => {} } },
+      canvas,
+      new Set(["card"]),
+    ),
   ).rejects.toThrow(why);
   expect(entries()).toEqual(before);
   expect(database.prepare("SELECT name FROM snapshot").all()).toHaveLength(1);

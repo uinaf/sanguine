@@ -1,10 +1,11 @@
 import { type ObjectStorage, rewriteLog } from "@sanguine.build/journal/object";
-import type { Rooms } from "@sanguine.build/room";
+import type { LongestLog, Rooms } from "@sanguine.build/room";
 import { openEraser } from "@sanguine.build/room/erased";
 
 type Parts = {
   readonly storage: Pick<ObjectStorage, "sql" | "transactionSync" | "sync">;
   readonly rooms: Pick<Rooms, "reopen">;
+  readonly longest: LongestLog;
 };
 
 const mostPasses = 5;
@@ -15,7 +16,7 @@ const mostPasses = 5;
  * finds nothing is the last one. A later call goes on where one has stopped.
  */
 export async function eraseObjects(
-  { storage, rooms }: Parts,
+  { storage, rooms, longest }: Parts,
   canvas: string,
   ids: ReadonlySet<string>,
 ): Promise<void> {
@@ -24,10 +25,14 @@ export async function eraseObjects(
 
     const eraser = openEraser(ids);
 
-    const hasFound = await rewriteLog(storage, canvas, eraser.take, () => {
-      if (eraser.isAlive()) {
-        throw new Error("an object is still on the canvas. Delete it before you erase it");
-      }
+    const hasFound = await rewriteLog(storage, canvas, {
+      change: eraser.take,
+      check: () => {
+        if (eraser.isAlive()) {
+          throw new Error("an object is still on the canvas. Delete it before you erase it");
+        }
+      },
+      longest,
     });
 
     if (!hasFound) {

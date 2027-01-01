@@ -188,33 +188,47 @@ export function openObjectClients(
 }
 
 const Entry = object({ position: number(), entry: Blob });
-const First = object({ first: nullable(number()) });
+const Extent = object({ first: nullable(number()), entries: number(), bytes: nullable(number()) });
 const eachRead = 100;
+
+type Rewriting = {
+  readonly change: (entry: Uint8Array) => Uint8Array | undefined;
+  readonly check: () => void;
+  readonly longest: { readonly entries: number; readonly bytes: number };
+};
 
 /**
  * Changes saved entries in place. Nothing else does that, and it is only for taking content away for
- * good. `change` gets the whole log in order and returns nothing for an entry that stays. What it throws
- * leaves everything as it was. It also deletes every snapshot, because they can hold the old content.
- * The caller has to end the room first. Says if it found something, and then the disk has the change.
+ * good. What `change` or `check` throws leaves everything as it was. It also deletes every snapshot,
+ * because they can hold the old content. The caller has to end the room first. Says if it found
+ * something, and then the disk has the change.
  */
 export async function rewriteLog(
   storage: Pick<ObjectStorage, "sql" | "transactionSync" | "sync">,
   canvas: string,
-  change: (entry: Uint8Array) => Uint8Array | undefined,
-  check: () => void,
+  { change, check, longest }: Rewriting,
 ): Promise<boolean> {
   const { sql } = storage;
 
   const hasFound = storage.transactionSync(() => {
     const [row] = sql.exec(
-      "SELECT min(position) AS first FROM entry WHERE canvas = ? AND log = ''",
+      `SELECT min(position) AS first, count(*) AS entries, sum(length(entry)) AS bytes
+       FROM entry WHERE canvas = ? AND log = ''`,
       canvas,
     );
 
-    const first = parse(First, row).first ?? 1;
+    const { first, entries, bytes } = parse(Extent, row);
 
-    if (first !== 1) {
+    if (first !== null && first !== 1) {
       throw new Error(`the log starts at ${first}, so the canvas cannot open without a snapshot`);
+    }
+
+    if (entries > longest.entries) {
+      throw new Error("there are too many entries to open the canvas without a snapshot");
+    }
+
+    if (bytes !== null && bytes > longest.bytes) {
+      throw new Error("there are too many bytes to open the canvas without a snapshot");
     }
 
     let changes = 0;

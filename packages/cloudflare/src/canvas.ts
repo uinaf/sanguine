@@ -297,7 +297,11 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
       }
 
       try {
-        await eraseObjects({ storage: this.#storage, rooms: this.#rooms }, canvas, new Set(ids));
+        await eraseObjects(
+          { storage: this.#storage, rooms: this.#rooms, longest: longestLog },
+          canvas,
+          new Set(ids),
+        );
       } catch (error) {
         return new Response(String(error), { status: 409 });
       }
