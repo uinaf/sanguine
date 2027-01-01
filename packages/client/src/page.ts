@@ -657,6 +657,7 @@ export async function openPage(
 
       return {
         ...mine,
+        noDevice: closedTabs.areHidden?.() === true ? "blocked" : mine.noDevice,
         whyLate: [mine, ...others].find(({ whyLate }) => whyLate !== null)?.whyLate ?? null,
         ...savedHere(own, mine.list, fromClosedTabs(mine.list), coming),
         hasMore,
