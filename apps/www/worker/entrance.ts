@@ -379,7 +379,23 @@ export class Entrance {
       return say(403);
     }
 
-    const adding = this.#artists.add(view.output, starter);
+    const encoder = new TextEncoder();
+    let page: ReadableStreamDefaultController<Uint8Array> | undefined;
+
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        page = controller;
+      },
+      cancel() {
+        page = undefined;
+      },
+    });
+
+    const tell = (line: string) => page?.enqueue(encoder.encode(`${line}\n`));
+
+    const adding = this.#artists.add(view.output, starter, ({ x, y, width, height }) => {
+      tell(`place ${x} ${y} ${width} ${height}`);
+    });
 
     this.#prepareAgent();
 
@@ -389,19 +405,10 @@ export class Entrance {
       return say(agent.why === "full" ? 409 : 502);
     }
 
-    const encoder = new TextEncoder();
-
-    const body = new ReadableStream<Uint8Array>({
-      start: async (told) => {
-        told.enqueue(encoder.encode(`${agent.writer}\n`));
-
-        const why = await agent.over;
-
-        try {
-          told.enqueue(encoder.encode(why));
-          told.close();
-        } catch {}
-      },
+    tell(`name ${agent.writer}`);
+    void agent.over.then((why) => {
+      tell(`over ${why}`);
+      page?.close();
     });
 
     return new Response(body);

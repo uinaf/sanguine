@@ -110,7 +110,9 @@ test("only a tester with a profile adds agents, and hears it when the model does
   expect(await status({ body: '{"x":0}' })).toBe(400);
   expect(await add(), "nobody is on the page").toMatchObject({
     status: 200,
-    text: expect.stringMatching(/^[A-Z][a-z]+-[0-9a-f]{6}\nalone$/u),
+    text: expect.stringMatching(
+      /^place .+\nname [A-Z][a-z]+-[0-9a-f]{6}\n(?:place .+\n)*over alone\n$/u,
+    ),
   });
 
   await host.kill();
@@ -197,6 +199,7 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
   await undo.click();
   await expect.poll(() => marks(page).count()).toBe(1);
   await expect.poll(() => undo.count()).toBe(0);
+  expect(await page.locator("#agents:popover-open").count(), "the empty list closes").toBe(0);
 });
 
 test("the agent of somebody whom the owner removes stops drawing", async () => {
@@ -222,3 +225,119 @@ test("the agent of somebody whom the owner removes stops drawing", async () => {
     .toBe(0);
   expect(await byAgent(ann), "it did not finish").toBeLessThan(21);
 }, 60_000);
+
+const inWindow = (page: Page) =>
+  page.locator("#paper [data-mark]").evaluateAll((all) => {
+    const boxes = all
+      .filter((mark) => !mark.getAttribute("data-writer")?.startsWith("Visitor"))
+      .map((mark) => mark.getBoundingClientRect());
+
+    const seen = boxes.filter(
+      ({ left, top, right, bottom }) =>
+        left >= 0 && top >= 0 && right <= window.innerWidth && bottom <= window.innerHeight,
+    );
+
+    return { all: boxes.length, seen: seen.length };
+  });
+
+const viewOf = (page: Page) => page.locator("#paper").getAttribute("viewBox");
+
+async function fill(page: Page) {
+  const { width, height } = page.viewportSize() ?? expect.fail("no window");
+
+  await page.mouse.move(2, 150);
+  await page.mouse.down();
+  await page.mouse.move(width - 2, height - 150, { steps: 8 });
+  await page.mouse.up();
+  await ready(page);
+  await expect.poll(() => marks(page).count()).toBe(1);
+}
+
+test.each([
+  ["a laptop", 1233, 861],
+  ["a phone", 390, 844],
+])(
+  "on a full canvas on %s, whoever adds an agent sees it draw, and nobody else's view moves",
+  async (_, width, height) => {
+    const { visit } = await openHome();
+    const ann = await visit("ann@example.org", width);
+    const ben = await visit("ben@example.org", 1280);
+
+    await ann.setViewportSize({ width, height });
+    await Promise.all([ann, ben].map(ready));
+    await fill(ann);
+
+    const [before, other] = [await viewOf(ann), await viewOf(ben)];
+
+    await ann.getByRole("button", { name: "Add agent" }).click();
+    await expect.poll(async () => (await inWindow(ann)).seen).toBeGreaterThan(3);
+    expect(await viewOf(ann)).not.toBe(before);
+
+    await expect.poll(async () => (await inWindow(ann)).all, { timeout: 20_000 }).toBe(21);
+
+    const { all, seen } = await inWindow(ann);
+
+    expect(seen, "the last picture, at least").toBeGreaterThanOrEqual(all / 3);
+    expect(await viewOf(ben)).toBe(other);
+  },
+  60_000,
+);
+
+test("the view stays where the person moves it, also while their agent draws elsewhere", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1233);
+
+  await ready(ann);
+  await fill(ann);
+  await ann.getByRole("button", { name: "Add agent" }).click();
+  await expect.poll(async () => (await inWindow(ann)).all).toBeGreaterThan(1);
+  await ann.mouse.move(600, 400);
+  await ann.mouse.wheel(0, 60);
+
+  await ann.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve();
+        });
+      }),
+  );
+
+  const own = await viewOf(ann);
+
+  await expect.poll(async () => (await inWindow(ann)).all, { timeout: 20_000 }).toBe(21);
+  expect(await viewOf(ann)).toBe(own);
+}, 60_000);
+
+test("in a window with no room between the tools, the view stays where it is", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1233);
+
+  await ann.setViewportSize({ width: 1233, height: 150 });
+  await ready(ann);
+
+  const before = await viewOf(ann);
+
+  await ann.getByRole("button", { name: "Add agent" }).click();
+  await expect.poll(async () => (await inWindow(ann)).all, { timeout: 20_000 }).toBe(21);
+  expect(await viewOf(ann)).toBe(before);
+}, 60_000);
+
+test("the list closes when its last agent leaves without a stroke", async () => {
+  const page = await openSharedPage(`
+    const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
+    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    export async function openDrawing({ onChange }) {
+      window.leave = () => { peers = []; onChange(); };
+      return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers,
+        showPresence() {}, close() {} };
+    }`);
+
+  const open = page.locator("#agents:popover-open");
+
+  await page.getByRole("button", { name: "1 agent" }).click();
+  await expect.poll(() => open.count()).toBe(1);
+  await page.evaluate("window.leave()");
+  await expect.poll(() => open.count()).toBe(0);
+});
