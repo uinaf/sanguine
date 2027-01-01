@@ -948,11 +948,16 @@ function runRoom(start: Start): Room {
     }
   }
 
+  const whenLost = (): void => {
+    void stepDown();
+  };
+
   function stepDown(how: Parameters<Kept["end"]>[0] = "reopen"): Promise<void> {
     if (state === "stepped down") {
       return Promise.resolve();
     }
 
+    kept.lost.removeEventListener("abort", whenLost);
     state = "stepped down";
     stopped.abort();
 
@@ -2713,7 +2718,7 @@ function runRoom(start: Start): Room {
     }
   }
 
-  kept.lost.addEventListener("abort", () => void stepDown(), { once: true });
+  kept.lost.addEventListener("abort", whenLost, { once: true });
 
   if (kept.lost.aborted) {
     void stepDown();
