@@ -4,7 +4,7 @@ These rules are binding for the core, the server and the clients. Code, tests an
 
 Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes.
 
-Each rule needs that test before the first release. We keep some of these bugs, at least one for each promise to users, and plant them again before each release. [The list](promises.md) links every promise and every rule to its test.
+Each rule needs that test before the first release. We keep some of these bugs, at least one for each promise to users, and plant them again after merges to main and before each release. [The list](promises.md) links every promise and every rule to its test.
 
 ## Words
 
