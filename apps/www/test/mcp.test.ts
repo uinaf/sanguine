@@ -14,7 +14,7 @@ import { expect, test } from "vite-plus/test";
 
 import { ownAgents as limits } from "../worker/limits.ts";
 import { marks, openHome, ready } from "./home-host.ts";
-import { assertionFor, openRestricted } from "./restricted-host.ts";
+import { openRestricted } from "./restricted-host.ts";
 
 const Answer = pipe(
   string(),
@@ -35,8 +35,8 @@ const message = (method: string, params: object = {}) =>
 
 test("an agent from outside draws live next to people as the agent of its person", async () => {
   const { host, visit } = await openHome();
-  const ann = await visit("ann@example.org", 1280);
-  const ben = await visit("ben@example.org", 1280);
+  const ann = await visit(1280);
+  const ben = await visit(1280);
 
   await Promise.all([ann, ben].map(ready));
 
@@ -48,7 +48,7 @@ test("an agent from outside draws live next to people as the agent of its person
 
   const call = async (name: string, values: object) => {
     const { text } = await host.ask("/mcp", {
-      ...{ method: "POST", signed: assertionFor("ann@example.org"), headers: json },
+      ...{ method: "POST", headers: json },
       body: message("tools/call", { name, arguments: values }),
     });
 
@@ -80,13 +80,12 @@ test("an agent from outside draws live next to people as the agent of its person
   await expect.poll(() => marks(ann).count()).toBe(0);
 });
 
-test("the door for agents refuses browsers, strangers, other kinds of text and long ones", async () => {
+test("the door for agents refuses browsers, other kinds of text and long ones", async () => {
   const host = await openRestricted();
-  const signed = assertionFor("ann@example.org");
 
   const ask = async (changes: object = {}) => {
     const { status } = await host.ask("/mcp", {
-      ...{ method: "POST", signed, headers: json, body: message("ping") },
+      ...{ method: "POST", headers: json, body: message("ping") },
       ...changes,
     });
 
@@ -94,8 +93,6 @@ test("the door for agents refuses browsers, strangers, other kinds of text and l
   };
 
   expect(await ask()).toBe(200);
-  expect(await ask({ signed: undefined })).toBe(403);
-  expect(await ask({ signed: assertionFor("eve@example.org") })).toBe(403);
   expect(await ask({ headers: { ...json, origin: host.origin } })).toBe(403);
   expect(await ask({ headers: { ...json, origin: "https://example.com" } })).toBe(403);
   expect(await ask({ headers: { "content-type": "text/plain" } })).toBe(415);
@@ -110,7 +107,7 @@ test("a client learns the two tools, in the version that it asks for", async () 
 
   const ask = async (method: string, params: object = {}) => {
     const { text } = await host.ask("/mcp", {
-      ...{ method: "POST", signed: assertionFor("ann@example.org"), headers: json },
+      ...{ method: "POST", headers: json },
       body: message(method, params),
     });
 

@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 
-import { assertionFor, limitedKey, openRestricted } from "./restricted-host.ts";
+import { assertionFor, limitedKey, openRestricted, signedIn } from "./restricted-host.ts";
 import { openSharedPage } from "./shared-page.ts";
 import { draw, marks, openHome, ready } from "./home-host.ts";
 
@@ -15,8 +15,8 @@ const byAgent = (page: Page) =>
 
 test("an agent draws beside two people, line by line, and one click takes back all of it", async () => {
   const { visit } = await openHome();
-  const ann = await visit("ann@example.org", 1280);
-  const ben = await visit("ben@example.org", 1280);
+  const ann = await visit(1280);
+  const ben = await visit(1280);
 
   await Promise.all([ann, ben].map(ready));
   await ann.getByRole("button", { name: "Add agent" }).click();
@@ -47,7 +47,7 @@ test("an agent draws beside two people, line by line, and one click takes back a
 
 test("four agents draw at once, a fifth hears why not, and Stop keeps what is drawn", async () => {
   const { visit } = await openHome();
-  const ann = await visit("ann@example.org", 1280);
+  const ann = await visit(1280);
   const add = ann.getByRole("button", { name: "Add agent" });
   const rows = ann.locator("#agents [data-agent]");
 
@@ -90,16 +90,15 @@ test("four agents draw at once, a fifth hears why not, and Stop keeps what is dr
   expect(await byAgent(ann)).toBe(kept);
 }, 90_000);
 
-test("only a tester with a profile adds agents, and hears it when the model does not answer", async () => {
+test("only a browser with a profile adds agents, and hears it when the model does not answer", async () => {
   const host = await openRestricted();
-  const signed = assertionFor("ann@example.org");
-  const visit = await host.ask("/", { signed });
+  const visit = await host.ask("/");
   const cookie = String(visit.headers["set-cookie"]).split(";")[0] ?? "";
   const body = JSON.stringify({ x: 0, y: 0, width: 800, height: 600 });
 
   const add = (asked: Partial<Parameters<typeof host.ask>[1]> = {}) =>
     host.ask("/agents/add", {
-      ...{ method: "POST", signed, cookie, body, headers: { Origin: host.origin } },
+      ...{ method: "POST", cookie, body, headers: { Origin: host.origin } },
       ...asked,
     });
 
@@ -126,7 +125,7 @@ test("an agent whose model stops answering finishes its picture, says so and lea
   await host.kill();
   await host.start({ ARTIST_KEY: limitedKey });
 
-  const ann = await visit("ann@example.org", 1280);
+  const ann = await visit(1280);
 
   await ready(ann);
   await ann.getByRole("button", { name: "Add agent" }).click();
@@ -204,8 +203,8 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
 
 test("the agent of somebody whom the owner removes stops drawing", async () => {
   const { host, visit } = await openHome();
-  const ann = await visit("ann@example.org", 1280);
-  const ben = await visit("ben@example.org", 1280);
+  const ann = await visit(1280);
+  const ben = await visit(1280);
 
   await Promise.all([ann, ben].map(ready));
   await draw(ben, 480);
@@ -215,6 +214,8 @@ test("the agent of somebody whom the owner removes stops drawing", async () => {
 
   await ben.getByRole("button", { name: "Add agent" }).click();
   await expect.poll(() => byAgent(ann)).toBeGreaterThan(0);
+
+  await ann.context().addCookies([signedIn(host.origin, assertionFor("ann@example.org"))]);
 
   const owner = await ann.context().newPage();
 
@@ -260,8 +261,8 @@ test.each([
   "on a full canvas on %s, whoever adds an agent sees it draw, and nobody else's view moves",
   async (_, width, height) => {
     const { visit } = await openHome();
-    const ann = await visit("ann@example.org", width);
-    const ben = await visit("ben@example.org", 1280);
+    const ann = await visit(width);
+    const ben = await visit(1280);
 
     await ann.setViewportSize({ width, height });
     await Promise.all([ann, ben].map(ready));
@@ -285,7 +286,7 @@ test.each([
 
 test("the view stays where the person moves it, also while their agent draws elsewhere", async () => {
   const { visit } = await openHome();
-  const ann = await visit("ann@example.org", 1233);
+  const ann = await visit(1233);
 
   await ready(ann);
   await fill(ann);
@@ -311,7 +312,7 @@ test("the view stays where the person moves it, also while their agent draws els
 
 test("in a window with no room between the tools, the view stays where it is", async () => {
   const { visit } = await openHome();
-  const ann = await visit("ann@example.org", 1233);
+  const ann = await visit(1233);
 
   await ann.setViewportSize({ width: 1233, height: 150 });
   await ready(ann);
@@ -397,7 +398,7 @@ test.each([
   [360, 560],
 ])("at %i × %i the button covers neither the heart nor a tool", async (width, height) => {
   const { visit } = await openHome();
-  const page = await visit("ann@example.org", 1280);
+  const page = await visit(1280);
 
   await page.setViewportSize({ width, height });
   await ready(page);
@@ -443,7 +444,7 @@ test("the button comes with the drawing, not before it", async () => {
 
 test("where there is room, zoom and links are always there, and elsewhere in the menu", async () => {
   const { visit } = await openHome();
-  const ann = await visit("ann@example.org", 1280);
+  const ann = await visit(1280);
 
   await ready(ann);
 
@@ -523,13 +524,13 @@ test("an agent that has left is not counted, and its strokes can still be undone
 
 test("the page says who is here, also when nobody moves", async () => {
   const { visit } = await openHome();
-  const ann = await visit("ann@example.org", 1280);
+  const ann = await visit(1280);
   const who = ann.locator("#drawers");
 
   await ready(ann);
   expect(await who.isVisible(), "alone").toBe(false);
 
-  const ben = await visit("ben@example.org", 1280);
+  const ben = await visit(1280);
 
   await ready(ben);
   await expect.poll(() => who.textContent()).toBe("2 people");
@@ -545,8 +546,8 @@ test("the page says who is here, also when nobody moves", async () => {
 
 test("a person pauses the own agent, sees that it is paused, and lets it go on", async () => {
   const { visit } = await openHome();
-  const ann = await visit("ann@example.org", 1280);
-  const ben = await visit("ben@example.org", 1280);
+  const ann = await visit(1280);
+  const ben = await visit(1280);
 
   await Promise.all([ann, ben].map(ready));
 
@@ -584,7 +585,7 @@ test("a person pauses the own agent, sees that it is paused, and lets it go on",
 
 test("the button for a pause says what the agent does, whatever gets lost or comes late", async () => {
   const { visit } = await openHome();
-  const ann = await visit("ann@example.org", 1280);
+  const ann = await visit(1280);
 
   await ready(ann);
   await ann.evaluate(() => {

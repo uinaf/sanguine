@@ -6,7 +6,7 @@ import type { Page } from "playwright";
 import { afterAll, expect, onTestFinished } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
-import { assertionFor, openRestricted, signedIn } from "./restricted-host.ts";
+import { openRestricted } from "./restricted-host.ts";
 
 let built: Promise<string> | undefined;
 
@@ -51,15 +51,13 @@ export async function openHome() {
   const browser = await launchBrowser();
   onTestFinished(() => browser.close());
 
-  async function visit(email: string, width: number, exp?: number) {
+  async function visit(width: number) {
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
       viewport: { width, height: 844 },
       hasTouch: width === 390,
     });
 
-    const signed = assertionFor(email, exp === undefined ? {} : { exp });
-    await context.addCookies([signedIn(host.origin, signed)]);
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
     expect((await page.goto(host.origin))?.status()).toBe(200);

@@ -2,7 +2,6 @@ import { Buffer } from "node:buffer";
 
 import {
   array,
-  type InferOutput,
   literal,
   nonEmpty,
   number,

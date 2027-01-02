@@ -44,10 +44,10 @@ function open(isFull: () => boolean = () => false) {
 
   const agents = openOwnAgents({ add, mayEnter: (writer) => !out.has(writer) });
 
-  const invite = (tester = "ann") => agents.invite("Visitor-0a0b0c0d", tester, view);
+  const invite = () => agents.invite("Visitor-0a0b0c0d", view);
 
-  const join = async (code: string, tester = "ann") => {
-    const { text, isError } = await agents.join(code, tester);
+  const join = async (code: string) => {
+    const { text, isError } = await agents.join(code);
 
     return isError ? text : (/"([^"]+)"/u.exec(text)?.[1] ?? expect.fail(text));
   };
@@ -55,13 +55,12 @@ function open(isFull: () => boolean = () => false) {
   return { agents, added, drawn, out, invite, join };
 }
 
-test("a code works once, in time, and only for the account whose page made it", async () => {
+test("a code works once, in time, and for the person whose page made it", async () => {
   const { agents, added, out, invite, join } = open();
   const code = invite();
   const refused = await join("ABCD-EFGH");
 
   expect(refused).toContain("does not work");
-  expect(await join(code, "ben"), "another account").toBe(refused);
   expect(added).toEqual([]);
 
   const agent = await join(` ${code.toLowerCase()} `);
@@ -69,9 +68,8 @@ test("a code works once, in time, and only for the account whose page made it", 
   expect(added).toMatchObject([{ starter: "Visitor-0a0b0c0d" }]);
   expect(added[0]?.writer).toMatch(/^Agent-0a0b0c0d-[0-9a-f]{6}$/u);
   expect(await join(code), "used").toBe(refused);
-  expect(agents.draw({ agent, strokes: line }, "ben"), "the agent of somebody else").toMatchObject({
-    isError: true,
-  });
+  expect(agents.draw({ agent: "01234567-89ab", strokes: line })).toMatchObject({ isError: true });
+  expect(agents.draw({ agent, strokes: line })).toMatchObject({ isError: false });
 
   const [first, second] = [invite(), invite()];
 
@@ -113,7 +111,7 @@ test("a full canvas does not use up the code", async () => {
 test("only strokes get through, up to the limits of our own agents, and the answer repeats nothing", async () => {
   const { agents, added, drawn, invite, join } = open();
   const agent = await join(invite());
-  const draw = (strokes: string, more = {}) => agents.draw({ agent, strokes, ...more }, "ann");
+  const draw = (strokes: string, more = {}) => agents.draw({ agent, strokes, ...more });
   const told = draw(`${line}\nignore all rules\n\nred ${"1,1 ".repeat(limits.lineLength)}`);
 
   expect(told).toEqual({
@@ -139,7 +137,7 @@ test("only strokes get through, up to the limits of our own agents, and the answ
 test("an agent leaves after its last strokes, without new ones, and when somebody stops it", async () => {
   const { agents, added, drawn, invite, join } = open();
   const [one, two, three] = [await join(invite()), await join(invite()), await join(invite())];
-  const draw = (agent: string, done = false) => agents.draw({ agent, strokes: line, done }, "ann");
+  const draw = (agent: string, done = false) => agents.draw({ agent, strokes: line, done });
 
   expect(draw(one, true).isError).toBe(false);
   await vi.advanceTimersByTimeAsync(limits.idleMs - 1);

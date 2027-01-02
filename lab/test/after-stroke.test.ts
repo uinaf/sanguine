@@ -58,7 +58,7 @@ async function listen(page: Page) {
 
 async function openPhone() {
   const { visit } = await openHome();
-  const page = await visit("ann@example.org", 390);
+  const page = await visit(390);
   await ready(page);
 
   return { page, session: await page.context().newCDPSession(page) };

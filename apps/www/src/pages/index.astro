@@ -78,7 +78,7 @@ import { shared } from "../mode.ts";
       <h1>Wing study</h1>
       <p>
         {shared
-          ? "Everyone with access to this preview can see your marks."
+          ? "Everybody who opens this page can see your marks."
           : "Draw around the heart and wings. Your strokes stay private to this browser."}
       </p>
       <noscript>Enable JavaScript to draw.</noscript>
@@ -153,8 +153,7 @@ import { shared } from "../mode.ts";
     </details>
     {shared ? (
       <p>
-        Your marks are shared with everyone in this preview. Your private drawing stays on this
-        device.
+        Everybody who opens this page can see your marks. Your private drawing stays on this device.
       </p>
     ) : (
       <p>

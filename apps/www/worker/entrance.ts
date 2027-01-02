@@ -599,7 +599,9 @@ export class Entrance {
         try {
           const signed = await this.#sign(profile, until);
 
-          return this.#profiles.find(cookies) === undefined ? say(403) : signed;
+          const still = this.#profiles.find(cookies);
+
+          return still ? signed : say(403);
         } catch (cause) {
           report(new Error("cannot sign a pass", { cause }));
 

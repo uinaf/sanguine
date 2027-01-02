@@ -9,7 +9,7 @@ import type { Restricted } from "./restricted-page.ts";
 
 declare const restricted: Restricted;
 
-const [ann, ben] = ["ann@example.org", "ben@example.org"];
+const ann = "ann@example.org";
 const inkOf = (x: number) => JSON.stringify({ d: "M0 0L90 90", x, y: 0, width: 4, color: "white" });
 const [rude, good] = [inkOf(7), inkOf(300)];
 
@@ -34,7 +34,7 @@ test("the owner hides a mark from open pages and newcomers, and shows it again",
   onTestFinished(() => browser.close());
 
   const owner = await visit(browser, host.origin, assertionFor(ann));
-  const other = await visit(browser, host.origin, assertionFor(ben));
+  const other = await visit(browser, host.origin);
   const name = await draw(other);
 
   for (const ink of [rude, good]) {
@@ -54,7 +54,7 @@ test("the owner hides a mark from open pages and newcomers, and shows it again",
   await host.kill();
   await host.start();
 
-  const late = await visit(browser, host.origin, assertionFor(ben));
+  const late = await visit(browser, host.origin);
   const received = listen(late);
 
   await draw(late);
@@ -112,7 +112,7 @@ async function openDeaf() {
   onTestFinished(() => browser.close());
 
   const owner = await visit(browser, origin, assertionFor(ann));
-  const other = await visit(browser, origin, assertionFor(ben));
+  const other = await visit(browser, origin);
 
   await draw(other);
   expect(await other.evaluate((text) => restricted.canvas?.save(text), rude)).toBe("saved");
@@ -233,7 +233,7 @@ test("a mark that is hidden again before it was shown to everybody goes to no ne
   await hide();
   await sees(other, []);
 
-  const late = await visit(browser, origin, assertionFor(ben));
+  const late = await visit(browser, origin);
   const received = listen(late);
 
   await draw(late);
