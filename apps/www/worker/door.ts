@@ -236,9 +236,13 @@ export function openDoor() {
 
   return {
     ...{ mayDraw, isWatching },
-    writers: (): ReadonlyArray<string> => [
-      ...new Set([...places.values(), ...watchers.values()].map(({ writer }) => writer)),
-    ],
+    writers(): ReadonlyArray<string> {
+      forgetOld();
+
+      const all = [...places.values(), ...watchers.values()];
+
+      return [...new Set(all.map(({ writer }) => writer))];
+    },
     hasPeople(): boolean {
       forgetOld();
 
