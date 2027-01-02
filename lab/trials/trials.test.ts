@@ -592,6 +592,15 @@ test.concurrent("waiting trial stops recording and closes the board after the ca
   });
 });
 
+test.concurrent("a waiting trial ends by itself when nobody came", async () => {
+  const folder = scratch();
+  const { exited, attemptFile } = await waiting(folder, { TRIALS_WAIT_MS: "50" });
+
+  expect(await exited).toEqual({ code: 2, signal: null });
+  expect(readFileSync(attemptFile(), "utf8")).toContain('"reason":"nobody came"');
+  expect(summarize(attemptFile()).verdict).toBe("incomplete");
+});
+
 test.concurrent("waiting trial records an unfinished attempt on a signal", async () => {
   const folder = scratch();
   const { child, call, exited, attemptFile } = await waiting(folder);
