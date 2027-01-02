@@ -5,7 +5,6 @@ Test: packages/client/test/editor.test.ts > Escape removes the stroke preview wi
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -1022,2 +1022,2 @@
+@@ -1022,2 +1022,1 @@
      marquee.remove();
 -    preview.remove();
-+    if (ended?.kind !== "draw") preview.remove();

@@ -1490,6 +1490,7 @@ test("Escape removes the stroke preview without saving it", async () => {
   expect(await preview.count()).toBe(1);
   expect(await events()).toEqual([]);
   await page.keyboard.press("Escape");
+  expect(await preview.count()).toBe(0);
   await page.mouse.up();
   expect(await preview.count()).toBe(0);
   expect(await events(), "cancel while the cursor is hidden").toEqual([]);
