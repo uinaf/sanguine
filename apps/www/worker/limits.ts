@@ -35,12 +35,14 @@ export const passMessageBytes = 8 * 1024;
 /**
  * Allow two stale windows of buffered input after a stall, including obsolete packets before
  * the live ones. Longer floods reconnect. Each tab regains one packet per relay interval.
+ * `goneMs`: how long somebody still counts after leaving, so a reload or a new stream changes nothing.
  */
 export const presence = {
   bytes: presenceLimits.maxBytes,
   everyMs: Math.ceil(presenceLimits.sampleMs / 2),
   burst: Math.ceil((2 * presenceLimits.staleMs) / presenceLimits.sampleMs),
   staleMs: presenceLimits.staleMs,
+  goneMs: 2000,
 };
 
 /** `againMs`: how soon an unknown key may ask for the list again. */

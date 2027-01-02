@@ -28,6 +28,7 @@ function room() {
       expires,
     );
 
+    const all = () => messages.map((text) => parse(PresenceDelivery, JSON.parse(text)));
     const { joined: connection } = JSON.parse(messages.shift() ?? "{}");
 
     const send = (elapsed: number, x: number | null, id = connection) => {
@@ -38,7 +39,8 @@ function room() {
 
     return {
       ...{ send, connection, leave: stream.leave, receive: stream.receive },
-      heard: () => messages.map((text) => parse(PresenceDelivery, JSON.parse(text))),
+      heard: () => all().filter((message) => !("here" in message)),
+      people: () => all().flatMap((message) => ("here" in message ? [message.here] : [])),
       block: (value: boolean) => {
         blocked = value;
       },
@@ -220,7 +222,7 @@ test("leaving clears queued movement and cancels the viewer’s retry", () => {
   b.block(false);
   vi.advanceTimersByTime(100);
   expect(b.heard()).toMatchObject([{ sample: { at: [1, 1] } }, { sample: null }]);
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount(), "only the news of who is here").toBe(1);
   expect(a.send(200, 3)).toBe(false);
 });
 
@@ -231,7 +233,7 @@ test("closing a viewer releases its queued updates", () => {
   a.send(100, 1);
   expect(vi.getTimerCount()).toBe(1);
   b.leave();
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount(), "only the news of who is here").toBe(1);
 });
 
 test("a four-second stall keeps the connection, cancellation and final move", () => {
@@ -271,4 +273,55 @@ test("a waiting position cannot outlive the sender's access", () => {
   vi.advanceTimersByTime(limits.everyMs);
   expect(b.heard()).toMatchObject([{ sample: { at: [1, 1] } }]);
   expect(c.send(3, 3)).toBe(false);
+});
+
+test("everybody hears who is here, each writer once, and a short absence changes nothing", () => {
+  const { a, b, visit } = room();
+
+  expect(a.people()).toEqual([["ann"], ["ann", "ben"]]);
+  expect(b.people()).toEqual([["ann", "ben"]]);
+
+  const second = visit("ben");
+
+  expect(second.people()).toEqual([["ann", "ben"]]);
+  second.leave();
+  b.leave();
+  vi.advanceTimersByTime(limits.goneMs - 1);
+  visit("ben");
+  vi.advanceTimersByTime(limits.goneMs);
+  expect(a.people()).toHaveLength(2);
+});
+
+test("a person who leaves is gone for the others, and a stalled page hears it later", () => {
+  const { a, b, visit } = room();
+  const c = visit("cem");
+
+  c.block(true);
+  b.leave();
+  vi.advanceTimersByTime(limits.goneMs);
+  expect(a.people().at(-1)).toEqual(["ann", "cem"]);
+  expect(c.people().at(-1)).toEqual(["ann", "ben", "cem"]);
+  c.block(false);
+  vi.advanceTimersByTime(limits.goneMs);
+  expect(c.people().at(-1)).toEqual(["ann", "cem"]);
+  a.leave();
+  c.leave();
+  vi.advanceTimersByTime(limits.goneMs);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("each person who leaves counts for two more seconds, whoever comes or goes meanwhile", () => {
+  const { a, b, visit } = room();
+  const c = visit("cem");
+
+  b.leave();
+  vi.advanceTimersByTime(limits.goneMs - 500);
+  c.leave();
+  visit("dee");
+  expect(a.people().at(-1)).toEqual(["ann", "ben", "cem", "dee"]);
+  vi.advanceTimersByTime(500);
+  expect(a.people().at(-1)).toEqual(["ann", "cem", "dee"]);
+  vi.advanceTimersByTime(limits.goneMs - 500);
+  expect(a.people().at(-1)).toEqual(["ann", "dee"]);
+  expect(vi.getTimerCount()).toBe(0);
 });

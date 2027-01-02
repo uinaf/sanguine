@@ -55,6 +55,7 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
   const seen = new Map<string, Seen>();
   const closed = new AbortController();
   let peers: ReadonlyArray<Peer> = [];
+  let here: ReadonlyArray<string> = [];
   let socket: WebSocket | undefined;
   let allowed: Allowed = "none";
   let joined: { readonly connection: string; readonly at: number } | undefined;
@@ -101,6 +102,13 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
         captured = now;
         flushSample();
       }
+
+      return;
+    }
+
+    if ("here" in message.output) {
+      here = message.output.here;
+      onChange();
 
       return;
     }
@@ -327,8 +335,9 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
     clearTimeout(retry);
     last?.close();
 
-    if (seen.size > 0) {
+    if (seen.size > 0 || here.length > 0) {
       seen.clear();
+      here = [];
       tell();
     }
   }
@@ -366,6 +375,7 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
 
   return {
     peers: (): ReadonlyArray<Peer> => peers,
+    here: (): ReadonlyArray<string> => here,
     allow,
     show,
     tag(ink: string): string {
@@ -416,6 +426,7 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
       socket?.close();
       seen.clear();
       peers = [];
+      here = [];
     },
   };
 }

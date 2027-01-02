@@ -20,12 +20,14 @@ const count = (all: Iterable<{ readonly writer: string }>, writer: string): numb
 /**
  * Who has a place. A page takes one with a good pass, and not before. When its network breaks, the
  * place waits `seats.heldMs` for that page, and it counts as taken. When the page says goodbye, the
- * place is free at once. Nothing here has a timer: a hold that has run out is gone when somebody asks.
+ * place is free at once. The cursors of a person end with their last connection to the room, so nobody
+ * is shown who is gone. Nothing here has a timer: a hold that has run out is gone when somebody asks.
  */
 export function openDoor() {
   const places = new Map<string, Place>();
   const lobby = new Map<ServerSocket, { readonly writer: string; readonly isOwn: boolean }>();
   const cursors = new Map<Stream, Cursor>();
+  let isReplacing = false;
 
   function forgetOld(): void {
     const now = Date.now();
@@ -88,6 +90,12 @@ export function openDoor() {
     }
   }
 
+  function endCursors(writer: string): void {
+    for (const { stream } of [...cursors.values()].filter((each) => each.writer === writer)) {
+      stream.close?.();
+    }
+  }
+
   function take(writer: string, page: string, close: () => void): ((end: End) => void) | undefined {
     forgetOld();
 
@@ -95,7 +103,9 @@ export function openDoor() {
     const older = places.get(key)?.close;
 
     if (older !== undefined) {
+      isReplacing = true;
       older();
+      isReplacing = false;
       doubtCursors(writer);
     }
 
@@ -131,6 +141,13 @@ export function openDoor() {
       }
 
       wait(writer, holds);
+
+      if (
+        !isReplacing &&
+        ![...places.values()].some((each) => each.writer === writer && each.close)
+      ) {
+        endCursors(writer);
+      }
     };
   }
 
@@ -182,11 +199,7 @@ export function openDoor() {
         },
       });
     },
-    endCursors(writer: string): void {
-      for (const { stream } of [...cursors.values()].filter((each) => each.writer === writer)) {
-        stream.close?.();
-      }
-    },
+    endCursors,
     endPlaces(writer: string): void {
       for (const place of [...places.values()].filter((each) => each.writer === writer)) {
         place.close?.();

@@ -38,7 +38,7 @@ const room = `
       onChange();
     };
     const marks = [], peers = [], drags = new Map();
-    return { loaded: Promise.resolve(), state: () => state, marks: () => marks, peers: () => peers,
+    return { loaded: Promise.resolve(), state: () => state, marks: () => marks, peers: () => peers, here: () => [],
       drags: () => drags, unsaved: () => changes, sendAgain: end("send"), drop: end("drop"),
       showPresence() {}, showDrag() {}, close() {} };
   }`;

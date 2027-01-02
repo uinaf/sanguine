@@ -33,7 +33,7 @@ test("an agent draws beside two people, line by line, and one click takes back a
 
   await ann.reload();
   await ready(ann);
-  await ann.getByRole("button", { name: "1 agent" }).click();
+  await ann.locator("#drawers").click();
   await ann.getByRole("button", { name: /^Undo everything/u }).click();
   await expect.poll(() => byAgent(ben)).toBe(0);
   await cursor.first().waitFor({ state: "detached" });
@@ -49,7 +49,7 @@ test("four agents draw at once, a fifth hears why not, and Stop keeps what is dr
   const { visit } = await openHome();
   const ann = await visit("ann@example.org", 1280);
   const add = ann.getByRole("button", { name: "Add agent" });
-  const rows = ann.locator("#agents li");
+  const rows = ann.locator("#agents [data-agent]");
 
   await ready(ann);
 
@@ -68,7 +68,7 @@ test("four agents draw at once, a fifth hears why not, and Stop keeps what is dr
     .toContain("Four agents are drawing");
   await expect.poll(() => byAgent(ann), { timeout: 20_000 }).toBeGreaterThan(4);
 
-  await ann.getByRole("button", { name: "4 agents" }).click();
+  await ann.locator("#drawers").click();
 
   const stops = ann.getByRole("button", { name: /^Stop/u });
 
@@ -156,7 +156,7 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
           marks = marks.filter(({ id }) => !erased.has(id));
           onChange();
         },
-        drags: () => new Map(), showDrag() {}, peers: () => peers, showPresence() {}, close() {} };
+        drags: () => new Map(), showDrag() {}, peers: () => peers, here: () => [], showPresence() {}, close() {} };
     }`);
 
   const refused = Promise.withResolvers<void>();
@@ -330,7 +330,7 @@ test("the list closes when its last agent leaves without a stroke", async () => 
     export async function openDrawing({ onChange }) {
       window.leave = () => { peers = []; onChange(); };
       return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
-        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers,
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers, here: () => [],
         showPresence() {}, close() {} };
     }`);
 
@@ -355,7 +355,7 @@ test("above the button the page says who draws, and the list says who is finishe
         onChange();
       };
       return { loaded: Promise.resolve(), state: () => state, marks: () => marks, unsaved: () => [],
-        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers,
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers, here: () => [],
         showPresence() {}, close() {} };
     }`);
 
@@ -370,7 +370,7 @@ test("above the button the page says who draws, and the list says who is finishe
   await come("Pip-012345", "Fern-012345");
   expect(await says.textContent()).toBe("Pip and Fern are drawing.");
 
-  await page.getByRole("button", { name: "3 agents" }).click();
+  await page.getByRole("button", { name: "2 agents" }).click();
   expect(await page.locator("#agents li > span").allTextContents()).toEqual([
     "Fern · Drawing",
     "Pip · Drawing",
@@ -381,6 +381,11 @@ test("above the button the page says who draws, and the list says who is finishe
   expect(await says.textContent()).toBe("3 agents are drawing.");
   await come();
   expect(await says.textContent()).toBe("Draw with friends and agents in real time.");
+
+  const list = page.locator("#drawers");
+
+  expect(await list.textContent(), "a relay that names nobody").toBe("Agents");
+  expect(await list.isVisible(), "the way to Undo").toBe(true);
 });
 
 test.each([
@@ -425,7 +430,7 @@ test("the button comes with the drawing, not before it", async () => {
     export async function openDrawing() {
       await opened.promise;
       return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
-        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => [],
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => [], here: () => [],
         showPresence() {}, close() {} };
     }`);
 
@@ -478,8 +483,62 @@ test("where there is room, zoom and links are always there, and elsewhere in the
     }
   }
 
+  const clips = await ann.locator("#options").evaluate((bar) => getComputedStyle(bar).overflow);
+
+  expect(clips, "the bar cuts no focus outline off").toBe("visible");
+
   await ann.setViewportSize({ width: 1000, height: 844 });
   expect(await zoomIn.isVisible()).toBe(false);
   await menu.click();
   expect(await zoomIn.isVisible()).toBe(true);
+});
+
+test("an agent that has left is not counted, and its strokes can still be undone", async () => {
+  const page = await openSharedPage(`
+    const ink = JSON.stringify({ d: "M1 2L30 40", x: 0, y: 0, color: "red", width: 4, stroke: "s" });
+    const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true, you: "Visitor-01234567" };
+    const marks = [{ id: "1", writer: "Moss-012345", ink }];
+    const here = [state.you];
+    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    export async function openDrawing({ onChange }) {
+      window.leave = () => { peers = []; onChange(); };
+      return { loaded: Promise.resolve(), state: () => state, marks: () => marks, unsaved: () => [],
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers, here: () => here,
+        showPresence() {}, close() {} };
+    }`);
+
+  const who = page.locator("#drawers");
+  const rows = page.locator("#agents li > span");
+
+  await expect.poll(() => who.textContent()).toBe("1 person · 1 agent");
+  await who.click();
+  expect(await rows.allTextContents()).toEqual(["Pip · Drawing", "You", "Moss · Finished"]);
+  await page.evaluate("window.leave()");
+  await expect.poll(() => who.textContent()).toBe("1 person");
+  expect(await rows.allTextContents()).toEqual(["You", "Moss · Finished"]);
+  expect(await page.getByRole("button", { name: "Undo everything Moss drew" }).isVisible()).toBe(
+    true,
+  );
+});
+
+test("the page says who is here, also when nobody moves", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1280);
+  const who = ann.locator("#drawers");
+
+  await ready(ann);
+  expect(await who.isVisible(), "alone").toBe(false);
+
+  const ben = await visit("ben@example.org", 1280);
+
+  await ready(ben);
+  await expect.poll(() => who.textContent()).toBe("2 people");
+  await who.click();
+
+  const names = await ann.locator("#agents li").allTextContents();
+
+  expect(names).toEqual(["You", expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/u)]);
+  await ben.context().close();
+  await expect.poll(() => who.isVisible()).toBe(false);
+  expect(await ann.locator("#agents:popover-open").count()).toBe(0);
 });
