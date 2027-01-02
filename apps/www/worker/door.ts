@@ -105,6 +105,9 @@ export function openDoor() {
     }
   }
 
+  const isWatching = (writer: string): boolean =>
+    placesOf(writer) === 0 && count(watchers.values(), writer) > 0;
+
   function mayDraw(writer: string): boolean {
     forgetOld();
 
@@ -232,7 +235,7 @@ export function openDoor() {
   }
 
   return {
-    mayDraw,
+    ...{ mayDraw, isWatching },
     writers: (): ReadonlyArray<string> => [
       ...new Set([...places.values(), ...watchers.values()].map(({ writer }) => writer)),
     ],
@@ -286,7 +289,7 @@ export function openDoor() {
     show(writer: string, stream: Stream): (() => void) | undefined {
       forgetOld();
 
-      if (placesOf(writer) === 0 && count(watchers.values(), writer) > 0) {
+      if (isWatching(writer)) {
         return watchWith(writer, stream);
       }
 

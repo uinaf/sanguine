@@ -27,6 +27,7 @@ import {
   ownerAnswerMs,
   presence as presenceLimits,
   removalAnswerMs,
+  watchers,
 } from "./limits.ts";
 import { marksPage, type ShownMark } from "./marks-page.ts";
 import { openMarks } from "./marks.ts";
@@ -300,6 +301,7 @@ export class Entrance {
 
   #show({ writer }: Profile, until: number, id: string | undefined): Response {
     const own: Parameters<ReturnType<typeof openDoor>["show"]>[1] = { id };
+    const everyMs = this.#door.isWatching(writer) ? watchers.everyMs : presenceLimits.everyMs;
     const forget = this.#door.show(writer, own);
 
     if (forget === undefined) {
@@ -328,6 +330,7 @@ export class Entrance {
         return true;
       },
       expires,
+      everyMs,
     );
 
     const leave = () => {

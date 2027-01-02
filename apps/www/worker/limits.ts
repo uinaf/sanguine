@@ -9,9 +9,10 @@ export const seats = { most: 16, eachProfile: 8, heldMs: placeKeptMs };
 
 /**
  * Who comes when all places are taken watches, with the cursors of the others, and gets the next free
- * place.
+ * place. `everyMs`: how often a cursor moves for them. With 16 people who all draw and 50 who watch, more
+ * would fill the one processor of the entrance.
  */
-export const watchers = { most: 50 };
+export const watchers = { most: 50, everyMs: 100 };
 
 /** Connections without a good pass yet. They have no place. Pages that return have room besides these. */
 export const lobby = { most: 16, eachProfile: 8 };
