@@ -6,7 +6,7 @@ import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-p
 import { defineConfig } from "vite-plus";
 
 import { replay } from "./tools/replay.ts";
-import { slow } from "./tools/slow.ts";
+import { lostEdits, slow } from "./tools/slow.ts";
 
 const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8")
   .split("\n")
@@ -168,6 +168,7 @@ export default defineConfig({
         without([...slow, ...needCore, ...withoutCore.map((folder) => `${folder}/**`)]),
         quick,
       ),
+      "lost-edits": ci(lostEdits.join(" "), quick),
       "quick-website": {
         command: ["pnpm --dir apps/www build", "node apps/www/test/static.ts"],
         cache: false,

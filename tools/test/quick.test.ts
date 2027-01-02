@@ -21,12 +21,14 @@ const jobs = (workflow: string): Map<string, string> =>
       .map((job) => [/^ {2}(\S+):/u.exec(job)?.[1] ?? "", job]),
   );
 
-test("a pull request runs the quick checks in one job", async () => {
+test("a pull request runs the quick checks as verify, and the tests of lost edits beside them", async () => {
   const workflow = await readWorkflow("ci");
 
   expect(triggers(workflow)).toEqual(["pull_request"]);
   expect([...jobs(workflow).keys()]).toEqual(["verify"]);
-  expect(workflow).toMatch(/^ {8}run: pnpm run verify:quick$/mu);
+  expect(workflow).toMatch(/^ {4}name: \$\{\{ matrix\.check \}\}$/mu);
+  expect(workflow).toMatch(/^ {10}- check: verify\n {12}script: verify:quick$/mu);
+  expect(workflow).toMatch(/^ {10}- check: lost-edits\n {12}script: verify:lost-edits$/mu);
 });
 
 test("a merge runs the full checks one run at a time", async () => {
@@ -56,20 +58,28 @@ test("the website is deployed by hand, after the full checks", async () => {
   expect(all.get("preview")).not.toMatch(/^ {4}if:/mu);
 });
 
-test("each slow pattern names test files that exist", async () => {
-  for (const pattern of slow) {
-    const [, before = pattern, choices = "", after = ""] =
-      /^([^{]*)\{([^}]+)\}(.*)$/u.exec(pattern) ?? [];
+async function filesOf(pattern: string): Promise<Array<string>> {
+  const [, before = pattern, choices = "", after = ""] =
+    /^([^{]*)\{([^}]+)\}(.*)$/u.exec(pattern) ?? [];
 
-    const each = choices.split(",").map((choice) => before + choice + after);
+  const files: Array<string> = [];
 
-    for (const one of each) {
-      const files = glob(one.endsWith("/**") ? `${one}/*.test.ts` : one, {
-        cwd: root,
-        exclude: ["**/node_modules/**"],
-      });
+  for (const choice of choices.split(",")) {
+    const one = before + choice + after;
+    const known = files.length;
 
-      expect((await files.next()).done, one).toBe(false);
+    for await (const file of glob(one, { cwd: root, exclude: ["**/node_modules/**"] })) {
+      files.push(file);
     }
+
+    expect(files.length, one).toBeGreaterThan(known);
   }
+
+  return files;
+}
+
+test("each slow test file exists and has one place, so no pull request runs it twice or forgets it", async () => {
+  const files = (await Promise.all(slow.map(filesOf))).flat();
+
+  expect(files.filter((file, index) => files.indexOf(file) !== index)).toEqual([]);
 });
