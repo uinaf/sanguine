@@ -43,8 +43,10 @@ const letters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 const no = (text: string): Told => ({ text, isError: true });
 
+const minutes = `${limits.codeMs / 60_000} minutes`;
+
 const wrongCode = no(
-  "This code does not work. It is wrong, was used, or is older than 5 minutes. Ask the person for a new one from the page. After five wrong codes, none works for 5 minutes.",
+  `This code does not work. It is wrong, was used, or is older than ${minutes}. Ask the person for a new one from the page. After ${limits.wrongCodes} wrong codes, none works for ${minutes}.`,
 );
 
 const left = no(
@@ -178,10 +180,12 @@ export function openOwnAgents({ add, mayEnter }: Options) {
 
       if (first !== "placed") {
         if ("why" in first && first.why === "full") {
-          codes.set(starter, code);
+          if (!codes.has(starter)) {
+            codes.set(starter, code);
+          }
 
           return no(
-            "Four agents are drawing already. Wait a little, then join with the same code.",
+            `${artists.most} agents are drawing already. Wait a little, then join with the newest code from the page.`,
           );
         }
 

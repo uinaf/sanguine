@@ -105,10 +105,25 @@ test("a full canvas does not use up the code", async () => {
   const { added, invite, join } = open(() => isFull);
   const code = invite();
 
-  expect(await join(code)).toContain("same code");
+  expect(await join(code)).toContain("newest code");
+
+  const joining = join(code);
+  const newer = invite();
+
+  expect(await joining).toContain("newest code");
   isFull = false;
-  await join(code);
+  expect(await join(code), "a newer one is there").toContain("does not work");
+  await join(newer);
   expect(added).toHaveLength(1);
+
+  isFull = true;
+
+  const again = invite();
+
+  await join(again);
+  isFull = false;
+  await join(again);
+  expect(added).toHaveLength(2);
 });
 
 test("only strokes get through, up to the limits of our own agents, and the answer repeats nothing", async () => {
