@@ -8,7 +8,9 @@ import { waitAttempt } from "./organize.ts";
 function above(name: "MAX_CALLS" | "WAIT_MS"): number | undefined {
   const configured = Number(process.env[`TRIALS_${name}`]);
 
-  return Number.isSafeInteger(configured) && configured > 0 ? configured : undefined;
+  return Number.isSafeInteger(configured) && configured > 0
+    ? Math.min(configured, 2 ** 31 - 1)
+    : undefined;
 }
 
 await runMain(async () => {

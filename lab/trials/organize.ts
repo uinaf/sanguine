@@ -96,6 +96,7 @@ async function runOrganize(
 
   let before: ReadonlyArray<BoardCardNode> = [];
   let recorded = false;
+  let isLate = false;
 
   try {
     await using app = await startBoard();
@@ -141,10 +142,7 @@ async function runOrganize(
         stop.signal.removeEventListener("abort", onAbort);
         const action = why === "run" ? "run ended" : why === "signal" ? "stopped by signal" : why;
         record({ action });
-
-        if (why === "time is up" && proxy.calls() === 0) {
-          throw new CouldNotRun("nobody came");
-        }
+        isLate = why === "time is up";
       } else {
         await script(proxy.url, record);
       }
@@ -155,6 +153,11 @@ async function runOrganize(
 
     const totalCalls = proxy?.calls() ?? 0;
     const extraCalls = proxy?.extra() ?? 0;
+
+    if (isLate && totalCalls === 0) {
+      throw new CouldNotRun("nobody came");
+    }
+
     await app.kill();
     await app.start();
     page = await app.openTab(Board);
