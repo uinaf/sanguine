@@ -9,6 +9,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { draw, marks, openHome, ready, status } from "./home-host.ts";
 import { editTogether, sharedHome } from "./shared-home.ts";
+import { openSharedPage } from "./shared-page.ts";
 import { stationary } from "./website-frames.ts";
 import { artwork, frame, staticHome } from "./website-home.ts";
 
@@ -49,6 +50,96 @@ test("two tabs on the first visit draw as one person", async () => {
 
   expect(writers[0]).toMatch(/^Visitor-/u);
   expect(writers[1]).toBe(writers[0]);
+});
+
+test("an undo refused by the device can be tried again", async () => {
+  const page = await openSharedPage(`
+    export async function openDrawing({ onChange }) {
+      let marks = [];
+      let full = true;
+      return {
+        loaded: Promise.resolve(), marks: () => marks, drags: () => new Map(),
+        state: () => ({ why: null, isSaved: true, canEdit: true, you: "Visitor-00000000" }),
+        unsaved: () => [], peers: () => [], here: () => [], close() {},
+        showPresence() {}, showDrag() {},
+        async save(_, ink) {
+          marks = [{id: "a", writer: "Visitor-00000000", ink}];
+          onChange();
+        },
+        async saveAll([{ink}]) {
+          if (full) {
+            full = false;
+            throw new Error("Device full");
+          }
+          marks = [{...marks[0], ink}];
+          onChange();
+        }
+      };
+    }`);
+
+  await page.evaluate(() => window.board.tool("pen"));
+  await draw(page, 200);
+  await page.keyboard.press("Control+z");
+  await status(page, "Not saved");
+  expect(await marks(page).count()).toBe(1);
+  expect(await page.locator("#undo").isEnabled()).toBe(true);
+  expect(await page.locator("#redo").isEnabled()).toBe(false);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => marks(page).count()).toBe(0);
+});
+
+test("undo takes back this tab’s strokes and leaves another person’s edits alone", async () => {
+  const { visit } = await openHome();
+  const ann = await visit(1280);
+  const ben = await visit(1280);
+  await Promise.all([ready(ann), ready(ben)]);
+  await draw(ben, 300);
+  await expect.poll(() => marks(ann).count()).toBe(1);
+  const first = await marks(ann).getAttribute("data-mark");
+  await draw(ann, 450);
+  await ann.keyboard.press("Meta+z");
+  await ready(ann);
+  await expect.poll(() => marks(ann).count()).toBe(1);
+  expect(await marks(ann).getAttribute("data-mark")).toBe(first);
+  await ann.keyboard.press("Control+Shift+z");
+  await expect.poll(() => marks(ben).count()).toBe(2);
+  await ben.locator('[data-tool="eraser"]').click();
+  await ben.mouse.click(540, 475);
+  await expect.poll(() => marks(ann).count()).toBe(1);
+  await ben.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => marks(ann).count()).toBe(2);
+  const restoredBy = await marks(ann).last().getAttribute("data-writer");
+  await ann.keyboard.press("Control+z");
+  await ready(ann);
+  expect(await marks(ann).count()).toBe(2);
+  expect(await marks(ann).last().getAttribute("data-writer")).toBe(restoredBy);
+  await ben.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect.poll(() => marks(ann).count()).toBe(1);
+  expect(await marks(ann).getAttribute("data-mark")).toBe(first);
+});
+
+test("one undo takes back a whole selection and a new stroke ends redo", async () => {
+  const { visit } = await openHome();
+  const page = await visit(1280);
+  await ready(page);
+  await draw(page, 300);
+  await draw(page, 450);
+  await ready(page);
+  await page.locator('[data-tool="select"]').click();
+  await marks(page).first().press("Enter");
+  await marks(page).last().press("Shift+Enter");
+  await page.keyboard.press("Control+d");
+  await expect.poll(() => marks(page).count()).toBe(4);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => marks(page).count()).toBe(2);
+  await page.keyboard.press("Control+Shift+z");
+  await expect.poll(() => marks(page).count()).toBe(4);
+  await page.keyboard.press("Control+z");
+  await page.locator('[data-tool="pen"]').click();
+  await draw(page, 550);
+  await ready(page);
+  expect(await marks(page).count()).toBe(3);
+  expect(await page.locator("#redo").isDisabled()).toBe(true);
 });
 
 test("the built homepage shares unfinished ink and keeps a visitor’s move in SQLite", async () => {

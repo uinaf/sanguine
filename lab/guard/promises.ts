@@ -446,6 +446,12 @@ export const promises: Array<Promised> = [
       "The editor says when a stroke is under way, and keeps a move that is under way when an app takes back a change",
   },
   {
+    id: "undo-my-gesture",
+    group: "work",
+    promise: "Undo in one tab leaves a stroke that another person changed",
+    alsoIn: ["apps/www/src/drawing/history.ts"],
+  },
+  {
     id: "choose-a-change",
     group: "work",
     promise: "The page offers a change you can send and keeps your choice when the list changes",

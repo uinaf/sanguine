@@ -35,6 +35,7 @@ For changes to restart or undo, run [verify-collaboration](.agents/skills/verify
 | `examples/`                          | A copy in an empty folder, and a real browser            | `pnpm exec vp test examples`, `pnpm exec vp test tools/pack`                       |
 | `proto/`, `tools/`                   | Damaged messages, and the real commands                  | `pnpm exec vp test tools`                                                          |
 | What a person sees                   | A real browser, server and file                          | `pnpm exec vp test lab/test`, `pnpm exec vp test lab/panel`                        |
+| The shared website                   | The built page with its Worker and two browsers          | `pnpm exec vp test apps/www/test`                                                  |
 | Reconnects, crashes, late answers    | [Generated stories](lab/sim/README.md)                   | `node lab/sim/main.ts`, `pnpm exec vp test lab/sim`                                |
 | The order of two events in the rules | [A search of every order](model/protocol/README.md)      | `pnpm exec vp test model/protocol`                                                 |
 | The amount of work                   | [Exact counts](lab/bench/README.md)                      | `pnpm exec vp run @sanguine.build/bench#verify`                                    |
