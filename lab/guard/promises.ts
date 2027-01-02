@@ -446,6 +446,12 @@ export const promises: Array<Promised> = [
       "Escape clears a stroke without saving it, and releasing a drag or resize saves the visible move once",
   },
   {
+    id: "undo-my-gesture",
+    group: "work",
+    promise: "Undo in one tab leaves a stroke that another person changed",
+    alsoIn: ["apps/www/src/drawing/history.ts"],
+  },
+  {
     id: "choose-a-change",
     group: "work",
     promise: "The page offers a change you can send and keeps your choice when the list changes",

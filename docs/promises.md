@@ -412,6 +412,11 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [Escape removes the stroke preview without saving it](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A stroke stays visible after Escape](../lab/guard/breaks/a-stroke-stays-visible-after-escape.patch)
 
+#### Undo in one tab leaves a stroke that another person changed
+
+- Checked by: [undo takes back this tab’s strokes and leaves another person’s edits alone](../apps/www/test/home.test.ts)
+  - Caught this mistake: [Undo erases a stroke that somebody else restored](../lab/guard/breaks/undo-erases-a-restored-stroke.patch)
+
 #### The page offers a change you can send and keeps your choice when the list changes
 
 - Checked by: [new advice for the same change replaces a failure and the failure stays gone](../lab/test/recovery.test.ts)
@@ -1291,7 +1296,7 @@ What an app can expect of our packages, and what an operator can.
 | U1 | [one click puts a run back, as in the specification](../packages/core/test/runs.test.ts) (kept) |
 | U2 | [an undo takes back what the same group decided just before it](../packages/core/test/runs.test.ts) (kept) |
 | U3 | [a second click hears of the first undo: a run undone before 1,000 others ended](../packages/core/test/format-6.test.ts) (kept)<br>[a run that wrote nothing is undone without an object](../packages/core/test/runs.test.ts) (kept)<br>[Promise on SQLite: the main demo gets exactly as far as its mark](../examples/main-demo/test/demo.test.ts) (kept) |
-| U4 | [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts) (kept)<br>[an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
+| U4 | [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts) (kept)<br>[undo takes back this tab’s strokes and leaves another person’s edits alone](../apps/www/test/home.test.ts) (kept)<br>[an undo of a field that another undo took away has no line](../packages/core/test/runs.test.ts) (kept) |
 | U5 | [undo keeps the three cards Ann moved and puts the rest back](../examples/board/test/journey.test.ts) (kept) |
 | U6 | [an undo in a tree](../model/test/examples.test.ts) |
 | U7 | [one entry undoes 10,000 native changes on SQLite, also after a kill](../packages/journal/test/sqlite.test.ts) |
