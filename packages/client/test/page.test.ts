@@ -453,6 +453,19 @@ const otherMove = work([set("card", "x", 2)]);
 const oversizedMove = () =>
   work(Array.from({ length: 20 }, () => set("card", "x", "a".repeat(60_000))));
 
+test("E5: a changed retry of an edit that is already saved is not lost", async () => {
+  const { client, server, id, listed, rowOf, saved } = await pageWithEnded("refused");
+
+  server.tell(saved);
+  await sees(() => rowOf(id)?.state, "saved");
+  await expect(client.add(otherMove, id)).rejects.toThrow();
+  expect(rowOf(id)).toMatchObject({ state: "saved", work: sameMove });
+  expect(listed().filter((item) => item.work === otherMove)).toMatchObject([
+    { state: "refused", reason: "not kept" },
+  ]);
+  expect(sentOn(server)).toHaveLength(0);
+});
+
 describe.each(["left", "refused", "unknown"] as const)("a retry of an edit that is %s", (state) => {
   test("E5: a changed one that waits behind the saved original gets its own row", async () => {
     const page = await pageWithEnded(state);
