@@ -61,7 +61,8 @@
   opacity: 0.42;
   cursor: default;
 }
-.canvas #share {
+.canvas #share,
+.canvas #connect-agent {
   background: #f8f8f8;
   color: #111;
   padding-inline: 18px;
@@ -284,6 +285,13 @@
 }
 .canvas dialog p {
   color: #ccc;
+}
+.canvas #connect-agent {
+  min-height: 44px;
+  margin-top: 16px;
+}
+.canvas .copy:has(#bring-ask:empty) {
+  display: none;
 }
 .canvas .copy {
   display: flex;
