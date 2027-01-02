@@ -103,11 +103,15 @@ async function settle(isDone: () => boolean, mostMs = 2000): Promise<void> {
   }
 }
 
-const passFor = (writer: string, lastsSeconds = 600) =>
+const passFor = (
+  writer: string,
+  lastsSeconds = 600,
+  can: Parameters<typeof signPass>[0]["can"] = ["view", "edit"],
+) =>
   signPass({
     ...{ secrets, canvas, history, position: 0, now: Date.now(), lastsSeconds },
     person: { id: writer, name: writer },
-    can: ["view", "edit"],
+    can,
   });
 
 type Page = { readonly writer: string; readonly id: Uint8Array; socket: Socket };
@@ -233,7 +237,7 @@ test("a place waits for a page that lost its network, and a visitor does not get
   expect(inRoom()).toHaveLength(0);
   await pass(heldMs - 1);
   expect(await dial(visitor)).toBe(false);
-  expect(visitor.socket.heard).toEqual(full);
+  expect(visitor.socket.heard).toEqual(passNeeded);
 
   for (const page of crowd) {
     expect(await dial(page), page.writer).toBe(true);
@@ -274,12 +278,14 @@ test("connections without a hello take no place and keep nobody out who had one"
 
   const silent = Array.from({ length: 40 }, (_, index) => knock(`silent${index}`));
 
-  expect(silent.every(({ heard }) => heard[0] === full[0])).toBe(true);
+  expect(silent.filter(({ isOpen }) => isOpen)).toHaveLength(most);
+  expect(silent.slice(most).every(({ heard }) => heard[0] === full[0])).toBe(true);
 
   for (const page of crowd) {
     expect(await dial(page), page.writer).toBe(true);
   }
 
+  await pass(helloMs);
   crowd.slice(0, 8).forEach(({ socket }) => socket.ends(1005));
 
   const waiting = Array.from({ length: 40 }, (_, index) => knock(`silent${index % 4}`));
@@ -294,6 +300,45 @@ test("connections without a hello take no place and keep nobody out who had one"
   await pass(helloMs);
   expect(waiting.every(({ isOpen }) => !isOpen)).toBe(true);
   expect(await dial(newPage("visitor"))).toBe(true);
+});
+
+test("a free place goes to the next who watches when the first does not come for it", async () => {
+  const { fill, dial, newPage, passFor } = start();
+  const [leaver] = await fill();
+  const [first, second] = [newPage("first"), newPage("second")];
+
+  for (const page of [first, second]) {
+    expect(await dial(page, await passFor(page.writer, 600, ["view"]))).toBe(true);
+    await pass(1);
+  }
+
+  leaver?.socket.ends(1005);
+  await pass(1);
+  expect(first.socket.heard).toEqual(["welcome", ...passNeeded]);
+  expect(second.socket.heard).toEqual(["welcome"]);
+  await pass(heldMs);
+  expect(second.socket.heard).toEqual(["welcome", ...passNeeded]);
+  expect(await dial(second)).toBe(true);
+});
+
+test("a page that watches and dials again keeps its cursors", async () => {
+  const { fill, dial, newPage, passFor, show } = start();
+
+  await fill();
+
+  const page = newPage("late");
+  const signed = await passFor("late", 600, ["view"]);
+
+  expect(await dial(page, signed)).toBe(true);
+
+  const { socket } = page;
+  const cursors = show("late") ?? expect.fail();
+
+  expect(await dial(page, signed)).toBe(true);
+  expect(socket.isOpen).toBe(false);
+  expect(cursors.isOpen()).toBe(true);
+  page.socket.ends(1005);
+  expect(cursors.isOpen()).toBe(false);
 });
 
 test("without a good pass, nobody takes a place or ends the page of somebody", async () => {
