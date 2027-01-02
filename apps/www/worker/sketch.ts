@@ -191,15 +191,25 @@ export function findSpace(view: Box, taken: ReadonlyArray<Box>, random: () => nu
     Math.min(view.width, view.height),
   );
 
-  const covered = (box: Box): number => {
-    const margin = box.width * size.margin;
+  const around = ({ x, y, width, height }: Box): Box => {
+    const margin = width * size.margin;
 
-    const around = {
-      ...{ x: box.x - margin, y: box.y - margin },
-      ...{ width: box.width + 2 * margin, height: box.height + 2 * margin },
+    return {
+      ...{ x: x - margin, y: y - margin },
+      ...{ width: width + 2 * margin, height: height + 2 * margin },
     };
+  };
 
-    return taken.reduce((sum, other) => sum + overlap(around, other), 0);
+  const isFree = (box: Box): boolean => {
+    const own = around(box);
+
+    return taken.every((other) => overlap(own, other) === 0);
+  };
+
+  const covered = (box: Box): number => {
+    const own = around(box);
+
+    return taken.reduce((sum, other) => sum + overlap(own, other), 0);
   };
 
   const inView = size.smaller.map((part) => squares(view, side * part, 0));
@@ -213,7 +223,7 @@ export function findSpace(view: Box, taken: ReadonlyArray<Box>, random: () => nu
   }
 
   for (const some of nearestFirst()) {
-    const free = some.filter((box) => covered(box) === 0);
+    const free = some.filter(isFree);
     const one = free[Math.floor(random() * free.length)];
 
     if (one !== undefined) {
