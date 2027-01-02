@@ -17,10 +17,12 @@ function holdCalls() {
     }
 
     const head = Promise.withResolvers<number>();
+    init?.signal?.addEventListener("abort", () => head.reject(new Error("superseded")));
     const body = Promise.withResolvers<void>();
     const read = Promise.withResolvers<void>();
     calls.push({
       head: (code) => {
+        init?.signal?.throwIfAborted();
         head.resolve(code);
 
         return read.promise;
@@ -106,6 +108,23 @@ async function openWithTwoCalls(stroke = false) {
 
 const [older, newer] = [1, 2];
 
+test("a retry releases a stalled first visit and lets the next request through", async () => {
+  const { visit } = await openHome();
+  const page = await visit(1280);
+  await ready(page);
+  await page.addInitScript(holdCalls);
+  await page.clock.install();
+  await page.reload();
+  const { asked, head, body } = callsOn(page);
+  await asked(1);
+  await page.clock.fastForward(31_000);
+  await page.clock.fastForward(2000);
+  await asked(2);
+  await head(1, 200);
+  await body(1);
+  await ready(page);
+});
+
 test("a pass still opens the page after the timeout and before the retry", async () => {
   const { visit } = await openHome();
   const page = await visit(1280);
@@ -117,8 +136,9 @@ test("a pass still opens the page after the timeout and before the retry", async
   await page.reload();
   const { count, asked, head, body } = callsOn(page);
   await asked(1);
+  await page.clock.fastForward(27_000);
   await head(0, 200);
-  await page.clock.fastForward(30_050);
+  await page.clock.fastForward(3050);
   await status(page, "Offline");
   expect(await count()).toBe(1);
   await body(0);

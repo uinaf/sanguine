@@ -3,7 +3,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { otherSecret } from "../../../packages/access/test/by-hand.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
-import { cookieIn, openHost, upgrade, visit } from "./host.ts";
+import { cookieIn, firstPass, openHost, upgrade, visit } from "./host.ts";
 import type { HostPage } from "./host-page.ts";
 
 declare const hostPage: HostPage;
@@ -53,7 +53,12 @@ test.each(["ORIGIN", "PASS_SECRET"])(
 
 test("everybody gets a profile, a secure cookie that only the own origin uses", async () => {
   const { origin, ask } = await openHost();
-  const first = await ask("/");
+  const page = await ask("/");
+  expect(page.status).toBe(200);
+  expect(page.headers["set-cookie"]).toBeUndefined();
+  expect(page.headers["cache-control"]).toBe("no-store");
+  expect(page.headers["x-robots-tag"], "search engines may show it").toBeUndefined();
+  const first = await ask("/profile/pass", firstPass(origin));
 
   expect(first.status).toBe(200);
   expect(first.headers["set-cookie"]).toEqual([
@@ -67,7 +72,10 @@ test("everybody gets a profile, a secure cookie that only the own origin uses", 
 
   const cookie = cookieIn(first.headers["set-cookie"]);
 
-  expect(cookieIn((await ask("/", { cookie })).headers["set-cookie"])).toBe(cookie);
+  expect((await ask("/", { cookie })).headers["set-cookie"]).toBeUndefined();
+  expect(
+    cookieIn((await ask("/profile/pass", { ...firstPass(origin), cookie })).headers["set-cookie"]),
+  ).toBe(cookie);
 
   const pass = { method: "POST", cookie, headers: { Origin: origin } };
 
@@ -104,7 +112,7 @@ test("everybody gets a profile, a secure cookie that only the own origin uses", 
   expect((await ask("/sanguine/agents", { cookie })).status).toBe(404);
   expect((await ask("/test/reports", pass)).status).toBe(405);
 
-  const other = await ask("/", { cookie: wrong });
+  const other = await ask("/profile/pass", { ...firstPass(origin), cookie: wrong });
 
   expect(other.status, "a browser with a damaged cookie gets a new one").toBe(200);
   expect(cookieIn(other.headers["set-cookie"])).not.toBe(cookie);
@@ -150,7 +158,12 @@ test("a new pass reaches the room, so the page keeps its connection past the end
     sockets += 1;
   });
   await draw(page);
-  expect((await page.request.get(origin)).status(), "this renews the profile").toBe(200);
+
+  const renewed = await page.request.post(`${origin}/profile/pass`, {
+    headers: firstPass(origin).headers,
+  });
+
+  expect(renewed.status(), "this renews the profile").toBe(200);
   await expect.poll(() => Date.now(), { timeout: 15_000 }).toBeGreaterThan(ends + 500);
   expect(await save(page, "with the new pass")).toBe("saved");
   expect(sockets).toBe(1);

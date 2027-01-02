@@ -4,7 +4,7 @@ import type { Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { draw, marks, openHome, ready, status } from "../../apps/www/test/home-host.ts";
-import { cookieIn, openHost, upgrade, visit } from "../../apps/www/test/host.ts";
+import { cookieIn, firstPass, openHost, upgrade, visit } from "../../apps/www/test/host.ts";
 import type { HostPage } from "../../apps/www/test/host-page.ts";
 import { launchBrowser } from "../../tools/launch.ts";
 
@@ -20,7 +20,7 @@ async function launch() {
 
 test("a malformed name cannot take a cursor stream", async () => {
   const { origin, ask } = await openHost();
-  const cookie = cookieIn((await ask("/")).headers["set-cookie"]);
+  const cookie = cookieIn((await ask("/profile/pass", firstPass(origin))).headers["set-cookie"]);
   const socket = { cookie, headers: upgrade(origin) };
   const named = `/presence?stream=${crypto.randomUUID()}`;
   expect((await ask(named, socket)).status).toBe(101);

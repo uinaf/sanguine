@@ -15,34 +15,23 @@ export type Source = {
 
 const quietMs = 20_000;
 
-async function enter({ from }: Source): Promise<Record<string, string>> {
-  const page = await fetch(from, { redirect: "manual" });
-  const cookie = page.headers.getSetCookie()[0]?.split(";")[0];
-
-  await page.body?.cancel();
-
-  if (page.status !== 200 || cookie === undefined) {
-    throw new Error(`the site did not let us in: ${page.status}`);
-  }
-
-  return { cookie, origin: new URL(from).origin };
-}
-
-async function askForPass(from: string, headers: Record<string, string>): Promise<string> {
+async function enter({ from }: Source) {
   const url = new URL("/profile/pass", from);
+  const headers = { origin: url.origin, "Sanguine-Visit": "1" };
   const answer = await fetch(url, { method: "POST", headers, redirect: "manual" });
+  const cookie = answer.headers.getSetCookie()[0]?.split(";")[0];
 
-  if (answer.status !== 200) {
+  if (answer.status !== 200 || !cookie) {
+    await answer.body?.cancel();
     throw new Error(`the site gave no pass: ${answer.status}`);
   }
 
-  return answer.text();
+  return { headers: { cookie, origin: url.origin }, pass: await answer.text() };
 }
 
 /** Reads the whole log as a page does, and changes nothing in the drawing. */
 export async function takeDrawing(source: Source): Promise<DrawingFile> {
-  const headers = await enter(source);
-  const pass = await askForPass(source.from, headers);
+  const { headers, pass } = await enter(source);
   const address = new URL("/sanguine/canvas/drawing", source.from.replace(/^http/u, "ws"));
   const socket = new WebSocket(address, { headers });
   const over = Promise.withResolvers<{ history: string; entries: ReadonlyArray<string> }>();
