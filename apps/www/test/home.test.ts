@@ -12,6 +12,34 @@ import { editTogether, sharedHome } from "./shared-home.ts";
 import { stationary } from "./website-frames.ts";
 import { artwork, frame, staticHome } from "./website-home.ts";
 
+test("undo takes back this tab’s strokes and leaves another person’s edits alone", async () => {
+  const { visit } = await openHome();
+  const ann = await visit(1280);
+  const ben = await visit(1280);
+  await Promise.all([ready(ann), ready(ben)]);
+  await draw(ben, 300);
+  await expect.poll(() => marks(ann).count()).toBe(1);
+  const first = await marks(ann).getAttribute("data-mark");
+  await draw(ann, 450);
+  await ann.keyboard.press("Meta+z");
+  await ready(ann);
+  await expect.poll(() => marks(ann).count()).toBe(1);
+  expect(await marks(ann).getAttribute("data-mark")).toBe(first);
+  await ann.keyboard.press("Control+Shift+z");
+  await expect.poll(() => marks(ben).count()).toBe(2);
+  await ben.locator('[data-tool="eraser"]').click();
+  await ben.mouse.click(540, 475);
+  await expect.poll(() => marks(ann).count()).toBe(1);
+  await ben.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => marks(ann).count()).toBe(2);
+  await ann.keyboard.press("Control+z");
+  await ready(ann);
+  expect(await marks(ann).count()).toBe(2);
+  await ben.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect.poll(() => marks(ann).count()).toBe(1);
+  expect(await marks(ann).getAttribute("data-mark")).toBe(first);
+});
+
 test("the built homepage shares unfinished ink and keeps a visitor’s move in SQLite", async () => {
   const { host, browser, visit } = await openHome();
   const desktop = await visit(1280);

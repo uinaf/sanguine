@@ -7,6 +7,7 @@ import { button, label } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
 import { bringAgent } from "./bring-agent.ts";
 import { peersLayer } from "./peers.ts";
+import { historyFor } from "./history.ts";
 
 export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "drag"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
@@ -275,6 +276,7 @@ export async function join(board: Board) {
   });
 
   const recover = recovery(room);
+  const history = historyFor(room, watch);
   const agents = agentBar(room, (at, screen, factor) => view?.look(at, screen, factor) ?? false);
   const bring = bringAgent();
 
@@ -298,6 +300,7 @@ export async function join(board: Board) {
     }
 
     recover();
+    history.render();
     const marks = room.marks();
 
     if (prior !== marks) {
@@ -329,14 +332,9 @@ export async function join(board: Board) {
     view = board({
       presence: room.showPresence,
       drag: room.showDrag,
-      save: (id, ink) => watch(room.save(id, ink)),
-      saveAll: (changes) => watch(room.saveAll(changes)),
-      addAll(inks) {
-        const { ids, saved } = room.addAll(inks);
-        watch(saved);
-
-        return ids;
-      },
+      save: history.save,
+      saveAll: history.saveAll,
+      addAll: history.addAll,
     });
     show = peersLayer(() => room.state().you);
     render();
