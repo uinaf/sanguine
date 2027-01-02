@@ -440,9 +440,10 @@ export const promises: Array<Promised> = [
     promise: "A drawing saves every copy in a selection together or none of them",
   },
   {
-    id: "a-stroke-under-way",
+    id: "under-way",
     group: "work",
-    promise: "The editor says when a stroke is under way, and when it is over",
+    promise:
+      "The editor says when a stroke is under way, and keeps a move that is under way when an app takes back a change",
   },
   {
     id: "choose-a-change",

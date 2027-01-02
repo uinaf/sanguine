@@ -1,5 +1,5 @@
 Break: Committing a move before rollback forgets the corner in the hand
-Promise: private-retry
+Promise: under-way
 Rule: #706
 Test: packages/client/test/resize.test.ts > committing a resize before rollback keeps the visible corner and saves it only once
 

@@ -400,37 +400,15 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [The local drawing accepts an empty copy and loses the next redo](../lab/guard/breaks/a-copy-loses-the-next-redo.patch)
 - Checked by: [empty ink in a group of new strokes leaves nothing to send or retry](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [The shared drawing checks only the first copy for empty ink](../lab/guard/breaks/a-copy-sends-an-erased-mark.patch)
-- Checked by: [an empty stroke in a group of copies keeps every copy out of the drawing](../lab/test/private-drawing.test.ts)
-  - Caught this mistake: [An empty stroke leaves the other copies in the drawing](../lab/guard/breaks/a-copy-skips-one-stroke.patch)
-- Checked by: [new copies keep their ids and undo together when the drawing opens again](../lab/test/private-drawing.test.ts)
-  - Caught this mistake: [The drawing undoes just the last stroke of a copy](../lab/guard/breaks/a-copy-undo-leaves-strokes-behind.patch)
 - Checked by: [new strokes of a group go out as one edit, and a refusal takes all of them back](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [The room receives only the first stroke of the copied selection](../lab/guard/breaks/a-room-keeps-only-the-first-copy.patch)
 
-#### After a group move fails, a later edit can still save a stroke that another tab left alone
+#### The editor says when a stroke is under way, and keeps a move that is under way when an app takes back a change
 
-- Checked by: [an erase and a new group can follow two rejected moves and a stale undo](../lab/test/private-drawing.test.ts)
-  - Caught this mistake: [A later move still expects the first of two rejected previews](../lab/guard/breaks/a-move-skips-only-one-rejected-group.patch)
-  - Caught this mistake: [A move overwrites an edit from another tab because the ink looks the same](../lab/guard/breaks/an-equal-stroke-counts-as-the-same-edit.patch)
-- Checked by: [a rejected group leaves its untouched stroke free on save](../lab/test/private-drawing.test.ts)
-  - Caught this mistake: [A later edit expects the preview of a group that failed to save](../lab/guard/breaks/a-rejected-group-blocks-a-later-edit.patch)
-- Checked by: [a rejected group leaves its untouched stroke free on retry](../lab/test/private-drawing.test.ts)
-  - Caught this mistake: [Try again forgets which groups failed before the next command](../lab/guard/breaks/a-retry-skips-the-wrong-groups.patch)
-
-#### Retry keeps a move or stroke that was under way when a private save failed
-
-- Checked by: [a conflict keeps the last move of a stroke that the other tab left alone](../lab/test/private-retry.test.ts)
-  - Caught this mistake: [A conflict with another tab drops a move still in progress on an untouched stroke](../lab/guard/breaks/a-conflict-drops-another-move.patch)
 - Checked by: [the app can end a move once before rolling the drawing back](../packages/client/test/editor.test.ts)
   - Caught this mistake: [A rollback can keep an arrow move but loses a drag](../lab/guard/breaks/a-drag-is-lost-at-rollback.patch)
-- Checked by: [a failed private save keeps the move on screen and the stroke finished during retry](../lab/test/private-retry.test.ts)
-  - Caught this mistake: [A failed save rolls back the drawing without asking for the move still on screen](../lab/guard/breaks/a-failed-save-drops-the-held-move.patch)
-  - Caught this mistake: [A move that finishes after storage fails never reaches the list for Retry](../lab/guard/breaks/a-move-misses-the-retry.patch)
-  - Caught this mistake: [A stroke joins the failed edits while Retry is already saving them](../lab/guard/breaks/a-stroke-races-retry.patch)
 - Checked by: [committing a resize before rollback keeps the visible corner and saves it only once](../packages/client/test/resize.test.ts)
   - Caught this mistake: [Committing a move before rollback forgets the corner in the hand](../lab/guard/breaks/a-resize-is-lost-at-rollback.patch)
-- Checked by: [a stroke waiting for Retry gets the latest storage error](../lab/test/private-retry.test.ts)
-  - Caught this mistake: [Finishing a stroke brings back the first error after Retry failed for another reason](../lab/guard/breaks/a-stroke-brings-back-an-old-error.patch)
 - Checked by: [a stroke preview ends once on cancellation or just before saving](../packages/client/test/editor.test.ts)
   - Caught this mistake: [An app still waits for a stroke after the person cancelled it](../lab/guard/breaks/a-stroke-stays-under-way-after-escape.patch)
 
@@ -467,20 +445,6 @@ When the page says that your work is saved, it stays saved, also when a server s
   - Caught this mistake: [A focused Send button works even while the page is offline](../lab/guard/breaks/send-works-while-offline.patch)
 - Checked by: [Send keeps focus when a lookup finds its change saved before the next answer](../lab/test/recovery.test.ts)
   - Caught this mistake: [Send loses focus when a lookup removes its change and the next one is still checked](../lab/guard/breaks/the-next-lookup-loses-focus.patch)
-
-#### A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading
-
-- Checked by: [a save keeps an older history as it is, and a broken path in it stops every save until it is gone](../lab/test/private-history.test.ts)
-  - Caught this mistake: [A page that has a drawing accepts a damaged path that something else wrote](../lab/guard/breaks/a-damaged-private-stroke-is-trusted.patch)
-  - Caught this mistake: [A private save drops the erased strokes from the saved history](../lab/guard/breaks/a-private-save-drops-erased-strokes.patch)
-- Checked by: [a group that names a stroke twice saves nothing and keeps undo and redo](../lab/test/private-history.test.ts)
-  - Caught this mistake: [A group that erases a stroke twice makes the saved drawing unreadable](../lab/guard/breaks/a-private-erase-is-stored-twice.patch)
-- Checked by: [a save, a move, an undo and a retry check only new paths, also in the other tab](../lab/test/private-history.test.ts)
-  - Caught this mistake: [Each private save checks every path in the history again](../lab/guard/breaks/a-private-save-checks-every-path-again.patch)
-- Checked by: [each private save, undo and retry asks for strict durability](../lab/test/private-history.test.ts)
-  - Caught this mistake: [A private save lets the browser say saved before the disk has it](../lab/guard/breaks/a-private-save-is-not-durable.patch)
-- Checked by: [a changed path under a known key must still pass the browser’s check](../lab/test/private-history.test.ts)
-  - Caught this mistake: [A page accepts a damaged path because it is in a JSON object](../lab/guard/breaks/a-private-save-trusts-json.patch)
 
 #### A full drawing keeps a place through a short disconnect and frees it on goodbye
 
