@@ -18,7 +18,7 @@ const standIn = `export async function openDrawing({ onChange }) {
   let number = 0;
   const show = (next) => { marks = next; onChange(); };
   return {
-    loaded: Promise.resolve(), marks: () => marks, peers: () => [], unsaved: () => [],
+    loaded: Promise.resolve(), marks: () => marks, peers: () => [], here: () => [], unsaved: () => [],
     drags: () => places, showDrag(ids, by) { window.drags.push([ids, by]); },
     state: () => ({ isSaved: true, waiting: 0, keeping: 0, why: null, canEdit: true, you: "ann" }),
     save: async () => {}, drop: async () => {}, sendAgain: async () => {}, showPresence() {}, close() {},
