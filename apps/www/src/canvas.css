@@ -209,7 +209,7 @@
   justify-content: space-between;
   padding: 0;
   border: none;
-  border-bottom: 1px solid #343434;
+  border-top: 1px solid #343434;
   border-radius: 0;
 }
 .canvas #fit {
@@ -263,8 +263,8 @@
   .canvas:has(#share) .actions {
     display: none;
   }
-  .canvas:has(#share) #drawers {
-    margin-left: auto;
+  .canvas:has(#share) .sheet {
+    margin-right: auto;
   }
   .canvas #options {
     position: fixed;
@@ -297,7 +297,6 @@
     color: inherit;
   }
   .canvas #options #zoom {
-    order: 1;
     margin-left: auto;
     border: none;
     background: #090909;
