@@ -35,6 +35,7 @@ const message = (method: string, params: object = {}) =>
   JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
 
 const tagOn = (page: Page) => page.locator("#peers [data-peer] text");
+const viewOf = (page: Page) => page.locator("#paper").getAttribute("viewBox");
 
 test("a person brings an own agent: the page gives the line, and the agent draws live for all", async () => {
   const { host, visit } = await openHome();
@@ -45,6 +46,11 @@ test("a person brings an own agent: the page gives the line, and the agent draws
 
   const sheet = ann.getByRole("dialog", { name: "Bring your agent" });
   const line = ann.locator("#bring-ask");
+  const other = await viewOf(ben);
+
+  await ann.route("**/agents/code", (route) =>
+    route.continue({ postData: JSON.stringify({ x: 5000, y: 5000, width: 800, height: 600 }) }),
+  );
 
   const codeIn = async () => {
     await ann.getByRole("button", { name: "Your agent" }).click();
@@ -54,6 +60,8 @@ test("a person brings an own agent: the page gives the line, and the agent draws
   };
 
   const first = await codeIn();
+
+  expect(await line.textContent()).toContain("sanguine.join");
 
   expect(await ann.locator("#bring-setup").textContent()).toBe(
     `opencode mcp add sanguine --global --url ${host.origin}/mcp`,
@@ -99,6 +107,21 @@ test("a person brings an own agent: the page gives the line, and the agent draws
     ...{ agent, strokes: "red circle 150,150 20\nred circle 250,150 20", done: true },
   });
   await expect.poll(() => marks(ben).count()).toBe(3);
+  await expect
+    .poll(() =>
+      marks(ann).evaluateAll(
+        (all) =>
+          all.filter((mark) => {
+            const box = mark.getBoundingClientRect();
+
+            return (
+              box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
+            );
+          }).length,
+      ),
+    )
+    .toBe(3);
+  expect(await viewOf(ben)).toBe(other);
   await expect.poll(() => tagOn(ben).count()).toBe(0);
   await ben.locator("#drawers").click();
   await ben.getByRole("button", { name: /^Undo everything/u }).click();

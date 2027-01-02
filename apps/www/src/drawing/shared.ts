@@ -276,7 +276,7 @@ export async function join(board: Board) {
 
   const recover = recovery(room);
   const agents = agentBar(room, (at, screen, factor) => view?.look(at, screen, factor) ?? false);
-  const bring = bringAgent();
+  const bring = bringAgent(agents.view);
 
   function render() {
     if (!view) {
