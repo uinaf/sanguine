@@ -99,7 +99,7 @@ function readAhead<Each>(source: AsyncIterable<Each>) {
   return { next: () => ready.shift(), isOver: () => isOver && ready.length === 0, reading };
 }
 
-function openPen(join: Options["join"], writer: string) {
+function openPen(join: Options["join"], writer: string, isPaused: () => boolean) {
   const opened = Date.now();
   let connection: string | undefined;
 
@@ -115,7 +115,14 @@ function openPen(join: Options["join"], writer: string) {
 
   return {
     show: (sample: Sample): void => {
-      stream.receive(JSON.stringify({ connection, elapsed: Date.now() - opened, sample }));
+      const paused = isPaused();
+
+      stream.receive(
+        JSON.stringify({
+          ...{ connection, elapsed: Date.now() - opened },
+          sample: { ...sample, paused },
+        }),
+      );
     },
     leave: stream.leave,
   };
@@ -215,7 +222,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     begun: () => void,
     isPaused: () => boolean,
   ): Promise<Why> {
-    const pen = openPen(join, writer);
+    const pen = openPen(join, writer, isPaused);
     let drawing: OpenedDrawing | undefined;
     let lastSeen = Date.now();
     const unsaved = new Set<Promise<void>>();

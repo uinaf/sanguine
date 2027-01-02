@@ -1,5 +1,6 @@
 import {
   array,
+  boolean,
   type InferOutput,
   integer,
   maxLength,
@@ -8,6 +9,7 @@ import {
   nullable,
   number,
   object,
+  optional,
   picklist,
   pipe,
   string,
@@ -29,13 +31,17 @@ const coordinate = pipe(
 
 const point = tuple([coordinate, coordinate]);
 
-/** `null`: the pointer left, or its stroke was cancelled or refused. */
+/**
+ * `null`: the pointer left, or its stroke was cancelled or refused. `paused`: it holds still on purpose,
+ * such as an agent that somebody has paused.
+ */
 export const Sample = nullable(
   object({
     at: point,
     stroke: nullable(id),
     color: picklist(["white", "red"]),
     trail: pipe(array(point), maxLength(presence.maxPoints)),
+    paused: optional(boolean()),
   }),
 );
 

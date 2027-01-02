@@ -142,7 +142,7 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
     const writer = "Pip-012345";
     const ink = JSON.stringify({ d: "M1 2L30 40", x: 0, y: 0, color: "red", width: 4, stroke: "s" });
     let marks = [{ id: "1", writer, ink }, { id: "2", writer: "Visitor-1", ink }];
-    const peers = [{ tab: "a", writer, at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    const peers = [{ tab: "a", writer, at: { x: 3, y: 4 }, color: "red", trail: [], isPaused: false }];
     const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
     let isFull = true;
     export async function openDrawing({ onChange }) {
@@ -326,7 +326,7 @@ test("in a window with no room between the tools, the view stays where it is", a
 test("the list closes when its last agent leaves without a stroke", async () => {
   const page = await openSharedPage(`
     const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
-    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [], isPaused: false }];
     export async function openDrawing({ onChange }) {
       window.leave = () => { peers = []; onChange(); };
       return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
@@ -347,7 +347,7 @@ test("above the button the page says who draws, and the list says who is finishe
     const ink = JSON.stringify({ d: "M1 2L30 40", x: 0, y: 0, color: "red", width: 4, stroke: "s" });
     const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
     const marks = [{ id: "1", writer: "Moss-012345", ink }];
-    const cursor = { at: { x: 3, y: 4 }, color: "red", trail: [] };
+    const cursor = { at: { x: 3, y: 4 }, color: "red", trail: [], isPaused: false };
     let peers = [];
     export async function openDrawing({ onChange }) {
       window.come = (...writers) => {
@@ -499,7 +499,7 @@ test("an agent that has left is not counted, and its strokes can still be undone
     const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true, you: "Visitor-01234567" };
     const marks = [{ id: "1", writer: "Moss-012345", ink }];
     const here = [state.you];
-    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [], isPaused: false }];
     export async function openDrawing({ onChange }) {
       window.leave = () => { peers = []; onChange(); };
       return { loaded: Promise.resolve(), state: () => state, marks: () => marks, unsaved: () => [],
@@ -557,7 +557,13 @@ test("a person pauses the own agent, sees that it is paused, and lets it go on",
   await expect.poll(() => pause.textContent()).toMatch(/^Pause [A-Z][a-z]+$/u);
   await pause.click();
   await expect.poll(() => pause.textContent()).toMatch(/^Resume [A-Z][a-z]+$/u);
-  expect(await ann.locator("#happening").textContent()).toMatch(/^[A-Z][a-z]+ is paused\.$/u);
+
+  for (const page of [ann, ben]) {
+    await expect
+      .poll(() => page.locator("#happening").textContent())
+      .toMatch(/^[A-Z][a-z]+ is paused\.$/u);
+  }
+
   expect(await ben.locator("#pause-agent").isVisible(), "for somebody else").toBe(false);
 
   await pause.click();

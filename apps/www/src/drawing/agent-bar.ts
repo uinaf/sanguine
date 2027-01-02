@@ -111,7 +111,6 @@ export function agentBar(
   const add = button("add-agent");
   const pause = button("pause-agent");
   const own = new Map<string, { isPaused: boolean }>();
-  const isStill = (writer: string) => own.get(writer)?.isPaused === true;
   const open = button("drawers");
   const list = label("agents");
   const happening = label("happening");
@@ -201,7 +200,7 @@ export function agentBar(
       });
   }
 
-  function renderOrder(here: ReadonlySet<string>): void {
+  function renderOrder(here: ReadonlyMap<string, boolean>): void {
     const drawing: Array<HTMLElement> = [];
     const finished: Array<HTMLElement> = [];
 
@@ -249,8 +248,8 @@ export function agentBar(
   }
 
   setInterval(() => {
-    for (const writer of own.keys()) {
-      if (isStill(writer)) {
+    for (const [writer, { isPaused }] of own) {
+      if (isPaused) {
         void post("/agents/pause", writer).catch(() => {});
       }
     }
@@ -264,7 +263,7 @@ export function agentBar(
       erase(writer);
     }
 
-    const here = new Set(room.peers().map(({ writer }) => writer));
+    const here = new Map(room.peers().map(({ writer, isPaused }) => [writer, isPaused]));
 
     if (marks !== room.marks()) {
       marks = room.marks();
@@ -273,7 +272,7 @@ export function agentBar(
 
     const shown = new Map<string, string>();
 
-    for (const writer of new Set([...drew, ...here])) {
+    for (const writer of new Set([...drew, ...here.keys()])) {
       const name = agentIn(writer);
 
       if (name !== undefined && !undone.has(writer)) {
@@ -288,7 +287,7 @@ export function agentBar(
     }
 
     for (const [writer, { halt, title }] of rows) {
-      const now = isStill(writer) ? "Paused" : "Drawing";
+      const now = here.get(writer) === true ? "Paused" : "Drawing";
       const doing = here.has(writer) ? now : "Finished";
       const state = `${agentIn(writer)} · ${doing}`;
 
@@ -323,8 +322,8 @@ export function agentBar(
     }
 
     const happens = tellWho(
-      drawing.filter((writer) => !isStill(writer)),
-      drawing.filter(isStill),
+      drawing.filter((writer) => here.get(writer) === false),
+      drawing.filter((writer) => here.get(writer) === true),
     );
 
     if (happening.textContent !== happens) {

@@ -13,6 +13,8 @@ export type Peer = {
   readonly color: Color;
   /** The unfinished stroke, and empty once its saved mark is on the drawing. */
   readonly trail: ReadonlyArray<Point>;
+  /** It holds still on purpose, such as an agent that somebody has paused. */
+  readonly isPaused: boolean;
 };
 
 type Seen = {
@@ -137,8 +139,8 @@ export function openPresence({ url, onChange, isDrawn }: Options) {
       return;
     }
 
-    const { at, color } = sample;
-    const peer = { tab, writer, at: pointOf(at), color, trail: [] };
+    const { at, color, paused: isPaused = false } = sample;
+    const peer = { tab, writer, at: pointOf(at), color, trail: [], isPaused };
 
     if (sample.stroke !== null && sample.stroke !== over) {
       const { stroke: unfinished, trail } = sample;
