@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 
+import { pausedMs } from "../src/drawing/limits.ts";
 import { assertionFor, limitedKey, openRestricted } from "./restricted-host.ts";
 import { openSharedPage } from "./shared-page.ts";
 import { draw, marks, openHome, ready } from "./home-host.ts";
@@ -622,8 +623,12 @@ test("the button for a pause says what the agent does, whatever gets lost or com
       .poll(() => pause.textContent(), { timeout: 15_000 })
       .toMatch(new RegExp(`^${word} `, "u"));
 
-  const paused = (kind: "abort" | "late") =>
-    ann.route("**/agents/pause", async (route) => {
+  const lose = (kind: "abort" | "late" | "stuck", what = "pause") =>
+    ann.route(`**/agents/${what}`, async (route) => {
+      if (kind === "stuck") {
+        return;
+      }
+
       if (kind === "late") {
         await new Promise<void>((resolve) => {
           setTimeout(resolve, 1000);
@@ -637,7 +642,7 @@ test("the button for a pause says what the agent does, whatever gets lost or com
   await says("Pause");
   await pause.click();
   await says("Resume");
-  await paused("abort");
+  await lose("abort");
   await says("Pause");
   expect(await pause.isVisible(), "the answer to Add agent was cut off").toBe(true);
 
@@ -647,7 +652,7 @@ test("the button for a pause says what the agent does, whatever gets lost or com
 
   const renewal = ann.waitForRequest("**/agents/pause");
 
-  await paused("late");
+  await lose("late");
   await renewal;
   await pause.click();
   await says("Pause");
@@ -659,4 +664,24 @@ test("the button for a pause says what the agent does, whatever gets lost or com
   });
   expect(await pause.textContent(), "a late renewal pauses nothing").toMatch(/^Pause /u);
   expect(await byAgent(ann)).toBeGreaterThan(before);
+
+  await ann.unroute("**/agents/pause");
+  await pause.click();
+  await says("Resume");
+  await lose("abort", "resume");
+  await pause.click();
+  await expect
+    .poll(() => ann.locator("#agent-problem").textContent())
+    .toContain("Couldn’t resume the agent");
+  await ann.waitForRequest("**/agents/pause", { timeout: 2 * pausedMs });
+
+  await ann.unroute("**/agents/resume");
+
+  const stuck = ann.waitForRequest("**/agents/pause");
+
+  await lose("stuck");
+  await stuck;
+  await pause.click();
+  await says("Pause");
+  await expect.poll(() => pause.isEnabled(), { message: "a stuck renewal" }).toBe(true);
 }, 90_000);

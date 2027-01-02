@@ -6,8 +6,19 @@ import { button, element, label, paper } from "./controls.ts";
 import { pausedMs } from "./limits.ts";
 import { type Box, follower, type Look } from "./follow.ts";
 
-const post = (path: string, body: string): Promise<Response> =>
-  fetch(path, { method: "POST", body, redirect: "error", cache: "no-store" });
+const post = (path: string, body: string, signal?: AbortSignal): Promise<Response> =>
+  fetch(path, {
+    ...{ method: "POST", body, redirect: "error", cache: "no-store" },
+    ...(signal && { signal }),
+  });
+
+const renewMs = pausedMs / 3;
+
+const change = (writer: string, what: "stop" | "pause" | "resume"): Promise<boolean> =>
+  post(`/agents/${what}`, writer, what === "stop" ? undefined : AbortSignal.timeout(renewMs)).then(
+    ({ ok }) => ok,
+    () => false,
+  );
 
 const inkedBy = (marks: ReadonlyArray<Mark>, writer: string): ReadonlyArray<Mark> =>
   marks.filter((mark) => mark.writer === writer && mark.ink !== "");
@@ -19,7 +30,7 @@ function say(problem: string): void {
 async function tell(writer: string, what: "stop" | "pause" | "resume"): Promise<boolean> {
   say("");
 
-  const { ok } = await post(`/agents/${what}`, writer).catch(() => ({ ok: false }));
+  const ok = await change(writer, what);
 
   if (!ok) {
     say(`Couldn’t ${what} the agent. Try again.`);
@@ -251,8 +262,13 @@ export function agentBar(
     await Promise.all(
       here.map(async ({ writer, isPaused }) => {
         if (!isPausing) {
+          const until = own.get(writer) ?? 0;
+
           own.set(writer, 0);
-          await tell(writer, "resume");
+
+          if (!(await tell(writer, "resume"))) {
+            own.set(writer, until);
+          }
         } else if (!isPaused) {
           await holdStill(writer, () => tell(writer, "pause"));
         }
@@ -264,23 +280,14 @@ export function agentBar(
   async function renew(): Promise<void> {
     const paused = [...own].filter(([, until]) => until > Date.now());
 
-    await Promise.all(
-      paused.map(([writer]) =>
-        holdStill(writer, async () =>
-          post("/agents/pause", writer).then(
-            ({ ok }) => ok,
-            () => false,
-          ),
-        ),
-      ),
-    );
+    await Promise.all(paused.map(([writer]) => holdStill(writer, () => change(writer, "pause"))));
   }
 
   setInterval(() => {
     if (!pause.disabled) {
       renewing = renew();
     }
-  }, pausedMs / 3);
+  }, renewMs);
 
   function render(): void {
     renderPeople();
