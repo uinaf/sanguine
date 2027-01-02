@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { ownAgentOf } from "../src/drawing/agents.ts";
 import type { Drawn, openArtists } from "./artists.ts";
@@ -17,6 +17,7 @@ type Code = {
 };
 
 type Run = {
+  readonly client: string;
   readonly queue: ReturnType<typeof openQueue>;
   picture: number;
   strokes: number;
@@ -37,23 +38,15 @@ export type Told = {
   readonly values?: { readonly agent: string };
 };
 
-const letters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
 const no = (text: string): Told => ({ text, isError: true });
 
 const wrongCode = no(
-  `This code does not work. It is wrong, was used, or is older than ${limits.codeMs / 60_000} minutes. Ask the person for a new one from the page.`,
+  "This connection does not work. Stop and ask the person to connect OpenCode on the page.",
 );
 
 const left = no(
-  "This agent is not on the canvas any more: it was done or stopped, or its time was over. Do not try again. The person can give you a new code.",
+  "This agent is not on the canvas any more: it was done or stopped, or its time was over. Do not try again.",
 );
-
-function makeCode(): string {
-  const all = Array.from({ length: 8 }, () => letters[randomInt(letters.length)]).join("");
-
-  return `${all.slice(0, 4)}-${all.slice(4)}`;
-}
 
 function openQueue() {
   const waiting: Array<Drawn> = [];
@@ -98,19 +91,16 @@ function openQueue() {
 }
 
 /**
- * Agents that people bring along. A code from the open page of a person says whose agent it is, and works
- * once. `join` changes it for the name of one run, and `draw` needs that name. On the canvas it is an agent
- * like all others, with the same limits; only its strokes come from outside.
+ * A person can invite a client once it has listed the tools. Only that client can join and draw.
  */
 export function openOwnAgents({ add, mayEnter }: Options) {
   const codes = new Map<string, Code>();
+  const setups = new Map<string, { code: string; ready: boolean; until: number }>();
   const runs = new Map<string, Run>();
 
   function take(given: string): readonly [starter: string, code: Code] | undefined {
-    const plain = given.trim().toUpperCase();
-
     const found = [...codes].find(
-      ([starter, { code, until }]) => code === plain && until > Date.now() && mayEnter(starter),
+      ([starter, { code, until }]) => code === given && until > Date.now() && mayEnter(starter),
     );
 
     if (found !== undefined) {
@@ -121,18 +111,58 @@ export function openOwnAgents({ add, mayEnter }: Options) {
   }
 
   return {
-    invite(starter: string, view: Box): string {
-      for (const [other, { until }] of codes) {
-        if (until <= Date.now()) {
-          codes.delete(other);
+    setup(starter: string): string {
+      for (const entries of [setups, codes]) {
+        for (const [other, { until }] of entries) {
+          if (until <= Date.now()) {
+            entries.delete(other);
+          }
         }
       }
 
-      const code = makeCode();
+      const existing = setups.get(starter);
 
-      codes.set(starter, { code, view, until: Date.now() + limits.codeMs });
+      if (existing) {
+        existing.until = Date.now() + limits.codeMs;
+
+        return existing.code;
+      }
+
+      const code = randomUUID();
+      setups.set(starter, { code, ready: false, until: Date.now() + limits.codeMs });
 
       return code;
+    },
+    listed(client: string) {
+      for (const entry of setups.values()) {
+        if (entry.code === client) {
+          entry.ready = true;
+
+          return;
+        }
+      }
+    },
+    invite(starter: string, view: Box, code: string): { remainingMs: number } | 409 | 410 {
+      const now = Date.now();
+      const entry = setups.get(starter);
+      const invited = codes.get(starter);
+
+      if (invited?.code === code && invited.until > now) {
+        return entry?.ready && entry.until > now ? 410 : { remainingMs: invited.until - now };
+      }
+
+      if (!entry || entry.code !== code || entry.until <= now) {
+        return 410;
+      }
+
+      if (!entry.ready) {
+        return 409;
+      }
+
+      setups.delete(starter);
+      codes.set(starter, { code, view, until: now + limits.codeMs });
+
+      return { remainingMs: limits.codeMs };
     },
     async join(given: string): Promise<Told> {
       const taken = take(given);
@@ -149,7 +179,7 @@ export function openOwnAgents({ add, mayEnter }: Options) {
       const adding = add(code.view, starter, () => placed.resolve("placed"), {
         writer: ownAgentOf(starter),
         strokes: (stopped) => {
-          runs.set(agent, { queue, picture: 0, strokes: 0 });
+          runs.set(agent, { client: given, queue, picture: 0, strokes: 0 });
           stopped.addEventListener("abort", () => {
             runs.delete(agent);
             queue.close();
@@ -167,12 +197,10 @@ export function openOwnAgents({ add, mayEnter }: Options) {
             codes.set(starter, code);
           }
 
-          return no(
-            `${artists.most} agents are drawing already. Wait a little, then join with the newest code from the page.`,
-          );
+          return no(`${artists.most} agents are drawing already. Wait a little, then join again.`);
         }
 
-        return no("The canvas did not answer. Ask the person for a new code.");
+        return no("The canvas did not answer. Ask the person to reconnect.");
       }
 
       queue.stay();
@@ -183,10 +211,10 @@ export function openOwnAgents({ add, mayEnter }: Options) {
         text: `You are on the canvas, people see your cursor, and it waits for you. Your agent is "${agent}". Call draw NOW with only the one biggest shape. Do not plan the rest: after each call decide only the next 2 to 5 strokes.`,
       };
     },
-    draw({ agent, strokes, newPicture, done }: Draw): Told {
+    draw({ agent, strokes, newPicture, done }: Draw, client: string): Told {
       const run = runs.get(agent);
 
-      if (run === undefined || run.queue.isClosed()) {
+      if (run === undefined || run.client !== client || run.queue.isClosed()) {
         return left;
       }
 

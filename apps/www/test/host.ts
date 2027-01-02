@@ -473,6 +473,11 @@ export const upgrade = (origin: string) => ({
 export const cookieIn = (header: string | Array<string> | undefined): string =>
   [header].flat()[0]?.split(";")[0] ?? expect.fail("there is no cookie");
 
+export const firstPass = (origin: string) => ({
+  method: "POST",
+  headers: { Origin: origin, "Sanguine-Visit": "1" },
+});
+
 /** A new browser opens the page. `signed` is for the owner. */
 export async function visit(browser: Browser, origin: string, signed?: string): Promise<Page> {
   const profile = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -485,6 +490,17 @@ export async function visit(browser: Browser, origin: string, signed?: string): 
 
   expect((await page.goto(origin))?.status()).toBe(200);
   await page.waitForFunction(() => "hostPage" in globalThis);
+  expect(
+    await page.evaluate(
+      async () =>
+        (
+          await fetch("/profile/pass", {
+            method: "POST",
+            headers: { "Sanguine-Visit": "1" },
+          })
+        ).status,
+    ),
+  ).toBe(200);
 
   return page;
 }

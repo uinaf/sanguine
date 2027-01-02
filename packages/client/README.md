@@ -254,7 +254,6 @@ drawing.tool("pen");
 - **`addAll` gets copies of the selection** when a person presses Ctrl+D or Command+D. Add them as one step to undo and return their ids at once. The drawing selects them as soon as `render` has them, unless the person has done something else by then. Without `addAll`, these keys do nothing here and stay with the browser.
 - **Held arrow keys move the selection at once, and save it once:** when the last arrow goes up, when the focus leaves the drawing, or before the next command, such as `tool`, a press or another key. Escape and `dispose()` give the move up.
 - **One selected box or ellipse has a handle on each corner.** The opposite corner stays, and so does the width of the stroke. Alt with an arrow key moves the lower right corner. Only the exact paths that `stroke` writes for these two tools have handles. A shape needs at least 40 pixels on each side, including its selection frame, to show the handles.
-- **`strokePreview(true)` tells the app when a stroke or shape starts.** `strokePreview(false)` ends the preview, just before `save` or when the person cancels. Use this to let someone finish a stroke before disabling the drawing. Leaving the window can hide a cursor without ending a stroke.
 - **`presence` is optional.** It says where the person is, in the coordinates of the drawing, with the tool, the color and if a stroke is under way. It is `null` when they have left, and while two fingers move the view. `zoom` and `fit` move the drawing under a resting pointer, so they send the new place. A change in the size of the element does not: the next move does.
 - **Limit how often you send it.** It comes with every move of the pointer.
 - **`presence.drawing` turns false after `save`,** so an id that you gave the stroke when it began still fits in `save`. A stroke that is given up turns it false without a `save`.
@@ -266,7 +265,6 @@ What `surface(svg, callbacks, initial, colors)` gives you:
 | Name            | What it does                                                                                                                |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `render(marks)` | Shows these marks, in this order. It leaves out a mark whose ink it cannot read                                             |
-| `commitMove()`  | Saves a drag, resize or held arrow move at its visible position. Leaves a new stroke or shape under way                     |
 | `drags(places)` | Shows other people's movements over the current marks. An empty map clears them                                             |
 | `tool`, `color` | Choose what the next press does. `tool` gives up a stroke that is under way                                                 |
 | `zoom(factor)`  | Zooms around the middle, between 20% and 800%                                                                               |

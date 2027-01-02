@@ -4,7 +4,7 @@ import type { Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { draw, marks, openHome, ready, status } from "../../apps/www/test/home-host.ts";
-import { cookieIn, openHost, upgrade, visit } from "../../apps/www/test/host.ts";
+import { cookieIn, firstPass, openHost, upgrade, visit } from "../../apps/www/test/host.ts";
 import type { HostPage } from "../../apps/www/test/host-page.ts";
 import { launchBrowser } from "../../tools/launch.ts";
 
@@ -20,7 +20,7 @@ async function launch() {
 
 test("a malformed name cannot take a cursor stream", async () => {
   const { origin, ask } = await openHost();
-  const cookie = cookieIn((await ask("/")).headers["set-cookie"]);
+  const cookie = cookieIn((await ask("/profile/pass", firstPass(origin))).headers["set-cookie"]);
   const socket = { cookie, headers: upgrade(origin) };
   const named = `/presence?stream=${crypto.randomUUID()}`;
   expect((await ask(named, socket)).status).toBe(101);
@@ -136,13 +136,13 @@ test("who comes to a full canvas watches it live, and draws as soon as somebody 
     await late.evaluate(async () => {
       const body = JSON.stringify({ x: 0, y: 0, width: 800, height: 600 });
 
-      const asks = ["add", "code"].map((what) =>
+      const asks = ["add", "setup", "connect"].map((what) =>
         fetch(`/agents/${what}`, { method: "POST", body }),
       );
 
       return (await Promise.all(asks)).map((answer) => answer.status);
     }),
-  ).toEqual([403, 403]);
+  ).toEqual([403, 403, 403]);
 
   await ann.mouse.move(450, 480);
   await ann.mouse.down();

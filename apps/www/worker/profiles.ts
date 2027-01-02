@@ -81,6 +81,11 @@ export function openProfiles({ sql, sync }: Pick<ObjectState["storage"], "sql" |
   }
 
   return {
+    removed(cookies: string | null) {
+      const found = known(cookies);
+
+      return found !== undefined && found.state !== "welcome";
+    },
     find: (cookies: string | null): Profile | undefined => {
       const found = known(cookies);
 

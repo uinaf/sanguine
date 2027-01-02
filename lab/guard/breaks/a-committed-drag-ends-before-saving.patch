@@ -1,14 +1,14 @@
-Break: Committing a drag before rollback tells the room it was cancelled
+Break: Releasing a drag tells the room it ended before the save returned
 Promise: many-readers-cost-little
 Rule: W9
-Test: packages/client/test/drags.test.ts > committing a live drag before rollback ends it only after the group save returns
+Test: packages/client/test/drags.test.ts > a live drag ends only after the group save returns
 
 --- a/packages/client/src/editor/surface.ts
 +++ b/packages/client/src/editor/surface.ts
-@@ -551,3 +551,5 @@
-     if (!signal.aborted && (gesture.by.x || gesture.by.y)) {
--      drop(gesture);
-+      const action = gesture;
-+      cancel();
-+      complete(action);
-     } else {
+@@ -1388,5 +1388,5 @@
+     try {
++      endDrag(action);
+       complete(action);
+     } finally {
+-      endDrag(action);
+       release(action);

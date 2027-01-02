@@ -443,7 +443,7 @@ export const promises: Array<Promised> = [
     id: "under-way",
     group: "work",
     promise:
-      "The editor says when a stroke is under way, and keeps a move that is under way when an app takes back a change",
+      "Escape clears a stroke without saving it, and releasing a drag or resize saves the visible move once",
   },
   {
     id: "undo-my-gesture",

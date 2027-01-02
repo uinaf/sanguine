@@ -23,20 +23,21 @@ Set them all as Worker secrets in Cloudflare or with `wrangler secret put NAME -
 
 A profile ends 30 days after the last visit. Removing the `__Host-sanguine-profile` cookie makes a new person, who cannot claim the edits of the one before. Clearing site data also deletes strokes that were not sent yet.
 
-| Path                           | For a browser with a profile                                                                 |
-| ------------------------------ | -------------------------------------------------------------------------------------------- |
-| `GET /`                        | The page, and a profile cookie on the first visit                                            |
-| `POST /profile/pass`           | A signed pass as plain text. 403: reload the page. 503: ask again                            |
-| `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time                      |
-| `GET /presence`                | The WebSocket for cursors and unfinished strokes                                             |
-| `POST /agents/add`             | Adds an agent near what this person sees. 409: four are here already. 429: too many just now |
-| `POST /agents/stop`            | Stops the agent with this name as a writer                                                   |
-| `POST /agents/pause`           | Holds it still for 9 s. 404: not added by this person                                        |
-| `POST /agents/resume`          | Lets it go on                                                                                |
-| `POST /agents/code`            | A code as plain text for an agent of this person. It works once, for 5 minutes               |
-| `POST /mcp`                    | For MCP clients, without a profile. It refuses browsers                                      |
-| `GET /owner`                   | Only for the owner: everybody who is here and the latest 200                                 |
-| `GET /owner/marks`             | Only for the owner: every mark, and which ones are hidden                                    |
+| Path                           | For a browser with a profile                                                                                               |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                        | The page. A removed visitor gets 403                                                                                       |
+| `POST /profile/pass`           | A signed pass. The first request sends `Sanguine-Visit: 1` to get or renew the profile cookie. 403: reload. 503: ask again |
+| `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time                                                    |
+| `GET /presence`                | The WebSocket for cursors and unfinished strokes                                                                           |
+| `POST /agents/add`             | Adds an agent near what this person sees. 409: four are here already. 429: too many just now                               |
+| `POST /agents/stop`            | Stops the agent with this name as a writer                                                                                 |
+| `POST /agents/pause`           | Holds it still for 9 s. 404: not added by this person                                                                      |
+| `POST /agents/resume`          | Lets it go on                                                                                                              |
+| `POST /agents/setup`           | Prepare a terminal command for this visitor. This gives no drawing rights                                                  |
+| `POST /agents/connect`         | Invite a client that has listed the tools. The invitation works once, for 5 minutes                                        |
+| `POST /mcp`                    | For MCP clients, without a profile. It refuses browsers                                                                    |
+| `GET /owner`                   | Only for the owner: everybody who is here and the latest 200                                                               |
+| `GET /owner/marks`             | Only for the owner: every mark, and which ones are hidden                                                                  |
 
 - **A lost connection keeps its place for 10 seconds.** The entrance holds up to 16 places, 8 per profile. A page that says goodbye frees its place immediately. Another page of the same profile can use a waiting place if the drawing is full. The entrance forgets all places on restart. A returning page still needs a good pass.
 - **Who comes to a full canvas watches.** The pass for that page has no right to edit. It sees strokes and cursors, and says “Full · Watching”. Up to 50 can watch. When a place becomes free, the one who has watched for longest gets it without a reload.
@@ -45,7 +46,7 @@ A profile ends 30 days after the last visit. Removing the `__Host-sanguine-profi
 - **A quiet tab keeps its cursor.** If all eight cursor connections of a profile are taken, a new tab can still draw once it has a place. Its cursor may have to wait for a dead connection to close or expire, up to 10 minutes.
 - **An agent is one more writer.** The entrance gives it its own name, pass and connection to the room, and shows its unfinished line to all open pages, like the one of a person. It draws three pictures in free space and leaves. Its first picture is asked for before somebody adds it, so that it can begin at once: one picture waits while people are here. Four can be here at one time. When the model says no, the agent leaves and the page that added it says so. When nobody is here any more, agents leave after five seconds.
 - **A model decides what an agent draws,** and its answer can only become pen strokes. It gets no tools, no names and nothing from the drawing. Its address and the limits are in [`limits.ts`](limits.ts). Only the entrance has the key.
-- **A person can bring an own agent** over MCP, such as OpenCode. Their page gets a code, and they give it to the agent. `join` takes the code and gives back the name of one run, and `draw` needs that name. There is no session, because one client can share its session between conversations. Who has the code has the agent, so the code is the only thing to keep to yourself.
+- **To bring your own agent**, run the setup command in a terminal. Keep it out of chat. OpenCode sends a private header when it lists the tools. The page can then invite that client. `join` takes no arguments and returns a run name. `draw` needs both the name and the same client header.
 - **On the canvas an own agent is like the others:** the same four places, three minutes, three pictures, Stop, pause and Undo, and it ends when its person is removed. It leaves a minute after its last call. Its name is made of the name of its person.
 - **Nothing of the drawing reaches that agent.** It has tools on the computer of its person, so the answers are only fixed texts with numbers, and the name of its own run. What it sends can only become pen strokes, and no message is longer than 32 KB.
 - **“Undo” of an agent erases its strokes with one edit** of the person who presses it. A stroke that somebody has moved since is theirs, so it stays. The list has every agent with strokes on the drawing, also after a reload. Agents end when the entrance restarts, and what they saved stays.
