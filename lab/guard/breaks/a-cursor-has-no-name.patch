@@ -5,8 +5,8 @@ Test: lab/test/seats.test.ts > a cursor reconnects with the same name until the 
 
 --- a/apps/www/src/drawing/shared.ts
 +++ b/apps/www/src/drawing/shared.ts
-@@ -326,3 +326,3 @@
+@@ -268,3 +268,3 @@
      url: "/sanguine/canvas/drawing",
 -    presence: `/presence?stream=${crypto.randomUUID()}`,
 +    presence: "/presence",
-     getPass: signIn.getPass,
+     getPass: passesFor(() => (view ? room.state().you : null)),

@@ -166,6 +166,11 @@ export function openDoor() {
   }
 
   return {
+    writers(): ReadonlyArray<string> {
+      forgetOld();
+
+      return [...new Set([...places.values()].map(({ writer }) => writer))];
+    },
     hasPeople(): boolean {
       forgetOld();
 

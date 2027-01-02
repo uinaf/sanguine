@@ -438,33 +438,18 @@ export const promises: Array<Promised> = [
     id: "copy-together",
     group: "work",
     promise: "A drawing saves every copy in a selection together or none of them",
-    alsoIn: ["apps/www/src/room/device.ts"],
   },
   {
-    id: "private-group",
+    id: "under-way",
     group: "work",
     promise:
-      "After a group move fails, a later edit can still save a stroke that another tab left alone",
-    alsoIn: ["apps/www/src/room/device.ts"],
-  },
-  {
-    id: "private-retry",
-    group: "work",
-    promise: "Retry keeps a move or stroke that was under way when a private save failed",
-    alsoIn: ["apps/www/src/room/device.ts"],
+      "The editor says when a stroke is under way, and keeps a move that is under way when an app takes back a change",
   },
   {
     id: "choose-a-change",
     group: "work",
     promise: "The page offers a change you can send and keeps your choice when the list changes",
     alsoIn: ["apps/www/src/drawing/shared.ts"],
-  },
-  {
-    id: "private-history",
-    group: "work",
-    promise:
-      "A private save asks for strict durability, keeps the older history and stops at a damaged stroke. It reuses checks for unchanged ink when reading",
-    alsoIn: ["apps/www/src/room/device.ts"],
   },
   {
     id: "pick-a-stroke",

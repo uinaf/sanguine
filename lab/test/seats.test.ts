@@ -4,19 +4,11 @@ import type { Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { openHome } from "../../apps/www/test/home-host.ts";
-import {
-  assertionFor,
-  cookieIn,
-  openRestricted,
-  upgrade,
-  visit,
-} from "../../apps/www/test/restricted-host.ts";
-import type { Restricted } from "../../apps/www/test/restricted-page.ts";
+import { cookieIn, openHost, upgrade, visit } from "../../apps/www/test/host.ts";
+import type { HostPage } from "../../apps/www/test/host-page.ts";
 import { launchBrowser } from "../../tools/launch.ts";
 
-declare const restricted: Restricted;
-
-const [ann, ben] = ["ann@example.org", "ben@example.org"];
+declare const hostPage: HostPage;
 
 async function launch() {
   const browser = await launchBrowser();
@@ -27,10 +19,9 @@ async function launch() {
 }
 
 test("a malformed name cannot take a cursor stream", async () => {
-  const { origin, ask } = await openRestricted();
-  const signed = assertionFor(ann);
-  const cookie = cookieIn((await ask("/", { signed })).headers["set-cookie"]);
-  const socket = { signed, cookie, headers: upgrade(origin) };
+  const { origin, ask } = await openHost();
+  const cookie = cookieIn((await ask("/")).headers["set-cookie"]);
+  const socket = { cookie, headers: upgrade(origin) };
   const named = `/presence?stream=${crypto.randomUUID()}`;
   expect((await ask(named, socket)).status).toBe(101);
 
@@ -85,7 +76,7 @@ async function connect(page: Page, pass: string, number: number) {
 }
 
 async function fillProfile(page: Page) {
-  const pass = (await page.evaluate(() => restricted.getPass())) ?? expect.fail("no pass");
+  const pass = (await page.evaluate(() => hostPage.getPass())) ?? expect.fail("no pass");
   const pages = await Promise.all(Array.from({ length: 8 }, (_, i) => connect(page, pass, i + 1)));
   expect(pages.map(({ answer }) => answer)).toEqual(Array(8).fill("welcome"));
 
@@ -93,14 +84,14 @@ async function fillProfile(page: Page) {
 }
 
 test("a full room keeps a returning page’s place until it says goodbye", async () => {
-  const { origin } = await openRestricted();
+  const { origin } = await openHost();
   const browser = await launch();
-  const page = await visit(browser, origin, assertionFor(ann));
-  const other = await visit(browser, origin, assertionFor(ben));
-  const visitor = await visit(browser, origin, assertionFor(ann));
+  const page = await visit(browser, origin);
+  const other = await visit(browser, origin);
+  const visitor = await visit(browser, origin);
   const { pass, pages } = await fillProfile(page);
   await fillProfile(other);
-  const theirs = (await visitor.evaluate(() => restricted.getPass())) ?? expect.fail("no pass");
+  const theirs = (await visitor.evaluate(() => hostPage.getPass())) ?? expect.fail("no pass");
   const knock = async () => (await connect(visitor, theirs, 1)).answer;
 
   expect(await knock()).toBe("reconnect");
@@ -116,8 +107,8 @@ test("a full room keeps a returning page’s place until it says goodbye", async
 });
 
 test("a returning page leaves active cursor streams alone in a full profile", async () => {
-  const { origin } = await openRestricted();
-  const page = await visit(await launch(), origin, assertionFor(ann));
+  const { origin } = await openHost();
+  const page = await visit(await launch(), origin);
   const { pass, pages } = await fillProfile(page);
 
   const streams = await page.evaluateHandle(async () => {
@@ -189,10 +180,10 @@ async function connectCursor(page: Page, id: string) {
 }
 
 test("at the stream limit, a returning cursor replaces its own socket in its own profile", async () => {
-  const { origin } = await openRestricted();
+  const { origin } = await openHost();
   const browser = await launch();
-  const first = await visit(browser, origin, assertionFor(ann));
-  const second = await visit(browser, origin, assertionFor(ann));
+  const first = await visit(browser, origin);
+  const second = await visit(browser, origin);
   const ids = Array.from({ length: 8 }, () => crypto.randomUUID());
   const same = ids[6] ?? expect.fail();
   const other = await connectCursor(second, same);
@@ -208,7 +199,7 @@ test("at the stream limit, a returning cursor replaces its own socket in its own
 
 test("a cursor reconnects with the same name until the page is reloaded", async () => {
   const { host, visit } = await openHome();
-  const first = await visit("ann@example.org", 1280);
+  const first = await visit(1280);
   await first.locator("#controls:not([inert])").waitFor({ state: "attached" });
   await expect.poll(() => first.locator("#save").innerText(), { timeout: 20_000 }).toBe("Saved");
   const page = await first.context().newPage();
@@ -244,11 +235,11 @@ test("a cursor reconnects with the same name until the page is reloaded", async 
 });
 
 test("a person whose connection to the room breaks is no longer here, although the cursor stream is still open", async () => {
-  const { origin } = await openRestricted();
+  const { origin } = await openHost();
   const browser = await launch();
-  const page = await visit(browser, origin, assertionFor(ann));
-  const other = await visit(browser, origin, assertionFor(ben));
-  const pass = (await page.evaluate(() => restricted.getPass())) ?? expect.fail("no pass");
+  const page = await visit(browser, origin);
+  const other = await visit(browser, origin);
+  const pass = (await page.evaluate(() => hostPage.getPass())) ?? expect.fail("no pass");
   const [one, two] = [await connect(page, pass, 1), await connect(page, pass, 2)];
 
   const stream = await page.evaluateHandle(() => new WebSocket("/presence"));

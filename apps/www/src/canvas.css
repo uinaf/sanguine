@@ -294,10 +294,10 @@
     --base: max(32px, env(safe-area-inset-bottom));
   }
   .canvas #menu,
-  .canvas:has(#share) .actions {
+  .canvas .actions {
     display: none;
   }
-  .canvas:has(#share) .sheet {
+  .canvas .sheet {
     margin-right: auto;
   }
   .canvas #options {
@@ -355,7 +355,7 @@
     font-size: 13px;
     gap: 8px;
   }
-  .canvas:has(#share) .sheet {
+  .canvas .sheet {
     justify-content: flex-start;
     gap: 10px;
   }
