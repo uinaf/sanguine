@@ -5,19 +5,24 @@ Test: packages/client/test/page.test.ts > E5: a changed retry of an edit that is
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -2704,21 +2704,21 @@
-           throw new Broken(`the canvas has no run ${work.target}`);
-         }
-       }
- 
-       const key = `new/${(lastKey += 1)}`;
+@@ -2730,25 +2730,21 @@
        const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
        const clickedIn = isRequest(work) ? visible.historyId : historyId;
        const clickedAt = madeAt();
        const clickedAfter = peopleBefore;
-       const chosen = recorded.unseen.find(({ edit }) => keyOf(edit) === replaces);
--      const original = chosen?.edit ?? recorded.saved.find((each) => each.key === replaces)?.edit;
+ 
+       const chosen =
+         replaces === undefined
+           ? undefined
+           : recorded.unseen.find(({ edit }) => keyOf(edit) === replaces);
+ 
+-      const original =
+-        chosen?.edit ??
+-        (replaces === undefined
+-          ? undefined
+-          : recorded.saved.find((each) => each.key === replaces)?.original);
 +      const original = chosen?.edit;
+ 
        const left = chosen?.how.state === "left" && !chosen.goesAfter ? chosen : undefined;
  
        if (replaces !== undefined && !listAll().some((each) => each.key === replaces)) {
@@ -27,4 +32,3 @@ Test: packages/client/test/page.test.ts > E5: a changed retry of an edit that is
        const lookupExpired = (original: UnseenEdit) =>
          checking(original) || !unseen.includes(original);
  
-       if (left && lookupExpired(left)) {
