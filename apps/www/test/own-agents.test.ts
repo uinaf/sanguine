@@ -84,22 +84,6 @@ test("a code works once, in time, and only for the account whose page made it", 
   expect(added).toHaveLength(1);
 });
 
-test("after five wrong codes an account waits, and others do not", async () => {
-  const { added, invite, join } = open();
-
-  for (let tries = 0; tries < limits.wrongCodes; tries += 1) {
-    await join("ABCD-EFGH");
-  }
-
-  const refused = await join("ABCD-EFGH");
-
-  expect(await join(invite())).toBe(refused);
-  expect(await join(invite("ben"), "ben")).not.toBe(refused);
-  await vi.advanceTimersByTimeAsync(limits.codeMs);
-  expect(await join(invite())).not.toBe(refused);
-  expect(added).toHaveLength(2);
-});
-
 test("a full canvas does not use up the code", async () => {
   let isFull = true;
   const { added, invite, join } = open(() => isFull);

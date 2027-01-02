@@ -71,10 +71,9 @@ export const artists = {
 };
 
 /**
- * Agents from outside, which also keep the limits of `artists`. `codeMs`: how long a code works, and how
- * long an account waits after `wrongCodes`. `idleMs`: when an agent leaves that gets no new strokes.
+ * Agents from outside, which also keep the limits of `artists`. `codeMs`: how long a code works. `idleMs`: when an agent leaves that gets no new strokes.
  */
 export const ownAgents = {
-  ...{ codeMs: 300_000, wrongCodes: 5, idleMs: 60_000 },
+  ...{ codeMs: 300_000, idleMs: 60_000 },
   ...{ messageBytes: 32 * 1024, lineLength: 800, nameLength: 64 },
 };

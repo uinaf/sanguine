@@ -43,10 +43,8 @@ const letters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 const no = (text: string): Told => ({ text, isError: true });
 
-const minutes = `${limits.codeMs / 60_000} minutes`;
-
 const wrongCode = no(
-  `This code does not work. It is wrong, was used, or is older than ${minutes}. Ask the person for a new one from the page. After ${limits.wrongCodes} wrong codes, none works for ${minutes}.`,
+  `This code does not work. It is wrong, was used, or is older than ${limits.codeMs / 60_000} minutes. Ask the person for a new one from the page.`,
 );
 
 const left = no(
@@ -109,34 +107,16 @@ function openQueue() {
 export function openOwnAgents({ add, mayEnter }: Options) {
   const codes = new Map<string, Code>();
   const runs = new Map<string, Run>();
-  const wrong = new Map<string, { count: number; readonly until: number }>();
-
-  function mayTry(tester: string): boolean {
-    const tries = wrong.get(tester);
-
-    if (tries !== undefined && tries.until <= Date.now()) {
-      wrong.delete(tester);
-    }
-
-    return (wrong.get(tester)?.count ?? 0) < limits.wrongCodes;
-  }
 
   function take(given: string, tester: string): readonly [starter: string, code: Code] | undefined {
     const plain = given.trim().toUpperCase();
 
-    const found = mayTry(tester)
-      ? [...codes].find(
-          ([starter, { code, tester: theirs, until }]) =>
-            code === plain && theirs === tester && until > Date.now() && mayEnter(starter),
-        )
-      : undefined;
+    const found = [...codes].find(
+      ([starter, { code, tester: theirs, until }]) =>
+        code === plain && theirs === tester && until > Date.now() && mayEnter(starter),
+    );
 
-    if (found === undefined) {
-      const tries = wrong.get(tester) ?? { count: 0, until: Date.now() + limits.codeMs };
-
-      tries.count += 1;
-      wrong.set(tester, tries);
-    } else {
+    if (found !== undefined) {
       codes.delete(found[0]);
     }
 
