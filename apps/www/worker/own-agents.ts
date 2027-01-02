@@ -32,11 +32,15 @@ export type Draw = {
 };
 
 /** Only these fixed texts, never something from the drawing or from other people. */
-export type Told = { readonly text: string; readonly isError: boolean };
+export type Told = {
+  readonly text: string;
+  readonly isError: boolean;
+  /** The same as data, for a client that runs code on the answer. */
+  readonly values?: { readonly agent: string };
+};
 
 const letters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
-const yes = (text: string): Told => ({ text, isError: false });
 const no = (text: string): Told => ({ text, isError: true });
 
 const wrongCode = no(
@@ -186,9 +190,11 @@ export function openOwnAgents({ add, mayEnter }: Options) {
 
       queue.stay();
 
-      return yes(
-        `You are on the canvas, people see your cursor, and it waits for you. Your agent is "${agent}". Call draw NOW with only the one biggest shape. Plan the rest after that call, while the pen moves.`,
-      );
+      return {
+        isError: false,
+        values: { agent },
+        text: `You are on the canvas, people see your cursor, and it waits for you. Your agent is "${agent}". Call draw NOW with only the one biggest shape. Do not plan the rest: after each call decide only the next 2 to 5 strokes.`,
+      };
     },
     draw({ agent, strokes, newPicture, done }: Draw, tester: string): Told {
       const run = runs.get(agent);

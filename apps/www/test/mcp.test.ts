@@ -1,4 +1,15 @@
-import { array, boolean, number, object, parse, parseJson, pipe, string, unknown } from "valibot";
+import {
+  array,
+  boolean,
+  number,
+  object,
+  optional,
+  parse,
+  parseJson,
+  pipe,
+  string,
+  unknown,
+} from "valibot";
 import { expect, test } from "vite-plus/test";
 
 import { ownAgents as limits } from "../worker/limits.ts";
@@ -10,7 +21,10 @@ const Answer = pipe(
   parseJson(),
   object({
     id: number(),
-    result: object({ content: array(object({ text: string() })), isError: boolean() }),
+    result: object({
+      ...{ content: array(object({ text: string() })), isError: boolean() },
+      structuredContent: optional(object({ agent: string() })),
+    }),
   }),
 );
 
@@ -38,14 +52,14 @@ test("an agent from outside draws live next to people as the agent of its person
       body: message("tools/call", { name, arguments: values }),
     });
 
-    const { content, isError } = parse(Answer, text).result;
+    const { isError, structuredContent } = parse(Answer, text).result;
 
     expect(isError, text).toBe(false);
 
-    return content[0]?.text ?? "";
+    return structuredContent?.agent;
   };
 
-  const agent = /"([^"]+)"/u.exec(await call("join", { code }))?.[1];
+  const agent = await call("join", { code });
 
   const tag = ben
     .locator("#peers [data-peer] text")
@@ -110,5 +124,7 @@ test("a client learns the two tools, in the version that it asks for", async () 
     });
   }
 
-  expect(await ask("tools/list")).toMatchObject({ tools: [{ name: "join" }, { name: "draw" }] });
+  expect(await ask("tools/list")).toMatchObject({
+    tools: [{ name: "join", outputSchema: { required: ["agent"] } }, { name: "draw" }],
+  });
 });
