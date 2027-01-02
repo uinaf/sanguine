@@ -447,12 +447,24 @@ test("where there is room, zoom and links are always there, and elsewhere in the
   const size = ann.getByRole("button", { name: "Fit drawing" });
 
   expect(await menu.isVisible()).toBe(false);
+
+  const share = await ann.locator("#share").boundingBox();
+
+  expect((share?.x ?? 0) + (share?.width ?? 0), "Share is at the right without agents").toBe(1248);
+
   const before = await size.textContent();
   await zoomIn.click();
   await expect.poll(() => size.textContent()).not.toBe(before);
 
   for (const width of [1280, 1080]) {
     await ann.setViewportSize({ width, height: 844 });
+
+    const bar = ann.locator("#options > *");
+    const starts = await bar.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().x));
+
+    expect(starts, "Tab goes from left to right").toEqual(
+      starts.toSorted((one, other) => one - other),
+    );
 
     const ends = await ann.locator("#options > *, .sdk").evaluateAll((all) =>
       all
