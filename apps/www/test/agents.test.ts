@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 
+import { artists as limits } from "../worker/limits.ts";
 import { assertionFor, limitedKey, openHost, signedIn } from "./host.ts";
 import { openSharedPage } from "./shared-page.ts";
 import { draw, marks, openHome, ready } from "./home-host.ts";
@@ -117,6 +118,15 @@ test("only a browser with a profile adds agents, and hears it when the model doe
   await host.kill();
   await host.start({ ARTIST_KEY: "a-wrong-key" });
   expect(await status()).toBe(502);
+
+  for (let added = 2; added < limits.eachHour; added += 1) {
+    await status();
+  }
+
+  expect(await status(), "too many in this hour, whoever asks").toBe(429);
+  await host.kill();
+  await host.start();
+  expect(await status(), "also after a restart").toBe(429);
 }, 60_000);
 
 test("an agent whose model stops answering finishes its picture, says so and leaves", async () => {

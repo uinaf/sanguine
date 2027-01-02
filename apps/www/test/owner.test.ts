@@ -256,7 +256,7 @@ test("the owner removes a person and nobody else, for good, and can let them bac
   await sees(owner, ["before", "secret"]);
   await people.reload();
   await people.getByRole("button", { name: "Let back in" }).click();
-  await people.getByText("Remove…").waitFor();
+  await people.getByRole("listitem").filter({ hasText: name }).getByText("Remove…").waitFor();
   await first.reload();
   expect(await draw(first)).toBe(name);
   await sees(owner, ["after", "before", "secret"]);

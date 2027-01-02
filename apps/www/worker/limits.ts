@@ -18,7 +18,7 @@ export const lobby = { most: 16, eachProfile: 8 };
 
 /**
  * `seconds`: how long the profile of a browser lasts after its last visit. `listed`: how many of the
- * latest the owner sees.
+ * latest the owner sees besides everybody who is here.
  */
 export const profiles = { seconds: 30 * 24 * 60 * 60, listed: 200 };
 

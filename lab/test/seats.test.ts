@@ -3,7 +3,7 @@ import { decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/
 import type { Page } from "playwright";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { openHome } from "../../apps/www/test/home-host.ts";
+import { draw, marks, openHome, ready, status } from "../../apps/www/test/home-host.ts";
 import { cookieIn, openHost, upgrade, visit } from "../../apps/www/test/host.ts";
 import type { HostPage } from "../../apps/www/test/host-page.ts";
 import { launchBrowser } from "../../tools/launch.ts";
@@ -89,9 +89,9 @@ test("a full room keeps a returning page’s place until it says goodbye", async
   const page = await visit(browser, origin);
   const other = await visit(browser, origin);
   const visitor = await visit(browser, origin);
+  const theirs = (await visitor.evaluate(() => hostPage.getPass())) ?? expect.fail("no pass");
   const { pass, pages } = await fillProfile(page);
   await fillProfile(other);
-  const theirs = (await visitor.evaluate(() => hostPage.getPass())) ?? expect.fail("no pass");
   const knock = async () => (await connect(visitor, theirs, 1)).answer;
 
   expect(await knock()).toBe("reconnect");
@@ -105,6 +105,46 @@ test("a full room keeps a returning page’s place until it says goodbye", async
   await expect.poll(same.state).toBe(WebSocket.CLOSED);
   expect(await knock()).toBe("welcome");
 });
+
+test("who comes to a full canvas watches it live, and draws as soon as somebody leaves", async () => {
+  const { visit } = await openHome();
+  const [ann, ben] = [await visit(1280), await visit(1280)];
+
+  await Promise.all([ann, ben].map(ready));
+
+  const pages = await Promise.all(
+    [ann, ben].map(async (page) => {
+      const pass = await page.evaluate(async () =>
+        (await fetch("/profile/pass", { method: "POST" })).text(),
+      );
+
+      return Promise.all(Array.from({ length: 7 }, (_, at) => connect(page, pass, at + 1)));
+    }),
+  );
+
+  const all = pages.flat();
+
+  expect(all.map(({ answer }) => answer)).toEqual(Array(14).fill("welcome"));
+
+  const late = await visit(1280);
+
+  await status(late, "Full · Watching");
+  await late.getByText("The canvas is full. You can draw when somebody leaves.").waitFor();
+  expect(await late.locator("#controls[inert]").count()).toBe(1);
+  expect(await late.locator("#add-agent").isDisabled()).toBe(true);
+
+  await ann.mouse.move(450, 480);
+  await ann.mouse.down();
+  await ann.mouse.move(600, 520, { steps: 6 });
+  await late.locator("#peers polyline:not([points=''])").waitFor({ state: "attached" });
+  await ann.mouse.up();
+  await expect.poll(() => marks(late).count()).toBe(1);
+
+  await all[0]?.close();
+  await ready(late);
+  await draw(late, 560);
+  await expect.poll(() => marks(ann).count()).toBe(2);
+}, 60_000);
 
 test("a returning page leaves active cursor streams alone in a full profile", async () => {
   const { origin } = await openHost();

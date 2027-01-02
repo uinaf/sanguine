@@ -566,7 +566,7 @@ export class Entrance {
   async #answerOwner(action: string, target: string): Promise<Response> {
     switch (action) {
       case "/owner/people":
-        return ownerPage(this.#profiles.people(), target);
+        return ownerPage(this.#profiles.people(this.#door.writers()), target);
       case "/owner/remove":
         return this.#remove(target);
       case "/owner/restore":

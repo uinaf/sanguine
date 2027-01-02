@@ -1,5 +1,4 @@
 import { ReconnectReason } from "@sanguine.build/proto/v1";
-import { function_, is } from "valibot";
 
 import { lobby as lobbyLimits, seats, watchers as watcherLimits } from "./limits.ts";
 import type { ServerSocket } from "./platform.ts";
@@ -106,6 +105,12 @@ export function openDoor() {
     }
   }
 
+  function mayDraw(writer: string): boolean {
+    forgetOld();
+
+    return placesOf(writer) > 0 || !isFull(writer);
+  }
+
   function callIn(): void {
     forgetOld();
 
@@ -117,13 +122,13 @@ export function openDoor() {
     }
   }
 
-  function watch(writer: string, page: string, seat: Seat): ((end: End) => void) | ReconnectReason {
+  function watch(writer: string, page: string, seat: Seat): (() => void) | undefined {
     const key = `${writer} ${page}`;
 
     watchers.get(key)?.close();
 
     if (watchers.size >= watcherLimits.most) {
-      return ReconnectReason.full;
+      return undefined;
     }
 
     watchers.set(key, { writer, ...seat });
@@ -227,11 +232,10 @@ export function openDoor() {
   }
 
   return {
-    mayDraw(writer: string): boolean {
-      forgetOld();
-
-      return placesOf(writer) > 0 || !isFull(writer);
-    },
+    mayDraw,
+    writers: (): ReadonlyArray<string> => [
+      ...new Set([...places.values(), ...watchers.values()].map(({ writer }) => writer)),
+    ],
     hasPeople(): boolean {
       forgetOld();
 
@@ -254,19 +258,16 @@ export function openDoor() {
       openSeat({
         ...{ page, ...rest },
         take: ({ can }, id, seat) => {
-          const taken = can.has("edit")
-            ? (take(writer, id, seat.close) ?? ReconnectReason.passNeeded)
-            : watch(writer, id, seat);
-
+          release = can.has("edit") ? take(writer, id, seat.close) : watch(writer, id, seat);
           lobby.delete(page);
 
-          if (!is(function_(), taken)) {
-            return taken;
+          if (release !== undefined) {
+            return undefined;
           }
 
-          release = taken;
-
-          return undefined;
+          return can.has("edit") && !mayDraw(writer)
+            ? ReconnectReason.passNeeded
+            : ReconnectReason.full;
         },
         over: (end) => {
           lobby.delete(page);
