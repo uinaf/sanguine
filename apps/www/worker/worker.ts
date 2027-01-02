@@ -16,6 +16,7 @@ const actions: ReadonlyMap<string, { readonly action: Action; readonly method: s
   ["/profile/pass", { action: "pass", method: "POST" }],
   ["/agents/add", { action: "add-agent", method: "POST" }],
   ["/agents/connect", { action: "invite-agent", method: "POST" }],
+  ["/agents/setup", { action: "setup-agent", method: "POST" }],
   ["/agents/stop", { action: "stop-agent", method: "POST" }],
   ["/agents/pause", { action: "pause-agent", method: "POST" }],
   ["/agents/resume", { action: "resume-agent", method: "POST" }],

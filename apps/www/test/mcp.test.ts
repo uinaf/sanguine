@@ -59,17 +59,24 @@ test("a person brings an own agent: the page gives the line, and the agent draws
     }
   });
   await ann.getByRole("button", { name: "Your agent" }).click();
+  await expect.poll(() => ann.locator("#bring-setup").innerText()).toContain("opencode mcp");
   const setup = await ann.locator("#bring-setup").innerText();
   const prefix = `opencode mcp add sanguine --global --url ${host.origin}/mcp --header Sanguine-Client=`;
   expect(setup.startsWith(prefix)).toBe(true);
   const client = setup.slice(prefix.length);
   const headers = { ...json, "Sanguine-Client": client };
   const connect = ann.locator("#connect-agent");
+  await ann.route("**/agents/connect", (route) => route.fulfill({ status: 403 }), { times: 1 });
+  await connect.click();
+  await ann.getByText(/need a drawing place/u).waitFor();
   await connect.click();
   await ann.getByText(/hasn’t found the tools/u).waitFor();
   expect(await line.textContent()).toBe("");
   expect(await ann.locator("#copy-ask").isDisabled()).toBe(true);
   expect(outside).toEqual([]);
+  await ann.keyboard.press("Escape");
+  await ann.getByRole("button", { name: "Your agent" }).click();
+  expect(await ann.locator("#bring-setup").innerText()).toBe(setup);
 
   const missing = await host.ask("/mcp", {
     method: "POST",
@@ -96,6 +103,7 @@ test("a person brings an own agent: the page gives the line, and the agent draws
     return structuredContent?.agent;
   };
 
+  await ann.keyboard.press("Escape");
   const agent = await call("join", {});
 
   await sheet.waitFor({ state: "hidden" });

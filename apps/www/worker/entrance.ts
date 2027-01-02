@@ -44,6 +44,7 @@ export type Action =
   | "presence"
   | "add-agent"
   | "invite-agent"
+  | "setup-agent"
   | "mcp"
   | "stop-agent"
   | "pause-agent"
@@ -608,6 +609,10 @@ export class Entrance {
 
       case "/add-agent":
         return this.#addAgent(await request.text(), profile.writer);
+      case "/setup-agent":
+        return this.#door.mayDraw(profile.writer)
+          ? say(200, this.#ownAgents.setup(profile.writer))
+          : say(403);
       case "/invite-agent": {
         const view = safeParse(View, await request.text());
 

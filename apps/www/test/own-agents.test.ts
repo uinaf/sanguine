@@ -45,8 +45,14 @@ function open(isFull: () => boolean = () => false) {
   const agents = openOwnAgents({ add, mayEnter: (writer) => !out.has(writer) });
 
   const invite = () => {
-    const client = crypto.randomUUID();
+    const client = agents.setup("Visitor-0a0b0c0d");
+    expect(agents.invite("Visitor-0a0b0c0d", view, client)).toBe(false);
     agents.listed(client);
+
+    for (let i = 0; i < 300; i += 1) {
+      agents.listed(crypto.randomUUID());
+    }
+
     expect(agents.invite("Visitor-0a0b0c0d", view, client)).toBe(true);
 
     return client;

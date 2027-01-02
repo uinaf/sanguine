@@ -34,7 +34,11 @@ export function bringAgent(view: ReturnType<typeof follower>) {
   let now: ReadonlyArray<string> = [];
   const connect = button("connect-agent");
   const status = label("connection");
+  const setup = label("bring-setup");
+  const terminal = button("copy-setup");
   let client = "";
+  let waiting = false;
+  let expires = 0;
   let following: string | undefined;
   let last: Peer["at"] | undefined;
   let radius = 0;
@@ -42,40 +46,76 @@ export function bringAgent(view: ReturnType<typeof follower>) {
   copies("copy-setup", "bring-setup");
   copies("copy-ask", "bring-ask");
   connect.onclick = async () => {
-    const current = client;
     connect.disabled = true;
 
-    const ready = await fetch("/agents/connect", {
+    const answer = await fetch("/agents/connect", {
       ...{ method: "POST", body: JSON.stringify(freeView()) },
-      headers: { "Sanguine-Client": current },
+      headers: { "Sanguine-Client": client },
       ...{ redirect: "error", cache: "no-store" },
     })
-      .then((answer) => answer.status === 204)
-      .catch(() => false);
+      .then((response) => response.status)
+      .catch(() => 0);
 
-    if (current === client && sheet.open) {
-      connect.disabled = ready;
-      copy.disabled = !ready;
-      status.textContent = ready
-        ? "Tell OpenCode what to draw within 5 minutes:"
-        : "OpenCode hasn’t found the tools. Run the command above, open OpenCode and try again.";
-      ask.textContent = ready
-        ? "Draw a lighthouse using only sanguine.join and sanguine.draw. If either tool is missing, stop. Don’t search the web."
-        : "";
+    if (answer === 204) {
+      before = now;
+      waiting = true;
+      expires = Date.now() + 300_000;
+      view.start();
+      copy.disabled = false;
+      status.textContent = "Tell OpenCode what to draw within 5 minutes:";
+      ask.textContent =
+        "Draw a lighthouse using only sanguine.join and sanguine.draw. If either tool is missing, stop. Don’t search the web.";
+    } else {
+      connect.disabled = false;
+
+      if (answer === 409) {
+        status.textContent =
+          "OpenCode hasn’t found the tools. Run the command above, open OpenCode and try again.";
+      } else {
+        status.textContent =
+          answer === 403 ? "You need a drawing place to connect." : "Couldn’t connect. Try again.";
+      }
     }
   };
 
-  open.onclick = () => {
+  open.onclick = async () => {
     label("options").hidePopover();
-    before = now;
-    client = crypto.randomUUID();
-    label("bring-setup").textContent =
-      `opencode mcp add sanguine --global --url ${location.origin}/mcp --header Sanguine-Client=${client}`;
+    sheet.showModal();
+
+    if (Date.now() < expires) {
+      return;
+    }
+
+    waiting = false;
+    expires = Date.now() + 300_000;
     copy.disabled = true;
-    connect.disabled = false;
+    connect.disabled = true;
+    terminal.disabled = true;
     ask.textContent = "";
     status.textContent = "";
-    sheet.showModal();
+    setup.textContent = "Preparing setup…";
+
+    const answer = await fetch("/agents/setup", {
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+    }).catch(() => undefined);
+
+    client = answer?.ok ? await answer.text().catch(() => "") : "";
+
+    if (!client) {
+      expires = 0;
+      setup.textContent =
+        answer?.status === 403
+          ? "You need a drawing place to connect."
+          : "Couldn’t prepare setup. Close and try again.";
+
+      return;
+    }
+
+    setup.textContent = `opencode mcp add sanguine --global --url ${location.origin}/mcp --header Sanguine-Client=${client}`;
+    terminal.disabled = false;
+    connect.disabled = false;
   };
 
   return {
@@ -85,13 +125,19 @@ export function bringAgent(view: ReturnType<typeof follower>) {
 
       const arrived = now.find((writer) => !before.includes(writer));
 
-      if (sheet.open && arrived !== undefined) {
+      if (waiting && arrived !== undefined && Date.now() < expires) {
         sheet.close();
+        waiting = false;
+        expires = 0;
+
+        if (following) {
+          view.forget(following);
+        }
+
         following = arrived;
         last = undefined;
         const { width, height } = freeView();
         radius = Math.min(width, height) / 3;
-        view.start();
       }
 
       if (following === undefined) {

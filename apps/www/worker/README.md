@@ -33,6 +33,7 @@ A profile ends 30 days after the last visit. Removing the `__Host-sanguine-profi
 | `POST /agents/stop`            | Stops the agent with this name as a writer                                                   |
 | `POST /agents/pause`           | Holds it still for 9 s. 404: not added by this person                                        |
 | `POST /agents/resume`          | Lets it go on                                                                                |
+| `POST /agents/setup`           | Prepare a terminal command for this visitor. This gives no drawing rights                    |
 | `POST /agents/connect`         | Invite a client that has listed the tools. The invitation works once, for 5 minutes          |
 | `POST /mcp`                    | For MCP clients, without a profile. It refuses browsers                                      |
 | `GET /owner`                   | Only for the owner: everybody who is here and the latest 200                                 |
