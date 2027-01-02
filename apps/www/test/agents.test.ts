@@ -581,3 +581,82 @@ test("a person pauses the own agent, sees that it is paused, and lets it go on",
     .poll(() => byAgent(ben), { message: "it goes on after a reload", timeout: 15_000 })
     .toBeGreaterThan(paused + 1);
 });
+
+test("the button for a pause says what the agent does, whatever gets lost or comes late", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1280);
+
+  await ready(ann);
+  await ann.evaluate(() => {
+    const ask = globalThis.fetch;
+
+    globalThis.fetch = async (...asked) => {
+      const answer = await ask(...asked);
+
+      if (asked[0] !== "/agents/add" || answer.body === null) {
+        return answer;
+      }
+
+      const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
+
+      const cut = new ReadableStream<string>({
+        async pull(out) {
+          const { value = "" } = await reader.read();
+
+          out.enqueue(value);
+
+          if (value.includes("name ")) {
+            out.error(new Error("the line is down"));
+          }
+        },
+      });
+
+      return new Response(cut.pipeThrough(new TextEncoderStream()));
+    };
+  });
+
+  const pause = ann.locator("#pause-agent");
+
+  const says = (word: string) =>
+    expect
+      .poll(() => pause.textContent(), { timeout: 15_000 })
+      .toMatch(new RegExp(`^${word} `, "u"));
+
+  const paused = (kind: "abort" | "late") =>
+    ann.route("**/agents/pause", async (route) => {
+      if (kind === "late") {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 1000);
+        });
+      }
+
+      await (kind === "abort" ? route.abort() : route.continue());
+    });
+
+  await ann.getByRole("button", { name: "Add agent" }).click();
+  await says("Pause");
+  await pause.click();
+  await says("Resume");
+  await paused("abort");
+  await says("Pause");
+  expect(await pause.isVisible(), "the answer to Add agent was cut off").toBe(true);
+
+  await ann.unroute("**/agents/pause");
+  await pause.click();
+  await says("Resume");
+
+  const renewal = ann.waitForRequest("**/agents/pause");
+
+  await paused("late");
+  await renewal;
+  await pause.click();
+  await says("Pause");
+
+  const before = await byAgent(ann);
+
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 2000);
+  });
+  expect(await pause.textContent(), "a late renewal pauses nothing").toMatch(/^Pause /u);
+  expect(await byAgent(ann)).toBeGreaterThan(before);
+}, 90_000);

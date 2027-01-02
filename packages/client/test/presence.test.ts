@@ -96,7 +96,7 @@ test("a preview stays after pen up until the saved mark is there, and never come
   hear(1, pen);
   hear(2, hover);
   expect(live.peers()).toEqual([
-    { tab, writer: "bob", at: { x: 3, y: 3 }, color: "red", trail: points },
+    { tab, writer: "bob", at: { x: 3, y: 3 }, color: "red", trail: points, isPaused: false },
   ]);
   drawn.add(`bob:${stroke}`);
   live.reconcile();
@@ -104,6 +104,15 @@ test("a preview stays after pen up until the saved mark is there, and never come
   drawn.clear();
   hear(3, pen);
   expect(live.peers()).toMatchObject([{ at: { x: 2, y: 2 }, trail: [] }]);
+});
+
+test("a peer says when it holds still on purpose", () => {
+  const { live, hear } = open();
+
+  hear(1, { ...hover, paused: true });
+  expect(live.peers()).toMatchObject([{ isPaused: true }]);
+  hear(2, hover);
+  expect(live.peers()).toMatchObject([{ isPaused: false }]);
 });
 
 test("a late or repeated sample changes nothing", () => {
