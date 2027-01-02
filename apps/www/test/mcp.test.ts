@@ -35,6 +35,7 @@ const message = (method: string, params: object = {}) =>
   JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
 
 const tagOn = (page: Page) => page.locator("#peers [data-peer] text");
+const viewOf = (page: Page) => page.locator("#paper").getAttribute("viewBox");
 
 test("a person brings an own agent: the page gives the line, and the agent draws live for all", async () => {
   const { host, visit } = await openHome();
@@ -45,28 +46,55 @@ test("a person brings an own agent: the page gives the line, and the agent draws
 
   const sheet = ann.getByRole("dialog", { name: "Bring your agent" });
   const line = ann.locator("#bring-ask");
+  const other = await viewOf(ben);
 
-  const codeIn = async () => {
-    await ann.getByRole("button", { name: "Your agent" }).click();
-    await expect.poll(() => line.textContent()).toMatch(/ [0-9A-Z]{4}-[0-9A-Z]{4}\.$/u);
-
-    return (await line.textContent())?.slice(-10, -1) ?? "";
-  };
-
-  const first = await codeIn();
-
-  expect(await ann.locator("#bring-setup").textContent()).toBe(
-    `opencode mcp add sanguine --global --url ${host.origin}/mcp`,
+  await ann.route("**/agents/connect", (route) =>
+    route.continue({ postData: JSON.stringify({ x: 5000, y: 5000, width: 800, height: 600 }) }),
   );
+
+  const outside: Array<string> = [];
+  ann.on("request", (request) => {
+    if (new URL(request.url()).origin !== host.origin) {
+      outside.push(new URL(request.url()).origin);
+    }
+  });
+  await ann.getByRole("button", { name: "Your agent" }).click();
+  await expect.poll(() => ann.locator("#bring-setup").innerText()).toContain("opencode mcp");
+  const setup = await ann.locator("#bring-setup").innerText();
+  const prefix = `opencode mcp add sanguine --global --url ${host.origin}/mcp --header Sanguine-Client=`;
+  expect(setup.startsWith(prefix)).toBe(true);
+  const client = setup.slice(prefix.length);
+  const headers = { ...json, "Sanguine-Client": client };
+  const connect = ann.locator("#connect-agent");
+  await ann.route("**/agents/connect", (route) => route.fulfill({ status: 403 }), { times: 1 });
+  await connect.click();
+  await ann.getByText(/need a drawing place/u).waitFor();
+  await connect.click();
+  await ann.getByText(/hasn’t found the tools/u).waitFor();
+  expect(await line.textContent()).toBe("");
+  expect(await ann.locator("#copy-ask").isDisabled()).toBe(true);
+  expect(await ann.locator("#copy-ask").isVisible()).toBe(false);
+  expect(outside).toEqual([]);
   await ann.keyboard.press("Escape");
+  await ann.getByRole("button", { name: "Your agent" }).click();
+  expect(await ann.locator("#bring-setup").innerText()).toBe(setup);
 
-  const code = await codeIn();
+  const missing = await host.ask("/mcp", {
+    method: "POST",
+    headers,
+    body: message("tools/call", { name: "join", arguments: {} }),
+  });
 
-  expect(code).not.toBe(first);
+  expect(parse(Answer, missing.text).result.isError).toBe(true);
+  await host.ask("/mcp", { method: "POST", headers, body: message("tools/list") });
+  await connect.click();
+  await expect.poll(() => line.textContent()).toContain("sanguine.join");
+  expect(await ann.locator("#copy-ask").isVisible()).toBe(true);
+  expect(await line.textContent()).not.toContain(client);
 
   const call = async (name: string, values: object) => {
     const { text } = await host.ask("/mcp", {
-      ...{ method: "POST", headers: json },
+      ...{ method: "POST", headers },
       body: message("tools/call", { name, arguments: values }),
     });
 
@@ -77,7 +105,8 @@ test("a person brings an own agent: the page gives the line, and the agent draws
     return structuredContent?.agent;
   };
 
-  const agent = await call("join", { code });
+  await ann.keyboard.press("Escape");
+  const agent = await call("join", {});
 
   await sheet.waitFor({ state: "hidden" });
   await expect.poll(() => tagOn(ann).textContent()).toBe("Your agent");
@@ -99,6 +128,21 @@ test("a person brings an own agent: the page gives the line, and the agent draws
     ...{ agent, strokes: "red circle 150,150 20\nred circle 250,150 20", done: true },
   });
   await expect.poll(() => marks(ben).count()).toBe(3);
+  await expect
+    .poll(() =>
+      marks(ann).evaluateAll(
+        (all) =>
+          all.filter((mark) => {
+            const box = mark.getBoundingClientRect();
+
+            return (
+              box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
+            );
+          }).length,
+      ),
+    )
+    .toBe(3);
+  expect(await viewOf(ben)).toBe(other);
   await expect.poll(() => tagOn(ben).count()).toBe(0);
   await ben.locator("#drawers").click();
   await ben.getByRole("button", { name: /^Undo everything/u }).click();

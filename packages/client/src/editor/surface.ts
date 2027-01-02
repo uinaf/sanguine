@@ -69,8 +69,6 @@ export type Callbacks = {
   /** The only selected mark or item, and `null` while none or several are selected. */
   select: (id: string | null) => void;
   zoom: (percent: number) => void;
-  /** True when a stroke or shape starts, false when its preview ends, also on cancellation. */
-  strokePreview?: ((active: boolean) => void) | undefined;
   /** Called on each move, without a limit on how often. `null` when the person has left. */
   presence?: ((presence: Presence | null) => void) | undefined;
   /**
@@ -835,13 +833,7 @@ export function surface(
   }
 
   function commit() {
-    if (gesture?.kind === "nudge") {
-      commitMove();
-    }
-  }
-
-  function commitMove() {
-    if (gesture?.kind !== "nudge" && gesture?.kind !== "drag") {
+    if (gesture?.kind !== "nudge") {
       return;
     }
 
@@ -1029,10 +1021,6 @@ export function surface(
 
     marquee.remove();
     preview.remove();
-
-    if (ended?.kind === "draw") {
-      callbacks.strokePreview?.(false);
-    }
   }
 
   function endDrag(ended: Gesture | undefined) {
@@ -1061,7 +1049,6 @@ export function surface(
     alignToPixels();
     paint(preview, ink);
     liveInk.append(preview);
-    callbacks.strokePreview?.(true);
   }
 
   function drawMarquee(start: Point, end: Point) {
@@ -1811,7 +1798,6 @@ export function surface(
         svg.focus({ preventScroll: true });
       }
     },
-    commitMove,
     drags,
     tool(next: Tool) {
       copies = [];

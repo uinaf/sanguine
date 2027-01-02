@@ -15,7 +15,8 @@ const deny = (status: number, why: string | null = null): Response =>
 const actions: ReadonlyMap<string, { readonly action: Action; readonly method: string }> = new Map([
   ["/profile/pass", { action: "pass", method: "POST" }],
   ["/agents/add", { action: "add-agent", method: "POST" }],
-  ["/agents/code", { action: "invite-agent", method: "POST" }],
+  ["/agents/connect", { action: "invite-agent", method: "POST" }],
+  ["/agents/setup", { action: "setup-agent", method: "POST" }],
   ["/agents/stop", { action: "stop-agent", method: "POST" }],
   ["/agents/pause", { action: "pause-agent", method: "POST" }],
   ["/agents/resume", { action: "resume-agent", method: "POST" }],
@@ -23,7 +24,7 @@ const actions: ReadonlyMap<string, { readonly action: Action; readonly method: s
   [canvasPath, { action: "canvas", method: "GET" }],
 ]);
 
-function guarded(answer: Response, cache = "private, no-cache", cookie?: string | null): Response {
+function guarded(answer: Response, cache = "private, no-cache"): Response {
   const { status, statusText } = answer;
   const headers = new Headers(answer.headers);
 
@@ -31,10 +32,6 @@ function guarded(answer: Response, cache = "private, no-cache", cookie?: string 
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "same-origin");
-
-  if (cookie) {
-    headers.set("Set-Cookie", cookie);
-  }
 
   return new Response(answer.body, { status, statusText, headers });
 }
@@ -137,6 +134,10 @@ async function page(request: Request, env: Env): Promise<Response> {
     return guarded(asset);
   }
 
+  if (!request.headers.has("cookie")) {
+    return guarded(asset, "no-store");
+  }
+
   const visit = await askEntrance(env, "visit", request);
 
   if (visit.status === 410) {
@@ -146,9 +147,7 @@ async function page(request: Request, env: Env): Promise<Response> {
     );
   }
 
-  return visit.ok
-    ? guarded(asset, "no-store", visit.headers.get("Set-Cookie"))
-    : deny(visit.status);
+  return visit.ok ? guarded(asset, "no-store") : deny(visit.status);
 }
 
 async function answer(request: Request, env: Env, config: Config): Promise<Response> {
@@ -204,7 +203,15 @@ async function agentAnswer(request: Request, env: Env): Promise<Response> {
 
   return body === undefined
     ? deny(413)
-    : askEntrance(env, "mcp", new Request(request.url, { method: "POST", body }));
+    : askEntrance(
+        env,
+        "mcp",
+        new Request(request.url, {
+          method: "POST",
+          body,
+          headers: { "Sanguine-Client": request.headers.get("Sanguine-Client") ?? "" },
+        }),
+      );
 }
 
 /** Serves everybody, and the pages of the owner only to them. */

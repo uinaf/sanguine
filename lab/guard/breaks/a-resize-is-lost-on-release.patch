@@ -1,0 +1,12 @@
+Break: Letting go loses a resize
+Promise: under-way
+Rule: #706
+Test: packages/client/test/resize.test.ts > releasing a resize keeps the visible corner and saves it only once
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1425,3 +1425,3 @@
+     } else if (action.by.x || action.by.y) {
+-      commitMoveChanges(action.marks, action.items, action);
++      if (!action.corner) commitMoveChanges(action.marks, action.items, action);
+     } else if (action.kind === "drag" && action.pressed !== null) {

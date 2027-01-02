@@ -44,6 +44,7 @@ export type Action =
   | "presence"
   | "add-agent"
   | "invite-agent"
+  | "setup-agent"
   | "mcp"
   | "stop-agent"
   | "pause-agent"
@@ -102,6 +103,14 @@ export function askEntrance(env: Env, action: Action, request: Request): Promise
   }
 
   const headers = new Headers({ cookie: request.headers.get("cookie") ?? "" });
+
+  if (action === "mcp" || action === "invite-agent") {
+    headers.set("Sanguine-Client", request.headers.get("Sanguine-Client") ?? "");
+  }
+
+  if (action === "pass" && request.headers.get("Sanguine-Visit") === "1") {
+    headers.set("Sanguine-Visit", "1");
+  }
 
   if (action === "canvas" || action === "presence") {
     headers.set("upgrade", "websocket");
@@ -566,16 +575,29 @@ export class Entrance {
       return this.#answerOwner(pathname, searchParams.get("target") ?? "");
     }
 
-    const cookies = request.headers.get("cookie");
+    let cookies = request.headers.get("cookie");
 
     if (pathname === "/visit") {
-      const cookie = await this.#profiles.visit(cookies);
-
-      return is(string(), cookie) ? say(204, null, { "Set-Cookie": cookie }) : say(cookie);
+      return say(this.#profiles.removed(cookies) ? 410 : 204);
     }
 
+    const client = request.headers.get("Sanguine-Client") ?? "";
+
     if (pathname === "/mcp") {
-      return answerMcp(await request.text(), this.#ownAgents);
+      return answerMcp(await request.text(), this.#ownAgents, client);
+    }
+
+    let fresh: string | undefined;
+
+    if (pathname === "/pass" && request.headers.get("Sanguine-Visit") === "1") {
+      const cookie = await this.#profiles.visit(cookies);
+
+      if (cookie === 410) {
+        return say(403);
+      }
+
+      fresh = cookie;
+      cookies = cookie;
     }
 
     const profile = this.#profiles.find(cookies);
@@ -593,15 +615,23 @@ export class Entrance {
 
           const still = this.#profiles.find(cookies);
 
+          if (fresh && signed.ok) {
+            signed.headers.set("Set-Cookie", fresh);
+          }
+
           return still ? signed : say(403);
         } catch (cause) {
           report(new Error("cannot sign a pass", { cause }));
 
-          return say(503);
+          return say(503, null, fresh ? { "Set-Cookie": fresh } : undefined);
         }
 
       case "/add-agent":
         return this.#addAgent(await request.text(), profile.writer);
+      case "/setup-agent":
+        return this.#door.mayDraw(profile.writer)
+          ? say(200, this.#ownAgents.setup(profile.writer))
+          : say(403);
       case "/invite-agent": {
         const view = safeParse(View, await request.text());
 
@@ -609,9 +639,15 @@ export class Entrance {
           return say(400);
         }
 
-        return this.#door.mayDraw(profile.writer)
-          ? say(200, this.#ownAgents.invite(profile.writer, view.output))
-          : say(403);
+        if (!this.#door.mayDraw(profile.writer)) {
+          return say(403);
+        }
+
+        const invitation = this.#ownAgents.invite(profile.writer, view.output, client);
+
+        return invitation === 409 || invitation === 410
+          ? say(invitation)
+          : say(204, null, { "Sanguine-Remaining-Ms": String(invitation.remainingMs) });
       }
 
       case "/stop-agent":
