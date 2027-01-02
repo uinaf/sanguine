@@ -48,8 +48,22 @@ export function historyFor(room: OpenDrawing, watch: (saving: Promise<void>) => 
       });
 
       if (step?.length) {
-        to.push(step.map(({ id, ink, expected }) => ({ id, ink: expected, expected: ink })));
-        watch(room.saveAll(step));
+        const reverse = step.map(({ id, ink, expected }) => ({ id, ink: expected, expected: ink }));
+        const at = from.length;
+        to.push(reverse);
+        watch(
+          room.saveAll(step).catch((error: unknown) => {
+            const index = to.indexOf(reverse);
+
+            if (index !== -1) {
+              to.splice(index, 1);
+              from.splice(at, 0, step);
+              render();
+            }
+
+            throw error;
+          }),
+        );
         break;
       }
     }

@@ -9,8 +9,45 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { draw, marks, openHome, ready, status } from "./home-host.ts";
 import { editTogether, sharedHome } from "./shared-home.ts";
+import { openSharedPage } from "./shared-page.ts";
 import { stationary } from "./website-frames.ts";
 import { artwork, frame, staticHome } from "./website-home.ts";
+
+test("an undo refused by the device can be tried again", async () => {
+  const page = await openSharedPage(`
+    export async function openDrawing({ onChange }) {
+      let marks = [];
+      let full = true;
+      return {
+        loaded: Promise.resolve(), marks: () => marks, drags: () => new Map(),
+        state: () => ({ why: null, isSaved: true, canEdit: true, you: "Visitor-00000000" }),
+        unsaved: () => [], peers: () => [], here: () => [], close() {},
+        showPresence() {}, showDrag() {},
+        async save(_, ink) {
+          marks = [{id: "a", writer: "Visitor-00000000", ink}];
+          onChange();
+        },
+        async saveAll([{ink}]) {
+          if (full) {
+            full = false;
+            throw new Error("Device full");
+          }
+          marks = [{...marks[0], ink}];
+          onChange();
+        }
+      };
+    }`);
+
+  await page.evaluate(() => window.board.tool("pen"));
+  await draw(page, 200);
+  await page.keyboard.press("Control+z");
+  await status(page, "Not saved");
+  expect(await marks(page).count()).toBe(1);
+  expect(await page.locator("#undo").isEnabled()).toBe(true);
+  expect(await page.locator("#redo").isEnabled()).toBe(false);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => marks(page).count()).toBe(0);
+});
 
 test("undo takes back this tab’s strokes and leaves another person’s edits alone", async () => {
   const { visit } = await openHome();
