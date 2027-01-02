@@ -15,7 +15,6 @@ test("the resize shortcut in the canvas description widens a rectangle for both 
   const page = await visit("ann@example.org", 1280);
   const peer = await visit("ben@example.org", 390);
 
-  await page.locator("#menu").click();
   await page.getByRole("button", { name: "How to draw" }).click();
   await page.getByText("Keyboard shortcuts").click();
   const help = page.getByRole("dialog").locator("p").filter({ hasText: "Alt" });
