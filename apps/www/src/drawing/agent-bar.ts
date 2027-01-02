@@ -3,6 +3,7 @@ import type { OpenDrawing } from "@sanguine.build/client/drawing";
 
 import { agentIn, guestIn } from "./agents.ts";
 import { button, element, label, paper } from "./controls.ts";
+import { pausedMs } from "./limits.ts";
 import { type Box, follower, type Look } from "./follow.ts";
 
 const post = (path: string, body: string): Promise<Response> =>
@@ -15,18 +16,16 @@ function say(problem: string): void {
   label("agent-problem").textContent = problem;
 }
 
-async function stop(writer: string): Promise<void> {
+async function tell(writer: string, what: "stop" | "pause" | "resume"): Promise<boolean> {
   say("");
 
-  try {
-    const { ok } = await post("/agents/stop", writer);
+  const { ok } = await post(`/agents/${what}`, writer).catch(() => ({ ok: false }));
 
-    if (!ok) {
-      say("Couldn’t stop the agent. Try again.");
-    }
-  } catch {
-    say("Couldn’t stop the agent. Try again.");
+  if (!ok) {
+    say(`Couldn’t ${what} the agent. Try again.`);
   }
+
+  return ok;
 }
 
 function freeWindow(): Box {
@@ -69,11 +68,17 @@ async function* linesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string
 const count = (size: number, one: string, more: string): string =>
   size === 0 ? "" : `${size} ${size === 1 ? one : more}`;
 
-function tellWho(drawing: ReadonlyArray<string>): string {
+function tellWho(drawing: ReadonlyArray<string>, paused: ReadonlyArray<string>): string {
   const [first, second] = drawing.map(agentIn);
 
   if (first === undefined) {
-    return "Draw with friends and agents in real time.";
+    const [still] = paused.map(agentIn);
+
+    if (still === undefined) {
+      return "Draw with friends and agents in real time.";
+    }
+
+    return paused.length === 1 ? `${still} is paused.` : `${paused.length} agents are paused.`;
   }
 
   if (drawing.length > 2) {
@@ -104,6 +109,9 @@ export function agentBar(
 ) {
   const view = follower(look, freeWindow);
   const add = button("add-agent");
+  const pause = button("pause-agent");
+  const own = new Map<string, { isPaused: boolean }>();
+  const isStill = (writer: string) => own.get(writer)?.isPaused === true;
   const open = button("drawers");
   const list = label("agents");
   const happening = label("happening");
@@ -155,10 +163,10 @@ export function agentBar(
     halt.ariaLabel = `Stop ${name}`;
     undo.textContent = "Undo";
     undo.ariaLabel = `Undo everything ${name} drew`;
-    halt.onclick = () => void stop(writer);
+    halt.onclick = () => void tell(writer, "stop");
     undo.onclick = () => {
       undone.add(writer);
-      void stop(writer);
+      void tell(writer, "stop");
       erase(writer);
       render();
     };
@@ -208,8 +216,49 @@ export function agentBar(
     }
   }
 
+  function renderPause(): void {
+    const [first, ...others] = own.keys();
+
+    pause.hidden = first === undefined;
+
+    if (first !== undefined) {
+      const isRunning = [...own.values()].some(({ isPaused }) => !isPaused);
+      const whom = others.length === 0 ? agentIn(first) : "my agents";
+      const says = `${isRunning ? "Pause" : "Resume"} ${whom}`;
+
+      if (pause.textContent !== says) {
+        pause.textContent = says;
+        pause.dataset["does"] = isRunning ? "pause" : "resume";
+      }
+    }
+  }
+
+  async function pauseAll(): Promise<void> {
+    const isPaused = [...own.values()].some((agent) => !agent.isPaused);
+
+    pause.disabled = true;
+    await Promise.all(
+      [...own].map(async ([writer, agent]) => {
+        if (agent.isPaused !== isPaused && (await tell(writer, isPaused ? "pause" : "resume"))) {
+          agent.isPaused = isPaused;
+        }
+      }),
+    );
+    pause.disabled = false;
+    render();
+  }
+
+  setInterval(() => {
+    for (const writer of own.keys()) {
+      if (isStill(writer)) {
+        void post("/agents/pause", writer).catch(() => {});
+      }
+    }
+  }, pausedMs / 3);
+
   function render(): void {
     renderPeople();
+    renderPause();
 
     for (const writer of undone) {
       erase(writer);
@@ -239,7 +288,9 @@ export function agentBar(
     }
 
     for (const [writer, { halt, title }] of rows) {
-      const state = `${agentIn(writer)} · ${here.has(writer) ? "Drawing" : "Finished"}`;
+      const now = isStill(writer) ? "Paused" : "Drawing";
+      const doing = here.has(writer) ? now : "Finished";
+      const state = `${agentIn(writer)} · ${doing}`;
 
       halt.hidden = !here.has(writer);
 
@@ -271,7 +322,10 @@ export function agentBar(
       open.textContent = says;
     }
 
-    const happens = tellWho(drawing);
+    const happens = tellWho(
+      drawing.filter((writer) => !isStill(writer)),
+      drawing.filter(isStill),
+    );
 
     if (happening.textContent !== happens) {
       happening.textContent = happens;
@@ -296,12 +350,16 @@ export function agentBar(
           view.place(agent, { x, y, width, height });
         } else if (kind === "name") {
           writer = words[0] ?? "";
+          own.set(writer, { isPaused: false });
+          render();
         } else if (kind === "over") {
           tellEnd(writer, words[0] ?? "");
         }
       }
     } finally {
       view.forget(agent);
+      own.delete(writer);
+      render();
     }
   }
 
@@ -332,6 +390,7 @@ export function agentBar(
   }
 
   add.onclick = () => void addOne();
+  pause.onclick = () => void pauseAll();
 
   return { render };
 }

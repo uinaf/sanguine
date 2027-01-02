@@ -95,12 +95,15 @@ import { shared } from "../mode.ts";
     <div id="begin">
       <p id="agent-problem" role="status"></p>
       <p id="happening">Draw with friends and agents in real time.</p>
-      <button id="add-agent" disabled>
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-          <path d="M12 5v14M5 12h14"></path>
-        </svg>
-        Add agent
-      </button>
+      <div>
+        <button id="add-agent" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          Add agent
+        </button>
+        <button id="pause-agent" hidden></button>
+      </div>
     </div>
   )}
   {shared && (

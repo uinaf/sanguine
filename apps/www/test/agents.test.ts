@@ -542,3 +542,36 @@ test("the page says who is here, also when nobody moves", async () => {
   await expect.poll(() => who.isVisible()).toBe(false);
   expect(await ann.locator("#agents:popover-open").count()).toBe(0);
 });
+
+test("a person pauses the own agent, sees that it is paused, and lets it go on", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1280);
+  const ben = await visit("ben@example.org", 1280);
+
+  await Promise.all([ann, ben].map(ready));
+
+  const pause = ann.locator("#pause-agent");
+
+  expect(await pause.isVisible(), "before an agent is here").toBe(false);
+  await ann.getByRole("button", { name: "Add agent" }).click();
+  await expect.poll(() => pause.textContent()).toMatch(/^Pause [A-Z][a-z]+$/u);
+  await pause.click();
+  await expect.poll(() => pause.textContent()).toMatch(/^Resume [A-Z][a-z]+$/u);
+  expect(await ann.locator("#happening").textContent()).toMatch(/^[A-Z][a-z]+ is paused\.$/u);
+  expect(await ben.locator("#pause-agent").isVisible(), "for somebody else").toBe(false);
+
+  await pause.click();
+
+  const before = await byAgent(ben);
+
+  await expect.poll(() => byAgent(ben)).toBeGreaterThan(before);
+  await pause.click();
+  await expect.poll(() => pause.textContent()).toMatch(/^Resume /u);
+
+  const paused = await byAgent(ben);
+
+  await ann.reload();
+  await expect
+    .poll(() => byAgent(ben), { message: "it goes on after a reload", timeout: 15_000 })
+    .toBeGreaterThan(paused + 1);
+});
