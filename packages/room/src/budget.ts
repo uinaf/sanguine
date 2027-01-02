@@ -367,5 +367,8 @@ export const snapshots = {
   ...{ pauseMs: 60_000, longestPauseMs: 3_600_000 },
 };
 
-/** J12. Each page gets its own tries, including stale replies from a replica. */
-export const accessLookup = { tries: 3, answerMs: 1000 };
+/**
+ * J12. Each page gets its own tries, including stale replies from a replica. The pause stops growing after
+ * `longestPause` tries, so that a removal hears within its claim lifetime when the journal is back (S9).
+ */
+export const accessLookup = { tries: 3, answerMs: 1000, longestPause: 4 };

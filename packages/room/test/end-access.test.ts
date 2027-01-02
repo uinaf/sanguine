@@ -371,3 +371,71 @@ test("S17: an id conflict in another history cannot cancel an earlier shut-out",
   await expect(here.rooms.endAccess("canvas", removal(1))).rejects.toThrow("request id");
   expect(here.out.has("canvas", "ben")).toBe(true);
 });
+
+async function removesAfterSave() {
+  const here = openWorld();
+  const ben = await joined(here, "B", { author: "ben" });
+  const ann = await joined(here, "A");
+  const reply = Promise.withResolvers<void>();
+
+  here.answer(async (batch, save) => {
+    const result = await save(batch);
+    await reply.promise;
+
+    return result;
+  });
+  ben.edit(edit("B1/x", "ben", [create("before")]));
+  await becomes(() => here.batches.length, 1);
+
+  return { here, ann, reply, call: here.rooms.endAccess("canvas", removal(1)) };
+}
+
+test("S9: a removal outlasts an outage of four seconds, and nobody else has to leave", async () => {
+  const { here, ann, reply, call } = await removesAfterSave();
+  const backAt = here.clock.now() + 4000;
+
+  here.finds((find) =>
+    here.clock.now() < backAt ? Promise.reject(new Error("unavailable")) : find(),
+  );
+  reply.resolve();
+
+  for (let ms = 0; ms < claims.lastsMs - 50; ms += 50) {
+    await passesMs(here, 50);
+  }
+
+  expect(await call).toEqual(stored(2));
+  expect(ann.connection()).toBe("open");
+  expect(here.problems).toEqual([]);
+});
+
+test("S2: a removal hears not yet when its lookup gets no answer for a claim lifetime", async () => {
+  const { here, reply, call } = await removesAfterSave();
+
+  here.finds(() => Promise.withResolvers<never>().promise);
+  reply.resolve();
+  await passesMs(here, claims.lastsMs);
+  expect(await call).toEqual({ tag: "not_yet" });
+  await settle();
+  expect(here.problems).toEqual([]);
+});
+
+test("S2: a removal that finds its claim taken hears not yet, and is no failure of the room", async () => {
+  const { here, reply, call } = await removesAfterSave();
+
+  here.finds(() => Promise.resolve({ tag: "other_fence", fence: 2 }));
+  reply.resolve();
+  expect(await call).toEqual({ tag: "not_yet" });
+  await settle();
+  expect(here.problems).toEqual([]);
+});
+
+test("J12: whoever repeats a removal hears that another server has the canvas", async () => {
+  const here = openWorld();
+
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual(stored(1));
+  here.finds(() => Promise.resolve({ tag: "other_fence", fence: 2 }));
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual({ tag: "not_yet" });
+  expect(here.problems.map(({ error }) => String(error.cause))).toEqual([
+    expect.stringContaining("other_fence"),
+  ]);
+});
