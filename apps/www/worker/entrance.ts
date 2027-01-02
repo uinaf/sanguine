@@ -616,7 +616,7 @@ export class Entrance {
         } catch (cause) {
           report(new Error("cannot sign a pass", { cause }));
 
-          return say(503);
+          return say(503, null, fresh ? { "Set-Cookie": fresh } : undefined);
         }
 
       case "/add-agent":

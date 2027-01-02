@@ -132,6 +132,22 @@ type Given = {
   readonly body?: string;
 };
 
+test("a first pass that cannot be signed still keeps the visitor for the next try", async () => {
+  const { ask } = await openWorker();
+  moments.reached = () => {
+    throw new Error("room unavailable");
+  };
+
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const first = await ask("/profile/pass", { method: "POST", first: true });
+  expect(first.status).toBe(503);
+  const cookie = first.cookie?.split(";")[0] ?? expect.fail("no profile after failed signing");
+  moments.reached = quiet.reached;
+  const next = await ask("/profile/pass", { method: "POST", first: true, cookie });
+  expect(next.status).toBe(200);
+  expect(next.cookie?.split(";")[0]).toBe(cookie);
+});
+
 test("a profile gets a pass until it ends, and a visit keeps it", async () => {
   const { ask, cookie, askForPass, endProfile } = await openWorker();
 

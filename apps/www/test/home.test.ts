@@ -15,14 +15,29 @@ import { artwork, frame, staticHome } from "./website-home.ts";
 test("two tabs on the first visit draw as one person", async () => {
   const { host, browser } = await openHome();
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
-  const tabs = await Promise.all([context.newPage(), context.newPage()]);
-  await Promise.all(
-    tabs.map(async (page) => {
-      await page.goto(host.origin);
-      await ready(page);
-    }),
-  );
-  const [first, second] = tabs;
+  const [first, second] = await Promise.all([context.newPage(), context.newPage()]);
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  await first.route("**/profile/pass", async (route) => {
+    started.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  await first.goto(host.origin);
+  await started.promise;
+  await second.goto(host.origin);
+
+  try {
+    await second.waitForFunction(async () => {
+      const { pending } = await navigator.locks.query();
+
+      return pending?.some(({ name }) => name === "sanguine-visit");
+    });
+  } finally {
+    release.resolve();
+  }
+
+  await Promise.all([ready(first), ready(second)]);
   await draw(first, 300);
   await expect.poll(() => marks(second).count()).toBe(1);
   await draw(second, 450);

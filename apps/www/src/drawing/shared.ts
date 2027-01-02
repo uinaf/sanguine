@@ -217,12 +217,21 @@ function writerIn(pass: string) {
 }
 
 async function askForPass(first: boolean) {
-  const answer = await fetch("/profile/pass", {
-    method: "POST",
-    headers: first ? { "Sanguine-Visit": "1" } : {},
-    redirect: "error",
-    cache: "no-store",
-  });
+  const signal = first ? AbortSignal.timeout(25_000) : null;
+
+  const ask = () =>
+    fetch("/profile/pass", {
+      method: "POST",
+      headers: first ? { "Sanguine-Visit": "1" } : {},
+      signal,
+      redirect: "error",
+      cache: "no-store",
+    });
+
+  const answer =
+    signal && navigator.locks
+      ? await navigator.locks.request("sanguine-visit", { signal }, ask)
+      : await ask();
 
   return { status: answer.status, pass: answer.status === 200 ? await answer.text() : "" };
 }
