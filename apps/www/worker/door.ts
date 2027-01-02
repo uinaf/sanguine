@@ -26,7 +26,7 @@ const count = (all: Iterable<{ readonly writer: string }>, writer: string): numb
  * is shown who is gone. A hold that has run out is gone when somebody asks.
  *
  * When all places are taken, a page gets a pass without the right to edit, and watches. Each place that
- * becomes free calls in the one who has watched for longest.
+ * becomes free calls in the one who has watched for longest, and the next one if that page does not come.
  */
 export function openDoor() {
   const places = new Map<string, Place>();
@@ -122,22 +122,28 @@ export function openDoor() {
     if (next !== undefined) {
       endCursors(next.writer);
       next.askAgain();
+      setTimeout(callIn, seats.heldMs);
     }
   }
 
   function watch(writer: string, page: string, seat: Seat): (() => void) | undefined {
     const key = `${writer} ${page}`;
 
-    watchers.get(key)?.close();
+    const older = watchers.get(key);
 
-    if (watchers.size >= watcherLimits.most) {
+    if (older === undefined && watchers.size >= watcherLimits.most) {
       return undefined;
     }
 
-    watchers.set(key, { writer, ...seat });
+    const own = { writer, ...seat };
+
+    watchers.set(key, own);
+    older?.close();
 
     return () => {
-      watchers.delete(key);
+      if (watchers.get(key) === own) {
+        watchers.delete(key);
+      }
 
       if (count(watchers.values(), writer) === 0 && placesOf(writer) === 0) {
         endCursors(writer);
