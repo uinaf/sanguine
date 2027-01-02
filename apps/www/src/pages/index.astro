@@ -35,6 +35,9 @@ import "../canvas.css";
       <button id="about" aria-haspopup="dialog">
         How to draw
       </button>
+      <button id="bring" aria-haspopup="dialog" disabled>
+        Your agent
+      </button>
       <a href="/docs/">
         Docs <span aria-hidden="true">↗</span>
       </a>
@@ -124,6 +127,25 @@ import "../canvas.css";
     <p>
       Everybody who opens this page can see, move and erase your marks. They stay when you leave.
     </p>
+  </dialog>
+  <dialog id="bring-sheet" aria-labelledby="bring-title">
+    <form method="dialog">
+      <button aria-label="Close">×</button>
+    </form>
+    <h2 id="bring-title">Bring your agent</h2>
+    <p>Your own OpenCode can draw here, live, next to everybody. Once, in a terminal:</p>
+    <div class="copy">
+      <code id="bring-setup"></code>
+      <button id="copy-setup">Copy</button>
+    </div>
+    <p>Then tell OpenCode what to draw:</p>
+    <div class="copy">
+      <code id="bring-ask"></code>
+      <button id="copy-ask" disabled>
+        Copy
+      </button>
+    </div>
+    <p>The code works once, for 5 minutes. Open this again for a new one.</p>
   </dialog>
 </Layout>
 <script>

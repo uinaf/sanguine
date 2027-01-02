@@ -1,7 +1,7 @@
 import type { Mark } from "@sanguine.build/client/editor";
 import type { OpenDrawing } from "@sanguine.build/client/drawing";
 
-import { agentIn, guestIn } from "./agents.ts";
+import { agentIn, guestIn, isAgentOf } from "./agents.ts";
 import { button, element, label, paper } from "./controls.ts";
 import { pausedMs } from "./limits.ts";
 import { type Box, follower, type Look } from "./follow.ts";
@@ -52,7 +52,7 @@ function freeWindow(): Box {
   };
 }
 
-function freeView(): Box {
+export function freeView(): Box {
   const { x, y, width } = paper.viewBox.baseVal;
   const scale = width / paper.clientWidth;
   const free = freeWindow();
@@ -84,11 +84,16 @@ const refusals: ReadonlyMap<number, string> = new Map([
   [429, "Many agents came just now. Try again in a minute."],
 ]);
 
-function tellWho(drawing: ReadonlyArray<string>, paused: ReadonlyArray<string>): string {
-  const [first, second] = drawing.map(agentIn);
+function tellWho(
+  drawing: ReadonlyArray<string>,
+  paused: ReadonlyArray<string>,
+  you: string | null,
+): string {
+  const name = (writer: string) => agentIn(writer, you);
+  const [first, second] = drawing.map(name);
 
   if (first === undefined) {
-    const [still] = paused.map(agentIn);
+    const [still] = paused.map(name);
 
     if (still === undefined) {
       return "Draw with friends and agents in real time.";
@@ -232,7 +237,8 @@ export function agentBar(
     }
   }
 
-  const ownHere = () => room.peers().filter(({ writer }) => own.has(writer));
+  const ownHere = () =>
+    room.peers().filter(({ writer }) => own.has(writer) || isAgentOf(writer, room.state().you));
 
   function renderPause(): void {
     const here = ownHere();
@@ -242,7 +248,8 @@ export function agentBar(
 
     if (first !== undefined) {
       const does = here.some(({ isPaused }) => !isPaused) ? "pause" : "resume";
-      const whom = others.length === 0 ? agentIn(first.writer) : "my agents";
+      const one = own.has(first.writer) ? agentIn(first.writer) : "my agent";
+      const whom = others.length === 0 ? one : "my agents";
       const says = `${does === "pause" ? "Pause" : "Resume"} ${whom}`;
 
       if (pause.textContent !== says) {
@@ -307,7 +314,7 @@ export function agentBar(
     const shown = new Map<string, string>();
 
     for (const writer of new Set([...drew, ...here.keys()])) {
-      const name = agentIn(writer);
+      const name = agentIn(writer, room.state().you);
 
       if (name !== undefined && !undone.has(writer)) {
         shown.set(writer, name);
@@ -323,7 +330,7 @@ export function agentBar(
     for (const [writer, { halt, title }] of rows) {
       const now = here.get(writer) === true ? "Paused" : "Drawing";
       const doing = here.has(writer) ? now : "Finished";
-      const state = `${agentIn(writer)} · ${doing}`;
+      const state = `${agentIn(writer, room.state().you)} · ${doing}`;
 
       halt.hidden = !here.has(writer);
 
@@ -362,6 +369,7 @@ export function agentBar(
       : tellWho(
           drawing.filter((writer) => here.get(writer) === false),
           drawing.filter((writer) => here.get(writer) === true),
+          room.state().you,
         );
 
     if (happening.textContent !== happens) {

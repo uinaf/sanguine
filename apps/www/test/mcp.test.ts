@@ -1,3 +1,4 @@
+import type { Page } from "playwright";
 import {
   array,
   boolean,
@@ -33,18 +34,35 @@ const json = { "content-type": "application/json" };
 const message = (method: string, params: object = {}) =>
   JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
 
-test("an agent from outside draws live next to people as the agent of its person", async () => {
+const tagOn = (page: Page) => page.locator("#peers [data-peer] text");
+
+test("a person brings an own agent: the page gives the line, and the agent draws live for all", async () => {
   const { host, visit } = await openHome();
   const ann = await visit(1280);
   const ben = await visit(1280);
 
   await Promise.all([ann, ben].map(ready));
 
-  const code = await ann.evaluate(async () => {
-    const body = JSON.stringify({ x: 0, y: 0, width: 800, height: 600 });
+  const sheet = ann.getByRole("dialog", { name: "Bring your agent" });
+  const line = ann.locator("#bring-ask");
 
-    return (await fetch("/agents/code", { method: "POST", body })).text();
-  });
+  const codeIn = async () => {
+    await ann.getByRole("button", { name: "Your agent" }).click();
+    await expect.poll(() => line.textContent()).toMatch(/ [0-9A-Z]{4}-[0-9A-Z]{4}\.$/u);
+
+    return (await line.textContent())?.slice(-10, -1) ?? "";
+  };
+
+  const first = await codeIn();
+
+  expect(await ann.locator("#bring-setup").textContent()).toBe(
+    `opencode mcp add sanguine --global --url ${host.origin}/mcp`,
+  );
+  await ann.keyboard.press("Escape");
+
+  const code = await codeIn();
+
+  expect(code).not.toBe(first);
 
   const call = async (name: string, values: object) => {
     const { text } = await host.ask("/mcp", {
@@ -61,20 +79,19 @@ test("an agent from outside draws live next to people as the agent of its person
 
   const agent = await call("join", { code });
 
-  const tag = ben
-    .locator("#peers [data-peer] text")
-    .filter({ hasText: /^[A-Z]\w+ [A-Z]\w+’s agent$/u });
+  await sheet.waitFor({ state: "hidden" });
+  await expect.poll(() => tagOn(ann).textContent()).toBe("Your agent");
+  await expect.poll(() => tagOn(ben).textContent()).toMatch(/^[A-Z]\w+ [A-Z]\w+’s agent$/u);
+  expect(await ann.locator("#pause-agent").textContent()).toBe("Pause my agent");
+  expect(await ben.locator("#pause-agent").isVisible()).toBe(false);
 
-  await tag.waitFor();
   await call("draw", { agent, strokes: "white circle 200,200 150" });
   await ben.locator("#peers polyline:not([points=''])").first().waitFor({ state: "attached" });
   await call("draw", {
-    agent,
-    strokes: "red circle 150,150 20\nred circle 250,150 20",
-    done: true,
+    ...{ agent, strokes: "red circle 150,150 20\nred circle 250,150 20", done: true },
   });
   await expect.poll(() => marks(ben).count()).toBe(3);
-  await tag.waitFor({ state: "detached" });
+  await expect.poll(() => tagOn(ben).count()).toBe(0);
   await ben.locator("#drawers").click();
   await ben.getByRole("button", { name: /^Undo everything/u }).click();
   await expect.poll(() => marks(ann).count()).toBe(0);

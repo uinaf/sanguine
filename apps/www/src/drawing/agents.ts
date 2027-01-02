@@ -26,18 +26,27 @@ export function guestIn(writer: string): string {
 export const ownAgentOf = (guest: string): string =>
   `Agent-${guest.replace("Visitor-", "")}-${crypto.randomUUID().slice(0, 6)}`;
 
-/** The name to show for the writer of an agent, and nothing for a person. */
-export function agentIn(writer: string): string | undefined {
+/** Whether this guest brought that agent along. */
+export const isAgentOf = (writer: string, guest: string | null): boolean => {
   const starter = Own.exec(writer)?.groups?.["starter"];
 
-  return starter === undefined
-    ? Writer.exec(writer)?.groups?.["name"]
-    : `${guestIn(`Visitor-${starter}`)}’s agent`;
+  return starter !== undefined && guest === `Visitor-${starter}`;
+};
+
+/** The name to show `you` for the writer of an agent, and nothing for a person. */
+export function agentIn(writer: string, you: string | null = null): string | undefined {
+  const starter = Own.exec(writer)?.groups?.["starter"];
+
+  if (starter === undefined) {
+    return Writer.exec(writer)?.groups?.["name"];
+  }
+
+  return isAgentOf(writer, you) ? "Your agent" : `${guestIn(`Visitor-${starter}`)}’s agent`;
 }
 
-/** What stands at the cursor. */
-export function tagOf(writer: string): string {
-  const agent = agentIn(writer);
+/** What `you` read at the cursor. */
+export function tagOf(writer: string, you: string | null): string {
+  const agent = agentIn(writer, you);
 
   return agent === undefined ? guestIn(writer) : Own.test(writer) ? agent : `${agent} · agent`;
 }
