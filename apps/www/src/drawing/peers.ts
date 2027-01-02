@@ -1,6 +1,6 @@
 import { type Peer, presenceLimits } from "@sanguine.build/client/drawing";
 
-import { agentIn } from "./agents.ts";
+import { agentIn, guestIn } from "./agents.ts";
 import { paper } from "./controls.ts";
 
 type Point = Peer["at"];
@@ -14,8 +14,9 @@ const settleMs = 160;
 
 const mostAhead = 16;
 const epsilon = 0.01;
+const personColor = "#92c8ff";
 const distance = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y);
-const peerMarkup = `<polyline fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></polyline><g><g><path d="M0 0L6 18L9 10L17 8Z"></path><text x="15" y="23" font-size="13" paint-order="stroke" stroke="#090909" stroke-width="4"></text></g></g>`;
+const peerMarkup = `<polyline fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></polyline><g><g><path d="M0 0L6 18L9 10L17 8Z" stroke="#090909"></path><g><rect x="14" y="20" height="24" rx="5"></rect><text x="23" y="36.5" font-size="13" font-weight="600" fill="#090909"></text></g></g></g>`;
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
@@ -70,6 +71,7 @@ export function peersLayer() {
   let drawn: ReadonlyArray<Peer> = [];
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let frame: number | undefined;
+  let scale = 1;
 
   function resize() {
     const view = paper.getAttribute("viewBox");
@@ -78,13 +80,27 @@ export function peersLayer() {
       put(overlay, "viewBox", view);
     }
 
-    const scale = paper.viewBox.baseVal.width / paper.clientWidth;
+    const next = paper.viewBox.baseVal.width / paper.clientWidth;
 
-    if (Number.isFinite(scale) && scale > 0) {
+    if (Number.isFinite(next) && next > 0) {
+      scale = next;
+
       for (const badge of overlay.querySelectorAll("[data-peer] > g")) {
         put(badge, "transform", `scale(${scale})`);
       }
     }
+
+    for (const item of items.values()) {
+      turnTag(item);
+    }
+  }
+
+  function turnTag({ at, tag, wide }: Item) {
+    const { x, y, width, height } = paper.viewBox.baseVal;
+    const aside = at.x + (14 + wide) * scale > x + width ? -wide - 18 : 0;
+    const up = at.y + 44 * scale > y + height ? -48 : 0;
+
+    put(tag, "transform", `translate(${aside} ${up})`);
   }
 
   const observer = new MutationObserver(resize);
@@ -95,13 +111,27 @@ export function peersLayer() {
     overlay.insertAdjacentHTML("beforeend", peerMarkup);
     const cursor = overlay.lastElementChild ?? overlay;
     const trail = cursor.previousElementSibling ?? cursor;
-    const name = cursor.querySelector("text") ?? cursor;
+    const tag = cursor.querySelector("g > g > g") ?? cursor;
+    const back = cursor.querySelector("rect") ?? cursor;
+    const name = cursor.querySelector("text");
     cursor.setAttribute("data-peer", tab);
     const none: ReadonlyArray<Point> = [];
     const still = { at: { x: 0, y: 0 }, aside: { x: 0, y: 0 } };
 
     const item = {
-      ...{ trail, cursor, name, line: none, points: none, heard: 0, start: 0, takes: 0 },
+      ...{
+        trail,
+        cursor,
+        tag,
+        back,
+        name,
+        wide: 0,
+        line: none,
+        points: none,
+        heard: 0,
+        start: 0,
+        takes: 0,
+      },
       ...{ length: 0, from: 0, to: 0, passed: 0, ...still },
     };
 
@@ -133,8 +163,11 @@ export function peersLayer() {
     return part < 1 || item.to > item.length;
   }
 
-  function draw({ at, line, points, passed, cursor, trail }: Item) {
+  function draw(item: Item) {
+    const { at, line, points, passed, cursor, trail } = item;
+
     put(cursor, "transform", `translate(${round(at.x)} ${round(at.y)})`);
+    turnTag(item);
 
     const isOnLine = line[0] === points[0];
     const shown = isOnLine ? points.slice(0, passed) : [...points];
@@ -174,17 +207,22 @@ export function peersLayer() {
     for (const peer of peers.filter((one) => !drawn.includes(one))) {
       const jump = !items.has(peer.tab) || reduced.matches;
       const item = items.get(peer.tab) ?? make(peer.tab);
+      const agent = agentIn(peer.writer);
       const color = peer.color === "red" ? "#ff5265" : "#f8f8f8";
       const points = peer.trail;
       const end = points.at(-1);
       const follows = end !== undefined && distance(end, peer.at) <= epsilon;
       put(item.trail, "stroke", color);
-      put(item.cursor, "fill", color);
+      put(item.cursor, "fill", agent === undefined ? personColor : "#f8f8f8");
 
-      const name = agentIn(peer.writer) ?? peer.writer;
+      put(item.cursor, "data-writer", peer.writer);
 
-      if (item.name.textContent !== name) {
+      const name = agent === undefined ? guestIn(peer.writer) : `${agent} · agent`;
+
+      if (item.name !== null && item.name.textContent !== name) {
         item.name.textContent = name;
+        item.wide = Math.ceil(item.name.getComputedTextLength()) + 18;
+        put(item.back, "width", String(item.wide));
       }
 
       const now = performance.now();

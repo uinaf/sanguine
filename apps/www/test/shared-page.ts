@@ -16,13 +16,13 @@ const site = "https://sanguine.build";
 const html = `<link rel="stylesheet" href="/site.css" />
   <link rel="stylesheet" href="/canvas.css" />
   <body class="home canvas">
-  <div id="studio"><svg id="paper"></svg><p class="invitation"></p></div><p id="save"></p>
+  <div id="studio" hidden><svg id="paper"></svg></div><p id="save"></p>
   <div id="controls"></div><button id="share"></button>
-  <button id="add-agent"></button>
+  <div id="begin"><p id="agent-problem"></p><p id="happening"></p><button id="add-agent"></button></div>
   <header>
-    <button id="drawers" popovertarget="agents"><span id="drawers-count"></span></button>
+    <button id="drawers" popovertarget="agents"></button>
     <ul id="agents" popover="auto"></ul>
-  </header><p id="agent-problem"></p>
+  </header>
   <aside class="notice" id="recovery" hidden>
     <strong id="pending"></strong><p id="reason" role="status"></p>
     <button id="send">Send again</button><button id="drop">Discard this change</button>
@@ -105,7 +105,7 @@ export async function openSharedPage(room: string, hasTouch = false) {
       await join((callbacks) => (window.board = surface(paper, { ...callbacks, select() {}, zoom() {} })));
     `,
   });
-  await page.waitForFunction(() => "board" in window);
+  await page.waitForFunction(() => "board" in window || "openNow" in window);
 
   return page;
 }

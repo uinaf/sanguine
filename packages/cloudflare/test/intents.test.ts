@@ -15,6 +15,7 @@ import {
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { ask as request, deadlineMs, freePort, sees } from "../../server/test/harness.ts";
+import { marginMs, provenMs } from "../src/budget.ts";
 import { Task, Weeks } from "../../server/test/planner.ts";
 import { newTab } from "../../testing/src/tab.ts";
 import { startCloudflare } from "./harness.ts";
@@ -46,11 +47,10 @@ async function open() {
   };
 
   const visit = async () => {
-    const page = await openOn(
-      Weeks,
-      Weeks.name,
-      newTab(() => `http://localhost:${port}`, "weeks"),
-    );
+    const page = await openOn(Weeks, Weeks.name, {
+      ...newTab(() => `http://localhost:${port}`, "weeks"),
+      random: () => 0,
+    });
 
     onTestFinished(() => page[Symbol.asyncDispose]());
     await page.loaded;
@@ -61,6 +61,7 @@ async function open() {
   return {
     call,
     visit,
+    advance: (ms: number) => call("advance", { by: String(ms) }),
     disk: () => call("disk"),
     startPop: () => request({ port, path: "/test/start?agent=Pop" }),
     work: async (): Promise<string> => {
@@ -367,7 +368,7 @@ test("an edit that is refused after it has an intent stays not saved", async () 
 });
 
 test("a run is not forgotten while its edits are on their way, also under a new claim of the same object", async () => {
-  const { call, visit, work, disk } = await open();
+  const { advance, call, visit, work, disk } = await open();
   const ann = await visit();
 
   expect(await ann.edit(Task.create({ title: "old", week: 1 }))).toMatchObject({ status: "saved" });
@@ -395,6 +396,7 @@ test("a run is not forgotten while its edits are on their way, also under a new 
   const { fence } = parse(Disk, await disk());
 
   ann.hold([first(ann).id]);
+  await advance(provenMs);
   await expect
     .poll(async () => parse(Disk, await disk()).fence, { timeout: deadlineMs })
     .toBeGreaterThan(fence);
@@ -403,6 +405,7 @@ test("a run is not forgotten while its edits are on their way, also under a new 
   expect(await call("forget", { generation })).toBe(false);
 
   await call("break");
+  await advance(provenMs + marginMs);
   expect(await Promise.all(sent)).toEqual([
     ["saved", "saved"],
     ["saved", "saved"],
@@ -417,7 +420,7 @@ test("a run is not forgotten while its edits are on their way, also under a new 
 
 async function waitForHolds() {
   const room = await open();
-  const { call, visit, work, disk, startPop } = room;
+  const { advance, call, visit, work, disk, startPop } = room;
   const ann = await visit();
 
   expect(await ann.edit(Task.create({ title: "old", week: 1 }))).toMatchObject({ status: "saved" });
@@ -439,6 +442,7 @@ async function waitForHolds() {
 
   await expect.poll(disk).toMatchObject({ isBroken: true, intents: 1 });
   ann.hold([first(ann).id]);
+  await advance(provenMs);
   await expect
     .poll(async () => parse(Disk, await disk()).fence, { timeout: deadlineMs })
     .toBeGreaterThan(fence);
@@ -449,7 +453,7 @@ async function waitForHolds() {
 }
 
 test("an edit whose tab closed while it waited is not saved once the end of its own run is", async () => {
-  const { call, work, disk, ann, operation, sent, pop, pip } = await waitForHolds();
+  const { advance, call, work, disk, ann, operation, sent, pop, pip } = await waitForHolds();
   const { generation } = operation;
 
   expect(await ann.stop(pop)).toMatchObject({ status: "saved" });
@@ -470,6 +474,7 @@ test("an edit whose tab closed while it waited is not saved once the end of its 
   expect(await disk()).toMatchObject({ intents: 0 });
 
   await call("clock");
+  await advance(provenMs + marginMs);
   await work();
   expect(await call("add", { operation: "one", payload: "wing" })).toEqual(["saved", "saved"]);
   await sees(() => titles(ann), ["old", "wing"]);
@@ -493,7 +498,7 @@ test.each([
 });
 
 test("the end of a run counts only when the journal has confirmed it, and only under a claim that holds", async () => {
-  const { call, disk, ann, operation, sent, pip } = await waitForHolds();
+  const { advance, call, disk, ann, operation, sent, pip } = await waitForHolds();
   const { edits } = parse(Disk, await disk());
 
   await call("break", { when: "entry loses its answer" });
@@ -501,6 +506,7 @@ test("the end of a run counts only when the journal has confirmed it, and only u
   const stopped = ann.stop(pip);
 
   await expect.poll(disk).toMatchObject({ edits: edits + 1 });
+  await advance(provenMs);
   expect(await call("ask", operation), "the journal has not answered the room").toBe("unknown");
   expect(await stopped).toMatchObject({ status: "saved" });
   expect(await sent).toEqual(["unknown", "undecided"]);

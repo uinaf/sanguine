@@ -361,14 +361,25 @@ export const sayTask = ({ changes, run, request }: Task): string =>
   `${run === 0 ? "" : `in run ${run}: `}${request === undefined ? say(changes) : sayRequest(request)}`;
 
 /** An undo or an end of a run is done by whoever did it first (E14). */
-export function isDoneBy({ request }: Task, { about }: Stored): boolean {
+export function isDoneBy(
+  { request }: Task,
+  { about, accessEnded }: Stored,
+  before?: Canvas,
+  after?: Canvas,
+): boolean {
   switch (request?.kind.case) {
     case "undoRun":
       return about === sayUndo(request.kind.value.run);
     case "endRun": {
       const { run } = request.kind.value;
 
-      return about === sayUndo(run) || about?.startsWith(`end run ${run},`) === true;
+      return (
+        about === sayUndo(run) ||
+        about?.startsWith(`end run ${run},`) === true ||
+        (accessEnded?.endsRuns === true &&
+          before?.runs.has(run) === true &&
+          after?.runs.has(run) === false)
+      );
     }
 
     default:

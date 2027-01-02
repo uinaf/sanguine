@@ -98,3 +98,17 @@ test.each([
     expect(inView.length).toBeGreaterThanOrEqual(8);
   },
 );
+
+test("on a crowded drawing an agent goes to its edge, and not over what is there", () => {
+  const view = { x: 0, y: 0, width: 400, height: 800 };
+
+  const crowd = Array.from({ length: 3969 }, (_, at) => ({
+    ...{ x: -3150 + (at % 63) * 100, y: -3150 + Math.floor(at / 63) * 100 },
+    ...{ width: 90, height: 90 },
+  }));
+
+  const { x, y, width } = findSpace(view, crowd, () => 0.5);
+
+  expect(x + width <= -3150 || x >= 3140 || y + width <= -3150 || y >= 3140).toBe(true);
+  expect(Math.max(Math.abs(x), Math.abs(y)), "and right beside it").toBeLessThan(3150 + 2 * width);
+});
