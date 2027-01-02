@@ -33,9 +33,10 @@ type Parts<Env> = {
   readonly objectBytes: number | undefined;
   readonly mostIntents?: number;
   readonly passes?: ((env: Env) => Passes) | undefined;
+  readonly clock?: Clock;
 };
 
-const clock: Clock = {
+const systemClock: Clock = {
   now: Date.now,
   sleep: (ms, stopped) =>
     new Promise((resolve) => {
@@ -168,7 +169,7 @@ export type IntentCanvasClass<Env extends ObjectEnv = ObjectEnv> = new (
 export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
   parts: Parts<Env>,
 ): IntentCanvasClass<Env> {
-  const { canvases, objectBytes, mostIntents, passes } = parts;
+  const { canvases, objectBytes, mostIntents, passes, clock = systemClock } = parts;
 
   if (mostIntents !== undefined && (!Number.isSafeInteger(mostIntents) || mostIntents < 1)) {
     throw new RangeError(`"mostIntents" must be a whole number from 1 on, and not ${mostIntents}`);
@@ -188,7 +189,7 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
       const limitBytes = objectBytes ?? objectSpace.usualBytes;
 
       const space = openSpace({
-        steady: Date.now,
+        steady: clock.now,
         began: (canvas) => {
           report(canvas, new Error(objectIsFull));
         },
@@ -221,7 +222,7 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
           ? undefined
           : openIntents({ storage, journal, most: mostIntents });
 
-      const claims = keepWithObject({ journal, storage, now: Date.now, newId });
+      const claims = keepWithObject({ journal, storage, now: clock.now, newId });
       const agents = watching ? parts.agents.map(watching.watchAgent) : parts.agents;
 
       if (watching) {
