@@ -13,6 +13,7 @@ import {
   until,
 } from "./board.ts";
 import { runName } from "./http.ts";
+import { CouldNotRun } from "../../tools/exit.ts";
 import { requireThat, Wrong } from "./judge.ts";
 import { review, reviewUndo } from "./organize-judge.ts";
 import { begin, type RecordEvent } from "./record.ts";
@@ -75,6 +76,7 @@ async function runOrganize(
   revision: string,
   mode: "script" | "wait",
   maxCalls: number,
+  waitMs = 3_600_000,
 ) {
   const { file, record, events } = begin(
     folder,
@@ -94,6 +96,7 @@ async function runOrganize(
 
   let before: ReadonlyArray<BoardCardNode> = [];
   let recorded = false;
+  let isLate = false;
 
   try {
     await using app = await startBoard();
@@ -109,7 +112,7 @@ async function runOrganize(
       requireThat(held, "missing held card");
       hold = page.hold([held.id]);
       await until(() => hold?.isGranted() === true);
-      const done = Promise.withResolvers<"run" | "signal" | "too many calls">();
+      const done = Promise.withResolvers<"run" | "signal" | "too many calls" | "time is up">();
       const onAbort = () => done.resolve("signal");
 
       if (stop.signal.aborted) {
@@ -129,14 +132,17 @@ async function runOrganize(
           }
         };
 
+        const timer = setTimeout(() => done.resolve("time is up"), waitMs);
         const unsubscribe = page.subscribe(check);
         check();
         process.stdout.write(`Board address: ${proxy.url}\nTask: ${organizePrompt}\n`);
         const why = await done.promise;
+        clearTimeout(timer);
         unsubscribe();
         stop.signal.removeEventListener("abort", onAbort);
         const action = why === "run" ? "run ended" : why === "signal" ? "stopped by signal" : why;
         record({ action });
+        isLate = why === "time is up";
       } else {
         await script(proxy.url, record);
       }
@@ -147,6 +153,11 @@ async function runOrganize(
 
     const totalCalls = proxy?.calls() ?? 0;
     const extraCalls = proxy?.extra() ?? 0;
+
+    if (isLate && totalCalls === 0) {
+      throw new CouldNotRun("nobody came");
+    }
+
     await app.kill();
     await app.start();
     page = await app.openTab(Board);
@@ -223,7 +234,9 @@ async function runOrganize(
       if (Error.isError(error) && error.name === Wrong.name) {
         record({ verdict: "failed", reason: error.message });
       } else {
-        record({ verdict: "incomplete", reason: "could not complete the trial" });
+        const isKnown = Error.isError(error) && error.name === CouldNotRun.name;
+        const reason = isKnown ? error.message : "could not complete the trial";
+        record({ verdict: "incomplete", reason });
       }
     }
   } finally {
@@ -237,5 +250,5 @@ async function runOrganize(
 export const organizeAttempt = (folder: string, revision: string) =>
   runOrganize(folder, revision, "script", 500);
 
-export const waitAttempt = (folder: string, revision: string, maxCalls = 500) =>
-  runOrganize(folder, revision, "wait", maxCalls);
+export const waitAttempt = (folder: string, revision: string, maxCalls = 500, waitMs?: number) =>
+  runOrganize(folder, revision, "wait", maxCalls, waitMs);

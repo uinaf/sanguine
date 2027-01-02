@@ -19,10 +19,11 @@ loopback port with a fresh SQLite file, holds the card "Update website copy", an
 address and the plain task text. That address is a small recording proxy in front of the server, so
 the attempt keeps every call and answer. It ends cleanly on `SIGINT`, `SIGTERM`, or when the run is
 no longer open, reopens the SQLite file, records the attempt, and exits 0 for a passed attempt or 1
-otherwise. A finished organize run takes the same person-move and undo journey as the scripted
+for a failed one. It waits for one hour. If no agent called by then, it records `nobody came` and
+exits 2. If one did, it judges what is there. A finished organize run takes the same person-move and undo journey as the scripted
 trial. After 500 tool calls in one attempt it stops recording full inputs and answers, counts
 the rest, records the attempt as failed with `too many calls`, and closes the board.
-`TRIALS_MAX_CALLS` changes the limit for tests. The folder argument is optional; the default is
+`TRIALS_MAX_CALLS` and `TRIALS_WAIT_MS` change the limits for tests. The folder argument is optional; the default is
 `.sanguine/trials`.
 
 | Task        | What a fresh client must see after restart                                                                                                     |
