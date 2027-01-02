@@ -20,9 +20,12 @@ const html = `<link rel="stylesheet" href="/site.css" />
   <div id="controls"></div><button id="share"></button>
   <div id="begin"><p id="agent-problem"></p><p id="happening"></p><button id="add-agent"></button><button id="pause-agent" hidden></button></div>
   <header>
+    <div id="options" popover="auto"><button id="bring"></button></div>
     <button id="drawers" popovertarget="agents"></button>
     <ul id="agents" popover="auto"></ul>
   </header>
+  <dialog id="bring-sheet"><code id="bring-setup"></code><button id="copy-setup"></button>
+    <code id="bring-ask"></code><button id="copy-ask"></button></dialog>
   <aside class="notice" id="recovery" hidden>
     <strong id="pending"></strong><p id="reason" role="status"></p>
     <button id="send">Send again</button><button id="drop">Discard this change</button>

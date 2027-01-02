@@ -19,14 +19,18 @@ import type { ServerSocket } from "./platform.ts";
  */
 export type End = "left" | "lost" | "failed" | "ended";
 
+export type Seat = {
+  /** The same page comes again. For the place that is a broken network. */
+  readonly close: () => void;
+  /** The page comes back with a new pass. */
+  readonly askAgain: () => void;
+};
+
 export type SeatOptions = {
   readonly page: ServerSocket;
   readonly read: (signed: string) => Promise<Pass | undefined>;
-  /**
-   * Asked once, with a good pass. `close` ends this connection when the same page comes again. For the
-   * place that is a broken network.
-   */
-  readonly take: (page: string, close: () => void) => boolean;
+  /** Asked once, with a good pass. It gives the reason when there is no place for this page. */
+  readonly take: (pass: Pass, page: string, seat: Seat) => ReconnectReason | undefined;
   readonly openRoom: () => Promise<ServerSocket>;
   readonly over: (end: End) => void;
   readonly report: (error: Error) => void;
@@ -148,8 +152,10 @@ export function openSeat({ page, read, take, openRoom, over, report }: SeatOptio
       return;
     }
 
-    if (!take(id, () => leave("lost"))) {
-      turnAway(page, ReconnectReason.full);
+    const reason = take(first, id, { close: () => leave("lost"), askAgain: refuse });
+
+    if (reason !== undefined) {
+      turnAway(page, reason);
       leave("ended");
 
       return;
@@ -202,7 +208,7 @@ export function openSeat({ page, read, take, openRoom, over, report }: SeatOptio
         return;
       }
 
-      if (isGood(next)) {
+      if (isGood(next) && next.can.has("edit") === pass?.can.has("edit")) {
         hold(next);
         send(to, message);
       } else {

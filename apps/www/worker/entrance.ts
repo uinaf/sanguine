@@ -25,6 +25,7 @@ import {
   ownerAnswerMs,
   presence as presenceLimits,
   removalAnswerMs,
+  watchers,
 } from "./limits.ts";
 import { marksPage, type ShownMark } from "./marks-page.ts";
 import { openMarks } from "./marks.ts";
@@ -160,6 +161,8 @@ function openTurns() {
   };
 }
 
+const refusals = { full: 409, tooMany: 429, failed: 502 };
+
 type Work = (drawing: OpenedDrawing, over: AbortSignal) => Promise<Response>;
 
 const shownIn = (drawing: OpenedDrawing): ReadonlyArray<ShownMark> =>
@@ -217,7 +220,7 @@ export class Entrance {
     });
     this.#ownAgents = openOwnAgents({
       add: this.#artists.add,
-      mayEnter: (writer) => this.#profiles.mayEnter(writer),
+      mayEnter: (writer) => this.#profiles.mayEnter(writer) && this.#door.mayDraw(writer),
     });
   }
 
@@ -246,7 +249,7 @@ export class Entrance {
       ...{ secrets: [settingsOf(this.#env).PASS_SECRET], canvas },
       ...{ history, position, now, lastsSeconds },
       person: { id: writer, name: writer },
-      can: ["view", "edit"],
+      can: this.#door.mayDraw(writer) ? ["view", "edit"] : ["view"],
     });
 
     return say(200, pass, { "Content-Type": "text/plain; charset=utf-8" });
@@ -274,6 +277,7 @@ export class Entrance {
 
   #show({ writer }: Profile, until: number, id: string | undefined): Response {
     const own: Parameters<ReturnType<typeof openDoor>["show"]>[1] = { id };
+    const everyMs = this.#door.isWatching(writer) ? watchers.everyMs : presenceLimits.everyMs;
     const forget = this.#door.show(writer, own);
 
     if (forget === undefined) {
@@ -302,6 +306,7 @@ export class Entrance {
         return true;
       },
       expires,
+      everyMs,
     );
 
     const leave = () => {
@@ -363,7 +368,7 @@ export class Entrance {
       return say(503);
     }
 
-    if (!this.#profiles.mayEnter(starter)) {
+    if (!this.#profiles.mayEnter(starter) || !this.#door.mayDraw(starter)) {
       return say(403);
     }
 
@@ -390,7 +395,7 @@ export class Entrance {
     const agent = await adding;
 
     if (!("writer" in agent)) {
-      return say(agent.why === "full" ? 409 : 502);
+      return say(refusals[agent.why]);
     }
 
     tell(`name ${agent.writer}`);
@@ -600,9 +605,13 @@ export class Entrance {
       case "/invite-agent": {
         const view = safeParse(View, await request.text());
 
-        return view.success
+        if (!view.success) {
+          return say(400);
+        }
+
+        return this.#door.mayDraw(profile.writer)
           ? say(200, this.#ownAgents.invite(profile.writer, view.output))
-          : say(400);
+          : say(403);
       }
 
       case "/stop-agent":

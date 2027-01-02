@@ -285,6 +285,25 @@
 .canvas dialog p {
   color: #ccc;
 }
+.canvas .copy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid #383838;
+  border-radius: 10px;
+  background: #101010;
+}
+.canvas .copy code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.canvas .copy button {
+  min-width: 84px;
+  min-height: 44px;
+}
 .canvas dialog summary {
   cursor: pointer;
 }
