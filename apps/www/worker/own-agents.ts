@@ -12,8 +12,7 @@ type Options = {
 
 type Code = {
   readonly code: string;
-  ready: boolean;
-  view?: Box;
+  readonly view: Box;
   readonly until: number;
 };
 
@@ -96,12 +95,12 @@ function openQueue() {
  */
 export function openOwnAgents({ add, mayEnter }: Options) {
   const codes = new Map<string, Code>();
+  const setups = new Map<string, { code: string; ready: boolean; until: number }>();
   const runs = new Map<string, Run>();
 
   function take(given: string): readonly [starter: string, code: Code] | undefined {
     const found = [...codes].find(
-      ([starter, { code, until, view }]) =>
-        view !== undefined && code === given && until > Date.now() && mayEnter(starter),
+      ([starter, { code, until }]) => code === given && until > Date.now() && mayEnter(starter),
     );
 
     if (found !== undefined) {
@@ -113,19 +112,27 @@ export function openOwnAgents({ add, mayEnter }: Options) {
 
   return {
     setup(starter: string): string {
-      for (const [other, { until }] of codes) {
-        if (until <= Date.now()) {
-          codes.delete(other);
+      for (const entries of [setups, codes]) {
+        for (const [other, { until }] of entries) {
+          if (until <= Date.now()) {
+            entries.delete(other);
+          }
         }
       }
 
+      const existing = setups.get(starter);
+
+      if (existing) {
+        return existing.code;
+      }
+
       const code = randomUUID();
-      codes.set(starter, { code, ready: false, until: Date.now() + limits.codeMs });
+      setups.set(starter, { code, ready: false, until: Date.now() + limits.codeMs });
 
       return code;
     },
     listed(client: string) {
-      for (const entry of codes.values()) {
+      for (const entry of setups.values()) {
         if (entry.code === client) {
           entry.ready = true;
 
@@ -133,21 +140,26 @@ export function openOwnAgents({ add, mayEnter }: Options) {
         }
       }
     },
-    invite(starter: string, view: Box, code: string): boolean {
-      const entry = codes.get(starter);
+    invite(starter: string, view: Box, code: string): 204 | 409 | 410 {
+      const entry = setups.get(starter);
 
-      if (!entry?.ready || entry.code !== code || entry.view || entry.until <= Date.now()) {
-        return false;
+      if (!entry || entry.code !== code || entry.until <= Date.now()) {
+        return 410;
       }
 
-      codes.set(starter, { ...entry, view, until: Date.now() + limits.codeMs });
+      if (!entry.ready) {
+        return 409;
+      }
 
-      return true;
+      setups.delete(starter);
+      codes.set(starter, { code, view, until: Date.now() + limits.codeMs });
+
+      return 204;
     },
     async join(given: string): Promise<Told> {
       const taken = take(given);
 
-      if (taken === undefined || taken[1].view === undefined) {
+      if (taken === undefined) {
         return wrongCode;
       }
 
@@ -156,7 +168,7 @@ export function openOwnAgents({ add, mayEnter }: Options) {
       const queue = openQueue();
       const placed = Promise.withResolvers<"placed">();
 
-      const adding = add(taken[1].view, starter, () => placed.resolve("placed"), {
+      const adding = add(code.view, starter, () => placed.resolve("placed"), {
         writer: ownAgentOf(starter),
         strokes: (stopped) => {
           runs.set(agent, { client: given, queue, picture: 0, strokes: 0 });

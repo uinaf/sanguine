@@ -46,14 +46,15 @@ function open(isFull: () => boolean = () => false) {
 
   const invite = () => {
     const client = agents.setup("Visitor-0a0b0c0d");
-    expect(agents.invite("Visitor-0a0b0c0d", view, client)).toBe(false);
+    expect(agents.invite("Visitor-0a0b0c0d", view, client)).toBe(409);
     agents.listed(client);
 
     for (let i = 0; i < 300; i += 1) {
       agents.listed(crypto.randomUUID());
     }
 
-    expect(agents.invite("Visitor-0a0b0c0d", view, client)).toBe(true);
+    expect(agents.setup("Visitor-0a0b0c0d")).toBe(client);
+    expect(agents.invite("Visitor-0a0b0c0d", view, client)).toBe(204);
 
     return client;
   };
@@ -66,6 +67,17 @@ function open(isFull: () => boolean = () => false) {
 
   return { agents, added, drawn, out, invite, join };
 }
+
+test("a second tab can prepare setup without replacing an invitation", async () => {
+  const { agents, invite, join } = open();
+  const first = invite();
+  const next = agents.setup("Visitor-0a0b0c0d");
+  expect(next).not.toBe(first);
+  expect(await join(first)).toMatch(/^[a-f0-9-]+$/u);
+  await vi.advanceTimersByTimeAsync(limits.codeMs);
+  expect(agents.invite("Visitor-0a0b0c0d", view, next)).toBe(410);
+  expect(agents.setup("Visitor-0a0b0c0d")).not.toBe(next);
+});
 
 test("a code works once, in time, and for the person whose page made it", async () => {
   const { agents, added, out, invite, join } = open();

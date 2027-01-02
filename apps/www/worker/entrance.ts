@@ -624,7 +624,7 @@ export class Entrance {
           return say(403);
         }
 
-        return say(this.#ownAgents.invite(profile.writer, view.output, client) ? 204 : 409);
+        return say(this.#ownAgents.invite(profile.writer, view.output, client));
       }
 
       case "/stop-agent":

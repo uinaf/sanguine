@@ -65,6 +65,12 @@ export function bringAgent(view: ReturnType<typeof follower>) {
       status.textContent = "Tell OpenCode what to draw within 5 minutes:";
       ask.textContent =
         "Draw a lighthouse using only sanguine.join and sanguine.draw. If either tool is missing, stop. Don’t search the web.";
+    } else if (answer === 410) {
+      await prepare();
+
+      if (client) {
+        status.textContent = "Setup expired. Run the new command above and reconnect.";
+      }
     } else {
       connect.disabled = false;
 
@@ -78,14 +84,16 @@ export function bringAgent(view: ReturnType<typeof follower>) {
     }
   };
 
-  open.onclick = async () => {
+  open.onclick = () => {
     label("options").hidePopover();
     sheet.showModal();
 
-    if (Date.now() < expires) {
-      return;
+    if (Date.now() >= expires) {
+      void prepare();
     }
+  };
 
+  async function prepare() {
     waiting = false;
     expires = Date.now() + 300_000;
     copy.disabled = true;
@@ -116,7 +124,7 @@ export function bringAgent(view: ReturnType<typeof follower>) {
     setup.textContent = `opencode mcp add sanguine --global --url ${location.origin}/mcp --header Sanguine-Client=${client}`;
     terminal.disabled = false;
     connect.disabled = false;
-  };
+  }
 
   return {
     render(peers: ReadonlyArray<Peer>, you: string | null, enabled: boolean): void {
