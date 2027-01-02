@@ -158,7 +158,12 @@ test("a new pass reaches the room, so the page keeps its connection past the end
     sockets += 1;
   });
   await draw(page);
-  expect((await page.request.get(origin)).status(), "this renews the profile").toBe(200);
+
+  const renewed = await page.request.post(`${origin}/profile/pass`, {
+    headers: firstPass(origin).headers,
+  });
+
+  expect(renewed.status(), "this renews the profile").toBe(200);
   await expect.poll(() => Date.now(), { timeout: 15_000 }).toBeGreaterThan(ends + 500);
   expect(await save(page, "with the new pass")).toBe("saved");
   expect(sockets).toBe(1);
