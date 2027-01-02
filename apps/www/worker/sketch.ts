@@ -162,7 +162,7 @@ const overlap = (one: Box, other: Box): number =>
 
 const steps = Array.from({ length: 13 }, (_, step) => step / 12);
 const size = { ofView: 0.216, least: 90, most: 600, smaller: [1, 0.75, 0.55], margin: 0.06 };
-const rings = [1, 2, 3, 4, 5, 6, 9, 13, 19, 28, 42];
+const rings = Array.from({ length: 42 }, (_, ring) => ring + 1);
 
 function squares(view: Box, side: number, ring: number): ReadonlyArray<Box> {
   const gap = ring * side * 1.1;
@@ -203,9 +203,16 @@ export function findSpace(view: Box, taken: ReadonlyArray<Box>, random: () => nu
   };
 
   const inView = size.smaller.map((part) => squares(view, side * part, 0));
-  const outside = rings.map((ring) => squares(view, side, ring));
 
-  for (const some of [...inView, ...outside]) {
+  function* nearestFirst() {
+    yield* inView;
+
+    for (const ring of rings) {
+      yield squares(view, side, ring);
+    }
+  }
+
+  for (const some of nearestFirst()) {
     const free = some.filter((box) => covered(box) === 0);
     const one = free[Math.floor(random() * free.length)];
 
