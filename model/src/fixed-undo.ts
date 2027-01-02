@@ -590,6 +590,20 @@ const noRoomForWriters: ReadonlyArray<Op> = (() => {
   ];
 })();
 
+const backAndAwayAgain: ReadonlyArray<Op> = (() => {
+  const tale = new Story();
+
+  return [
+    ...runsOf(bot(1), bot(2)),
+    ...each(tale.edit(bot(1), make("n")), tale.edit(bot(2), remove("n"))),
+    ask,
+    ...together(tale.undo(ben, 2), tale.undo(ben, 1)),
+    ask,
+    ...snapshot,
+    reloaded,
+  ];
+})();
+
 const longBesideShort: ReadonlyArray<Op> = (() => {
   const tale = new Story();
   const others = Array.from({ length: mostClosedRuns + 1 }, (_, at) => 4 + 2 * at);
@@ -624,7 +638,7 @@ export const undoCases: Readonly<Record<string, ReadonlyArray<Op>>> = Object.fro
   ...named("a place", moves),
   ...named("blocked", blocked),
   ...named("a new object", removed),
-  ...named("a deleted object", back),
+  ...named("a deleted object", { ...back, "back and away again in one group": backAndAwayAgain }),
   ...named("held", { ...held, "a wrong mark in the log": heldAsChanged }),
   ...named("a limit", {
     "the object has no room": noRoom,

@@ -491,7 +491,7 @@ pub fn Layer.remove(mut top: Layer, base: Document, id: str) {
     core.tree.remove(base, mut top, id, parent)
     let _ = top.objects.remove(id)
     let _ = top.opened.remove(id)
-    if !base.deleted.contains(id) { let _ = top.deleted.insert(id.clone()) }
+    let _ = top.deleted.insert(id.clone())
 }
 
 /// Brings a deleted object back for an undo.
