@@ -82,7 +82,15 @@ test("a person brings an own agent: the page gives the line, and the agent draws
   await sheet.waitFor({ state: "hidden" });
   await expect.poll(() => tagOn(ann).textContent()).toBe("Your agent");
   await expect.poll(() => tagOn(ben).textContent()).toMatch(/^[A-Z]\w+ [A-Z]\w+’s agent$/u);
-  expect(await ann.locator("#pause-agent").textContent()).toBe("Pause my agent");
+
+  for (const [does, next] of [
+    ["Pause my agent", "Resume my agent"],
+    ["Resume my agent", "Pause my agent"],
+  ] as const) {
+    await ann.getByRole("button", { name: does }).click();
+    await ann.getByRole("button", { name: next }).waitFor();
+  }
+
   expect(await ben.locator("#pause-agent").isVisible()).toBe(false);
 
   await call("draw", { agent, strokes: "white circle 200,200 150" });

@@ -248,7 +248,7 @@ export function agentBar(
 
     if (first !== undefined) {
       const does = here.some(({ isPaused }) => !isPaused) ? "pause" : "resume";
-      const one = own.has(first.writer) ? agentIn(first.writer) : "my agent";
+      const one = isAgentOf(first.writer, room.state().you) ? "my agent" : agentIn(first.writer);
       const whom = others.length === 0 ? one : "my agents";
       const says = `${does === "pause" ? "Pause" : "Resume"} ${whom}`;
 

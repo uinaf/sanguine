@@ -49,10 +49,9 @@ export function bringAgent() {
     const code = await fetch("/agents/code", {
       ...{ method: "POST", body: JSON.stringify(freeView()) },
       ...{ redirect: "error", cache: "no-store" },
-    }).then(
-      async (answer) => (answer.ok ? answer.text() : ""),
-      () => "",
-    );
+    })
+      .then((answer) => (answer.ok ? answer.text() : ""))
+      .catch(() => "");
 
     if (call === asked) {
       copy.disabled = code === "";
