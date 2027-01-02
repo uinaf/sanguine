@@ -35,6 +35,7 @@ export function openDoor() {
   const watchers = new Map<string, Watcher>();
   const watching = new Map<Stream, Cursor>();
   let isReplacing = false;
+  let callingAgain: ReturnType<typeof setTimeout> | undefined;
 
   function forgetOld(): void {
     const now = Date.now();
@@ -122,7 +123,8 @@ export function openDoor() {
     if (next !== undefined) {
       endCursors(next.writer);
       next.askAgain();
-      setTimeout(callIn, seats.heldMs);
+      clearTimeout(callingAgain);
+      callingAgain = setTimeout(callIn, seats.heldMs);
     }
   }
 
