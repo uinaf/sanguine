@@ -127,8 +127,13 @@ const crowd = (step: number) =>
 test("a round of 15 drawing peers writes only the two values that each of them changed", async () => {
   const page = await openPeers();
 
-  const counts = await page.evaluate(
-    async ([first, second]) => {
+  const now = Date.now();
+
+  await page.clock.install({ time: new Date(now - 10_000) });
+  await page.clock.pauseAt(new Date(now));
+
+  const quiet = await page.evaluate(
+    ([first, second]) => {
       const peers = [...first];
       window.deliver([...peers]);
       window.writes();
@@ -142,14 +147,14 @@ test("a round of 15 drawing peers writes only the two values that each of them c
         window.deliver([...peers]);
       }
 
-      await new Promise(requestAnimationFrame);
-
-      return { same, equal, round: window.writes().length };
+      return { same, equal };
     },
     [crowd(0), crowd(1)] as const,
   );
 
-  expect(counts).toEqual({ same: 0, equal: 0, round: 30 });
+  expect(quiet).toEqual({ same: 0, equal: 0 });
+  await page.clock.runFor(16);
+  expect(await page.evaluate(() => window.writes().length)).toBe(30);
 });
 
 test("each change of a peer is drawn, and nothing beside it is written", async () => {
