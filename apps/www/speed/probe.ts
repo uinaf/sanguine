@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { parse, string } from "valibot";
 
+import { CouldNotRun } from "../../../tools/exit.ts";
 import type { Point, Recorded, SpeedState } from "./shared.ts";
 import { sleep } from "./shared.ts";
 
@@ -250,13 +251,47 @@ export async function waitTrailClear(page: Page, tab: string, stroke: number): P
 
 /** The name that this run draws under, as the other page shows it. */
 export async function writerOf(page: Page, tab: string): Promise<string> {
-  const name = await page.locator(`[data-peer="${tab}"] text`).textContent();
+  const name = await page.locator(`[data-peer="${tab}"]`).getAttribute("data-writer");
 
   if (name === null || name === "") {
     throw new Error("The other page shows no name at the cursor");
   }
 
   return name;
+}
+
+const fewestFrames = 55;
+
+/** A browser that draws an empty page slowly would make every site look slow. */
+export async function requireFrames(page: Page): Promise<void> {
+  const frames = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let count = -1;
+        let start: number | undefined;
+
+        const next = (now: number) => {
+          start ??= now;
+          count += 1;
+
+          if (now - start >= 1000) {
+            resolve((count * 1000) / (now - start));
+          } else {
+            requestAnimationFrame(next);
+          }
+        };
+
+        requestAnimationFrame(next);
+      }),
+  );
+
+  await page.close();
+
+  if (frames < fewestFrames) {
+    throw new CouldNotRun(
+      `This browser draws an empty page only ${Math.round(frames)} times per second, so it cannot measure a site`,
+    );
+  }
 }
 
 /** Somebody else can draw at the same moment, and that stroke is not ours to erase. */

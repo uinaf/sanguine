@@ -637,6 +637,23 @@ test("a removed person's undo done by another entry is not saved but not stored"
   expect(whats(now)).toEqual([]);
 });
 
+test("a stop is done when a removal ends its run", () => {
+  const now = court();
+  const request = removalRequest();
+  const stop = { kind: "end", target: 1, reason: "stopped" } as const;
+  const asked = taskOf(stop, "history");
+
+  startsRun(now);
+  now.judge.asks(1, 2, asked);
+  now.keeps([{ edit: { ...asked, ...nameOf(2), ...requestOf(2, stop) }, state: "sent" }]);
+  now.draws({ list: [{ key: keyFor(2), work: stop, state: "waiting", step: "sent" }] });
+  now.stores(removalEntry(request, 3));
+  now.gives(0);
+  now.ends(2, saved(2));
+  now.judge.removalStored(request, 2, now.run.stage.now());
+  expect(whats(now)).toEqual([]);
+});
+
 test.for([
   ["another person", removalRequest("Bo")],
   ["no removal", undefined],

@@ -15,7 +15,7 @@ export async function staticHome(page: Page) {
   assert.ok(await page.locator("#example").isVisible());
   assert.match(await page.locator("#fallback").innerText(), /Enable JavaScript to draw/u);
   assert.ok(await page.locator('#fallback a[href="/example/"]').isVisible());
-  assert.equal(await page.locator('#options a[href="/example/"]').count(), 1);
+  assert.equal(await page.locator('dialog a[href="/example/"]').count(), 1);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   return artwork(page, "#example");
@@ -114,7 +114,7 @@ async function controls(page: Page) {
   await page.locator("#white").tap();
   assert.equal(await page.locator("#white").getAttribute("aria-pressed"), "true");
   await page.locator("#menu").tap();
-  await page.locator('#options a[href="/example/"]').waitFor();
+  await page.locator('#options a[href="/docs/"]').waitFor();
   await page.locator("#about").tap();
   await page.locator("dialog button").tap();
   await page.locator("dialog").waitFor({ state: "hidden" });

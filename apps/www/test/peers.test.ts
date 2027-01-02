@@ -97,12 +97,12 @@ const ann: Peer = {
 const ben: Peer = { tab: "b", writer: "Ben", at: { x: 5, y: 6 }, color: "white", trail: [] };
 
 const annDrawn = {
-  ...{ tab: "a", at: "translate(3 4)", fill: "#ff5265", name: "Ann" },
+  ...{ tab: "a", at: "translate(3 4)", fill: "#92c8ff", name: "Ann" },
   ...{ trail: "1,2 3,4", stroke: "#ff5265" },
 };
 
 const benDrawn = {
-  ...{ tab: "b", at: "translate(5 6)", fill: "#f8f8f8", name: "Ben" },
+  ...{ tab: "b", at: "translate(5 6)", fill: "#92c8ff", name: "Ben" },
   ...{ trail: "", stroke: "#f8f8f8" },
 };
 
@@ -154,16 +154,20 @@ test("each change of a peer is drawn, and nothing beside it is written", async (
   expect(await drawn(page)).toEqual([{ ...annDrawn, at: "translate(7 8)" }, benDrawn]);
 
   const white: Peer = { ...moved, color: "white" };
-  expect(await deliver(page, [white, ben])).toEqual(["polyline stroke", "g fill"]);
+  expect(await deliver(page, [white, ben])).toEqual(["polyline stroke"]);
 
   const renamed = { ...white, writer: "Anna" };
-  expect(await deliver(page, [renamed, ben])).toEqual(["text childList"]);
+  expect(await deliver(page, [renamed, ben])).toEqual([
+    "g data-writer",
+    "text childList",
+    "rect width",
+  ]);
 
   expect(await deliver(page, [{ ...renamed, trail: [] }, ben])).toEqual(["polyline points"]);
 
   const last = {
     at: "translate(7 8)",
-    fill: "#f8f8f8",
+    fill: "#92c8ff",
     stroke: "#f8f8f8",
     name: "Anna",
     trail: "",
@@ -533,7 +537,7 @@ test("the peers lie over the drawing once, let every press through and leave wit
       .locator("#studio")
       .evaluate((studio) => Array.from(studio.children, (node) => node.id || node.className));
 
-  expect(await order()).toEqual(["paper", "peers", "invitation"]);
+  expect(await order()).toEqual(["paper", "peers"]);
 
   expect(await page.evaluate(() => document.elementFromPoint(503, 308)?.id)).toBe("paper");
   await page.evaluate(() => window.board.tool("pen"));
@@ -544,5 +548,56 @@ test("the peers lie over the drawing once, let every press through and leave wit
   expect(await page.evaluate(() => window.saved.length)).toBe(1);
 
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
-  expect(await order()).toEqual(["paper", "invitation"]);
+  expect(await order()).toEqual(["paper"]);
+});
+
+const peer = (tab: string, writer: string, x: number, y: number): Peer => ({
+  ...{ tab, writer, at: { x, y }, color: "red", trail: [] },
+});
+
+test("every name stays on the screen at each edge, also after the view moved", async () => {
+  const page = await openPeers();
+
+  const { right, bottom } = await page.evaluate(() => {
+    const view = document.querySelector<SVGSVGElement>("#paper")?.viewBox.baseVal;
+
+    return {
+      right: (view?.x ?? 0) + (view?.width ?? 0),
+      bottom: (view?.y ?? 0) + (view?.height ?? 0),
+    };
+  });
+
+  const outside = () =>
+    page.locator("[data-peer] rect").evaluateAll(
+      (tags) =>
+        tags.filter((tag) => {
+          const box = tag.getBoundingClientRect();
+
+          return box.right > window.innerWidth || box.bottom > window.innerHeight || box.left < 0;
+        }).length,
+    );
+
+  await deliver(page, [
+    peer("a", "Pip-012345", right - 10, 40),
+    peer("b", "Visitor-a263dd9c", right - 30, bottom - 10),
+    peer("c", "Visitor-00000000", right / 2, bottom - 10),
+  ]);
+  expect(await outside()).toBe(0);
+  expect(await page.locator("[data-peer] text").allTextContents()).toEqual([
+    "Pip · agent",
+    "Merry Panda",
+    "Calm Otter",
+  ]);
+
+  await page.evaluate(() => {
+    const paper = document.querySelector<SVGSVGElement>("#paper");
+    const { x, y, width, height } = paper?.viewBox.baseVal ?? new DOMRect();
+
+    paper?.setAttribute("viewBox", `${x + 60} ${y + 60} ${width} ${height}`);
+  });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await outside(), "the names turn back where there is room").toBe(0);
+  expect(await page.locator('[data-peer="c"] > g > g').getAttribute("transform")).toBe(
+    "translate(0 0)",
+  );
 });
