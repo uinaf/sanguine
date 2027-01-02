@@ -41,6 +41,7 @@
     "verify:known": "vp run @sanguine.build/sim#known",
     "verify:lab": "vp run ci-lab",
     "verify:states": "vp run ci-states",
+    "verify:lost-edits": "vp run lost-edits",
     "verify:model": "vp run ci-model",
     "verify:protocol": "vp run ci-protocol",
     "verify:compare-1": "vp run @sanguine.build/model#part-1",

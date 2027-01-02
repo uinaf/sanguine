@@ -11,6 +11,15 @@ concurrency:
 
 jobs:
   verify:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: verify
+            script: verify:quick
+          - check: lost-edits
+            script: verify:lost-edits
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -40,21 +49,23 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
-          key: quick-${{ github.run_id }}
-          restore-keys: quick-
+          key: quick-${{ matrix.check }}-${{ github.run_id }}
+          restore-keys: quick-${{ matrix.check }}-
 
       - name: Reuse compiled JavaScript between Node processes in this job
         run: echo "NODE_COMPILE_CACHE=$RUNNER_TEMP/node-compile" >> "$GITHUB_ENV"
 
       - name: Verify
         id: verify
-        run: pnpm run verify:quick
+        run: pnpm run "$SCRIPT"
+        env:
+          SCRIPT: ${{ matrix.script }}
 
       - name: Keep what the browser test saw, sent and stored
         if: failure() && steps.verify.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: evidence
+          name: evidence-${{ matrix.check }}
           path: |
             .sanguine/evidence/*/seen.txt
             .sanguine/evidence/*/console.txt
