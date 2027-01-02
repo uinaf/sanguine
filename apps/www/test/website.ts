@@ -21,7 +21,7 @@ import {
   stationary,
 } from "./website-frames.ts";
 import { compareStartup } from "./website-compare.ts";
-import { homepage } from "./website-home.ts";
+import { staticHome } from "./website-home.ts";
 
 const {
   values: { url, revision, red, compare },
@@ -90,11 +90,7 @@ try {
   const home = new URL(url ?? `http://127.0.0.1:${server?.port}/`);
   const target = new URL("/example/", home);
 
-  const environment = server
-    ? "local"
-    : target.origin === "https://sanguine.build"
-      ? "production"
-      : "preview";
+  const environment = server ? "local" : "production";
 
   const check = async (engine: BrowserName) => {
     const browser = await launchBrowser(engine);
@@ -102,7 +98,17 @@ try {
     const delays = [];
 
     try {
-      await homepage(browser, home.href, expected, `${evidence}/${engine}-home`);
+      const still = await browser.newPage({ javaScriptEnabled: false });
+      const answer = await still.goto(home.href);
+
+      assert.equal(answer?.status(), 200);
+      assert.equal(
+        await still.locator('meta[name="revision"]').getAttribute("content"),
+        expected,
+        "Homepage revision",
+      );
+      await staticHome(still);
+      await still.close();
       let example: Picture = [];
 
       const cases = [

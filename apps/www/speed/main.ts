@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as patience } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -23,7 +23,7 @@ import type { Cleanup, Row } from "./shared.ts";
 
 const usage = `node apps/www/speed/main.ts --from <site>
 
-Needs ACCESS_TOKEN, the token of Cloudflare Access. Draws five strokes in one page, measures
+Draws five strokes in one page, measures
 them in another, erases the strokes again and prints one table in milliseconds and frames/s.`;
 
 const viewport = { width: 1280, height: 844 };
@@ -33,7 +33,6 @@ const startX = 260;
 const endX = 960;
 const firstY = 220;
 const rowGap = 95;
-const cookieName = "CF_Authorization";
 const profileName = "__Host-sanguine-profile";
 
 const Profiles = pipe(string(), parseJson(), array(string()));
@@ -92,12 +91,6 @@ async function welcome(page: Page, name: string): Promise<string> {
 }
 
 async function measure(from: string): Promise<number> {
-  const accessToken = process.env["ACCESS_TOKEN"];
-
-  if (accessToken === undefined || accessToken === "") {
-    throw new CouldNotRun("ACCESS_TOKEN is missing");
-  }
-
   let url: URL;
 
   try {
@@ -110,7 +103,7 @@ async function measure(from: string): Promise<number> {
   const isLocal = url.hostname === "localhost";
 
   if (url.protocol !== "https:") {
-    throw new CouldNotRun("--from must begin with https, because the token goes there");
+    throw new CouldNotRun("--from must begin with https");
   }
 
   const browser = await launchBrowser();
@@ -135,12 +128,12 @@ async function measure(from: string): Promise<number> {
 
     for (const [index, context] of [contextOne, contextTwo].entries()) {
       const profile = known[index];
-      const own = { url: origin, httpOnly: true, secure: true };
 
-      await context.addCookies([
-        { ...own, name: cookieName, value: accessToken },
-        ...(profile === undefined ? [] : [{ ...own, name: profileName, value: profile }]),
-      ]);
+      if (profile !== undefined) {
+        const own = { url: origin, httpOnly: true, secure: true };
+
+        await context.addCookies([{ ...own, name: profileName, value: profile }]);
+      }
     }
 
     first = await contextOne.newPage();
@@ -151,11 +144,6 @@ async function measure(from: string): Promise<number> {
     for (const page of [first, second]) {
       page.setDefaultTimeout(30_000);
       const answer = await page.goto(url.href);
-
-      if (answer?.status() === 403 && /^This profile belongs to/u.test(await answer.text())) {
-        await rm(profilesOf(url), { force: true });
-        throw new CouldNotRun("The site does not know the profiles of the last run. Run it again.");
-      }
 
       if (answer?.status() !== 200) {
         throw new Error(`The page answered ${answer?.status()}`);

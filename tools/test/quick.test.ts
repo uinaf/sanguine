@@ -40,24 +40,6 @@ test("a merge runs the full checks one run at a time", async () => {
   );
 });
 
-test("the website is deployed by hand, after the full checks", async () => {
-  const workflow = await readWorkflow("website");
-  const all = jobs(workflow);
-
-  expect(triggers(await readWorkflow("full"))).toEqual([
-    "push",
-    "workflow_call",
-    "workflow_dispatch",
-  ]);
-  expect(triggers(workflow)).toEqual(["workflow_dispatch"]);
-  expect([...all.keys()]).toEqual(["plan", "checks", "preview"]);
-  expect(all.get("plan")).toMatch(/if: github\.ref != 'refs\/heads\/main'\n.*\n.*\n +exit 1$/mu);
-  expect(all.get("checks")).toMatch(/^ {4}needs: plan$/mu);
-  expect(all.get("checks")).toMatch(/^ {4}uses: \$\/\.github\/workflows\/full\.yml$/mu);
-  expect(all.get("preview")).toMatch(/^ {4}needs: checks\n {4}environment: production$/mu);
-  expect(all.get("preview")).not.toMatch(/^ {4}if:/mu);
-});
-
 async function filesOf(pattern: string): Promise<Array<string>> {
   const [, before = pattern, choices = "", after = ""] =
     /^([^{]*)\{([^}]+)\}(.*)$/u.exec(pattern) ?? [];

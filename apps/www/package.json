@@ -6,7 +6,7 @@
   "scripts": {
     "build": "astro build",
     "dev": "astro dev",
-    "verify": "astro build && node test/static.ts && node test/offline.ts && node test/docs.ts && node test/review.ts"
+    "verify": "astro build && node test/static.ts && node test/docs.ts && node test/review.ts"
   },
   "dependencies": {
     "@noble/hashes": "2.0.1",

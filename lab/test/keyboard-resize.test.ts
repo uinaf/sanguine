@@ -12,8 +12,8 @@ const rectangle = (page: Page) =>
 
 test("the resize shortcut in the canvas description widens a rectangle for both people", async () => {
   const { visit } = await openHome();
-  const page = await visit("ann@example.org", 1280);
-  const peer = await visit("ben@example.org", 390);
+  const page = await visit(1280);
+  const peer = await visit(390);
 
   await page.getByRole("button", { name: "How to draw" }).click();
   await page.getByText("Keyboard shortcuts").click();

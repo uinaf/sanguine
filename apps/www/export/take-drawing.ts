@@ -7,33 +7,25 @@ import { WebSocket } from "ws";
 import type { DrawingFile } from "./drawing-file.ts";
 
 export type Source = {
-  /** The address of the site, such as `https://preview.sanguine.build` */
+  /** The address of the site, such as `https://sanguine.build` */
   readonly from: string;
-  /** What Cloudflare Access gave a tester. */
-  readonly accessToken: string;
   /** The protocol that the deployed version speaks. */
   readonly protocol: number;
 };
 
 const quietMs = 20_000;
 
-async function enter({ from, accessToken }: Source): Promise<Record<string, string>> {
-  const signedIn = { "cf-access-token": accessToken };
-  const cookie = `CF_Authorization=${accessToken}`;
-  const page = await fetch(from, { headers: { ...signedIn, cookie }, redirect: "manual" });
-  const profile = page.headers.getSetCookie()[0]?.split(";")[0];
+async function enter({ from }: Source): Promise<Record<string, string>> {
+  const page = await fetch(from, { redirect: "manual" });
+  const cookie = page.headers.getSetCookie()[0]?.split(";")[0];
 
   await page.body?.cancel();
 
-  if (page.status === 429) {
-    throw new Error("this tester has no free browser profile. Use the account of another tester");
+  if (page.status !== 200 || cookie === undefined) {
+    throw new Error(`the site did not let us in: ${page.status}`);
   }
 
-  if (page.status !== 200 || profile === undefined) {
-    throw new Error(`the site did not let us in: ${page.status}. Sign in again`);
-  }
-
-  return { ...signedIn, cookie: `${cookie}; ${profile}`, origin: new URL(from).origin };
+  return { cookie, origin: new URL(from).origin };
 }
 
 async function askForPass(from: string, headers: Record<string, string>): Promise<string> {

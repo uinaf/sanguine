@@ -7,7 +7,7 @@ import { button, label } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
 import { peersLayer } from "./peers.ts";
 
-export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview" | "drag"> & {
+export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "drag"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
   readonly addAll: NonNullable<Callbacks["addAll"]>;
 };
@@ -27,7 +27,7 @@ function notice({ why, isSaved, waiting, keeping, canEdit }: DrawingState, onDev
     case "too_many_people":
       return "Room full. Retrying…";
     case "no_access":
-      return "Access denied · Reload to sign in";
+      return "Reload to go on";
     case "no_pass":
     case "offline":
       return waiting ? "Offline · On device" : "Offline";
@@ -217,7 +217,6 @@ function writerIn(pass: string) {
 async function askForPass() {
   const answer = await fetch("/profile/pass", {
     method: "POST",
-    headers: { "X-Requested-With": "XMLHttpRequest" },
     redirect: "error",
     cache: "no-store",
   });
@@ -225,45 +224,19 @@ async function askForPass() {
   return { status: answer.status, pass: answer.status === 200 ? await answer.text() : "" };
 }
 
-function newSignIn(you: () => string | null, onChange: () => void) {
-  let expired = false;
+function passesFor(you: () => string | null) {
   let isOver = false;
   let asked = 0;
-  let settled = 0;
 
-  function become(now: boolean) {
-    expired = now;
-    onChange();
-  }
-
-  function stop(hasExpired: boolean) {
-    isOver = true;
-    become(hasExpired);
-
-    return null;
-  }
-
-  async function getPass() {
+  return async () => {
     asked += 1;
     const call = asked;
     const { status, pass } = await askForPass();
 
-    if (isOver) {
+    if (isOver || status === 403) {
+      isOver = true;
+
       return null;
-    }
-
-    if (call <= settled) {
-      throw new Error("A later answer has settled this.");
-    }
-
-    if (status === 401) {
-      settled = call;
-      become(true);
-      throw new Error("The sign-in has ended.");
-    }
-
-    if (status === 403) {
-      return stop(false);
     }
 
     if (call < asked) {
@@ -273,22 +246,13 @@ function newSignIn(you: () => string | null, onChange: () => void) {
     const writer = writerIn(pass);
 
     if (status !== 200 || writer === undefined) {
-      throw new Error("Couldn’t connect to the preview.");
+      throw new Error("Couldn’t connect.");
     }
 
-    const established = you();
+    isOver = (you() ?? writer) !== writer;
 
-    if (established !== null && writer !== established) {
-      return stop(true);
-    }
-
-    settled = call;
-    become(false);
-
-    return pass;
-  }
-
-  return { getPass, hasExpired: () => expired };
+    return isOver ? null : pass;
+  };
 }
 
 export async function join(board: Board) {
@@ -298,13 +262,12 @@ export async function join(board: Board) {
   let prior: ReadonlyArray<Mark> | undefined;
   let places: ReturnType<OpenDrawing["drags"]> | undefined;
   let loaded = false;
-  const signIn = newSignIn(() => (view ? room.state().you : null), render);
 
   const room = await openDrawing({
     id: "drawing",
     url: "/sanguine/canvas/drawing",
     presence: `/presence?stream=${crypto.randomUUID()}`,
-    getPass: signIn.getPass,
+    getPass: passesFor(() => (view ? room.state().you : null)),
     placeKeptMs,
     onChange: render,
   });
@@ -318,16 +281,14 @@ export async function join(board: Board) {
     }
 
     const state = room.state();
-    const expired = signIn.hasExpired();
-    const enabled = loaded && state.canEdit && !expired;
+    const enabled = loaded && state.canEdit;
     label("controls").inert = !enabled;
     label("studio").inert = !enabled;
     button("add-agent").disabled = !enabled;
 
     const onDevice = room.unsaved().every((change) => change.isOnDevice);
 
-    const text =
-      expired && !state.keeping && onDevice ? "Reload to sign in" : notice(state, onDevice);
+    const text = notice(state, onDevice);
 
     if (status.textContent !== text) {
       status.textContent = text;

@@ -12,7 +12,7 @@ import { takeDrawing } from "./take-drawing.ts";
 const usage = `node apps/www/export/main.ts take --from <site> --to <file> [--protocol <n>]
 node apps/www/export/main.ts read <file>
 
-take needs ACCESS_TOKEN, the token of Cloudflare Access. read prints one line of JSON for each stroke.`;
+read prints one line of JSON for each stroke.`;
 
 async function isInCheckout(folder: string): Promise<boolean> {
   const found = await stat(join(folder, ".git")).catch(() => undefined);
@@ -42,19 +42,14 @@ async function writeNew(file: string, text: string): Promise<void> {
 async function take(from: string, to: string, speaks: number): Promise<number> {
   const folder = await realpath(dirname(to));
   const file = join(folder, basename(to));
-  const accessToken = process.env["ACCESS_TOKEN"];
-
-  if (accessToken === undefined || accessToken === "") {
-    throw new CouldNotRun("ACCESS_TOKEN is missing");
-  }
 
   if (await isInCheckout(folder)) {
     throw new CouldNotRun(
-      "the drawing belongs to its testers, so keep it out of every Git checkout",
+      "the drawing belongs to the people who drew it, so keep it out of every Git checkout",
     );
   }
 
-  const drawing = await takeDrawing({ from, accessToken, protocol: speaks });
+  const drawing = await takeDrawing({ from, protocol: speaks });
 
   await writeNew(file, `${JSON.stringify(drawing)}\n`);
 

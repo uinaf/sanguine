@@ -11,6 +11,7 @@ import { createServer, request } from "node:https";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
 import type { Browser, Page } from "playwright";
@@ -24,14 +25,13 @@ import { startWorkerd } from "../../../tools/workerd.ts";
 import { artists } from "../worker/limits.ts";
 
 const issuer = "https://example.cloudflareaccess.com";
-const audience = "restricted-drawing";
+const audience = "shared-drawing";
 const artistKey = "a-key-for-the-model";
 
 /** The model takes it for one picture. */
 export const limitedKey = "a-key-with-a-limit";
 
-const home =
-  "<!doctype html><title>Private drawing</title><script type=module src=/page.js></script>";
+const home = "<!doctype html><title>Drawing</title><script type=module src=/page.js></script>";
 
 const accessCookie = "CF_Authorization";
 
@@ -101,7 +101,6 @@ export const settings = (origin: string) => ({
   ACCESS_ISSUER: issuer,
   ACCESS_AUDIENCE: audience,
   PASS_SECRET: secret,
-  TESTERS: "ann@example.org, Ben@example.org",
   OWNER: "Ann@example.org",
   ARTIST_KEY: artistKey,
 });
@@ -212,7 +211,7 @@ export default { fetch: (request) => request.url === "${issuer}/cdn-cgi/access/c
 }
 
 async function certificate() {
-  const folder = await mkdtemp(join(tmpdir(), "sanguine-restricted-"));
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-host-"));
 
   try {
     const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
@@ -229,12 +228,13 @@ async function certificate() {
   }
 }
 
-function forward({
-  "cf-access-jwt-assertion": forged,
-  ...headers
-}: IncomingHttpHeaders): OutgoingHttpHeaders {
+function forward(
+  path: string | undefined,
+  { "cf-access-jwt-assertion": forged, ...headers }: IncomingHttpHeaders,
+): OutgoingHttpHeaders {
   const cookies = String(headers.cookie ?? "").split("; ");
-  const signed = cookies.find((each) => each.startsWith(`${accessCookie}=`));
+  const isOwners = /^\/owner\b/u.test(path ?? "");
+  const signed = isOwners && cookies.find((each) => each.startsWith(`${accessCookie}=`));
 
   return {
     ...{ ...headers, "x-forwarded-proto": "https" },
@@ -255,7 +255,7 @@ async function openEdge(port: () => number) {
     const { method, url, headers } = given;
 
     const asked = askWorker(
-      { host: "127.0.0.1", port: port(), method, path: url, headers: forward(headers) },
+      { host: "127.0.0.1", port: port(), method, path: url, headers: forward(url, headers) },
       (answer) => {
         response.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(response);
@@ -270,7 +270,7 @@ async function openEdge(port: () => number) {
       host: "127.0.0.1",
       port: port(),
       path: url,
-      headers: forward(headers),
+      headers: forward(url, headers),
     });
 
     page.on("error", () => asked.destroy());
@@ -320,7 +320,7 @@ const files = new Map<string, Promise<Record<string, string | Uint8Array>>>();
 async function buildAll(worker: string) {
   return {
     "worker.js": await bundle(worker, true),
-    "page.js": await bundle("restricted-page.ts", false),
+    "page.js": await bundle("host-page.ts", false),
     "core.wasm": await readBuilt("core"),
     ...{ "assets.js": assets, "outbound.js": outbound() },
   };
@@ -341,7 +341,7 @@ async function siteAssets(folder: string) {
   const imports: Array<string> = [];
   const content: Record<string, Uint8Array | string> = {};
 
-  for await (const path of glob(["index.html", "example/index.html", "_astro/*", "fonts/*"], {
+  for await (const path of glob(["*.{html,js}", "example/index.html", "_astro/*", "fonts/*"], {
     cwd: folder,
   })) {
     const mime = types.get(extname(path));
@@ -369,12 +369,8 @@ async function siteAssets(folder: string) {
   return { modules: modules.join("\n"), content };
 }
 
-/** The Worker of this folder in the server that Cloudflare publishes, behind HTTPS and Access. */
-export async function openRestricted(
-  without?: string,
-  folder?: string,
-  worker = "../worker/worker.ts",
-) {
+/** The Worker of this folder in the server that Cloudflare publishes, behind HTTPS. */
+export async function openHost(without?: string, folder?: string, worker = "../worker/worker.ts") {
   const built = files.get(worker) ?? buildAll(worker);
 
   files.set(worker, built);
@@ -401,6 +397,18 @@ export async function openRestricted(
     origin: edge.origin,
     ca: edge.ca,
     kill: server.kill,
+    endProfiles: async (at: number) => {
+      for await (const file of glob("disk/entrance/*.sqlite", { cwd: server.folder })) {
+        const db = new DatabaseSync(join(server.folder, file));
+        const has = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'visitor'").get();
+
+        if (has !== undefined) {
+          db.prepare("UPDATE visitor SET expires = ?").run(at);
+        }
+
+        db.close();
+      }
+    },
     start: async (changes: Readonly<Record<string, string>> = {}) => {
       const config = configFor({ ...vars, ...changes }, site?.modules ?? "");
 
@@ -451,7 +459,7 @@ export async function openRestricted(
   };
 }
 
-/** What Access leaves in a browser after somebody signed in. */
+/** What Access leaves in a browser after the owner signed in. */
 export const signedIn = (origin: string, signed: string) => ({
   ...{ name: accessCookie, value: signed, url: origin },
   ...{ httpOnly: true, secure: true },
@@ -465,15 +473,18 @@ export const upgrade = (origin: string) => ({
 export const cookieIn = (header: string | Array<string> | undefined): string =>
   [header].flat()[0]?.split(";")[0] ?? expect.fail("there is no cookie");
 
-export async function visit(browser: Browser, origin: string, signed: string): Promise<Page> {
+/** A new browser opens the page. `signed` is for the owner. */
+export async function visit(browser: Browser, origin: string, signed?: string): Promise<Page> {
   const profile = await browser.newContext({ ignoreHTTPSErrors: true });
 
-  await profile.addCookies([signedIn(origin, signed)]);
+  if (signed !== undefined) {
+    await profile.addCookies([signedIn(origin, signed)]);
+  }
 
   const page = await profile.newPage();
 
   expect((await page.goto(origin))?.status()).toBe(200);
-  await page.waitForFunction(() => "restricted" in globalThis);
+  await page.waitForFunction(() => "hostPage" in globalThis);
 
   return page;
 }

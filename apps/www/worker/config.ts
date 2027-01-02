@@ -3,7 +3,6 @@ import type { Bindings as RoomBindings, ObjectNamespace } from "@sanguine.build/
 import {
   check,
   type InferOutput,
-  minLength,
   nonEmpty,
   object,
   optional,
@@ -27,8 +26,8 @@ const Config = object({
       return url?.protocol === "https:" && url.origin === value;
     }),
   ),
-  ACCESS_ISSUER: pipe(string(), regex(/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/u)),
-  ACCESS_AUDIENCE: pipe(string(), nonEmpty()),
+  ACCESS_ISSUER: optional(pipe(string(), regex(/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/u))),
+  ACCESS_AUDIENCE: optional(pipe(string(), nonEmpty())),
   PASS_SECRET: pipe(
     string(),
     rawCheck(({ dataset, addIssue }) => {
@@ -48,17 +47,6 @@ const Config = object({
     ),
   ),
   ARTIST_KEY: optional(pipe(string(), trim(), nonEmpty())),
-  TESTERS: pipe(
-    string(),
-    transform((list) =>
-      list
-        .split(",")
-        .map((email) => email.trim().toLowerCase())
-        .filter((email) => email !== ""),
-    ),
-    minLength(1),
-    transform((emails) => new Set(emails)),
-  ),
 });
 
 export type Config = InferOutput<typeof Config>;

@@ -13,7 +13,7 @@ export const lostEdits = [
 export const full = [
   "**/*.disk.test.ts",
   "apps/artists/test/fixture.test.ts",
-  "apps/www/test/{agents,device,marks,owner,peers,private-home,restricted,room,room-journal,shared-home,shared-home-renewal,speed,surface}.test.ts",
+  "apps/www/test/{agents,home,home-renewal,host,marks,owner,peers,room,room-journal,speed,surface}.test.ts",
   "examples/board/test/{agent,journey,mcp}.test.ts",
   "examples/main-demo/test/{commits,demo,demo-cloudflare,demo-effect-postgres,demo-effect-sqlite,demo-other,demo-promise-postgres,device,failure,holds,initialize,kill,recovery,rejected,undo}.test.ts",
   "lab/bench/test/{accept,clocks,lost,play,syncs,timed}.test.ts",

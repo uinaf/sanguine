@@ -1,5 +1,5 @@
 Break: A rollback can keep an arrow move but loses a drag
-Promise: private-retry
+Promise: under-way
 Rule: #706
 Test: packages/client/test/editor.test.ts > the app can end a move once before rolling the drawing back
 

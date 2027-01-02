@@ -10,10 +10,10 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import { launchBrowser } from "../../../tools/launch.ts";
 import { readDrawing } from "../export/drawing-file.ts";
 import older from "./older-drawing.json" with { type: "json" };
-import { assertionFor, openRestricted, visit } from "./restricted-host.ts";
-import type { Restricted } from "./restricted-page.ts";
+import { openHost, visit } from "./host.ts";
+import type { HostPage } from "./host-page.ts";
 
-declare const restricted: Restricted;
+declare const hostPage: HostPage;
 
 const Line = pipe(string(), parseJson(), object({ ink: string() }));
 const main = join(import.meta.dirname, "../export/main.ts");
@@ -41,16 +41,16 @@ test("take writes the whole drawing into a private file, and never over another 
 
   onTestFinished(() => rm(folder, { recursive: true }));
 
-  const host = await openRestricted();
+  const host = await openHost();
   const browser = await launchBrowser();
 
   onTestFinished(() => browser.close());
 
-  const page = await visit(browser, host.origin, assertionFor("ann@example.org"));
+  const page = await visit(browser, host.origin);
   const inks = ["M1 1L2 2", `M0 0${"L3 4".repeat(5000)}`, "M5 5L6 6"];
 
   const saved = await page.evaluate(async (all) => {
-    const canvas = await restricted.open();
+    const canvas = await hostPage.open();
     const answers: Array<string> = [];
 
     for (const ink of all) {
@@ -65,11 +65,7 @@ test("take writes the whole drawing into a private file, and never over another 
 
   const run = (...args: ReadonlyArray<string>) =>
     promisify(execFile)(process.execPath, [main, ...args], {
-      env: {
-        ...process.env,
-        ACCESS_TOKEN: assertionFor("ben@example.org"),
-        NODE_EXTRA_CA_CERTS: ca,
-      },
+      env: { ...process.env, NODE_EXTRA_CA_CERTS: ca },
     });
 
   const take = (to: string) => run("take", "--from", host.origin, "--to", to);
