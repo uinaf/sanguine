@@ -136,13 +136,13 @@ test("who comes to a full canvas watches it live, and draws as soon as somebody 
     await late.evaluate(async () => {
       const body = JSON.stringify({ x: 0, y: 0, width: 800, height: 600 });
 
-      const asks = ["add", "code"].map((what) =>
+      const asks = ["add", "setup", "connect"].map((what) =>
         fetch(`/agents/${what}`, { method: "POST", body }),
       );
 
       return (await Promise.all(asks)).map((answer) => answer.status);
     }),
-  ).toEqual([403, 403]);
+  ).toEqual([403, 403, 403]);
 
   await ann.mouse.move(450, 480);
   await ann.mouse.down();

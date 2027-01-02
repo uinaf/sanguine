@@ -431,5 +431,5 @@ export function agentBar(
   add.onclick = () => void addOne();
   pause.onclick = () => void pauseOrResume();
 
-  return { render };
+  return { render, view };
 }

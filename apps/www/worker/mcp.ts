@@ -20,7 +20,7 @@ import { artists, ownAgents as limits } from "./limits.ts";
 import type { openOwnAgents, Told } from "./own-agents.ts";
 import { paperSize } from "./sketch.ts";
 
-type OwnAgents = Pick<ReturnType<typeof openOwnAgents>, "join" | "draw">;
+type OwnAgents = Pick<ReturnType<typeof openOwnAgents>, "join" | "draw" | "listed">;
 
 const versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
@@ -37,7 +37,6 @@ const Message = pipe(
 
 const Start = object({ protocolVersion: string() });
 const Call = object({ name: string(), arguments: optional(unknown()) });
-const Join = object({ code: pipe(string(), maxLength(limits.nameLength)) });
 
 const Draw = object({
   agent: pipe(string(), maxLength(limits.nameLength)),
@@ -54,11 +53,10 @@ const tools = [
   {
     name: "join",
     description:
-      "Go to the shared Sanguine canvas with the code that the person got from the page. Gives you the name of your agent for draw. People see your cursor at once.",
+      "Join the shared canvas after the person connects OpenCode on the page. Call with no arguments. Use the returned agent name for draw.",
     inputSchema: {
       type: "object",
-      properties: { code: { type: "string", description: "Such as 7KQ2-MX4P. It works once." } },
-      required: ["code"],
+      properties: {},
       additionalProperties: false,
     },
     outputSchema: {
@@ -93,6 +91,7 @@ A picture has up to ${artists.strokes} strokes. Fill most of the square, mostly 
 async function call(
   { name, arguments: given }: InferOutput<typeof Call>,
   agents: OwnAgents,
+  client: string,
 ): Promise<Told | undefined> {
   const withArguments = async <Each>(
     schema: GenericSchema<unknown, Each>,
@@ -107,16 +106,20 @@ async function call(
 
   switch (name) {
     case "join":
-      return withArguments(Join, ({ code }) => agents.join(code));
+      return agents.join(client);
     case "draw":
-      return withArguments(Draw, (values) => agents.draw(values));
+      return withArguments(Draw, (values) => agents.draw(values, client));
     default:
       return undefined;
   }
 }
 
 /** One message of an MCP client. It keeps no session: the tools have all that they need in each call. */
-export async function answerMcp(text: string, agents: OwnAgents): Promise<Response> {
+export async function answerMcp(
+  text: string,
+  agents: OwnAgents,
+  client: string,
+): Promise<Response> {
   const read = safeParse(Message, text);
 
   if (!read.success) {
@@ -149,10 +152,12 @@ export async function answerMcp(text: string, agents: OwnAgents): Promise<Respon
     case "ping":
       return result({});
     case "tools/list":
+      agents.listed(client);
+
       return result({ tools });
     case "tools/call": {
       const asked = safeParse(Call, params);
-      const told = asked.success ? await call(asked.output, agents) : undefined;
+      const told = asked.success ? await call(asked.output, agents, client) : undefined;
 
       return told === undefined
         ? error(-32_602, "There is no such tool.")

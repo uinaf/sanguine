@@ -26,6 +26,7 @@ const html = `<link rel="stylesheet" href="/site.css" />
     <ul id="agents" popover="auto"></ul>
   </header>
   <dialog id="bring-sheet"><code id="bring-setup"></code><button id="copy-setup"></button>
+    <button id="connect-agent"></button><p id="connection"></p>
     <code id="bring-ask"></code><button id="copy-ask"></button></dialog>
   <aside class="notice" id="recovery" hidden>
     <strong id="pending"></strong><p id="reason" role="status"></p>
