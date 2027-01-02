@@ -5,16 +5,25 @@ import { join } from "node:path";
 import { exit, runMain } from "../../tools/exit.ts";
 import { waitAttempt } from "./organize.ts";
 
+function above(name: "MAX_CALLS" | "WAIT_MS"): number | undefined {
+  const configured = Number(process.env[`TRIALS_${name}`]);
+
+  return Number.isSafeInteger(configured) && configured > 0 ? configured : undefined;
+}
+
 await runMain(async () => {
   const [folder] = process.argv.slice(2);
   const cwd = import.meta.dirname;
   const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
-  const configured = Number(process.env["TRIALS_MAX_CALLS"]);
-  const maxCalls = Number.isSafeInteger(configured) && configured > 0 ? configured : 500;
-  const file = await waitAttempt(folder ?? join(cwd, "../../.sanguine/trials"), revision, maxCalls);
+  const target = folder ?? join(cwd, "../../.sanguine/trials");
+  const file = await waitAttempt(target, revision, above("MAX_CALLS"), above("WAIT_MS"));
   const last = readFileSync(file, "utf8").trim().split("\n").at(-1) ?? "";
   console.log(file);
   console.log(last);
+
+  if (last.includes('"verdict":"incomplete"')) {
+    return exit.couldNotRun;
+  }
 
   return last.includes('"verdict":"passed"') ? exit.ok : exit.failed;
 });
