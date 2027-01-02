@@ -4,10 +4,10 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
 import { marksPage } from "../worker/marks-page.ts";
-import { assertionFor, openRestricted, visit } from "./restricted-host.ts";
-import type { Restricted } from "./restricted-page.ts";
+import { assertionFor, openHost, visit } from "./host.ts";
+import type { HostPage } from "./host-page.ts";
 
-declare const restricted: Restricted;
+declare const hostPage: HostPage;
 
 const ann = "ann@example.org";
 const inkOf = (x: number) => JSON.stringify({ d: "M0 0L90 90", x, y: 0, width: 4, color: "white" });
@@ -15,20 +15,20 @@ const [rude, good] = [inkOf(7), inkOf(300)];
 
 const draw = (page: Page): Promise<string> =>
   page.evaluate(async () => {
-    restricted.canvas = await restricted.open();
+    hostPage.canvas = await hostPage.open();
 
-    return restricted.canvas.you() ?? "";
+    return hostPage.canvas.you() ?? "";
   });
 
 const sees = (page: Page, wanted: ReadonlyArray<string>) =>
   expect
-    .poll(() => page.evaluate(() => restricted.canvas?.marks().filter(Boolean).toSorted()), {
+    .poll(() => page.evaluate(() => hostPage.canvas?.marks().filter(Boolean).toSorted()), {
       timeout: 20_000,
     })
     .toEqual(wanted.toSorted());
 
 test("the owner hides a mark from open pages and newcomers, and shows it again", async () => {
-  const host = await openRestricted();
+  const host = await openHost();
   const browser = await launchBrowser();
 
   onTestFinished(() => browser.close());
@@ -38,7 +38,7 @@ test("the owner hides a mark from open pages and newcomers, and shows it again",
   const name = await draw(other);
 
   for (const ink of [rude, good]) {
-    expect(await other.evaluate((text) => restricted.canvas?.save(text), ink)).toBe("saved");
+    expect(await other.evaluate((text) => hostPage.canvas?.save(text), ink)).toBe("saved");
   }
 
   await owner.goto(`${host.origin}/owner/marks`);
@@ -106,7 +106,7 @@ test("no ink keeps the owner from the other marks", async () => {
 });
 
 async function openDeaf() {
-  const { ask, origin } = await openRestricted(undefined, undefined, "deaf-worker.ts");
+  const { ask, origin } = await openHost(undefined, undefined, "deaf-worker.ts");
   const browser = await launchBrowser();
 
   onTestFinished(() => browser.close());
@@ -115,7 +115,7 @@ async function openDeaf() {
   const other = await visit(browser, origin);
 
   await draw(other);
-  expect(await other.evaluate((text) => restricted.canvas?.save(text), rude)).toBe("saved");
+  expect(await other.evaluate((text) => hostPage.canvas?.save(text), rude)).toBe("saved");
 
   return {
     ...{ ask, browser, origin, owner, other },
@@ -227,7 +227,7 @@ test("a mark that is hidden again before it was shown to everybody goes to no ne
   await owner.getByText("may not have reached everybody").waitFor();
   await hears("always");
   await expect
-    .poll(() => other.evaluate((ink) => restricted.canvas?.rewrite("", ink), rude))
+    .poll(() => other.evaluate((ink) => hostPage.canvas?.rewrite("", ink), rude))
     .toBe("saved");
 
   await hide();

@@ -116,15 +116,10 @@ export function askEntrance(env: Env, action: Action, request: Request): Promise
 export type OwnerAction = "people" | "remove" | "restore" | "marks" | "hide" | "show";
 
 /** What the owner wants. The Worker has already checked that it is the owner. */
-export async function askAsOwner(
-  env: Env,
-  id: string,
-  action: OwnerAction,
-  target = "",
-): Promise<Response> {
+export async function askAsOwner(env: Env, action: OwnerAction, target = ""): Promise<Response> {
   const asked = new URL(`https://entrance.invalid/owner/${action}`);
 
-  asked.search = String(new URLSearchParams({ id, target }));
+  asked.search = String(new URLSearchParams({ target }));
 
   return env.ENTRANCE.getByName(canvas).fetch(new Request(asked));
 }
@@ -519,39 +514,31 @@ export class Entrance {
     }
   }
 
-  async #remove(writer: string, owner: string): Promise<Response> {
-    const endings = await this.#profiles.remove(writer, owner);
+  async #remove(writer: string): Promise<Response> {
+    const requestId = await this.#profiles.remove(writer);
 
-    if (endings === undefined) {
+    if (requestId === undefined) {
       return say(404);
     }
 
-    for (const ending of endings) {
-      this.#door.endCursors(ending.writer);
-      this.#artists.stopAllOf(ending.writer);
-    }
+    this.#door.endCursors(writer);
+    this.#artists.stopAllOf(writer);
 
-    await Promise.all(
-      endings.map(async ({ writer: personId, requestId }) => {
-        if (await this.#storeRemoval(personId, requestId)) {
-          await this.#profiles.stored(personId);
-        } else {
-          this.#door.endPlaces(personId);
-        }
-      }),
-    );
+    if (await this.#storeRemoval(writer, requestId)) {
+      await this.#profiles.stored(writer);
+    } else {
+      this.#door.endPlaces(writer);
+    }
 
     return say(204);
   }
 
-  async #answerOwner(action: string, asked: URLSearchParams): Promise<Response> {
-    const [owner, target] = [asked.get("id") ?? "", asked.get("target") ?? ""];
-
+  async #answerOwner(action: string, target: string): Promise<Response> {
     switch (action) {
       case "/owner/people":
-        return ownerPage(this.#profiles.people(owner), target);
+        return ownerPage(this.#profiles.people(), target);
       case "/owner/remove":
-        return this.#remove(target, owner);
+        return this.#remove(target);
       case "/owner/restore":
         return say((await this.#profiles.restore(target)) ? 204 : 409);
       case "/owner/marks":
@@ -571,7 +558,7 @@ export class Entrance {
     const { pathname, searchParams } = new URL(request.url);
 
     if (pathname.startsWith("/owner/")) {
-      return this.#answerOwner(pathname, searchParams);
+      return this.#answerOwner(pathname, searchParams.get("target") ?? "");
     }
 
     const cookies = request.headers.get("cookie");

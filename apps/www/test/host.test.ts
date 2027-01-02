@@ -3,10 +3,10 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { otherSecret } from "../../../packages/access/test/by-hand.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
-import { cookieIn, openRestricted, upgrade, visit } from "./restricted-host.ts";
-import type { Restricted } from "./restricted-page.ts";
+import { cookieIn, openHost, upgrade, visit } from "./host.ts";
+import type { HostPage } from "./host-page.ts";
 
-declare const restricted: Restricted;
+declare const hostPage: HostPage;
 
 async function launch(): Promise<Browser> {
   const browser = await launchBrowser();
@@ -18,16 +18,15 @@ async function launch(): Promise<Browser> {
 
 async function draw(page: Page): Promise<string> {
   return page.evaluate(async () => {
-    restricted.canvas = await restricted.open();
+    hostPage.canvas = await hostPage.open();
 
-    return restricted.canvas.you() ?? "";
+    return hostPage.canvas.you() ?? "";
   });
 }
 
-const marks = (page: Page) => page.evaluate(() => restricted.canvas?.marks().toSorted());
+const marks = (page: Page) => page.evaluate(() => hostPage.canvas?.marks().toSorted());
 
-const save = (page: Page, ink: string) =>
-  page.evaluate((text) => restricted.canvas?.save(text), ink);
+const save = (page: Page, ink: string) => page.evaluate((text) => hostPage.canvas?.save(text), ink);
 
 const sees = (page: Page, wanted: ReadonlyArray<string>) =>
   expect.poll(() => marks(page), { timeout: 20_000 }).toEqual(wanted);
@@ -35,7 +34,7 @@ const sees = (page: Page, wanted: ReadonlyArray<string>) =>
 const closed = "This canvas is closed for now. Your strokes are safe. Try again later.";
 
 test("with a secret that is too short, the host serves nobody and says so", async () => {
-  const { ask, kill, start } = await openRestricted();
+  const { ask, kill, start } = await openHost();
 
   await kill();
   await start({ PASS_SECRET: "x".repeat(31) });
@@ -45,7 +44,7 @@ test("with a secret that is too short, the host serves nobody and says so", asyn
 test.each(["ORIGIN", "PASS_SECRET"])(
   "without %s the host serves nobody and says so",
   async (name) => {
-    const { ask } = await openRestricted(name);
+    const { ask } = await openHost(name);
     const { status, text } = await ask("/");
 
     expect({ status, text }).toEqual({ status: 503, text: closed });
@@ -53,7 +52,7 @@ test.each(["ORIGIN", "PASS_SECRET"])(
 );
 
 test("everybody gets a profile, a secure cookie that only the own origin uses", async () => {
-  const { origin, ask } = await openRestricted();
+  const { origin, ask } = await openHost();
   const first = await ask("/");
 
   expect(first.status).toBe(200);
@@ -63,6 +62,7 @@ test("everybody gets a profile, a secure cookie that only the own origin uses", 
     ),
   ]);
   expect(first.headers["cache-control"]).toBe("no-store");
+  expect(first.headers["x-robots-tag"], "search engines may show it").toBeUndefined();
   expect((await ask("/", { headers: { Host: "other.example.org" } })).status).toBe(403);
 
   const cookie = cookieIn(first.headers["set-cookie"]);
@@ -111,12 +111,12 @@ test("everybody gets a profile, a secure cookie that only the own origin uses", 
 });
 
 test("the room hears nobody without a pass of the same profile, and a pass ends", async () => {
-  const { origin, kill, start, endProfiles } = await openRestricted();
+  const { origin, kill, start, endProfiles } = await openHost();
   const browser = await launch();
   const page = await visit(browser, origin);
   const other = await visit(browser, origin);
-  const knock = (pass: string) => page.evaluate((text) => restricted.knock(text, 15_000), pass);
-  const theirs = await other.evaluate(() => restricted.getPass());
+  const knock = (pass: string) => page.evaluate((text) => hostPage.knock(text, 15_000), pass);
+  const theirs = await other.evaluate(() => hostPage.getPass());
 
   expect(await knock("")).toEqual(["reconnect"]);
   expect(await knock("a.b.c")).toEqual(["reconnect"]);
@@ -129,7 +129,7 @@ test("the room hears nobody without a pass of the same profile, and a pass ends"
   await start();
 
   const heard = await page.evaluate(async () =>
-    restricted.knock((await restricted.getPass()) ?? "", 15_000),
+    hostPage.knock((await hostPage.getPass()) ?? "", 15_000),
   );
 
   expect(heard[0]).toBe("welcome");
@@ -138,7 +138,7 @@ test("the room hears nobody without a pass of the same profile, and a pass ends"
 });
 
 test("a new pass reaches the room, so the page keeps its connection past the end of the old one", async () => {
-  const { origin, kill, start, endProfiles } = await openRestricted();
+  const { origin, kill, start, endProfiles } = await openHost();
   const page = await visit(await launch(), origin);
   const ends = Date.now() + 12_000;
   let sockets = 0;
@@ -157,7 +157,7 @@ test("a new pass reaches the room, so the page keeps its connection past the end
 }, 30_000);
 
 test("two profiles draw, see each other, and find every stroke once after a crash and with a new secret", async () => {
-  const host = await openRestricted();
+  const host = await openHost();
   const browser = await launch();
   const first = await visit(browser, host.origin);
   const second = await visit(browser, host.origin);
@@ -214,13 +214,13 @@ test("two profiles draw, see each other, and find every stroke once after a cras
 
   await host.kill();
   await expect
-    .poll(() => first.evaluate(() => restricted.canvas?.state().why), { timeout: 20_000 })
+    .poll(() => first.evaluate(() => hostPage.canvas?.state().why), { timeout: 20_000 })
     .not.toBeNull();
 
   const offline = save(first, "ann offline");
 
   await expect
-    .poll(() => first.evaluate(() => restricted.canvas?.state().state))
+    .poll(() => first.evaluate(() => hostPage.canvas?.state().state))
     .toBe("on_this_device");
   await host.start({ PASS_SECRET: otherSecret });
   expect(await offline).toBe("saved");
@@ -230,7 +230,7 @@ test("two profiles draw, see each other, and find every stroke once after a cras
   await sees(first, all);
   await sees(second, all);
   await first.reload();
-  await first.waitForFunction(() => "restricted" in globalThis);
+  await first.waitForFunction(() => "hostPage" in globalThis);
   expect(await draw(first)).toBe(one);
   await sees(first, all);
 

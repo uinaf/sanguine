@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import type { Env } from "../worker/config.ts";
 
 import { openStorage } from "./memory-storage.ts";
-import { accessKeys, assertionFor, settings } from "./restricted-host.ts";
+import { accessKeys, assertionFor, settings } from "./host.ts";
 
 const moments = vi.hoisted(() => ({
   reached: () => {},
@@ -110,7 +110,7 @@ async function openWorker() {
   return {
     ...{ ask, cookie },
     askForPass: () => ask("/profile/pass", { cookie, method: "POST" }),
-    endProfile: (at: number) => db.prepare("UPDATE profile SET expires = ?").run(at),
+    endProfile: (at: number) => db.prepare("UPDATE visitor SET expires = ?").run(at),
     loseKeys: () => {
       areKeysAway = true;
     },

@@ -102,25 +102,24 @@ function read([header = "", claims = "", signature = ""]: ReadonlyArray<string>)
 }
 
 /**
- * The Access account of the owner, when Cloudflare Access has signed this for them. Everybody can reach
- * the Worker, so only this check keeps others off the pages of the owner. It throws when the keys of
- * Access do not load.
+ * Whether Cloudflare Access has signed this for the owner. Everybody can reach the Worker, so only this
+ * check keeps others off the pages of the owner. It throws when the keys of Access do not load.
  */
-export async function ownerIn(signed: string | null, config: Config): Promise<string | undefined> {
+export async function isOwner(signed: string | null, config: Config): Promise<boolean> {
   const { ACCESS_ISSUER: issuer, ACCESS_AUDIENCE: audience, OWNER: owner } = config;
   const parts = signed !== null && signed.length <= limits.length ? signed.split(".") : [];
 
   if (issuer === undefined || audience === undefined || owner === undefined || parts.length !== 3) {
-    return undefined;
+    return false;
   }
 
   const { header, claims, signature } = read(parts);
 
   if (!header.success || !claims.success) {
-    return undefined;
+    return false;
   }
 
-  const { iss, aud, email, sub, exp, iat, nbf = iat } = claims.output;
+  const { iss, aud, email, exp, iat, nbf = iat } = claims.output;
   const now = Date.now() / 1000;
 
   if (
@@ -130,13 +129,11 @@ export async function ownerIn(signed: string | null, config: Config): Promise<st
     exp <= now ||
     Math.max(iat, nbf) > now + limits.aheadSeconds
   ) {
-    return undefined;
+    return false;
   }
 
   const key = await keyFor(issuer, header.output.kid);
   const text = new TextEncoder().encode(parts.slice(0, 2).join("."));
 
-  return key !== undefined && (await crypto.subtle.verify(algorithm, key, signature, text))
-    ? sub
-    : undefined;
+  return key !== undefined && crypto.subtle.verify(algorithm, key, signature, text);
 }

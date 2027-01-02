@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import type { Page } from "playwright";
-import type { openRestricted } from "./restricted-host.ts";
+import type { openHost } from "./host.ts";
 
 const marks = "#paper [data-mark]";
 const saved = (page: Page) => page.locator("#save").filter({ hasText: /^Saved$/u });
@@ -52,7 +52,7 @@ async function seesDrag(moving: Page, watching: Page) {
   );
 }
 
-/** Three independently authorized pages. Use a disposable empty room. */
+/** Three browsers of their own. Use a disposable empty room. */
 export async function sharedHome(desktop: Page, phone: Page, reopen: () => Promise<Page>) {
   for (const page of [desktop, phone]) {
     await page.locator("#controls:not([inert])").waitFor({ state: "attached" });
@@ -187,7 +187,7 @@ async function duplicateTogether(desk: Page, phone: Page) {
 export async function editTogether(
   desk: Page,
   phone: Page,
-  host: Awaited<ReturnType<typeof openRestricted>>,
+  host: Awaited<ReturnType<typeof openHost>>,
 ) {
   await saved(desk).waitFor();
   const before = await positions(desk);

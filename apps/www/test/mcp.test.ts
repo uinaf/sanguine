@@ -14,7 +14,7 @@ import { expect, test } from "vite-plus/test";
 
 import { ownAgents as limits } from "../worker/limits.ts";
 import { marks, openHome, ready } from "./home-host.ts";
-import { openRestricted } from "./restricted-host.ts";
+import { openHost } from "./host.ts";
 
 const Answer = pipe(
   string(),
@@ -81,7 +81,7 @@ test("an agent from outside draws live next to people as the agent of its person
 });
 
 test("the door for agents refuses browsers, other kinds of text and long ones", async () => {
-  const host = await openRestricted();
+  const host = await openHost();
 
   const ask = async (changes: object = {}) => {
     const { status } = await host.ask("/mcp", {
@@ -102,7 +102,7 @@ test("the door for agents refuses browsers, other kinds of text and long ones", 
 });
 
 test("a client learns the two tools, in the version that it asks for", async () => {
-  const host = await openRestricted();
+  const host = await openHost();
   const Any = pipe(string(), parseJson(), object({ result: unknown() }));
 
   const ask = async (method: string, params: object = {}) => {

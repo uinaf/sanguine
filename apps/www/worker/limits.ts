@@ -10,8 +10,11 @@ export const seats = { most: 16, eachProfile: 8, heldMs: placeKeptMs };
 /** Connections without a good pass yet. They have no place. Pages that return have room besides these. */
 export const lobby = { most: 16, eachProfile: 8 };
 
-/** `seconds`: how long the profile of a browser lasts after its last visit. */
-export const profiles = { seconds: 30 * 24 * 60 * 60 };
+/**
+ * `seconds`: how long the profile of a browser lasts after its last visit. `listed`: how many of the
+ * latest the owner sees.
+ */
+export const profiles = { seconds: 30 * 24 * 60 * 60, listed: 200 };
 
 export const passSeconds = { most: 600 };
 

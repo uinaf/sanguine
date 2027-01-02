@@ -1,5 +1,5 @@
 Break: An app still waits for a stroke after the person cancelled it
-Promise: private-retry
+Promise: a-stroke-under-way
 Rule: #706
 Test: packages/client/test/editor.test.ts > a stroke preview ends once on cancellation or just before saving
 

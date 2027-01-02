@@ -17,10 +17,10 @@ import { WebSocket as NodeWebSocket } from "ws";
 
 import { readByHand } from "../../../packages/access/test/by-hand.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
-import { assertionFor, openRestricted, upgrade, visit } from "./restricted-host.ts";
-import type { Restricted } from "./restricted-page.ts";
+import { assertionFor, openHost, upgrade, visit } from "./host.ts";
+import type { HostPage } from "./host-page.ts";
 
-declare const restricted: Restricted;
+declare const hostPage: HostPage;
 
 const ann = "ann@example.org";
 
@@ -34,17 +34,16 @@ async function launch(): Promise<Browser> {
 
 const draw = (page: Page): Promise<string> =>
   page.evaluate(async () => {
-    restricted.canvas = await restricted.open();
+    hostPage.canvas = await hostPage.open();
 
-    return restricted.canvas.you() ?? "";
+    return hostPage.canvas.you() ?? "";
   });
 
-const marks = (page: Page) => page.evaluate(() => restricted.canvas?.marks().toSorted());
+const marks = (page: Page) => page.evaluate(() => hostPage.canvas?.marks().toSorted());
 
-const save = (page: Page, ink: string) =>
-  page.evaluate((text) => restricted.canvas?.save(text), ink);
+const save = (page: Page, ink: string) => page.evaluate((text) => hostPage.canvas?.save(text), ink);
 
-const state = (page: Page) => page.evaluate(() => restricted.canvas?.state());
+const state = (page: Page) => page.evaluate(() => hostPage.canvas?.state());
 
 const sees = (page: Page, wanted: ReadonlyArray<string>) =>
   expect.poll(() => marks(page), { timeout: 20_000 }).toEqual(wanted);
@@ -55,7 +54,7 @@ const cookieOf = async (page: Page): Promise<string> => {
   return all.map(({ name, value }) => `${name}=${value}`).join("; ");
 };
 
-async function checkStaysOut(host: Awaited<ReturnType<typeof openRestricted>>, cookie: string) {
+async function checkStaysOut(host: Awaited<ReturnType<typeof openHost>>, cookie: string) {
   expect(await host.ask("/", { cookie })).toMatchObject({
     status: 403,
     text: expect.stringContaining("owner has removed"),
@@ -91,7 +90,7 @@ async function checkStaysOut(host: Awaited<ReturnType<typeof openRestricted>>, c
 }
 
 async function knockDirect(
-  host: Awaited<ReturnType<typeof openRestricted>>,
+  host: Awaited<ReturnType<typeof openHost>>,
   pass: string,
 ): Promise<ReadonlyArray<ServerMessageKind["case"]>> {
   const { claims } = readByHand(pass);
@@ -207,7 +206,7 @@ async function knockDirect(
 }
 
 test("the owner removes a person and nobody else, for good, and can let them back in", async () => {
-  const host = await openRestricted();
+  const host = await openHost();
   const browser = await launch();
   const owner = await visit(browser, host.origin, assertionFor(ann));
   const first = await visit(browser, host.origin);
@@ -234,7 +233,7 @@ test("the owner removes a person and nobody else, for good, and can let them bac
   await expect.poll(() => state(first)).toMatchObject({ state: "saved", why: "no_access" });
   expect(await marks(first)).toEqual(["before"]);
 
-  await first.evaluate(() => void restricted.canvas?.save("after"));
+  await first.evaluate(() => void hostPage.canvas?.save("after"));
   await expect.poll(() => state(first)).toMatchObject({ state: "on_this_device", waiting: 1 });
 
   const all = await first.context().cookies();
@@ -265,7 +264,7 @@ test("the owner removes a person and nobody else, for good, and can let them bac
 }, 60_000);
 
 test("a removed person stays out on every path", async () => {
-  const host = await openRestricted();
+  const host = await openHost();
   const browser = await launch();
   const owner = await visit(browser, host.origin, assertionFor(ann));
   const other = await visit(browser, host.origin);
@@ -282,7 +281,7 @@ test("a removed person stays out on every path", async () => {
 }, 60_000);
 
 test("a removed person stays out before the drawing stores it", async () => {
-  const host = await openRestricted(undefined, undefined, "unsettled-worker.ts");
+  const host = await openHost(undefined, undefined, "unsettled-worker.ts");
   const browser = await launch();
   const owner = await visit(browser, host.origin, assertionFor(ann));
   const other = await visit(browser, host.origin);
@@ -299,7 +298,7 @@ test("a removed person stays out before the drawing stores it", async () => {
 }, 60_000);
 
 test("a pass from before removal reaches no canvas and stores no edit", async () => {
-  const host = await openRestricted(undefined, undefined, "direct-worker.ts");
+  const host = await openHost(undefined, undefined, "direct-worker.ts");
   const browser = await launch();
   const owner = await visit(browser, host.origin, assertionFor(ann));
   const other = await visit(browser, host.origin);
@@ -310,7 +309,7 @@ test("a pass from before removal reaches no canvas and stores no edit", async ()
   expect(await save(other, "before")).toBe("saved");
   await sees(owner, ["before"]);
 
-  const oldPass = await other.evaluate(() => restricted.getPass());
+  const oldPass = await other.evaluate(() => hostPage.getPass());
 
   if (oldPass === null || oldPass === undefined) {
     return expect.fail("no pass");
@@ -333,7 +332,7 @@ test("a pass from before removal reaches no canvas and stores no edit", async ()
 }, 60_000);
 
 test("a drawing that does not answer keeps nobody connected, and the owner hears it", async () => {
-  const { origin } = await openRestricted(undefined, undefined, "stuck-worker.ts");
+  const { origin } = await openHost(undefined, undefined, "stuck-worker.ts");
   const browser = await launch();
   const owner = await visit(browser, origin, assertionFor(ann));
   const other = await visit(browser, origin);
@@ -369,14 +368,17 @@ test("a drawing that does not answer keeps nobody connected, and the owner hears
 }, 30_000);
 
 test("only the owner has the page, and only the own origin can use it", async () => {
-  const { origin, ask } = await openRestricted();
+  const { origin, ask } = await openHost();
   const signed = assertionFor(ann);
   const now = Math.floor(Date.now() / 1000);
 
   await ask("/");
   await ask("/");
 
-  const { text } = await ask("/owner", { signed });
+  const { text, headers } = await ask("/owner", { signed });
+
+  expect(headers["x-robots-tag"]).toBe("noindex, nofollow");
+
   const names = text.match(/Visitor-[a-f0-9]{8}/gu) ?? [];
 
   expect(new Set(names).size).toBe(2);
@@ -419,7 +421,7 @@ test("only the owner has the page, and only the own origin can use it", async ()
 test.each(["OWNER", "ACCESS_ISSUER", "ACCESS_AUDIENCE"])(
   "without %s, nobody has the page of the owner and everybody can draw",
   async (name) => {
-    const { ask } = await openRestricted(name);
+    const { ask } = await openHost(name);
 
     expect((await ask("/owner", { signed: assertionFor(ann) })).status).toBe(404);
     expect((await ask("/")).status).toBe(200);

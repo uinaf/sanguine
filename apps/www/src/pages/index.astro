@@ -4,12 +4,10 @@ import Artwork from "../components/Artwork.astro";
 import Tools from "../components/Tools.astro";
 import icon from "../../../../assets/icon.png";
 import "../canvas.css";
-
-import { shared } from "../mode.ts";
 ---
 
 <Layout>
-  <Fragment slot="title">Sanguine · {shared ? "Shared canvas" : "Wing study"}</Fragment>
+  <Fragment slot="title">Sanguine · Shared canvas</Fragment>
   <header slot="header">
     <a class="brand" href="/">
       <img src={icon.src} width="40" height="40" alt="" />
@@ -18,37 +16,21 @@ import { shared } from "../mode.ts";
     <div class="sheet">
       <span>Wing study</span>
       <span class="storage">
-        {!shared && (
-          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-            <rect x="5" y="10" width="14" height="11" rx="3"></rect>
-            <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
-          </svg>
-        )}
         <span id="save" role="status">
-          {shared ? "Connecting…" : "Private · This device"}
+          Connecting…
         </span>
       </span>
     </div>
     <div class="actions">
-      <button id="undo" title="Undo" aria-label="Undo" disabled hidden={shared}>
-        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
-          <path d="m9 4-6 6 6 6M4 10h10a6 6 0 0 1 6 6v3"></path>
-        </svg>
-      </button>
-      <button id="redo" title="Redo" aria-label="Redo" disabled hidden={shared}>
-        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
-          <path d="m15 4 6 6-6 6m5-6H10a6 6 0 0 0-6 6v3"></path>
-        </svg>
-      </button>
       <button id="menu" aria-label="Canvas menu" title="Canvas menu" popovertarget="options">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
           <path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3.5"></path>
         </svg>
       </button>
     </div>
-    {shared && <button id="drawers" popovertarget="agents" hidden></button>}
-    {shared && <ul id="agents" popover="auto" aria-label="Who is here"></ul>}
-    {shared && <button id="share">Share</button>}
+    <button id="drawers" popovertarget="agents" hidden></button>
+    <ul id="agents" popover="auto" aria-label="Who is here"></ul>
+    <button id="share">Share</button>
     <div id="options" popover="auto">
       <button id="about" aria-haspopup="dialog">
         How to draw
@@ -76,11 +58,7 @@ import { shared } from "../mode.ts";
     <Artwork />
     <div class="explanation">
       <h1>Wing study</h1>
-      <p>
-        {shared
-          ? "Everybody who opens this page can see your marks."
-          : "Draw around the heart and wings. Your strokes stay private to this browser."}
-      </p>
+      <p>Everybody who opens this page can see your marks.</p>
       <noscript>Enable JavaScript to draw.</noscript>
       <a href="/example/">Try the scripted agent example</a>
     </div>
@@ -91,35 +69,28 @@ import { shared } from "../mode.ts";
   <div id="controls" inert>
     <Tools />
   </div>
-  {shared && (
-    <div id="begin">
-      <p id="agent-problem" role="status"></p>
-      <p id="happening">Draw with friends and agents in real time.</p>
-      <div>
-        <button id="add-agent" disabled>
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-            <path d="M12 5v14M5 12h14"></path>
-          </svg>
-          Add agent
-        </button>
-        <button id="pause-agent" hidden></button>
-      </div>
+  <div id="begin">
+    <p id="agent-problem" role="status"></p>
+    <p id="happening">Draw with friends and agents in real time.</p>
+    <div>
+      <button id="add-agent" disabled>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+        Add agent
+      </button>
+      <button id="pause-agent" hidden></button>
     </div>
-  )}
-  {shared && (
-    <aside class="notice" id="recovery" hidden>
-      <strong id="pending"></strong>
-      <p id="reason" role="status"></p>
-      <button id="send">Send again</button>
-      <button id="drop">Discard this change</button>
-    </aside>
-  )}
+  </div>
+  <aside class="notice" id="recovery" hidden>
+    <strong id="pending"></strong>
+    <p id="reason" role="status"></p>
+    <button id="send">Send again</button>
+    <button id="drop">Discard this change</button>
+  </aside>
   <div class="notice" hidden>
     <span id="loading" role="alert"></span>
     <button id="retry">Try again</button>
-    <button id="discard" hidden>
-      Discard unsaved changes
-    </button>
   </div>
   <a class="sdk" href="/docs/">
     Open-source SDK for collaborative canvases ↗
@@ -148,19 +119,11 @@ import { shared } from "../mode.ts";
         the selection. Move the selection with the arrow keys. Hold Alt and press an arrow key to
         resize one selected rectangle or ellipse. Press ⌘D or Ctrl+D to duplicate the selection or
         Delete to erase it.
-        {!shared && "Use ⌘Z or Ctrl+Z to undo."}
       </p>
     </details>
-    {shared ? (
-      <p>
-        Everybody who opens this page can see your marks. Your private drawing stays on this device.
-      </p>
-    ) : (
-      <p>
-        Your drawing stays in this browser. Once the page is cached, you can reopen it offline.
-        Clearing site data removes the drawing. Your browser can also clear it.
-      </p>
-    )}
+    <p>
+      Everybody who opens this page can see, move and erase your marks. They stay when you leave.
+    </p>
   </dialog>
 </Layout>
 <script>

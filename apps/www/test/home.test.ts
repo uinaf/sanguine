@@ -1,8 +1,16 @@
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join } from "node:path";
+
 import type { Page } from "playwright";
-import { expect, test } from "vite-plus/test";
+import { number, object, parse } from "valibot";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { draw, marks, openHome, ready, status } from "./home-host.ts";
 import { editTogether, sharedHome } from "./shared-home.ts";
+import { stationary } from "./website-frames.ts";
+import { artwork, frame, staticHome } from "./website-home.ts";
 
 test("the built homepage shares unfinished ink and keeps a visitor’s move in SQLite", async () => {
   const { host, browser, visit } = await openHome();
@@ -180,3 +188,66 @@ test("a page that is refused asks no more, and its waiting stroke stays", async 
   await ready(desktop);
   expect(await marks(phone).count(), "its own writer saves it").toBe(1);
 }, 120_000);
+
+test("the picture stays in its place when the drawing opens and turns, and nobody erases it", async () => {
+  const { host, browser, visit } = await openHome();
+
+  for (const width of [1280, 390]) {
+    const still = await browser.newPage({
+      ...{ ignoreHTTPSErrors: true, javaScriptEnabled: false },
+      viewport: { width, height: 844 },
+    });
+
+    await still.goto(host.origin);
+
+    const [paths, before] = [await staticHome(still), await frame(still, "#example")];
+    const page = await visit(width);
+
+    await ready(page);
+    stationary(before, await frame(page), `opened at ${width}`);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.setViewportSize({ width, height: 844 });
+    stationary(before, await frame(page), `turned back at ${width}`);
+    await page.locator('[data-tool="eraser"]').click();
+
+    for (const index of [0, 40]) {
+      const box = await page.locator("#origin path").nth(index).boundingBox();
+
+      await page.mouse.click((box?.x ?? 0) + 1, (box?.y ?? 0) + 1);
+    }
+
+    await ready(page);
+    expect(await artwork(page)).toEqual(paths);
+  }
+}, 60_000);
+
+test("a browser that has the old offline copy of the homepage drops it, and nothing else", async () => {
+  const { browser } = await openHome();
+  const script = await readFile(join(import.meta.dirname, "../public/offline.js"), "utf8");
+
+  const site = createServer(({ url }, answer) => {
+    answer.setHeader("Content-Type", url === "/offline.js" ? "text/javascript" : "text/html");
+    answer.end(url === "/offline.js" ? script : "<!doctype html>");
+  }).listen(0, "127.0.0.1");
+
+  onTestFinished(() => void site.close());
+  await once(site, "listening");
+
+  const { port } = parse(object({ port: number() }), site.address());
+  const page = await browser.newPage();
+
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.evaluate(async () => {
+    await caches.open("sanguine-private-home:old");
+    await caches.open("other");
+    await navigator.serviceWorker.register("/offline.js");
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(async () => ({
+        caches: await caches.keys(),
+        workers: (await navigator.serviceWorker.getRegistrations()).length,
+      })),
+    )
+    .toEqual({ caches: ["other"], workers: 0 });
+});

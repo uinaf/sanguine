@@ -1,95 +1,51 @@
 import { parse, string } from "valibot";
-import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 
 import { openProfiles } from "../worker/profiles.ts";
 import { openStorage } from "./memory-storage.ts";
 
-const open = () => {
-  const { db, storage } = openStorage();
-  const profiles = openProfiles(storage);
+function open() {
+  const profiles = openProfiles(openStorage().storage);
 
-  async function comeIn(account?: string) {
+  async function comeIn() {
     const cookie = parse(string(), await profiles.visit(null)).split(";")[0] ?? "";
     const { writer } = profiles.find(cookie) ?? expect.fail("no profile");
-
-    if (account !== undefined) {
-      db.prepare("UPDATE profile SET tester = ? WHERE writer = ?").run(account, writer);
-    }
 
     return { cookie, writer };
   }
 
   return { profiles, comeIn };
-};
-
-const owner = "the account of the owner";
+}
 
 test("until the drawing has stored a removal, the person is out and every try is the same", async () => {
   const { profiles, comeIn } = open();
-  const stays = await comeIn(owner);
-  const first = await comeIn("with a sign-in from before");
-  const second = await comeIn("with a sign-in from before");
-  const endings = await profiles.remove(first.writer, owner);
+  const [stays, goes] = [await comeIn(), await comeIn()];
+  const requestId = await profiles.remove(goes.writer);
 
-  expect(endings?.map(({ writer }) => writer).toSorted()).toEqual(
-    [first.writer, second.writer].toSorted(),
-  );
+  expect(requestId).toHaveLength(16);
 
-  for (const { cookie, writer } of [first, second]) {
-    expect(profiles.find(cookie)).toBeUndefined();
-    expect(profiles.mayEnter(writer), "with a pass from before").toBe(false);
-    expect(await profiles.visit(cookie)).toBe(410);
-  }
+  const isOut = async () => {
+    expect(profiles.find(goes.cookie)).toBeUndefined();
+    expect(profiles.mayEnter(goes.writer), "with a pass from before").toBe(false);
+    expect(await profiles.visit(goes.cookie)).toBe(410);
+  };
 
-  expect(await profiles.remove(second.writer, owner)).toEqual(endings);
+  await isOut();
+  expect(await profiles.remove(goes.writer)).toEqual(requestId);
+  expect(await profiles.restore(goes.writer), "the drawing does not know it yet").toBe(false);
+  await profiles.stored(goes.writer);
+  await isOut();
+  expect(profiles.people().map(({ writer, state }) => [writer, state])).toEqual([
+    [goes.writer, "removed"],
+    [stays.writer, "welcome"],
+  ]);
 
-  await profiles.stored(first.writer);
-  expect(await profiles.restore(first.writer), "one browser is still open").toBe(false);
-  expect(profiles.mayEnter(first.writer)).toBe(false);
-  expect(await profiles.remove(first.writer, owner)).toEqual(
-    endings?.filter(({ writer }) => writer === second.writer),
-  );
-
-  expect(profiles.people(owner).map(({ state, isOwner }) => ({ state, isOwner }))).toEqual(
-    expect.arrayContaining([
-      { state: "welcome", isOwner: true },
-      { state: "ending", isOwner: false },
-    ]),
-  );
-
-  await profiles.stored(second.writer);
-  expect(await profiles.restore(first.writer)).toBe(true);
-  expect(profiles.find(second.cookie)?.writer).toBe(second.writer);
-  expect(profiles.mayEnter(stays.writer)).toBe(true);
+  expect(profiles.find(stays.cookie)?.writer, "somebody else").toBe(stays.writer);
+  expect(await profiles.restore(goes.writer)).toBe(true);
+  expect(profiles.find(goes.cookie)?.writer).toBe(goes.writer);
+  expect(await profiles.remove(goes.writer), "a new removal").not.toEqual(requestId);
 });
 
-test("a removal is for one browser and no other", async () => {
-  const { profiles, comeIn } = open();
-  const [one, other] = [await comeIn(), await comeIn()];
-
-  expect(await profiles.remove(one.writer, owner)).toMatchObject([{ writer: one.writer }]);
-  expect(await profiles.visit(one.cookie)).toBe(410);
-  expect(profiles.find(other.cookie)?.writer).toBe(other.writer);
-});
-
-test("the owner cannot remove themselves or somebody who never came", async () => {
-  const { profiles, comeIn } = open();
-  const { writer } = await comeIn(owner);
-
-  expect(await profiles.remove(writer, owner)).toBeUndefined();
-  expect(await profiles.remove("Visitor-00000000", owner)).toBeUndefined();
-  expect(profiles.mayEnter(writer)).toBe(true);
-});
-
-test("a person is out although their profile ended before the owner said yes", async () => {
-  const { profiles, comeIn } = open();
-  const { writer } = await comeIn();
-
-  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 24 * 3_600_000 });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
-
-  expect(await profiles.remove(writer, owner)).toHaveLength(1);
-  expect(profiles.mayEnter(writer), "with a pass from before").toBe(false);
+test("nobody can remove somebody who never came", async () => {
+  expect(await open().profiles.remove("Visitor-00000000")).toBeUndefined();
 });

@@ -25,14 +25,13 @@ import { startWorkerd } from "../../../tools/workerd.ts";
 import { artists } from "../worker/limits.ts";
 
 const issuer = "https://example.cloudflareaccess.com";
-const audience = "restricted-drawing";
+const audience = "shared-drawing";
 const artistKey = "a-key-for-the-model";
 
 /** The model takes it for one picture. */
 export const limitedKey = "a-key-with-a-limit";
 
-const home =
-  "<!doctype html><title>Private drawing</title><script type=module src=/page.js></script>";
+const home = "<!doctype html><title>Drawing</title><script type=module src=/page.js></script>";
 
 const accessCookie = "CF_Authorization";
 
@@ -212,7 +211,7 @@ export default { fetch: (request) => request.url === "${issuer}/cdn-cgi/access/c
 }
 
 async function certificate() {
-  const folder = await mkdtemp(join(tmpdir(), "sanguine-restricted-"));
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-host-"));
 
   try {
     const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
@@ -321,7 +320,7 @@ const files = new Map<string, Promise<Record<string, string | Uint8Array>>>();
 async function buildAll(worker: string) {
   return {
     "worker.js": await bundle(worker, true),
-    "page.js": await bundle("restricted-page.ts", false),
+    "page.js": await bundle("host-page.ts", false),
     "core.wasm": await readBuilt("core"),
     ...{ "assets.js": assets, "outbound.js": outbound() },
   };
@@ -342,7 +341,7 @@ async function siteAssets(folder: string) {
   const imports: Array<string> = [];
   const content: Record<string, Uint8Array | string> = {};
 
-  for await (const path of glob(["index.html", "example/index.html", "_astro/*", "fonts/*"], {
+  for await (const path of glob(["*.{html,js}", "example/index.html", "_astro/*", "fonts/*"], {
     cwd: folder,
   })) {
     const mime = types.get(extname(path));
@@ -371,11 +370,7 @@ async function siteAssets(folder: string) {
 }
 
 /** The Worker of this folder in the server that Cloudflare publishes, behind HTTPS. */
-export async function openRestricted(
-  without?: string,
-  folder?: string,
-  worker = "../worker/worker.ts",
-) {
+export async function openHost(without?: string, folder?: string, worker = "../worker/worker.ts") {
   const built = files.get(worker) ?? buildAll(worker);
 
   files.set(worker, built);
@@ -405,10 +400,10 @@ export async function openRestricted(
     endProfiles: async (at: number) => {
       for await (const file of glob("disk/entrance/*.sqlite", { cwd: server.folder })) {
         const db = new DatabaseSync(join(server.folder, file));
-        const has = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'profile'").get();
+        const has = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'visitor'").get();
 
         if (has !== undefined) {
-          db.prepare("UPDATE profile SET expires = ?").run(at);
+          db.prepare("UPDATE visitor SET expires = ?").run(at);
         }
 
         db.close();
@@ -489,7 +484,7 @@ export async function visit(browser: Browser, origin: string, signed?: string): 
   const page = await profile.newPage();
 
   expect((await page.goto(origin))?.status()).toBe(200);
-  await page.waitForFunction(() => "restricted" in globalThis);
+  await page.waitForFunction(() => "hostPage" in globalThis);
 
   return page;
 }

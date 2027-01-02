@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import { ownerIn } from "./access.ts";
+import { isOwner } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
 import { type Action, askAsOwner, askEntrance, canvasPath, type OwnerAction } from "./entrance.ts";
 import { ownAgents } from "./limits.ts";
@@ -28,7 +28,6 @@ function guarded(answer: Response, cache = "private, no-cache", cookie?: string 
   const headers = new Headers(answer.headers);
 
   headers.set("Cache-Control", cache);
-  headers.set("X-Robots-Tag", "noindex, nofollow");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "same-origin");
@@ -57,10 +56,10 @@ async function ownerAnswer(
   config: Config,
   isOwn: boolean,
 ): Promise<Response> {
-  let owner: string | undefined;
+  let isTheirs: boolean;
 
   try {
-    owner = await ownerIn(request.headers.get("Cf-Access-Jwt-Assertion"), config);
+    isTheirs = await isOwner(request.headers.get("Cf-Access-Jwt-Assertion"), config);
   } catch (error) {
     // oxlint-disable-next-line no-console -- The operator has to know why the owner does not get in.
     console.error("The keys of Cloudflare Access did not load:", error);
@@ -68,7 +67,7 @@ async function ownerAnswer(
     return deny(503);
   }
 
-  if (owner === undefined) {
+  if (!isTheirs) {
     return deny(404);
   }
 
@@ -80,7 +79,7 @@ async function ownerAnswer(
   }
 
   if ((action === "people" || action === "marks") && request.method === "GET") {
-    return askAsOwner(env, owner, action, searchParams.get(asks[action]) ?? "");
+    return askAsOwner(env, action, searchParams.get(asks[action]) ?? "");
   }
 
   if (request.method !== "POST" || action === "people" || action === "marks") {
@@ -93,7 +92,7 @@ async function ownerAnswer(
 
   const isMark = action === "hide" || action === "show";
   const target = new URLSearchParams(await request.text()).get(isMark ? "mark" : "writer") ?? "";
-  const answer = await askAsOwner(env, owner, action, target);
+  const answer = await askAsOwner(env, action, target);
 
   if (answer.status === 503) {
     return answer;

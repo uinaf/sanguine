@@ -78,8 +78,8 @@ async function open() {
   };
 }
 
-const restricted = { getPass, knock, open };
+const hostPage = { getPass, knock, open };
 
-export type Restricted = typeof restricted & { canvas?: Awaited<ReturnType<typeof open>> };
+export type HostPage = typeof hostPage & { canvas?: Awaited<ReturnType<typeof open>> };
 
-Object.assign(globalThis, { restricted });
+Object.assign(globalThis, { hostPage });

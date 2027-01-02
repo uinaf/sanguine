@@ -7,7 +7,7 @@ import { button, label } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
 import { peersLayer } from "./peers.ts";
 
-export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "strokePreview" | "drag"> & {
+export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "drag"> & {
   readonly saveAll: NonNullable<Callbacks["saveAll"]>;
   readonly addAll: NonNullable<Callbacks["addAll"]>;
 };
