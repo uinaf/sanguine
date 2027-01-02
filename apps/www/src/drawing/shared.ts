@@ -5,6 +5,7 @@ import { object, parse, string } from "valibot";
 import { agentBar } from "./agent-bar.ts";
 import { button, label } from "./controls.ts";
 import { placeKeptMs } from "./limits.ts";
+import { bringAgent } from "./bring-agent.ts";
 import { peersLayer } from "./peers.ts";
 
 export type BoardCallbacks = Pick<Callbacks, "save" | "presence" | "drag"> & {
@@ -275,6 +276,7 @@ export async function join(board: Board) {
 
   const recover = recovery(room);
   const agents = agentBar(room, (at, screen, factor) => view?.look(at, screen, factor) ?? false);
+  const bring = bringAgent();
 
   function render() {
     if (!view) {
@@ -312,6 +314,7 @@ export async function join(board: Board) {
 
     show?.render(room.peers());
     agents.render();
+    bring.render(room.peers(), state.you, enabled);
   }
 
   function watch(saving: Promise<void>) {
@@ -335,7 +338,7 @@ export async function join(board: Board) {
         return ids;
       },
     });
-    show = peersLayer();
+    show = peersLayer(() => room.state().you);
     render();
     void room.loaded.then(
       () => {

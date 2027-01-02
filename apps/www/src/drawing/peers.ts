@@ -62,7 +62,7 @@ function pointAt(path: ReadonlyArray<Point>, length: number) {
   return { at: last, index: path.length };
 }
 
-export function peersLayer() {
+export function peersLayer(you: () => string | null = () => null) {
   const overlay = document.createElementNS(ns, "svg");
   overlay.id = "peers";
   overlay.setAttribute("aria-hidden", "true");
@@ -217,7 +217,7 @@ export function peersLayer() {
 
       put(item.cursor, "data-writer", peer.writer);
 
-      const name = tagOf(peer.writer);
+      const name = tagOf(peer.writer, you());
 
       if (item.name !== null && item.name.textContent !== name) {
         item.name.textContent = name;
