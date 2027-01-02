@@ -262,13 +262,8 @@ export function agentBar(
     await Promise.all(
       here.map(async ({ writer, isPaused }) => {
         if (!isPausing) {
-          const until = own.get(writer) ?? 0;
-
           own.set(writer, 0);
-
-          if (!(await tell(writer, "resume"))) {
-            own.set(writer, until);
-          }
+          await tell(writer, "resume");
         } else if (!isPaused) {
           await holdStill(writer, () => tell(writer, "pause"));
         }

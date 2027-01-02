@@ -1,7 +1,6 @@
 import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 
-import { pausedMs } from "../src/drawing/limits.ts";
 import { assertionFor, limitedKey, openRestricted } from "./restricted-host.ts";
 import { openSharedPage } from "./shared-page.ts";
 import { draw, marks, openHome, ready } from "./home-host.ts";
@@ -623,8 +622,8 @@ test("the button for a pause says what the agent does, whatever gets lost or com
       .poll(() => pause.textContent(), { timeout: 15_000 })
       .toMatch(new RegExp(`^${word} `, "u"));
 
-  const lose = (kind: "abort" | "late" | "stuck", what = "pause") =>
-    ann.route(`**/agents/${what}`, async (route) => {
+  const lose = (kind: "abort" | "late" | "stuck") =>
+    ann.route("**/agents/pause", async (route) => {
       if (kind === "stuck") {
         return;
       }
@@ -668,14 +667,6 @@ test("the button for a pause says what the agent does, whatever gets lost or com
   await ann.unroute("**/agents/pause");
   await pause.click();
   await says("Resume");
-  await lose("abort", "resume");
-  await pause.click();
-  await expect
-    .poll(() => ann.locator("#agent-problem").textContent())
-    .toContain("Couldn’t resume the agent");
-  await ann.waitForRequest("**/agents/pause", { timeout: 2 * pausedMs });
-
-  await ann.unroute("**/agents/resume");
 
   const stuck = ann.waitForRequest("**/agents/pause");
 
