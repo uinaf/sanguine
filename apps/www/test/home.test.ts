@@ -12,6 +12,30 @@ import { editTogether, sharedHome } from "./shared-home.ts";
 import { stationary } from "./website-frames.ts";
 import { artwork, frame, staticHome } from "./website-home.ts";
 
+test("two tabs on the first visit draw as one person", async () => {
+  const { host, browser } = await openHome();
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const tabs = await Promise.all([context.newPage(), context.newPage()]);
+  await Promise.all(
+    tabs.map(async (page) => {
+      await page.goto(host.origin);
+      await ready(page);
+    }),
+  );
+  const [first, second] = tabs;
+  await draw(first, 300);
+  await expect.poll(() => marks(second).count()).toBe(1);
+  await draw(second, 450);
+  await expect.poll(() => marks(first).count()).toBe(2);
+
+  const writers = await marks(first).evaluateAll((all) =>
+    all.map((mark) => mark.getAttribute("data-writer")),
+  );
+
+  expect(writers[0]).toMatch(/^Visitor-/u);
+  expect(writers[1]).toBe(writers[0]);
+});
+
 test("the built homepage shares unfinished ink and keeps a visitor’s move in SQLite", async () => {
   const { host, browser, visit } = await openHome();
   const desktop = await visit(1280);

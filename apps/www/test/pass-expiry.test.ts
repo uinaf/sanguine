@@ -92,7 +92,12 @@ async function openWorker() {
     const answer = await worker.fetch(
       new Request(origin + path, {
         method,
-        headers: { cookie, origin, ...(signed && { "Cf-Access-Jwt-Assertion": signed }) },
+        headers: {
+          cookie,
+          origin,
+          ...(given.first && { "Sanguine-Visit": "1" }),
+          ...(signed && { "Cf-Access-Jwt-Assertion": signed }),
+        },
         ...(body !== undefined && { body }),
       }),
       env,
@@ -105,7 +110,9 @@ async function openWorker() {
     };
   }
 
-  const cookie = (await ask("/")).cookie?.split(";")[0] ?? expect.fail("no profile");
+  const cookie =
+    (await ask("/profile/pass", { method: "POST", first: true })).cookie?.split(";")[0] ??
+    expect.fail("no profile");
 
   return {
     ...{ ask, cookie },
@@ -118,6 +125,7 @@ async function openWorker() {
 }
 
 type Given = {
+  readonly first?: boolean;
   readonly signed?: string;
   readonly cookie?: string;
   readonly method?: string;
@@ -130,6 +138,9 @@ test("a profile gets a pass until it ends, and a visit keeps it", async () => {
   expect(await askForPass()).toMatchObject({ status: 200, cookie: null });
   endProfile(start + 1000);
   expect(await ask("/", { cookie })).toMatchObject({ status: 200 });
+  expect(await ask("/profile/pass", { method: "POST", first: true, cookie })).toMatchObject({
+    status: 200,
+  });
   vi.setSystemTime(start + 1000);
   expect(await askForPass()).toMatchObject({ status: 200 });
   endProfile(start + 1000);
@@ -167,6 +178,10 @@ test("the owner sees that the drawing has not stored a removal, and can try agai
   expect(await remove()).toMatchObject({ status: 303 });
   expect((await ask("/owner", { signed })).text).toContain("Try again");
   expect(await ask("/", { cookie })).toMatchObject({ status: 403, cookie: null });
+  expect(await ask("/profile/pass", { method: "POST", first: true, cookie })).toMatchObject({
+    status: 403,
+    cookie: null,
+  });
 
   drawing.answer = "stored";
   expect(await remove()).toMatchObject({ status: 303 });

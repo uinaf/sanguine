@@ -103,6 +103,10 @@ export function askEntrance(env: Env, action: Action, request: Request): Promise
 
   const headers = new Headers({ cookie: request.headers.get("cookie") ?? "" });
 
+  if (action === "pass" && request.headers.get("Sanguine-Visit") === "1") {
+    headers.set("Sanguine-Visit", "1");
+  }
+
   if (action === "canvas" || action === "presence") {
     headers.set("upgrade", "websocket");
   }
@@ -566,16 +570,27 @@ export class Entrance {
       return this.#answerOwner(pathname, searchParams.get("target") ?? "");
     }
 
-    const cookies = request.headers.get("cookie");
+    let cookies = request.headers.get("cookie");
 
     if (pathname === "/visit") {
-      const cookie = await this.#profiles.visit(cookies);
-
-      return is(string(), cookie) ? say(204, null, { "Set-Cookie": cookie }) : say(cookie);
+      return say(this.#profiles.removed(cookies) ? 410 : 204);
     }
 
     if (pathname === "/mcp") {
       return answerMcp(await request.text(), this.#ownAgents);
+    }
+
+    let fresh: string | undefined;
+
+    if (pathname === "/pass" && request.headers.get("Sanguine-Visit") === "1") {
+      const cookie = await this.#profiles.visit(cookies);
+
+      if (cookie === 410) {
+        return say(403);
+      }
+
+      fresh = cookie;
+      cookies = cookie;
     }
 
     const profile = this.#profiles.find(cookies);
@@ -592,6 +607,10 @@ export class Entrance {
           const signed = await this.#sign(profile, until);
 
           const still = this.#profiles.find(cookies);
+
+          if (fresh && signed.ok) {
+            signed.headers.set("Set-Cookie", fresh);
+          }
 
           return still ? signed : say(403);
         } catch (cause) {
