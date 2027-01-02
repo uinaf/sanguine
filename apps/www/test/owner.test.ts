@@ -17,7 +17,7 @@ import { WebSocket as NodeWebSocket } from "ws";
 
 import { readByHand } from "../../../packages/access/test/by-hand.ts";
 import { launchBrowser } from "../../../tools/launch.ts";
-import { assertionFor, openHost, upgrade, visit } from "./host.ts";
+import { assertionFor, firstPass, openHost, upgrade, visit } from "./host.ts";
 import type { HostPage } from "./host-page.ts";
 
 declare const hostPage: HostPage;
@@ -374,6 +374,10 @@ test("only the owner has the page, and only the own origin can use it", async ()
 
   await ask("/");
   await ask("/");
+  expect((await ask("/owner", { signed })).text).not.toContain("Visitor-");
+  const visitPage = firstPass(origin);
+  await ask("/profile/pass", visitPage);
+  await ask("/profile/pass", visitPage);
 
   const { text, headers } = await ask("/owner", { signed });
 

@@ -23,7 +23,7 @@ const actions: ReadonlyMap<string, { readonly action: Action; readonly method: s
   [canvasPath, { action: "canvas", method: "GET" }],
 ]);
 
-function guarded(answer: Response, cache = "private, no-cache", cookie?: string | null): Response {
+function guarded(answer: Response, cache = "private, no-cache"): Response {
   const { status, statusText } = answer;
   const headers = new Headers(answer.headers);
 
@@ -31,10 +31,6 @@ function guarded(answer: Response, cache = "private, no-cache", cookie?: string 
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "same-origin");
-
-  if (cookie) {
-    headers.set("Set-Cookie", cookie);
-  }
 
   return new Response(answer.body, { status, statusText, headers });
 }
@@ -137,6 +133,10 @@ async function page(request: Request, env: Env): Promise<Response> {
     return guarded(asset);
   }
 
+  if (!request.headers.has("cookie")) {
+    return guarded(asset, "no-store");
+  }
+
   const visit = await askEntrance(env, "visit", request);
 
   if (visit.status === 410) {
@@ -146,9 +146,7 @@ async function page(request: Request, env: Env): Promise<Response> {
     );
   }
 
-  return visit.ok
-    ? guarded(asset, "no-store", visit.headers.get("Set-Cookie"))
-    : deny(visit.status);
+  return visit.ok ? guarded(asset, "no-store") : deny(visit.status);
 }
 
 async function answer(request: Request, env: Env, config: Config): Promise<Response> {
