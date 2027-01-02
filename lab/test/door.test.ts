@@ -339,6 +339,21 @@ test("one free place calls in one who watches, also after two became free", asyn
   expect(watching.map(({ socket }) => socket.isOpen)).toEqual([true, false, false, true]);
 });
 
+test("two free places that nobody came for go to the next two", async () => {
+  const { fill, dial, newPage, passFor } = start();
+  const [one, other] = await fill();
+  const watching = ["first", "second", "third", "fourth", "fifth"].map(newPage);
+
+  for (const page of watching) {
+    expect(await dial(page, await passFor(page.writer, 600, ["view"]))).toBe(true);
+  }
+
+  one?.socket.ends(1005);
+  other?.socket.ends(1005);
+  await pass(heldMs + 1);
+  expect(watching.map(({ socket }) => socket.isOpen)).toEqual([false, false, false, false, true]);
+});
+
 test("a page that watches and dials again keeps its cursors", async () => {
   const { fill, dial, newPage, passFor, show } = start();
 

@@ -115,16 +115,22 @@ export function openDoor() {
     return placesOf(writer) > 0 || !isFull(writer);
   }
 
-  function callIn(): void {
+  function callIn(most: number): void {
     forgetOld();
 
-    const [next] = [...watchers.values()].filter(({ writer }) => !isFull(writer));
+    const next = [...watchers.values()].filter(({ writer }) => !isFull(writer)).slice(0, most);
 
-    if (next !== undefined) {
-      endCursors(next.writer);
-      next.askAgain();
+    for (const { writer, askAgain } of next) {
+      endCursors(writer);
+      askAgain();
+    }
+
+    if (next.length > 0) {
       clearTimeout(callingAgain);
-      callingAgain = setTimeout(callIn, seats.heldMs);
+      callingAgain = setTimeout(() => {
+        forgetOld();
+        callIn(seats.most - places.size);
+      }, seats.heldMs);
     }
   }
 
@@ -206,7 +212,7 @@ export function openDoor() {
         endCursors(writer);
       }
 
-      setTimeout(callIn, end === "lost" ? seats.heldMs : 0);
+      setTimeout(() => callIn(1), end === "lost" ? seats.heldMs : 0);
     };
   }
 
