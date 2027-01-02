@@ -50,6 +50,15 @@ import { shared } from "../mode.ts";
     {shared && <ul id="agents" popover="auto" aria-label="Agents"></ul>}
     {shared && <button id="share">Share</button>}
     <div id="options" popover="auto">
+      <button id="about" aria-haspopup="dialog">
+        How to draw
+      </button>
+      <a href="/docs/">
+        Docs <span aria-hidden="true">↗</span>
+      </a>
+      <a href="https://github.com/uinaf/sanguine">
+        Source <span aria-hidden="true">↗</span>
+      </a>
       <div id="zoom">
         <button id="out" aria-label="Zoom out">
           −
@@ -61,18 +70,6 @@ import { shared } from "../mode.ts";
           +
         </button>
       </div>
-      <button id="about" aria-haspopup="dialog">
-        How to draw
-      </button>
-      <a href="/example/">
-        Scripted agent example <span aria-hidden="true">↗</span>
-      </a>
-      <a href="/docs/">
-        Docs <span aria-hidden="true">↗</span>
-      </a>
-      <a href="https://github.com/uinaf/sanguine">
-        Source <span aria-hidden="true">↗</span>
-      </a>
     </div>
   </header>
   <article id="fallback">
@@ -133,6 +130,9 @@ import { shared } from "../mode.ts";
     <p>
       Use Select to move a stroke. Drag a box around several strokes or Shift-click to select them
       together. The eraser removes one stroke at a time. The heart and wings stay in place.
+    </p>
+    <p>
+      <a href="/example/">Watch a scripted agent</a>
     </p>
     <details>
       <summary>Keyboard shortcuts</summary>

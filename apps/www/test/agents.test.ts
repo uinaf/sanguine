@@ -435,3 +435,51 @@ test("the button comes with the drawing, not before it", async () => {
   await page.evaluate("window.openNow()");
   await add.waitFor();
 });
+
+test("where there is room, zoom and links are always there, and elsewhere in the menu", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1280);
+
+  await ready(ann);
+
+  const menu = ann.getByRole("button", { name: "Canvas menu" });
+  const zoomIn = ann.getByRole("button", { name: "Zoom in" });
+  const size = ann.getByRole("button", { name: "Fit drawing" });
+
+  expect(await menu.isVisible()).toBe(false);
+
+  const share = await ann.locator("#share").boundingBox();
+
+  expect((share?.x ?? 0) + (share?.width ?? 0), "Share is at the right without agents").toBe(1248);
+
+  const before = await size.textContent();
+  await zoomIn.click();
+  await expect.poll(() => size.textContent()).not.toBe(before);
+
+  for (const width of [1280, 1080]) {
+    await ann.setViewportSize({ width, height: 844 });
+
+    const bar = ann.locator("#options > *");
+    const starts = await bar.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().x));
+
+    expect(starts, "Tab goes from left to right").toEqual(
+      starts.toSorted((one, other) => one - other),
+    );
+
+    const ends = await ann.locator("#options > *, .sdk").evaluateAll((all) =>
+      all
+        .map((one) => one.getBoundingClientRect())
+        .toSorted((one, other) => one.x - other.x)
+        .map(({ left, right }) => [left, right] as const),
+    );
+
+    for (const [index, [left]] of ends.entries()) {
+      expect(left, `at ${width}`).toBeGreaterThan(ends[index - 1]?.[1] ?? 0);
+    }
+  }
+
+  await ann.setViewportSize({ width: 1000, height: 844 });
+  expect(await zoomIn.isVisible()).toBe(false);
+  await menu.click();
+  expect(await zoomIn.isVisible()).toBe(true);
+});

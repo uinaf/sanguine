@@ -209,7 +209,7 @@
   justify-content: space-between;
   padding: 0;
   border: none;
-  border-bottom: 1px solid #343434;
+  border-top: 1px solid #343434;
   border-radius: 0;
 }
 .canvas #fit {
@@ -253,6 +253,55 @@
 }
 .canvas dialog summary {
   cursor: pointer;
+}
+/* With room for it, the menu is a bar at the bottom. */
+@media (min-width: 1080px) and (min-height: 601px) {
+  .canvas {
+    --base: max(32px, env(safe-area-inset-bottom));
+  }
+  .canvas #menu,
+  .canvas:has(#share) .actions {
+    display: none;
+  }
+  .canvas:has(#share) .sheet {
+    margin-right: auto;
+  }
+  .canvas #options {
+    position: fixed;
+    inset: auto var(--edge) var(--base);
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    width: auto;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  .canvas #options > * {
+    pointer-events: auto;
+  }
+  .canvas #options > :is(a, button) {
+    gap: 4px;
+    width: auto;
+    padding-inline: 0;
+    background: #090909;
+    color: #eee;
+    font-size: 14px;
+  }
+  .canvas #options > a:hover {
+    text-decoration: underline;
+  }
+  .canvas #options span {
+    color: inherit;
+  }
+  .canvas #options #zoom {
+    margin-left: auto;
+    border: none;
+    background: #090909;
+    color: #eee;
+  }
 }
 @media (max-width: 820px), (max-height: 600px) {
   .canvas {
