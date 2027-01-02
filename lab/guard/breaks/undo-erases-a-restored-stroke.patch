@@ -5,8 +5,7 @@ Test: apps/www/test/home.test.ts > undo takes back this tab’s strokes and leav
 
 --- a/apps/www/src/drawing/history.ts
 +++ b/apps/www/src/drawing/history.ts
-@@ -40,3 +40,3 @@
- 
+@@ -41,2 +41,2 @@
 -        return mark?.writer === you && mark.ink === expected;
 +        return mark?.ink === expected;
        });
