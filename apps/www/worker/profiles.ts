@@ -32,6 +32,7 @@ const Row = object({
 export type Person = {
   readonly writer: string;
   readonly seen: number;
+  readonly isHere: boolean;
   readonly state: "welcome" | "ending" | "removed";
 };
 
@@ -106,10 +107,16 @@ export function openProfiles({ sql, sync }: Pick<ObjectState["storage"], "sql" |
 
       return cookieOf(key);
     },
-    people: (): ReadonlyArray<Person> =>
-      rows("ORDER BY state = 'welcome', expires DESC LIMIT ?", limits.listed).map(
-        ({ writer, expires, state }) => ({ writer, state, seen: expires - limits.seconds * 1000 }),
-      ),
+    people: (here: ReadonlyArray<string>): ReadonlyArray<Person> =>
+      rows(
+        `WHERE writer IN (SELECT value FROM json_each(?)) OR writer IN
+         (SELECT writer FROM visitor ORDER BY expires DESC LIMIT ?)
+         ORDER BY expires DESC`,
+        ...[JSON.stringify(here), limits.listed],
+      ).map(({ writer, expires, state }) => ({
+        ...{ writer, state, seen: expires - limits.seconds * 1000 },
+        isHere: here.includes(writer),
+      })),
     remove: async (writer: string): Promise<Uint8Array | undefined> => {
       sql.exec(
         `UPDATE visitor SET state = 'ending', requestId = randomblob(16)

@@ -4,9 +4,9 @@ import type { Person } from "./profiles.ts";
 const button = (action: "remove" | "restore", writer: string, text: string): string =>
   formButton(action, "writer", writer, text);
 
-function row({ writer, seen, state }: Person): string {
+function row({ writer, seen, isHere, state }: Person): string {
   const at = new Date(seen).toISOString().slice(0, 16).replace("T", " ");
-  const about = `<b>${escaped(writer)}</b>, last opened the page ${at} UTC`;
+  const about = `<b>${escaped(writer)}</b>, ${isHere ? "here now, " : ""}last opened the page ${at} UTC`;
 
   switch (state) {
     case "welcome":

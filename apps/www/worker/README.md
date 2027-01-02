@@ -35,7 +35,7 @@ A profile ends 30 days after the last visit. Removing the `__Host-sanguine-profi
 | `POST /agents/resume`          | Lets it go on                                                                  |
 | `POST /agents/code`            | A code as plain text for an agent of this person. It works once, for 5 minutes |
 | `POST /mcp`                    | For MCP clients, without a profile. It refuses browsers                        |
-| `GET /owner`                   | Only for the owner: the latest 200 people, and who is removed                  |
+| `GET /owner`                   | Only for the owner: everybody who is here and the latest 200                   |
 | `GET /owner/marks`             | Only for the owner: every mark, and which ones are hidden                      |
 
 - **A lost connection keeps its place for 10 seconds.** The entrance holds up to 16 places, 8 per profile. A page that says goodbye frees its place immediately. Another page of the same profile can use a waiting place if the drawing is full. The entrance forgets all places on restart. A returning page still needs a good pass.
