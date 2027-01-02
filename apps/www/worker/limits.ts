@@ -7,6 +7,12 @@ import { placeKeptMs } from "../src/drawing/limits.ts";
  */
 export const seats = { most: 16, eachProfile: 8, heldMs: placeKeptMs };
 
+/**
+ * Who comes when all places are taken watches, with the cursors of the others, and gets the next free
+ * place.
+ */
+export const watchers = { most: 50 };
+
 /** Connections without a good pass yet. They have no place. Pages that return have room besides these. */
 export const lobby = { most: 16, eachProfile: 8 };
 
@@ -49,13 +55,21 @@ export const accessKeys = { keptMs: 300_000, againMs: 30_000, answerMs: 5000 };
 export const assertion = { length: 8192, aheadSeconds: 60 };
 
 /**
- * `most`: agents at one time. Each has its own copy of the drawing in the memory of the entrance.
+ * `most`: agents at one time. `eachHour`: how many the whole canvas can add, whoever asks. Each has its own copy of the drawing in the memory of the entrance.
  * `pictures`: what one draws before it leaves. `strokes` and `tokens` are for one picture. `penSpeed`:
  * sides of its square in a second. `answerMs`: for one whole picture. `flyMs`: its way to the first place. `aloneMs`: how long it goes on without anybody, which a reload needs.
  * `startMs`: how long it waits for the drawing to open. `stayMs`: when it leaves in any case. `lastSaveMs`: how long it waits for its last strokes.
  */
 export const artists = {
-  ...{ most: 4, pictures: 3, strokes: 24, tokens: 2000, answerMs: 12_000, unsaved: 8 },
+  ...{
+    most: 4,
+    eachHour: 100,
+    pictures: 3,
+    strokes: 24,
+    tokens: 2000,
+    answerMs: 12_000,
+    unsaved: 8,
+  },
   ...{ startMs: 15_000, aloneMs: 5000, stayMs: 180_000, lastSaveMs: 5000 },
   ...{
     penSpeed: 2.2,

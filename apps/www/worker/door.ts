@@ -1,8 +1,9 @@
 import { ReconnectReason } from "@sanguine.build/proto/v1";
+import { function_, is } from "valibot";
 
-import { lobby as lobbyLimits, seats } from "./limits.ts";
+import { lobby as lobbyLimits, seats, watchers as watcherLimits } from "./limits.ts";
 import type { ServerSocket } from "./platform.ts";
-import { type End, openSeat, type SeatOptions, turnAway } from "./seat.ts";
+import { type End, openSeat, type Seat, type SeatOptions, turnAway } from "./seat.ts";
 
 type Hold = { readonly key: string; readonly until: number };
 
@@ -11,6 +12,8 @@ type Place = { readonly writer: string; readonly close?: () => void; holds: Read
 type Stream = { readonly id?: string | undefined; close?: () => void; isDoubted?: boolean };
 
 type Cursor = { readonly writer: string; readonly stream: Stream };
+
+type Watcher = Seat & { readonly writer: string };
 
 type Rest = Pick<SeatOptions, "page" | "read" | "openRoom" | "report">;
 
@@ -21,12 +24,17 @@ const count = (all: Iterable<{ readonly writer: string }>, writer: string): numb
  * Who has a place. A page takes one with a good pass, and not before. When its network breaks, the
  * place waits `seats.heldMs` for that page, and it counts as taken. When the page says goodbye, the
  * place is free at once. The cursors of a person end with their last connection to the room, so nobody
- * is shown who is gone. Nothing here has a timer: a hold that has run out is gone when somebody asks.
+ * is shown who is gone. A hold that has run out is gone when somebody asks.
+ *
+ * When all places are taken, a page gets a pass without the right to edit, and watches. Each place that
+ * becomes free calls in the one who has watched for longest.
  */
 export function openDoor() {
   const places = new Map<string, Place>();
   const lobby = new Map<ServerSocket, { readonly writer: string; readonly isOwn: boolean }>();
   const cursors = new Map<Stream, Cursor>();
+  const watchers = new Map<string, Watcher>();
+  const watching = new Map<Stream, Cursor>();
   let isReplacing = false;
 
   function forgetOld(): void {
@@ -91,9 +99,42 @@ export function openDoor() {
   }
 
   function endCursors(writer: string): void {
-    for (const { stream } of [...cursors.values()].filter((each) => each.writer === writer)) {
+    for (const { stream } of [...cursors.values(), ...watching.values()].filter(
+      (each) => each.writer === writer,
+    )) {
       stream.close?.();
     }
+  }
+
+  function callIn(): void {
+    forgetOld();
+
+    const [next] = [...watchers.values()].filter(({ writer }) => !isFull(writer));
+
+    if (next !== undefined) {
+      endCursors(next.writer);
+      next.askAgain();
+    }
+  }
+
+  function watch(writer: string, page: string, seat: Seat): ((end: End) => void) | ReconnectReason {
+    const key = `${writer} ${page}`;
+
+    watchers.get(key)?.close();
+
+    if (watchers.size >= watcherLimits.most) {
+      return ReconnectReason.full;
+    }
+
+    watchers.set(key, { writer, ...seat });
+
+    return () => {
+      watchers.delete(key);
+
+      if (count(watchers.values(), writer) === 0 && placesOf(writer) === 0) {
+        endCursors(writer);
+      }
+    };
   }
 
   function take(writer: string, page: string, close: () => void): ((end: End) => void) | undefined {
@@ -148,6 +189,8 @@ export function openDoor() {
       ) {
         endCursors(writer);
       }
+
+      setTimeout(callIn, end === "lost" ? seats.heldMs : 0);
     };
   }
 
@@ -162,10 +205,33 @@ export function openDoor() {
     const others = [...lobby.values()].filter(({ isOwn }) => !isOwn).length;
     const isCrowded = others >= lobbyLimits.most || knocking >= lobbyLimits.eachProfile;
 
-    return isCrowded || (own === 0 && isFull(writer)) ? undefined : { isOwn: false };
+    const isPacked = own === 0 && isFull(writer) && watchers.size >= watcherLimits.most;
+
+    return isCrowded || isPacked ? undefined : { isOwn: false };
+  }
+
+  function watchWith(writer: string, stream: Stream): (() => void) | undefined {
+    const own = [...watching.values()].filter((each) => each.writer === writer);
+
+    own.find((each) => stream.id !== undefined && each.stream.id === stream.id)?.stream.close?.();
+
+    if (count(watching.values(), writer) >= count(watchers.values(), writer)) {
+      return undefined;
+    }
+
+    watching.set(stream, { writer, stream });
+
+    return () => {
+      watching.delete(stream);
+    };
   }
 
   return {
+    mayDraw(writer: string): boolean {
+      forgetOld();
+
+      return placesOf(writer) > 0 || !isFull(writer);
+    },
     hasPeople(): boolean {
       forgetOld();
 
@@ -187,11 +253,20 @@ export function openDoor() {
       lobby.set(page, { writer, ...knocking });
       openSeat({
         ...{ page, ...rest },
-        take: (id, close) => {
-          release = take(writer, id, close);
+        take: ({ can }, id, seat) => {
+          const taken = can.has("edit")
+            ? (take(writer, id, seat.close) ?? ReconnectReason.passNeeded)
+            : watch(writer, id, seat);
+
           lobby.delete(page);
 
-          return release !== undefined;
+          if (!is(function_(), taken)) {
+            return taken;
+          }
+
+          release = taken;
+
+          return undefined;
         },
         over: (end) => {
           lobby.delete(page);
@@ -201,12 +276,18 @@ export function openDoor() {
     },
     endCursors,
     endPlaces(writer: string): void {
-      for (const place of [...places.values()].filter((each) => each.writer === writer)) {
-        place.close?.();
+      for (const one of [...places.values(), ...watchers.values()]) {
+        if (one.writer === writer) {
+          one.close?.();
+        }
       }
     },
     show(writer: string, stream: Stream): (() => void) | undefined {
       forgetOld();
+
+      if (placesOf(writer) === 0 && count(watchers.values(), writer) > 0) {
+        return watchWith(writer, stream);
+      }
 
       const old =
         stream.id === undefined

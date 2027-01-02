@@ -79,6 +79,11 @@ async function* linesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string
 const count = (size: number, one: string, more: string): string =>
   size === 0 ? "" : `${size} ${size === 1 ? one : more}`;
 
+const refusals: ReadonlyMap<number, string> = new Map([
+  [409, "Four agents are drawing. Wait until one leaves."],
+  [429, "The agents need a break. Try again in an hour."],
+]);
+
 function tellWho(drawing: ReadonlyArray<string>, paused: ReadonlyArray<string>): string {
   const [first, second] = drawing.map(agentIn);
 
@@ -350,10 +355,14 @@ export function agentBar(
       open.textContent = says;
     }
 
-    const happens = tellWho(
-      drawing.filter((writer) => here.get(writer) === false),
-      drawing.filter((writer) => here.get(writer) === true),
-    );
+    const isWatching = room.state().why === "view_only";
+
+    const happens = isWatching
+      ? "The canvas is full. You can draw when somebody leaves."
+      : tellWho(
+          drawing.filter((writer) => here.get(writer) === false),
+          drawing.filter((writer) => here.get(writer) === true),
+        );
 
     if (happening.textContent !== happens) {
       happening.textContent = happens;
@@ -401,11 +410,7 @@ export function agentBar(
       if (answer.ok && answer.body !== null) {
         accompany(answer.body).catch(() => {});
       } else {
-        say(
-          answer.status === 409
-            ? "Four agents are drawing. Wait until one leaves."
-            : "No agent could come. Try again.",
-        );
+        say(refusals.get(answer.status) ?? "No agent could come. Try again.");
       }
     } catch {
       say("No agent could come. Try again.");

@@ -7,6 +7,7 @@ import {
   minValue,
   number,
   object,
+  parse,
   parseJson,
   pipe,
   safeParse,
@@ -21,6 +22,7 @@ import { openDrawing, type OpenedDrawing } from "./drawing-client.ts";
 import { Drawing, Stroke } from "./drawing.ts";
 import { openDoor } from "./door.ts";
 import {
+  artists,
   passSeconds,
   ownerAnswerMs,
   presence as presenceLimits,
@@ -160,6 +162,28 @@ function openTurns() {
   };
 }
 
+function openHours(sql: ObjectState["storage"]["sql"]) {
+  const Count = object({ added: number() });
+
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS agents (hour INTEGER PRIMARY KEY, added INTEGER NOT NULL) STRICT",
+  );
+
+  return (): boolean => {
+    const hour = Math.floor(Date.now() / 3_600_000);
+
+    sql.exec("DELETE FROM agents WHERE hour < ?", hour);
+
+    const [row] = sql.exec(
+      `INSERT INTO agents VALUES (?, 1)
+       ON CONFLICT DO UPDATE SET added = min(added + 1, ?) RETURNING added`,
+      ...[hour, artists.eachHour + 1],
+    );
+
+    return parse(Count, row).added <= artists.eachHour;
+  };
+}
+
 type Work = (drawing: OpenedDrawing, over: AbortSignal) => Promise<Response>;
 
 const shownIn = (drawing: OpenedDrawing): ReadonlyArray<ShownMark> =>
@@ -199,6 +223,7 @@ export class Entrance {
   readonly #door = openDoor();
   readonly #artists: ReturnType<typeof openArtists>;
   readonly #ownAgents: ReturnType<typeof openOwnAgents>;
+  readonly #hasAgentsLeft: () => boolean;
   readonly #changes = openTurns();
   readonly #listings = openTurns();
 
@@ -209,6 +234,7 @@ export class Entrance {
 
     this.#profiles = openProfiles(bound);
     this.#marks = openMarks(bound);
+    this.#hasAgentsLeft = openHours(bound.sql);
     this.#artists = openArtists({
       ...{ report, join: this.#join, hasPeople: () => this.#door.hasPeople() },
       openDrawing: (writer) => this.#openDrawing(writer),
@@ -246,7 +272,7 @@ export class Entrance {
       ...{ secrets: [settingsOf(this.#env).PASS_SECRET], canvas },
       ...{ history, position, now, lastsSeconds },
       person: { id: writer, name: writer },
-      can: ["view", "edit"],
+      can: this.#door.mayDraw(writer) ? ["view", "edit"] : ["view"],
     });
 
     return say(200, pass, { "Content-Type": "text/plain; charset=utf-8" });
@@ -365,6 +391,10 @@ export class Entrance {
 
     if (!this.#profiles.mayEnter(starter)) {
       return say(403);
+    }
+
+    if (!this.#hasAgentsLeft()) {
+      return say(429);
     }
 
     const encoder = new TextEncoder();

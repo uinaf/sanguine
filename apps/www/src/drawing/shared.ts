@@ -36,6 +36,7 @@ function notice({ why, isSaved, waiting, keeping, canEdit }: DrawingState, onDev
     case "paused":
       return "Paused";
     case "view_only":
+      return "Full · Watching";
     case "read_only":
       return "View only";
     case "device_blocked":
