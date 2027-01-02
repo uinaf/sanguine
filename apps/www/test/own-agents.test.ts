@@ -54,7 +54,7 @@ function open(isFull: () => boolean = () => false) {
     }
 
     expect(agents.setup("Visitor-0a0b0c0d")).toBe(client);
-    expect(agents.invite("Visitor-0a0b0c0d", view, client)).toBe(204);
+    expect(agents.invite("Visitor-0a0b0c0d", view, client)).toEqual({ remainingMs: limits.codeMs });
 
     return client;
   };
@@ -76,12 +76,23 @@ test("two tabs can connect one client and it can join only once", async () => {
   await vi.advanceTimersByTimeAsync(limits.codeMs - 1);
   expect(agents.setup(starter)).toBe(first);
   await vi.advanceTimersByTimeAsync(2);
-  expect(agents.invite(starter, view, first)).toBe(204);
-  expect(agents.invite(starter, view, first)).toBe(204);
+  expect(agents.invite(starter, view, first)).toEqual({ remainingMs: limits.codeMs });
+  await vi.advanceTimersByTimeAsync(limits.codeMs - 1000);
+  expect(agents.invite(starter, view, first)).toEqual({ remainingMs: 1000 });
   await join(first);
   expect(agents.invite(starter, view, first)).toBe(410);
   expect(await join(first)).toContain("does not work");
   expect(added).toHaveLength(1);
+});
+
+test("a newer client that found the tools makes a stale Connect refresh its setup", () => {
+  const { agents, invite } = open();
+  const starter = "Visitor-0a0b0c0d";
+  const first = invite();
+  const next = agents.setup(starter);
+  agents.listed(next);
+  expect(agents.invite(starter, view, first)).toBe(410);
+  expect(agents.setup(starter)).toBe(next);
 });
 
 test("a second tab can prepare setup without replacing an invitation", async () => {

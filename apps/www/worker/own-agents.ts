@@ -142,18 +142,16 @@ export function openOwnAgents({ add, mayEnter }: Options) {
         }
       }
     },
-    invite(starter: string, view: Box, code: string): 204 | 409 | 410 {
+    invite(starter: string, view: Box, code: string): { remainingMs: number } | 409 | 410 {
+      const now = Date.now();
+      const entry = setups.get(starter);
       const invited = codes.get(starter);
 
-      if (invited?.code === code && invited.until > Date.now()) {
-        codes.set(starter, { ...invited, until: Date.now() + limits.codeMs });
-
-        return 204;
+      if (invited?.code === code && invited.until > now) {
+        return entry?.ready && entry.until > now ? 410 : { remainingMs: invited.until - now };
       }
 
-      const entry = setups.get(starter);
-
-      if (!entry || entry.code !== code || entry.until <= Date.now()) {
+      if (!entry || entry.code !== code || entry.until <= now) {
         return 410;
       }
 
@@ -162,9 +160,9 @@ export function openOwnAgents({ add, mayEnter }: Options) {
       }
 
       setups.delete(starter);
-      codes.set(starter, { code, view, until: Date.now() + limits.codeMs });
+      codes.set(starter, { code, view, until: now + limits.codeMs });
 
-      return 204;
+      return { remainingMs: limits.codeMs };
     },
     async join(given: string): Promise<Told> {
       const taken = take(given);

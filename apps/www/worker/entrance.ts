@@ -624,7 +624,11 @@ export class Entrance {
           return say(403);
         }
 
-        return say(this.#ownAgents.invite(profile.writer, view.output, client));
+        const invitation = this.#ownAgents.invite(profile.writer, view.output, client);
+
+        return invitation === 409 || invitation === 410
+          ? say(invitation)
+          : say(204, null, { "Sanguine-Remaining-Ms": String(invitation.remainingMs) });
       }
 
       case "/stop-agent":

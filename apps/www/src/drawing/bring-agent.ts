@@ -48,21 +48,25 @@ export function bringAgent(view: ReturnType<typeof follower>) {
   connect.onclick = async () => {
     connect.disabled = true;
 
-    const answer = await fetch("/agents/connect", {
+    const response = await fetch("/agents/connect", {
       ...{ method: "POST", body: JSON.stringify(freeView()) },
       headers: { "Sanguine-Client": client },
       ...{ redirect: "error", cache: "no-store" },
-    })
-      .then((response) => response.status)
-      .catch(() => 0);
+    }).catch(() => undefined);
 
-    if (answer === 204) {
+    const answer = response?.status;
+    const remaining = Number(response?.headers.get("Sanguine-Remaining-Ms"));
+
+    if (answer === 204 && remaining > 0) {
       before = now;
       waiting = true;
-      expires = Date.now() + 300_000;
+      expires = Date.now() + remaining;
       view.start();
       copy.disabled = false;
-      status.textContent = "Tell OpenCode what to draw within 5 minutes:";
+      status.textContent =
+        remaining === 300_000
+          ? "Tell OpenCode what to draw within 5 minutes:"
+          : "Already connected. Tell OpenCode what to draw now:";
       ask.textContent =
         "Draw a lighthouse using only sanguine.join and sanguine.draw. If either tool is missing, stop. Don’t search the web.";
     } else if (answer === 410) {
