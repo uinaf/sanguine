@@ -33,6 +33,8 @@ import { owner, ownerHtml } from "./owner-page.ts";
 import { ownerPage } from "./owner.ts";
 import { type ObjectState, openSocket, type ServerSocket, takeSocket } from "./platform.ts";
 import { openPresence } from "./presence.ts";
+import { answerMcp } from "./mcp.ts";
+import { openOwnAgents } from "./own-agents.ts";
 import { openProfiles, type Profile } from "./profiles.ts";
 
 /** `ended`: the Worker saw the sign-in end, so this only tells whether the profile is still good. */
@@ -43,6 +45,8 @@ export type Action =
   | "canvas"
   | "presence"
   | "add-agent"
+  | "invite-agent"
+  | "mcp"
   | "stop-agent"
   | "pause-agent"
   | "resume-agent";
@@ -112,7 +116,7 @@ export function askEntrance(
     headers.set("upgrade", "websocket");
   }
 
-  const body = action.endsWith("-agent") ? request.body : null;
+  const body = action === "mcp" || action.endsWith("-agent") ? request.body : null;
 
   return env.ENTRANCE.getByName(canvas).fetch(
     new Request(asked, { headers, ...(body && { method: "POST", body }) }),
@@ -217,6 +221,7 @@ export class Entrance {
   readonly #join = openPresence();
   readonly #door = openDoor();
   readonly #artists: ReturnType<typeof openArtists>;
+  readonly #ownAgents: ReturnType<typeof openOwnAgents>;
   readonly #changes = openTurns();
   readonly #listings = openTurns();
 
@@ -232,6 +237,10 @@ export class Entrance {
       openDrawing: (writer) => this.#openDrawing(writer),
       ask: (letter, stopped) =>
         askForPicture(settingsOf(this.#env).ARTIST_KEY ?? "", letter, stopped),
+    });
+    this.#ownAgents = openOwnAgents({
+      add: this.#artists.add,
+      mayEnter: (writer) => this.#profiles.mayEnter(writer),
     });
   }
 
@@ -596,6 +605,12 @@ export class Entrance {
       return is(string(), cookie) ? say(204, null, { "Set-Cookie": cookie }) : say(cookie);
     }
 
+    if (pathname === "/mcp") {
+      return tester.until > Date.now()
+        ? answerMcp(await request.text(), tester.id, this.#ownAgents)
+        : say(403);
+    }
+
     const profile = this.#profiles.find(cookies, tester);
 
     if (pathname === "/ended") {
@@ -625,6 +640,14 @@ export class Entrance {
 
       case "/add-agent":
         return this.#addAgent(await request.text(), profile.writer);
+      case "/invite-agent": {
+        const view = safeParse(View, await request.text());
+
+        return view.success
+          ? say(200, this.#ownAgents.invite(profile.writer, tester.id, view.output))
+          : say(400);
+      }
+
       case "/stop-agent":
         return this.#stopAgent(await request.text());
       case "/pause-agent":

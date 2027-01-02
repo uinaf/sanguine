@@ -69,3 +69,11 @@ export const artists = {
   },
   ...{ url: "https://ollama.com/v1/chat/completions", model: "glm-5.4" },
 };
+
+/**
+ * Agents from outside, which also keep the limits of `artists`. `codeMs`: how long a code works. `idleMs`: when an agent leaves that gets no new strokes.
+ */
+export const ownAgents = {
+  ...{ codeMs: 300_000, idleMs: 60_000 },
+  ...{ messageBytes: 32 * 1024, lineLength: 800, nameLength: 64 },
+};
