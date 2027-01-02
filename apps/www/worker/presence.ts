@@ -19,7 +19,7 @@ type Delivery = {
 
 type Send = (text: string) => boolean;
 
-function viewer(connection: string, opened: number, send: Send) {
+function viewer(connection: string, opened: number, send: Send, everyMs: number) {
   const tabs = new Map<string, ReturnType<typeof follow>>();
 
   function follow() {
@@ -44,7 +44,7 @@ function viewer(connection: string, opened: number, send: Send) {
         const elapsed = capturedAt - opened;
 
         if (!stale) {
-          next = now + limits.everyMs;
+          next = now + everyMs;
         }
 
         if (stale || send(JSON.stringify({ connection, tab, writer, sequence, elapsed, sample }))) {
@@ -66,7 +66,7 @@ function viewer(connection: string, opened: number, send: Send) {
       }
 
       if (clear || move) {
-        next = Math.min(next, now + limits.everyMs);
+        next = Math.min(next, now + everyMs);
         timer = setTimeout(flush, Math.max(0, next - now));
       }
     }
@@ -241,10 +241,10 @@ export function openPresence() {
     }
   }
 
-  return (writer: string, send: Send, expires = Infinity) => {
+  return (writer: string, send: Send, expires = Infinity, everyMs = limits.everyMs) => {
     const opened = Date.now();
     const tab = crypto.randomUUID();
-    const own = viewer(tab, opened, send);
+    const own = viewer(tab, opened, send, everyMs);
     let debt = opened;
     let last = -1;
     let sequence = 0;

@@ -23,22 +23,23 @@ Set them all as Worker secrets in Cloudflare or with `wrangler secret put NAME -
 
 A profile ends 30 days after the last visit. Removing the `__Host-sanguine-profile` cookie makes a new person, who cannot claim the edits of the one before. Clearing site data also deletes strokes that were not sent yet.
 
-| Path                           | For a browser with a profile                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------ |
-| `GET /`                        | The page, and a profile cookie on the first visit                              |
-| `POST /profile/pass`           | A signed pass as plain text. 403: reload the page. 503: ask again              |
-| `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time        |
-| `GET /presence`                | The WebSocket for cursors and unfinished strokes                               |
-| `POST /agents/add`             | Adds an agent near what this person sees. 409: four are here already           |
-| `POST /agents/stop`            | Stops the agent with this name as a writer                                     |
-| `POST /agents/pause`           | Holds it still for 9 s. 404: not added by this person                          |
-| `POST /agents/resume`          | Lets it go on                                                                  |
-| `POST /agents/code`            | A code as plain text for an agent of this person. It works once, for 5 minutes |
-| `POST /mcp`                    | For MCP clients, without a profile. It refuses browsers                        |
-| `GET /owner`                   | Only for the owner: everybody who is here and the latest 200                   |
-| `GET /owner/marks`             | Only for the owner: every mark, and which ones are hidden                      |
+| Path                           | For a browser with a profile                                                                 |
+| ------------------------------ | -------------------------------------------------------------------------------------------- |
+| `GET /`                        | The page, and a profile cookie on the first visit                                            |
+| `POST /profile/pass`           | A signed pass as plain text. 403: reload the page. 503: ask again                            |
+| `GET /sanguine/canvas/drawing` | The WebSocket of the drawing. It needs that pass, and a new one in time                      |
+| `GET /presence`                | The WebSocket for cursors and unfinished strokes                                             |
+| `POST /agents/add`             | Adds an agent near what this person sees. 409: four are here already. 429: too many just now |
+| `POST /agents/stop`            | Stops the agent with this name as a writer                                                   |
+| `POST /agents/pause`           | Holds it still for 9 s. 404: not added by this person                                        |
+| `POST /agents/resume`          | Lets it go on                                                                                |
+| `POST /agents/code`            | A code as plain text for an agent of this person. It works once, for 5 minutes               |
+| `POST /mcp`                    | For MCP clients, without a profile. It refuses browsers                                      |
+| `GET /owner`                   | Only for the owner: everybody who is here and the latest 200                                 |
+| `GET /owner/marks`             | Only for the owner: every mark, and which ones are hidden                                    |
 
 - **A lost connection keeps its place for 10 seconds.** The entrance holds up to 16 places, 8 per profile. A page that says goodbye frees its place immediately. Another page of the same profile can use a waiting place if the drawing is full. The entrance forgets all places on restart. A returning page still needs a good pass.
+- **Who comes to a full canvas watches.** The pass for that page has no right to edit. It sees strokes and cursors, and says “Full · Watching”. Up to 50 can watch. When a place becomes free, the one who has watched for longest gets it without a reload.
 - **That time includes getting the pass and opening the socket.** Tabs of one browser take turns asking for passes. After a long outage, some can miss the deadline even if the network comes back in time. They keep their work on the device and try again.
 - **A page gives its cursor a random name.** It sends `?stream=UUID` on each connection until the page reloads. A new socket with that name replaces the old socket in the same profile. Another profile may use the same name. It gives no access. Older pages may omit the name.
 - **A quiet tab keeps its cursor.** If all eight cursor connections of a profile are taken, a new tab can still draw once it has a place. Its cursor may have to wait for a dead connection to close or expire, up to 10 minutes.
