@@ -162,7 +162,7 @@ const overlap = (one: Box, other: Box): number =>
 
 const steps = Array.from({ length: 13 }, (_, step) => step / 12);
 const size = { ofView: 0.216, least: 90, most: 600, smaller: [1, 0.75, 0.55], margin: 0.06 };
-const rings = [1, 2, 3, 4, 5, 6];
+const rings = [1, 2, 3, 4, 5, 6, 9, 13, 19, 28, 42];
 
 function squares(view: Box, side: number, ring: number): ReadonlyArray<Box> {
   const gap = ring * side * 1.1;
@@ -180,8 +180,9 @@ function squares(view: Box, side: number, ring: number): ReadonlyArray<Box> {
 }
 
 /**
- * Where an agent draws: a free square in what somebody sees, else a smaller one, else one just outside.
- * Only when all of that is full does it draw over something. `random` decides between equal ones.
+ * Where an agent draws: a free square in what somebody sees, else a smaller one, else the nearest one
+ * outside, as far as the edge of a crowded drawing. Only when all of that is full does it draw over
+ * something. `random` decides between equal ones.
  */
 export function findSpace(view: Box, taken: ReadonlyArray<Box>, random: () => number): Box {
   const side = Math.min(
