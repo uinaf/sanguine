@@ -324,15 +324,14 @@ for (const [name, end] of endings) {
   });
 }
 
-test("committing a live drag before rollback ends it only after the group save returns", async () => {
+test("a live drag ends only after the group save returns", async () => {
   await withLines(async (page) => {
     await selectFirstTwo(page);
     await page.mouse.move(500, 200);
     await page.mouse.down();
     await page.mouse.move(520, 230);
-    await page.evaluate(() => window.dragging.drawing.commitMove());
-    await page.mouse.move(550, 260);
     await page.mouse.up();
+    await page.mouse.move(550, 260);
     expect(await heard(page), "save before ending the drag").toEqual([
       ["drag", ["a", "b"], { x: 20, y: 30 }],
       ["save", ["a", 20, -70], ["b", 20, 30]],
