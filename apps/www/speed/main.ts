@@ -150,8 +150,8 @@ async function measure(from: string): Promise<number> {
       }
     }
 
-    await keepProfiles(url, [contextOne, contextTwo]);
     await Promise.all([waitReady(first), waitReady(second)]);
+    await keepProfiles(url, [contextOne, contextTwo]);
     const tab = await firstWelcome;
     await secondWelcome;
     await Promise.all([instrument(first, tab), instrument(second, tab)]);
