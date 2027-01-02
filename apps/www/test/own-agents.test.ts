@@ -68,6 +68,22 @@ function open(isFull: () => boolean = () => false) {
   return { agents, added, drawn, out, invite, join };
 }
 
+test("two tabs can connect one client and it can join only once", async () => {
+  const { agents, join, added } = open();
+  const starter = "Visitor-0a0b0c0d";
+  const first = agents.setup(starter);
+  agents.listed(first);
+  await vi.advanceTimersByTimeAsync(limits.codeMs - 1);
+  expect(agents.setup(starter)).toBe(first);
+  await vi.advanceTimersByTimeAsync(2);
+  expect(agents.invite(starter, view, first)).toBe(204);
+  expect(agents.invite(starter, view, first)).toBe(204);
+  await join(first);
+  expect(agents.invite(starter, view, first)).toBe(410);
+  expect(await join(first)).toContain("does not work");
+  expect(added).toHaveLength(1);
+});
+
 test("a second tab can prepare setup without replacing an invitation", async () => {
   const { agents, invite, join } = open();
   const first = invite();

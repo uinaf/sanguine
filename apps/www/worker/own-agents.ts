@@ -123,6 +123,8 @@ export function openOwnAgents({ add, mayEnter }: Options) {
       const existing = setups.get(starter);
 
       if (existing) {
+        existing.until = Date.now() + limits.codeMs;
+
         return existing.code;
       }
 
@@ -141,6 +143,14 @@ export function openOwnAgents({ add, mayEnter }: Options) {
       }
     },
     invite(starter: string, view: Box, code: string): 204 | 409 | 410 {
+      const invited = codes.get(starter);
+
+      if (invited?.code === code && invited.until > Date.now()) {
+        codes.set(starter, { ...invited, until: Date.now() + limits.codeMs });
+
+        return 204;
+      }
+
       const entry = setups.get(starter);
 
       if (!entry || entry.code !== code || entry.until <= Date.now()) {
