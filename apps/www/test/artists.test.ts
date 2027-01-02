@@ -82,6 +82,33 @@ test("an agent gives its place back when the room never answers", async () => {
   expect(asked).toHaveLength(limits.most + 1);
 });
 
+test("whoever asks too often, the next person can add an agent soon", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const { artists } = open(() => Promise.reject(new Error("the room is down")));
+
+  const add = async (starter: string) => {
+    const agent = await artists.add(view, starter);
+
+    return "why" in agent && agent.why;
+  };
+
+  for (let each = 0; each < limits.atOnce; each += 1) {
+    expect(await add("Visitor-1")).toBe("failed");
+  }
+
+  for (let each = 0; each < 100; each += 1) {
+    expect(await add("Visitor-1")).toBe("tooMany");
+  }
+
+  await vi.advanceTimersByTimeAsync(limits.nextMs);
+  expect(await add("Visitor-2")).toBe("failed");
+  expect(await add("Visitor-2")).toBe("tooMany");
+});
+
 test("the agents of somebody who is removed stop, and those of others go on", () => {
   const { artists, asked } = open(() => new Promise(() => {}));
 

@@ -132,6 +132,17 @@ test("who comes to a full canvas watches it live, and draws as soon as somebody 
   await late.getByText("The canvas is full. You can draw when somebody leaves.").waitFor();
   expect(await late.locator("#controls[inert]").count()).toBe(1);
   expect(await late.locator("#add-agent").isDisabled()).toBe(true);
+  expect(
+    await late.evaluate(async () => {
+      const body = JSON.stringify({ x: 0, y: 0, width: 800, height: 600 });
+
+      const asks = ["add", "code"].map((what) =>
+        fetch(`/agents/${what}`, { method: "POST", body }),
+      );
+
+      return (await Promise.all(asks)).map((answer) => answer.status);
+    }),
+  ).toEqual([403, 403]);
 
   await ann.mouse.move(450, 480);
   await ann.mouse.down();

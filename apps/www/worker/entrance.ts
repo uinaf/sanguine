@@ -7,7 +7,6 @@ import {
   minValue,
   number,
   object,
-  parse,
   parseJson,
   pipe,
   safeParse,
@@ -22,7 +21,6 @@ import { openDrawing, type OpenedDrawing } from "./drawing-client.ts";
 import { Drawing, Stroke } from "./drawing.ts";
 import { openDoor } from "./door.ts";
 import {
-  artists,
   passSeconds,
   ownerAnswerMs,
   presence as presenceLimits,
@@ -163,27 +161,7 @@ function openTurns() {
   };
 }
 
-function openHours(sql: ObjectState["storage"]["sql"]) {
-  const Count = object({ added: number() });
-
-  sql.exec(
-    "CREATE TABLE IF NOT EXISTS agents (hour INTEGER PRIMARY KEY, added INTEGER NOT NULL) STRICT",
-  );
-
-  return (): boolean => {
-    const hour = Math.floor(Date.now() / 3_600_000);
-
-    sql.exec("DELETE FROM agents WHERE hour < ?", hour);
-
-    const [row] = sql.exec(
-      `INSERT INTO agents VALUES (?, 1)
-       ON CONFLICT DO UPDATE SET added = min(added + 1, ?) RETURNING added`,
-      ...[hour, artists.eachHour + 1],
-    );
-
-    return parse(Count, row).added <= artists.eachHour;
-  };
-}
+const refusals = { full: 409, tooMany: 429, failed: 502 };
 
 type Work = (drawing: OpenedDrawing, over: AbortSignal) => Promise<Response>;
 
@@ -224,7 +202,6 @@ export class Entrance {
   readonly #door = openDoor();
   readonly #artists: ReturnType<typeof openArtists>;
   readonly #ownAgents: ReturnType<typeof openOwnAgents>;
-  readonly #hasAgentsLeft: () => boolean;
   readonly #changes = openTurns();
   readonly #listings = openTurns();
 
@@ -235,7 +212,6 @@ export class Entrance {
 
     this.#profiles = openProfiles(bound);
     this.#marks = openMarks(bound);
-    this.#hasAgentsLeft = openHours(bound.sql);
     this.#artists = openArtists({
       ...{ report, join: this.#join, hasPeople: () => this.#door.hasPeople() },
       openDrawing: (writer) => this.#openDrawing(writer),
@@ -244,7 +220,7 @@ export class Entrance {
     });
     this.#ownAgents = openOwnAgents({
       add: this.#artists.add,
-      mayEnter: (writer) => this.#profiles.mayEnter(writer),
+      mayEnter: (writer) => this.#profiles.mayEnter(writer) && this.#door.mayDraw(writer),
     });
   }
 
@@ -392,12 +368,8 @@ export class Entrance {
       return say(503);
     }
 
-    if (!this.#profiles.mayEnter(starter)) {
+    if (!this.#profiles.mayEnter(starter) || !this.#door.mayDraw(starter)) {
       return say(403);
-    }
-
-    if (!this.#hasAgentsLeft()) {
-      return say(429);
     }
 
     const encoder = new TextEncoder();
@@ -423,7 +395,7 @@ export class Entrance {
     const agent = await adding;
 
     if (!("writer" in agent)) {
-      return say(agent.why === "full" ? 409 : 502);
+      return say(refusals[agent.why]);
     }
 
     tell(`name ${agent.writer}`);
@@ -633,9 +605,13 @@ export class Entrance {
       case "/invite-agent": {
         const view = safeParse(View, await request.text());
 
-        return view.success
+        if (!view.success) {
+          return say(400);
+        }
+
+        return this.#door.mayDraw(profile.writer)
           ? say(200, this.#ownAgents.invite(profile.writer, view.output))
-          : say(400);
+          : say(403);
       }
 
       case "/stop-agent":

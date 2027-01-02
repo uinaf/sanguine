@@ -81,7 +81,7 @@ const count = (size: number, one: string, more: string): string =>
 
 const refusals: ReadonlyMap<number, string> = new Map([
   [409, "Four agents are drawing. Wait until one leaves."],
-  [429, "The agents need a break. Try again in an hour."],
+  [429, "Many agents came just now. Try again in a minute."],
 ]);
 
 function tellWho(drawing: ReadonlyArray<string>, paused: ReadonlyArray<string>): string {

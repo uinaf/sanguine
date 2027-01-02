@@ -265,16 +265,17 @@ export function openDoor() {
       openSeat({
         ...{ page, ...rest },
         take: ({ can }, id, seat) => {
-          release = can.has("edit") ? take(writer, id, seat.close) : watch(writer, id, seat);
           lobby.delete(page);
 
-          if (release !== undefined) {
-            return undefined;
+          const canEdit = can.has("edit");
+
+          if (canEdit !== mayDraw(writer)) {
+            return ReconnectReason.passNeeded;
           }
 
-          return can.has("edit") && !mayDraw(writer)
-            ? ReconnectReason.passNeeded
-            : ReconnectReason.full;
+          release = canEdit ? take(writer, id, seat.close) : watch(writer, id, seat);
+
+          return release === undefined ? ReconnectReason.full : undefined;
         },
         over: (end) => {
           lobby.delete(page);

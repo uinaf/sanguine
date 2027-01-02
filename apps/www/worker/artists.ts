@@ -33,7 +33,7 @@ type Why = "done" | "stopped" | "alone" | "unsaved" | "failed";
 
 type Added =
   | { readonly writer: string; readonly over: Promise<Why> }
-  | { readonly why: "full" | "failed" };
+  | { readonly why: "full" | "tooMany" | "failed" };
 
 type Artist = {
   readonly places: ReadonlyArray<Box>;
@@ -144,10 +144,24 @@ function openPen(join: Options["join"], writer: string, isPaused: () => boolean)
 export function openArtists({ openDrawing, join, ask, hasPeople, report }: Options) {
   const working = new Map<string, Artist>();
   const unused = new Set<string>();
+  let paidUntil = 0;
 
   let ahead:
     | { stop: AbortController; strokes: ReturnType<typeof readAhead<PenStroke>> }
     | undefined;
+
+  function mayAsk(): boolean {
+    const now = Date.now();
+    const next = Math.max(now, paidUntil) + limits.nextMs;
+
+    if (next > now + limits.atOnce * limits.nextMs) {
+      return false;
+    }
+
+    paidUntil = next;
+
+    return true;
+  }
 
   function nextLetter(): string {
     if (unused.size === 0) {
@@ -444,6 +458,10 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     ): Promise<Added> => {
       if (working.size >= limits.most) {
         return { why: "full" };
+      }
+
+      if (own === undefined && !mayAsk()) {
+        return { why: "tooMany" };
       }
 
       const names = new Set([...working.keys()].map((writer) => writer.split("-")[0]));

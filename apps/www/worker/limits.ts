@@ -56,7 +56,9 @@ export const accessKeys = { keptMs: 300_000, againMs: 30_000, answerMs: 5000 };
 export const assertion = { length: 8192, aheadSeconds: 60 };
 
 /**
- * `most`: agents at one time. `eachHour`: how many the whole canvas can add, whoever asks. Each has its own copy of the drawing in the memory of the entrance.
+ * `most`: agents at one time. Each has its own copy of the drawing in the memory of the entrance.
+ * `atOnce` and `nextMs`: how many the whole canvas can add in one go, and how soon one more. That makes
+ * about 100 in an hour, and nobody can use them up for the others for longer than `nextMs`.
  * `pictures`: what one draws before it leaves. `strokes` and `tokens` are for one picture. `penSpeed`:
  * sides of its square in a second. `answerMs`: for one whole picture. `flyMs`: its way to the first place. `aloneMs`: how long it goes on without anybody, which a reload needs.
  * `startMs`: how long it waits for the drawing to open. `stayMs`: when it leaves in any case. `lastSaveMs`: how long it waits for its last strokes.
@@ -64,7 +66,8 @@ export const assertion = { length: 8192, aheadSeconds: 60 };
 export const artists = {
   ...{
     most: 4,
-    eachHour: 100,
+    atOnce: 8,
+    nextMs: 36_000,
     pictures: 3,
     strokes: 24,
     tokens: 2000,
