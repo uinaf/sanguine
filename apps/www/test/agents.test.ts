@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 import { expect, test } from "vite-plus/test";
 
-import { assertionFor, limitedKey, openHost, signedIn } from "./host.ts";
+import { assertionFor, cookieIn, firstPass, limitedKey, openHost, signedIn } from "./host.ts";
 import { openSharedPage } from "./shared-page.ts";
 import { draw, marks, openHome, ready } from "./home-host.ts";
 
@@ -92,8 +92,9 @@ test("four agents draw at once, a fifth hears why not, and Stop keeps what is dr
 
 test("only a browser with a profile adds agents, and hears it when the model does not answer", async () => {
   const host = await openHost();
-  const visit = await host.ask("/");
-  const cookie = String(visit.headers["set-cookie"]).split(";")[0] ?? "";
+
+  const visit = await host.ask("/profile/pass", firstPass(host.origin));
+  const cookie = cookieIn(visit.headers["set-cookie"]);
   const body = JSON.stringify({ x: 0, y: 0, width: 800, height: 600 });
 
   const add = (asked: Partial<Parameters<typeof host.ask>[1]> = {}) =>

@@ -217,24 +217,36 @@ function writerIn(pass: string) {
   }
 }
 
-async function askForPass() {
-  const answer = await fetch("/profile/pass", {
-    method: "POST",
-    redirect: "error",
-    cache: "no-store",
-  });
+async function askForPass(signal: AbortSignal | null) {
+  const ask = () =>
+    fetch("/profile/pass", {
+      method: "POST",
+      headers: signal ? { "Sanguine-Visit": "1" } : {},
+      signal,
+      redirect: "error",
+      cache: "no-store",
+    });
+
+  const answer =
+    signal && navigator.locks
+      ? await navigator.locks.request("sanguine-visit", { signal }, ask)
+      : await ask();
 
   return { status: answer.status, pass: answer.status === 200 ? await answer.text() : "" };
 }
 
 function passesFor(you: () => string | null) {
   let isOver = false;
+  let first = true;
+  let visit: AbortController | undefined;
   let asked = 0;
 
   return async () => {
     asked += 1;
     const call = asked;
-    const { status, pass } = await askForPass();
+    visit?.abort();
+    visit = first ? new AbortController() : undefined;
+    const { status, pass } = await askForPass(visit?.signal ?? null);
 
     if (isOver || status === 403) {
       isOver = true;
@@ -253,6 +265,7 @@ function passesFor(you: () => string | null) {
     }
 
     isOver = (you() ?? writer) !== writer;
+    first = false;
 
     return isOver ? null : pass;
   };

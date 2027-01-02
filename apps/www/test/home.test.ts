@@ -13,6 +13,45 @@ import { openSharedPage } from "./shared-page.ts";
 import { stationary } from "./website-frames.ts";
 import { artwork, frame, staticHome } from "./website-home.ts";
 
+test("two tabs on the first visit draw as one person", async () => {
+  const { host, browser } = await openHome();
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const [first, second] = await Promise.all([context.newPage(), context.newPage()]);
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  await first.route("**/profile/pass", async (route) => {
+    started.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  await first.goto(host.origin);
+  await started.promise;
+  await second.goto(host.origin);
+
+  try {
+    await second.waitForFunction(async () => {
+      const { pending } = await navigator.locks.query();
+
+      return pending?.some(({ name }) => name === "sanguine-visit");
+    });
+  } finally {
+    release.resolve();
+  }
+
+  await Promise.all([ready(first), ready(second)]);
+  await draw(first, 300);
+  await expect.poll(() => marks(second).count()).toBe(1);
+  await draw(second, 450);
+  await expect.poll(() => marks(first).count()).toBe(2);
+
+  const writers = await marks(first).evaluateAll((all) =>
+    all.map((mark) => mark.getAttribute("data-writer")),
+  );
+
+  expect(writers[0]).toMatch(/^Visitor-/u);
+  expect(writers[1]).toBe(writers[0]);
+});
+
 test("an undo refused by the device can be tried again", async () => {
   const page = await openSharedPage(`
     export async function openDrawing({ onChange }) {
