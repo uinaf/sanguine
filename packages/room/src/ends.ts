@@ -141,6 +141,7 @@ export function accessReader(
 
       if (found.tag !== "found") {
         lost(found.tag);
+        stopped.throwIfAborted();
         throw new Broken(`the access lookup lost its claim: ${found.tag}`);
       }
 

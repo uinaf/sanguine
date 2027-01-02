@@ -932,11 +932,6 @@ export function newServer(number: number, setting: Setting): Server {
           ["closed", "down"].includes(stateOf(canvas))
         ) {
           stage.saw("room stopped during end of access");
-        } else if (
-          stage.story.servers > 1 &&
-          sayError(error).includes("the access lookup lost its claim: other_fence")
-        ) {
-          stage.saw("canvas taken during end of access");
         } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }

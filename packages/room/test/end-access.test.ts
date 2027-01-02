@@ -429,13 +429,39 @@ test("S2: a removal that finds its claim taken hears not yet, and is no failure 
   expect(here.problems).toEqual([]);
 });
 
-test("J12: whoever repeats a removal hears that another server has the canvas", async () => {
+test("J12: a repeated removal whose canvas was taken steps down without an alert", async () => {
   const here = openWorld();
 
   expect(await here.rooms.endAccess("canvas", removal(1))).toEqual(stored(1));
+  const door = await here.rooms.door("canvas");
   here.finds(() => Promise.resolve({ tag: "other_fence", fence: 2 }));
   expect(await here.rooms.endAccess("canvas", removal(1))).toEqual({ tag: "not_yet" });
+  expect(door.ended.aborted).toBe(true);
+  expect(here.problems).toEqual([]);
+});
+
+test("S9: a removal indexing earlier requests steps down silently when its canvas is taken", async () => {
+  const here = openWith();
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual(stored(1));
+  await fills(here, [1, 2]);
+  await becomes(() => isChecked(here), true);
+  await settle();
+  await here.rooms.reopen("canvas");
+  const door = await here.rooms.door("canvas");
+  here.finds(() => Promise.resolve({ tag: "other_fence", fence: 2 }));
+  expect(await here.rooms.endAccess("canvas", removal(2))).toEqual({ tag: "not_yet" });
+  expect(door.ended.aborted).toBe(true);
+  expect(here.problems).toEqual([]);
+});
+
+test("S9: another failure during a removal still raises an alert", async () => {
+  const { here, reply, call } = await removesAfterSave();
+
+  here.finds(() => Promise.resolve({ tag: "found", head: 999, start: 1, edits: [] }));
+  reply.resolve();
+  expect(await call).toEqual({ tag: "not_yet" });
+  await settle();
   expect(here.problems.map(({ error }) => String(error.cause))).toEqual([
-    expect.stringContaining("other_fence"),
+    expect.stringContaining("the log changed before a removal"),
   ]);
 });
