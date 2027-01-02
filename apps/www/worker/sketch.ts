@@ -162,7 +162,7 @@ const overlap = (one: Box, other: Box): number =>
 
 const steps = Array.from({ length: 13 }, (_, step) => step / 12);
 const size = { ofView: 0.216, least: 90, most: 600, smaller: [1, 0.75, 0.55], margin: 0.06 };
-const rings = [1, 2, 3, 4, 5, 6];
+const rings = Array.from({ length: 42 }, (_, ring) => ring + 1);
 
 function squares(view: Box, side: number, ring: number): ReadonlyArray<Box> {
   const gap = ring * side * 1.1;
@@ -180,8 +180,9 @@ function squares(view: Box, side: number, ring: number): ReadonlyArray<Box> {
 }
 
 /**
- * Where an agent draws: a free square in what somebody sees, else a smaller one, else one just outside.
- * Only when all of that is full does it draw over something. `random` decides between equal ones.
+ * Where an agent draws: a free square in what somebody sees, else a smaller one, else the nearest one
+ * outside, as far as the edge of a crowded drawing. Only when all of that is full does it draw over
+ * something. `random` decides between equal ones.
  */
 export function findSpace(view: Box, taken: ReadonlyArray<Box>, random: () => number): Box {
   const side = Math.min(
@@ -190,22 +191,39 @@ export function findSpace(view: Box, taken: ReadonlyArray<Box>, random: () => nu
     Math.min(view.width, view.height),
   );
 
-  const covered = (box: Box): number => {
-    const margin = box.width * size.margin;
+  const around = ({ x, y, width, height }: Box): Box => {
+    const margin = width * size.margin;
 
-    const around = {
-      ...{ x: box.x - margin, y: box.y - margin },
-      ...{ width: box.width + 2 * margin, height: box.height + 2 * margin },
+    return {
+      ...{ x: x - margin, y: y - margin },
+      ...{ width: width + 2 * margin, height: height + 2 * margin },
     };
+  };
 
-    return taken.reduce((sum, other) => sum + overlap(around, other), 0);
+  const isFree = (box: Box): boolean => {
+    const own = around(box);
+
+    return taken.every((other) => overlap(own, other) === 0);
+  };
+
+  const covered = (box: Box): number => {
+    const own = around(box);
+
+    return taken.reduce((sum, other) => sum + overlap(own, other), 0);
   };
 
   const inView = size.smaller.map((part) => squares(view, side * part, 0));
-  const outside = rings.map((ring) => squares(view, side, ring));
 
-  for (const some of [...inView, ...outside]) {
-    const free = some.filter((box) => covered(box) === 0);
+  function* nearestFirst() {
+    yield* inView;
+
+    for (const ring of rings) {
+      yield squares(view, side, ring);
+    }
+  }
+
+  for (const some of nearestFirst()) {
+    const free = some.filter(isFree);
     const one = free[Math.floor(random() * free.length)];
 
     if (one !== undefined) {

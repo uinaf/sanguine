@@ -27,7 +27,7 @@ type Added =
   | { readonly why: "full" | "failed" };
 
 type Artist = {
-  readonly space: () => Box | undefined;
+  readonly places: ReadonlyArray<Box>;
   readonly leave: () => Promise<Why>;
   readonly starter: string;
 };
@@ -309,7 +309,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
           return read === undefined ? [] : [boxOfInk(read)];
         });
 
-        const others = [...working.values()].flatMap(({ space: theirs }) => theirs() ?? []);
+        const others = [...working.values()].flatMap(({ places }) => places);
         const found = findSpace(view, [...art, ...drawn, ...others], Math.random);
 
         placed(found);
@@ -417,14 +417,14 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       const writer = `${name}-${crypto.randomUUID().slice(0, 6)}`;
       const stop = new AbortController();
       const started = Promise.withResolvers<"started">();
-      let space: Box | undefined;
+      const places: Array<Box> = [];
 
       const over = work(
         writer,
         view,
         stop.signal,
         (found) => {
-          space = found;
+          places.push(found);
           tellPlace(found);
         },
         () => started.resolve("started"),
@@ -447,8 +447,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       const latest = setTimeout(() => stop.abort(), limits.stayMs);
 
       working.set(writer, {
-        starter,
-        space: () => space,
+        ...{ starter, places },
         leave: () => {
           stop.abort();
 

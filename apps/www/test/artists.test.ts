@@ -3,7 +3,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { openArtists } from "../worker/artists.ts";
 import { artists as limits } from "../worker/limits.ts";
-import { readStroke } from "../worker/sketch.ts";
+import { type Box, readStroke } from "../worker/sketch.ts";
 import { openPresence } from "../worker/presence.ts";
 
 type Options = Parameters<typeof openArtists>[0];
@@ -238,4 +238,34 @@ test("when the prepared picture never begins, the agent asks for another one", a
 
   await vi.advanceTimersByTimeAsync(2000);
   expect("writer" in (await added)).toBe(true);
+});
+
+const isShared = (one: Box, other: Box) =>
+  one !== other &&
+  one.x < other.x + other.width &&
+  other.x < one.x + one.width &&
+  one.y < other.y + other.height &&
+  other.y < one.y + one.height;
+
+test("four agents that start at once never share a place, also before a stroke of theirs has arrived", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const { artists } = open(
+    roomThat(() => new Promise(() => {})),
+    line,
+  );
+
+  const places: Array<Box> = [];
+
+  for (let agent = 0; agent < 4; agent += 1) {
+    void artists.add(view, "Visitor-1", (place) => places.push(place));
+  }
+
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(places).toHaveLength(4 * limits.pictures);
+
+  expect(places.filter((one) => places.some((other) => isShared(one, other)))).toEqual([]);
 });
