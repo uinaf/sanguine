@@ -1,4 +1,4 @@
-import { instance, is } from "valibot";
+import { array, instance, is, nullable, number, object, parse } from "valibot";
 
 import { objectPartBytes, objectSpace } from "./budget.ts";
 import type { ClaimingJournal, ClientIds, Snapshots } from "./journal.ts";
@@ -185,4 +185,92 @@ export function openObjectClients(
     remember: (...given) => write(clients.remember(...given)),
     knows: (...asked) => question(() => clients.knows(...asked)),
   };
+}
+
+const Entry = object({ position: number(), entry: Blob });
+const Extent = object({ first: nullable(number()), entries: number(), bytes: nullable(number()) });
+const eachRead = 100;
+
+type Rewriting = {
+  readonly change: (entry: Uint8Array) => Uint8Array | undefined;
+  readonly check: () => void;
+  readonly longest: { readonly entries: number; readonly bytes: number };
+};
+
+/**
+ * Changes saved entries in place. Nothing else does that, and it is only for taking content away for
+ * good. What `change` or `check` throws leaves everything as it was. It also deletes every snapshot,
+ * because they can hold the old content. The caller has to end the room first. Says if it found
+ * something, and then the disk has the change.
+ */
+export async function rewriteLog(
+  storage: Pick<ObjectStorage, "sql" | "transactionSync" | "sync">,
+  canvas: string,
+  { change, check, longest }: Rewriting,
+): Promise<boolean> {
+  const { sql } = storage;
+
+  const hasFound = storage.transactionSync(() => {
+    const [row] = sql.exec(
+      `SELECT min(position) AS first, count(*) AS entries, sum(length(entry)) AS bytes
+       FROM entry WHERE canvas = ? AND log = ''`,
+      canvas,
+    );
+
+    const { first, entries, bytes } = parse(Extent, row);
+
+    if (first !== null && first !== 1) {
+      throw new Error(`the log starts at ${first}, so the canvas cannot open without a snapshot`);
+    }
+
+    if (entries > longest.entries) {
+      throw new Error("there are too many entries to open the canvas without a snapshot");
+    }
+
+    if (bytes !== null && bytes > longest.bytes) {
+      throw new Error("there are too many bytes to open the canvas without a snapshot");
+    }
+
+    let changes = 0;
+
+    for (let after = 0; ;) {
+      const rows = parse(array(Entry), [
+        ...sql.exec(
+          "SELECT position, entry FROM entry WHERE canvas = ? AND log = '' AND position > ? ORDER BY position LIMIT ?",
+          ...[canvas, after, eachRead],
+        ),
+      ]);
+
+      for (const { position, entry } of rows) {
+        const changed = change(new Uint8Array(entry));
+
+        if (changed !== undefined) {
+          changes += 1;
+          sql.exec(
+            "UPDATE entry SET entry = ? WHERE canvas = ? AND log = '' AND position = ?",
+            ...[changed, canvas, position],
+          );
+        }
+
+        after = position;
+      }
+
+      if (rows.length < eachRead) {
+        break;
+      }
+    }
+
+    check();
+
+    const snapshots = [...sql.exec("SELECT name FROM snapshot WHERE canvas = ?", canvas)];
+
+    sql.exec("DELETE FROM snapshot_part WHERE canvas = ?", canvas);
+    sql.exec("DELETE FROM snapshot WHERE canvas = ?", canvas);
+
+    return changes > 0 || snapshots.length > 0;
+  });
+
+  await storage.sync();
+
+  return hasFound;
 }

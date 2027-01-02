@@ -191,7 +191,7 @@ export async function startCloudflare(
   port: number,
   file?: string,
   options?: Options,
-): Promise<Hosted> {
+): Promise<Hosted & Pick<Workerd, "folder">> {
   const server = await openCloudflare(port, file, options);
 
   onTestFinished(server.stop);

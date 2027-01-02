@@ -1,0 +1,24 @@
+Break: Erasing deletes the snapshot that the canvas needs to open
+Promise: erased-means-gone
+Rule: S19
+Test: packages/cloudflare/test/erase.test.ts > nothing is erased: the log starts at 2
+
+diff --git a/packages/journal/src/object.ts b/packages/journal/src/object.ts
+index 679e2c1bd..b08266acb 100644
+--- a/packages/journal/src/object.ts
++++ b/packages/journal/src/object.ts
+@@ -216,13 +216,13 @@ export async function rewriteLog(
+        FROM entry WHERE canvas = ? AND log = ''`,
+       canvas,
+     );
+ 
+     const { first, entries, bytes } = parse(Extent, row);
+ 
+-    if (first !== null && first !== 1) {
++    if (first !== null && first < 1) {
+       throw new Error(`the log starts at ${first}, so the canvas cannot open without a snapshot`);
+     }
+ 
+     if (entries > longest.entries) {
+       throw new Error("there are too many entries to open the canvas without a snapshot");
+     }

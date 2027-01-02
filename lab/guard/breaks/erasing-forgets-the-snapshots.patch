@@ -1,0 +1,23 @@
+Break: Erasing leaves the old snapshots with the content
+Promise: erased-means-gone
+Rule: S19
+Test: packages/cloudflare/test/erase.test.ts > erasing leaves the same canvas, without the content in the log or in a late snapshot
+
+diff --git a/packages/journal/src/object.ts b/packages/journal/src/object.ts
+index 679e2c1bd..a481a7cba 100644
+--- a/packages/journal/src/object.ts
++++ b/packages/journal/src/object.ts
+@@ -261,13 +261,12 @@ export async function rewriteLog(
+     }
+ 
+     check();
+ 
+     const snapshots = [...sql.exec("SELECT name FROM snapshot WHERE canvas = ?", canvas)];
+ 
+-    sql.exec("DELETE FROM snapshot_part WHERE canvas = ?", canvas);
+     sql.exec("DELETE FROM snapshot WHERE canvas = ?", canvas);
+ 
+     return changes > 0 || snapshots.length > 0;
+   });
+ 
+   await storage.sync();

@@ -1,0 +1,24 @@
+Break: An object that is still on the canvas is erased
+Promise: erased-means-gone
+Rule: S19
+Test: packages/cloudflare/test/erase.test.ts > nothing is erased: still on the canvas
+
+diff --git a/packages/cloudflare/src/erase.ts b/packages/cloudflare/src/erase.ts
+index a929ac6d5..7d3011fb4 100644
+--- a/packages/cloudflare/src/erase.ts
++++ b/packages/cloudflare/src/erase.ts
+@@ -25,13 +25,13 @@ export async function eraseObjects(
+ 
+     const eraser = openEraser(ids);
+ 
+     const hasFound = await rewriteLog(storage, canvas, {
+       change: eraser.take,
+       check: () => {
+-        if (eraser.isAlive()) {
++        if (ids.size === 0 && eraser.isAlive()) {
+           throw new Error("an object is still on the canvas. Delete it before you erase it");
+         }
+       },
+       longest,
+     });
+ 

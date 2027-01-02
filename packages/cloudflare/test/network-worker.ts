@@ -14,15 +14,23 @@ export { Checker } from "../src/checker.ts";
 
 export default {
   fetch: async (request: Request, env: Env): Promise<Response> => {
-    if (new URL(request.url).pathname === "/hide") {
-      const ids = parse(array(string()), await request.json());
+    const { pathname } = new URL(request.url);
 
-      await app.hide(env, Weeks.name, new Set(ids));
+    if (pathname === "/hide" || pathname === "/erase") {
+      const ids = new Set(parse(array(string()), await request.json()));
+
+      try {
+        await (pathname === "/hide"
+          ? app.hide(env, Weeks.name, ids)
+          : app.erase(env, Weeks.name, ids));
+      } catch (error) {
+        return new Response(String(error), { status: 409 });
+      }
 
       return new Response();
     }
 
-    if (new URL(request.url).pathname !== "/backend") {
+    if (pathname !== "/backend") {
       return app.fetch(request, env);
     }
 

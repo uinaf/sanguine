@@ -10,7 +10,7 @@ index 182332d47..0f9412e50 100644
 @@ -308,7 +308,6 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
  
        if (pathname === backendPaths.hide) {
-         await this.#hidden.become(parse(AskedHidden, await request.json()));
+         await this.#hidden.become(parse(AskedObjects, await request.json()));
 -        await this.#rooms.reopen(asked.canvas);
  
          return new Response(null, { status: 204 });

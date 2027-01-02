@@ -1,0 +1,24 @@
+Break: Erasing stops after the first hundred entries
+Promise: erased-means-gone
+Rule: S19
+Test: packages/cloudflare/test/erase.test.ts > erasing leaves the same canvas, without the content in the log or in a late snapshot
+
+diff --git a/packages/journal/src/object.ts b/packages/journal/src/object.ts
+index 679e2c1bd..e1379166f 100644
+--- a/packages/journal/src/object.ts
++++ b/packages/journal/src/object.ts
+@@ -252,13 +252,13 @@ export async function rewriteLog(
+           );
+         }
+ 
+         after = position;
+       }
+ 
+-      if (rows.length < eachRead) {
++      if (rows.length > 0) {
+         break;
+       }
+     }
+ 
+     check();
+ 

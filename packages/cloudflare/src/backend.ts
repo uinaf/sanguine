@@ -38,6 +38,9 @@ export function openBackend(canvases: ObjectNamespace) {
 
       return parse(Ended, await answer.json());
     },
+    erase: async (canvas: string, ids: ReadonlySet<string>): Promise<void> => {
+      await ask(canvas, backendPaths.erase, { method: "POST", body: JSON.stringify([...ids]) });
+    },
     hide: async (canvas: string, ids: ReadonlySet<string>): Promise<void> => {
       await ask(canvas, backendPaths.hide, { method: "POST", body: JSON.stringify([...ids]) });
     },

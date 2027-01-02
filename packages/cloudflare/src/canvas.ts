@@ -19,10 +19,11 @@ import {
   type AgentState,
   type Asked,
   AskedEnd,
-  AskedHidden,
+  AskedObjects,
   backendPaths,
   readAsked,
 } from "./asked.ts";
+import { eraseObjects } from "./erase.ts";
 import { type Hidden, openHidden } from "./hidden.ts";
 
 type ObjectEnv = { readonly CHECKER: ObjectNamespace };
@@ -180,6 +181,7 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
     readonly #agents: ReadonlyArray<AnyAgent>;
     readonly #rooms: Rooms;
     readonly #hidden: Hidden;
+    readonly #storage: ObjectState["storage"];
     readonly #runs: Runs;
     readonly #end: ObjectState["abort"];
 
@@ -265,6 +267,7 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
 
       this.#rooms = rooms;
       this.#hidden = hidden;
+      this.#storage = storage;
       this.#end = (reason) => {
         state.abort(reason);
       };
@@ -287,6 +290,26 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
       });
     }
 
+    async #erase(canvas: string, ids: ReadonlyArray<string>): Promise<Response> {
+      if (mostIntents !== undefined) {
+        return new Response("The edits of agents are kept apart, so nothing is erased.", {
+          status: 409,
+        });
+      }
+
+      try {
+        await eraseObjects(
+          { storage: this.#storage, rooms: this.#rooms, longest: longestLog },
+          canvas,
+          new Set(ids),
+        );
+      } catch (error) {
+        return new Response(String(error), { status: 409 });
+      }
+
+      return new Response(null, { status: 204 });
+    }
+
     async #endAccess(canvas: string, request: Request): Promise<Response> {
       const { requestId, ...asked } = parse(AskedEnd, await request.json());
 
@@ -307,8 +330,12 @@ export function canvasClass<Env extends ObjectEnv = ObjectEnv>(
       const { pathname } = new URL(request.url);
       const asked = readAsked(request.url);
 
+      if (pathname === backendPaths.erase) {
+        return this.#erase(asked.canvas, parse(AskedObjects, await request.json()));
+      }
+
       if (pathname === backendPaths.hide) {
-        await this.#hidden.become(parse(AskedHidden, await request.json()));
+        await this.#hidden.become(parse(AskedObjects, await request.json()));
         await this.#rooms.reopen(asked.canvas);
 
         return new Response(null, { status: 204 });
