@@ -133,19 +133,19 @@ import "../canvas.css";
       <button aria-label="Close">×</button>
     </form>
     <h2 id="bring-title">Bring your agent</h2>
-    <p>Your own OpenCode can draw here, live, next to everybody. Once, in a terminal:</p>
+    <p>Run this in your terminal, then open OpenCode. Keep this command out of chat.</p>
     <div class="copy">
       <code id="bring-setup"></code>
       <button id="copy-setup">Copy</button>
     </div>
-    <p>Then tell OpenCode what to draw:</p>
+    <button id="connect-agent">Connect OpenCode</button>
+    <p id="connection" role="status"></p>
     <div class="copy">
       <code id="bring-ask"></code>
       <button id="copy-ask" disabled>
         Copy
       </button>
     </div>
-    <p>The code works once, for 5 minutes. Open this again for a new one.</p>
   </dialog>
 </Layout>
 <script>

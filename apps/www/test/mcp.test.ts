@@ -48,33 +48,44 @@ test("a person brings an own agent: the page gives the line, and the agent draws
   const line = ann.locator("#bring-ask");
   const other = await viewOf(ben);
 
-  await ann.route("**/agents/code", (route) =>
+  await ann.route("**/agents/connect", (route) =>
     route.continue({ postData: JSON.stringify({ x: 5000, y: 5000, width: 800, height: 600 }) }),
   );
 
-  const codeIn = async () => {
-    await ann.getByRole("button", { name: "Your agent" }).click();
-    await expect.poll(() => line.textContent()).toMatch(/ [0-9A-Z]{4}-[0-9A-Z]{4}\.$/u);
+  const outside: Array<string> = [];
+  ann.on("request", (request) => {
+    if (new URL(request.url()).origin !== host.origin) {
+      outside.push(new URL(request.url()).origin);
+    }
+  });
+  await ann.getByRole("button", { name: "Your agent" }).click();
+  const setup = await ann.locator("#bring-setup").innerText();
+  const prefix = `opencode mcp add sanguine --global --url ${host.origin}/mcp --header Sanguine-Client=`;
+  expect(setup.startsWith(prefix)).toBe(true);
+  const client = setup.slice(prefix.length);
+  const headers = { ...json, "Sanguine-Client": client };
+  const connect = ann.locator("#connect-agent");
+  await connect.click();
+  await ann.getByText(/hasn’t found the tools/u).waitFor();
+  expect(await line.textContent()).toBe("");
+  expect(await ann.locator("#copy-ask").isDisabled()).toBe(true);
+  expect(outside).toEqual([]);
 
-    return (await line.textContent())?.slice(-10, -1) ?? "";
-  };
+  const missing = await host.ask("/mcp", {
+    method: "POST",
+    headers,
+    body: message("tools/call", { name: "join", arguments: {} }),
+  });
 
-  const first = await codeIn();
-
-  expect(await line.textContent()).toContain("sanguine.join");
-
-  expect(await ann.locator("#bring-setup").textContent()).toBe(
-    `opencode mcp add sanguine --global --url ${host.origin}/mcp`,
-  );
-  await ann.keyboard.press("Escape");
-
-  const code = await codeIn();
-
-  expect(code).not.toBe(first);
+  expect(parse(Answer, missing.text).result.isError).toBe(true);
+  await host.ask("/mcp", { method: "POST", headers, body: message("tools/list") });
+  await connect.click();
+  await expect.poll(() => line.textContent()).toContain("sanguine.join");
+  expect(await line.textContent()).not.toContain(client);
 
   const call = async (name: string, values: object) => {
     const { text } = await host.ask("/mcp", {
-      ...{ method: "POST", headers: json },
+      ...{ method: "POST", headers },
       body: message("tools/call", { name, arguments: values }),
     });
 
@@ -85,7 +96,7 @@ test("a person brings an own agent: the page gives the line, and the agent draws
     return structuredContent?.agent;
   };
 
-  const agent = await call("join", { code });
+  const agent = await call("join", {});
 
   await sheet.waitFor({ state: "hidden" });
   await expect.poll(() => tagOn(ann).textContent()).toBe("Your agent");

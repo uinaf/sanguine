@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { ownAgentOf } from "../src/drawing/agents.ts";
 import type { Drawn, openArtists } from "./artists.ts";
@@ -17,6 +17,7 @@ type Code = {
 };
 
 type Run = {
+  readonly client: string;
   readonly queue: ReturnType<typeof openQueue>;
   picture: number;
   strokes: number;
@@ -37,23 +38,15 @@ export type Told = {
   readonly values?: { readonly agent: string };
 };
 
-const letters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
 const no = (text: string): Told => ({ text, isError: true });
 
 const wrongCode = no(
-  `This code does not work. It is wrong, was used, or is older than ${limits.codeMs / 60_000} minutes. Ask the person for a new one from the page.`,
+  "This connection does not work. Stop and ask the person to connect OpenCode on the page.",
 );
 
 const left = no(
-  "This agent is not on the canvas any more: it was done or stopped, or its time was over. Do not try again. The person can give you a new code.",
+  "This agent is not on the canvas any more: it was done or stopped, or its time was over. Do not try again.",
 );
-
-function makeCode(): string {
-  const all = Array.from({ length: 8 }, () => letters[randomInt(letters.length)]).join("");
-
-  return `${all.slice(0, 4)}-${all.slice(4)}`;
-}
 
 function openQueue() {
   const waiting: Array<Drawn> = [];
@@ -98,19 +91,16 @@ function openQueue() {
 }
 
 /**
- * Agents that people bring along. A code from the open page of a person says whose agent it is, and works
- * once. `join` changes it for the name of one run, and `draw` needs that name. On the canvas it is an agent
- * like all others, with the same limits; only its strokes come from outside.
+ * A person can invite a client once it has listed the tools. Only that client can join and draw.
  */
 export function openOwnAgents({ add, mayEnter }: Options) {
   const codes = new Map<string, Code>();
   const runs = new Map<string, Run>();
+  const ready = new Map<string, number>();
 
   function take(given: string): readonly [starter: string, code: Code] | undefined {
-    const plain = given.trim().toUpperCase();
-
     const found = [...codes].find(
-      ([starter, { code, until }]) => code === plain && until > Date.now() && mayEnter(starter),
+      ([starter, { code, until }]) => code === given && until > Date.now() && mayEnter(starter),
     );
 
     if (found !== undefined) {
@@ -121,18 +111,36 @@ export function openOwnAgents({ add, mayEnter }: Options) {
   }
 
   return {
-    invite(starter: string, view: Box): string {
+    listed(client: string) {
+      if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(client)) {
+        return;
+      }
+
+      ready.delete(client);
+
+      if (ready.size >= 256) {
+        ready.delete(ready.keys().next().value ?? "");
+      }
+
+      ready.set(client, Date.now() + limits.codeMs);
+    },
+    invite(starter: string, view: Box, code: string): boolean {
+      const until = ready.get(code);
+      ready.delete(code);
+
+      if (!until || until <= Date.now()) {
+        return false;
+      }
+
       for (const [other, { until }] of codes) {
         if (until <= Date.now()) {
           codes.delete(other);
         }
       }
 
-      const code = makeCode();
-
       codes.set(starter, { code, view, until: Date.now() + limits.codeMs });
 
-      return code;
+      return true;
     },
     async join(given: string): Promise<Told> {
       const taken = take(given);
@@ -149,7 +157,7 @@ export function openOwnAgents({ add, mayEnter }: Options) {
       const adding = add(code.view, starter, () => placed.resolve("placed"), {
         writer: ownAgentOf(starter),
         strokes: (stopped) => {
-          runs.set(agent, { queue, picture: 0, strokes: 0 });
+          runs.set(agent, { client: given, queue, picture: 0, strokes: 0 });
           stopped.addEventListener("abort", () => {
             runs.delete(agent);
             queue.close();
@@ -167,12 +175,10 @@ export function openOwnAgents({ add, mayEnter }: Options) {
             codes.set(starter, code);
           }
 
-          return no(
-            `${artists.most} agents are drawing already. Wait a little, then join with the newest code from the page.`,
-          );
+          return no(`${artists.most} agents are drawing already. Wait a little, then join again.`);
         }
 
-        return no("The canvas did not answer. Ask the person for a new code.");
+        return no("The canvas did not answer. Ask the person to reconnect.");
       }
 
       queue.stay();
@@ -183,10 +189,10 @@ export function openOwnAgents({ add, mayEnter }: Options) {
         text: `You are on the canvas, people see your cursor, and it waits for you. Your agent is "${agent}". Call draw NOW with only the one biggest shape. Do not plan the rest: after each call decide only the next 2 to 5 strokes.`,
       };
     },
-    draw({ agent, strokes, newPicture, done }: Draw): Told {
+    draw({ agent, strokes, newPicture, done }: Draw, client: string): Told {
       const run = runs.get(agent);
 
-      if (run === undefined || run.queue.isClosed()) {
+      if (run === undefined || run.client !== client || run.queue.isClosed()) {
         return left;
       }
 

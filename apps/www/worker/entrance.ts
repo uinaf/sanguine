@@ -103,6 +103,10 @@ export function askEntrance(env: Env, action: Action, request: Request): Promise
 
   const headers = new Headers({ cookie: request.headers.get("cookie") ?? "" });
 
+  if (action === "mcp" || action === "invite-agent") {
+    headers.set("Sanguine-Client", request.headers.get("Sanguine-Client") ?? "");
+  }
+
   if (action === "canvas" || action === "presence") {
     headers.set("upgrade", "websocket");
   }
@@ -574,8 +578,10 @@ export class Entrance {
       return is(string(), cookie) ? say(204, null, { "Set-Cookie": cookie }) : say(cookie);
     }
 
+    const client = request.headers.get("Sanguine-Client") ?? "";
+
     if (pathname === "/mcp") {
-      return answerMcp(await request.text(), this.#ownAgents);
+      return answerMcp(await request.text(), this.#ownAgents, client);
     }
 
     const profile = this.#profiles.find(cookies);
@@ -609,9 +615,11 @@ export class Entrance {
           return say(400);
         }
 
-        return this.#door.mayDraw(profile.writer)
-          ? say(200, this.#ownAgents.invite(profile.writer, view.output))
-          : say(403);
+        if (!this.#door.mayDraw(profile.writer)) {
+          return say(403);
+        }
+
+        return say(this.#ownAgents.invite(profile.writer, view.output, client) ? 204 : 409);
       }
 
       case "/stop-agent":

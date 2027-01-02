@@ -32,45 +32,50 @@ export function bringAgent(view: ReturnType<typeof follower>) {
   const copy = button("copy-ask");
   let before: ReadonlyArray<string> = [];
   let now: ReadonlyArray<string> = [];
-  let asked = 0;
+  const connect = button("connect-agent");
+  const status = label("connection");
+  let client = "";
   let following: string | undefined;
   let last: Peer["at"] | undefined;
   let radius = 0;
 
   copies("copy-setup", "bring-setup");
   copies("copy-ask", "bring-ask");
-  label("bring-setup").textContent =
-    `opencode mcp add sanguine --global --url ${location.origin}/mcp`;
+  connect.onclick = async () => {
+    const current = client;
+    connect.disabled = true;
 
-  async function getCode(): Promise<void> {
-    asked += 1;
-
-    const call = asked;
-
-    copy.disabled = true;
-    ask.textContent = "Getting a code…";
-
-    const code = await fetch("/agents/code", {
+    const ready = await fetch("/agents/connect", {
       ...{ method: "POST", body: JSON.stringify(freeView()) },
+      headers: { "Sanguine-Client": current },
       ...{ redirect: "error", cache: "no-store" },
     })
-      .then((answer) => (answer.ok ? answer.text() : ""))
-      .catch(() => "");
+      .then((answer) => answer.status === 204)
+      .catch(() => false);
 
-    if (call === asked) {
-      copy.disabled = code === "";
-      ask.textContent =
-        code === ""
-          ? "No code came. Close this and try again."
-          : `Draw a lighthouse using only the MCP tools sanguine.join and sanguine.draw. If unavailable, stop. Send this code only to sanguine.join: ${code}.`;
+    if (current === client && sheet.open) {
+      connect.disabled = ready;
+      copy.disabled = !ready;
+      status.textContent = ready
+        ? "Tell OpenCode what to draw within 5 minutes:"
+        : "OpenCode hasn’t found the tools. Run the command above, open OpenCode and try again.";
+      ask.textContent = ready
+        ? "Draw a lighthouse using only sanguine.join and sanguine.draw. If either tool is missing, stop. Don’t search the web."
+        : "";
     }
-  }
+  };
 
   open.onclick = () => {
     label("options").hidePopover();
     before = now;
+    client = crypto.randomUUID();
+    label("bring-setup").textContent =
+      `opencode mcp add sanguine --global --url ${location.origin}/mcp --header Sanguine-Client=${client}`;
+    copy.disabled = true;
+    connect.disabled = false;
+    ask.textContent = "";
+    status.textContent = "";
     sheet.showModal();
-    void getCode();
   };
 
   return {

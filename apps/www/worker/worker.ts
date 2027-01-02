@@ -15,7 +15,7 @@ const deny = (status: number, why: string | null = null): Response =>
 const actions: ReadonlyMap<string, { readonly action: Action; readonly method: string }> = new Map([
   ["/profile/pass", { action: "pass", method: "POST" }],
   ["/agents/add", { action: "add-agent", method: "POST" }],
-  ["/agents/code", { action: "invite-agent", method: "POST" }],
+  ["/agents/connect", { action: "invite-agent", method: "POST" }],
   ["/agents/stop", { action: "stop-agent", method: "POST" }],
   ["/agents/pause", { action: "pause-agent", method: "POST" }],
   ["/agents/resume", { action: "resume-agent", method: "POST" }],
@@ -204,7 +204,15 @@ async function agentAnswer(request: Request, env: Env): Promise<Response> {
 
   return body === undefined
     ? deny(413)
-    : askEntrance(env, "mcp", new Request(request.url, { method: "POST", body }));
+    : askEntrance(
+        env,
+        "mcp",
+        new Request(request.url, {
+          method: "POST",
+          body,
+          headers: { "Sanguine-Client": request.headers.get("Sanguine-Client") ?? "" },
+        }),
+      );
 }
 
 /** Serves everybody, and the pages of the owner only to them. */
