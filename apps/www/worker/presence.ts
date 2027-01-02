@@ -208,28 +208,36 @@ export function openPresence() {
     { writer: string; send: Send; told: string }
   >();
 
+  const leaving = new Map<string, number>();
   let again: ReturnType<typeof setTimeout> | undefined;
 
   function tellHere(): void {
-    const here = [...new Set([...streams.values()].map(({ writer }) => writer))].sort();
-    const text = JSON.stringify({ here });
+    const now = Date.now();
 
-    for (const one of streams.values()) {
-      if (one.told !== text && one.send(text)) {
-        one.told = text;
+    for (const [writer, until] of leaving) {
+      if (until <= now) {
+        leaving.delete(writer);
       }
     }
 
-    if ([...streams.values()].some(({ told }) => told !== text)) {
-      tellHereSoon();
-    }
-  }
+    const writers = [...streams.values()].map(({ writer }) => writer);
+    const text = JSON.stringify({ here: [...new Set([...writers, ...leaving.keys()])].sort() });
+    let wait = leaving.size > 0 ? Math.min(...leaving.values()) - now : Infinity;
 
-  function tellHereSoon(): void {
+    for (const one of streams.values()) {
+      if (one.told !== text) {
+        if (one.send(text)) {
+          one.told = text;
+        } else {
+          wait = Math.min(wait, limits.goneMs);
+        }
+      }
+    }
+
     clearTimeout(again);
 
-    if (streams.size > 0) {
-      again = setTimeout(tellHere, limits.goneMs);
+    if (streams.size > 0 && wait < Infinity) {
+      again = setTimeout(tellHere, Math.min(wait, limits.goneMs));
     }
   }
 
@@ -304,7 +312,8 @@ export function openPresence() {
       },
       leave: (): void => {
         if (streams.delete(own)) {
-          tellHereSoon();
+          leaving.set(writer, Date.now() + limits.goneMs);
+          tellHere();
           own.close();
           tell(null, Math.max(Date.now(), opened + last), true);
         }

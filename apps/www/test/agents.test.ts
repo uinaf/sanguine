@@ -381,6 +381,11 @@ test("above the button the page says who draws, and the list says who is finishe
   expect(await says.textContent()).toBe("3 agents are drawing.");
   await come();
   expect(await says.textContent()).toBe("Draw with friends and agents in real time.");
+
+  const list = page.locator("#drawers");
+
+  expect(await list.textContent(), "a relay that names nobody").toBe("Agents");
+  expect(await list.isVisible(), "the way to Undo").toBe(true);
 });
 
 test.each([
@@ -477,6 +482,10 @@ test("where there is room, zoom and links are always there, and elsewhere in the
       expect(left, `at ${width}`).toBeGreaterThan(ends[index - 1]?.[1] ?? 0);
     }
   }
+
+  const clips = await ann.locator("#options").evaluate((bar) => getComputedStyle(bar).overflow);
+
+  expect(clips, "the bar cuts no focus outline off").toBe("visible");
 
   await ann.setViewportSize({ width: 1000, height: 844 });
   expect(await zoomIn.isVisible()).toBe(false);

@@ -309,3 +309,19 @@ test("a person who leaves is gone for the others, and a stalled page hears it la
   vi.advanceTimersByTime(limits.goneMs);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test("each person who leaves counts for two more seconds, whoever comes or goes meanwhile", () => {
+  const { a, b, visit } = room();
+  const c = visit("cem");
+
+  b.leave();
+  vi.advanceTimersByTime(limits.goneMs - 500);
+  c.leave();
+  visit("dee");
+  expect(a.people().at(-1)).toEqual(["ann", "ben", "cem", "dee"]);
+  vi.advanceTimersByTime(500);
+  expect(a.people().at(-1)).toEqual(["ann", "cem", "dee"]);
+  vi.advanceTimersByTime(limits.goneMs - 500);
+  expect(a.people().at(-1)).toEqual(["ann", "dee"]);
+  expect(vi.getTimerCount()).toBe(0);
+});

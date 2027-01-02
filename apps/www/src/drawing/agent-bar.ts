@@ -263,10 +263,12 @@ export function agentBar(
 
     const isAlone = rows.size === 0 && people.length < 2;
 
-    open.hidden = isAlone || who.length === 0;
+    open.hidden = isAlone;
 
-    if (open.textContent !== who.join(" · ")) {
-      open.textContent = who.join(" · ");
+    const says = who.join(" · ") || "Agents";
+
+    if (open.textContent !== says) {
+      open.textContent = says;
     }
 
     const happens = tellWho(drawing);
