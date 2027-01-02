@@ -156,6 +156,7 @@
   visibility: hidden;
 }
 .canvas #agents li {
+  min-height: 44px;
   display: flex;
   align-items: center;
 }
@@ -269,6 +270,7 @@
   .canvas #options {
     position: fixed;
     inset: auto var(--edge) var(--base);
+    overflow: visible;
     display: flex;
     align-items: center;
     gap: 24px;

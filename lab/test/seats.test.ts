@@ -242,3 +242,38 @@ test("a cursor reconnects with the same name until the page is reloaded", async 
   expect(streams[3]).toMatch(/^[0-9a-f-]{36}$/u);
   expect(streams[3]).not.toBe(id);
 });
+
+test("a person whose connection to the room breaks is no longer here, although the cursor stream is still open", async () => {
+  const { origin } = await openRestricted();
+  const browser = await launch();
+  const page = await visit(browser, origin, assertionFor(ann));
+  const other = await visit(browser, origin, assertionFor(ben));
+  const pass = (await page.evaluate(() => restricted.getPass())) ?? expect.fail("no pass");
+  const [one, two] = [await connect(page, pass, 1), await connect(page, pass, 2)];
+
+  const stream = await page.evaluateHandle(() => new WebSocket("/presence"));
+
+  const heard = await other.evaluateHandle(() => {
+    const counts: Array<number> = [];
+
+    new WebSocket("/presence").onmessage = ({ data }) => {
+      const { here } = JSON.parse(String(data));
+
+      if (here !== undefined) {
+        counts.push(here.length);
+      }
+    };
+
+    return counts;
+  });
+
+  const now = () => heard.evaluate((counts) => counts.at(-1));
+
+  await expect.poll(now).toBe(2);
+  await one.close(4000);
+  await expect.poll(one.state).toBe(WebSocket.CLOSED);
+  expect(await stream.evaluate(({ readyState }) => readyState), "another tab is open").toBe(1);
+  await two.close(4000);
+  await expect.poll(now).toBe(1);
+  await expect.poll(() => stream.evaluate(({ readyState }) => readyState)).toBe(3);
+});

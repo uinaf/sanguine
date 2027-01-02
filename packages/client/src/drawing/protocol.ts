@@ -19,6 +19,7 @@ import {
 import { presence } from "./limits.ts";
 
 const id = pipe(string(), uuid());
+const writer = pipe(string(), maxLength(presence.maxWriter));
 
 const coordinate = pipe(
   number(),
@@ -46,15 +47,17 @@ const elapsed = pipe(number(), minValue(0));
 export const PresencePacket = object({ connection: id, elapsed, sample: Sample });
 
 /**
- * What a page gets: first `joined`, then the samples of others. `connection` and `elapsed` are those of
- * the page that gets it. `sequence` grows with each sample of one `tab`.
+ * What a page gets: first `joined`, then the samples of others, and `here` whenever somebody comes or
+ * goes: each writer with an open page once, this one too. A relay may leave `here` out. `connection` and
+ * `elapsed` are those of the page that gets it. `sequence` grows with each sample of one `tab`.
  */
 export const PresenceDelivery = union([
   object({ joined: id }),
+  object({ here: array(writer) }),
   object({
     ...PresencePacket.entries,
     tab: id,
-    writer: pipe(string(), maxLength(presence.maxWriter)),
+    writer,
     sequence: pipe(number(), integer(), minValue(1)),
   }),
 ]);

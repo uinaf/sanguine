@@ -27,7 +27,7 @@ const room = `
     return { loaded: Promise.resolve(), state: () => state, marks: () => marks, unsaved: () => [],
       save: async (_, ink) => { (window.saved ??= []).push(ink); },
       drags: () => drags, showDrag() {},
-      peers: () => peers, showPresence() {}, close() {} };
+      peers: () => peers, here: () => [], showPresence() {}, close() {} };
   }`;
 
 async function openPeers() {

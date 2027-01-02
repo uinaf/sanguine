@@ -203,7 +203,43 @@ const encoder = new TextEncoder();
 
 /** Cursors and unfinished strokes. Nothing here is stored, and each time is relative to its stream. */
 export function openPresence() {
-  const streams = new Set<ReturnType<typeof viewer>>();
+  const streams = new Map<
+    ReturnType<typeof viewer>,
+    { writer: string; send: Send; told: string }
+  >();
+
+  const leaving = new Map<string, number>();
+  let again: ReturnType<typeof setTimeout> | undefined;
+
+  function tellHere(): void {
+    const now = Date.now();
+
+    for (const [writer, until] of leaving) {
+      if (until <= now) {
+        leaving.delete(writer);
+      }
+    }
+
+    const writers = [...streams.values()].map(({ writer }) => writer);
+    const text = JSON.stringify({ here: [...new Set([...writers, ...leaving.keys()])].sort() });
+    let wait = leaving.size > 0 ? Math.min(...leaving.values()) - now : Infinity;
+
+    for (const one of streams.values()) {
+      if (one.told !== text) {
+        if (one.send(text)) {
+          one.told = text;
+        } else {
+          wait = Math.min(wait, limits.goneMs);
+        }
+      }
+    }
+
+    clearTimeout(again);
+
+    if (streams.size > 0 && wait < Infinity) {
+      again = setTimeout(tellHere, Math.min(wait, limits.goneMs));
+    }
+  }
 
   return (writer: string, send: Send, expires = Infinity) => {
     const opened = Date.now();
@@ -226,13 +262,15 @@ export function openPresence() {
         expires: ended ? Infinity : expires,
       };
 
-      for (const stream of streams) {
+      for (const stream of streams.keys()) {
         stream.offer(item);
       }
     }
 
-    streams.add(own);
     send(JSON.stringify({ joined: tab }));
+
+    streams.set(own, { writer, send, told: "" });
+    tellHere();
 
     return {
       receive: (text: string): boolean => {
@@ -274,6 +312,8 @@ export function openPresence() {
       },
       leave: (): void => {
         if (streams.delete(own)) {
+          leaving.set(writer, Date.now() + limits.goneMs);
+          tellHere();
           own.close();
           tell(null, Math.max(Date.now(), opened + last), true);
         }

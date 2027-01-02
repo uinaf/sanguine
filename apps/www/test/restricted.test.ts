@@ -286,7 +286,7 @@ test("two profiles draw, see each other, and find every stroke once after a cras
     return heard;
   });
 
-  await expect.poll(() => cursor.evaluate((heard) => heard.length)).toBe(1);
+  await expect.poll(() => cursor.evaluate((heard) => heard.length)).toBe(2);
 
   const stroke = crypto.randomUUID();
 

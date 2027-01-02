@@ -56,7 +56,13 @@ function newClient() {
     }
 
     return {
-      ...{ loaded: Promise.resolve(), marks: () => [], peers: () => [], unsaved: () => [] },
+      ...{
+        loaded: Promise.resolve(),
+        marks: () => [],
+        peers: () => [],
+        here: () => [],
+        unsaved: () => [],
+      },
       ...{ drop: async () => {}, sendAgain: async () => {}, showPresence: () => {} },
       ...{ drags: () => new Map(), showDrag: () => {} },
       save: async (_, ink) => {
