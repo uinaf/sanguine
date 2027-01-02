@@ -1,3 +1,5 @@
+import { setImmediate } from "node:timers/promises";
+
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
@@ -452,6 +454,50 @@ test("S9: a removal indexing earlier requests steps down silently when its canva
   expect(await here.rooms.endAccess("canvas", removal(2))).toEqual({ tag: "not_yet" });
   expect(door.ended.aborted).toBe(true);
   expect(here.problems).toEqual([]);
+});
+
+test("S9: an unrelated failure after a stop during a removal is not swallowed", async () => {
+  let interrupted: (() => Promise<void>) | undefined;
+
+  const here = openWith({
+    host: {
+      nextTurn: async () => {
+        const act = interrupted;
+        interrupted = undefined;
+
+        if (act !== undefined) {
+          await act();
+          throw new Error("unrelated failure");
+        }
+
+        await setImmediate();
+      },
+    },
+  });
+
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual(stored(1));
+  await fills(here, [1, 2]);
+  await becomes(() => isChecked(here), true);
+  await settle();
+  await here.rooms.reopen("canvas");
+  const door = await here.rooms.door("canvas");
+  here.reads(async (place, after, read) => {
+    const page = await read(place, after);
+
+    return page.tag === "entries" ? { ...page, entries: page.entries.slice(0, 1) } : page;
+  });
+  interrupted = async () => {
+    await here.another();
+    await door.renew();
+  };
+
+  const call = here.rooms.endAccess("canvas", removal(2));
+  expect(await call).toEqual({ tag: "not_yet" });
+  await settle();
+  expect(door.ended.aborted).toBe(true);
+  expect(here.problems.map(({ error }) => String(error.cause))).toEqual([
+    expect.stringContaining("unrelated failure"),
+  ]);
 });
 
 test("S9: another failure during a removal still raises an alert", async () => {

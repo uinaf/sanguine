@@ -1950,7 +1950,7 @@ function runRoom(start: Start): Room {
         try {
           await prefix;
         } catch (cause) {
-          if (stopped.signal.aborted) {
+          if (stopped.signal.aborted && cause === stopped.signal.reason) {
             return { tag: "not_yet" };
           }
 
@@ -1973,7 +1973,7 @@ function runRoom(start: Start): Room {
       try {
         known = await requests.retained(request, storedUpTo());
       } catch (cause) {
-        if (stopped.signal.aborted) {
+        if (stopped.signal.aborted && cause === stopped.signal.reason) {
           return { tag: "not_yet" };
         }
 
