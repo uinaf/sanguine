@@ -32,12 +32,38 @@ test("undo takes back this tab’s strokes and leaves another person’s edits a
   await expect.poll(() => marks(ann).count()).toBe(1);
   await ben.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => marks(ann).count()).toBe(2);
+  const restoredBy = await marks(ann).last().getAttribute("data-writer");
   await ann.keyboard.press("Control+z");
   await ready(ann);
   expect(await marks(ann).count()).toBe(2);
+  expect(await marks(ann).last().getAttribute("data-writer")).toBe(restoredBy);
   await ben.getByRole("button", { name: "Redo", exact: true }).click();
   await expect.poll(() => marks(ann).count()).toBe(1);
   expect(await marks(ann).getAttribute("data-mark")).toBe(first);
+});
+
+test("one undo takes back a whole selection and a new stroke ends redo", async () => {
+  const { visit } = await openHome();
+  const page = await visit(1280);
+  await ready(page);
+  await draw(page, 300);
+  await draw(page, 450);
+  await ready(page);
+  await page.locator('[data-tool="select"]').click();
+  await marks(page).first().press("Enter");
+  await marks(page).last().press("Shift+Enter");
+  await page.keyboard.press("Control+d");
+  await expect.poll(() => marks(page).count()).toBe(4);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => marks(page).count()).toBe(2);
+  await page.keyboard.press("Control+Shift+z");
+  await expect.poll(() => marks(page).count()).toBe(4);
+  await page.keyboard.press("Control+z");
+  await page.locator('[data-tool="pen"]').click();
+  await draw(page, 550);
+  await ready(page);
+  expect(await marks(page).count()).toBe(3);
+  expect(await page.locator("#redo").isDisabled()).toBe(true);
 });
 
 test("the built homepage shares unfinished ink and keeps a visitor’s move in SQLite", async () => {

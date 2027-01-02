@@ -1,0 +1,12 @@
+Break: Undo erases a stroke that somebody else restored
+Promise: undo-my-gesture
+Rule: U4
+Test: apps/www/test/home.test.ts > undo takes back this tab’s strokes and leaves another person’s edits alone
+
+--- a/apps/www/src/drawing/history.ts
++++ b/apps/www/src/drawing/history.ts
+@@ -40,3 +40,3 @@
+ 
+-        return mark?.writer === you && mark.ink === expected;
++        return mark?.ink === expected;
+       });
