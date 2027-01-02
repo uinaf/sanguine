@@ -1,9 +1,9 @@
-import { array, number, object, parse, safeParse, tuple, unknown } from "valibot";
+import { array, nullable, number, object, parse, safeParse, string, tuple, unknown } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { pausedMs } from "../src/drawing/limits.ts";
 import { openArtists } from "../worker/artists.ts";
-import { artists as limits } from "../worker/limits.ts";
+import { artists as limits, presence as roomLimits } from "../worker/limits.ts";
 import { type Box, readStroke } from "../worker/sketch.ts";
 import { openPresence } from "../worker/presence.ts";
 
@@ -11,6 +11,25 @@ type Options = Parameters<typeof openArtists>[0];
 
 const view = { x: 0, y: 0, width: 800, height: 600 };
 const gone = expect.stringContaining('"sample":null');
+
+const Cursor = object({
+  writer: string(),
+  sample: nullable(
+    object({
+      at: tuple([number(), number()]),
+      trail: array(unknown()),
+    }),
+  ),
+});
+
+const lastCursor = (seen: Array<string>, writer: string) =>
+  seen
+    .flatMap((text) => {
+      const read = safeParse(Cursor, JSON.parse(text));
+
+      return read.success && read.output.writer === writer ? [read.output.sample] : [];
+    })
+    .at(-1);
 
 function open(openDrawing: Options["openDrawing"], ask?: Options["ask"]) {
   const join = openPresence();
@@ -39,6 +58,11 @@ function open(openDrawing: Options["openDrawing"], ask?: Options["ask"]) {
 }
 
 test("Stop ends the question to the model at once, also while the room does not answer", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
   const writers: Array<string> = [];
 
   const { artists, seen, asked } = open((writer) => {
@@ -50,18 +74,37 @@ test("Stop ends the question to the model at once, also while the room does not 
   const added = artists.add(view, "Visitor-1");
 
   expect(asked.map(({ aborted }) => aborted)).toEqual([false]);
-  await artists.stop(writers[0] ?? expect.fail("no agent"));
+  const writer = writers[0] ?? expect.fail("no agent");
+  await artists.stop(writer);
   expect(asked.map(({ aborted }) => aborted)).toEqual([true]);
   expect(await added).toEqual({ why: "failed" });
-  await expect.poll(() => seen.at(-1)).toEqual(gone);
+  await vi.advanceTimersByTimeAsync(roomLimits.everyMs);
+  expect(lastCursor(seen, writer), "the stopped agent's cursor is cleared on time").toBeNull();
+  await vi.advanceTimersByTimeAsync(roomLimits.goneMs);
+  expect(lastCursor(seen, writer), "a later roster packet does not hide the clear").toBeNull();
 });
 
 test("an agent that cannot open the drawing leaves, and its cursor goes", async () => {
-  const { artists, seen, asked } = open(() => Promise.reject(new Error("the room is down")));
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const writers: Array<string> = [];
+
+  const { artists, seen, asked } = open((writer) => {
+    writers.push(writer);
+
+    return Promise.reject(new Error("the room is down"));
+  });
 
   expect(await artists.add(view, "Visitor-1")).toEqual({ why: "failed" });
   expect(asked.map(({ aborted }) => aborted)).toEqual([true]);
-  await expect.poll(() => seen.at(-1)).toEqual(gone);
+  const writer = writers[0] ?? expect.fail("no agent");
+  await vi.advanceTimersByTimeAsync(roomLimits.everyMs);
+  expect(lastCursor(seen, writer), "the failed agent's cursor is cleared on time").toBeNull();
+  await vi.advanceTimersByTimeAsync(roomLimits.goneMs);
+  expect(lastCursor(seen, writer), "a later roster packet does not hide the clear").toBeNull();
 });
 
 test("an agent gives its place back when the room never answers", async () => {
