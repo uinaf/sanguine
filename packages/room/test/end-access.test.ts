@@ -511,3 +511,48 @@ test("S9: another failure during a removal still raises an alert", async () => {
     expect.stringContaining("the log changed before a removal"),
   ]);
 });
+
+test("J12: cancellation on the last lookup after stale answers steps down without an alert", async () => {
+  const here = openWorld();
+
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual(stored(1));
+  const door = await here.rooms.door("canvas");
+  let tries = 0;
+  const missing = Promise.withResolvers<never>();
+  here.finds(() => {
+    tries += 1;
+
+    return tries < accessLookup.tries
+      ? Promise.resolve({ tag: "found", start: 1, head: 0, edits: [] })
+      : missing.promise;
+  });
+  const retry = here.rooms.endAccess("canvas", removal(1));
+
+  await passesUntil(here, () => tries === accessLookup.tries);
+  await here.another();
+  await door.renew();
+  expect(await retry).toEqual({ tag: "not_yet" });
+  await settle();
+  expect(door.ended.aborted).toBe(true);
+  expect(here.problems).toEqual([]);
+});
+
+test("J12: a lookup that keeps failing during a removal still raises an alert", async () => {
+  const here = openWorld();
+
+  expect(await here.rooms.endAccess("canvas", removal(1))).toEqual(stored(1));
+  let tries = 0;
+  here.finds(() => {
+    tries += 1;
+
+    return Promise.reject(new Error("unavailable"));
+  });
+  const retry = here.rooms.endAccess("canvas", removal(1));
+
+  await passesUntil(here, () => tries === accessLookup.tries);
+  expect(await retry).toEqual({ tag: "not_yet" });
+  await settle();
+  expect(here.problems.map(({ error }) => String(error.cause))).toEqual([
+    expect.stringContaining("could not check the retained log"),
+  ]);
+});
