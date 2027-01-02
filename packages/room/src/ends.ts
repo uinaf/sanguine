@@ -83,6 +83,10 @@ export async function retryLookup<T>(
 
       cause = new Error("the journal answered from behind the room");
     } catch (error) {
+      if (stopped.aborted && error === stopped.reason) {
+        throw error;
+      }
+
       cause = error;
     }
 
@@ -108,7 +112,7 @@ export function accessReader(
 
   async function timed<T>(ms: number, work: () => Promise<T>): Promise<T> {
     const late = Promise.withResolvers<never>();
-    const cancel = () => late.reject(new Error("the access lookup stopped"));
+    const cancel = () => late.reject(stopped.reason);
 
     const stop = later(clock, ms, () => {
       late.reject(new Error("the access lookup timed out"));
@@ -141,6 +145,7 @@ export function accessReader(
 
       if (found.tag !== "found") {
         lost(found.tag);
+        stopped.throwIfAborted();
         throw new Broken(`the access lookup lost its claim: ${found.tag}`);
       }
 

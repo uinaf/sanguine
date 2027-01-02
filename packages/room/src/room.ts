@@ -1950,7 +1950,11 @@ function runRoom(start: Start): Room {
         try {
           await prefix;
         } catch (cause) {
-          if (!local || stopped.signal.aborted) {
+          if (stopped.signal.aborted && cause === stopped.signal.reason) {
+            return { tag: "not_yet" };
+          }
+
+          if (!local) {
             throw cause;
           }
 
@@ -1964,7 +1968,17 @@ function runRoom(start: Start): Room {
     }
 
     if (opened.requests.has(request.requestId.join())) {
-      const known = await requests.retained(request, storedUpTo());
+      let known: number | undefined;
+
+      try {
+        known = await requests.retained(request, storedUpTo());
+      } catch (cause) {
+        if (stopped.signal.aborted && cause === stopped.signal.reason) {
+          return { tag: "not_yet" };
+        }
+
+        throw cause;
+      }
 
       if (known !== undefined) {
         const held = await answerTo(() => journal.renew(owner), clock, stopped.signal);
