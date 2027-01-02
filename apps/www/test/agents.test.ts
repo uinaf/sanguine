@@ -33,7 +33,7 @@ test("an agent draws beside two people, line by line, and one click takes back a
 
   await ann.reload();
   await ready(ann);
-  await ann.getByRole("button", { name: "1 agent" }).click();
+  await ann.locator("#drawers").click();
   await ann.getByRole("button", { name: /^Undo everything/u }).click();
   await expect.poll(() => byAgent(ben)).toBe(0);
   await cursor.first().waitFor({ state: "detached" });
@@ -68,7 +68,7 @@ test("four agents draw at once, a fifth hears why not, and Stop keeps what is dr
     .toContain("Four agents are drawing");
   await expect.poll(() => byAgent(ann), { timeout: 20_000 }).toBeGreaterThan(4);
 
-  await ann.getByRole("button", { name: "4 agents" }).click();
+  await ann.locator("#drawers").click();
 
   const stops = ann.getByRole("button", { name: /^Stop/u });
 
@@ -370,7 +370,7 @@ test("above the button the page says who draws, and the list says who is finishe
   await come("Pip-012345", "Fern-012345");
   expect(await says.textContent()).toBe("Pip and Fern are drawing.");
 
-  await page.getByRole("button", { name: "3 agents" }).click();
+  await page.getByRole("button", { name: "2 agents" }).click();
   expect(await page.locator("#agents li > span").allTextContents()).toEqual([
     "Fern · Drawing",
     "Pip · Drawing",
@@ -482,6 +482,34 @@ test("where there is room, zoom and links are always there, and elsewhere in the
   expect(await zoomIn.isVisible()).toBe(false);
   await menu.click();
   expect(await zoomIn.isVisible()).toBe(true);
+});
+
+test("an agent that has left is not counted, and its strokes can still be undone", async () => {
+  const page = await openSharedPage(`
+    const ink = JSON.stringify({ d: "M1 2L30 40", x: 0, y: 0, color: "red", width: 4, stroke: "s" });
+    const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true, you: "Visitor-01234567" };
+    const marks = [{ id: "1", writer: "Moss-012345", ink }];
+    const here = [state.you];
+    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    export async function openDrawing({ onChange }) {
+      window.leave = () => { peers = []; onChange(); };
+      return { loaded: Promise.resolve(), state: () => state, marks: () => marks, unsaved: () => [],
+        async saveAll() {}, drags: () => new Map(), showDrag() {}, peers: () => peers, here: () => here,
+        showPresence() {}, close() {} };
+    }`);
+
+  const who = page.locator("#drawers");
+  const rows = page.locator("#agents li > span");
+
+  await expect.poll(() => who.textContent()).toBe("1 person · 1 agent");
+  await who.click();
+  expect(await rows.allTextContents()).toEqual(["Pip · Drawing", "You", "Moss · Finished"]);
+  await page.evaluate("window.leave()");
+  await expect.poll(() => who.textContent()).toBe("1 person");
+  expect(await rows.allTextContents()).toEqual(["You", "Moss · Finished"]);
+  expect(await page.getByRole("button", { name: "Undo everything Moss drew" }).isVisible()).toBe(
+    true,
+  );
 });
 
 test("the page says who is here, also when nobody moves", async () => {

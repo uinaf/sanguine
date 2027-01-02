@@ -95,7 +95,8 @@ function tellEnd(writer: string, why: string): void {
 
 /**
  * "Add agent", and a list of who is here: each person with an open page, and the agents that draw or whose
- * strokes are still on the drawing. Stop an agent, or take away all it drew.
+ * strokes are still on the drawing. Stop an agent, or take away all it drew. The button counts only who is
+ * here now.
  */
 export function agentBar(
   room: Pick<OpenDrawing, "marks" | "peers" | "here" | "state" | "saveAll">,
@@ -164,7 +165,6 @@ export function agentBar(
 
     row.dataset["agent"] = writer;
     row.append(title, halt, undo);
-    list.prepend(row);
 
     return { row, halt, title };
   }
@@ -177,10 +177,6 @@ export function agentBar(
     known = room.here();
 
     const { you } = room.state();
-
-    for (const row of people) {
-      row.remove();
-    }
 
     people = known
       .filter((writer) => agentIn(writer) === undefined)
@@ -195,7 +191,21 @@ export function agentBar(
 
         return row;
       });
-    list.append(...people);
+  }
+
+  function renderOrder(here: ReadonlySet<string>): void {
+    const drawing: Array<HTMLElement> = [];
+    const finished: Array<HTMLElement> = [];
+
+    for (const [writer, { row }] of [...rows].toReversed()) {
+      (here.has(writer) ? drawing : finished).push(row);
+    }
+
+    const all = [...drawing, ...people, ...finished];
+
+    if (all.length !== list.children.length || all.some((row, at) => row !== list.children[at])) {
+      list.replaceChildren(...all);
+    }
   }
 
   function render(): void {
@@ -228,7 +238,7 @@ export function agentBar(
       }
     }
 
-    for (const [writer, { row, halt, title }] of rows) {
+    for (const [writer, { halt, title }] of rows) {
       const state = `${agentIn(writer)} · ${here.has(writer) ? "Drawing" : "Finished"}`;
 
       halt.hidden = !here.has(writer);
@@ -238,25 +248,28 @@ export function agentBar(
       }
 
       if (!shown.has(writer)) {
-        row.remove();
         rows.delete(writer);
       }
     }
 
+    renderOrder(here);
+
+    const drawing = [...rows.keys()].filter((writer) => here.has(writer));
+
     const who = [
       count(people.length, "person", "people"),
-      count(rows.size, "agent", "agents"),
+      count(drawing.length, "agent", "agents"),
     ].filter((part) => part !== "");
 
     const isAlone = rows.size === 0 && people.length < 2;
 
-    open.hidden = isAlone;
+    open.hidden = isAlone || who.length === 0;
 
     if (open.textContent !== who.join(" · ")) {
       open.textContent = who.join(" · ");
     }
 
-    const happens = tellWho([...rows.keys()].filter((writer) => here.has(writer)));
+    const happens = tellWho(drawing);
 
     if (happening.textContent !== happens) {
       happening.textContent = happens;
