@@ -402,7 +402,15 @@ type Connection = {
   over: AbortController;
 };
 
-type Saved = { key: string; work: Work; position: number; historyId: string };
+type SavedOriginal = Pick<Edit, "madeIn" | "madeAt" | "random" | "digest">;
+
+type Saved = {
+  key: string;
+  work: Work;
+  position: number;
+  historyId: string;
+  original?: SavedOriginal;
+};
 
 type Request = Extract<Work, { target: number }>;
 
@@ -472,6 +480,13 @@ export const runIn = (work: Work): number | undefined =>
 type Content = Pick<Edit, "changes" | "run" | "request" | "countsIn">;
 
 type EditName = Pick<Edit, "madeIn" | "madeAt" | "random">;
+
+const originalOf = ({ madeIn, madeAt, random, digest }: Edit): SavedOriginal => ({
+  madeIn,
+  madeAt,
+  random,
+  digest,
+});
 
 function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
   switch (work.kind) {
@@ -1419,7 +1434,10 @@ export async function openClient(
     const { edit } = open;
 
     if (how.state === "saved") {
-      saved = [...saved, { ...namedEdit(edit), position: how.position, historyId }];
+      saved = [
+        ...saved,
+        { ...namedEdit(edit), original: originalOf(edit), position: how.position, historyId },
+      ];
     } else {
       unseen = [...unseen, { ...open, how, historyId }];
     }
@@ -1448,7 +1466,10 @@ export async function openClient(
     unseen = unseen.filter((other) => other !== ended);
     separateRetry(ended.edit);
     notKept = notKept.filter((other) => other.key !== key);
-    saved = [...saved, { ...namedEdit(ended.edit), position, historyId }];
+    saved = [
+      ...saved,
+      { ...namedEdit(ended.edit), original: originalOf(ended.edit), position, historyId },
+    ];
   }
 
   function askForAll(): void {
@@ -2710,7 +2731,18 @@ export async function openClient(
       const clickedIn = isRequest(work) ? visible.historyId : historyId;
       const clickedAt = madeAt();
       const clickedAfter = peopleBefore;
-      const chosen = recorded.unseen.find(({ edit }) => keyOf(edit) === replaces);
+
+      const chosen =
+        replaces === undefined
+          ? undefined
+          : recorded.unseen.find(({ edit }) => keyOf(edit) === replaces);
+
+      const original =
+        chosen?.edit ??
+        (replaces === undefined
+          ? undefined
+          : recorded.saved.find((each) => each.key === replaces)?.original);
+
       const left = chosen?.how.state === "left" && !chosen.goesAfter ? chosen : undefined;
 
       if (replaces !== undefined && !listAll().some((each) => each.key === replaces)) {
@@ -2743,12 +2775,12 @@ export async function openClient(
             throw new RunIsOver("the restored canvas did not open, so no run can begin in it yet");
           }
 
-          if (chosen && work.kind === "changes") {
+          if (original !== undefined && work.kind === "changes") {
             changed.add(item);
 
-            const { digest: next } = await signed(contentOf(work, clickedIn, runOf), chosen.edit);
+            const { digest: next } = await signed(contentOf(work, clickedIn, runOf), original);
 
-            if (isSame(next, chosen.edit.digest)) {
+            if (isSame(next, original.digest)) {
               changed.delete(item);
             } else {
               content = next;
@@ -2778,7 +2810,7 @@ export async function openClient(
           throw error;
         }
 
-        const isSeparate = chosen && changed.has(item) && (!left || !unseen.includes(left));
+        const isSeparate = changed.has(item) && (!left || !unseen.includes(left));
         const failed = isSeparate ? key : (replaces ?? key);
 
         keeping = keeping.filter((other) => other.key !== key);
