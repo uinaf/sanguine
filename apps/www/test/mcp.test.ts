@@ -73,6 +73,7 @@ test("a person brings an own agent: the page gives the line, and the agent draws
   await ann.getByText(/hasn’t found the tools/u).waitFor();
   expect(await line.textContent()).toBe("");
   expect(await ann.locator("#copy-ask").isDisabled()).toBe(true);
+  expect(await ann.locator("#copy-ask").isVisible()).toBe(false);
   expect(outside).toEqual([]);
   await ann.keyboard.press("Escape");
   await ann.getByRole("button", { name: "Your agent" }).click();
@@ -88,6 +89,7 @@ test("a person brings an own agent: the page gives the line, and the agent draws
   await host.ask("/mcp", { method: "POST", headers, body: message("tools/list") });
   await connect.click();
   await expect.poll(() => line.textContent()).toContain("sanguine.join");
+  expect(await ann.locator("#copy-ask").isVisible()).toBe(true);
   expect(await line.textContent()).not.toContain(client);
 
   const call = async (name: string, values: object) => {
