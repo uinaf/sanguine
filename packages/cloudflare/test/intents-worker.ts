@@ -1,4 +1,4 @@
-import { time } from "./time.ts";
+import { clock, time } from "./time.ts";
 import { defineAgent } from "@sanguine.build/client/agent";
 import type { Change, OneOrMore } from "@sanguine.build/core/define";
 import { parse, parseJson, picklist, pipe, string } from "valibot";
@@ -8,6 +8,8 @@ import { canvasClass } from "../src/canvas.ts";
 import { type Operations, operationsOf } from "../src/intents.ts";
 import type { ObjectState } from "../src/platform.ts";
 import type { Bindings } from "../src/server.ts";
+
+Math.random = () => 0;
 
 const mostIntents = 3;
 
@@ -53,7 +55,7 @@ const pop = defineAgent(Weeks, {
 });
 
 const Shipped = canvasClass({
-  ...{ canvases: [Weeks], agents: [pip, pop], objectBytes: undefined, mostIntents },
+  ...{ canvases: [Weeks], agents: [pip, pop], objectBytes: undefined, mostIntents, clock },
 });
 
 function fail(why: string): never {
@@ -268,6 +270,9 @@ export class Canvas extends Shipped {
         break;
       case "/test/clock":
         time.standsAt = read("at") === "stand" ? Date.now() : undefined;
+        break;
+      case "/test/advance":
+        time.advance(Number(read("by")));
         break;
       case "/test/disk":
         return Response.json({
