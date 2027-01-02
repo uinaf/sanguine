@@ -403,14 +403,14 @@ When the page says that your work is saved, it stays saved, also when a server s
 - Checked by: [new strokes of a group go out as one edit, and a refusal takes all of them back](../packages/client/test/drawing.test.ts)
   - Caught this mistake: [The room receives only the first stroke of the copied selection](../lab/guard/breaks/a-room-keeps-only-the-first-copy.patch)
 
-#### The editor says when a stroke is under way, and keeps a move that is under way when an app takes back a change
+#### Escape clears a stroke without saving it, and releasing a drag or resize saves the visible move once
 
-- Checked by: [the app can end a move once before rolling the drawing back](../packages/client/test/editor.test.ts)
-  - Caught this mistake: [A rollback can keep an arrow move but loses a drag](../lab/guard/breaks/a-drag-is-lost-at-rollback.patch)
-- Checked by: [committing a resize before rollback keeps the visible corner and saves it only once](../packages/client/test/resize.test.ts)
-  - Caught this mistake: [Committing a move before rollback forgets the corner in the hand](../lab/guard/breaks/a-resize-is-lost-at-rollback.patch)
-- Checked by: [a stroke preview ends once on cancellation or just before saving](../packages/client/test/editor.test.ts)
-  - Caught this mistake: [An app still waits for a stroke after the person cancelled it](../lab/guard/breaks/a-stroke-stays-under-way-after-escape.patch)
+- Checked by: [a live drag ends only after the group save returns](../packages/client/test/drags.test.ts)
+  - Caught this mistake: [Letting go loses a drag](../lab/guard/breaks/a-drag-is-lost-on-release.patch)
+- Checked by: [releasing a resize keeps the visible corner and saves it only once](../packages/client/test/resize.test.ts)
+  - Caught this mistake: [Letting go loses a resize](../lab/guard/breaks/a-resize-is-lost-on-release.patch)
+- Checked by: [Escape removes the stroke preview without saving it](../packages/client/test/editor.test.ts)
+  - Caught this mistake: [A stroke stays visible after Escape](../lab/guard/breaks/a-stroke-stays-visible-after-escape.patch)
 
 #### The page offers a change you can send and keeps your choice when the list changes
 

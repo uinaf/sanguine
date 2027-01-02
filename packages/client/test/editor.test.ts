@@ -1441,43 +1441,37 @@ const moved = (x: number) => [
 
 const start = ["translate(0 -100)", "translate(0 0)", "translate(0 100)"];
 
-test("the app can end a move once before rolling the drawing back", async () => {
+test("a change of tool ends a held arrow move once", async () => {
   await using browser = await launchBrowser();
   const { page, groups, edits, hold } = await openHeld(browser);
-  const commit = () => page.evaluate(() => window.drawing.commitMove());
   await page.mouse.move(500, 200);
   await page.mouse.down();
   await page.mouse.move(545, 200);
   expect(await groups()).toEqual([]);
-  await commit();
-  expect(await groups(), "the drag still on screen").toEqual([moved(45)]);
-  await commit();
-  await page.mouse.move(600, 210);
   await page.mouse.up();
+  expect(await groups(), "the drag still on screen").toEqual([moved(45)]);
+  await page.mouse.move(600, 210);
   expect(await groups()).toEqual([]);
   await hold("ArrowLeft", 3);
-  await commit();
+  await page.evaluate(() => window.drawing.tool("pen"));
   expect(await groups(), "the held keys").toEqual([moved(42)]);
   await page.keyboard.up("ArrowLeft");
   expect(await groups()).toEqual([]);
-  await page.evaluate(() => window.drawing.tool("pen"));
   await page.mouse.down();
   await page.mouse.move(510, 440);
-  await commit();
   expect(await edits()).toEqual([]);
   await page.mouse.up();
   expect(await page.evaluate(() => window.edits.map(([id]) => id))).toEqual([null]);
 });
 
-test("a stroke preview ends once on cancellation or just before saving", async () => {
+test("Escape removes the stroke preview without saving it", async () => {
   await using browser = await launchBrowser();
   const page = await openSurface(browser);
 
   const shown = await page.evaluateHandle(() => {
     window.drawing.dispose();
-    const events: Array<boolean | "save"> = [];
+    const events: Array<string> = [];
     window.drawing = window.surface(document.querySelector("svg")!, {
-      strokePreview: (active) => events.push(active),
       save: () => events.push("save"),
       select() {},
       zoom() {},
@@ -1492,20 +1486,23 @@ test("a stroke preview ends once on cancellation or just before saving", async (
   await page.mouse.down();
   await page.mouse.move(220, 320);
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
-  expect(await events()).toEqual([true]);
+  const preview = page.locator('svg path[pointer-events="none"]');
+  expect(await preview.count()).toBe(1);
+  expect(await events()).toEqual([]);
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  expect(await events(), "cancel while the cursor is hidden").toEqual([false]);
+  expect(await preview.count()).toBe(0);
+  expect(await events(), "cancel while the cursor is hidden").toEqual([]);
   await page.mouse.click(220, 340);
-  expect(await events()).toEqual([true, false, "save"]);
+  expect(await events()).toEqual(["save"]);
   await page.evaluate(() => window.drawing.tool("box"));
   await page.keyboard.press("Enter");
   await page.keyboard.press("Shift+ArrowDown");
   await page.keyboard.press("Enter");
-  expect(await events()).toEqual([true, false, "save"]);
+  expect(await events()).toEqual(["save"]);
   await page.keyboard.press("Enter");
   await page.evaluate(() => window.drawing.dispose());
-  expect(await events()).toEqual([true, false]);
+  expect(await events()).toEqual([]);
 });
 
 test("held arrows show each step and save the whole move once, when the last one goes up", async () => {

@@ -1,0 +1,12 @@
+Break: Letting go loses a drag
+Promise: under-way
+Rule: #706
+Test: packages/client/test/drags.test.ts > a live drag ends only after the group save returns
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1425,3 +1425,3 @@
+     } else if (action.by.x || action.by.y) {
+-      commitMoveChanges(action.marks, action.items, action);
++      if (action.kind !== "drag") commitMoveChanges(action.marks, action.items, action);
+     } else if (action.kind === "drag" && action.pressed !== null) {

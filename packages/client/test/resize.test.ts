@@ -179,13 +179,12 @@ test("a resize sends no drag and saves no part of another person's move", async 
   });
 });
 
-test("committing a resize before rollback keeps the visible corner and saves it only once", async () => {
+test("releasing a resize keeps the visible corner and saves it only once", async () => {
   await withMarks([inkOf(box)], async (page) => {
     await select(page);
     await pull(page, "left top", -40, -20);
-    await page.evaluate(() => window.board.drawing.commitMove());
-    await page.mouse.move(280, 150);
     await page.mouse.up();
+    await page.mouse.move(280, 150);
     expect(await saves(page), "the corner that was on screen").toEqual([
       { id: "0", ink: { x: 0, y: 0, width: 4, color: "white", d: "M-140 -70H100V50H-140Z" } },
     ]);

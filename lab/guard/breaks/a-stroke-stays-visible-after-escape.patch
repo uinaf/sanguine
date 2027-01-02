@@ -1,0 +1,11 @@
+Break: A stroke stays visible after Escape
+Promise: under-way
+Rule: #706
+Test: packages/client/test/editor.test.ts > Escape removes the stroke preview without saving it
+
+--- a/packages/client/src/editor/surface.ts
++++ b/packages/client/src/editor/surface.ts
+@@ -1022,2 +1022,2 @@
+     marquee.remove();
+-    preview.remove();
++    if (ended?.kind !== "draw") preview.remove();
