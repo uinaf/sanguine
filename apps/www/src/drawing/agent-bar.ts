@@ -3,10 +3,22 @@ import type { OpenDrawing } from "@sanguine.build/client/drawing";
 
 import { agentIn, guestIn } from "./agents.ts";
 import { button, element, label, paper } from "./controls.ts";
+import { pausedMs } from "./limits.ts";
 import { type Box, follower, type Look } from "./follow.ts";
 
-const post = (path: string, body: string): Promise<Response> =>
-  fetch(path, { method: "POST", body, redirect: "error", cache: "no-store" });
+const post = (path: string, body: string, signal?: AbortSignal): Promise<Response> =>
+  fetch(path, {
+    ...{ method: "POST", body, redirect: "error", cache: "no-store" },
+    ...(signal && { signal }),
+  });
+
+const renewMs = pausedMs / 3;
+
+const change = (writer: string, what: "stop" | "pause" | "resume"): Promise<boolean> =>
+  post(`/agents/${what}`, writer, what === "stop" ? undefined : AbortSignal.timeout(renewMs)).then(
+    ({ ok }) => ok,
+    () => false,
+  );
 
 const inkedBy = (marks: ReadonlyArray<Mark>, writer: string): ReadonlyArray<Mark> =>
   marks.filter((mark) => mark.writer === writer && mark.ink !== "");
@@ -15,18 +27,16 @@ function say(problem: string): void {
   label("agent-problem").textContent = problem;
 }
 
-async function stop(writer: string): Promise<void> {
+async function tell(writer: string, what: "stop" | "pause" | "resume"): Promise<boolean> {
   say("");
 
-  try {
-    const { ok } = await post("/agents/stop", writer);
+  const ok = await change(writer, what);
 
-    if (!ok) {
-      say("Couldn’t stop the agent. Try again.");
-    }
-  } catch {
-    say("Couldn’t stop the agent. Try again.");
+  if (!ok) {
+    say(`Couldn’t ${what} the agent. Try again.`);
   }
+
+  return ok;
 }
 
 function freeWindow(): Box {
@@ -69,11 +79,17 @@ async function* linesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string
 const count = (size: number, one: string, more: string): string =>
   size === 0 ? "" : `${size} ${size === 1 ? one : more}`;
 
-function tellWho(drawing: ReadonlyArray<string>): string {
+function tellWho(drawing: ReadonlyArray<string>, paused: ReadonlyArray<string>): string {
   const [first, second] = drawing.map(agentIn);
 
   if (first === undefined) {
-    return "Draw with friends and agents in real time.";
+    const [still] = paused.map(agentIn);
+
+    if (still === undefined) {
+      return "Draw with friends and agents in real time.";
+    }
+
+    return paused.length === 1 ? `${still} is paused.` : `${paused.length} agents are paused.`;
   }
 
   if (drawing.length > 2) {
@@ -104,6 +120,9 @@ export function agentBar(
 ) {
   const view = follower(look, freeWindow);
   const add = button("add-agent");
+  const pause = button("pause-agent");
+  const own = new Map<string, number>();
+  let renewing = Promise.resolve();
   const open = button("drawers");
   const list = label("agents");
   const happening = label("happening");
@@ -155,10 +174,10 @@ export function agentBar(
     halt.ariaLabel = `Stop ${name}`;
     undo.textContent = "Undo";
     undo.ariaLabel = `Undo everything ${name} drew`;
-    halt.onclick = () => void stop(writer);
+    halt.onclick = () => void tell(writer, "stop");
     undo.onclick = () => {
       undone.add(writer);
-      void stop(writer);
+      void tell(writer, "stop");
       erase(writer);
       render();
     };
@@ -193,7 +212,7 @@ export function agentBar(
       });
   }
 
-  function renderOrder(here: ReadonlySet<string>): void {
+  function renderOrder(here: ReadonlyMap<string, boolean>): void {
     const drawing: Array<HTMLElement> = [];
     const finished: Array<HTMLElement> = [];
 
@@ -208,14 +227,72 @@ export function agentBar(
     }
   }
 
+  const ownHere = () => room.peers().filter(({ writer }) => own.has(writer));
+
+  function renderPause(): void {
+    const here = ownHere();
+    const [first, ...others] = here;
+
+    pause.hidden = first === undefined;
+
+    if (first !== undefined) {
+      const does = here.some(({ isPaused }) => !isPaused) ? "pause" : "resume";
+      const whom = others.length === 0 ? agentIn(first.writer) : "my agents";
+      const says = `${does === "pause" ? "Pause" : "Resume"} ${whom}`;
+
+      if (pause.textContent !== says) {
+        pause.textContent = says;
+        pause.dataset["does"] = does;
+      }
+    }
+  }
+
+  async function holdStill(writer: string, ask: () => Promise<boolean>): Promise<void> {
+    if (await ask()) {
+      own.set(writer, Date.now() + pausedMs);
+    }
+  }
+
+  async function pauseOrResume(): Promise<void> {
+    const here = ownHere();
+    const isPausing = here.some(({ isPaused }) => !isPaused);
+
+    pause.disabled = true;
+    await renewing;
+    await Promise.all(
+      here.map(async ({ writer, isPaused }) => {
+        if (!isPausing) {
+          own.set(writer, 0);
+          await tell(writer, "resume");
+        } else if (!isPaused) {
+          await holdStill(writer, () => tell(writer, "pause"));
+        }
+      }),
+    );
+    pause.disabled = false;
+  }
+
+  async function renew(): Promise<void> {
+    const paused = [...own].filter(([, until]) => until > Date.now());
+
+    await Promise.all(paused.map(([writer]) => holdStill(writer, () => change(writer, "pause"))));
+  }
+
+  setInterval(() => {
+    if (!pause.disabled) {
+      renewing = renew();
+    }
+  }, renewMs);
+
   function render(): void {
     renderPeople();
+    renderPause();
 
     for (const writer of undone) {
       erase(writer);
     }
 
-    const here = new Set(room.peers().map(({ writer }) => writer));
+    const here = new Map(room.peers().map(({ writer, isPaused }) => [writer, isPaused]));
 
     if (marks !== room.marks()) {
       marks = room.marks();
@@ -224,7 +301,7 @@ export function agentBar(
 
     const shown = new Map<string, string>();
 
-    for (const writer of new Set([...drew, ...here])) {
+    for (const writer of new Set([...drew, ...here.keys()])) {
       const name = agentIn(writer);
 
       if (name !== undefined && !undone.has(writer)) {
@@ -239,7 +316,9 @@ export function agentBar(
     }
 
     for (const [writer, { halt, title }] of rows) {
-      const state = `${agentIn(writer)} · ${here.has(writer) ? "Drawing" : "Finished"}`;
+      const now = here.get(writer) === true ? "Paused" : "Drawing";
+      const doing = here.has(writer) ? now : "Finished";
+      const state = `${agentIn(writer)} · ${doing}`;
 
       halt.hidden = !here.has(writer);
 
@@ -271,7 +350,10 @@ export function agentBar(
       open.textContent = says;
     }
 
-    const happens = tellWho(drawing);
+    const happens = tellWho(
+      drawing.filter((writer) => here.get(writer) === false),
+      drawing.filter((writer) => here.get(writer) === true),
+    );
 
     if (happening.textContent !== happens) {
       happening.textContent = happens;
@@ -296,6 +378,8 @@ export function agentBar(
           view.place(agent, { x, y, width, height });
         } else if (kind === "name") {
           writer = words[0] ?? "";
+          own.set(writer, 0);
+          render();
         } else if (kind === "over") {
           tellEnd(writer, words[0] ?? "");
         }
@@ -332,6 +416,7 @@ export function agentBar(
   }
 
   add.onclick = () => void addOne();
+  pause.onclick = () => void pauseOrResume();
 
   return { render };
 }

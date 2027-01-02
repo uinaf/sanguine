@@ -104,6 +104,39 @@
 .canvas #agent-problem:not(:empty) + #happening {
   display: none;
 }
+.canvas #begin div {
+  display: flex;
+  gap: 12px;
+}
+.canvas #pause-agent:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.canvas #pause-agent::before {
+  content: "";
+  width: 3px;
+  height: 11px;
+  border-inline: 2px solid;
+}
+.canvas #pause-agent[data-does="resume"]::before {
+  width: 0;
+  height: 0;
+  border: solid transparent;
+  border-width: 6px 0 6px 9px;
+  border-left-color: currentColor;
+}
+.canvas #pause-agent {
+  min-height: 46px;
+  padding-inline: 16px;
+  border: 1px solid #383838;
+  background: #151515;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.canvas #pause-agent:hover {
+  background: #222;
+}
 .canvas #add-agent {
   display: flex;
   align-items: center;

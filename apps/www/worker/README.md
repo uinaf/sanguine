@@ -36,6 +36,8 @@ An account can have 64 active browser profiles. Use an existing browser if a new
 | `GET /presence`                | The WebSocket for cursors and unfinished strokes                                |
 | `POST /agents/add`             | Adds an agent near what this person sees. 409: four are here already            |
 | `POST /agents/stop`            | Stops the agent with this name as a writer                                      |
+| `POST /agents/pause`           | Holds it still for 9 s. 404: not added by this person                           |
+| `POST /agents/resume`          | Lets it go on                                                                   |
 | `GET /owner`                   | Only for the owner: everybody who came, and who is removed. Others get 404      |
 | `GET /owner/marks`             | Only for the owner: every mark, and which ones are hidden. Others get 404       |
 

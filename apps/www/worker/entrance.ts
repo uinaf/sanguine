@@ -43,7 +43,9 @@ export type Action =
   | "canvas"
   | "presence"
   | "add-agent"
-  | "stop-agent";
+  | "stop-agent"
+  | "pause-agent"
+  | "resume-agent";
 
 const canvas = Drawing.name;
 const streamId = pipe(string(), uuid());
@@ -110,7 +112,7 @@ export function askEntrance(
     headers.set("upgrade", "websocket");
   }
 
-  const body = action === "add-agent" || action === "stop-agent" ? request.body : null;
+  const body = action.endsWith("-agent") ? request.body : null;
 
   return env.ENTRANCE.getByName(canvas).fetch(
     new Request(asked, { headers, ...(body && { method: "POST", body }) }),
@@ -625,6 +627,14 @@ export class Entrance {
         return this.#addAgent(await request.text(), profile.writer);
       case "/stop-agent":
         return this.#stopAgent(await request.text());
+      case "/pause-agent":
+      case "/resume-agent": {
+        const isPaused = pathname === "/pause-agent";
+        const isTheirs = this.#artists.pause(await request.text(), profile.writer, isPaused);
+
+        return say(isTheirs ? 204 : 404);
+      }
+
       case "/canvas":
         return this.#seat(profile);
       case "/presence":

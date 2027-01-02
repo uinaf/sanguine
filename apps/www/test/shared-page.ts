@@ -18,7 +18,7 @@ const html = `<link rel="stylesheet" href="/site.css" />
   <body class="home canvas">
   <div id="studio" hidden><svg id="paper"></svg></div><p id="save"></p>
   <div id="controls"></div><button id="share"></button>
-  <div id="begin"><p id="agent-problem"></p><p id="happening"></p><button id="add-agent"></button></div>
+  <div id="begin"><p id="agent-problem"></p><p id="happening"></p><button id="add-agent"></button><button id="pause-agent" hidden></button></div>
   <header>
     <button id="drawers" popovertarget="agents"></button>
     <ul id="agents" popover="auto"></ul>

@@ -161,7 +161,7 @@ test("a component outside of an editor hears what it needs", () => {
 
 test("the cursor of a peer has a name only when the app gives one", () => {
   const peer: Peer = {
-    ...{ tab: "tab", writer: "w-17", color: "red" },
+    ...{ tab: "tab", writer: "w-17", color: "red", isPaused: false },
     ...{ at: { x: 3, y: -4 }, trail: [] },
   };
 

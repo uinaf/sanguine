@@ -88,13 +88,21 @@ const ann: Peer = {
   writer: "Ann",
   at: { x: 3, y: 4 },
   color: "red",
+  isPaused: false,
   trail: [
     { x: 1, y: 2 },
     { x: 3, y: 4 },
   ],
 };
 
-const ben: Peer = { tab: "b", writer: "Ben", at: { x: 5, y: 6 }, color: "white", trail: [] };
+const ben: Peer = {
+  tab: "b",
+  writer: "Ben",
+  at: { x: 5, y: 6 },
+  color: "white",
+  isPaused: false,
+  trail: [],
+};
 
 const annDrawn = {
   ...{ tab: "a", at: "translate(3 4)", fill: "#92c8ff", name: "Ann" },
@@ -111,6 +119,7 @@ const crowd = (step: number) =>
     tab: String(index),
     writer: `Tester ${index}`,
     at: { x: step + 127, y: index },
+    isPaused: false,
     color: index % 2 === 0 ? "red" : "white",
     trail: Array.from({ length: 128 }, (__, point) => ({ x: step + point, y: index })),
   }));
@@ -217,7 +226,7 @@ const follow = (page: Page, places: ReadonlyArray<Peer["at"]>, draws = false) =>
           const at = places[next] ?? { x: 0, y: 0 };
           const trail = draws ? places.slice(Math.max(0, next - 9), next + 1) : [];
 
-          window.deliver([{ tab: "a", writer: "Ann", at, color: "red", trail }]);
+          window.deliver([{ tab: "a", writer: "Ann", at, color: "red", isPaused: false, trail }]);
         }
 
         window.speedFrames.splice(0).forEach((act) => act(now));
@@ -316,7 +325,9 @@ test("a late sample does not send a cursor back", async () => {
         seen.push(Number(/-?[\d.]+/u.exec(cursor?.getAttribute("transform") ?? "")?.[0]));
       }
 
-      window.deliver([{ tab: "a", writer: "Ann", at: { x, y: 0 }, color: "red", trail: [] }]);
+      window.deliver([
+        { tab: "a", writer: "Ann", at: { x, y: 0 }, color: "red", isPaused: false, trail: [] },
+      ]);
     }
 
     return seen;
@@ -552,7 +563,7 @@ test("the peers lie over the drawing once, let every press through and leave wit
 });
 
 const peer = (tab: string, writer: string, x: number, y: number): Peer => ({
-  ...{ tab, writer, at: { x, y }, color: "red", trail: [] },
+  ...{ tab, writer, at: { x, y }, color: "red", isPaused: false, trail: [] },
 });
 
 test("every name stays on the screen at each edge, also after the view moved", async () => {

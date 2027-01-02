@@ -142,7 +142,7 @@ test("an Undo that was not saved puts the agent's row back, and the next one tak
     const writer = "Pip-012345";
     const ink = JSON.stringify({ d: "M1 2L30 40", x: 0, y: 0, color: "red", width: 4, stroke: "s" });
     let marks = [{ id: "1", writer, ink }, { id: "2", writer: "Visitor-1", ink }];
-    const peers = [{ tab: "a", writer, at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    const peers = [{ tab: "a", writer, at: { x: 3, y: 4 }, color: "red", trail: [], isPaused: false }];
     const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
     let isFull = true;
     export async function openDrawing({ onChange }) {
@@ -326,7 +326,7 @@ test("in a window with no room between the tools, the view stays where it is", a
 test("the list closes when its last agent leaves without a stroke", async () => {
   const page = await openSharedPage(`
     const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
-    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [], isPaused: false }];
     export async function openDrawing({ onChange }) {
       window.leave = () => { peers = []; onChange(); };
       return { loaded: Promise.resolve(), state: () => state, marks: () => [], unsaved: () => [],
@@ -347,7 +347,7 @@ test("above the button the page says who draws, and the list says who is finishe
     const ink = JSON.stringify({ d: "M1 2L30 40", x: 0, y: 0, color: "red", width: 4, stroke: "s" });
     const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true };
     const marks = [{ id: "1", writer: "Moss-012345", ink }];
-    const cursor = { at: { x: 3, y: 4 }, color: "red", trail: [] };
+    const cursor = { at: { x: 3, y: 4 }, color: "red", trail: [], isPaused: false };
     let peers = [];
     export async function openDrawing({ onChange }) {
       window.come = (...writers) => {
@@ -499,7 +499,7 @@ test("an agent that has left is not counted, and its strokes can still be undone
     const state = { why: null, isSaved: true, waiting: false, keeping: false, canEdit: true, you: "Visitor-01234567" };
     const marks = [{ id: "1", writer: "Moss-012345", ink }];
     const here = [state.you];
-    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [] }];
+    let peers = [{ tab: "a", writer: "Pip-012345", at: { x: 3, y: 4 }, color: "red", trail: [], isPaused: false }];
     export async function openDrawing({ onChange }) {
       window.leave = () => { peers = []; onChange(); };
       return { loaded: Promise.resolve(), state: () => state, marks: () => marks, unsaved: () => [],
@@ -542,3 +542,137 @@ test("the page says who is here, also when nobody moves", async () => {
   await expect.poll(() => who.isVisible()).toBe(false);
   expect(await ann.locator("#agents:popover-open").count()).toBe(0);
 });
+
+test("a person pauses the own agent, sees that it is paused, and lets it go on", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1280);
+  const ben = await visit("ben@example.org", 1280);
+
+  await Promise.all([ann, ben].map(ready));
+
+  const pause = ann.locator("#pause-agent");
+
+  expect(await pause.isVisible(), "before an agent is here").toBe(false);
+  await ann.getByRole("button", { name: "Add agent" }).click();
+  await expect.poll(() => pause.textContent()).toMatch(/^Pause [A-Z][a-z]+$/u);
+  await pause.click();
+  await expect.poll(() => pause.textContent()).toMatch(/^Resume [A-Z][a-z]+$/u);
+
+  for (const page of [ann, ben]) {
+    await expect
+      .poll(() => page.locator("#happening").textContent())
+      .toMatch(/^[A-Z][a-z]+ is paused\.$/u);
+  }
+
+  expect(await ben.locator("#pause-agent").isVisible(), "for somebody else").toBe(false);
+
+  await pause.click();
+
+  const before = await byAgent(ben);
+
+  await expect.poll(() => byAgent(ben)).toBeGreaterThan(before);
+  await pause.click();
+  await expect.poll(() => pause.textContent()).toMatch(/^Resume /u);
+
+  const paused = await byAgent(ben);
+
+  await ann.reload();
+  await expect
+    .poll(() => byAgent(ben), { message: "it goes on after a reload", timeout: 15_000 })
+    .toBeGreaterThan(paused + 1);
+});
+
+test("the button for a pause says what the agent does, whatever gets lost or comes late", async () => {
+  const { visit } = await openHome();
+  const ann = await visit("ann@example.org", 1280);
+
+  await ready(ann);
+  await ann.evaluate(() => {
+    const ask = globalThis.fetch;
+
+    globalThis.fetch = async (...asked) => {
+      const answer = await ask(...asked);
+
+      if (asked[0] !== "/agents/add" || answer.body === null) {
+        return answer;
+      }
+
+      const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
+
+      const cut = new ReadableStream<string>({
+        async pull(out) {
+          const { value = "" } = await reader.read();
+
+          out.enqueue(value);
+
+          if (value.includes("name ")) {
+            out.error(new Error("the line is down"));
+          }
+        },
+      });
+
+      return new Response(cut.pipeThrough(new TextEncoderStream()));
+    };
+  });
+
+  const pause = ann.locator("#pause-agent");
+
+  const says = (word: string) =>
+    expect
+      .poll(() => pause.textContent(), { timeout: 15_000 })
+      .toMatch(new RegExp(`^${word} `, "u"));
+
+  const lose = (kind: "abort" | "late" | "stuck") =>
+    ann.route("**/agents/pause", async (route) => {
+      if (kind === "stuck") {
+        return;
+      }
+
+      if (kind === "late") {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 1000);
+        });
+      }
+
+      await (kind === "abort" ? route.abort() : route.continue());
+    });
+
+  await ann.getByRole("button", { name: "Add agent" }).click();
+  await says("Pause");
+  await pause.click();
+  await says("Resume");
+  await lose("abort");
+  await says("Pause");
+  expect(await pause.isVisible(), "the answer to Add agent was cut off").toBe(true);
+
+  await ann.unroute("**/agents/pause");
+  await pause.click();
+  await says("Resume");
+
+  const renewal = ann.waitForRequest("**/agents/pause");
+
+  await lose("late");
+  await renewal;
+  await pause.click();
+  await says("Pause");
+
+  const before = await byAgent(ann);
+
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 2000);
+  });
+  expect(await pause.textContent(), "a late renewal pauses nothing").toMatch(/^Pause /u);
+  expect(await byAgent(ann)).toBeGreaterThan(before);
+
+  await ann.unroute("**/agents/pause");
+  await pause.click();
+  await says("Resume");
+
+  const stuck = ann.waitForRequest("**/agents/pause");
+
+  await lose("stuck");
+  await stuck;
+  await pause.click();
+  await says("Pause");
+  await expect.poll(() => pause.isEnabled(), { message: "a stuck renewal" }).toBe(true);
+}, 90_000);

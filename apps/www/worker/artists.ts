@@ -4,6 +4,7 @@ import { object, parseJson, pipe, safeParse, string } from "valibot";
 import { heart, wings } from "../src/art.ts";
 import { agentNames } from "../src/drawing/agents.ts";
 import type { OpenedDrawing as WholeDrawing } from "./drawing-client.ts";
+import { pausedMs } from "../src/drawing/limits.ts";
 import { Stroke } from "./drawing.ts";
 import { artists as limits } from "./limits.ts";
 import { boxOfInk, inkOf } from "./marks-page.ts";
@@ -30,6 +31,7 @@ type Artist = {
   readonly places: ReadonlyArray<Box>;
   readonly leave: () => Promise<Why>;
   readonly starter: string;
+  pausedUntil: number;
 };
 
 type Sample = {
@@ -97,7 +99,7 @@ function readAhead<Each>(source: AsyncIterable<Each>) {
   return { next: () => ready.shift(), isOver: () => isOver && ready.length === 0, reading };
 }
 
-function openPen(join: Options["join"], writer: string) {
+function openPen(join: Options["join"], writer: string, isPaused: () => boolean) {
   const opened = Date.now();
   let connection: string | undefined;
 
@@ -113,7 +115,14 @@ function openPen(join: Options["join"], writer: string) {
 
   return {
     show: (sample: Sample): void => {
-      stream.receive(JSON.stringify({ connection, elapsed: Date.now() - opened, sample }));
+      const paused = isPaused();
+
+      stream.receive(
+        JSON.stringify({
+          ...{ connection, elapsed: Date.now() - opened },
+          sample: { ...sample, paused },
+        }),
+      );
     },
     leave: stream.leave,
   };
@@ -211,8 +220,9 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     stopped: AbortSignal,
     placed: (space: Box) => void,
     begun: () => void,
+    isPaused: () => boolean,
   ): Promise<Why> {
-    const pen = openPen(join, writer);
+    const pen = openPen(join, writer, isPaused);
     let drawing: OpenedDrawing | undefined;
     let lastSeen = Date.now();
     const unsaved = new Set<Promise<void>>();
@@ -222,17 +232,31 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     const rest = (color: PenStroke["color"] = "white") =>
       pen.show({ at, stroke: null, color, trail: [] });
 
+    async function holdStill(show: () => void): Promise<number> {
+      const start = Date.now();
+
+      while (isPaused() && !stopped.aborted && !isAlone()) {
+        show();
+        await sleep(presenceLimits.sampleMs, stopped);
+      }
+
+      return Date.now() - start;
+    }
+
     async function move(way: ReadonlyArray<Point>, ms: number, show: (passed: number) => void) {
       const lengths = way.map((point, index) => distance(way[index - 1] ?? point, point));
       const length = lengths.reduce((sum, each) => sum + each, 0);
-      const start = Date.now();
+      let start = Date.now();
+      let index = 1;
 
       for (let share = 0; share < 1 && !stopped.aborted;) {
+        start += await holdStill(() => show(index));
         await sleep(presenceLimits.sampleMs, stopped);
         share = Math.min(1, (Date.now() - start) / ms);
 
         let left = length * share;
-        let index = 1;
+
+        index = 1;
 
         while (index < way.length - 1 && left > (lengths[index] ?? 0)) {
           left -= lengths[index] ?? 0;
@@ -428,6 +452,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
           tellPlace(found);
         },
         () => started.resolve("started"),
+        () => (working.get(writer)?.pausedUntil ?? 0) > Date.now(),
       )
         .catch((cause: unknown): Why => {
           if (stop.signal.aborted) {
@@ -447,7 +472,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       const latest = setTimeout(() => stop.abort(), limits.stayMs);
 
       working.set(writer, {
-        ...{ starter, places },
+        ...{ starter, places, pausedUntil: 0 },
         leave: () => {
           stop.abort();
 
@@ -461,6 +486,17 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     },
     stop: async (writer: string): Promise<void> => {
       await working.get(writer)?.leave();
+    },
+    pause(writer: string, starter: string, isPaused: boolean): boolean {
+      const agent = working.get(writer);
+
+      if (agent?.starter !== starter) {
+        return false;
+      }
+
+      agent.pausedUntil = isPaused ? Date.now() + pausedMs : 0;
+
+      return true;
     },
     stopAllOf(starter: string): void {
       for (const agent of working.values()) {

@@ -1,6 +1,7 @@
-import { array, number, object, safeParse, tuple, unknown } from "valibot";
+import { array, number, object, parse, safeParse, tuple, unknown } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
+import { pausedMs } from "../src/drawing/limits.ts";
 import { openArtists } from "../worker/artists.ts";
 import { artists as limits } from "../worker/limits.ts";
 import { type Box, readStroke } from "../worker/sketch.ts";
@@ -268,4 +269,50 @@ test("four agents that start at once never share a place, also before a stroke o
   expect(places).toHaveLength(4 * limits.pictures);
 
   expect(places.filter((one) => places.some((other) => isShared(one, other)))).toEqual([]);
+});
+
+test("a paused agent holds its pen still in the middle of a line, and only its person can pause it", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const { artists, seen } = open(
+    roomThat(() => new Promise(() => {})),
+    line,
+  );
+
+  const added = artists.add(view, "Visitor-1");
+
+  await vi.advanceTimersByTimeAsync(limits.flyMs + limits.mostMoveMs + 200);
+
+  const agent = await added;
+  const writer = "writer" in agent ? agent.writer : expect.fail("no agent");
+
+  const Pen = object({
+    sample: object({ at: tuple([number(), number()]), trail: array(unknown()) }),
+  });
+
+  const pen = () => parse(Pen, JSON.parse(seen.at(-1) ?? "")).sample;
+
+  expect(artists.pause(writer, "Visitor-2", true)).toBe(false);
+  expect(artists.pause(writer, "Visitor-1", true)).toBe(true);
+  await vi.advanceTimersByTimeAsync(50);
+
+  const { at, trail } = pen();
+  const told = seen.length;
+
+  expect(trail.length, "in the middle of a line").toBeGreaterThan(1);
+  await vi.advanceTimersByTimeAsync(pausedMs - 1000);
+  artists.pause(writer, "Visitor-1", true);
+  await vi.advanceTimersByTimeAsync(pausedMs - 1000);
+  expect(pen()).toEqual({ at, trail });
+  expect(seen.length, "others still see it").toBeGreaterThan(told);
+
+  await vi.advanceTimersByTimeAsync(1000 + 50);
+
+  const [x] = pen().at;
+
+  expect(x).toBeGreaterThan(at[0]);
+  expect(x - at[0], "it goes on by itself and does not jump ahead").toBeLessThan(40);
 });
