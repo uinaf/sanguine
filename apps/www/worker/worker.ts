@@ -170,10 +170,6 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
     return guarded(await agentAnswer(request, env), "no-store");
   }
 
-  if (pathname === "/mcp") {
-    return guarded(await agentAnswer(request, env, verdict.tester), "no-store");
-  }
-
   if (known === undefined) {
     return page(request, env);
   }
