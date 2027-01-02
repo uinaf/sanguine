@@ -21,6 +21,14 @@ type Options = {
   readonly report: (error: Error) => void;
 };
 
+/** `picture` counts up with each new picture. */
+export type Drawn = { readonly picture: number; readonly stroke: PenStroke };
+
+type Own = {
+  readonly writer: string;
+  readonly strokes: (stopped: AbortSignal) => AsyncIterable<Drawn>;
+};
+
 type Why = "done" | "stopped" | "alone" | "unsaved" | "failed";
 
 type Added =
@@ -204,7 +212,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     }
   }
 
-  async function* strokesOf(stopped: AbortSignal) {
+  async function* strokesOf(stopped: AbortSignal): AsyncGenerator<Drawn> {
     for (let picture = 0; picture < limits.pictures && !stopped.aborted; picture += 1) {
       for await (const stroke of picture === 0
         ? firstPicture(stopped)
@@ -221,6 +229,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
     placed: (space: Box) => void,
     begun: () => void,
     isPaused: () => boolean,
+    source: (stopped: AbortSignal) => AsyncIterable<Drawn>,
   ): Promise<Why> {
     const pen = openPen(join, writer, isPaused);
     let drawing: OpenedDrawing | undefined;
@@ -394,7 +403,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       return hasDrawn ? "done" : "failed";
     }
 
-    const strokes = readAhead(strokesOf(stopped));
+    const strokes = readAhead(source(stopped));
     const opening = openDrawing(writer);
     const late = sleep(limits.startMs, stopped);
 
@@ -431,6 +440,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
       view: Box,
       starter: string,
       tellPlace: (space: Box) => void = () => {},
+      own?: Own,
     ): Promise<Added> => {
       if (working.size >= limits.most) {
         return { why: "full" };
@@ -438,7 +448,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
 
       const names = new Set([...working.keys()].map((writer) => writer.split("-")[0]));
       const name = oneOf(agentNames.filter((each) => !names.has(each))) ?? agentNames[0];
-      const writer = `${name}-${crypto.randomUUID().slice(0, 6)}`;
+      const writer = own?.writer ?? `${name}-${crypto.randomUUID().slice(0, 6)}`;
       const stop = new AbortController();
       const started = Promise.withResolvers<"started">();
       const places: Array<Box> = [];
@@ -453,6 +463,7 @@ export function openArtists({ openDrawing, join, ask, hasPeople, report }: Optio
         },
         () => started.resolve("started"),
         () => (working.get(writer)?.pausedUntil ?? 0) > Date.now(),
+        own?.strokes ?? strokesOf,
       )
         .catch((cause: unknown): Why => {
           if (stop.signal.aborted) {

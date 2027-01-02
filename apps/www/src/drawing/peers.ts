@@ -1,6 +1,6 @@
 import { type Peer, presenceLimits } from "@sanguine.build/client/drawing";
 
-import { agentIn, guestIn } from "./agents.ts";
+import { agentIn, tagOf } from "./agents.ts";
 import { paper } from "./controls.ts";
 
 type Point = Peer["at"];
@@ -217,7 +217,7 @@ export function peersLayer() {
 
       put(item.cursor, "data-writer", peer.writer);
 
-      const name = agent === undefined ? guestIn(peer.writer) : `${agent} · agent`;
+      const name = tagOf(peer.writer);
 
       if (item.name !== null && item.name.textContent !== name) {
         item.name.textContent = name;

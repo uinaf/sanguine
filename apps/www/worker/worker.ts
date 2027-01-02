@@ -1,6 +1,9 @@
+import { Buffer } from "node:buffer";
+
 import { type Tester, verify } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
 import { type Action, askAsOwner, askEntrance, canvasPath, type OwnerAction } from "./entrance.ts";
+import { ownAgents } from "./limits.ts";
 
 export { Checker } from "@sanguine.build/cloudflare/checker";
 
@@ -12,6 +15,7 @@ const deny = (status: number, why: string | null = null): Response =>
 const actions: ReadonlyMap<string, { readonly action: Action; readonly method: string }> = new Map([
   ["/profile/pass", { action: "pass", method: "POST" }],
   ["/agents/add", { action: "add-agent", method: "POST" }],
+  ["/agents/code", { action: "invite-agent", method: "POST" }],
   ["/agents/stop", { action: "stop-agent", method: "POST" }],
   ["/agents/pause", { action: "pause-agent", method: "POST" }],
   ["/agents/resume", { action: "resume-agent", method: "POST" }],
@@ -83,6 +87,23 @@ async function ownerAnswer(
   return answer.ok
     ? Response.redirect(`${origin}/owner${isMark ? "/marks" : ""}`, 303)
     : deny(answer.status);
+}
+
+async function readAtMost({ body }: Request, most: number): Promise<string | undefined> {
+  const parts: Array<Uint8Array> = [];
+  let size = 0;
+
+  for await (const part of body ?? []) {
+    size += part.byteLength;
+
+    if (size > most) {
+      return undefined;
+    }
+
+    parts.push(part);
+  }
+
+  return Buffer.concat(parts).toString("utf8");
 }
 
 async function page(request: Request, env: Env, tester: Tester): Promise<Response> {
@@ -160,6 +181,10 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
     return guarded(await ownerAnswer(request, env, verdict.tester, isOwn), "no-store");
   }
 
+  if (pathname === "/mcp") {
+    return guarded(await agentAnswer(request, env, verdict.tester), "no-store");
+  }
+
   if (known === undefined) {
     return page(request, env, verdict.tester);
   }
@@ -179,6 +204,26 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
   }
 
   return given.status === 101 ? given : guarded(given, "no-store");
+}
+
+async function agentAnswer(request: Request, env: Env, tester: Tester): Promise<Response> {
+  if (request.method !== "POST") {
+    return deny(405);
+  }
+
+  if (request.headers.has("Origin")) {
+    return deny(403);
+  }
+
+  if (!/^application\/json\b/iu.test(request.headers.get("Content-Type") ?? "")) {
+    return deny(415);
+  }
+
+  const body = await readAtMost(request, ownAgents.messageBytes);
+
+  return body === undefined
+    ? deny(413)
+    : askEntrance(env, "mcp", tester, new Request(request.url, { method: "POST", body }));
 }
 
 /** Serves nothing, not even a file, before Cloudflare Access has named an approved tester. */
