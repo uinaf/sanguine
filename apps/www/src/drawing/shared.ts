@@ -216,13 +216,11 @@ function writerIn(pass: string) {
   }
 }
 
-async function askForPass(first: boolean) {
-  const signal = first ? AbortSignal.timeout(25_000) : null;
-
+async function askForPass(signal: AbortSignal | null) {
   const ask = () =>
     fetch("/profile/pass", {
       method: "POST",
-      headers: first ? { "Sanguine-Visit": "1" } : {},
+      headers: signal ? { "Sanguine-Visit": "1" } : {},
       signal,
       redirect: "error",
       cache: "no-store",
@@ -239,12 +237,15 @@ async function askForPass(first: boolean) {
 function passesFor(you: () => string | null) {
   let isOver = false;
   let first = true;
+  let visit: AbortController | undefined;
   let asked = 0;
 
   return async () => {
     asked += 1;
     const call = asked;
-    const { status, pass } = await askForPass(first);
+    visit?.abort();
+    visit = first ? new AbortController() : undefined;
+    const { status, pass } = await askForPass(visit?.signal ?? null);
 
     if (isOver || status === 403) {
       isOver = true;
