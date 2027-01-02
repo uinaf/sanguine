@@ -110,7 +110,8 @@ export function agentBar(
   const view = follower(look, freeWindow);
   const add = button("add-agent");
   const pause = button("pause-agent");
-  const own = new Map<string, { isPaused: boolean }>();
+  const own = new Map<string, number>();
+  let renewing = Promise.resolve();
   const open = button("drawers");
   const list = label("agents");
   const happening = label("happening");
@@ -215,43 +216,69 @@ export function agentBar(
     }
   }
 
+  const ownHere = () => room.peers().filter(({ writer }) => own.has(writer));
+
   function renderPause(): void {
-    const [first, ...others] = own.keys();
+    const here = ownHere();
+    const [first, ...others] = here;
 
     pause.hidden = first === undefined;
 
     if (first !== undefined) {
-      const isRunning = [...own.values()].some(({ isPaused }) => !isPaused);
-      const whom = others.length === 0 ? agentIn(first) : "my agents";
-      const says = `${isRunning ? "Pause" : "Resume"} ${whom}`;
+      const does = here.some(({ isPaused }) => !isPaused) ? "pause" : "resume";
+      const whom = others.length === 0 ? agentIn(first.writer) : "my agents";
+      const says = `${does === "pause" ? "Pause" : "Resume"} ${whom}`;
 
       if (pause.textContent !== says) {
         pause.textContent = says;
-        pause.dataset["does"] = isRunning ? "pause" : "resume";
+        pause.dataset["does"] = does;
       }
     }
   }
 
-  async function pauseAll(): Promise<void> {
-    const isPaused = [...own.values()].some((agent) => !agent.isPaused);
+  async function holdStill(writer: string, ask: () => Promise<boolean>): Promise<void> {
+    if (await ask()) {
+      own.set(writer, Date.now() + pausedMs);
+    }
+  }
+
+  async function pauseOrResume(): Promise<void> {
+    const here = ownHere();
+    const isPausing = here.some(({ isPaused }) => !isPaused);
 
     pause.disabled = true;
+    await renewing;
     await Promise.all(
-      [...own].map(async ([writer, agent]) => {
-        if (agent.isPaused !== isPaused && (await tell(writer, isPaused ? "pause" : "resume"))) {
-          agent.isPaused = isPaused;
+      here.map(async ({ writer, isPaused }) => {
+        if (!isPausing) {
+          own.set(writer, 0);
+          await tell(writer, "resume");
+        } else if (!isPaused) {
+          await holdStill(writer, () => tell(writer, "pause"));
         }
       }),
     );
     pause.disabled = false;
-    render();
+  }
+
+  async function renew(): Promise<void> {
+    const paused = [...own].filter(([, until]) => until > Date.now());
+
+    await Promise.all(
+      paused.map(([writer]) =>
+        holdStill(writer, async () =>
+          post("/agents/pause", writer).then(
+            ({ ok }) => ok,
+            () => false,
+          ),
+        ),
+      ),
+    );
   }
 
   setInterval(() => {
-    for (const [writer, { isPaused }] of own) {
-      if (isPaused) {
-        void post("/agents/pause", writer).catch(() => {});
-      }
+    if (!pause.disabled) {
+      renewing = renew();
     }
   }, pausedMs / 3);
 
@@ -349,7 +376,7 @@ export function agentBar(
           view.place(agent, { x, y, width, height });
         } else if (kind === "name") {
           writer = words[0] ?? "";
-          own.set(writer, { isPaused: false });
+          own.set(writer, 0);
           render();
         } else if (kind === "over") {
           tellEnd(writer, words[0] ?? "");
@@ -357,8 +384,6 @@ export function agentBar(
       }
     } finally {
       view.forget(agent);
-      own.delete(writer);
-      render();
     }
   }
 
@@ -389,7 +414,7 @@ export function agentBar(
   }
 
   add.onclick = () => void addOne();
-  pause.onclick = () => void pauseAll();
+  pause.onclick = () => void pauseOrResume();
 
   return { render };
 }
