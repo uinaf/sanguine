@@ -92,7 +92,6 @@ A picture has up to ${artists.strokes} strokes. Fill most of the square, mostly 
 
 async function call(
   { name, arguments: given }: InferOutput<typeof Call>,
-  tester: string,
   agents: OwnAgents,
 ): Promise<Told | undefined> {
   const withArguments = async <Each>(
@@ -108,20 +107,16 @@ async function call(
 
   switch (name) {
     case "join":
-      return withArguments(Join, ({ code }) => agents.join(code, tester));
+      return withArguments(Join, ({ code }) => agents.join(code));
     case "draw":
-      return withArguments(Draw, (values) => agents.draw(values, tester));
+      return withArguments(Draw, (values) => agents.draw(values));
     default:
       return undefined;
   }
 }
 
 /** One message of an MCP client. It keeps no session: the tools have all that they need in each call. */
-export async function answerMcp(
-  text: string,
-  tester: string,
-  agents: OwnAgents,
-): Promise<Response> {
+export async function answerMcp(text: string, agents: OwnAgents): Promise<Response> {
   const read = safeParse(Message, text);
 
   if (!read.success) {
@@ -157,7 +152,7 @@ export async function answerMcp(
       return result({ tools });
     case "tools/call": {
       const asked = safeParse(Call, params);
-      const told = asked.success ? await call(asked.output, tester, agents) : undefined;
+      const told = asked.success ? await call(asked.output, agents) : undefined;
 
       return told === undefined
         ? error(-32_602, "There is no such tool.")

@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import { type Tester, verify } from "./access.ts";
+import { ownerIn } from "./access.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
 import { type Action, askAsOwner, askEntrance, canvasPath, type OwnerAction } from "./entrance.ts";
 import { ownAgents } from "./limits.ts";
@@ -54,9 +54,24 @@ const asks = { people: "remove", marks: "mark" } as const;
 async function ownerAnswer(
   request: Request,
   env: Env,
-  tester: Tester,
+  config: Config,
   isOwn: boolean,
 ): Promise<Response> {
+  let owner: string | undefined;
+
+  try {
+    owner = await ownerIn(request.headers.get("Cf-Access-Jwt-Assertion"), config);
+  } catch (error) {
+    // oxlint-disable-next-line no-console -- The operator has to know why the owner does not get in.
+    console.error("The keys of Cloudflare Access did not load:", error);
+
+    return deny(503);
+  }
+
+  if (owner === undefined) {
+    return deny(404);
+  }
+
   const { origin, pathname, searchParams } = new URL(request.url);
   const action = ownerActions.get(pathname);
 
@@ -65,7 +80,7 @@ async function ownerAnswer(
   }
 
   if ((action === "people" || action === "marks") && request.method === "GET") {
-    return askAsOwner(env, tester, action, searchParams.get(asks[action]) ?? "");
+    return askAsOwner(env, owner, action, searchParams.get(asks[action]) ?? "");
   }
 
   if (request.method !== "POST" || action === "people" || action === "marks") {
@@ -78,7 +93,7 @@ async function ownerAnswer(
 
   const isMark = action === "hide" || action === "show";
   const target = new URLSearchParams(await request.text()).get(isMark ? "mark" : "writer") ?? "";
-  const answer = await askAsOwner(env, tester, action, target);
+  const answer = await askAsOwner(env, owner, action, target);
 
   if (answer.status === 503) {
     return answer;
@@ -106,7 +121,7 @@ async function readAtMost({ body }: Request, most: number): Promise<string | und
   return Buffer.concat(parts).toString("utf8");
 }
 
-async function page(request: Request, env: Env, tester: Tester): Promise<Response> {
+async function page(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
 
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -123,26 +138,13 @@ async function page(request: Request, env: Env, tester: Tester): Promise<Respons
     return guarded(asset);
   }
 
-  if (tester.until <= Date.now()) {
-    return deny(403);
-  }
-
-  const visit = await askEntrance(env, "visit", tester, request);
+  const visit = await askEntrance(env, "visit", request);
 
   if (visit.status === 410) {
     return guarded(
       new Response("The owner has removed you from this drawing.", { status: 403 }),
       "no-store",
     );
-  }
-
-  if (visit.status === 403 || visit.status === 429) {
-    const message =
-      visit.status === 429
-        ? "This account has reached its preview profile limit. Use an existing browser or wait for a profile to expire."
-        : "This profile belongs to a different or expired sign-in. Try the original account first. To start over, remove only the __Host-sanguine-profile cookie. This can leave unsent work behind. Keep your site data.";
-
-    return guarded(new Response(message, { status: visit.status }), "no-store");
   }
 
   return visit.ok
@@ -161,32 +163,16 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
   const isUpgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
   const isOwn = request.headers.get("Origin") === config.ORIGIN;
 
-  const asksForPass =
-    known?.action === "pass" && request.method === known.method && !isUpgrade && isOwn;
-
-  const signed = request.headers.get("Cf-Access-Jwt-Assertion");
-  const verdict = await verify(signed, config, asksForPass);
-
-  if (verdict.tag === "ended") {
-    const { id } = verdict;
-
-    return guarded(await askEntrance(env, "ended", { id, until: 0 }, request), "no-store");
-  }
-
-  if (verdict.tag !== "tester") {
-    return deny(verdict.tag === "refused" ? 403 : 503);
-  }
-
-  if (verdict.isOwner && (pathname === "/owner" || pathname.startsWith("/owner/"))) {
-    return guarded(await ownerAnswer(request, env, verdict.tester, isOwn), "no-store");
+  if (pathname === "/owner" || pathname.startsWith("/owner/")) {
+    return guarded(await ownerAnswer(request, env, config, isOwn), "no-store");
   }
 
   if (pathname === "/mcp") {
-    return guarded(await agentAnswer(request, env, verdict.tester), "no-store");
+    return guarded(await agentAnswer(request, env), "no-store");
   }
 
   if (known === undefined) {
-    return page(request, env, verdict.tester);
+    return page(request, env);
   }
 
   if (request.method !== known.method || isUpgrade !== (known.method === "GET")) {
@@ -197,16 +183,12 @@ async function answer(request: Request, env: Env, config: Config): Promise<Respo
     return deny(403);
   }
 
-  const given = await askEntrance(env, known.action, verdict.tester, request);
-
-  if (asksForPass && given.ok && verdict.tester.until <= Date.now()) {
-    return guarded(deny(401), "no-store");
-  }
+  const given = await askEntrance(env, known.action, request);
 
   return given.status === 101 ? given : guarded(given, "no-store");
 }
 
-async function agentAnswer(request: Request, env: Env, tester: Tester): Promise<Response> {
+async function agentAnswer(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") {
     return deny(405);
   }
@@ -223,10 +205,10 @@ async function agentAnswer(request: Request, env: Env, tester: Tester): Promise<
 
   return body === undefined
     ? deny(413)
-    : askEntrance(env, "mcp", tester, new Request(request.url, { method: "POST", body }));
+    : askEntrance(env, "mcp", new Request(request.url, { method: "POST", body }));
 }
 
-/** Serves nothing, not even a file, before Cloudflare Access has named an approved tester. */
+/** Serves everybody, and the pages of the owner only to them. */
 export default {
   fetch: async (request: Request, env: Env): Promise<Response> => {
     const config = readConfig(env);

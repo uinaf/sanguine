@@ -2,7 +2,6 @@ import { presenceLimits } from "@sanguine.build/client/drawing";
 import { placeKeptMs } from "../src/drawing/limits.ts";
 
 /**
- * Only for approved testers. A public host needs numbers from a load test (#664).
  * `heldMs` starts when the entrance notices a lost connection. It includes the time to get a new
  * pass and open the socket. A place that waits still counts as taken.
  */
@@ -11,13 +10,9 @@ export const seats = { most: 16, eachProfile: 8, heldMs: placeKeptMs };
 /** Connections without a good pass yet. They have no place. Pages that return have room besides these. */
 export const lobby = { most: 16, eachProfile: 8 };
 
-/**
- * `each`: the live profiles of one tester. Every new browser and every cleared one takes another.
- * `seconds`: how long one lasts after its last visit.
- */
-export const profiles = { each: 64, seconds: 30 * 24 * 60 * 60 };
+/** `seconds`: how long the profile of a browser lasts after its last visit. */
+export const profiles = { seconds: 30 * 24 * 60 * 60 };
 
-/** `most` seconds also bounds how long a tester who lost access stays connected. */
 export const passSeconds = { most: 600 };
 
 /** `queued`: what may wait for a page that reads too slowly. One entry can have 4 MiB. */
@@ -48,7 +43,7 @@ export const presence = {
 /** `againMs`: how soon an unknown key may ask for the list again. */
 export const accessKeys = { keptMs: 300_000, againMs: 30_000, answerMs: 5000 };
 
-export const assertion = { length: 8192, aheadSeconds: 60, longestSeconds: 24 * 60 * 60 };
+export const assertion = { length: 8192, aheadSeconds: 60 };
 
 /**
  * `most`: agents at one time. Each has its own copy of the drawing in the memory of the entrance.
@@ -71,10 +66,9 @@ export const artists = {
 };
 
 /**
- * Agents from outside, which also keep the limits of `artists`. `codeMs`: how long a code works, and how
- * long an account waits after `wrongCodes`. `idleMs`: when an agent leaves that gets no new strokes.
+ * Agents from outside, which also keep the limits of `artists`. `codeMs`: how long a code works. `idleMs`: when an agent leaves that gets no new strokes.
  */
 export const ownAgents = {
-  ...{ codeMs: 300_000, wrongCodes: 5, idleMs: 60_000 },
+  ...{ codeMs: 300_000, idleMs: 60_000 },
   ...{ messageBytes: 32 * 1024, lineLength: 800, nameLength: 64 },
 };

@@ -20,15 +20,6 @@ import {
 import type { Config } from "./config.ts";
 import { accessKeys, assertion as limits } from "./limits.ts";
 
-/** `id` is the opaque subject of Cloudflare Access. `until` is in milliseconds. */
-export type Tester = { readonly id: string; readonly until: number };
-
-export type Verdict =
-  | { readonly tag: "tester"; readonly tester: Tester; readonly isOwner: boolean }
-  | { readonly tag: "ended"; readonly id: string }
-  | { readonly tag: "refused" }
-  | { readonly tag: "unavailable" };
-
 const Header = pipe(
   string(),
   parseJson(),
@@ -111,70 +102,42 @@ function read([header = "", claims = "", signature = ""]: ReadonlyArray<string>)
   };
 }
 
-function isFor(claims: InferOutput<typeof Claims>, config: Config): boolean {
-  const { iss, aud, email, iat, nbf = iat } = claims;
+/**
+ * The Access account of the owner, when Cloudflare Access has signed this for them. Everybody can reach
+ * the Worker, so only this check keeps others off the pages of the owner. It throws when the keys of
+ * Access do not load.
+ */
+export async function ownerIn(signed: string | null, config: Config): Promise<string | undefined> {
+  const { ACCESS_ISSUER: issuer, ACCESS_AUDIENCE: audience, OWNER: owner } = config;
+  const parts = signed !== null && signed.length <= limits.length ? signed.split(".") : [];
+
+  if (issuer === undefined || audience === undefined || owner === undefined || parts.length !== 3) {
+    return undefined;
+  }
+
+  const { header, claims, signature } = read(parts);
+
+  if (!header.success || !claims.success) {
+    return undefined;
+  }
+
+  const { iss, aud, email, sub, exp, iat, nbf = iat } = claims.output;
   const now = Date.now() / 1000;
 
-  return (
-    iss === config.ACCESS_ISSUER &&
-    [aud].flat().includes(config.ACCESS_AUDIENCE) &&
-    config.TESTERS.has(email.toLowerCase()) &&
-    Math.max(iat, nbf) <= now + limits.aheadSeconds
-  );
-}
-
-/**
- * Checks the assertion that Cloudflare Access adds to each request. Without this check, a second address
- * of the Worker or one wrong Access policy would let anybody in. Only with `tellsEnd` it says that a
- * good assertion has ended. Otherwise that is a refusal like any other, and loads no keys.
- */
-export async function verify(
-  signed: string | null,
-  config: Config,
-  tellsEnd: boolean,
-): Promise<Verdict> {
-  const parts = signed !== null && signed.length <= limits.length ? signed.split(".") : [];
-  const token = parts.length === 3 ? read(parts) : undefined;
-
-  if (token?.header.success !== true || !token.claims.success) {
-    return { tag: "refused" };
+  if (
+    iss !== issuer ||
+    ![aud].flat().includes(audience) ||
+    email.toLowerCase() !== owner ||
+    exp <= now ||
+    Math.max(iat, nbf) > now + limits.aheadSeconds
+  ) {
+    return undefined;
   }
 
-  const claims = token.claims.output;
-
-  const hasEnded = () => claims.exp * 1000 <= Date.now();
-
-  if (!isFor(claims, config) || (hasEnded() && !tellsEnd)) {
-    return { tag: "refused" };
-  }
-
-  let key: CryptoKey | undefined;
-
-  try {
-    key = await keyFor(config.ACCESS_ISSUER, token.header.output.kid);
-  } catch (error) {
-    // oxlint-disable-next-line no-console -- The operator has to know why nobody gets in.
-    console.error("The keys of Cloudflare Access did not load:", error);
-
-    return { tag: "unavailable" };
-  }
-
+  const key = await keyFor(issuer, header.output.kid);
   const text = new TextEncoder().encode(parts.slice(0, 2).join("."));
 
-  const isSigned =
-    key !== undefined && (await crypto.subtle.verify(algorithm, key, token.signature, text));
-
-  if (!isSigned) {
-    return { tag: "refused" };
-  }
-
-  if (hasEnded()) {
-    return tellsEnd ? { tag: "ended", id: claims.sub } : { tag: "refused" };
-  }
-
-  const until = Math.min(claims.exp * 1000, Date.now() + limits.longestSeconds * 1000);
-
-  const isOwner = claims.email.toLowerCase() === config.OWNER;
-
-  return { tag: "tester", tester: { id: claims.sub, until }, isOwner };
+  return key !== undefined && (await crypto.subtle.verify(algorithm, key, signature, text))
+    ? sub
+    : undefined;
 }

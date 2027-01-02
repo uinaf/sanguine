@@ -12,13 +12,11 @@ type Options = {
 
 type Code = {
   readonly code: string;
-  readonly tester: string;
   readonly view: Box;
   readonly until: number;
 };
 
 type Run = {
-  readonly tester: string;
   readonly queue: ReturnType<typeof openQueue>;
   picture: number;
   strokes: number;
@@ -43,10 +41,8 @@ const letters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 const no = (text: string): Told => ({ text, isError: true });
 
-const minutes = `${limits.codeMs / 60_000} minutes`;
-
 const wrongCode = no(
-  `This code does not work. It is wrong, was used, or is older than ${minutes}. Ask the person for a new one from the page. After ${limits.wrongCodes} wrong codes, none works for ${minutes}.`,
+  `This code does not work. It is wrong, was used, or is older than ${limits.codeMs / 60_000} minutes. Ask the person for a new one from the page.`,
 );
 
 const left = no(
@@ -109,34 +105,15 @@ function openQueue() {
 export function openOwnAgents({ add, mayEnter }: Options) {
   const codes = new Map<string, Code>();
   const runs = new Map<string, Run>();
-  const wrong = new Map<string, { count: number; readonly until: number }>();
 
-  function mayTry(tester: string): boolean {
-    const tries = wrong.get(tester);
-
-    if (tries !== undefined && tries.until <= Date.now()) {
-      wrong.delete(tester);
-    }
-
-    return (wrong.get(tester)?.count ?? 0) < limits.wrongCodes;
-  }
-
-  function take(given: string, tester: string): readonly [starter: string, code: Code] | undefined {
+  function take(given: string): readonly [starter: string, code: Code] | undefined {
     const plain = given.trim().toUpperCase();
 
-    const found = mayTry(tester)
-      ? [...codes].find(
-          ([starter, { code, tester: theirs, until }]) =>
-            code === plain && theirs === tester && until > Date.now() && mayEnter(starter),
-        )
-      : undefined;
+    const found = [...codes].find(
+      ([starter, { code, until }]) => code === plain && until > Date.now() && mayEnter(starter),
+    );
 
-    if (found === undefined) {
-      const tries = wrong.get(tester) ?? { count: 0, until: Date.now() + limits.codeMs };
-
-      tries.count += 1;
-      wrong.set(tester, tries);
-    } else {
+    if (found !== undefined) {
       codes.delete(found[0]);
     }
 
@@ -144,15 +121,21 @@ export function openOwnAgents({ add, mayEnter }: Options) {
   }
 
   return {
-    invite(starter: string, tester: string, view: Box): string {
+    invite(starter: string, view: Box): string {
+      for (const [other, { until }] of codes) {
+        if (until <= Date.now()) {
+          codes.delete(other);
+        }
+      }
+
       const code = makeCode();
 
-      codes.set(starter, { code, tester, view, until: Date.now() + limits.codeMs });
+      codes.set(starter, { code, view, until: Date.now() + limits.codeMs });
 
       return code;
     },
-    async join(given: string, tester: string): Promise<Told> {
-      const taken = take(given, tester);
+    async join(given: string): Promise<Told> {
+      const taken = take(given);
 
       if (taken === undefined) {
         return wrongCode;
@@ -166,7 +149,7 @@ export function openOwnAgents({ add, mayEnter }: Options) {
       const adding = add(code.view, starter, () => placed.resolve("placed"), {
         writer: ownAgentOf(starter),
         strokes: (stopped) => {
-          runs.set(agent, { tester, queue, picture: 0, strokes: 0 });
+          runs.set(agent, { queue, picture: 0, strokes: 0 });
           stopped.addEventListener("abort", () => {
             runs.delete(agent);
             queue.close();
@@ -200,10 +183,10 @@ export function openOwnAgents({ add, mayEnter }: Options) {
         text: `You are on the canvas, people see your cursor, and it waits for you. Your agent is "${agent}". Call draw NOW with only the one biggest shape. Do not plan the rest: after each call decide only the next 2 to 5 strokes.`,
       };
     },
-    draw({ agent, strokes, newPicture, done }: Draw, tester: string): Told {
+    draw({ agent, strokes, newPicture, done }: Draw): Told {
       const run = runs.get(agent);
 
-      if (run === undefined || run.tester !== tester || run.queue.isClosed()) {
+      if (run === undefined || run.queue.isClosed()) {
         return left;
       }
 

@@ -14,7 +14,6 @@ import {
   uuid,
 } from "valibot";
 
-import type { Tester } from "./access.ts";
 import { askForPicture } from "./artist-model.ts";
 import { openArtists } from "./artists.ts";
 import { type Config, type Env, readConfig } from "./config.ts";
@@ -37,11 +36,9 @@ import { answerMcp } from "./mcp.ts";
 import { openOwnAgents } from "./own-agents.ts";
 import { openProfiles, type Profile } from "./profiles.ts";
 
-/** `ended`: the Worker saw the sign-in end, so this only tells whether the profile is still good. */
 export type Action =
   | "visit"
   | "pass"
-  | "ended"
   | "canvas"
   | "presence"
   | "add-agent"
@@ -86,16 +83,9 @@ const inNewRoom = (env: Env): Env => ({
 
 export const { Canvas } = app;
 
-/** What the Worker asks. It has already checked the tester, the address and the origin. */
-export function askEntrance(
-  env: Env,
-  action: Action,
-  { id, until }: Tester,
-  request: Request,
-): Promise<Response> {
+/** What the Worker asks. It has already checked the address and the origin. */
+export function askEntrance(env: Env, action: Action, request: Request): Promise<Response> {
   const asked = new URL(`https://entrance.invalid/${action}`);
-
-  asked.search = String(new URLSearchParams({ id, until: String(until) }));
 
   if (action === "presence") {
     const streams = new URL(request.url).searchParams.getAll("stream");
@@ -128,7 +118,7 @@ export type OwnerAction = "people" | "remove" | "restore" | "marks" | "hide" | "
 /** What the owner wants. The Worker has already checked that it is the owner. */
 export async function askAsOwner(
   env: Env,
-  { id }: Tester,
+  id: string,
   action: OwnerAction,
   target = "",
 ): Promise<Response> {
@@ -141,14 +131,6 @@ export async function askAsOwner(
 
 const say = (status: number, text: string | null = null, headers?: HeadersInit): Response =>
   new Response(text, { status, ...(headers && { headers }) });
-
-const refusalOf = (profile: Profile | undefined, { until }: Tester): 401 | 403 | undefined => {
-  if (profile === undefined) {
-    return 403;
-  }
-
-  return until > Date.now() ? undefined : 401;
-};
 
 const notNow = () =>
   ownerHtml(
@@ -592,46 +574,32 @@ export class Entrance {
       return this.#answerOwner(pathname, searchParams);
     }
 
-    const tester = { id: searchParams.get("id") ?? "", until: Number(searchParams.get("until")) };
     const cookies = request.headers.get("cookie");
 
     if (pathname === "/visit") {
-      if (!(tester.until > Date.now())) {
-        return say(403);
-      }
-
-      const cookie = await this.#profiles.visit(cookies, tester);
+      const cookie = await this.#profiles.visit(cookies);
 
       return is(string(), cookie) ? say(204, null, { "Set-Cookie": cookie }) : say(cookie);
     }
 
     if (pathname === "/mcp") {
-      return tester.until > Date.now()
-        ? answerMcp(await request.text(), tester.id, this.#ownAgents)
-        : say(403);
+      return answerMcp(await request.text(), this.#ownAgents);
     }
 
-    const profile = this.#profiles.find(cookies, tester);
+    const profile = this.#profiles.find(cookies);
 
-    if (pathname === "/ended") {
-      return say(profile === undefined ? 403 : 401);
+    if (profile === undefined) {
+      return say(403);
     }
 
-    const refusal = refusalOf(profile, tester);
-
-    if (profile === undefined || refusal !== undefined) {
-      return say(pathname === "/pass" ? (refusal ?? 403) : 403);
-    }
-
-    const until = Math.min(tester.until, profile.expires);
+    const until = profile.expires;
 
     switch (pathname) {
       case "/pass":
         try {
           const signed = await this.#sign(profile, until);
-          const late = refusalOf(this.#profiles.find(cookies, tester), tester);
 
-          return late === undefined ? signed : say(late);
+          return this.#profiles.find(cookies) === undefined ? say(403) : signed;
         } catch (cause) {
           report(new Error("cannot sign a pass", { cause }));
 
@@ -644,7 +612,7 @@ export class Entrance {
         const view = safeParse(View, await request.text());
 
         return view.success
-          ? say(200, this.#ownAgents.invite(profile.writer, tester.id, view.output))
+          ? say(200, this.#ownAgents.invite(profile.writer, view.output))
           : say(400);
       }
 

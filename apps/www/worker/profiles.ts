@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { array, instance, nullable, number, object, parse, pipe, string, transform } from "valibot";
 
-import type { Tester } from "./access.ts";
 import { profiles as limits } from "./limits.ts";
 import type { ObjectState } from "./platform.ts";
 
@@ -29,9 +28,7 @@ const Endings = array(
   }),
 );
 
-const Count = object({ count: number() });
-
-/** Everybody is one tester, however many browsers they have. */
+/** Each browser is a person. Those of one account from when the page needed a sign-in stay together. */
 export type Person = {
   readonly writers: readonly [string, ...Array<string>];
   readonly seen: number;
@@ -67,7 +64,10 @@ function keyIn(header: string | null) {
 
 const end = () => Date.now() + limits.seconds * 1000;
 
-/** One browser of one tester. The database has only the digest of its cookie. */
+/**
+ * One for each browser. The database has only the digest of its cookie. `tester` is the account from when
+ * the page needed a sign-in, and for a newer profile its own writer.
+ */
 export function openProfiles({ sql, sync }: Bound) {
   sql.exec(`CREATE TABLE IF NOT EXISTS profile (
     digest BLOB PRIMARY KEY, writer TEXT NOT NULL UNIQUE,
@@ -77,6 +77,7 @@ export function openProfiles({ sql, sync }: Bound) {
     writer TEXT PRIMARY KEY, tester TEXT NOT NULL, requestId BLOB NOT NULL,
     isStored INTEGER NOT NULL
   ) STRICT`);
+  sql.exec("CREATE INDEX IF NOT EXISTS profile_by_end ON profile (expires)");
 
   const isRemoved = (tester: string): boolean =>
     [...sql.exec("SELECT 1 FROM removal WHERE tester = ? LIMIT 1", tester)].length > 0;
@@ -139,18 +140,26 @@ export function openProfiles({ sql, sync }: Bound) {
     ]);
   }
 
-  function find(cookies: string | null, tester: Tester): Profile | undefined {
+  const Found = object({ ...Row.entries, tester: string() });
+
+  function read(cookies: string | null) {
     const given = keyIn(cookies);
 
     const [row] =
-      given.tag === "key" && !isRemoved(tester.id)
+      given.tag === "key"
         ? sql.exec(
-            "SELECT writer, expires FROM profile WHERE digest = ? AND tester = ? AND expires > ?",
-            ...[digest(given.key), tester.id, Date.now()],
+            "SELECT writer, expires, tester FROM profile WHERE digest = ? AND expires > ?",
+            ...[digest(given.key), Date.now()],
           )
         : [];
 
-    return row && parse(Row, row);
+    return given.tag === "key" && row ? { key: given.key, ...parse(Found, row) } : undefined;
+  }
+
+  function find(cookies: string | null): Profile | undefined {
+    const found = read(cookies);
+
+    return found === undefined || isRemoved(found.tester) ? undefined : found;
   }
 
   return {
@@ -177,42 +186,35 @@ export function openProfiles({ sql, sync }: Bound) {
 
       return true;
     },
-    visit: async (cookies: string | null, tester: Tester): Promise<string | 403 | 410 | 429> => {
-      if (isRemoved(tester.id)) {
-        return 410;
-      }
+    visit: async (cookies: string | null): Promise<string | 410> => {
+      const found = read(cookies);
 
-      const given = keyIn(cookies);
+      if (found !== undefined) {
+        if (isRemoved(found.tester)) {
+          return 410;
+        }
 
-      if (given.tag === "key" && find(cookies, tester) !== undefined) {
-        sql.exec("UPDATE profile SET expires = ? WHERE digest = ?", end(), digest(given.key));
+        sql.exec("UPDATE profile SET expires = ? WHERE digest = ?", end(), digest(found.key));
         await sync();
 
-        return cookieOf(given.key);
+        return cookieOf(found.key);
       }
 
-      if (given.tag !== "none") {
-        return 403;
-      }
-
-      const [row] = sql.exec(
-        "SELECT count(*) AS count FROM profile WHERE tester = ? AND expires > ?",
-        ...[tester.id, Date.now()],
-      );
-
-      if (parse(Count, row).count >= limits.each) {
-        return 429;
-      }
-
-      const next = randomBytes(32).toString("hex");
+      const key = randomBytes(32).toString("hex");
+      const writer = `Visitor-${randomBytes(4).toString("hex")}`;
 
       sql.exec(
+        `DELETE FROM profile WHERE expires <= ?
+         AND writer NOT IN (SELECT writer FROM removal)`,
+        Date.now(),
+      );
+      sql.exec(
         "INSERT INTO profile (digest, writer, tester, expires) VALUES (?, ?, ?, ?)",
-        ...[digest(next), `Visitor-${randomBytes(4).toString("hex")}`, tester.id, end()],
+        ...[digest(key), writer, writer, end()],
       );
       await sync();
 
-      return cookieOf(next);
+      return cookieOf(key);
     },
   };
 }
